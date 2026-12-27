@@ -1,0 +1,319 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Zeros on dyld's stack: a loop of the start's moves SP down by two words at a time, and leaves zeros above it.
+
+from Arm64.Decode use Index, Instr, Size, decode
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers, base, reg
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_no_hole
+from Rattle.assembler.specs.Assembler use Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Performs, branches_to, plainly, stops, subtracts, ◌◀◌
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.types use
+    Alu, Cmp, Imm, JumpIf, NotEqual, Rsi, Sub, instruction-Register as Register
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, richer-stored-outside, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    MayAll, Means, after_all, all-pc, all-run, and_then, no_more, saves, stack-aligned, store-may, stores-outside
+from Rattle.macos_hosted.specs.Lemmas.Memory use richer-stored-at, stored-at
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleIntegers.Integer use pos
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Two words of zeros
+
+abbrev pub push_words : List ℕ
+push_words = [ 0xF81F_0FFF, 0xF900_07FF ]
+
+-- `str xzr, [sp, #-16]!`, and `str xzr, [sp, #8]` after it
+abbrev first_push : Instr
+first_push = Instr.str Size.bits64 Index.pre 31 31 496
+
+abbrev pushes_two : List Instr
+pushes_two = [ first_push, saves 8 31 ]
+
+abbrev half_pushed : Cpu Registers → Cpu Registers
+half_pushed now = after_all [ first_push ] now
+
+abbrev pushed : Cpu Registers → Cpu Registers
+pushed now = after_all pushes_two now
+
+push-means : Means push_words pushes_two
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+push-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+
+-- The thread may write this much below SP.
+pub record HasBelow (writable : ℕ → Bool) (sp size : ℕ) : Type 0 where
+  pub is_deep : size ≤ sp
+  pub is_low : sp < 2 ^ 47
+  pub is_aligned : sp % 16 ≡ 0
+  pub each : (a : ℕ) → sp - size ≤ a → a < sp → writable a ≡ true
+
+push-may : {readable writable : ℕ → Bool} (now : Cpu Registers)
+    → HasBelow writable now.registers.sp 16
+    → MayAll readable writable pushes_two now
+push-may {readable} {writable} now room =
+    let sp = now.registers.sp in
+    ((record {
+        each = λ a above below.
+            room.each a (omega (room.is_deep, room.is_low, above)) (omega (room.is_deep, room.is_low, below));
+        is_low = omega (room.is_deep, room.is_low);
+      },
+      stack-aligned now.registers room.is_aligned,
+      tt),
+     (store-may {readable = readable} {writable = writable} 16 8 31 (sp - 16) (half_pushed now).registers
+       (omega (room.is_deep, room.is_low)) (omega (room.is_deep, room.is_aligned)) omega
+       (omega (room.is_deep, room.is_low))
+       (λ a above below. room.each a above (omega (room.is_deep, below))),
+      tt))
+
+mod _ (now : Cpu Registers) (is_deep : 16 ≤ now.registers.sp) (is_low : now.registers.sp < 2 ^ 47) where
+  -- Where the first of the two stores.
+  abbrev bottom : ℕ
+  bottom = wrap (base now.registers 31 + (496 + (2 ^ 64 - 2 ^ 9)))
+
+  is_bottom : bottom ≡ now.registers.sp - 16
+  is_bottom = omega (is_deep, is_low)
+
+  abbrev upper : ℕ
+  upper = (base (half_pushed now).registers 31 + 8) % 2 ^ 64
+
+  is_upper : upper ≡ now.registers.sp - 8
+  is_upper = omega (is_deep, is_low)
+
+  push-sp : (pushed now).registers.sp + 16 ≡ now.registers.sp
+  push-sp = omega (is_deep, is_low)
+
+  push-outside : (a : ℕ) → (a < now.registers.sp - 16) ⊎ (now.registers.sp ≤ a)
+      → (pushed now).bytes a ≡ now.bytes a
+  push-outside a apart =
+      stores-outside 16 [ (8, 31) ] (now.registers.sp - 16) a (half_pushed now) (omega (is_deep, is_low)) refl
+        (omega (is_deep, is_low)) (omega (is_deep, apart))
+      ∙ stored-outside 8 bottom (reg now.registers 31) now.bytes a (omega (is_bottom, is_deep, apart))
+
+  no-byte : (k : ℕ) → k < 8 → 0 / 256 ^ k % 256 ≡ 0
+  no-byte zero _ = refl
+  no-byte (suc zero) _ = refl
+  no-byte (suc (suc zero)) _ = refl
+  no-byte (suc (suc (suc zero))) _ = refl
+  no-byte (suc (suc (suc (suc zero)))) _ = refl
+  no-byte (suc (suc (suc (suc (suc zero))))) _ = refl
+  no-byte (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+  no-byte (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+  no-byte (suc (suc (suc (suc (suc (suc (suc (suc k)))))))) small = absurd (omega small)
+
+  push-zeros : (a : ℕ) → now.registers.sp - 16 ≤ a → a < now.registers.sp → (pushed now).bytes a ≡ 0
+  push-zeros a above below =
+      let half = half_pushed now in
+      cond-split (ltb a (now.registers.sp - 8))
+        (λ is_first.
+          let first : a < now.registers.sp - 8 = (ltb-eq-true_iff _ _).0 is_first in
+          let k = a - (now.registers.sp - 16) in
+          let small : k < 8 = omega (above, first, is_deep) in
+          let place : a ≡ bottom + k = omega (is_bottom, above) in
+          richer-stored-outside 8 upper (reg half.registers 31) half.bytes a (inl (omega (is_upper, first)))
+          ∙ ap half.bytes place
+          ∙ stored-at 8 bottom (reg now.registers 31) k now.bytes small
+          ∙ no-byte k small)
+        (λ is_second.
+          let second : now.registers.sp - 8 ≤ a = (ltb-eq-false_iff _ _).0 is_second in
+          let k = a - (now.registers.sp - 8) in
+          let small : k < 8 = omega (second, below, is_deep) in
+          let place : a ≡ upper + k = omega (is_upper, second) in
+          ap (pushed now).bytes place
+          ∙ richer-stored-at 8 upper (reg half.registers 31) k half.bytes small
+          ∙ no-byte k small)
+
+-- ## The loop
+
+-- What the process has in a register of symbolic code.
+abbrev pub value : Process → Register → ℕ
+value p r = arm64_program.register p.registers r
+
+-- The end of each turn.
+abbrev pub Repeats : Label → Fragment
+Repeats next =
+    Is (Alu Sub Rsi (Imm (pos 1)))
+    ▹ Is (Alu Cmp Rsi (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf NotEqual) next
+
+push-keeps : (p : Process) (r : Register)
+    → (pushed (view p)).registers.x (number r) % 2 ^ 64 ≡ value p r
+push-keeps p r = rw (is_no_hole r) refl
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image)
+    (reads_image : (address n : ℕ) → image.bytes address ≡ some n → readable address ≡ true) where
+  record HasTurned (left : ℕ) (now : Process) (last : Core) : Type 0 where
+    pub bytes : last.bytes ≡ now.bytes
+    pub registers : (r : Register) → last.register r ≡ cond (eqb (number r) (number Rsi)) left (value now r)
+
+  -- At its end it goes back, or on.
+  abbrev Turns : Label → Fragment → (left : ℕ) → (now : Process) → (pc : ℕ) → Core → Type 0
+  Turns next Rest left now pc last =
+      ((pc ≡ label_address at next) × ¬ (left ≡ 0) × HasTurned left now last)
+      ⊎ ((left ≡ 0) × GoesOn at Rest (HasTurned left now) pc last)
+
+  turns : {Rest : Fragment} (next : Label) (left : ℕ) (now : Process)
+      → value now Rsi ≡ left + 1
+      → Performs (task_to {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          (Turns next Rest left now)) (Repeats next ▹ Rest)
+          (core_of arm64_program (view now))
+  turns next left now is_count =
+      subtracts left refl (omega only is_count)
+      ◀ λ _. plainly
+      ◀ branches_to next refl
+          (λ more. stops (inl (
+            refl,
+            (λ none_left. absurd (grind_qf only (more, none_left))),
+            record { bytes = refl; registers = λ _. refl })))
+          (λ ended. record {
+            from = λ code. stops (inr (
+              grind_qf only ended,
+              record { to = _; code = code; holds = record { bytes = refl; registers = λ _. refl } }));
+          })
+
+  -- SP is `size` lower, and what it passed is zero.
+  pub record HasPushed (size : ℕ) (p q : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) q
+    pub same : q ≡ running_with p q.registers q.bytes
+    pub sp : q.registers.sp + size ≡ p.registers.sp
+    pub registers : (r : Register) → eqb (number r) (number Rsi) ≡ false → value q r ≡ value p r
+    pub zeros : (a : ℕ) → q.registers.sp ≤ a → a < p.registers.sp → q.bytes a ≡ 0
+    pub others : (a : ℕ) → (a < q.registers.sp) ⊎ (p.registers.sp ≤ a) → q.bytes a ≡ p.bytes a
+
+  still : {p q : Process} → q ≡ running_with p q.registers q.bytes
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → (registers : Registers) (bytes : Bytes) → Along (running_with q registers bytes)
+  still same along registers bytes =
+      subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same)) (along registers bytes)
+
+  mod _ {Rest : Fragment} {middle to : ℕ} (next : Label) (start : ℕ) (is_start : label_address at next ≡ start)
+      (words : HasWords image start push_words) (repeats : Repeats next at (start + 8) middle) (rest : Rest at middle to)
+      (is_aligned : start % 4 ≡ 0) (is_low : start + 8 < 2 ^ 47) where
+    abbrev WhereNext : (left pc : ℕ) → Type 0
+    WhereNext left pc =
+        ((pc ≡ start) × ¬ (left ≡ 0)) ⊎ ((left ≡ 0) × (end : ℕ) × Rest at pc end)
+
+    one_turn : (left : ℕ) (p : Process)
+        → Agrees image (plain readable writable) p
+        → p.registers.pc ≡ start
+        → value p Rsi ≡ left + 1
+        → HasBelow writable p.registers.sp 16
+        → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+        → ProcRuns Along (λ q. HasPushed 16 p q × (value q Rsi ≡ left) × WhereNext left q.registers.pc) p
+    one_turn left p agrees is_at is_count room along =
+        let now = view p in
+        then-runs
+          (bridge-keeps now
+            (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ pushed now} push-means
+              start now words is_at is_aligned is_low (push-may {readable = readable} {writable = writable} now room) refl)
+            p refl agrees along)
+          λ q (agrees_there, is, same).
+            let q_at : q.registers.pc ≡ start + 8 =
+                ap (λ (c : Cpu Registers). c.registers.pc) is ∙ all-pc push-means start now is_at is_low in
+            let q_sp : q.registers.sp + 16 ≡ p.registers.sp =
+                ap (λ (c : Cpu Registers). c.registers.sp + 16) is ∙ push-sp now room.is_deep room.is_low in
+            let q_keeps : (r : Register) → value q r ≡ value p r =
+                λ r. ap (λ (c : Cpu Registers). c.registers.x (number r) % 2 ^ 64) is ∙ push-keeps p r in
+            weaken-runs
+              (λ last stands.
+                let turned : HasTurned left q stands.core = elim stands.there [
+                  | inl (_, _, it) ↦ it
+                  | inr (_, goes) ↦ goes.holds
+                ] in
+                let l_reads : (r : Register) → value last r ≡ cond (eqb (number r) (number Rsi)) left (value q r) =
+                    λ r. ap (λ (f : Register → ℕ). f r) stands.shows.register ∙ turned.registers r in
+                let l_bytes : (a : ℕ) → last.bytes a ≡ q.bytes a =
+                    λ a. ap (λ (f : ℕ → ℕ). f a) (stands.bytes ∙ turned.bytes) in
+                let q_bytes : (a : ℕ) → q.bytes a ≡ (pushed now).bytes a =
+                    λ a. ap (λ (c : Cpu Registers). c.bytes a) is in
+                (record {
+                   agrees = stands.agrees;
+                   same = stands.same ∙ ap (λ (r : Process). running_with r last.registers last.bytes) same;
+                   sp = ap (λ (n : ℕ). n + 16) stands.sp ∙ q_sp;
+                   registers = λ r other. l_reads r ∙ rw other (q_keeps r);
+                   zeros = λ a above below.
+                       l_bytes a ∙ q_bytes a
+                       ∙ push-zeros now room.is_deep room.is_low a (omega (stands.sp, q_sp, above)) below;
+                   others = λ a apart.
+                       l_bytes a ∙ q_bytes a
+                       ∙ push-outside now room.is_deep room.is_low a (omega (stands.sp, q_sp, apart));
+                 },
+                 l_reads Rsi,
+                 elim stands.there [
+                   | inl (back, some_left, _) ↦ inl (stands.shows.is_at ∙ back ∙ is_start, some_left)
+                   | inr (none_left, goes) ↦
+                       inr (none_left, goes.to, subst (λ pc. Rest at pc goes.to) (sym stands.shows.is_at) goes.code)
+                 ]))
+              (performs_code at has_code reads_image q agrees_there
+                (record { middle = middle; first = repeats; rest = rest }) q_at (still {p = p} {q = q} same along)
+                (turns {Rest = Rest} next left q (q_keeps Rsi ∙ is_count)))
+
+    -- It pushes as many times as RSI says.
+    pub pushes : (left : ℕ) (p : Process)
+        → Agrees image (plain readable writable) p
+        → p.registers.pc ≡ start
+        → value p Rsi ≡ left + 1
+        → HasBelow writable p.registers.sp (16 * (left + 1))
+        → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+        → ProcRuns Along (λ q. HasPushed (16 * (left + 1)) p q × (end : ℕ) × Rest at q.registers.pc end) p
+    pushes zero p agrees is_at is_count room along =
+        weaken-runs
+          (λ q (made, _, onward). elim onward [
+            | inl (_, some_left) ↦ absurd (some_left refl)
+            | inr (_, end, code) ↦ (made, end, code)
+          ])
+          (one_turn zero p agrees is_at is_count room along)
+    pushes (suc left) p agrees is_at is_count room along =
+        then-runs
+          (one_turn (suc left) p agrees is_at is_count
+            (record {
+              is_deep = omega room.is_deep;
+              is_low = room.is_low;
+              is_aligned = room.is_aligned;
+              each = λ a above below. room.each a (omega above) below;
+            })
+            along)
+          λ q (made, has_left, onward).
+            let q_at : q.registers.pc ≡ start = elim onward [
+              | inl (back, _) ↦ back
+              | inr (none_left, _, _) ↦ absurd (omega none_left)
+            ] in
+            weaken-runs
+              (λ last (more, end, code).
+                (record {
+                   agrees = more.agrees;
+                   same = more.same ∙ ap (λ (r : Process). running_with r last.registers last.bytes) made.same;
+                   sp = omega (more.sp, made.sp);
+                   registers = λ r other. more.registers r other ∙ made.registers r other;
+                   zeros = λ a above below.
+                       cond-split (ltb a q.registers.sp)
+                         (λ is_new. more.zeros a above ((ltb-eq-true_iff _ _).0 is_new))
+                         (λ is_old.
+                           let old : q.registers.sp ≤ a = (ltb-eq-false_iff _ _).0 is_old in
+                           more.others a (inr old) ∙ made.zeros a old below);
+                   others = λ a apart.
+                       more.others a (omega (made.sp, apart)) ∙ made.others a (omega (more.sp, apart));
+                 },
+                 end, code))
+              (pushes left q made.agrees q_at (has_left ∙ omega)
+                (record {
+                  is_deep = omega (made.sp, room.is_deep);
+                  is_low = omega (made.sp, room.is_low);
+                  is_aligned = omega (made.sp, room.is_aligned);
+                  each = λ a above below. room.each a (omega (made.sp, above)) (omega (made.sp, below));
+                })
+                (still {p = p} {q = q} made.same along))

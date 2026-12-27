@@ -1,0 +1,121 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A call that the start makes of a function that answers for the thread alone: from the block's first word to its end.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Callee, Own, Process, running_with, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.assembler.types use Rax, instruction-Register as Register
+from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Carry use HasStack, Reaches, carry-along, onward, words-low
+from Rattle.macos_hosted.specs.Lemmas.Fragments use block-layout
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
+from Rattle.macos_hosted.specs.Lemmas.Pushing use value
+from Rattle.macos_hosted.specs.Lemmas.Reply use replies
+from Rattle.macos_hosted.specs.Lemmas.Request use
+    ArrivedWith, arrived-room, moved, plain-arrives
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
+from Rattle.runtime.specs.Kernel use CallsHost
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Image, plain
+from native.Bool use eqb
+from std.Bool use Bool, false
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- ## A question
+
+  -- The code goes on as `Rest`, with an answer in RAX. All else is as it was, but R11, the stack that the call used, and what
+  -- `leaves` says of the process.
+  pub record Asked (Rest : Fragment) (leaves : Process → Process) (Answers : ℕ → Type 0) (p f : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at f.registers.pc to
+    pub is_aligned : f.registers.pc % 4 ≡ 0
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with (leaves p) f.registers f.bytes
+    pub sp : f.registers.sp ≡ p.registers.sp
+    pub answer : Answers (value f Rax)
+    pub registers : (r : Register) → eqb (number r) 0 ≡ false → eqb (number r) 11 ≡ false → value f r ≡ value p r
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp - 128 - p.frame_room) ⊎ (p.registers.sp ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  pub asks : {Rest : Fragment} {from to : ℕ} (slot : ℕ) (own : Own) (leaves : Process → Process) (Answers : ℕ → Type 0)
+      (p : Process)
+      → slot < 4096
+      → IsSlotLoad slot
+      → Reaches image at p.bound slot own
+      → Agrees image (plain readable writable) p
+      → HasStack readable writable p.registers.sp p.pages p.frame_room
+      → (CallsHost slot [] Any ▹ Rest) at from to
+      → p.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with (leaves p) registers bytes))
+      -- `leaves` looks at no register and at no byte.
+      → ((q : Process) → q ≡ running_with p q.registers q.bytes
+          → (registers : Registers) (bytes : Bytes)
+          → running_with (leaves q) registers bytes ≡ running_with (leaves p) registers bytes)
+      -- What the function does.
+      → ((P : Process → Type 0) (q : Process)
+          → ArrivedWith image readable writable 0 (λ n. moved p.registers n) from (Callee.own own) p q
+          → HasRoom q → Along q
+          → ((a : Process) → a ≡ running_with (leaves q) a.registers a.bytes → Answers (word_from a)
+              → Came image nothing_gone (plain readable writable) q q.bytes a → ProcRuns Along P a)
+          → ProcRuns Along P q)
+      → ProcRuns Along (Asked Rest leaves Answers p) p
+  asks {Rest} {from} {to} slot own leaves Answers p few decodes reaches agrees stack code is_at aligned along along_after
+      looks_at_neither serves =
+      let laid = block-layout {image = image} {at = at} {slot = slot} {changes = []} {answer = Any} has_code few refl code.first in
+      let low : code.middle < 2 ^ 47 = words-low {at = at} code.first.rest.rest.rest.rest.rest in
+      let deep = stack.writes.is_deep in
+      plain-arrives {image = image} {readable = readable} {writable = writable} {at = at} slot Any reaches.function
+        (Callee.own own) p agrees has_code reads_image laid decodes is_at aligned (omega only (laid.ends, low)) stack.writes
+        reaches.holds reaches.is_bound along
+        λ q arrived.
+          serves _ q arrived (arrived-room arrived stack.frame)
+            (subst Along (sym arrived.same) (along q.registers q.bytes))
+            λ a done answered came.
+              let same : a ≡ running_with (leaves p) a.registers a.bytes =
+                  done ∙ looks_at_neither q arrived.same a.registers a.bytes in
+              weaken-runs
+                (λ f served. record {
+                  to = to;
+                  code = subst (λ pc. Rest at pc to) (sym served.is_at) code.rest;
+                  is_aligned = omega only (served.is_at, laid.ends, aligned);
+                  agrees = served.agrees;
+                  same = onward {p = leaves p} {q = a} {last = f} same served.same;
+                  sp = served.sp ∙ omega only stack.is_low;
+                  answer = subst Answers (sym (ap (λ (n : ℕ). n % 2 ^ 64) served.answer)) answered;
+                  registers = λ r. served.registers (number r) (number-lt r);
+                  bytes = λ c small may apart.
+                      served.bytes c small may (omega only (apart, stack.is_low))
+                      ∙ ap (λ (g : ℕ → ℕ). g c) arrived.bytes
+                      ∙ save-outside (view p) c deep stack.writes.is_low (omega only (apart, stack.is_low));
+                })
+                (replies p q a a laid aligned low stack.reads stack.writes
+                  (record {
+                    sp = arrived.sp;
+                    frame_room = ap (λ (r : Process). r.frame_room) arrived.same;
+                    errno_at = ap (λ (r : Process). r.errno_at) arrived.same;
+                    returns = arrived.back;
+                  })
+                  (λ c _ _. ap (λ (g : ℕ → ℕ). g c) arrived.bytes) came
+                  (record {
+                    agrees = came.agrees;
+                    same = ap (λ s. record a { activity = s }) came.agrees.is_running;
+                    is_at = came.keeps.returns_to ∙ arrived.back ∙ omega only;
+                    sp = refl;
+                    bytes = λ _ _ _ _. refl;
+                  })
+                  (carry-along {Along = Along} {p = leaves p} {q = a} same along_after))

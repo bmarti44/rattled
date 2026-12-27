@@ -1,0 +1,70 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the runtime's calls need of a process, and how it carries over to a later one that differs only in registers and memory.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Callee, Own, Pages, Process, Writable, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays
+from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.runtime.specs.Kernel use Words
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use range
+from std.Bool use Bool
+from std.List use List
+from std.Option use Option, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The stack below SP: 128 bytes for the save, and the function's frame below them.
+pub record HasStack (readable writable : ℕ → Bool) (sp : ℕ) (pages : Pages) (frame_room : ℕ) : Type 0 where
+  pub is_low : sp < 2 ^ 47
+  pub reads : HasBytes readable sp
+  pub writes : HasBytes writable sp
+  pub frame : Writable pages (range (sp % 2 ^ 64 - 128 - frame_room) frame_room)
+
+-- The table's slot has the address of this function.
+pub record Reaches (image : Image) (at : Placement) (bound : (address : ℕ) → Option Callee) (slot : ℕ) (own : Own)
+    : Type 0 where
+  pub function : ℕ
+  pub holds : SlotHolds image (table_at at + 8 * slot) function
+  pub is_bound : bound function ≡ some (Callee.own own)
+
+pub words-low : {ws : List ℕ} {at : Placement} {from to : ℕ} → Words ws at from to → to < 2 ^ 47
+words-low (loaded, ends_at) = omega (loaded.has_text.in_user_space, ends_at)
+
+pub carry-stack : {readable writable : ℕ → Bool} {p q : Process}
+    → q ≡ running_with p q.registers q.bytes
+    → q.registers.sp ≡ p.registers.sp
+    → HasStack readable writable p.registers.sp p.pages p.frame_room
+    → HasStack readable writable q.registers.sp q.pages q.frame_room
+carry-stack {readable} {writable} {p} {q} same sp stack =
+    subst (λ r. HasStack readable writable q.registers.sp r.pages r.frame_room) (sym same)
+      (subst (λ s. HasStack readable writable s p.pages p.frame_room) (sym sp) stack)
+
+pub carry-slot : {image : Image} {at : Placement} {slot : ℕ} {own : Own} {p q : Process}
+    → q ≡ running_with p q.registers q.bytes → Reaches image at p.bound slot own → Reaches image at q.bound slot own
+carry-slot {image} {at} {slot} {own} same slot_at = subst (λ r. Reaches image at r.bound slot own) (sym same) slot_at
+
+pub carry-along : {Along : Process → Type 0} {p q : Process}
+    → q ≡ running_with p q.registers q.bytes
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+    → (registers : Registers) (bytes : Bytes) → Along (running_with q registers bytes)
+carry-along {Along} same along registers bytes =
+    subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same)) (along registers bytes)
+
+pub carry-stays : {readable writable : ℕ → Bool} {p q : Process} (c : ℕ)
+    → q ≡ running_with p q.registers q.bytes
+    → Stays (plain readable writable) p.errno_at c
+    → Stays (plain readable writable) q.errno_at c
+carry-stays {readable} {writable} c same stays =
+    subst (λ (r : Process). Stays (plain readable writable) r.errno_at c) (sym same) stays
+
+pub onward : {p q last : Process}
+    → q ≡ running_with p q.registers q.bytes
+    → last ≡ running_with q last.registers last.bytes
+    → last ≡ running_with p last.registers last.bytes
+onward {last = last} same more = more ∙ ap (λ (r : Process). running_with r last.registers last.bytes) same

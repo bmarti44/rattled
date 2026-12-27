@@ -1,0 +1,287 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The start's first words: they keep where dyld put the two lists, and have macOS deliver the signals of a fault, which
+-- whoever started the process may have blocked.
+
+from Arm64.Decode use Index, Instr, Logic, Size, decode
+from Arm64.Execute use Bytes, signed, stored, wrap
+from Arm64.State use Registers, base, reg
+from MacosProcess.Process use Own, Process, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.assembler.types use R13, Rbx, Rdi, Rdx, Rsi
+from Rattle.macos_hosted.specs.Lemmas.Asking use asks
+from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    IsSlotLoad, Means, after_all, all-pc, all-run, and_then, no_more, save-outside, stack-aligned
+from Rattle.macos_hosted.specs.Lemmas.Carry use
+    HasStack, Reaches, carry-along, carry-slot, carry-stays, onward, words-low
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-unblock
+from Rattle.macos_hosted.specs.Lemmas.Memory use four-bytes, stored-at
+from Rattle.macos_hosted.specs.Lemmas.Pushing use value
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.runtime.specs.Kernel use KeepsFirstStack, Words
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use overlap, range
+from native.Bits use zero-bit_or
+from native.Bool use ltb-eq-false_iff
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A function's frame reaches no byte above it.
+frame-below : (sp room at size : ℕ) → (room ≤ sp) × (sp ≤ at) → overlap (range (sp - room) room) (range at size) ≡ false
+frame-below sp room at size above = (ltb-eq-false_iff _ _).1 (omega above)
+
+-- ## The words
+
+abbrev keep_words : List ℕ
+keep_words = [ 0xD100_2023, 0xAA02_03ED ]
+
+abbrev set_words : List ℕ
+set_words = [ 0xD280_C310, 0xF81F_0FF0, 0x9100_03E6, 0xD280_0047, 0xD280_0002 ]
+
+abbrev keeps_lists : List Instr
+keeps_lists = [ Instr.sub_immediate 3 1 8, Instr.logic Logic.orr 13 31 2 ]
+
+abbrev pushes_set : List Instr
+pushes_set = [
+  Instr.movz 16 0x618 0, Instr.str Size.bits64 Index.pre 16 31 496, Instr.from_sp 6, Instr.movz 7 2 0, Instr.movz 2 0 0
+]
+
+abbrev forgets_set : List Instr
+forgets_set = [ Instr.ldr Size.bits64 Index.post 16 31 16 ]
+
+keep-means : Means keep_words keeps_lists
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+keep-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+
+set-means : Means set_words pushes_set
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+set-means =
+    and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl)
+      (and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more))))
+
+forget-means : Means [ 0xF841_07F0 ] forgets_set
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+forget-means = and_then refl refl (λ s. refl) no_more
+
+slot-21 : IsSlotLoad 21
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+slot-21 = refl
+
+-- The stack that the start may use: from `bottom` up to SP.
+pub record HasDepth (readable writable : ℕ → Bool) (bottom sp : ℕ) : Type 0 where
+  pub is_low : sp < 2 ^ 47
+  pub is_aligned : sp % 16 ≡ 0
+  pub is_in_order : bottom ≤ sp
+  pub reads : (a : ℕ) → bottom ≤ a → a < sp → readable a ≡ true
+  pub writes : (a : ℕ) → bottom ≤ a → a < sp → writable a ≡ true
+
+-- A call fits if there are 128 bytes for its save, and the function's frame below them.
+pub stack-of : {image : Image} {readable writable : ℕ → Bool} {bottom sp : ℕ} {p : Process}
+    → Agrees image (plain readable writable) p
+    → HasDepth readable writable bottom sp
+    → bottom + 128 + p.frame_room ≤ sp
+    → HasStack readable writable sp p.pages p.frame_room
+stack-of {bottom = bottom} {sp = sp} {p = p} agrees depth fits =
+    let low = depth.is_low in
+    record {
+      is_low = low;
+      reads = record {
+        is_deep = omega only (low, fits);
+        is_low = omega only low;
+        is_aligned = depth.is_aligned;
+        each = λ a above below. depth.reads a (omega only (low, fits, above)) (omega only (low, below));
+      };
+      writes = record {
+        is_deep = omega only (low, fits);
+        is_low = omega only low;
+        is_aligned = depth.is_aligned;
+        each = λ a above below. depth.writes a (omega only (low, fits, above)) (omega only (low, below));
+      };
+      frame = λ i inside.
+          (agrees.writes (sp % 2 ^ 64 - 128 - p.frame_room + i)
+            (depth.writes _ (omega only (low, fits)) (omega only (low, fits, inside)))).0;
+    }
+
+abbrev pub unblocked : Process → Process
+unblocked p = record p { blocks_traps = false }
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- Where the lists are is in RBX, as Linux's stack would have it, and in R13.
+  pub record KeepsLists (Rest : Fragment) (p f : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at f.registers.pc to
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with (unblocked p) f.registers f.bytes
+    pub sp : f.registers.sp ≡ p.registers.sp
+    pub arguments : value f Rbx ≡ p.registers.x 1 % 2 ^ 64 - 8
+    pub environment : value f R13 ≡ p.registers.x 2 % 2 ^ 64
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp - 144 - p.frame_room) ⊎ (p.registers.sp ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  pub keeps-lists : {Rest : Fragment} {from to : ℕ} (bottom : ℕ) (p : Process)
+      → Reaches image at p.bound 21 Own.unblock
+      → 8 ≤ p.registers.x 1 % 2 ^ 64
+      → Agrees image (plain readable writable) p
+      → HasDepth readable writable bottom p.registers.sp
+      → bottom + 144 + p.frame_room ≤ p.registers.sp
+      → (KeepsFirstStack ▹ Rest) at from to
+      → p.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with (unblocked p) registers bytes))
+      → ProcRuns Along (KeepsLists Rest p) p
+  keeps-lists {Rest} {from} {to} bottom p reaches some_room agrees depth fits code is_at aligned along along_after =
+      let sp = p.registers.sp in
+      let low = depth.is_low in
+      let top = sp - 16 in
+      let now = view p in
+      let kept = after_all keeps_lists now in
+      let set = after_all pushes_set kept in
+      let blocks = code.first.rest.rest in
+      let (words1, ends1) = words-words {image = image} {at = at} has_code (are-words keep_words refl) code.first.first in
+      let (words2, ends2) = words-words {image = image} {at = at} has_code (are-words set_words refl) code.first.rest.first in
+      let (_, ends3) = words-words {image = image} {at = at} has_code (are-words [ 0xF841_07F0 ] refl) blocks.rest in
+      let laid = block-layout {image = image} {at = at} {slot = 21} {changes = []} {answer = Any} has_code (omega only) refl
+            blocks.first in
+      let low_end = words-low {at = at} blocks.rest in
+      let kept_pc : kept.registers.pc ≡ code.first.middle =
+          all-pc keep-means from now is_at (omega only (ends1, ends2, laid.ends, ends3, low_end)) ∙ omega only ends1 in
+      let set_pc : set.registers.pc ≡ code.first.rest.middle =
+          all-pc set-means code.first.middle kept kept_pc (omega only (ends1, ends2, laid.ends, ends3, low_end))
+          ∙ omega only ends2 in
+      let set_sp : set.registers.sp ≡ top = omega only (low, fits) in
+      let top_depth : HasDepth readable writable bottom top = record {
+            is_low = omega only low;
+            is_aligned = omega only (depth.is_aligned, fits);
+            is_in_order = omega only fits;
+            reads = λ a above below. depth.reads a above (omega only below);
+            writes = λ a above below. depth.writes a above (omega only below);
+          } in
+      then-runs
+        (bridge-keeps now
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ kept} keep-means from now words1
+            is_at aligned (omega only (ends1, ends2, laid.ends, ends3, low_end)) (tt, (tt, tt)) refl)
+          p refl agrees along)
+        λ q1 (agrees1, is1, same1).
+      then-runs
+        (bridge-keeps kept
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ set} set-means code.first.middle
+            kept words2 kept_pc (omega only (ends1, aligned)) (omega only (ends1, ends2, laid.ends, ends3, low_end))
+            (tt,
+             ((record {
+                 each = λ a above below.
+                     depth.writes a (omega only (low, fits, above)) (omega only (low, fits, below));
+                 is_low = omega only (low, fits);
+               },
+               stack-aligned kept.registers depth.is_aligned,
+               tt),
+              (tt, (tt, (tt, tt)))))
+            refl)
+          q1 is1 agrees1 (carry-along {Along = Along} {p = p} {q = q1} same1 along))
+        λ q2 (agrees2, is2, more2).
+      let same2 : q2 ≡ running_with p q2.registers q2.bytes = onward {p = p} {q = q1} {last = q2} same1 more2 in
+      let sp2 : q2.registers.sp ≡ top = ap (λ (c : Cpu Registers). c.registers.sp) is2 ∙ set_sp in
+      let frame2 : q2.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same2 in
+      let bytes2 : (c : ℕ) → q2.bytes c ≡ stored 8 top 0x618 p.bytes c =
+          λ c. ap (λ (it : Cpu Registers). it.bytes c) is2
+              ∙ ap (λ (a : ℕ). stored 8 a 0x618 p.bytes c)
+                  {x = wrap (base kept.registers 31 + signed 9 496)} (omega only (low, fits)) in
+      let x1 : value q2 Rsi ≡ top =
+          ap (λ (c : Cpu Registers). c.registers.x 6 % 2 ^ 64) is2 ∙ omega only (low, fits) in
+      let x0 : value q2 Rdi ≡ 2 = ap (λ (c : Cpu Registers). c.registers.x 7 % 2 ^ 64) is2 in
+      let x2 : value q2 Rdx ≡ 0 = ap (λ (c : Cpu Registers). c.registers.x 2 % 2 ^ 64) is2 in
+      then-runs
+        (asks at has_code reads_image {Rest = Words [ 0xF841_07F0 ] ▹ Rest} 21 Own.unblock unblocked (λ _. Unit) q2 (omega only)
+          slot-21 (carry-slot {p = p} {q = q2} same2 reaches) agrees2
+          (subst (λ s. HasStack readable writable s q2.pages q2.frame_room) (sym sp2)
+            (stack-of agrees2 top_depth (omega only (frame2, fits))))
+          (record {
+            middle = blocks.middle;
+            first = blocks.first;
+            rest = record { middle = code.middle; first = blocks.rest; rest = code.rest };
+          })
+          (ap (λ (c : Cpu Registers). c.registers.pc) is2 ∙ set_pc) (omega only (ends1, ends2, aligned))
+          (carry-along {Along = Along} {p = p} {q = q2} same2 along)
+          (λ registers bytes.
+            subst Along (sym (ap (λ (r : Process). running_with (unblocked r) registers bytes) same2)) (along_after registers bytes))
+          (λ _ same registers bytes. ap (λ (r : Process). running_with (unblocked r) registers bytes) same)
+          (λ P q arrived room along_q rest.
+            let top_low : top + 16 ≡ sp = omega only fits in
+            let low2 : q2.registers.sp % 2 ^ 64 ≡ top = omega only (sp2, low, top_low) in
+            let first : reg q.registers 1 ≡ top = arrived.arguments 1 (omega only) ∙ x1 in
+            let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same ∙ frame2 in
+            let is_set : (k : ℕ) → k < 4 → q.bytes (reg q.registers 1 + k) ≡ 0x618 / 256 ^ k % 256 =
+                λ k early.
+                  ap (λ (a : ℕ). q.bytes (a + k)) first
+                  ∙ ap (λ (g : ℕ → ℕ). g (top + k)) arrived.bytes
+                  ∙ save-outside (view q2) (top + k) (omega only (low2, top_low, fits)) (omega only (low2, low, top_low))
+                      (inr (omega only low2))
+                  ∙ bytes2 (top + k)
+                  ∙ stored-at 8 top 0x618 k p.bytes (omega only early) in
+            calls-unblock arrived.agrees room along_q
+              (ap (λ (n : ℕ). n % 2 ^ 32) (arrived.arguments 0 (omega only) ∙ x0)) (arrived.arguments 2 (omega only) ∙ x2)
+              (λ i inside.
+                (arrived.agrees.reads (reg q.registers 1 + i)
+                  (depth.reads _ (omega only (first, fits)) (omega only (first, top_low, inside)))).0)
+              (rw (frame-below (q.registers.sp % 2 ^ 64) q.frame_room (reg q.registers 1) 4
+                    (omega only (first, arrived.sp, low2, frame_q, fits))) refl)
+              (four-bytes (reg q.registers 1) 0x618 q.bytes is_set) arrived.is_bound
+              λ a is came. rest a is tt came))
+        λ q3 asked.
+      let same3 : q3 ≡ running_with (unblocked p) q3.registers q3.bytes =
+          asked.same ∙ ap (λ (r : Process). running_with (unblocked r) q3.registers q3.bytes) same2 in
+      let sp3 : q3.registers.sp ≡ top = asked.sp ∙ sp2 in
+      let (words3, ends4) = words-words {image = image} {at = at} has_code (are-words [ 0xF841_07F0 ] refl) asked.code.first in
+      let low3 : q3.registers.pc + 4 * 1 < 2 ^ 47 = omega only (ends4, words-low {at = at} asked.code.first) in
+      weaken-runs
+        (λ f (agrees4, is4, more4). record {
+          to = asked.to;
+          code = subst (λ pc. Rest at pc asked.to)
+              (ends4 ∙ sym (ap (λ (c : Cpu Registers). c.registers.pc) is4
+                ∙ all-pc forget-means q3.registers.pc (view q3) refl low3)) asked.code.rest;
+          agrees = agrees4;
+          same = onward {p = unblocked p} {q = q3} {last = f} same3 more4;
+          sp = ap (λ (c : Cpu Registers). c.registers.sp) is4 ∙ omega only (sp3, low, fits);
+          arguments =
+              ap (λ (c : Cpu Registers). c.registers.x 3 % 2 ^ 64) is4
+              ∙ asked.registers Rbx refl refl
+              ∙ ap (λ (c : Cpu Registers). c.registers.x 3 % 2 ^ 64) is2
+              ∙ omega only some_room;
+          environment =
+              ap (λ (c : Cpu Registers). c.registers.x 13 % 2 ^ 64) is4
+              ∙ asked.registers R13 refl refl
+              ∙ ap (λ (c : Cpu Registers). c.registers.x 13 % 2 ^ 64) is2
+              ∙ ap (λ (n : ℕ). n % 2 ^ 64) (zero-bit_or (p.registers.x 2 % 2 ^ 64))
+              ∙ omega only;
+          bytes = λ c small may apart.
+              ap (λ (it : Cpu Registers). it.bytes c) is4
+              ∙ asked.bytes c small (carry-stays {readable = readable} {writable = writable} {p = p} {q = q2} c same2 may)
+                  (omega only (sp2, frame2, apart, fits))
+              ∙ bytes2 c
+              ∙ stored-outside 8 top 0x618 p.bytes c (omega only (apart, fits));
+        })
+        (bridge-keeps (view q3)
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_all forgets_set (view q3)}
+            forget-means q3.registers.pc (view q3) words3 refl asked.is_aligned low3
+            ((record {
+                each = λ a above below.
+                    depth.reads a (omega only (sp3, low, fits, above)) (omega only (sp3, low, fits, below));
+                is_low = omega only (sp3, low);
+              },
+              stack-aligned q3.registers (omega only (sp3, depth.is_aligned, fits)),
+              tt),
+             tt)
+            refl)
+          q3 refl asked.agrees
+          (λ registers bytes.
+            subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same3)) (along_after registers bytes)))

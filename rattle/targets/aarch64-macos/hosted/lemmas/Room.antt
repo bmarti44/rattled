@@ -1,0 +1,332 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The start's room for the copy: SP goes down by as much as the copy takes, and what it passes is zero. If too little of the
+-- stack would be left, the start goes to the message about it instead, before it has written anything.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use
+    Fragment, Is, Placement, RefersToSymbol, from_far, from_near, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes, encode, number, words_of
+from Rattle.assembler.specs.Follows use HasCode, core_of
+from Rattle.assembler.specs.Lemmas.Running use starts_low
+from Rattle.assembler.specs.Lemmas.Runs use
+    Performs, RunsFrom, Task, adds, finds, goes_on, loads_far, plainly, stops, symbol_is_low, ◌◀◌
+from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Machine use Core, compute, is_known, set_register, test
+from Rattle.assembler.types use
+    Above, Add, Alu, Cmp, Imm, JumpIf, Lea, R12, R13, R14, Rax, Rbx, Rcx, Reg, Rsi, ShiftImm, Shr,
+    instruction-Condition as Condition, instruction-Instruction as Instruction, instruction-Register as Register
+from Rattle.macos_hosted.specs.Lemmas.Calling use Means, after_all, all-pc, all-run, and_then, no_more
+from Rattle.macos_hosted.specs.Lemmas.Carry use carry-along, onward
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, code-length, words-words
+from Rattle.macos_hosted.specs.Lemmas.Pushing use Repeats, push_words, pushes, value
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
+from Rattle.object.types use Overflow, symbol-Symbol as Symbol
+from Rattle.runtime.specs.Kernel use Words
+from Rattle.runtime.specs.Launch use MakesRoom, PushesZeros
+from Rattle.runtime.specs.Routines use offset_from
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleIntegers.Integer use pos
+from native.Bool use eqb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Two more rules for symbolic code
+
+-- A conditional jump to a symbol. Through a stub it changes RAX.
+branches_out : {task : Task} {Rest : Fragment} {s : Core} {c : Condition} {symbol : Symbol}
+    → is_known c s.flags ≡ true
+    → (test c s.flags ≡ true
+        → (last : Core)
+        → last.bytes ≡ s.bytes
+        → RunsFrom task (task.site.at.image.address symbol) last)
+    → (test c s.flags ≡ false → Performs task Rest s)
+    → Performs task (RefersToSymbol (JumpIf c) symbol ▹ Rest) s
+branches_out {task} {Rest} {s} {c} {symbol} known leaves stays = record {
+  from = λ code.
+      let target = task.site.at.image.address symbol in
+      let low : IsUserAddress target = symbol_is_low task.site.at.image symbol in
+      let either : (place : ℕ)
+          → (test c s.flags ≡ true → RunsFrom task place s)
+          → (b : Bool)
+          → test c s.flags ≡ b
+          → RunsFrom task (cond b place code.middle) s =
+        λ place taken. elim [ true ↦ taken | false ↦ λ fails. (stays fails).from code.rest ] in
+      elim code.first [
+        | from_near (_, is, lands) ↦
+            goes_on task.site.has_code is (rw lands low, known) tt
+              λ _. rw lands (either target (λ holds. leaves holds s refl) _ refl)
+        | from_far far ↦
+            let (_, is, lands) = far.leaves in
+            goes_on task.site.has_code is (rw lands (starts_low far.goes_on.first), known) tt
+              λ _. rw lands (either far.stub
+                (λ holds.
+                  loads_far task far.goes_on.first
+                    (goes_on task.site.has_code far.goes_on.rest low tt
+                      λ _. leaves holds (set_register Rax target s) refl))
+                _ refl)
+      ];
+}
+
+shifts_by_four : {task : Task} {Rest : Fragment} {s : Core} {r : Register}
+    → Performs task Rest (compute r (s.register r / 2 ^ 4) s)
+    → Performs task (Is (ShiftImm Shr r 4) ▹ Rest) s
+shifts_by_four {task} next = record {
+  from = λ code. goes_on task.site.has_code code.first tt tt λ _. next.from code.rest;
+}
+
+-- ## SP in RAX
+
+-- `mov x0, sp`
+abbrev finds_sp : List Instr
+finds_sp = [ Instr.from_sp 0 ]
+
+sp-means : Means [ 0x9100_03E0 ] finds_sp
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+sp-means = and_then refl refl (λ s. refl) no_more
+
+-- An instruction's words end where another word can start.
+ends-aligned : {i : Instruction} {at : Placement} {from to : ℕ} → Is i at from to → to % 4 ≡ 0
+unfolding code_bytes encode
+ends-aligned {i} is = omega only (is.ends, is.is_aligned, code-length (words_of i))
+
+-- The code starts where a word can.
+abbrev Aligned : Fragment → Fragment
+Aligned Rest at from to = (from % 4 ≡ 0) × Rest at from to
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image)
+    (reads_image : (address n : ℕ) → image.bytes address ≡ some n → readable address ≡ true) where
+  -- SP is in RAX, and nothing else has changed.
+  record HasFound (p q : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) q
+    pub same : q ≡ running_with p q.registers q.bytes
+    pub sp : q.registers.sp ≡ p.registers.sp
+    pub rax : value q Rax ≡ p.registers.sp % 2 ^ 64
+    pub registers : (r : Register) → eqb (number r) 0 ≡ false → value q r ≡ value p r
+    pub bytes : (a : ℕ) → q.bytes a ≡ p.bytes a
+
+  finds-sp : {from to : ℕ} (p : Process)
+      → Agrees image (plain readable writable) p
+      → Words [ 0x9100_03E0 ] at from to
+      → p.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (λ q. HasFound p q × (q.registers.pc ≡ to)) p
+  finds-sp {from} {to} p agrees code is_at is_aligned along =
+      let now = view p in
+      let (words, ends) = words-words {image = image} {at = at} has_code (are-words [ 0x9100_03E0 ] refl) code in
+      let low : from + 4 * 1 < 2 ^ 47 = omega only (ends, code.1, code.0.has_text.in_user_space) in
+      weaken-runs
+        (λ q (agrees_there, is, same).
+          (record {
+             agrees = agrees_there;
+             same = same;
+             sp = ap (λ (c : Cpu Registers). c.registers.sp) is;
+             rax = ap (λ (c : Cpu Registers). c.registers.x 0 % 2 ^ 64) is ∙ omega only;
+             registers = λ r other. ap (λ (c : Cpu Registers). c.registers.x (number r) % 2 ^ 64) is ∙ rw other refl;
+             bytes = λ a. ap (λ (c : Cpu Registers). c.bytes a) is;
+           },
+           ap (λ (c : Cpu Registers). c.registers.pc) is ∙ all-pc sp-means from now is_at low ∙ sym ends))
+        (bridge-keeps now
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_all finds_sp now}
+            sp-means from now words is_at is_aligned low (tt, tt) refl)
+          p refl agrees along)
+
+  -- ## The room
+
+  abbrev Follows : Fragment → Fragment
+  Follows Rest = (PushesZeros ▹ Words [ 0x9100_03E0 ]) ▹ Rest
+
+  -- How many times it pushes.
+  abbrev pub turns_for : (total : ℕ) → ℕ
+  turns_for total = (total + 15) / 16
+
+  record HasCounted (total : ℕ) (now : Process) (last : Core) : Type 0 where
+    pub bytes : last.bytes ≡ now.bytes
+    pub count : last.register Rsi ≡ turns_for total
+    pub registers :
+        (last.register Rbx ≡ value now Rbx) × (last.register R12 ≡ value now R12) × (last.register R13 ≡ value now R13)
+        × (last.register R14 ≡ value now R14)
+
+  abbrev pub overflow : ℕ
+  overflow = at.image.address (Symbol.Runtime Overflow)
+
+  abbrev Chooses : Fragment → (total bottom sp : ℕ) → (now : Process) → (pc : ℕ) → Core → Type 0
+  Chooses Rest total bottom sp now pc last =
+      ((pc ≡ overflow) × (sp < bottom + 65552 + total) × (last.bytes ≡ now.bytes))
+      ⊎ ((bottom + 65552 + total ≤ sp) × GoesOn at (Follows Rest) (HasCounted total now) pc last)
+
+  chooses : {Rest : Fragment} (total bottom sp : ℕ) (now : Process)
+      → value now Rsi ≡ total
+      → value now R14 ≡ bottom
+      → value now Rax ≡ sp
+      → total < 2 ^ 47
+      → bottom < 2 ^ 47
+      → Performs (task_to {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          (Chooses Rest total bottom sp now))
+          ((Is (Lea Rcx (offset_from R14 (pos 65552)))
+             ▹ Is (Alu Add Rcx (Reg Rsi))
+             ▹ Is (Alu Cmp Rcx (Reg Rax))
+             ▹ RefersToSymbol (JumpIf Above) (Symbol.Runtime Overflow)
+             ▹ Is (Alu Add Rsi (Imm (pos 15)))
+             ▹ Is (ShiftImm Shr Rsi 4)
+             ▹ PushesZeros
+             ▹ Words [ 0x9100_03E0 ])
+            ▹ Rest)
+          (core_of arm64_program (view now))
+  chooses total bottom sp now is_total is_bottom is_sp few low =
+      finds (bottom + 65552) (omega only (is_bottom, low))
+      ◀ adds (bottom + 65552 + total) refl (omega only (is_total, low, few))
+      ◀ λ _. plainly
+      ◀ branches_out refl
+          (λ above last same.
+            stops (inl (refl, omega only ((ltb-eq-true_iff _ _).0 above, is_sp), same)))
+      ◀ λ fits. adds (total + 15) refl (omega only (is_total, few))
+      ◀ λ _. shifts_by_four
+      ◀ record {
+          from = λ code. stops (inr (
+            omega only ((ltb-eq-false_iff _ _).0 fits, is_sp),
+            record {
+              to = _;
+              code = code;
+              holds = record { bytes = refl; count = refl; registers = (refl, refl, refl, refl) };
+            }));
+        }
+
+  -- What it leaves of the process: SP is lower by the copy's size, rounded up to 16 bytes, and also in RAX.
+  pub record HasRoomFor (total bottom : ℕ) (Rest : Fragment) (p q : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at q.registers.pc to
+    pub agrees : Agrees image (plain readable writable) q
+    pub same : q ≡ running_with p q.registers q.bytes
+    pub sp : q.registers.sp + 16 * turns_for total ≡ p.registers.sp
+    pub leaves : bottom + 65536 ≤ q.registers.sp
+    pub rax : value q Rax ≡ q.registers.sp
+    pub registers :
+        (value q Rbx ≡ value p Rbx) × (value q R12 ≡ value p R12) × (value q R13 ≡ value p R13) × (value q R14 ≡ value p R14)
+    pub zeros : (a : ℕ) → q.registers.sp ≤ a → a < p.registers.sp → q.bytes a ≡ 0
+    pub others : (a : ℕ) → (a < q.registers.sp) ⊎ (p.registers.sp ≤ a) → q.bytes a ≡ p.bytes a
+
+  -- Or it is about to say that the stack is too small.
+  pub record GivesUp (total bottom : ℕ) (p q : Process) : Type 0 where
+    pub is_at : q.registers.pc ≡ overflow
+    pub is_small : p.registers.sp < bottom + 65552 + total
+    pub agrees : Agrees image (plain readable writable) q
+    pub same : q ≡ running_with p q.registers q.bytes
+    pub sp : q.registers.sp ≡ p.registers.sp
+    pub bytes : (a : ℕ) → q.bytes a ≡ p.bytes a
+
+  pub makes-room : {Rest : Fragment} {from to : ℕ} (total bottom : ℕ) (p : Process)
+      → Agrees image (plain readable writable) p
+      → (MakesRoom ▹ Rest) at from to
+      → p.registers.pc ≡ from
+      → value p Rsi ≡ total
+      → value p R14 ≡ bottom
+      → (16 ≤ total) × (total < 2 ^ 47)
+      → (bottom ≤ p.registers.sp) × (p.registers.sp < 2 ^ 47) × (p.registers.sp % 16 ≡ 0)
+      → ((a : ℕ) → bottom ≤ a → a < p.registers.sp → writable a ≡ true)
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (λ q. HasRoomFor total bottom Rest p q ⊎ GivesUp total bottom p q) p
+  makes-room {Rest} {from} total bottom p agrees code is_at is_total is_bottom few stack may_write along =
+      let sp = p.registers.sp in
+      let looks = code.first.rest.first in
+      let first_ends : code.first.middle ≡ from + 4 =
+          (words-words {image = image} {at = at} has_code (are-words [ 0x9100_03E0 ] refl) code.first.first).1 in
+      then-runs (finds-sp p agrees code.first.first is_at (omega only (first_ends, looks.is_aligned)) along)
+        λ q (found, q_at).
+          then-runs
+            (performs_code at has_code reads_image q found.agrees
+              (record { middle = code.middle; first = code.first.rest; rest = code.rest }) q_at
+              (carry-along {Along = Along} {p = p} {q = q} found.same along)
+              (chooses {Rest = Rest} total bottom sp q
+                (found.registers Rsi refl ∙ is_total) (found.registers R14 refl ∙ is_bottom)
+                (found.rax ∙ omega only stack) few.1 (omega only stack)))
+            λ r stands. elim stands.there [
+              | inl (leaves, is_small, same_bytes) ↦
+                  ProcRuns.arrives (inr (record {
+                    is_at = stands.shows.is_at ∙ leaves;
+                    is_small = is_small;
+                    agrees = stands.agrees;
+                    same = onward {p = p} {q = q} {last = r} found.same stands.same;
+                    sp = stands.sp ∙ found.sp;
+                    bytes = λ a. ap (λ (f : ℕ → ℕ). f a) (stands.bytes ∙ same_bytes) ∙ found.bytes a;
+                  }))
+              | inr (fits, goes) ↦
+                  let count = turns_for total - 1 in
+                  let some_turns : count + 1 ≡ turns_for total = omega only few.0 in
+                  let r_same : r ≡ running_with p r.registers r.bytes =
+                      onward {p = p} {q = q} {last = r} found.same stands.same in
+                  let r_sp : r.registers.sp ≡ sp = stands.sp ∙ found.sp in
+                  let r_reads : (other : Register) → value r other ≡ stands.core.register other =
+                      λ other. ap (λ (f : Register → ℕ). f other) stands.shows.register in
+                  let loop = goes.code.first.first in
+                  let binds = loop.code.first in
+                  let body = loop.code.rest in
+                  let (words, words_end) = words-words {image = image} {at = at} has_code (are-words push_words refl) body.first in
+                  let start = loop.code.middle in
+                  let is_start : r.registers.pc ≡ start = stands.shows.is_at ∙ sym binds.0 in
+                  let repeats = subst (λ x. Repeats loop.label at x goes.code.first.middle) words_end body.rest in
+                  let last_jump = body.rest.rest.rest in
+                  let last_aligned : goes.code.first.middle % 4 ≡ 0 = ends-aligned last_jump.1 in
+                  then-runs
+                    (pushes at has_code reads_image {Rest = Aligned (Words [ 0x9100_03E0 ] ▹ Rest)} loop.label start
+                      (binds.1 ∙ sym binds.0) words repeats
+                      (last_aligned,
+                       record { middle = goes.code.middle; first = goes.code.first.rest; rest = goes.code.rest })
+                      (omega only (words_end, body.rest.first.is_aligned))
+                      (omega only (words_end, body.rest.first.has_text.in_user_space))
+                      count r stands.agrees is_start (r_reads Rsi ∙ goes.holds.count ∙ sym some_turns)
+                      (record {
+                        is_deep = omega only (r_sp, some_turns, fits);
+                        is_low = omega only (r_sp, stack);
+                        is_aligned = omega only (r_sp, stack);
+                        each = λ a above below.
+                            may_write a (omega only (above, r_sp, some_turns, fits)) (omega only (below, r_sp));
+                      })
+                      (carry-along {Along = Along} {p = p} {q = r} r_same along))
+                    λ t (made, end, placed).
+                      let is_aligned : t.registers.pc % 4 ≡ 0 = placed.0 in
+                      let tail = placed.1 in
+                      let t_same : t ≡ running_with p t.registers t.bytes =
+                          onward {p = p} {q = r} {last = t} r_same made.same in
+                      then-runs
+                        (finds-sp t made.agrees tail.first refl is_aligned
+                          (carry-along {Along = Along} {p = p} {q = t} t_same along))
+                        λ last (ready, last_at).
+                          let reads : (other : Register) → eqb (number other) 0 ≡ false → eqb (number other) (number Rsi) ≡ false
+                                → value last other ≡ stands.core.register other =
+                              λ other not_rax not_rsi.
+                                ready.registers other not_rax ∙ made.registers other not_rsi ∙ r_reads other in
+                          ProcRuns.arrives (inl (record {
+                            to = end;
+                            code = subst (λ pc. Rest at pc end) (sym last_at) tail.rest;
+                            agrees = ready.agrees;
+                            same = onward {p = p} {q = t} {last = last} t_same ready.same;
+                            sp = omega only (ready.sp, made.sp, r_sp, some_turns);
+                            leaves = omega only (ready.sp, made.sp, r_sp, some_turns, fits);
+                            rax = ready.rax ∙ omega only (ready.sp, made.sp, r_sp, stack);
+                            registers = (
+                              reads Rbx refl refl ∙ goes.holds.registers.0 ∙ found.registers Rbx refl,
+                              reads R12 refl refl ∙ goes.holds.registers.1 ∙ found.registers R12 refl,
+                              reads R13 refl refl ∙ goes.holds.registers.2 ∙ found.registers R13 refl,
+                              reads R14 refl refl ∙ goes.holds.registers.3 ∙ found.registers R14 refl);
+                            zeros = λ a above below.
+                                ready.bytes a ∙ made.zeros a (omega only (ready.sp, above)) (omega only (r_sp, below));
+                            others = λ a apart.
+                                ready.bytes a
+                                ∙ made.others a (omega only (ready.sp, r_sp, apart))
+                                ∙ ap (λ (f : ℕ → ℕ). f a) (stands.bytes ∙ goes.holds.bytes)
+                                ∙ found.bytes a;
+                          }))
+            ]

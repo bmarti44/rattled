@@ -1,0 +1,244 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the start asks libSystem of its thread: where dyld's stack starts.
+
+from Arm64.Decode use decode
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Own, Process, running_with
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use Fragment, Is, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Performs, plainly, stops, subtracts, ◌◀◌, ◌◁◌
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.types use Alu, Mov, R14, Rax, Rdi, Reg, Sub, instruction-Register as Register
+from Rattle.macos_hosted.specs.Lemmas.Asking use asks
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad
+from Rattle.macos_hosted.specs.Lemmas.Carry use
+    HasStack, Reaches, carry-along, carry-slot, carry-stack, carry-stays, onward
+from Rattle.macos_hosted.specs.Lemmas.Fragments use block-layout
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-self, calls-stack-address, calls-stack-size
+from Rattle.macos_hosted.specs.Lemmas.Pushing use value
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
+from Rattle.runtime.specs.Kernel use CallsHost
+from Rattle.runtime.specs.Launch use FindsStack
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Image, plain
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- ## A register set by symbolic code
+
+  pub record HasSet (target : Register) (set : ℕ) (p : Process) (last : Core) : Type 0 where
+    pub bytes : last.bytes ≡ p.bytes
+    pub registers : (r : Register) → last.register r ≡ cond (eqb (number r) (number target)) set (value p r)
+
+  pub record Moved (Rest : Fragment) (target : Register) (set : ℕ) (p f : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at f.registers.pc to
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with p f.registers f.bytes
+    pub sp : f.registers.sp ≡ p.registers.sp
+    pub registers : (r : Register) → value f r ≡ cond (eqb (number r) (number target)) set (value p r)
+    pub bytes : (c : ℕ) → f.bytes c ≡ p.bytes c
+
+  pub moves : {Code Rest : Fragment} {from to : ℕ} (target : Register) (set : ℕ) (p : Process)
+      → Agrees image (plain readable writable) p
+      → Code at from to
+      → p.registers.pc ≡ from
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → Performs (task_to {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+          (GoesOn at Rest (HasSet target set p))) Code
+          (core_of arm64_program (view p))
+      → ProcRuns Along (Moved Rest target set p) p
+  moves {Rest = Rest} target set p agrees code is_at along does =
+      weaken-runs
+        (λ f stands. record {
+          to = stands.there.to;
+          code = subst (λ pc. Rest at pc stands.there.to) (sym stands.shows.is_at) stands.there.code;
+          agrees = stands.agrees;
+          same = stands.same;
+          sp = stands.sp;
+          registers = λ r. ap (λ (g : Register → ℕ). g r) stands.shows.register ∙ stands.there.holds.registers r;
+          bytes = λ c. ap (λ (g : ℕ → ℕ). g c) (stands.bytes ∙ stands.there.holds.bytes);
+        })
+        (performs_code at has_code reads_image p agrees code is_at along does)
+
+  -- ## Where the stack starts
+
+  -- `r14` has it. The calls used only the stack below SP.
+  pub record HasPlace (Rest : Fragment) (p f : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at f.registers.pc to
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with p f.registers f.bytes
+    pub sp : f.registers.sp ≡ p.registers.sp
+    pub start : value f R14 ≡ p.stack_top - p.stack_bytes
+    pub registers : (r : Register)
+        → eqb (number r) 0 ≡ false → eqb (number r) 11 ≡ false → eqb (number r) 7 ≡ false → eqb (number r) 14 ≡ false
+        → value f r ≡ value p r
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp - 128 - p.frame_room) ⊎ (p.registers.sp ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  looks_at_neither : {p : Process} (q : Process) → q ≡ running_with p q.registers q.bytes
+      → (registers : Registers) (bytes : Bytes) → running_with q registers bytes ≡ running_with p registers bytes
+  looks_at_neither _ same registers bytes = ap (λ (r : Process). running_with r registers bytes) same
+
+  slot-15 : IsSlotLoad 15
+  unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+  slot-15 = refl
+
+  slot-16 : IsSlotLoad 16
+  unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+  slot-16 = refl
+
+  slot-17 : IsSlotLoad 17
+  unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+  slot-17 = refl
+
+  pub finds-stack : {Rest : Fragment} {from to : ℕ} (p : Process)
+      → Reaches image at p.bound 15 Own.self
+      → Reaches image at p.bound 16 Own.stack_address
+      → Reaches image at p.bound 17 Own.stack_size
+      → p.thread_self < 2 ^ 64
+      → (p.stack_bytes ≤ p.stack_top) × (p.stack_top ≤ 2 ^ 47)
+      → Agrees image (plain readable writable) p
+      → HasStack readable writable p.registers.sp p.pages p.frame_room
+      → (FindsStack ▹ Rest) at from to
+      → p.registers.pc ≡ from
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (HasPlace Rest p) p
+  finds-stack {Rest} {from} {to} p self address size small_self (inside, low_top) agrees stack code is_at along =
+      let first = code.first.first in
+      let after_first = code.first.rest in
+      let first_ends = (block-layout {image = image} {at = at} {slot = 15} {changes = []} {answer = Any} has_code
+            (omega only) refl first).ends in
+      then-runs
+        (asks at has_code reads_image
+          {Rest = (Is (Mov Rdi (Reg Rax)) ▹ CallsHost 16 [] Any ▹ Is (Mov R14 (Reg Rax)) ▹ CallsHost 17 [] Any
+             ▹ Is (Alu Sub R14 (Reg Rax)))
+            ▹ Rest}
+          15 Own.self (λ r. r) (λ n. n ≡ p.thread_self) p (omega only) slot-15 self agrees stack
+          (record { middle = code.first.middle; first = first; rest = record { middle = code.middle; first = after_first; rest = code.rest } })
+          is_at (omega only (first_ends, after_first.first.is_aligned)) along along (looks_at_neither {p = p})
+          (λ P q arrived room along_q rest.
+            let is_self : q.thread_self ≡ p.thread_self = ap (λ (r : Process). r.thread_self) arrived.same in
+            calls-self arrived.agrees room along_q (omega only (is_self, small_self)) arrived.is_bound
+              λ a done answered came. rest a done.1 (answered ∙ is_self) came))
+        λ p1 one.
+      then-runs
+        (moves
+          {Rest = (CallsHost 16 [] Any ▹ Is (Mov R14 (Reg Rax)) ▹ CallsHost 17 [] Any ▹ Is (Alu Sub R14 (Reg Rax))) ▹ Rest}
+          Rdi p.thread_self p1 one.agrees one.code refl (carry-along {Along = Along} {p = p} {q = p1} one.same along)
+          (plainly {i = Mov Rdi (Reg Rax)}
+            ◀ record { from = λ code. stops (record {
+                to = _;
+                code = code;
+                holds = record { bytes = refl; registers = λ r. ap (λ v. cond (eqb (number r) 7) v (value p1 r)) one.answer };
+              }) }))
+        λ p2 two.
+      let same2 : p2 ≡ running_with p p2.registers p2.bytes = onward {p = p} {q = p1} {last = p2} one.same two.same in
+      let sp2 = two.sp ∙ one.sp in
+      let self2 : value p2 Rdi ≡ p.thread_self = two.registers Rdi in
+      let two_ends = (block-layout {image = image} {at = at} {slot = 16} {changes = []} {answer = Any} has_code
+            (omega only) refl two.code.first.first).ends in
+      then-runs
+        (asks at has_code reads_image
+          {Rest = (Is (Mov R14 (Reg Rax)) ▹ CallsHost 17 [] Any ▹ Is (Alu Sub R14 (Reg Rax))) ▹ Rest}
+          16 Own.stack_address (λ r. r) (λ n. n ≡ p.stack_top) p2 (omega only) slot-16
+          (carry-slot {p = p} {q = p2} same2 address) two.agrees (carry-stack {p = p} {q = p2} same2 sp2 stack)
+          (record {
+            middle = two.code.first.middle;
+            first = two.code.first.first;
+            rest = record { middle = two.code.middle; first = two.code.first.rest; rest = two.code.rest };
+          })
+          refl (omega only (two_ends, two.code.first.rest.first.is_aligned)) 
+          (carry-along {Along = Along} {p = p} {q = p2} same2 along) (carry-along {Along = Along} {p = p} {q = p2} same2 along)
+          (looks_at_neither {p = p2})
+          (λ P q arrived room along_q rest.
+            let same_q : q ≡ running_with p q.registers q.bytes = onward {p = p} {q = p2} {last = q} same2 arrived.same in
+            let is_self : q.thread_self ≡ p.thread_self = ap (λ (r : Process). r.thread_self) same_q in
+            let is_top : q.stack_top ≡ p.stack_top = ap (λ (r : Process). r.stack_top) same_q in
+            calls-stack-address arrived.agrees room along_q (arrived.arguments 0 (omega only) ∙ self2 ∙ sym is_self)
+              (omega only (is_top, low_top)) arrived.is_bound
+              λ a done answered came. rest a done.1 (answered ∙ is_top) came))
+        λ p3 three.
+      let same3 : p3 ≡ running_with p p3.registers p3.bytes = onward {p = p} {q = p2} {last = p3} same2 three.same in
+      then-runs
+        (moves {Rest = (CallsHost 17 [] Any ▹ Is (Alu Sub R14 (Reg Rax))) ▹ Rest} R14 p.stack_top p3 three.agrees
+          three.code refl (carry-along {Along = Along} {p = p} {q = p3} same3 along)
+          (plainly {i = Mov R14 (Reg Rax)}
+            ◀ record { from = λ code. stops (record {
+                to = _;
+                code = code;
+                holds = record { bytes = refl; registers = λ r. ap (λ v. cond (eqb (number r) 14) v (value p3 r)) three.answer };
+              }) }))
+        λ p4 four.
+      let same4 : p4 ≡ running_with p p4.registers p4.bytes = onward {p = p} {q = p3} {last = p4} same3 four.same in
+      let sp4 = four.sp ∙ three.sp ∙ sp2 in
+      let self4 : value p4 Rdi ≡ p.thread_self = four.registers Rdi ∙ three.registers Rdi refl refl ∙ self2 in
+      let four_ends = (block-layout {image = image} {at = at} {slot = 17} {changes = []} {answer = Any} has_code
+            (omega only) refl four.code.first.first).ends in
+      then-runs
+        (asks at has_code reads_image {Rest = Is (Alu Sub R14 (Reg Rax)) ▹ Rest}
+          17 Own.stack_size (λ r. r) (λ n. n ≡ p.stack_bytes) p4 (omega only) slot-17
+          (carry-slot {p = p} {q = p4} same4 size) four.agrees (carry-stack {p = p} {q = p4} same4 sp4 stack)
+          (record {
+            middle = four.code.first.middle;
+            first = four.code.first.first;
+            rest = record { middle = four.code.middle; first = four.code.first.rest; rest = four.code.rest };
+          })
+          refl (omega only (four_ends, four.code.first.rest.is_aligned)) 
+          (carry-along {Along = Along} {p = p} {q = p4} same4 along) (carry-along {Along = Along} {p = p} {q = p4} same4 along)
+          (looks_at_neither {p = p4})
+          (λ P q arrived room along_q rest.
+            let same_q : q ≡ running_with p q.registers q.bytes = onward {p = p} {q = p4} {last = q} same4 arrived.same in
+            let is_self : q.thread_self ≡ p.thread_self = ap (λ (r : Process). r.thread_self) same_q in
+            let is_size : q.stack_bytes ≡ p.stack_bytes = ap (λ (r : Process). r.stack_bytes) same_q in
+            calls-stack-size arrived.agrees room along_q (arrived.arguments 0 (omega only) ∙ self4 ∙ sym is_self)
+              (omega only (is_size, inside, low_top)) arrived.is_bound
+              λ a done answered came. rest a done.1 (answered ∙ is_size) came))
+        λ p5 five.
+      let same5 : p5 ≡ running_with p p5.registers p5.bytes = onward {p = p} {q = p4} {last = p5} same4 five.same in
+      let top5 : value p5 R14 ≡ p.stack_top = five.registers R14 refl refl ∙ four.registers R14 in
+      let frame2 : p2.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same2 in
+      let frame4 : p4.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same4 in
+      weaken-runs
+        (λ f six. record {
+          to = six.to;
+          code = six.code;
+          agrees = six.agrees;
+          same = onward {p = p} {q = p5} {last = f} same5 six.same;
+          sp = six.sp ∙ five.sp ∙ sp4;
+          start = six.registers R14;
+          registers = λ r not0 not11 not7 not14.
+              six.registers r ∙ rw not14 (five.registers r not0 not11)
+              ∙ four.registers r ∙ rw not14 (three.registers r not0 not11)
+              ∙ two.registers r ∙ rw not7 (one.registers r not0 not11);
+          bytes = λ c small may apart.
+              six.bytes c
+              ∙ five.bytes c small (carry-stays {readable = readable} {writable = writable} {p = p} {q = p4} c same4 may)
+                  (omega only (sp4, frame4, apart))
+              ∙ four.bytes c
+              ∙ three.bytes c small (carry-stays {readable = readable} {writable = writable} {p = p} {q = p2} c same2 may)
+                  (omega only (sp2, frame2, apart))
+              ∙ two.bytes c ∙ one.bytes c small may apart;
+        })
+        (moves {Rest = Rest} R14 (p.stack_top - p.stack_bytes) p5 five.agrees five.code refl
+          (carry-along {Along = Along} {p = p} {q = p5} same5 along)
+          (subtracts (p.stack_top - p.stack_bytes) refl (omega only (top5, five.answer, inside, low_top))
+            ◁ λ _. record { from = λ code. stops (record {
+                to = _;
+                code = code;
+                holds = record { bytes = refl; registers = λ _. refl };
+              }) }))

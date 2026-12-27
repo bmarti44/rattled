@@ -1,0 +1,345 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The start of a macOS process, from its first word to where the arguments and the environment are copied: all of its steps
+-- before `RecordsBounds`.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers
+from MacosProcess.Loading use File, Launch, Starts, first_stack_room
+from MacosProcess.Process use Own, Process, can_read, can_write, in_system, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage, core_of
+from Rattle.assembler.specs.Lemmas.Bytes use load_cong
+from Rattle.assembler.specs.Lemmas.Runs use stops
+from Rattle.assembler.specs.Machine use Core, load
+from Rattle.assembler.types use R10, R12, R13, R14, R8, R9, Rbx, Rcx, Rdi, Rdx, Rsi, instruction-Register as Register
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-slot, onward
+from Rattle.macos_hosted.specs.Lemmas.Copied use has_strings, same_size, still_strings, texts_outside, texts_still
+from Rattle.macos_hosted.specs.Lemmas.Filling use HasFilled, HasMeasured, fills, lists_size, measures, texts_size
+from Rattle.macos_hosted.specs.Lemmas.Finding use finds-stack
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays
+from Rattle.macos_hosted.specs.Lemmas.Pushing use value
+from Rattle.macos_hosted.specs.Lemmas.Room use makes-room
+from Rattle.macos_hosted.specs.Lemmas.Start use
+    apart-from-errno, are-strings, fixed-parts, list-place, read-own, start_fixed, start_readable, start_writable,
+    strings-take, texts-given
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Strings use put_texts, size_of_texts
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
+from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, keeps-lists, stack-of, unblocked
+from Rattle.macos_hosted.specs.Start use HasCopied, HasStrings, stack_start
+from Rattle.object.types use Overflow, symbol-Symbol as Symbol
+from Rattle.runtime.specs.Inputs use FillsCopy
+from Rattle.runtime.specs.Kernel use KeepsFirstStack
+from Rattle.runtime.specs.Launch use FindsTop, MakesRoom, MeasuresStrings
+from RattleFunction.Processor use Image, plain
+from RattleLinuxInputs.Inputs use terminated
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no-word : (at : ℕ) (bytes : ℕ → ℕ) → ((k : ℕ) → k < 8 → bytes (at + k) ≡ 0) → load 8 at bytes ≡ 0
+unfolding load
+no-word at bytes zeros = load_cong 8 at at (λ _. 0) bytes (λ k inside. ap (λ (n : ℕ). n % 256) (zeros k inside))
+
+mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Process → Type 0} (p : Process)
+    (starts : Starts file launch room p) (at : Placement) (has_code : HasCode image at.image) where
+  abbrev may_read : ℕ → Bool
+  may_read = start_readable p
+
+  abbrev may_write : ℕ → Bool
+  may_write = start_writable image p
+
+  -- What the start leaves, when the stack is large enough.
+  pub record HasStarted (Rest : Fragment) (q : Process) : Type 0 where
+    pub to : ℕ
+    pub code : Rest at q.registers.pc to
+    pub agrees : Agrees image (plain (start_readable p) (start_writable image p)) q
+    pub copied : HasCopied launch.arguments launch.environment p q
+
+  -- When it isn't, the start is about to say so. SP is where dyld had it.
+  pub record IsTooLong (q : Process) : Type 0 where
+    pub is_at : q.registers.pc ≡ at.image.address (Symbol.Runtime Overflow)
+    pub agrees : Agrees image (plain (start_readable p) (start_writable image p)) q
+    pub same : q ≡ running_with (unblocked p) q.registers q.bytes
+    pub sp : q.registers.sp ≡ p.registers.sp
+
+  -- Where the first part ends, begun at `f`, and where the second does, begun at `g` with room at SP.
+  abbrev Measured : Fragment → Process → (pc : ℕ) → Core → Type 0
+  Measured Rest f =
+      GoesOn at (MakesRoom ▹ FillsCopy ▹ Rest)
+        (HasMeasured launch.arguments launch.environment (core_of arm64_program (view f)))
+
+  abbrev Filled : Fragment → Process → (pc : ℕ) → Core → Type 0
+  Filled Rest g =
+      GoesOn at Rest
+        (HasFilled launch.arguments launch.environment g.registers.sp p.registers.sp (core_of arm64_program (view g)))
+
+  pub starts-up : {Rest : Fragment} {from to : ℕ}
+      → Agrees image (plain (start_readable p) (start_writable image p)) p
+      → ReadsImage image (plain (start_readable p) (start_writable image p))
+      → ((a : ℕ) → stack_start p ≤ a → a < p.stack_top → image.bytes a ≡ none)
+      → p.frame_room + 144 ≤ first_stack_room
+      → Reaches image at p.bound 21 Own.unblock
+      → Reaches image at p.bound 15 Own.self
+      → Reaches image at p.bound 16 Own.stack_address
+      → Reaches image at p.bound 17 Own.stack_size
+      → (KeepsFirstStack ▹ FindsTop ▹ Rest) at from to
+      → p.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with (unblocked p) registers bytes))
+      → ProcRuns Along (λ q. HasStarted Rest q ⊎ IsTooLong q) p
+  starts-up {Rest} {from} {to} agrees reads_image image_apart small_frame unblocks self address size code is_at aligned along
+      along_after =
+      let arguments = launch.arguments in
+      let environment = launch.environment in
+      let sp = p.registers.sp in
+      let bottom = stack_start p in
+      let argv = p.registers.x 1 % 2 ^ 64 in
+      let envp = p.registers.x 2 % 2 ^ 64 in
+      let region = starts.dyld_stack in
+      let argv_place = list-place starts starts.arguments in
+      let envp_place = list-place starts starts.environment in
+      let few : lists_size arguments environment + texts_size arguments environment ≤ 2 ^ 20 + 16 =
+          omega only (starts.strings_fit, strings-take arguments, strings-take environment) in
+      let total = lists_size arguments environment + texts_size arguments environment in
+      let fixed = start_fixed starts in
+      let seen : (a : ℕ) → bottom ≤ a → a < sp → can_read p.pages (wrap a) ≡ true =
+          λ a above below.
+            subst (λ (b : ℕ). can_read p.pages (wrap b) ≡ true) {x = bottom + (a - bottom)} (omega only above)
+              (starts.stack_readable_all (a - bottom) (omega only (above, below, region))) in
+      let reads : (a : ℕ) → bottom ≤ a → a < sp → may_read a ≡ true =
+          λ a above below.
+            let can = seen a above below in
+            let own = read-own starts (wrap a) can in
+            rw (can, own, subst (λ (b : ℕ). in_system p b ≡ false) {x = wrap a}
+                  (omega only (below, region)) own) refl in
+      let writes : (a : ℕ) → bottom ≤ a → a < sp → may_write a ≡ true =
+          λ a above below.
+            let can : can_write p.pages (wrap a) ≡ true =
+                subst (λ (b : ℕ). can_write p.pages (wrap b) ≡ true)
+                  {x = bottom + (a - bottom)} (omega only above)
+                  (starts.stack_writable (a - bottom) (omega only (above, below, region))) in
+            let own = read-own starts (wrap a) (seen a above below) in
+            rw (can, own, subst (λ (b : ℕ). in_system p b ≡ false) {x = wrap a} (omega only (below, region)) own,
+              image_apart a above (omega only (below, region))) refl in
+      let depth : HasDepth may_read may_write bottom sp = record {
+            is_low = omega only region;
+            is_aligned = starts.stack_aligned;
+            is_in_order = omega only region;
+            reads = reads;
+            writes = writes;
+          } in
+      let fits : bottom + 144 + p.frame_room ≤ sp = omega only (starts.stack_deep, small_frame) in
+      let base = unblocked p in
+      let same_registers : (b : Process) → b ≡ running_with base b.registers b.bytes
+            → (registers : Registers) (bytes : Bytes) → Along (running_with b registers bytes) =
+          λ b same registers bytes.
+            subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same)) (along_after registers bytes) in
+      -- What a call leaves of memory that the thread may read.
+      let kept : (c : ℕ) → c < 2 ^ 64 → may_read c ≡ true → Stays (plain may_read may_write) p.errno_at c =
+          λ c small may.
+            let place : wrap c ≡ c = omega only small in
+            let can = ((and-eq-true_iff _ _).0 may).0 in
+            inr (may, apart-from-errno starts c
+              (read-own starts c (subst (λ (b : ℕ). can_read p.pages b ≡ true) place can))) in
+      then-runs
+        (keeps-lists at has_code reads_image {Rest = FindsTop ▹ Rest} bottom p unblocks (omega only argv_place) agrees depth
+          fits code is_at aligned along along_after)
+        λ k lists.
+      let sp_k = lists.sp in
+      let frame_k : k.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) lists.same in
+      let finding = lists.code.first in
+      let top_k : k.stack_top ≡ p.stack_top = ap (λ (r : Process). r.stack_top) lists.same in
+      let bytes_k : k.stack_bytes ≡ p.stack_bytes = ap (λ (r : Process). r.stack_bytes) lists.same in
+      let self_k : k.thread_self ≡ p.thread_self = ap (λ (r : Process). r.thread_self) lists.same in
+      then-runs
+        (finds-stack at has_code reads_image {Rest = (MeasuresStrings ▹ MakesRoom ▹ FillsCopy) ▹ Rest} k
+          (carry-slot {p = base} {q = k} lists.same self) (carry-slot {p = base} {q = k} lists.same address)
+          (carry-slot {p = base} {q = k} lists.same size)
+          (omega only (self_k, starts.self_word)) (omega only (top_k, bytes_k, region)) lists.agrees
+          (stack-of lists.agrees (subst (λ s. HasDepth may_read may_write bottom s) (sym sp_k) depth)
+            (omega only (sp_k, frame_k, fits)))
+          (record {
+            middle = finding.middle;
+            first = finding.first;
+            rest = record { middle = lists.code.middle; first = finding.rest; rest = lists.code.rest };
+          })
+          refl (same_registers k lists.same))
+        λ f place.
+      let same_f : f ≡ running_with base f.registers f.bytes =
+          onward {p = base} {q = k} {last = f} lists.same place.same in
+      let sp_f : f.registers.sp ≡ sp = place.sp ∙ sp_k in
+      let bytes_f : (c : ℕ) → c < 2 ^ 64 → may_read c ≡ true
+            → (c < sp - 144 - p.frame_room) ⊎ (sp ≤ c) → f.bytes c ≡ p.bytes c =
+          λ c small may apart.
+            place.bytes c small
+              (subst (λ (r : Process). Stays (plain may_read may_write) r.errno_at c) (sym lists.same) (kept c small may))
+              (omega only (sp_k, frame_k, apart))
+            ∙ lists.bytes c small (kept c small may) apart in
+      let fixed_f : (c : ℕ) → fixed c ≡ true → f.bytes c ≡ p.bytes c =
+          λ c is.
+            let parts = fixed-parts starts c is in
+            bytes_f c (omega only parts.2) parts.0 (inr parts.1) in
+      let start_f : value f R14 ≡ bottom = place.start ∙ omega only (top_k, bytes_k) in
+      let rbx_f : value f Rbx + 8 ≡ argv =
+          let is = place.registers Rbx refl refl refl refl ∙ lists.arguments in omega only (is, argv_place) in
+      let r13_f : value f R13 ≡ envp = place.registers R13 refl refl refl refl ∙ lists.environment in
+      let argv_is : (8 ≤ argv) × (argv < 2 ^ 47) × (value f Rbx + 8 ≡ argv) = (omega only argv_place, argv_place.1, rbx_f) in
+      let envp_is : (8 ≤ envp) × (envp < 2 ^ 47) × (value f R13 ≡ envp) = (omega only envp_place, envp_place.1, r13_f) in
+      let reads_fixed : (c : ℕ) → fixed c ≡ true → may_read c ≡ true = λ c is. (fixed-parts starts c is).0 in
+      then-runs
+        (performs_code at has_code reads_image {Code = MeasuresStrings ▹ MakesRoom ▹ FillsCopy ▹ Rest} {Then = Measured Rest f} f
+          place.agrees
+          (record {
+            middle = place.code.first.middle;
+            first = place.code.first.first;
+            rest = record {
+              middle = place.code.first.rest.middle;
+              first = place.code.first.rest.first;
+              rest = record { middle = place.code.middle; first = place.code.first.rest.rest; rest = place.code.rest };
+            };
+          })
+          refl (same_registers f same_f)
+          (measures (task_to {image = image} {readable = may_read} {writable = may_write} {Along = Along} at has_code reads_image
+              (Measured Rest f))
+            fixed reads_fixed arguments environment argv envp (core_of arm64_program (view f))
+            (texts_still {fixed = fixed} {old = p.bytes} {new = f.bytes} fixed_f arguments argv (texts-given starts starts.arguments))
+            (texts_still {fixed = fixed} {old = p.bytes} {new = f.bytes} fixed_f environment envp
+              (texts-given starts starts.environment))
+            argv_is envp_is {Rest = MakesRoom ▹ FillsCopy ▹ Rest} (omega only few)
+            λ last measured. record { from = λ code. stops (record { to = _; code = code; holds = measured }) }))
+        λ m stands.
+      let same_m : m ≡ running_with base m.registers m.bytes =
+          onward {p = base} {q = f} {last = m} same_f stands.same in
+      let measured = stands.there.holds in
+      let sp_m : m.registers.sp ≡ sp = stands.sp ∙ sp_f in
+      let read_m : (r : Register) → value m r ≡ stands.core.register r =
+          λ r. ap (λ (g : Register → ℕ). g r) stands.shows.register in
+      let bytes_m : (c : ℕ) → m.bytes c ≡ f.bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) (stands.bytes ∙ measured.bytes) in
+      let making : (MakesRoom ▹ FillsCopy ▹ Rest) at m.registers.pc stands.there.to =
+          subst (λ pc. (MakesRoom ▹ FillsCopy ▹ Rest) at pc stands.there.to) (sym stands.shows.is_at) stands.there.code in
+      then-runs
+        (makes-room at has_code reads_image {Rest = FillsCopy ▹ Rest} total bottom m stands.agrees making refl
+          (read_m Rsi ∙ measured.all) (read_m R14 ∙ measured.keeps.2 ∙ start_f) (omega only, omega only few)
+          (omega only (sp_m, region), omega only (sp_m, region), omega only (sp_m, starts.stack_aligned))
+          (λ a above below. writes a above (omega only (sp_m, below))) (same_registers m same_m))
+        λ g made. elim made [
+          | inr too_small ↦ ProcRuns.arrives (inr (record {
+              is_at = too_small.is_at;
+              agrees = too_small.agrees;
+              same = onward {p = base} {q = m} {last = g} same_m too_small.same;
+              sp = too_small.sp ∙ sp_m;
+            }))
+          | inl roomy ↦
+              let same_g : g ≡ running_with base g.registers g.bytes =
+                  onward {p = base} {q = m} {last = g} same_m roomy.same in
+              let list = g.registers.sp in
+              let texts = list + lists_size arguments environment in
+              let middle = texts + size_of_texts arguments in
+              let second = list + 8 * length arguments + 8 in
+              let rounded : list + total ≤ sp = omega only (roomy.sp, sp_m) in
+              let fixed_g : (c : ℕ) → fixed c ≡ true → g.bytes c ≡ p.bytes c =
+                  λ c is.
+                    roomy.others c (inr (omega only (sp_m, (fixed-parts starts c is).1))) ∙ bytes_m c ∙ fixed_f c is in
+              let argv_g : (8 ≤ argv) × (argv < 2 ^ 47) × (value g Rbx + 8 ≡ argv) =
+                  (omega only argv_place, argv_place.1,
+                   ap (λ (n : ℕ). n + 8) (roomy.registers.0 ∙ read_m Rbx ∙ measured.keeps.0) ∙ rbx_f) in
+              let envp_g : (8 ≤ envp) × (envp < 2 ^ 47) × (value g R13 ≡ envp) =
+                  (omega only envp_place, envp_place.1, roomy.registers.2 ∙ read_m R13 ∙ measured.keeps.1 ∙ r13_f) in
+              weaken-runs
+                (λ q ended.
+                  let filled = ended.there.holds in
+                  let reads_q : (r : Register) → value q r ≡ ended.core.register r =
+                      λ r. ap (λ (h : Register → ℕ). h r) ended.shows.register in
+                  let one = put_texts list texts arguments g.bytes in
+                  let two = put_texts second middle environment one in
+                  let bytes_q : (c : ℕ) → q.bytes c ≡ two c = λ c. ap (λ (h : ℕ → ℕ). h c) (ended.bytes ∙ filled.bytes) in
+                  let null : (a : ℕ) → list ≤ a → a + 8 ≤ list + total → load 8 a g.bytes ≡ 0 =
+                      λ a above below. no-word a g.bytes
+                        (λ i inside. roomy.zeros (a + i) (omega only above) (omega only (below, inside, rounded, sp_m))) in
+                  let has_first : HasStrings one list texts arguments =
+                      has_strings arguments list texts g.bytes (are-strings {p = p} starts.arguments)
+                        (null (list + 8 * length arguments) (omega only) (omega only)) (omega only)
+                        (omega only (rounded, region)) in
+                  let has_second : HasStrings two second middle environment =
+                      has_strings environment second middle one (are-strings {p = p} starts.environment)
+                        (load_cong 8 (second + 8 * length environment) (second + 8 * length environment) g.bytes one
+                            (λ i inside. ap (λ (n : ℕ). n % 256)
+                              (texts_outside arguments list texts g.bytes (second + 8 * length environment + i)
+                                (inr (omega only)) (inl (omega only inside))))
+                          ∙ null (second + 8 * length environment) (omega only) (omega only))
+                        (omega only) (omega only (rounded, region)) in
+                  let size1 = same_size arguments in
+                  let size2 = same_size environment in
+                  inl (record {
+                    to = ended.there.to;
+                    code = subst (λ pc. Rest at pc ended.there.to) (sym ended.shows.is_at) ended.there.code;
+                    agrees = ended.agrees;
+                    copied = record {
+                      same = onward {p = base} {q = g} {last = q} same_g ended.same;
+                      holds_bytes = ended.agrees.holds_bytes;
+                      list = list;
+                      texts = texts;
+                      is_list = ended.sp;
+                      is_aligned = omega only (roomy.sp, sp_m, starts.stack_aligned);
+                      are_texts = refl;
+                      ends = omega only (size1, size2, rounded);
+                      has_room = roomy.leaves;
+                      has_arguments = still_strings arguments
+                          (λ c above below.
+                            bytes_q c
+                            ∙ texts_outside environment second middle one c (inl (omega only below)) (inl (omega only below)))
+                          (λ c above below.
+                            bytes_q c
+                            ∙ texts_outside environment second middle one c (inr (omega only above)) (inl (omega only below)))
+                          has_first;
+                      has_environment =
+                          subst (λ l. HasStrings q.bytes l (texts + length (terminated arguments)) environment)
+                            {x = second} (omega only)
+                            (subst (λ t. HasStrings q.bytes second t environment) {x = middle} (omega only size1)
+                              (still_strings environment (λ c _ _. bytes_q c) (λ c _ _. bytes_q c) has_second));
+                      keeps = λ c small can apart.
+                          let place : wrap c ≡ c = omega only small in
+                          let own = read-own starts c can in
+                          let may : may_read c ≡ true =
+                              rw (subst (λ (b : ℕ). can_read p.pages b ≡ true) (sym place) can, own,
+                                  subst (λ (b : ℕ). in_system p b ≡ false) (sym place) own) refl in
+                          let out : (c < list) ⊎ (sp ≤ c) = omega only (apart, roomy.leaves) in
+                          bytes_q c
+                          ∙ texts_outside environment second middle one c (omega only (out, rounded)) (omega only (out, rounded))
+                          ∙ texts_outside arguments list texts g.bytes c (omega only (out, rounded)) (omega only (out, rounded))
+                          ∙ roomy.others c (omega only (out, sp_m))
+                          ∙ bytes_m c
+                          ∙ bytes_f c small may (omega only (apart, fits));
+                      has_start = reads_q Rdx ∙ filled.start;
+                      has_middle = reads_q Rcx ∙ filled.middle ∙ omega only size1;
+                      has_end = reads_q R8 ∙ filled.end ∙ omega only (size1, size2);
+                      has_argv = reads_q R9 ∙ filled.has_argv;
+                      has_envp = reads_q R10 ∙ filled.has_envp ∙ omega only;
+                      has_after_envp = reads_q Rdi ∙ filled.after_envp;
+                      has_stack = reads_q R14 ∙ filled.keeps ∙ roomy.registers.3 ∙ read_m R14 ∙ measured.keeps.2 ∙ start_f;
+                    };
+                  }))
+                (performs_code at has_code reads_image {Code = FillsCopy ▹ Rest} {Then = Filled Rest g} g roomy.agrees roomy.code refl
+                  (same_registers g same_g)
+                  (fills (task_to {image = image} {readable = may_read} {writable = may_write} {Along = Along} at has_code reads_image
+                      (Filled Rest g))
+                    fixed reads_fixed arguments environment argv envp (core_of arm64_program (view g))
+                    (texts_still {fixed = fixed} {old = p.bytes} {new = g.bytes} fixed_g arguments argv
+                      (texts-given starts starts.arguments))
+                    (texts_still {fixed = fixed} {old = p.bytes} {new = g.bytes} fixed_g environment envp
+                      (texts-given starts starts.environment))
+                    argv_g envp_g
+                    list list sp (omega only region) (λ c is. (fixed-parts starts c is).1)
+                    (λ a above below. writes a (omega only (above, roomy.leaves)) below) (omega only, omega only rounded)
+                    {Rest = Rest} roomy.rax (roomy.registers.1 ∙ read_m R12 ∙ measured.lists)
+                    λ last filled. record { from = λ code. stops (record { to = _; code = code; holds = filled }) }))
+        ]

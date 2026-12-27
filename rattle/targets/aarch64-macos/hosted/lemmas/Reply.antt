@@ -1,0 +1,167 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A block of the runtime's, from where its function has returned to the block's end.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.macos_hosted.specs.Kernel use answer_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, after_restore, after_save, all-pc, restore-keeps, restore-means, restore-runs, restore_words, restored-0,
+    restored-bytes, restored-sp
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, view, weaken-runs
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleFunction.Processor use Cpu, Image, plain
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The restore
+
+-- `p` is the process at the block's first word, and `b` at the restore.
+pub record Restored (image : Image) (readable writable : ℕ → Bool) (p b : Process) (to : ℕ) (f : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) f
+  pub same : f ≡ running_with b f.registers f.bytes
+  pub is_at : f.registers.pc ≡ to
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub answer : f.registers.x 0 ≡ b.registers.x 0
+  pub registers : (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false
+      → f.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64
+  pub bytes : f.bytes ≡ b.bytes
+
+pub restores : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (p b : Process) (start : ℕ)
+    → HasBytes readable p.registers.sp
+    → Agrees image (plain readable writable) b
+    → HasWords image start restore_words
+    → b.registers.pc ≡ start → start % 4 ≡ 0 → start + 68 < 2 ^ 47
+    → b.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128
+    → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
+        → b.bytes c ≡ (after_save (view p)).bytes c)
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with b registers bytes))
+    → ProcRuns Along (Restored image readable writable p b (start + 68)) b
+restores {image} {readable} {writable} p b start room agrees words is_at aligned low lower kept along =
+    let deep = room.is_deep in
+    let high = room.is_low in
+    weaken-runs
+      (λ f (agrees_there, is, same). record {
+        agrees = agrees_there;
+        same = same;
+        is_at = ap (λ (c : Cpu Registers). c.registers.pc) is ∙ all-pc restore-means start (view b) is_at low;
+        sp = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ restored-sp (view b) ∙ omega (lower, deep, high);
+        answer = ap (λ (c : Cpu Registers). c.registers.x 0) is ∙ restored-0 (view b);
+        registers = λ n small not0 not11.
+            ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is
+            ∙ restore-keeps (view p) (view b) deep high lower kept n small not0 not11;
+        bytes = ap (λ (c : Cpu Registers). c.bytes) is ∙ restored-bytes (view b);
+      })
+      (bridge-keeps (view b)
+        (restore-runs {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_restore (view b)} start
+          (view b) words is_at aligned low (omega (lower, deep, room.is_aligned)) (omega (lower, deep, high))
+          (λ a above below. room.each a (omega (lower, above)) (omega (lower, deep, below))) refl)
+        b refl agrees along)
+
+-- ## From the function's return
+
+-- From `a`, where the function has returned, to `b` at `to`: only registers and memory change, and memory only in the
+-- frame of a function.
+pub record GoesFrom (image : Image) (readable writable : ℕ → Bool) (a : Process) (to : ℕ) (b : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) b
+  pub same : b ≡ running_with a b.registers b.bytes
+  pub is_at : b.registers.pc ≡ to
+  pub sp : b.registers.sp % 2 ^ 64 ≡ a.registers.sp % 2 ^ 64
+  pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) a.errno_at c
+      → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
+      → b.bytes c ≡ a.bytes c
+
+-- The block is done. `b` is the process at the restore, and `expected` the memory that the function leaves.
+pub record Served (image : Image) (readable writable : ℕ → Bool) (p a b : Process) (expected : Bytes) (to : ℕ) (f : Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) f
+  pub same : f ≡ running_with a f.registers f.bytes
+  pub is_at : f.registers.pc ≡ to
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub answer : f.registers.x 0 ≡ b.registers.x 0
+  pub registers : (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false
+      → f.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64
+  -- Memory is as expected, but in the save and in the function's frame below it.
+  pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+      → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+      → f.bytes c ≡ expected c
+
+-- The frame ends where the save starts.
+pub not-in-frame : (sp room c : ℕ) → (c < sp - room) ⊎ (sp ≤ c) → in_frame sp room c ≡ false
+not-in-frame sp room c (inl below) = rw ((ltb-eq-true_iff _ _).1 below) (and-not (ltb c sp))
+  where
+    and-not : (b : Bool) → (b && not true) ≡ false
+    and-not true = refl
+    and-not false = refl
+not-in-frame sp room c (inr above) = rw ((ltb-eq-false_iff _ _).1 above) refl
+
+starts-aligned : (answer : Answer) (from count : ℕ) → from % 4 ≡ 0
+    → (from + 116 + 4 * count + answer_size (some answer)) % 4 ≡ 0
+starts-aligned Any from count aligned = omega aligned
+starts-aligned Int from count aligned = omega aligned
+starts-aligned Long from count aligned = omega aligned
+
+-- What a call's arrival says that the reply needs.
+pub record AtCall (p q : Process) (back : ℕ) : Type 0 where
+  pub sp : q.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128
+  pub frame_room : q.frame_room ≡ p.frame_room
+  pub errno_at : q.errno_at ≡ p.errno_at
+  pub returns : q.registers.x 30 % 2 ^ 64 ≡ back
+
+-- `expected` has the save where the save is, and may differ elsewhere from what the function found.
+pub replies : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} {gone : ℕ → Bool}
+    {expected : Bytes} {at : Placement} {slot from to : ℕ} {changes : List ℕ} {answer : Answer} (p q a b : Process)
+    → BlockLayout image at slot changes answer from to
+    → from % 4 ≡ 0 → to < 2 ^ 47
+    → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
+    → AtCall p q (from + 116 + 4 * length changes)
+    → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
+        → expected c ≡ (after_save (view p)).bytes c)
+    → Came image gone (plain readable writable) q expected a
+    → GoesFrom image readable writable a (from + 116 + 4 * length changes + answer_size (some answer)) b
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+    → ProcRuns Along (Served image readable writable p a b expected to) b
+replies {image} {readable} {writable} {Along} {expected = expected} {from = from} {to = to} {changes = changes} {answer = answer}
+    p q a b laid aligned low reads writes there saved came goes along =
+    let start = from + 116 + 4 * length changes + answer_size (some answer) in
+    let ends : to ≡ start + 68 = omega laid.ends in
+    let errno_a : a.errno_at ≡ p.errno_at = came.same.errno_at ∙ there.errno_at in
+    let frame_a : a.frame_room ≡ p.frame_room = came.same.frame_room ∙ there.frame_room in
+    let sp_a : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128 = came.keeps.stack ∙ there.sp in
+    let memory : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+          → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 - 128 ≤ c)
+          → b.bytes c ≡ expected c =
+        λ c small stays apart.
+          goes.bytes c small (subst (λ e. Stays (plain readable writable) e c) (sym errno_a) stays)
+            (not-in-frame (a.registers.sp % 2 ^ 64) a.frame_room c (omega (sp_a, frame_a, apart)))
+          ∙ came.memory c small (subst (λ e. Stays (plain readable writable) e c) (sym there.errno_at) stays)
+              (not-in-frame (q.registers.sp % 2 ^ 64) q.frame_room c (omega (there.sp, there.frame_room, apart))) in
+    weaken-runs
+      (λ f it. record {
+        agrees = it.agrees;
+        same = it.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) goes.same;
+        is_at = it.is_at ∙ sym ends;
+        sp = it.sp;
+        answer = it.answer;
+        registers = it.registers;
+        bytes = λ c small stays apart. ap (λ (g : ℕ → ℕ). g c) it.bytes ∙ memory c small stays (omega apart);
+      })
+      (restores p b start reads goes.agrees laid.restoring goes.is_at (starts-aligned answer from (length changes) aligned)
+        (omega (ends, low)) (goes.sp ∙ sp_a)
+        (λ c above below.
+          memory c (omega (below, writes.is_low)) (inl (writes.each c above below)) (inr above) ∙ saved c above below)
+        (λ registers bytes.
+          subst Along (sym (ap (λ (r : Process). running_with r registers bytes) goes.same)) (along registers bytes)))

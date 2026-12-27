@@ -25,3 +25,11 @@ pub mod Found
 pub mod Rows
 pub mod Exit
 pub mod Placed
+pub mod Pushing
+pub mod Room
+pub mod Carry
+pub mod Reply
+pub mod Asking
+pub mod Finding
+pub mod Unblocking
+pub mod Starting
