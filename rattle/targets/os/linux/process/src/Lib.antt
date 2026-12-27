@@ -8,4 +8,5 @@ pub mod Loading
 pub mod Fits
 pub mod Runs
 pub mod Theorem
+pub mod Claim
 pub mod Proofs

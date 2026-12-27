@@ -9,6 +9,7 @@ antt_library(
     tags = ["manual"],
     deps = [
         "//compiler/backend/refinement/behavior",
+        "//logic/guarantees",
         "//logic/linux/calls",
         "//logic/linux/inputs",
         "//logic/linux/table",

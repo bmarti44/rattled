@@ -1,0 +1,79 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `os/macos/process/src/Claim.antt`, for Linux's process.
+
+-- What it means for an executable on ARM64 Linux to keep `main`'s contract. **This file is trusted.**
+--
+-- It is `refinement/linux/specs/Claim.antt`'s `MeetsClaim` for the files, launches and processes of `Theorem`, with what is
+-- assumed there and in `Loading`.
+--
+-- It says less than x86-64's in the two points that `Theorem` names: that a file's number is never one that is still open
+-- (`follows_table`), and that there is a start for each launch. `loads` covers x86-64's `no_writable_code`: `executable_of`
+-- accepts only our linker's segments, and none of them can be both written and run. x86-64's `keeps_to_subset`, `has_rights`
+-- and `waits_for_return` are about its own model of the processor and of Linux.
+
+from LinuxProcess.Loading use Executable, Launch, Starts, executable_of
+from LinuxProcess.Process use Activity, Process, snapshot
+from LinuxProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from LinuxProcess.Theorem use MayShow, inputs_of, launched
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use Allows, HangingCalls, Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Claim use KeepsClaim, source_of
+from RattleBehavior.Locals use LocalsNeed
+from RattleDenotation.Program use Program
+from RattleGuarantees.Calls use calls_of, count
+from RattleGuarantees.Guarantee use Assumptions, Claim
+from RattleLanguage.Syntax use FunctionId
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use false, true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- It has exited, or died of a signal, whoever sent that. One that waits for ever hasn't ended. `Loading` assumes that Linux
+-- then really ends it.
+abbrev pub HasEnded : Process → Type 0
+HasEnded p = elim p.activity [
+  | Activity.exited _ ↦ Unit
+  | Activity.signalled _ ↦ Unit
+  | _ ↦ ⊥
+]
+
+pub record RunsWell {κ μ} (source : Source) (claim : Claim {κ, μ}) (may_hang : HangingCalls) (start : Process)
+    : Type (κ ⊔ μ) where
+  -- No run does anything that the model doesn't describe.
+  pub is_defined : Defined start
+  -- On any run, fair or not, and through a kill.
+  pub keeps : (now : Process) → Reachable start now → KeepsClaim linux_calls claim (snapshot now)
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  -- One run of MIR explains the whole run, and says which overflow it was, if any.
+  pub has_cause : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)
+  -- A fair run ends if the calls that the claim assumes to return do, and those it counts stop.
+  pub ends : (assumed : Assumptions)
+      → claim.total ≡ some assumed
+      → ((name : String) (arguments : List ℕ)
+          → assumed.returns name arguments ≡ true
+          → may_hang name arguments ≡ false)
+      → (run : Run start) → IsFair may_hang run
+      → (since : ℕ)
+      → ((time : ℕ)
+          → since ≤ time
+          → count assumed.finitely_many (calls_of (snapshot (run.state time)).trace)
+            ≡ count assumed.finitely_many (calls_of (snapshot (run.state since)).trace))
+      → ¬ ((time : ℕ) → ¬ (HasEnded (run.state time)))
+
+pub record MeetsClaim {κ μ} (defaults : RuntimeConfig) (program : Program) (main : FunctionId)
+    (claim : Inputs → Claim {κ, μ}) (file : List ℕ) : Type (κ ⊔ μ) where
+  pub loads : (it : Executable) × (executable_of file ≡ some it)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed program.declarations locals_size
+  pub runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → Starts file launch start
+      → RunsWell
+          (launched launch locals_size (source_of defaults program main))
+          (claim (inputs_of launch))
+          may_hang start

@@ -1,19 +1,62 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a part of `os/macos/process/src/Theorem.antt`, for Linux's process.
+-- Changed by the Rattled project: `os/macos/process/src/Theorem.antt`, for Linux's process.
 
--- What it means that a process does only what its program's MIR allows. **This file is trusted.**
+-- The theorem about an executable on ARM64 Linux: it does only what its MIR allows. **This file is trusted.**
 --
--- Every state that the process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is
--- one that MIR allows. It covers programs with one thread. It is what `refinement/linux/specs/Executable.antt` says of an
--- executable's process on x86-64, but for one point: there a file's number that the system gives is never one that is still
--- open (`IsRunFrom`). ARM64's Linux keeps to that too, but nothing here says so.
+-- It is `refinement/linux/specs/Executable.antt`'s `IsCompiledFrom` for the process of `Process`: every state that a
+-- process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is one that
+-- MIR allows. It covers programs with one thread, and with no foreign code.
+--
+-- It says less than x86-64's in two points:
+-- - There a file's number that the system gives is never one that is still open (`IsRunFrom`). ARM64's Linux keeps to that
+--   too, but nothing here says so.
+-- - There `loads` says that Linux loads the file for each valid launch. Here it says that `executable_of` accepts the file,
+--   and `Fits` that memory then has a place for it. That there is a start for each launch isn't proved.
 
+from LinuxProcess.Loading use Launch, Starts, executable_of, largest_stack
 from LinuxProcess.Process use Process, snapshot
 from LinuxProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
-from Prim.Native.Nat use ℕ
-from RattleBehavior.Behavior use Allows, Explains, HangingCalls, Snapshot, Source, StartsIn
+from Prim.Native.Nat use min, ℕ, ◌+◌
+from RattleBehavior.Behavior use Allows, Explains, HangingCalls, IsSafe, Snapshot, Source, StartsIn
+from RattleBehavior.Budget use RuntimeConfig, bytes_for
+from RattleBehavior.Locals use LocalsNeed
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleLanguage.Syntax use Function, FunctionId, Ty, u8
+from RattleLanguage.Types use scalar
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs
+from RattleTarget.Target use aarch64_linux, the_target
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, []
+from std.Option use some
+from std.Path use ◌≡◌
 use RattleMachine.Fairness as Mir
+
+-- ## The sizes and inputs that it runs with
+
+-- RLIMIT_STACK's soft limit, which `ulimit -s` sets. Above `largest_stack`, the default applies. MIR asks only for the stacks
+-- of other threads, which this doesn't cover, so nothing here depends on the runtime's own limit, which is lower.
+abbrev pub stack_size_at : Launch → (default : ℕ) → ℕ
+stack_size_at launch default =
+    cond (leb launch.stack_limit.0 largest_stack) launch.stack_limit.0 (min default largest_stack)
+
+abbrev pub inputs_of : Launch → Inputs
+inputs_of launch = record { arguments = launch.arguments; environment = launch.environment }
+
+abbrev pub config_at : Launch → (locals_size : ℕ) (defaults : RuntimeConfig) → RuntimeConfig
+config_at launch locals_size defaults = record defaults {
+  stack_size = stack_size_at launch defaults.stack_size;
+  thread_overhead = bytes_for defaults.thread_overhead + bytes_for locals_size;
+  inputs = some (inputs_of launch);
+}
+
+abbrev pub launched : Launch → (locals_size : ℕ) → Source → Source
+launched launch locals_size source = record source { config = config_at launch locals_size source.config }
+
+-- ## What is proved
 
 -- Some run of MIR looks like this at some time.
 abbrev pub MayShow : Source → Snapshot → Type 0
@@ -29,3 +72,29 @@ pub record RunsAs (source : Source) (may_hang : HangingCalls) (start : Process) 
   pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
   pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
       → Allows source may_hang λ time. snapshot (run.state time)
+
+pub record IsExecutableOf (source : Source) (file : List ℕ) : Type 0 where
+  pub loads : (some_executable : _) × (executable_of file ≡ some some_executable)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed source.program.declarations locals_size
+  pub runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → IsSafe (launched launch locals_size source)
+      → Starts file launch start
+      → RunsAs (launched launch locals_size source) may_hang start
+
+-- What the compiler proves of an executable for ARM64 Linux.
+pub record IsCompiledFrom (defaults : RuntimeConfig) (program : Program) (main : FunctionId) (file : List ℕ) : Type 0 where
+  -- `the_target` is the compiler's own, in `targets/aarch64-linux/src/Target.antt`, and `bytes_for` counts in its pages.
+  pub is_for_linux : (program.declarations.target ≡ aarch64_linux) × (the_target ≡ aarch64_linux)
+      × (program.system_calls ≡ linux_calls)
+  pub has_no_foreign_code : program.foreign ≡ no_foreign_code
+  pub has_main : (f : Function) × (program.functions main ≡ some f)
+      × (f.generics.parameter_count ≡ 0) × (f.parameters ≡ []) × (f.result ≡ Ty.int u8)
+  pub is_executable :
+      IsExecutableOf
+        (record {
+          program = program;
+          main = call (record { id = main; generic_args = [] }) [] (scalar (Ty.int u8));
+          config = defaults;
+        })
+        file

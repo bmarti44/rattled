@@ -19,6 +19,8 @@
 -- - The processor has LSE and FlagM, and floating point works as Arm's default has it (FPCR is 0). A proved program doesn't
 --   check the processor.
 -- - No filter (seccomp) changes what a call does or answers.
+-- - Linux finishes its own work, also ending a process after a signal or `exit`, and doesn't suspend the program for ever. For
+--   example, a crashed process can stay for as long as the program that takes its core dump doesn't read (`core_pipe_limit`).
 -- - Of the pages that Linux adds, such as the vDSO's, nothing is described but that they are there.
 --
 -- **A death by a signal that the program or a limit causes counts as killed from outside**, so only what the process showed up

@@ -39,7 +39,7 @@ pub record Run (start : Process) : Type 0 where
   pub starts : state 0 ≡ start
   pub steps : (time : ℕ) → Step (state time) (state (suc time)) ⊎ (CanWait (state time) × (state (suc time) ≡ state time))
 
--- Fair: it stands still only where it may.
+-- Fair: it stands still only where it may. `Loading` assumes that Linux lets it go on wherever it can.
 abbrev pub IsFair : HangingCalls → {start : Process} → Run start → Type 0
 IsFair may_hang run =
     (time : ℕ) → (CanWait (run.state time) × (run.state (suc time) ≡ run.state time)) → MayWait may_hang (run.state time)
