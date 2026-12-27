@@ -422,7 +422,7 @@ fn wait_for_any(watched: [u32; 3], limit: u32) -> io::Result<[bool; 3]> {
     let mut entries = [
         a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0, i, j, k, l, POLLIN, 0, 0, 0,
     ];
-    let answer = linux::poll(&mut entries, 3, limit);
+    let answer = linux::named::poll(&mut entries, 3, limit);
     if answer == INTERRUPTED {
         return Ok([false, false, false]);
     }

@@ -1,0 +1,112 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What std calls by the name of an old call of Linux, made of the general call that took its place. Linux answers both
+//! alike, but ARM64's has only the general ones. So a program that names one of those can have a theorem there too.
+//!
+//! `os::linux` has the old calls as well, for a program that wants them.
+
+use crate::os::linux;
+use crate::os::linux::numbers::{AT_FDCWD, AT_REMOVEDIR};
+
+const AT_SYMLINK_NOFOLLOW: u32 = 0x100;
+
+// ---- Paths
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn lstat(path: &[u8], status: &mut [u8]) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+    requires { length status.old ≡ 144 }
+{
+    linux::newfstatat(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn mkdir(path: &[u8], mode: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    linux::mkdirat(AT_FDCWD, path, mode)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn rmdir(path: &[u8]) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    linux::unlinkat(AT_FDCWD, path, AT_REMOVEDIR)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn symlink(target: &[u8], link: &[u8]) -> isize
+    requires { specs.system.is_string target.now ≡ true }
+    requires { specs.system.is_string link.now ≡ true }
+{
+    linux::symlinkat(target, AT_FDCWD, link)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn readlink(path: &[u8], buffer: &mut [u8], size: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+    requires { 0 < size }
+    requires { length buffer.old ≡ size }
+{
+    linux::readlinkat(AT_FDCWD, path, buffer, size)
+}
+
+/// It follows links. Linux's call has no flags.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn chmod(path: &[u8], mode: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    linux::fchmodat(AT_FDCWD, path, mode)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn chown(path: &[u8], owner: u32, group: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    linux::fchownat(AT_FDCWD, path, owner, group, 0)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn lchown(path: &[u8], owner: u32, group: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    linux::fchownat(AT_FDCWD, path, owner, group, AT_SYMLINK_NOFOLLOW)
+}
+
+// ---- Descriptors
+
+/// The limit is in milliseconds, and as an `i32` a negative one is none. Linux's `poll` makes the same seconds and
+/// nanoseconds of it, so this waits as long. `ppoll` writes what is left over them, and nothing here needs that.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn poll(entries: &mut [u8], count: u32, limit: u32) -> isize
+    requires buffer_1_not_empty { 0 < count }
+    requires buffer_1 { length entries.old ≡ count * 8 }
+    requires buffer_1_form { specs.linux.AreUnanswered entries.old }
+{
+    if limit > 0x7fff_ffff {
+        return linux::ppoll(entries, count, None, 0);
+    }
+    let [a, b, c, d] = (limit / 1000).to_le_bytes();
+    let [e, f, g, h] = (limit % 1000 * 1_000_000).to_le_bytes();
+    let mut time = [a, b, c, d, 0, 0, 0, 0, e, f, g, h, 0, 0, 0, 0];
+    linux::ppoll(entries, count, Some(&mut time), 0)
+}

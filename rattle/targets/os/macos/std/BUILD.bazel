@@ -14,6 +14,7 @@ files_instead(
         "proofs/System/Linux/Vectored.antt",
         "src/os/linux.rt",
         "src/os/linux/fs.rt",
+        "src/os/linux/named.rt",
         "src/os/linux/net.rt",
         "src/os/linux/numbers.rt",
         "src/os/linux/vectored.rt",

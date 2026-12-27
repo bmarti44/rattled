@@ -42,6 +42,7 @@ INSTEAD = {
     "pidfd_open": [],
     "pidfd_send_signal_kill": ["kill_sigkill"],
     "pipe2": ["pipe", *NEW_DESCRIPTOR],
+    "ppoll": ["poll"],
     "pread64": ["pread"],
     "pwrite64": ["pwrite"],
     "readlink": ["readlinkat"],

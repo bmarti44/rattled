@@ -42,6 +42,7 @@
 
 pub mod fs;
 pub mod net;
+pub(crate) mod named;
 pub(crate) mod numbers;
 mod vectored;
 

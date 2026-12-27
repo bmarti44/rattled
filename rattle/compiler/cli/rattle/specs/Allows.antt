@@ -42,7 +42,7 @@ allowances = [
   ("build::executable::impl-Executable::set_aside",
       calls_named [ "newfstatat", "renameat2", "statx" ]),
   ("build::executable::impl-Executable::take_patchable",
-      calls_named [ "close", "lstat", "openat", "statx" ]),
+      calls_named [ "close", "newfstatat", "openat", "statx" ]),
   ("build::executable::impl-Executable::write",
       calls_named [ "close", "fstat", "newfstatat", "openat", "pwrite64", "read", "renameat2",
         "statx", "unlinkat" ]),
@@ -184,5 +184,5 @@ allowances = [
   ("testing::has_test_code", unrestricted),
   ("testing::list", unrestricted),
   ("testing::with_mir", unrestricted),
-  ("version", calls_named [ "close", "fstat", "openat", "read", "readlink" ]),
+  ("version", calls_named [ "close", "fstat", "openat", "read", "readlinkat" ]),
 ]
