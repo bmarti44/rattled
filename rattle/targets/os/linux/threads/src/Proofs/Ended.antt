@@ -1,0 +1,64 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process with threads that hasn't ended wasn't killed, and shows that it is unfinished. It is
+-- `os/linux/process/src/Proofs/Ended.antt` for threads.
+
+from LinuxThreads.Claim use HasEnded
+from LinuxThreads.Process use Fate, Mover, Process, Step, snapshot
+from LinuxThreads.Proofs.Kept use next-killed
+from LinuxThreads.Runs use IsNeverKilled, Run
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleBehavior.Behavior use Status
+from RattleBehavior.Proofs.Behavior use IsUnfinished
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Only the world kills it, and that ends it.
+kills : {p q : Process} {mover : Mover} → Step p mover q → (q.killed ≡ p.killed) ⊎ HasEnded q
+kills (Step.moves _ _ next) = inl (next-killed next)
+kills (Step.is_lost _ _ _ _ _) = inl refl
+kills (Step.races _ _ _ _ _ _ _) = inl refl
+kills (Step.lands _ _ _) = inl refl
+kills (Step.passes _ _ _) = inl refl
+kills (Step.replies _ _ _ _ _ _ _ _ _ _) = inl refl
+kills (Step.breaks_pipe _ _ _ _ _ _) = inl refl
+kills (Step.is_killed _ _) = inr tt
+
+mod _ {start : Process} (run : Run start) (fresh : start.killed ≡ false)
+    (endless : (time : ℕ) → ¬ (HasEnded (run.state time))) where
+  still_unkilled : (time : ℕ) → (run.state time).killed ≡ false
+  still_unkilled zero = ap (λ (it : Process). it.killed) run.starts ∙ fresh
+  still_unkilled (suc time) =
+      elim (run.steps time) [
+        | inl step ↦
+            elim (kills step) [
+              | inl same ↦ same ∙ still_unkilled time
+              | inr ended ↦ absurd (endless (suc time) ended)
+            ]
+        | inr (_, still) ↦ ap (λ (it : Process). it.killed) still ∙ still_unkilled time
+      ]
+
+  pub is_never_killed : IsNeverKilled run
+  is_never_killed time dead = false≢true (sym (still_unkilled time) ∙ dead)
+
+-- One whose threads all wait for ever is unfinished too.
+goes_on : (are_stuck : Bool) → IsUnfinished (cond are_stuck Status.deadlocked Status.running)
+goes_on true = tt
+goes_on false = tt
+
+goes_on_with : (now : Process) (fate : Fate)
+    → ¬ (HasEnded (record now { fate = fate }))
+    → ¬ ((snapshot (record now { fate = fate })).status ≡ Status.crashed)
+    → IsUnfinished (snapshot (record now { fate = fate })).status
+goes_on_with _ Fate.goes_on _ _ = goes_on _
+goes_on_with _ (Fate.exited _) ends _ = absurd (ends tt)
+goes_on_with _ (Fate.signalled _) ends _ = absurd (ends tt)
+goes_on_with _ Fate.undefined _ fine = absurd (fine refl)
+
+pub is_unfinished : (now : Process)
+    → ¬ (HasEnded now)
+    → ¬ ((snapshot now).status ≡ Status.crashed)
+    → IsUnfinished (snapshot now).status
+is_unfinished now = goes_on_with now now.fate

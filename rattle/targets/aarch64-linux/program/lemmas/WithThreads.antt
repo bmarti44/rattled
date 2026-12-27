@@ -1,0 +1,78 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What is built of a program with a verdict keeps `main`'s contract on ARM64 Linux, also if it starts threads.** The trusted
+-- `MeetsClaim` of `os/linux/threads` says what that means. It is `Theorem` and `Verified` for threads.
+--
+-- It holds of a compiler whose loads are ordered, which `--define=loads=ordered` builds. With plain loads, ARM64 lets one thread
+-- see another's stores in another order than MIR allows.
+
+from LinuxProcess.Loading use File, Launch
+from LinuxProcess.Theorem use launched
+from LinuxThreads.Claim use MeetsClaim
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Process, view
+from LinuxThreads.Proofs.Claim use IsCompiledFrom, RunsAs, correct_meets_claim
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.Given use needed
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Program use program_of
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.linux_program.specs.Lemmas.Theorem use code, loads, source_of, stands
+from Rattle.linux_program.specs.Lemmas.Together use given-there, whole_source
+from Rattle.linux_program.specs.Lemmas.Verified use verified_is_closed
+from Rattle.linux_threads.specs.Lemmas.Programs use programs-run
+from Rattle.plain_build.specs.Builds use Builds
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use HangingCalls
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleTarget.Target use the_target
+from std.Bool use true
+from std.List use List
+from std.Path use refl, subst, ◌≡◌
+
+mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCode} {main : ℕ} {linked : File}
+    (built : Builds limits config old main linked) (closed : IsClosed (program_of limits old)) (ordered : ORDERS_LOADS ≡ true)
+    where
+  runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → Behavior.IsSafe (launched launch (needed (code built closed)).0 (source_of limits config old main))
+      → Starts linked launch start
+      → RunsAs (launched launch (needed (code built closed)).0 (source_of limits config old main)) may_hang start
+  runs launch may_hang start safe starts =
+      let own = code built closed in
+      let loaded = (loads built closed).2 launch (view start 0) starts.first in
+      let old_there = launched launch (needed own).0 (source_of limits config old main) in
+      let stands_there = stands built closed old_there.config safe in
+      programs-run starts (whole_source own built.asks_only_served refl starts loaded) old_there may_hang stands_there
+        (given-there own built.asks_only_served refl starts loaded stands_there.is_safe) ordered
+
+  pub is-compiled-with-threads : {file : File}
+      → IsFileFor linked file
+      → IsCompiledFrom config (program_of limits old) main file
+  is-compiled-with-threads is_file =
+      subst (IsCompiledFrom config (program_of limits old) main) is_file (record {
+        on_linux = refl;
+        loads = ((loads built closed).0, (loads built closed).1);
+        locals_size = (needed (code built closed)).0;
+        locals_need_it = built.stands.no_more_locals _ (needed (code built closed)).1;
+        runs = runs;
+      })
+
+-- **A process of it, with all its threads, keeps `main`'s contract.**
+pub verified_with_threads_meets_claim {κ μ} :
+    {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {claim : Inputs → Claim {κ, μ}}
+    {config : RuntimeConfig} {linked file : File}
+    → ORDERS_LOADS ≡ true
+    → IsVerified the_target limits linux_calls linux_loader crates main claim
+    → Builds limits config crates main linked
+    → IsFileFor linked file
+    → MeetsClaim config (program_of limits crates) main claim file
+verified_with_threads_meets_claim {file} ordered verified built is_file =
+    correct_meets_claim verified.correct file (is-compiled-with-threads built (verified_is_closed verified) ordered is_file)

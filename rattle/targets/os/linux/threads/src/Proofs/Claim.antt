@@ -1,0 +1,101 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The executable of a verified program with threads for ARM64 Linux keeps `main`'s contract. It is
+-- `os/linux/process/src/Proofs/Claim.antt` for threads. What the compiler proves of a file (`IsCompiledFrom`) is only a step on
+-- the way to `MeetsClaim`, so it isn't trusted.
+
+from LinuxProcess.Loading use Executable, File, Launch, executable_of
+from LinuxProcess.Proofs.Inputs use inputs_are_possible
+from LinuxProcess.Theorem use MayShow, config_at, inputs_of, launched
+from LinuxThreads.Claim use MeetsClaim, RunsWell
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Process, snapshot
+from LinuxThreads.Proofs.Ended use is_never_killed, is_unfinished
+from LinuxThreads.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from Prim.Native.Nat use ℕ
+from RattleBehavior.Behavior use Allows, HangingCalls, IsSafe, Source, StartsIn, as_loaded
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Claim use KeepsClaim, source_of
+from RattleBehavior.Locals use LocalsNeed
+from RattleBehavior.Proofs.Behavior use keeps_termination, never_crashes
+from RattleBehavior.Proofs.Claim use is_safe, keeps_claim, must_halt
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim, IsCorrect
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLanguage.Syntax use FunctionId
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMachine.Machine use State
+from std.Bool use false
+from std.HLevel use ⊥_prop
+from std.List use List
+from std.Logic use ∥∥₁_elim
+from std.Option use some
+from std.Path use subst, ◌≡◌
+
+pub record RunsAs (source : Source) (may_hang : HangingCalls) (start : Process) : Type 0 where
+  pub is_defined : Defined start
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)
+
+pub record IsCompiledFrom (defaults : RuntimeConfig) (program : Program) (main : FunctionId) (file : List ℕ) : Type 0 where
+  pub on_linux : program.system_calls ≡ linux_calls
+  pub loads : (it : Executable) × (executable_of file ≡ some it)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed program.declarations locals_size
+  pub runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → IsSafe (launched launch locals_size (source_of defaults program main))
+      → Starts file launch start
+      → RunsAs (launched launch locals_size (source_of defaults program main)) may_hang start
+
+mod _ {κ μ} (config : RuntimeConfig) (program : Program) (main : FunctionId) {claim : Claim {κ, μ}}
+    (correct : (first : State)
+      → StartsIn (source_of config program main) first
+      → IsCorrect (as_loaded config program) main claim) where
+  runs_well : {may_hang : HangingCalls} {start : Process}
+      → program.system_calls ≡ linux_calls
+      → start.killed ≡ false
+      → RunsAs (source_of config program main) may_hang start
+      → RunsWell (source_of config program main) claim may_hang start
+  runs_well {may_hang} on_linux fresh runs = record {
+    is_defined = runs.is_defined;
+    keeps = λ now reached.
+        subst (λ table. KeepsClaim table claim (snapshot now)) on_linux
+          (keeps_claim config program main correct (snapshot now) (runs.is_explained now reached));
+    is_explained = runs.is_explained;
+    has_cause = runs.is_allowed;
+    ends = λ assumed is_total grants run is_fair since settled endless.
+        ∥∥₁_elim (runs.is_allowed run is_fair (is_never_killed run fresh endless)) ⊥_prop λ why.
+          must_halt config program main correct assumed is_total may_hang grants why since settled (
+            keeps_termination why
+              λ time. is_unfinished (run.state time) (endless time) (never_crashes why time));
+  }
+
+when_launched {κ μ} : {program : Program} {main : FunctionId} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader program main claim
+    → {file : File} {launch : Launch} {start : Process}
+    → Starts file launch start
+    → (locals_size : ℕ) (config : RuntimeConfig) (first : State)
+    → StartsIn (launched launch locals_size (source_of config program main)) first
+    → IsCorrect (as_loaded (config_at launch locals_size config) program) main (claim (inputs_of launch))
+when_launched is_correct {launch} starts _ _ first begins =
+    is_correct.given (inputs_of launch)
+      (record { is_given = inputs_are_possible starts.first; starts = (first, begins) })
+
+pub correct_meets_claim {κ μ} :
+    {config : RuntimeConfig} {program : Program} {main : FunctionId} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader program main claim
+    → (file : File) → IsCompiledFrom config program main file
+    → MeetsClaim config program main claim file
+correct_meets_claim {config} {program} {main} is_correct file compiled = record {
+  loads = compiled.loads;
+  locals_size = compiled.locals_size;
+  locals_need_it = compiled.locals_need_it;
+  runs = λ launch may_hang start starts.
+      let given = config_at launch compiled.locals_size config in
+      let correct = when_launched is_correct starts compiled.locals_size config in
+      runs_well given program main correct compiled.on_linux starts.first.is_new.1
+        (compiled.runs launch may_hang start (is_safe given program main correct) starts);
+}
