@@ -4,6 +4,7 @@
 pub mod Beside
 pub mod Relation
 pub mod Runs
+pub mod AnyThread
 pub mod Machine
 pub mod Pieces
 pub mod Theorem

@@ -1,0 +1,248 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How threads' machine goes on inside a service, step by step, for any thread. The statements are in `specs/AnyThread.antt`.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.linux_join.specs.AnyThread use
+    AnyCopies, AnyEnds, AnyIsReplied, AnyRequests, AnySleeps, AnyStarts, AnyWakes, Arrives, with_pieces
+from RattleDenotation.Platform use Event
+from RattleFunction.Processor use Processor
+from RattleIntegers.Integer use pos
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, CanAct, Store, assigned, patched, seen_by, stores, through
+from RattleThreads.Kernel use Service, filled_with, kernel_fills, request_for, sent_from
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process, ProcessStep, Task, answered, asking, asleep, by_kernel, copies, copying, flushes,
+    gathers, grants_thread, has_copied, holding, in_kernel, landing, other_step, ready, replies, sends, settles, sleeps,
+    wakes_some, woken_up
+from RattleThreads.Runs use ProcessSteps, stays, then_steps
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, none-ne-some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Tables
+
+pub cond-split : {P : Type 0} (test : Bool) → (test ≡ true → P) → (test ≡ false → P) → P
+cond-split true if_true _ = if_true refl
+cond-split false _ if_false = if_false refl
+
+is-itself : (id : ThreadId) → eqb id id ≡ true
+is-itself id = (eqb-eq-true_iff _ _).1 refl
+
+pub at-its-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) → assigned table id new id ≡ new
+at-its-own table id new = ap (λ is. cond is new (table id)) (is-itself id)
+
+pub at-another : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → (other ≡ id → ⊥)
+    → assigned table id new other ≡ table other
+at-another table id new other differ = ap (λ is. cond is new (table other)) ((eqb-eq-false_iff _ _).1 differ)
+
+-- ## Stores
+
+through-both : (older newer : List Store) (ram : ℕ → ℕ) → through (older ++ newer) ram ≡ through newer (through older ram)
+through-both [] _ _ = refl
+through-both (oldest ∷ rest) newer ram = through-both rest newer (patched oldest.patch ram)
+
+-- What the thread sees behind one more store of its own.
+sees-one-more : (memory : Buffered) (id : ThreadId) (piece : Store)
+    → seen_by (with_pieces memory id [ piece ]) id ≡ patched piece.patch (seen_by memory id)
+sees-one-more memory id piece =
+    ap (λ (list : List Store). through list memory.ram) (at-its-own memory.buffers id (memory.buffers id ++ [ piece ]))
+    ∙ through-both (memory.buffers id) [ piece ] memory.ram
+
+no-pieces : (memory : Buffered) (id : ThreadId) → memory ≡ with_pieces memory id []
+no-pieces memory id = ap (λ (buffers : ThreadId → List Store). record memory { buffers = buffers }) (fun_ext same)
+  where
+    same : (other : ThreadId) → memory.buffers other ≡ assigned memory.buffers id (memory.buffers id ++ []) other
+    same other = cond-split (eqb other id)
+      (λ is.
+        let own : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+        ap memory.buffers own ∙ sym (append-nil (memory.buffers id))
+        ∙ sym (ap (λ is. cond is (memory.buffers id ++ []) (memory.buffers other)) is))
+      (λ isn't. sym (ap (λ is. cond is (memory.buffers id ++ []) (memory.buffers other)) isn't))
+
+one-by-one : (memory : Buffered) (id : ThreadId) (piece : Store) (rest : List Store)
+    → with_pieces (with_pieces memory id [ piece ]) id rest ≡ with_pieces memory id (piece ∷ rest)
+one-by-one memory id piece rest =
+    ap (λ (buffers : ThreadId → List Store). record memory { buffers = buffers }) (fun_ext λ other. same other (eqb other id))
+  where
+    all : assigned memory.buffers id (memory.buffers id ++ [ piece ]) id ++ rest ≡ memory.buffers id ++ piece ∷ rest
+    all =
+        ap (λ (list : List Store). list ++ rest) (at-its-own memory.buffers id (memory.buffers id ++ [ piece ]))
+        ∙ append_assoc (memory.buffers id) [ piece ] rest
+    same : (other : ThreadId) (is : Bool)
+        → cond is (assigned memory.buffers id (memory.buffers id ++ [ piece ]) id ++ rest)
+            (cond is (memory.buffers id ++ [ piece ]) (memory.buffers other))
+          ≡ cond is (memory.buffers id ++ piece ∷ rest) (memory.buffers other)
+    same _ true = all
+    same _ false = refl
+
+mod _ {processor : Processor} (host : Host processor) where
+  one-more : {now middle last : Process processor} {labels : List Label} {label : Label} (id : ThreadId)
+      → ProcessSteps host now labels middle
+      → middle.ended ≡ none
+      → ProcessStep host middle id label last
+      → ProcessSteps host now (labels ++ [ label ]) last
+  one-more id stays goes_on step = then_steps id goes_on step stays
+  one-more id (then_steps other goes first more) goes_on step = then_steps other goes first (one-more id more goes_on step)
+
+  -- With no step.
+  is-there : {id : ThreadId} {before : processor.Registers} {service : Service} (now : Process processor) (phase : Phase)
+      → now.tasks id ≡ in_kernel before service phase
+      → Arrives host now id before service phase now.memory now.trace
+  is-there now _ is = record {
+    next = now;
+    labels = [];
+    steps = stays;
+    is_there = is;
+    others = λ _ _. refl;
+    rest = refl;
+  }
+
+  -- With one step before the rest.
+  then-arrives : {id : ThreadId} {before : processor.Registers} {service : Service} {now : Process processor} {phase : Phase}
+      {memory : Buffered} {trace : List Event} (middle : Process processor) (label : Label)
+      → now.ended ≡ none
+      → ProcessStep host now id label middle
+      → ((other : ThreadId) → (other ≡ id → ⊥) → middle.tasks other ≡ now.tasks other)
+      → middle ≡ record now { tasks = middle.tasks; memory = middle.memory; trace = middle.trace }
+      → Arrives host middle id before service phase memory trace
+      → Arrives host now id before service phase memory trace
+  then-arrives {id} {memory = memory} {trace = trace} middle label goes_on step same_others same_rest after = record {
+    next = after.next;
+    labels = label ∷ after.labels;
+    steps = then_steps id goes_on step after.steps;
+    is_there = after.is_there;
+    others = λ other differ. after.others other differ ∙ same_others other differ;
+    rest =
+        after.rest
+        ∙ ap (λ (it : Process processor). record it { tasks = after.next.tasks; memory = memory; trace = trace }) same_rest;
+  }
+
+  -- The thread, in the kernel, once it is in this phase.
+  abbrev moved : (now : Process processor) → ThreadId → processor.Registers → Service → Phase → List Event → Process processor
+  moved now id before service phase trace = record now {
+    tasks = assigned now.tasks id (in_kernel before service phase);
+    trace = trace;
+  }
+
+  -- A step of the kernel's that leaves memory alone.
+  kernel-moves : {id : ThreadId} {before : processor.Registers} {service : Service} {now : Process processor}
+      {here phase : Phase} {memory : Buffered} {trace : List Event} (there : Phase) (shown : List Event)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel before service here
+      → KernelStep host now id before service here there (record now { trace = shown })
+      → Arrives host (moved now id before service there shown) id before service phase memory trace
+      → Arrives host now id before service phase memory trace
+  kernel-moves {id} {before} {service} {now} there shown goes_on is step after =
+      then-arrives (moved now id before service there shown) other_step goes_on (by_kernel is step)
+        (at-another now.tasks id (in_kernel before service there)) refl after
+
+  -- The thread's oldest store reaches memory at the end.
+  pub then-lands : {id : ThreadId} {before : processor.Registers} {service : Service} {now : Process processor} {phase : Phase}
+      {memory : Buffered} {trace : List Event} (oldest : Store) (rest : List Store)
+      → now.ended ≡ none
+      → memory.buffers id ≡ oldest ∷ rest
+      → Arrives host now id before service phase memory trace
+      → Arrives host now id before service phase
+          (record { ram = patched oldest.patch memory.ram; buffers = assigned memory.buffers id rest }) trace
+  then-lands {id} oldest rest goes_on is after =
+      let waiting : after.next.memory.buffers id ≡ oldest ∷ rest =
+        ap (λ (it : Process processor). it.memory.buffers id) after.rest ∙ is in
+      record {
+        next = record after.next {
+          memory = record {
+            ram = patched oldest.patch after.next.memory.ram;
+            buffers = assigned after.next.memory.buffers id rest;
+          };
+        };
+        labels = after.labels ++ [ landing id ];
+        steps =
+            one-more id after.steps (ap (λ (it : Process processor). it.ended) after.rest ∙ goes_on)
+              (flushes oldest rest waiting);
+        is_there = after.is_there;
+        others = after.others;
+        rest = ap (λ (it : Process processor). record it {
+          memory = record { ram = patched oldest.patch it.memory.ram; buffers = assigned it.memory.buffers id rest };
+        }) after.rest;
+      }
+
+  -- ## The statements
+
+  pub any-sleeps : AnySleeps host
+  any-sleeps now id before address expected timeout goes_on empty is holds =
+      let service : Service = Service.waits address expected timeout in
+      kernel-moves (asleep true) now.trace goes_on is (sleeps empty holds) (
+        kernel-moves (asleep false) now.trace goes_on (at-its-own now.tasks id (in_kernel before service (asleep true))) settles (
+          is-there _ (asleep false)
+            (at-its-own (assigned now.tasks id (in_kernel before service (asleep true))) id
+              (in_kernel before service (asleep false)))))
+
+  pub any-wakes : AnyWakes host
+  any-wakes now id before address count is_woken result goes_on empty is sleep enough =
+      let table : ThreadId → Task processor = λ other. cond (is_woken other) (woken_up (now.tasks other)) (now.tasks other) in
+      let last : Task processor = in_kernel before (Service.wakes address count) (answered result) in
+      let step = wakes_some is_woken result (λ _ _. empty) sleep enough in
+      (_, _, then_steps id goes_on (by_kernel is step) stays, refl, at-its-own table id last, at-another table id last)
+
+  pub any-starts : AnyStarts host
+  any-starts now id before child number goes_on empty is forks new =
+      let table : ThreadId → Task processor = assigned now.tasks now.task_count (ready child) in
+      let last : Task processor = in_kernel before Service.starts_thread (answered (pos (suc number))) in
+      (_, _, then_steps id goes_on (by_kernel is (grants_thread child number empty forks)) stays, refl, at-its-own table id last,
+        at-another table id last now.task_count new ∙ at-its-own now.tasks now.task_count (ready child),
+        λ other isn't isn't_new.
+          at-another table id last other isn't ∙ at-another now.tasks now.task_count (ready child) other isn't_new)
+
+  pub any-ends : AnyEnds host
+  any-ends now id before status goes_on is =
+      (_, _, then_steps id goes_on (by_kernel is KernelStep.ends) stays, refl,
+        at-another now.tasks id (in_kernel before (Service.ends_process status) Phase.entered))
+
+  pub any-requests : AnyRequests host
+  any-requests now id before it goes_on is =
+      let service : Service = Service.transfers it in
+      let sent : List (List ℕ) = sent_from (seen_by now.memory id) it in
+      let shown : List Event = now.trace ++ [ Event.requested id (request_for it sent) ] in
+      kernel-moves (holding sent) now.trace goes_on is gathers (
+        kernel-moves (asking sent) shown goes_on (at-its-own now.tasks id (in_kernel before service (holding sent))) sends (
+          is-there _ (asking sent)
+            (at-its-own (assigned now.tasks id (in_kernel before service (holding sent))) id
+              (in_kernel before service (asking sent)))))
+
+  pub any-is-replied : AnyIsReplied host
+  any-is-replied now id before it sent reply call goes_on is same_request is_row allows is_word fits =
+      let shown : List Event = now.trace ++ [ Event.replied id reply ] in
+      let there : Phase = copying (filled_with it.filled reply.received (seen_by now.memory id)) reply.result in
+      let same : reply ≡ record { request = request_for it sent; received = reply.received; result = reply.result } =
+        ap (λ request. record reply { request = request }) same_request in
+      kernel-moves there shown goes_on is
+        (replies call reply.received reply.result reply same is_row allows is_word fits)
+        (is-there _ there (at-its-own now.tasks id (in_kernel before (Service.transfers it) there)))
+
+  pub any-copies : AnyCopies host
+  any-copies now id before service wanted result [] goes_on is _ has =
+      subst (λ memory. Arrives host now id before service (answered result) memory now.trace) (no-pieces now.memory id) (
+        kernel-moves (answered result) now.trace goes_on is (has_copied has) (
+          is-there _ (answered result) (at-its-own now.tasks id (in_kernel before service (answered result)))))
+  any-copies now id before service wanted result (piece ∷ rest) goes_on is (within, small, writes) has =
+      let here : Task processor = in_kernel before service (copying wanted result) in
+      let can : CanAct now.memory id (stores piece) = record {
+        finds = λ _ n never. absurd (none-ne-some n never);
+        writes_bytes = small;
+        is_drained = λ never. absurd never;
+      } in
+      let copied : Process processor = record now {
+        tasks = assigned now.tasks id here;
+        memory = with_pieces now.memory id [ piece ];
+      } in
+      let still : (address : ℕ) → kernel_fills service address ≡ true
+            → through rest (seen_by copied.memory id) address ≡ wanted address =
+        λ address fills.
+          ap (λ (ram : ℕ → ℕ). through rest ram address) (sees-one-more now.memory id piece) ∙ has address fills in
+      subst (λ memory. Arrives host now id before service (answered result) memory now.trace)
+        (one-by-one now.memory id piece rest) (
+        then-arrives copied other_step goes_on (by_kernel is (copies piece can within)) (at-another now.tasks id here) refl (
+          any-copies copied id before service wanted result rest goes_on (at-its-own now.tasks id here) writes still))

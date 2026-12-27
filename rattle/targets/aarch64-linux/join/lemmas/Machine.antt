@@ -1,102 +1,55 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- How threads' machine goes on inside a service, step by step. The statements are in `specs/Machine.antt`.
+-- How threads' machine goes on inside a service, for its only thread: what `AnyThread` says of each thread, where all stores
+-- have reached memory. The statements are in `specs/Machine.antt`.
 
 from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Rattle.linux_join.specs.AnyThread use Arrives, with_pieces
+from Rattle.linux_join.specs.Lemmas.AnyThread use
+    any-copies, any-ends, any-is-replied, any-requests, any-sleeps, cond-split, then-lands
 from Rattle.linux_join.specs.Machine use Copies, Ends, IsQuiet, IsReplied, Reaches, Requests, Sleeps
-from RattleDenotation.Platform use Event, Exchange
+from RattleDenotation.Platform use Event
 from RattleFunction.Processor use Processor
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use CanAct, IsWithin, Store, assigned, patched, seen_by, stores, through
+from RattleThreads.Buffers use Buffered, IsWithin, Store, patched, seen_by, through
 from RattleThreads.Kernel use Service, filled_with, in_lent, kernel_fills, kernel_writes, request_for, sent_from, transfers
-from RattleThreads.Machine use
-    Host, KernelStep, Label, Phase, Process, ProcessStep, asking, asleep, by_kernel, copies, copying, entered, flushes, gathers,
-    has_copied, holding, in_kernel, landing, other_step, replies, sends, settles, sleeps
-from RattleThreads.Runs use stays, then_steps
-from native.Bool use eqb, eqb-eq-false_iff
+from RattleThreads.Machine use Host, Phase, Process, answered, asking, copying
+from native.Bool use eqb
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, none-ne-some, some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-cond-split : {P : Type 0} (test : Bool) → (test ≡ true → P) → (test ≡ false → P) → P
-cond-split true if_true _ = if_true refl
-cond-split false _ if_false = if_false refl
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 or-right : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
 or-right true _ = refl
 or-right false is = is
 
--- What the first thread gets, the others don't.
-others-stay : {A : Type 0} (table : ThreadId → A) (new : A) (n : ℕ) → assigned table 0 new (suc n) ≡ table (suc n)
-others-stay table new n =
-    let differ : eqb (suc n) 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ never. omega never) in
-    rw differ refl
-
 mod _ {processor : Processor} (host : Host processor) where
-  -- With no step.
-  is-there : (now : Process processor) (before : processor.Registers) (service : Service) (phase : Phase)
-      (ram : (address : ℕ) → ℕ)
-      → now.tasks 0 ≡ in_kernel before service phase
-      → ((id : ThreadId) → now.memory.buffers id ≡ [])
-      → ((address : ℕ) → now.memory.ram address ≡ ram address)
-      → Reaches host now before service phase ram now.trace
-  is-there now _ _ _ _ is drained has = record {
-    next = now;
-    labels = [];
-    steps = stays;
-    is_there = is;
-    others = λ _. refl;
-    drained = drained;
-    has_ram = has;
-    has_trace = refl;
-    rest = refl;
-  }
-
-  -- With one step before the rest.
-  then-reaches : {now : Process processor} {before : processor.Registers} {service : Service} {phase : Phase}
-      {ram : (address : ℕ) → ℕ} {trace : List Event} (middle : Process processor) (label : Label)
-      → now.ended ≡ none
-      → ProcessStep host now 0 label middle
-      → ((n : ℕ) → middle.tasks (suc n) ≡ now.tasks (suc n))
-      → middle ≡ record now { tasks = middle.tasks; memory = middle.memory; trace = middle.trace }
-      → Reaches host middle before service phase ram trace
+  -- What the first thread does, the only thread does, if no store waits at the end.
+  as-first : {now : Process processor} {before : processor.Registers} {service : Service} {phase : Phase} {memory : Buffered}
+      {ram : (address : ℕ) → ℕ} {trace : List Event}
+      → Arrives host now 0 before service phase memory trace
+      → ((id : ThreadId) → memory.buffers id ≡ [])
+      → ((address : ℕ) → memory.ram address ≡ ram address)
       → Reaches host now before service phase ram trace
-  then-reaches middle label goes_on step same_others same_rest after = record {
-    next = after.next;
-    labels = label ∷ after.labels;
-    steps = then_steps 0 goes_on step after.steps;
-    is_there = after.is_there;
-    others = λ n. after.others n ∙ same_others n;
-    drained = after.drained;
-    has_ram = after.has_ram;
-    has_trace = after.has_trace;
-    rest =
-        after.rest
-        ∙ ap (λ (it : Process processor). record it {
-            tasks = after.next.tasks; memory = after.next.memory; trace = after.next.trace;
-          }) same_rest;
-  }
-
-  -- The first thread, in the kernel, once it is in this phase.
-  abbrev moved : (now : Process processor) → processor.Registers → Service → Phase → List Event → Process processor
-  moved now before service phase trace = record now {
-    tasks = assigned now.tasks 0 (in_kernel before service phase);
-    trace = trace;
-  }
-
-  -- A step of the kernel's that leaves memory alone.
-  kernel-moves : {now : Process processor} {before : processor.Registers} {service : Service} {here phase : Phase}
-      {ram : (address : ℕ) → ℕ} {trace : List Event} (there : Phase) (shown : List Event)
-      → now.ended ≡ none
-      → now.tasks 0 ≡ in_kernel before service here
-      → KernelStep host now 0 before service here there (record now { trace = shown })
-      → Reaches host (moved now before service there shown) before service phase ram trace
-      → Reaches host now before service phase ram trace
-  kernel-moves {now} {before} {service} there shown goes_on is step after =
-      then-reaches (moved now before service there shown) other_step goes_on (by_kernel is step)
-        (others-stay now.tasks (in_kernel before service there)) refl after
+  as-first {now} {memory = memory} {trace = trace} it empty has =
+      let same_memory : it.next.memory ≡ memory = ap (λ (next : Process processor). next.memory) it.rest in
+      let same_trace : it.next.trace ≡ trace = ap (λ (next : Process processor). next.trace) it.rest in
+      record {
+        next = it.next;
+        labels = it.labels;
+        steps = it.steps;
+        is_there = it.is_there;
+        others = λ n. it.others (suc n) (λ never. omega never);
+        drained = λ id. ap (λ (memory : Buffered). memory.buffers id) same_memory ∙ empty id;
+        has_ram = λ address. ap (λ (memory : Buffered). memory.ram address) same_memory ∙ has address;
+        has_trace = same_trace;
+        rest =
+            it.rest
+            ∙ ap₂ (λ (memory : Buffered) (trace : List Event).
+                record now { tasks = it.next.tasks; memory = memory; trace = trace }) (sym same_memory) (sym same_trace);
+      }
 
   -- With no store on its way, a thread sees memory.
   sees-ram : (now : Process processor) → IsQuiet host now → seen_by now.memory 0 ≡ now.memory.ram
@@ -104,39 +57,31 @@ mod _ {processor : Processor} (host : Host processor) where
 
   pub falls-asleep : Sleeps host
   falls-asleep now before address expected quiet is holds =
-      kernel-moves (asleep true) now.trace quiet.goes_on is (sleeps (quiet.drained 0) holds) (
-        kernel-moves (asleep false) now.trace quiet.goes_on refl settles (
-          is-there _ before _ (asleep false) now.memory.ram refl quiet.drained (λ _. refl)))
+      as-first (any-sleeps host now 0 before address expected none quiet.goes_on (quiet.drained 0) is holds)
+        quiet.drained (λ _. refl)
 
   pub ends-there : Ends host
   ends-there now before status quiet is =
-      (_, _, then_steps 0 quiet.goes_on (by_kernel is KernelStep.ends) stays, refl, others-stay now.tasks _)
+      let (next, labels, steps, rest, others) = any-ends host now 0 before status quiet.goes_on is in
+      (next, labels, steps, rest, λ n. others (suc n) (λ never. omega never))
 
   pub asks-there : Requests host
   asks-there now before it quiet is =
-      let sent : List (List ℕ) = sent_from now.memory.ram it in
-      let gathered : KernelStep host now 0 before (transfers it) entered (holding sent) now =
-        subst (λ bytes. KernelStep host now 0 before (transfers it) entered (holding (sent_from bytes it)) now)
-          (sees-ram now quiet) gathers in
-      let shown : List Event = now.trace ++ [ Event.requested 0 (request_for it sent) ] in
-      kernel-moves (holding sent) now.trace quiet.goes_on is gathered (
-        kernel-moves (asking sent) shown quiet.goes_on refl sends (
-          is-there _ before _ (asking sent) now.memory.ram refl quiet.drained (λ _. refl)))
+      as-first
+        (subst (λ bytes. Arrives host now 0 before (transfers it) (asking (sent_from bytes it)) now.memory
+              (now.trace ++ [ Event.requested 0 (request_for it (sent_from bytes it)) ]))
+          (sees-ram now quiet) (any-requests host now 0 before it quiet.goes_on is))
+        quiet.drained (λ _. refl)
 
   pub is-replied : IsReplied host
   is-replied now before it sent reply call quiet is same_request is_row allows is_word fits =
-      let shown : List Event = now.trace ++ [ Event.replied 0 reply ] in
-      let wanted : (address : ℕ) → ℕ = filled_with it.filled reply.received now.memory.ram in
-      let same : reply ≡ record { request = request_for it sent; received = reply.received; result = reply.result } =
-        ap (λ request. record reply { request = request }) same_request in
-      let step : KernelStep host now 0 before (transfers it) (asking sent) (copying wanted reply.result)
-            (record now { trace = shown }) =
-        subst (λ bytes. KernelStep host now 0 before (transfers it) (asking sent)
-              (copying (filled_with it.filled reply.received bytes) reply.result) (record now { trace = shown }))
+      as-first
+        (subst (λ bytes. Arrives host now 0 before (transfers it)
+              (copying (filled_with it.filled reply.received bytes) reply.result) now.memory
+              (now.trace ++ [ Event.replied 0 reply ]))
           (sees-ram now quiet)
-          (replies call reply.received reply.result reply same is_row allows is_word fits) in
-      kernel-moves (copying wanted reply.result) shown quiet.goes_on is step (
-        is-there _ before _ (copying wanted reply.result) now.memory.ram refl quiet.drained (λ _. refl))
+          (any-is-replied host now 0 before it sent reply call quiet.goes_on is same_request is_row allows is_word fits))
+        quiet.drained (λ _. refl)
 
   -- ## The bytes of a reply
 
@@ -169,32 +114,20 @@ mod _ {processor : Processor} (host : Host processor) where
   copies-there now before it wanted result quiet is small same =
       let service : Service = transfers it in
       let piece : Store = all_wanted service wanted in
-      let can : CanAct now.memory 0 (stores piece) = record {
-        finds = λ _ n never. absurd (none-ne-some n never);
-        writes_bytes = has-bytes service wanted small;
-        is_drained = λ never. absurd never;
-      } in
       let within : IsWithin piece.patch (kernel_writes service) =
         fills-within service wanted (λ address fills. or-right (in_lent it.lent address) fills) in
-      let copied : Process processor = record now {
-        tasks = assigned now.tasks 0 (in_kernel before service (copying wanted result));
-        memory = record now.memory { buffers = assigned now.memory.buffers 0 (now.memory.buffers 0 ++ [ piece ]) };
-      } in
-      let one : copied.memory.buffers 0 ≡ piece ∷ [] = ap (λ (list : List Store). list ++ [ piece ]) (quiet.drained 0) in
-      let landed : Process processor = record copied {
-        memory = record {
-          ram = patched piece.patch now.memory.ram;
-          buffers = assigned copied.memory.buffers 0 [];
-        };
-      } in
-      let has : (address : ℕ) → landed.memory.ram address ≡ wanted address =
+      let has : (address : ℕ) → patched piece.patch now.memory.ram address ≡ wanted address =
         λ address. cond-split (kernel_fills service address)
           (λ inside. rw inside refl)
           (λ outside. rw outside (sym (same address outside))) in
-      let empty : (id : ThreadId) → landed.memory.buffers id ≡ [] =
-        λ id. cond-split (eqb id 0) (λ first. rw first refl) (λ other. rw other (quiet.drained id)) in
-      then-reaches copied other_step quiet.goes_on (by_kernel is (copies piece can within))
-        (others-stay now.tasks (in_kernel before service (copying wanted result))) refl (
-      then-reaches landed (landing 0) quiet.goes_on (flushes piece [] one) (λ _. refl) refl (
-      kernel-moves (Phase.answered result) now.trace quiet.goes_on refl (has_copied λ address _. has address) (
-        is-there _ before _ (Phase.answered result) wanted refl empty has)))
+      let sees : (address : ℕ) → kernel_fills service address ≡ true
+            → through [ piece ] (seen_by now.memory 0) address ≡ wanted address =
+        λ address _. ap (λ (ram : ℕ → ℕ). patched piece.patch ram address) (sees-ram now quiet) ∙ has address in
+      let there : Arrives host now 0 before service (answered result) (with_pieces now.memory 0 [ piece ]) now.trace =
+        any-copies host now 0 before service wanted result [ piece ] quiet.goes_on is
+          (within, has-bytes service wanted small, tt) sees in
+      let waiting : (with_pieces now.memory 0 [ piece ]).buffers 0 ≡ piece ∷ [] =
+        ap (λ (list : List Store). list ++ [ piece ]) (quiet.drained 0) in
+      as-first (then-lands host piece [] quiet.goes_on waiting there)
+        (λ id. cond-split (eqb id 0) (λ first. rw first refl) (λ other. rw other (quiet.drained id)))
+        has

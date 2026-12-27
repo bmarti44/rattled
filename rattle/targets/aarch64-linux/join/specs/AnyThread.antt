@@ -1,0 +1,151 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How threads' machine goes on inside a service, for any of its threads and whatever stores still wait: a wait that nothing
+-- ends, a wake, the start of a thread, the program's end, and the three parts of a call that asks the world.
+--
+-- **Nothing here names a system, a processor or a process.** `specs/Machine.antt` has the case of one thread whose stores have
+-- all reached memory.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from RattleBehavior.Behavior use Status
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleFunction.Processor use Processor
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, IsWithin, Store, assigned, seen_by, through
+from RattleThreads.Kernel use
+    IsEnough, Service, Transfer, ends_process, filled_with, fits_buffers, kernel_fills, kernel_writes, request_for, sent_from,
+    starts_thread, transfers, waits, wakes
+from RattleThreads.Machine use
+    Host, Label, Phase, Process, answered, asking, asleep, charged, copying, count_below, entered, in_kernel, ready, sleeps_at,
+    woken_up, word_at
+from RattleThreads.Runs use ProcessSteps
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- These stores join the thread's own, as its newest.
+abbrev pub with_pieces : Buffered → ThreadId → List Store → Buffered
+with_pieces memory id pieces = record memory { buffers = assigned memory.buffers id (memory.buffers id ++ pieces) }
+
+-- The kernel may write them for this service.
+abbrev pub AreWrites : Service → List Store → Type 0
+AreWrites _ [] = Unit
+AreWrites service (piece ∷ rest) =
+    IsWithin piece.patch (kernel_writes service)
+    × ((address n : ℕ) → piece.patch address ≡ some n → n < 256)
+    × AreWrites service rest
+
+mod _ {processor : Processor} (host : Host processor) where
+  -- In some steps the thread gets to this phase of its service, with this memory and trace. All else is as it was.
+  pub record Arrives (now : Process processor) (id : ThreadId) (before : processor.Registers) (service : Service)
+      (phase : Phase) (memory : Buffered) (trace : List Event) : Type 0 where
+    pub next : Process processor
+    pub labels : List Label
+    pub steps : ProcessSteps host now labels next
+    pub is_there : next.tasks id ≡ in_kernel before service phase
+    pub others : (other : ThreadId) → (other ≡ id → ⊥) → next.tasks other ≡ now.tasks other
+    pub rest : next ≡ record now { tasks = next.tasks; memory = memory; trace = trace }
+
+  -- A wait that nothing ends by itself.
+  abbrev pub AnySleeps : Type 0
+  AnySleeps =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (address expected : ℕ)
+      (timeout : Option Range)
+      → now.ended ≡ none
+      → now.memory.buffers id ≡ []
+      → now.tasks id ≡ in_kernel before (waits address expected timeout) entered
+      → word_at now.memory.ram address ≡ expected
+      → Arrives now id before (waits address expected timeout) (asleep false) now.memory now.trace
+
+  -- It wakes some that sleep there: as many as it was asked to, or all.
+  abbrev pub AnyWakes : Type 0
+  AnyWakes =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (address : ℕ) (count : Option ℕ)
+      (is_woken : ThreadId → Bool) (result : ℤ)
+      → now.ended ≡ none
+      → now.memory.buffers id ≡ []
+      → now.tasks id ≡ in_kernel before (wakes address count) entered
+      → ((other : ThreadId) → is_woken other ≡ true → sleeps_at address (now.tasks other) ≡ true)
+      → IsEnough count (some (count_below now.task_count is_woken))
+        ⊎ ((other : ThreadId) → is_woken other ≡ sleeps_at address (now.tasks other))
+      → (next : Process processor) × (labels : List Label) × ProcessSteps host now labels next
+        × (next ≡ record now { tasks = next.tasks })
+        × (next.tasks id ≡ in_kernel before (wakes address count) (answered result))
+        × ((other : ThreadId) → (other ≡ id → ⊥)
+            → next.tasks other ≡ cond (is_woken other) (woken_up (now.tasks other)) (now.tasks other))
+
+  -- The new thread gets the next free id, and is ready to run.
+  abbrev pub AnyStarts : Type 0
+  AnyStarts =
+      (now : Process processor) (id : ThreadId) (before child : processor.Registers) (number : ℕ)
+      → now.ended ≡ none
+      → now.memory.buffers id ≡ []
+      → now.tasks id ≡ in_kernel before starts_thread entered
+      → host.kernel.Forks before child
+      → (now.task_count ≡ id → ⊥)
+      → (next : Process processor) × (labels : List Label) × ProcessSteps host now labels next
+        × (next ≡ record now {
+            tasks = next.tasks;
+            task_count = suc now.task_count;
+            ledger = charged now.ledger starts_thread;
+          })
+        × (next.tasks id ≡ in_kernel before starts_thread (answered (pos (suc number))))
+        × (next.tasks now.task_count ≡ ready child)
+        × ((other : ThreadId) → (other ≡ id → ⊥) → (other ≡ now.task_count → ⊥) → next.tasks other ≡ now.tasks other)
+
+  -- Whatever the other threads do, and whatever stores still wait.
+  abbrev pub AnyEnds : Type 0
+  AnyEnds =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (status : Status)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel before (ends_process status) entered
+      → (next : Process processor) × (labels : List Label) × ProcessSteps host now labels next
+        × (next ≡ record now { tasks = next.tasks; ended = some status })
+        × ((other : ThreadId) → (other ≡ id → ⊥) → next.tasks other ≡ now.tasks other)
+
+  -- ## A call that asks the world
+
+  -- It sends what the calling thread sees, which other threads may not see yet.
+  abbrev pub AnyRequests : Type 0
+  AnyRequests =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (it : Transfer)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel before (transfers it) entered
+      → let sent = sent_from (seen_by now.memory id) it in
+        Arrives now id before (transfers it) (asking sent) now.memory
+          (now.trace ++ [ Event.requested id (request_for it sent) ])
+
+  abbrev pub AnyIsReplied : Type 0
+  AnyIsReplied =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (it : Transfer) (sent : List (List ℕ))
+      (reply : Exchange) (call : SystemCall)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel before (transfers it) (asking sent)
+      → reply.request ≡ request_for it sent
+      → host.system_calls it.name ≡ some call
+      → call.allows now.trace reply ≡ true
+      → fits i64 reply.result ≡ true
+      → fits_buffers it.filled reply.received ≡ true
+      → Arrives now id before (transfers it)
+          (copying (filled_with it.filled reply.received (seen_by now.memory id)) reply.result) now.memory
+          (now.trace ++ [ Event.replied id reply ])
+
+  -- The kernel writes in pieces of the caller's choice, in their order, and none of them has to reach memory before the call
+  -- returns. Behind them the thread has to see what is wanted.
+  abbrev pub AnyCopies : Type 0
+  AnyCopies =
+      (now : Process processor) (id : ThreadId) (before : processor.Registers) (service : Service) (wanted : (address : ℕ) → ℕ)
+      (result : ℤ) (pieces : List Store)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel before service (copying wanted result)
+      → AreWrites service pieces
+      → ((address : ℕ) → kernel_fills service address ≡ true
+          → through pieces (seen_by now.memory id) address ≡ wanted address)
+      → Arrives now id before service (answered result) (with_pieces now.memory id pieces) now.trace
