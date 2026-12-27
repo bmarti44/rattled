@@ -277,8 +277,8 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
           (is-defined it.program can_start it.is_laid_out are_bytes input_bounds instances launch starts.strings_fit needed.0 safe)
           way it.program.main it.program.has_main is_way
 
-  -- **What is still open:** wherever macOS puts the program, the runtime its copy and the start the tables, the routines that
-  -- MIR calls do what it asks of them.
+  -- Wherever macOS puts the program, the runtime its copy and the start the tables, the routines that MIR calls do what it
+  -- asks of them. This crate takes it as given, and `routines-do` of `../../program` proves it.
   abbrev pub RoutinesDo : (file : File) → Type 0
   RoutinesDo file =
       (launch : Launch) (frame_room : ℕ) (p : Process) (starts : Starts file launch frame_room p)

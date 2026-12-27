@@ -94,7 +94,7 @@ mod _ (own : MacosProgram) {source : Behavior.Source} (backed : IsBacked source 
     abbrev pub pieces : Pieces
     pieces = program_pieces routines has_code functions row-functions (room_first own)
 
-    -- **What the proofs of the runtime's routines still have to give.** Nothing else about the runtime is assumed.
+    -- What this crate takes of the proofs of the runtime's routines. It assumes nothing else about the runtime.
     pub record RuntimeDoes : Type 0 where
       pub stubs : (place : Place backed pieces own.first.stack_limit.0 (room_first own))
           → Stubs (build_at backed pieces own.first.stack_limit.0 (room_first own) place)

@@ -56,7 +56,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
     pub fits : (q : Process) (copied : Copy q) → Fits source (copy_of q copied)
     -- `FirstMemory` has it for a launch's source.
     pub memory : IsSafe (declaring source instances) → HasMemory source
-    -- **Open:** the proofs of the runtime's routines have yet to give this.
+    -- `routines-do` of `../../program` has it, from the proofs of the runtime's routines.
     pub does : (q : Process) (copied : Copy q)
         → q.registers.pc ≡ (routines (copy_of q copied) refl).start.meets.rest.middle
         → RuntimeDoes (with_copy starts loaded can_start input_bounds instances q copied) (backed q copied)

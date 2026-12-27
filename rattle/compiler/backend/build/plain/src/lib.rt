@@ -3,8 +3,8 @@
 
 //! The build of a proved program for a target other than x86-64 Linux. It drops what `main` can't reach, tests which
 //! system calls are left, compiles the rest without optimizing, links it, and compares the result with the program. It
-//! names no system: the target's files say what its calls are. No theorem says yet what such an executable does as a
-//! process.
+//! names no system: the target's files say what its calls are. What such an executable does as a process is proved only for
+//! macOS, in `targets/aarch64-macos/program`.
 
 #![targets("64-bit")]
 #![total(derives)]
