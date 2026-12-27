@@ -3,7 +3,7 @@
 
 -- The target of this compiler: macOS on ARM64, with pages of 16 KiB. It isn't whole yet.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
 from RattleLanguage.Target use Target, x86_64
 
 -- A theorem about a program for macOS names this record. Its sizes, alignments and byte order are those of x86-64, and
@@ -22,3 +22,7 @@ the_target = aarch64_macos
 -- In bytes.
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
+
+-- macOS gives a process no memory from here on. This is the bound that x86-64 Linux has.
+abbrev pub user_end : ℕ
+user_end = 2 ^ 47 - 4096

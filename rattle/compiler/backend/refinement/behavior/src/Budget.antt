@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a page is as large as the target's.
+-- Changed by the Rattled project: a page, and the addresses that a process can have, are the target's.
 
 -- How much an executable may ask of the operating system.
 --
@@ -8,7 +8,7 @@
 -- refused. Nothing bounds the stack or witness tables yet, so an executable may overflow wherever
 -- MIR may.
 
-from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from RattleDenotation.Operations use on_world, plain, remap_pages, spawn
 from RattleDenotation.Program use Program
 from RattleLanguage.MemoryOp use map_pages, unmap_pages
@@ -16,7 +16,7 @@ from RattleLinuxInputs.Inputs use Inputs
 from RattleMachine.Fairness use Run, mover
 from RattleMachine.Thread use Thread, at_node
 from RattleMemory.Memory use ThreadId
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from RattleTrees.Node use op
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond
@@ -36,11 +36,11 @@ pub record RuntimeConfig : Type 0 where
 pub data Resource : Type 0 where
   mapped_bytes unmappings new_threads : Resource
 
--- Whole pages. A size that Linux rejects outright counts as zero, and needn't be asked for.
+-- Whole pages. A size that the system rejects outright counts as zero, and needn't be asked for.
 abbrev pub bytes_for : (size : ℕ) → ℕ
 bytes_for size =
     cond
-      (leb size (2 ^ 47 - (page_size + 4096)))
+      (leb size (user_end - page_size))
       ((max 1 size + (page_size - 1)) / page_size * page_size)
       0
 

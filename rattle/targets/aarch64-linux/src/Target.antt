@@ -3,7 +3,7 @@
 
 -- The target of this compiler: ARM64 Linux, with pages of 4 KiB. It isn't whole yet.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌^◌
 from RattleLanguage.Target use Target, x86_64
 
 -- A theorem about a program for ARM64 Linux names this record. Its sizes, alignments and byte order are those of x86-64,
@@ -19,3 +19,7 @@ the_target = aarch64_linux
 -- In bytes.
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
+
+-- Linux gives a process no memory from here on. It would only near a hint, and the runtime gives none.
+abbrev pub user_end : ℕ
+user_end = 2 ^ 48
