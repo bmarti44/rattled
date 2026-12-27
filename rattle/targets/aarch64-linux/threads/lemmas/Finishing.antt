@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The end of the process,** by `exit_group` or at a trap. The machine's kernel ends it in one step, and both show the same.
+
+from Arm64.State use Registers
+from LinuxThreads.Process use Process, shown_as
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_thread_calls.specs.ThreadCalls use HasEnded
+from Rattle.linux_threads.specs.Beside use Leaves, Stands
+from Rattle.linux_threads.specs.Lemmas.Trees use Answer
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleBehavior.Behavior use Status
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use
+    Host, KernelStep, Process as Middle, ProcessStep, Task, entered, in_kernel, other_step, with_task
+from RattleThreads.Runs use HasStatus, LooksLike, ProcessSteps
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The status of a process that has ended by itself.
+abbrev pub is_last : Status → Bool
+is_last (Status.exited _) = true
+is_last Status.panicked = true
+is_last Status.overflowed = true
+is_last _ = false
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first now : Middle (processor_of arm64_program abi)}
+    where
+  abbrev pub ended_as : Middle (processor_of arm64_program abi) → Status → Middle (processor_of arm64_program abi)
+  ended_as now status = record now { ended = some status }
+
+  has-status : (tasks : ThreadId → Task (processor_of arm64_program abi)) (status : Status) → is_last status ≡ true
+      → HasStatus (record (ended_as now status) { tasks = tasks }) status
+  has-status _ (Status.exited _) _ = refl
+  has-status _ Status.panicked _ = refl
+  has-status _ Status.overflowed _ = refl
+  has-status _ Status.running never = absurd (false≢true never)
+  has-status _ Status.deadlocked never = absurd (false≢true never)
+  has-status _ Status.crashed never = absurd (false≢true never)
+
+  pub stands-ended : {q r : Process} {status : Status} (tasks : ThreadId → Task (processor_of arm64_program abi))
+      → Agrees host now q
+      → HasEnded q status r
+      → is_last status ≡ true
+      → Stands (record (ended_as now status) { tasks = tasks }) r
+  stands-ended {q} {r} {status} tasks it ended last = record {
+    looks = subst⁻¹ (LooksLike (record (ended_as now status) { tasks = tasks })) ended.shows (record {
+      status = has-status tasks status last;
+      trace = it.trace;
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    });
+    is_defined = λ never.
+        let crashes : Status.crashed ≡ status =
+          sym (ap (λ fate. shown_as (record r { fate = fate })) never) ∙ ap (λ seen. seen.status) ended.shows in
+        false≢true (ap is_last crashes ∙ last);
+    is_alive = ended.still_alive ∙ it.is_alive;
+    has_ended = λ _. refl;
+    waits = λ _ _ _. refl;
+    has_landed = λ _ _. refl;
+  }
+
+  -- **Linux is at `exit_group`, and ends the process.**
+  pub ends-call : {id : ThreadId} {before : Registers} {q r : Process} {status : Status}
+      → Agrees host now q
+      → now.tasks id ≡ in_kernel before (ends_process status) entered
+      → HasEnded q status r
+      → is_last status ≡ true
+      → Answer {host = host} {first = first} id false now q r
+  ends-call {id} {before} {status = status} it at ended last =
+      let task : Task (processor_of arm64_program abi) = in_kernel before (ends_process status) entered in
+      let next = with_task (ended_as now status) id task in
+      record {
+        next = next;
+        labels = other_step ∷ [];
+        still_due = false;
+        steps = ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at KernelStep.ends) ProcessSteps.stays;
+        leaves = Leaves.ends ended.has_stopped (stands-ended next.tasks it ended last);
+        advances = λ never. absurd (false≢true never);
+        place = λ goes_on. absurd (ended.has_stopped goes_on);
+        born = λ _ goes_on _. absurd (ended.has_stopped goes_on);
+      }

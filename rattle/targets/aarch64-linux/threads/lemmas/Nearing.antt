@@ -1,0 +1,188 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree from the first word of any call to its `svc`,** in a build whose loads are ordered. What happens there differs
+-- from call to call (`arrives`).
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Execute use access_of, wrap
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers, reg, with_pc
+use LinuxProcess.Process as One
+from LinuxProcess.Process use call_word
+from LinuxThreads.Order use is_full_barrier
+from LinuxThreads.Process use
+    Asks, Doing, HasNext, Mover, Process, Step, Thread, doing_of, is_among, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes
+from Rattle.assembler.specs.Encoding use after_all
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
+from Rattle.linux_kernel.specs.Lemmas.Ordered use no-access
+from Rattle.linux_kernel.specs.Lemmas.Straight use next
+from Rattle.linux_serving.specs.Lemmas.Stepping use at-word
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use passes-one
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use one-step
+from Rattle.linux_threads.specs.Beside use IsBorn, Place
+from Rattle.linux_threads.specs.Calls use Carries
+from Rattle.linux_threads.specs.Lemmas.AsOne use asks, enters-piece
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    IsAt, ahead, along, at-kept, bears-none, changes-task, going, inside, is-active, running-faces, running_at, stands-by
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use Host, Process as Middle, Task, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use is_advance_of, is_pinned
+from native.Bool use eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The thread is at the barrier before an `svc`, and behind it this holds.
+pub record IsPaused (image : Image) (At : Registers → Type 0) (s : Registers) : Type 0 where
+  pub is_barrier : IsNext image s Instr.dmb_ish
+  pub is_low : s.pc + 4 < 2 ^ 64
+  pub holds_then : At (next s)
+
+-- It's at the `svc` with this number in X8, and the word behind is a barrier too.
+pub record IsAtCall (image : Image) (own : ℕ) (s : Registers) : Type 0 where
+  pub is_aligned : s.pc % 4 ≡ 0
+  pub is_call : HasWord image s.pc call_word
+  pub has_number : reg s 8 % 2 ^ 32 ≡ own
+  pub is_behind : HasWord image (s.pc + 4) after_all
+  pub is_low : s.pc + 4 < 2 ^ 64
+
+-- **There it asks Linux, as the process with threads demands it.**
+pub asks-there : {image : Image} {own : ℕ} {q : Process} {id : ThreadId}
+    → IsAtCall image own (registers_of q id)
+    → Holds image (view q id)
+    → stores_waiting q id ≡ []
+    → Asks q id own
+unfolding decode decode_more decode_richer
+asks-there {image} {q = q} {id} at holds landed =
+    let s = registers_of q id in
+    let on : s.pc + 4 ≡ wrap (s.pc + 4) = omega (at.is_low) in
+    let after : One.Process = record (view q id) { registers = with_pc (wrap (s.pc + 4)) s } in
+    let moved : Holds image after =
+        record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code } in
+    let behind : HasNext q id is_full_barrier =
+        (after_all, Instr.dmb_ish,
+         at-word {p = after} moved (omega (at.is_aligned, on)) (subst (λ a. HasWord image a after_all) on at.is_behind),
+         refl, refl) in
+    ((at-word holds at.is_aligned at.is_call, at.has_number), landed, inl behind)
+
+more-parts : (parts others : List Range) (a : ℕ) → is_among parts a ≡ true → is_among (parts ++ others) a ≡ true
+more-parts [] _ _ never = absurd (false≢true never)
+more-parts (_ ∷ rest) others a is = elim (either _ _ is) [
+  | inl here ↦ or-left _ _ here
+  | inr later ↦ or-right _ _ (more-parts rest others a later)
+]
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {id : ThreadId} {before : Registers} where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- **At the `svc` the machine leaves the piece's first word,** and stands where its kernel begins the service.
+  -- What Linux read for it earlier, none of its calls uses any more.
+  pub begins-call : {m : State} {q : Process} {s : Registers} {parts : List Range} {service : Service}
+      → Agrees host m q
+      → IsAt id m q (ready before) (running_at s parts)
+      → host.kernel.service_at before ≡ some service
+      → ((a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a
+          (asks {processor = processor_of arm64_program abi} before (seen_by m.memory id) service) ≡ false)
+      → (there : Carries host m q q id (asks {processor = processor_of arm64_program abi} before (seen_by m.memory id) service))
+        × (any (is_advance_of id) there.labels ≡ true)
+  begins-call {m} {parts = parts} {service} it at is_service awake =
+      let task : Task (processor_of arm64_program abi) =
+        asks {processor = processor_of arm64_program abi} before (seen_by m.memory id) service in
+      let steps = enters-piece it id at.has_task is_service in
+      let unused : (a : ℕ) → is_among parts a ≡ true → false ≡ true = λ a used.
+            ap (λ task. is_pinned {processor = processor_of arm64_program abi} task a) (sym at.has_task)
+            ∙ (it.faces id).reads a
+                (more-parts _ _ a (subst⁻¹ (λ (own : Thread). is_among own.kernel_read a ≡ true) at.has_own used)) in
+      let asked =
+        changes-task it id task (λ never. false≢true (ap is_away (sym at.has_task ∙ never))) steps
+          (running-faces {task = task} refl awake at.has_own (λ a used. absurd (false≢true (unused a used)))) in
+      (along asked.0 asked.1 steps, or-left _ _ ((eqb-eq-true_iff id id).1 refl))
+
+  mod _ {first : State} {At : Registers → Type 0} where
+    -- The thread gets past the barrier only once its stores have landed.
+    from-pause :
+        ((s : Registers) (now : State) (p : Process) → At s → IsAt id now p (ready before) (running_at s [])
+          → stores_waiting p id ≡ [] → Place host first (Agrees host) id true now p)
+        → (s : Registers) (parts : List Range) (now : State) (p : Process)
+        → IsPaused host.image At s
+        → IsAt id now p (ready before) (running_at s parts)
+        → ((a : ℕ) → is_among parts a ≡ true → is_pinned {processor = processor_of arm64_program abi} (ready before) a ≡ true)
+        → Place host first (Agrees host) id true now p
+    from-pause arrives s _ _ _ paused at _ = inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let its = ap (λ (own : Thread). own.registers) here.has_own in
+        let passed =
+          passes-one {q = q} {id = id} (subst⁻¹ (λ s. IsNext host.image s Instr.dmb_ish) its paused.is_barrier)
+            (subst⁻¹ (λ (s : Registers). s.pc + 4 < 2 ^ 64) its paused.is_low) (it.holds id)
+            (ap (λ (own : Thread). own.doing) here.has_own) turn.step in
+        let run = stands-by {task = ready before} refl (λ _. refl) {registers = next s} it here.has_task
+              (λ _ never. absurd (false≢true never))
+              (passed.1
+                ∙ ap (λ (own : Thread). record q { threads = assigned q.threads id (running_at (next own.registers) []) })
+                    here.has_own) in
+        going true run.there (is-active here refl) run.goes_on (λ _. or-right _ _ refl)
+          (arrives _ _ _ paused.holds_then (record { has_task = run.there.is_there; has_own = run.has_own })
+            (ap (λ (r : Process). stores_waiting r id) passed.1 ∙ passed.0))
+
+    -- **The thread stands at the piece's first word.**
+    pub through-piece : {now : State} {p : Process}
+        → ((s : Registers) (now : State) (p : Process) → At s → IsAt id now p (ready before) (running_at s [])
+            → stores_waiting p id ≡ [] → Place host first (Agrees host) id true now p)
+        → Quietly arm64_chip host.image (IsPaused host.image At) before
+        → Agrees host now p
+        → now.tasks id ≡ ready before
+        → registers_of p id ≡ before
+        → doing_of p id ≡ Doing.running
+        → Place host first (Agrees host) id true now p
+    through-piece {p = p} arrives comes_near it at is running =
+        let parts = (p.threads id).kernel_read in
+        let here : p.threads id ≡ running_at before parts =
+          ap (λ registers. record (p.threads id) { registers = registers }) is
+          ∙ ap (λ doing. record { registers = before; doing = doing; kernel_read = parts }) running in
+        ahead {task = ready before} refl (λ _. refl) comes_near (from-pause arrives)
+          (record { has_task = at; has_own = here })
+          (λ a used.
+            ap (λ task. is_pinned {processor = processor_of arm64_program abi} task a) (sym at)
+            ∙ (it.faces id).reads a (more-parts parts _ a used))
+
+    -- Its first step starts no other thread.
+    pub bears-nobody : {p q : Process} {child : ThreadId}
+        → Quietly arm64_chip host.image (IsPaused host.image At) before
+        → Holds host.image (view p id)
+        → registers_of p id ≡ before
+        → doing_of p id ≡ Doing.running
+        → Step p (Mover.by_thread id) q
+        → IsBorn child p q
+        → ⊥
+    bears-nobody {p} (settles paused) holds is running step =
+        bears-none {id = id} running
+          (ap (λ (r : Process). r.threads)
+            (passes-one {q = p} {id = id} (subst⁻¹ (λ s. IsNext host.image s Instr.dmb_ish) is paused.is_barrier)
+              (subst⁻¹ (λ (s : Registers). s.pc + 4 < 2 ^ 64) is paused.is_low) holds running step).1)
+    bears-nobody {p} (waits may _ _) holds is running step =
+        let nothing : ℕ → Bool = λ _. false in
+        let (i, next, access) = may nothing nothing (seen_by p.memory id) in
+        let made = no-access i before (access_of i before) (access-has_bytes i before) access in
+        bears-none {id = id} running
+          (ap (λ (r : Process). r.threads)
+            (one-step {q = p} {id = id} (subst⁻¹ (λ s. IsNext host.image s i) is next)
+              (subst⁻¹ (λ s. access_of i s ≡ none) is made) holds running step).is_after)

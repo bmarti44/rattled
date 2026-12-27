@@ -1,0 +1,222 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree through `clone`, and the new thread's.** x86-64 Linux's number for it is 56, and ARM64's 220.
+--
+-- The machine picks the new thread's registers when it starts it, and has it ready at the end of the words. The process's new
+-- thread runs the last words itself. They touch no memory, so where it gets is known from the start (`child_last`).
+
+from Arm64.State use Registers
+from LinuxProcess.Process use minus
+from LinuxThreads.Process use
+    AsksForThread, Doing, Next, Process, Thread, child_of, doing_of, registers_of, stores_waiting
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call
+from Rattle.linux_kernel.specs.Lemmas.Cloning use
+    IsCloning, IsNearClone, child-gets, child-has, child_last, comes-to-pause, goes-further, parent-goes-on, weaken-quietly
+from Rattle.linux_kernel.specs.Lemmas.Straight use next
+from Rattle.linux_kernel.specs.Threads use Begins, thread_service
+from Rattle.linux_serving.specs.Lemmas.Owning use i64-low, is-error
+from Rattle.linux_serving.specs.Serving use answered as with_answer
+from Rattle.linux_threads.specs.Beside use IsBorn, Leaves, Place
+from Rattle.linux_threads.specs.Lemmas.Cloning use asks-for-thread
+from Rattle.linux_threads.specs.Lemmas.Nearing use IsAtCall, IsPaused, asks-there, begins-call, through-piece
+from Rattle.linux_threads.specs.Lemmas.OwnRules use OwnRule, own-step, started
+from Rattle.linux_threads.specs.Lemmas.Starting use Starts, refuses-thread, starts
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    Answer, IsAt, IsSoundAlong, ahead, at-kept, from-there, going, inside, is-active, landed-kept, not-born, running_at,
+    stays-sound, then-answers, then-reached
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Kernel use starts_thread
+from RattleThreads.Machine use Host, Process as Middle, answered, entered, in_kernel, ready
+from RattleThreads.Runs use IsSound, ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The thread is at `clone`'s `svc`.
+pub record IsAtClone (image : Image) (before s : Registers) : Type 0 where
+  pub is_cloning : IsCloning before s
+  pub is_at : IsAtCall image 220 s
+
+paused-clone : {image : Image} {before : Registers} (s : Registers) → IsNearClone image before s
+    → IsPaused image (IsAtClone image before) s
+paused-clone {image} s near =
+    let behind : s.pc + 8 ≡ s.pc + 4 + 4 = omega in
+    let low = near.is_low in
+    record {
+      is_barrier = near.is_barrier;
+      is_low = omega low;
+      holds_then = record {
+        is_cloning = near.clones_then;
+        is_at = record {
+          is_aligned = near.clones_then.is_aligned;
+          is_call = near.is_call;
+          has_number = omega (near.clones_then.has_number);
+          is_behind = subst (λ a. HasWord image a after_all) behind near.is_behind;
+          is_low = omega low;
+        };
+      };
+    }
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    (sound : IsSoundAlong host first) {id : ThreadId} {before : Registers}
+    (is_service : host.kernel.service_at before ≡ some starts_thread) (is_start : thread_service 56 before ≡ some starts_thread)
+    (there : IsThere host.image before.pc (call 56)) (fits : before.pc + 160 < 2 ^ 64)
+    (back : (after : Registers) (result : ℤ) → Resumes (call 56) before result after
+      → host.kernel.Resumes before result after)
+    (forks : (child : Registers) → Begins before child → host.kernel.Forks before child) where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- The thread that asked has its answer, and the call's last words ahead of it.
+  from-answered : {now : State} {p : Process} {s : Registers} {answer left : ℕ} {result : ℤ}
+      → IsCloning before s
+      → answer < 2 ^ 64
+      → result ≡ from_bits i64 answer
+      → IsAt id now p (in_kernel before starts_thread (answered result)) (running_at (with_answer s answer left) [])
+      → Place host first (Agrees host) id false now p
+  from-answered {answer = answer} {left} {result} cloning is_word is_result =
+      from-there {service = starts_thread} {result = result} (λ _. refl)
+        (λ after resumes. back after result (subst⁻¹ (λ result. Resumes (call 56) before result after) is_result resumes))
+        (parent-goes-on answer left there fits cloning is_word)
+        (goes-further {answer = answer} {left = left} fits cloning)
+
+  -- The new thread runs the same last words, while the machine has it ready behind them.
+  from-start : {now : State} {p : Process} {child : ThreadId} {s : Registers} {left_too : ℕ}
+      → IsCloning before s
+      → IsAt child now p (ready (child_last left_too s)) (running_at (child_of s left_too) [])
+      → Place host first (Agrees host) child false now p
+  from-start {child = child} {s} {left_too} cloning at =
+      ahead {task = ready (child_last left_too s)} refl (λ _. refl) {is_due = false}
+        (child-gets left_too there fits cloning)
+        (λ _ _ _ _ is_last at _. Place.is_ready
+          (at.has_task ∙ ap ready (sym is_last ∙ sym (ap (λ (own : Thread). own.registers) at.has_own)))
+          (ap (λ (own : Thread). own.doing) at.has_own))
+        at (λ _ never. absurd (false≢true never))
+
+  -- **Linux starts a thread, or refuses to,** and the machine's kernel does the same.
+  begins-clone : {m : State} {q r : Process}
+      → IsCloning before (registers_of q id)
+      → Agrees host m q
+      → ((other : ThreadId) → IsSound host m other)
+      → IsAt id m q (in_kernel before starts_thread entered) (running_at (registers_of q id) [])
+      → stores_waiting q id ≡ []
+      → OwnRule q id 220 r
+      → Answer {host = host} {first = first} id false m q r
+  begins-clone {q = q} cloning it its at landed (OwnRule.refuses error left some_error small _) =
+      let own : Thread = record (q.threads id) {
+            registers = with_answer (registers_of q id) (minus error) left; doing = Doing.running;
+          } in
+      let read = ap (λ (own : Thread). own.kernel_read) at.has_own in
+      let refused = refuses-thread it its {before = before} landed (error - 1) own refl read at.has_task in
+      going false refused (is-active at refl) it.goes_on.1 (λ never. absurd (false≢true never))
+        (from-answered {answer = minus error} {left = left} cloning (omega (some_error, small)) (is-error error some_error small)
+          (record {
+            has_task = refused.is_there;
+            has_own =
+                at-its-own q.threads id own
+                ∙ ap (running_at (with_answer (registers_of q id) (minus error) left)) read;
+          }))
+  begins-clone _ _ _ _ _ (OwnRule.starts zero _ _ never _ _) = absurd (omega never)
+  begins-clone {m} {q} cloning it its at landed (OwnRule.starts (suc number) left left_too _ small _) =
+      let s = registers_of q id in
+      let last = child_last left_too s in
+      let own : Thread = record (q.threads id) {
+            registers = with_answer s (suc number) left; doing = Doing.running;
+          } in
+      let young : Thread = running_at (child_of s left_too) [] in
+      let read = ap (λ (own : Thread). own.kernel_read) at.has_own in
+      let both : Starts it its {before = before} landed last number (started q id (suc number) left left_too) =
+        starts it its {before = before} landed last number own young refl read refl refl at.has_task
+          (forks last (child-has left_too there fits cloning)) in
+      let is_active = is-active at refl in
+      let old_is_other : id ≡ q.count → ⊥ = λ is.
+            is_active (ap (doing_of q) is ∙ both.born.was_absent) in
+      let r = started q id (suc number) left left_too in
+      record {
+        next = both.next;
+        labels = both.labels;
+        still_due = false;
+        steps = both.steps;
+        leaves = Leaves.goes_on it.goes_on.1 both.shared λ other is_other. cond-split (eqb other q.count)
+            (λ is. inr (subst⁻¹ (λ other. IsBorn other q r) ((eqb-eq-true_iff _ _).0 is) both.born))
+            (λ isn't. inl (both.kept other is_other ((eqb-eq-false_iff _ _).0 isn't)));
+        advances = λ never. absurd (false≢true never);
+        place = λ _.
+            from-answered {answer = suc number} {left = left} cloning (omega small)
+              (sym (i64-low (suc number) (omega small)))
+              (record {
+                has_task = both.is_there;
+                has_own =
+                    at-another (assigned q.threads id own) q.count young id old_is_other ∙ at-its-own q.threads id own
+                    ∙ ap (running_at (with_answer s (suc number) left)) read;
+              });
+        born = λ child _ born. cond-split (eqb child q.count)
+            (λ is. subst⁻¹ (λ child. Place host first (Agrees host) child false both.next r) ((eqb-eq-true_iff _ _).0 is)
+              (from-start {left_too = left_too} cloning (record {
+                has_task = both.is_new;
+                has_own = at-its-own (assigned q.threads id own) q.count young;
+              })))
+            (λ isn't. cond-split (eqb child id)
+              (λ is. absurd (is_active (ap (doing_of q) (sym ((eqb-eq-true_iff _ _).0 is)) ∙ born.was_absent)))
+              (λ isn't_own. absurd
+                (not-born (both.kept child ((eqb-eq-false_iff _ _).0 isn't_own) ((eqb-eq-false_iff _ _).0 isn't)) born)));
+      }
+
+  from-clone : (s : Registers) (now : State) (p : Process)
+      → IsAtClone host.image before s
+      → IsAt id now p (ready before) (running_at s [])
+      → stores_waiting p id ≡ []
+      → Place host first (Agrees host) id true now p
+  from-clone s _ _ at_clone at empty = inside λ turn.
+      let q = turn.before in
+      let it = turn.shared in
+      let here = at-kept turn.kept (λ _. refl) at in
+      let landed = landed-kept turn.kept empty in
+      let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+      let its_place = subst⁻¹ (λ (own : Thread). IsAtClone host.image before own.registers) here.has_own at_clone in
+      let asks : AsksForThread q id =
+        asks-for-thread q id is_start its_place.is_cloning (asks-there {q = q} {id = id} its_place.is_at (it.holds id) landed) in
+      let rule = own-step running asks.0.0 refl refl refl (Next.refuses_thread 1 0 running asks omega omega omega) turn.step in
+      let (starting, advances) = begins-call it here is_service (λ _. refl) in
+      then-answers starting advances
+        (begins-clone its_place.is_cloning starting.shared
+          (stays-sound sound (then-reached turn.is_reached starting.steps) [] starting.next ProcessSteps.stays
+            starting.shared.goes_on.0)
+          (record {
+            has_task = starting.is_there;
+            has_own = here.has_own ∙ ap (λ (own : Thread). running_at own.registers []) (sym here.has_own);
+          }) landed rule)
+
+  pub clone-near : ORDERS_LOADS ≡ true
+      → Quietly arm64_chip host.image (IsPaused host.image (IsAtClone host.image before)) before
+  clone-near ordered =
+      weaken-quietly {chip = arm64_chip} {image = host.image} {Then = IsNearClone host.image before}
+        {After = IsPaused host.image (IsAtClone host.image before)} paused-clone
+        (comes-to-pause before ordered there fits)
+
+  -- **A thread that is ready at `clone` gets through it,** and if it starts another, that one gets to its first word.
+  pub through-clone : ORDERS_LOADS ≡ true
+      → {now : State} {p : Process}
+      → Agrees host now p
+      → now.tasks id ≡ ready before
+      → registers_of p id ≡ before
+      → doing_of p id ≡ Doing.running
+      → Place host first (Agrees host) id true now p
+  through-clone ordered = through-piece from-clone (clone-near ordered)

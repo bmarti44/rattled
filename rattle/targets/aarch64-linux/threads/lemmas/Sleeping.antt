@@ -1,0 +1,370 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree through a wait, and through a wake.** x86-64 Linux's number for both is 202, and ARM64's 98.
+--
+-- A wait that sleeps has no step of its own but the one that gets tired of it. Another thread may wake it at any time
+-- (`IsKept.is_woken`), and then the machine has the answer already.
+
+from Arm64.Execute use load
+from Arm64.State use Registers, reg
+from LinuxProcess.Process use Readable
+from LinuxThreads.Process use
+    AreWoken, AsksToWait, AsksToWake, Doing, Fate, HasTimeout, Next, Process, Thread, doing_of, registers_of,
+    returned_to, sleeps_at, stores_waiting, wake_up
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own
+from Rattle.linux_join.specs.Lemmas.Permitting use given-call
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Cloning use weaken-quietly
+from Rattle.linux_kernel.specs.Services use argument, futex_service, least_woken
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn, only-some
+from Rattle.linux_serving.specs.Lemmas.Given use served
+from Rattle.linux_serving.specs.Lemmas.Words use AtCall, passes
+from Rattle.linux_serving.specs.Serving use Permits, answered as with_answer
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBefore, IsBetween, asks-linux, gets-before
+from Rattle.linux_thread_calls.specs.ThreadCalls use from_start
+from Rattle.linux_threads.specs.Beside use IsKept, Place
+from Rattle.linux_threads.specs.Calls use Carries
+from Rattle.linux_threads.specs.Lemmas.Apart use wait-apart
+from Rattle.linux_threads.specs.Lemmas.AsOne use permits-any
+from Rattle.linux_threads.specs.Lemmas.InCall use from-answer
+from Rattle.linux_threads.specs.Lemmas.Nearing use IsPaused, begins-call, through-piece
+from Rattle.linux_threads.specs.Lemmas.OwnRules use OwnRule, after-sleep, after-wake, own-step
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    Answer, IsAt, IsSoundAlong, at-kept, going, inside, is-active, landed-kept, running_at, stays-sound, then-answers,
+    then-reached
+from Rattle.linux_threads.specs.Lemmas.Waiting use falls-asleep, is-back, returns-at-once, stops-waiting, wakes-others
+from Rattle.linux_threads.specs.Relation use Agrees
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use only_if
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, waits, wakes
+from RattleThreads.Machine use Host, Process as Middle, answered, asleep, entered, in_kernel, ready, woken_up
+from RattleThreads.Runs use IsSound, ProcessSteps
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The two calls
+
+abbrev its_timeout : Registers → Option Range
+its_timeout before = only_if (ltb 0 (argument before 3)) (range (argument before 3) 16)
+
+abbrev the_wait : Registers → Service
+the_wait before = waits (argument before 0) (argument before 2 % 2 ^ 32) (its_timeout before)
+
+abbrev the_wake : Registers → Service
+the_wake before = wakes (argument before 0) (least_woken (argument before 2 % 2 ^ 32))
+
+which-futex : {before : Registers} {service : Service} → futex_service before ≡ some service
+    → ((argument before 1 ≡ 128) × (service ≡ the_wait before)) ⊎ ((argument before 1 ≡ 129) × (service ≡ the_wake before))
+which-futex {before} {service} found = cond-split (eqb (argument before 1) 128)
+    (λ is_wait.
+      let is_it : some (the_wait before) ≡ some service = rw is_wait at found in
+      inl ((eqb-eq-true_iff _ _).0 is_wait, sym (some-injective _ _ is_it)))
+    (λ not_wait.
+      let left : only_if (eqb (argument before 1) 129) (the_wake before) ≡ some service = rw not_wait at found in
+      inr ((eqb-eq-true_iff _ _).0 (only-some _ left).0, sym (only-some _ left).1))
+
+futex-found : {image : Image} {before : Registers} {service : Service} → IsOwn image before service 202
+    → futex_service before ≡ some service
+futex-found (IsOwn.is_futex found) = found
+
+-- The arguments are where Linux looks for them.
+record HasArguments (before now : Registers) : Type 0 where
+  place : reg now 0 ≡ argument before 0
+  kind : reg now 1 ≡ argument before 1
+  value : reg now 2 ≡ argument before 2
+  timeout : reg now 3 ≡ argument before 3
+
+has-arguments : {image : Image} {before now : Registers} → AtCall image 202 before now → HasArguments before now
+unfolding same
+has-arguments at = record {
+  place = passes at 0 omega;
+  kind = passes at 1 omega;
+  value = passes at 2 omega;
+  timeout = passes at 3 omega;
+}
+
+-- The barrier before the `svc`, for any call.
+pub paused-before : {image : Image} {number : ℕ} {before : Registers} (s : Registers) → IsBefore image number before s
+    → IsPaused image (IsBetween image number before) s
+paused-before {image} s at =
+    let near = at.is_near in
+    let behind : s.pc + 8 ≡ s.pc + 4 + 4 = omega in
+    record {
+      is_barrier = near.is_barrier;
+      is_low = omega (near.is_low);
+      holds_then = record {
+        is_at = record {
+          is_served = at.is_served;
+          is_there = at.is_there;
+          fits = at.fits;
+          is_asking = near.asks_then;
+        };
+        is_behind = subst (λ a. HasWord image a after_all) behind near.is_behind;
+        is_low = omega (near.is_low);
+      };
+    }
+
+-- A thread that was woken keeps all but that it slept.
+kept-woken : (is : Bool) (own : Thread)
+    → cond is (record own { doing = Doing.woken }) own ≡ record own { doing = cond is Doing.woken own.doing }
+kept-woken true _ = refl
+kept-woken false _ = refl
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    (sound : IsSoundAlong host first) {id : ThreadId} {before : Registers}
+    (back : (after : Registers) (result : ℤ) → Resumes (call 202) before result after
+      → host.kernel.Resumes before result after) where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- Linux has answered this thread of `q`, and beside that the machine went from `m` to the same answer.
+  has-answer : {service : Service} {m : State} {before_it q r : Process} {s : Registers} {doing : Doing} {answer left : ℕ}
+      → IsOwn host.image before service 202
+      → IsBetween host.image 202 before s
+      → answer < 2 ^ 64
+      → r ≡ returned_to q id answer left
+      → Carries host m before_it (returned_to q id answer left) id (in_kernel before service (answered (from_bits i64 answer)))
+      → q.threads id ≡ record { registers = s; doing = doing; kernel_read = [] }
+      → q.fate ≡ Fate.goes_on
+      → (doing_of before_it id ≡ Doing.absent → ⊥)
+      → Answer {host = host} {first = first} id false m before_it r
+  has-answer {m = m} {before_it} {q} {answer = answer} {left} own between is_word is_after there has_own goes_on active =
+      let after : Thread → Thread = λ own. record own {
+            registers = with_answer own.registers answer left; doing = Doing.running;
+          } in
+      subst⁻¹ (λ r. Answer {host = host} {first = first} id false m before_it r) is_after
+        (going false there active goes_on (λ never. absurd (false≢true never))
+          (from-answer sound own back {result = from_bits i64 answer} between is_word refl
+            (record {
+              has_task = there.is_there;
+              has_own = at-its-own q.threads id (after (q.threads id)) ∙ ap after has_own;
+            })))
+
+  -- ## A wait
+
+  mod _ (own : IsOwn host.image before (the_wait before) 202) where
+    -- **It sleeps until another thread wakes it, or for some time.**
+    from-asleep : {now : State} {p : Process} {s : Registers} {address : ℕ} {has_timeout : Bool}
+        → IsBetween host.image 202 before s
+        → IsAt id now p (in_kernel before (the_wait before) (asleep false))
+            (record { registers = s; doing = Doing.sleeping address has_timeout; kernel_read = [] })
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id false now p
+    from-asleep between at empty = inside λ turn.
+        let m = turn.middle in
+        let q = turn.before in
+        let it = turn.shared in
+        let its = stays-sound sound turn.is_reached [] m ProcessSteps.stays it.goes_on.0 in
+        let landed = landed-kept turn.kept empty in
+        let after : (answer left : ℕ) → Thread = λ answer left. record (q.threads id) {
+              registers = with_answer (registers_of q id) answer left; doing = Doing.running;
+            } in
+        elim turn.kept [
+          | IsKept.same threads tasks _ _ _ _ ↦
+              let has_own = threads ∙ at.has_own in
+              let done = after-sleep {q = q} {id = id} (ap (λ (own : Thread). own.doing) has_own) turn.step in
+              has-answer {q = q} own between done.is_word done.is_after
+                (stops-waiting it its {before = before} landed (after done.answer done.left) refl
+                  (ap (λ (own : Thread). own.kernel_read) has_own) (from_bits i64 done.answer) (tasks ∙ at.has_task))
+                has_own it.goes_on.1 (is-active {m = m} {q = q} (record { has_task = tasks; has_own = has_own }) refl)
+          | IsKept.is_woken _ _ threads tasks _ _ _ ↦
+              let has_own = threads ∙ ap (λ (own : Thread). record own { doing = Doing.woken }) at.has_own in
+              let (left, is_after) = after-wake {q = q} {id = id} (ap (λ (own : Thread). own.doing) has_own) turn.step in
+              has-answer {q = q} own between omega is_after
+                (is-back it its {before = before} landed (after 0 left) {service = the_wait before} (pos 0) refl
+                  (ap (λ (own : Thread). own.kernel_read) has_own) (tasks ∙ ap woken_up at.has_task))
+                has_own it.goes_on.1 (is-active {m = m} {q = q} (record { has_task = tasks; has_own = has_own }) refl)
+        ]
+
+    -- The machine's kernel begins the wait beside the step in which Linux sees to it.
+    begins-wait : {m : State} {q r : Process} {s : Registers}
+        → argument before 1 ≡ 128
+        → IsBetween host.image 202 before s
+        → HasArguments before (registers_of q id)
+        → Agrees host m q
+        → ((other : ThreadId) → IsSound host m other)
+        → IsAt id m q (in_kernel before (the_wait before) entered) (running_at s [])
+        → stores_waiting q id ≡ []
+        → OwnRule q id 98 r
+        → Answer {host = host} {first = first} id false m q r
+    begins-wait {q = q} _ between args it its at landed (OwnRule.sleeps has_timeout _ time holds) =
+        let asleep_now : Thread → Thread = λ own. record own {
+              doing = Doing.sleeping (reg (registers_of q id) 0) has_timeout;
+            } in
+        let without : has_timeout ≡ false → its_timeout before ≡ none = λ is.
+              let zero : argument before 3 ≡ 0 = sym args.timeout ∙ subst (HasTimeout q id) is time in
+              ap (λ size. only_if (ltb 0 size) (range size 16)) zero in
+        let word : load 4 (argument before 0) q.memory.ram ≡ argument before 2 % 2 ^ 32 =
+          subst (λ a. load 4 a q.memory.ram ≡ argument before 2 % 2 ^ 32) args.place
+            (holds ∙ ap (λ value. value % 2 ^ 32) args.value) in
+        let there =
+          falls-asleep it its {before = before} landed (asleep_now (q.threads id)) has_timeout
+            (ap (λ a. Doing.sleeping a has_timeout) args.place) (ap (λ (own : Thread). own.kernel_read) at.has_own) without
+            at.has_task word in
+        going false there (is-active at refl) it.goes_on.1 (λ never. absurd (false≢true never))
+          (from-asleep between
+            (record {
+              has_task = there.is_there;
+              has_own = at-its-own q.threads id (asleep_now (q.threads id)) ∙ ap asleep_now at.has_own;
+            }) landed)
+    begins-wait {q = q} _ between _ it its at landed (OwnRule.returns answer left _ is_word _) =
+        has-answer {q = q} own between is_word refl
+          (returns-at-once it its {before = before} landed
+            (record (q.threads id) { registers = with_answer (registers_of q id) answer left; doing = Doing.running }) refl
+            (ap (λ (own : Thread). own.kernel_read) at.has_own) (from_bits i64 answer) at.has_task)
+          at.has_own it.goes_on.1 (is-active at refl)
+    begins-wait is_wait _ args _ _ _ _ (OwnRule.wakes _ _ _ kind _ _ _) = absurd (omega (args.kind, is_wait, kind))
+
+    from-wait : (asks_for : service_of_call host.image 202 before ≡ some (the_wait before))
+        → host.kernel.service_at before ≡ some (the_wait before)
+        → argument before 1 ≡ 128
+        → (s : Registers) (now : State) (p : Process)
+        → IsBetween host.image 202 before s
+        → IsAt id now p (ready before) (running_at s [])
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id true now p
+    unfolding same
+    from-wait asks_for is_service is_wait s _ _ between at empty = inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let landed = landed-kept turn.kept empty in
+        let its_sound = stays-sound sound turn.is_reached in
+        let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+        let between_here = subst⁻¹ (λ (own : Thread). IsBetween host.image 202 before own.registers) here.has_own between in
+        let args = has-arguments between_here.is_at in
+        let may : Permits (from_start q id before) (the_wait before) =
+          permits-any it id its_sound here.has_task is_service (given-call host.image before 202 asks_for) in
+        let kind : reg (registers_of q id) 1 % 2 ^ 32 ≡ 128 = omega (args.kind, is_wait) in
+        let asks : AsksToWait q id =
+          (asks-linux {q = q} {id = id} between_here (it.holds id) landed, kind, λ aligned.
+            (subst⁻¹ (λ a. Readable q.pages (range a 4)) args.place (may.0 (ap (λ a. a % 4) (sym args.place) ∙ aligned)),
+             λ a on.
+               wait-apart it its_sound {id = id} {before = before} {service = the_wait before} here.has_task is_service running a
+                 (subst (λ start. in_range (range start 4) a ≡ true) args.place on))) in
+        let time : HasTimeout q id false ⊎ HasTimeout q id true = cond-split (ltb 0 (argument before 3))
+              (λ some_time.
+                inr (subst⁻¹ (λ a. Readable q.pages (range a 16)) args.timeout
+                  (may.1 (range (argument before 3) 16)
+                    (ap (λ test. only_if test (range (argument before 3) 16)) some_time))))
+              (λ no_time.
+                let isn't = (ltb-eq-false_iff 0 (argument before 3)).0 no_time in
+                let zero : argument before 3 ≡ 0 = omega isn't in
+                inl (args.timeout ∙ zero)) in
+        let rule = own-step running asks.0.0 refl refl refl (Next.returns_from_wait 0 0 running asks time omega omega) turn.step in
+        let (starts, advances) = begins-call it here is_service (λ _. refl) in
+        then-answers starts advances
+          (begins-wait is_wait between args starts.shared
+            (stays-sound sound (then-reached turn.is_reached starts.steps) [] starts.next ProcessSteps.stays
+              starts.shared.goes_on.0)
+            (record { has_task = starts.is_there; has_own = here.has_own }) landed rule)
+
+  -- ## A wake
+
+  mod _ (own : IsOwn host.image before (the_wake before) 202) where
+    begins-wake : {m : State} {q r : Process} {s : Registers}
+        → argument before 1 ≡ 129
+        → IsBetween host.image 202 before s
+        → HasArguments before (registers_of q id)
+        → Agrees host m q
+        → ((other : ThreadId) → IsSound host m other)
+        → IsAt id m q (in_kernel before (the_wake before) entered) (running_at s [])
+        → stores_waiting q id ≡ []
+        → OwnRule q id 98 r
+        → Answer {host = host} {first = first} id false m q r
+    begins-wake {q = q} _ between args it its at landed (OwnRule.wakes are answer left _ woken is_word _) =
+        let up = wake_up q are in
+        let has_own = kept-woken (are id) (q.threads id)
+              ∙ ap (λ (own : Thread). record own { doing = cond (are id) Doing.woken own.doing }) at.has_own in
+        let the_same : AreWoken q (argument before 0) (argument before 2 % 2 ^ 32) are =
+          subst (λ a. AreWoken q a (argument before 2 % 2 ^ 32) are) args.place
+            (subst (λ value. AreWoken q (reg (registers_of q id) 0) (value % 2 ^ 32) are) args.value woken) in
+        has-answer {q = up} own between is_word refl
+          (wakes-others it its {before = before} landed
+            (record (up.threads id) { registers = with_answer (registers_of up id) answer left; doing = Doing.running })
+            (argument before 2 % 2 ^ 32) are (from_bits i64 answer) refl (ap (λ (own : Thread). own.kernel_read) has_own)
+            at.has_task the_same)
+          has_own it.goes_on.1 (is-active at refl)
+    begins-wake is_wake _ args _ _ _ _ (OwnRule.sleeps _ kind _ _) = absurd (omega (args.kind, is_wake, kind))
+    begins-wake is_wake _ args _ _ _ _ (OwnRule.returns _ _ kind _ _) = absurd (omega (args.kind, is_wake, kind))
+
+    from-wake : host.kernel.service_at before ≡ some (the_wake before)
+        → argument before 1 ≡ 129
+        → (s : Registers) (now : State) (p : Process)
+        → IsBetween host.image 202 before s
+        → IsAt id now p (ready before) (running_at s [])
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id true now p
+    unfolding same
+    from-wake is_service is_wake s _ _ between at empty = inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let landed = landed-kept turn.kept empty in
+        let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+        let between_here = subst⁻¹ (λ (own : Thread). IsBetween host.image 202 before own.registers) here.has_own between in
+        let args = has-arguments between_here.is_at in
+        let kind : reg (registers_of q id) 1 % 2 ^ 32 ≡ 129 = omega (args.kind, is_wake) in
+        let asks : AsksToWake q id = (asks-linux {q = q} {id = id} between_here (it.holds id) landed, kind) in
+        let address = reg (registers_of q id) 0 in
+        let all_there : ThreadId → Bool = λ other. sleeps_at (doing_of q other) address in
+        let wakes_all : AreWoken q address (reg (registers_of q id) 2 % 2 ^ 32) all_there =
+          record { sleep = λ _ is. is; is_enough = inr (λ _ is. is) } in
+        let rule = own-step running asks.0.0 refl refl refl (Next.wakes all_there 0 0 running asks wakes_all omega omega) turn.step in
+        let (starts, advances) = begins-call it here is_service (λ _. refl) in
+        then-answers starts advances
+          (begins-wake is_wake between args starts.shared
+            (stays-sound sound (then-reached turn.is_reached starts.steps) [] starts.next ProcessSteps.stays
+              starts.shared.goes_on.0)
+            (record { has_task = starts.is_there; has_own = here.has_own }) landed rule)
+
+  -- ## The whole piece
+
+  mod _ {service : Service} (asks_for : service_of_call host.image 202 before ≡ some service)
+      (is_service : host.kernel.service_at before ≡ some service) (own : IsOwn host.image before service 202) where
+    from-futex : (s : Registers) (now : State) (p : Process)
+        → IsBetween host.image 202 before s
+        → IsAt id now p (ready before) (running_at s [])
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id true now p
+    from-futex = elim (which-futex {before = before} (futex-found own)) [
+      | inl (kind, is) ↦
+          from-wait (subst (λ service. IsOwn host.image before service 202) is own) (asks_for ∙ ap some is)
+            (is_service ∙ ap some is) kind
+      | inr (kind, is) ↦
+          from-wake (subst (λ service. IsOwn host.image before service 202) is own) (is_service ∙ ap some is) kind
+    ]
+
+    pub futex-near : ORDERS_LOADS ≡ true → IsThere host.image before.pc (call 202) → before.pc + 160 < 2 ^ 64
+        → Quietly arm64_chip host.image (IsPaused host.image (IsBetween host.image 202 before)) before
+    futex-near ordered there fits =
+        weaken-quietly {chip = arm64_chip} {image = host.image} {Then = IsBefore host.image 202 before}
+          {After = IsPaused host.image (IsBetween host.image 202 before)} paused-before
+          (gets-before ordered (served {image = host.image} {s = before} asks_for) there fits)
+
+    -- **A thread that is ready at this piece gets through it,** whatever others do meanwhile.
+    pub through-futex : ORDERS_LOADS ≡ true → IsThere host.image before.pc (call 202) → before.pc + 160 < 2 ^ 64
+        → {now : State} {p : Process}
+        → Agrees host now p
+        → now.tasks id ≡ ready before
+        → registers_of p id ≡ before
+        → doing_of p id ≡ Doing.running
+        → Place host first (Agrees host) id true now p
+    through-futex ordered there fits = through-piece from-futex (futex-near ordered there fits)

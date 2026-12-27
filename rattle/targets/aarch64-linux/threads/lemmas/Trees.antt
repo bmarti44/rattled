@@ -1,0 +1,581 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a thread's tree is built (`Beside`'s `Place`), one step of the process after the other. This file knows no call yet:
+-- - `inside`: what each of the thread's next steps has to give (`Answer`).
+-- - `ahead`: **the words before Linux is asked.** The machine stands still at the piece's first word, and owes its `advancing`.
+-- - `behind`: **the words after Linux's answer.** The machine has the answer, and goes back to the program with the last word.
+--
+-- Between two of the thread's steps the others may do anything. What `IsAt` says survives that (`at-kept`), and nothing else is
+-- carried from one step to the next.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use access_of, execute
+from Arm64.State use Registers
+from LinuxThreads.Order use is_barrier
+from LinuxThreads.Process use
+    Doing, Fate, Mover, Process, Step, Thread, doing_of, fills_for, is_among, reads_for, sleeps_at, stores_waiting, view
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
+from Rattle.linux_kernel.specs.Lemmas.Ordered use no-access
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use one-step
+from Rattle.linux_threads.specs.Beside use IsBorn, IsKept, Leaves, Onward, Place, Reached, Turn
+from Rattle.linux_threads.specs.Calls use Carries
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away, same-faces
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Lemmas.World use goes-with
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_calling, is_discarding
+from RattleFunction.Processor use Cpu, Processor
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use
+    Host, Label, Process as Middle, ProcessStep, Task, UserStep, absent, answered, in_kernel, ready,
+    sleeps_at as machine_sleeps_at, with_task, woken_up
+from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_being_filled, is_pinned
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Where a thread is
+
+-- On both sides, with all that is its own. Its waiting stores aren't here, since they land by themselves.
+pub record IsAt {processor : Processor} (id : ThreadId) (now : Middle processor) (p : Process) (task : Task processor)
+    (own : Thread) : Type 0 where
+  pub has_task : now.tasks id ≡ task
+  pub has_own : p.threads id ≡ own
+
+abbrev pub running_at : Registers → (kernel_read : List Range) → Thread
+running_at registers kernel_read = record { registers = registers; doing = Doing.running; kernel_read = kernel_read }
+
+abbrev pub serving_at : Registers → (number : ℕ) → Thread
+serving_at registers number = record { registers = registers; doing = Doing.serving number; kernel_read = [] }
+
+mod _ {processor : Processor} {id : ThreadId} {now next : Middle processor} {p q : Process} where
+  -- **Nobody but the thread itself, or who wakes it, changes that.**
+  pub at-kept : {task : Task processor} {own : Thread}
+      → IsKept id now p next q
+      → ((a : ℕ) → sleeps_at own.doing a ≡ false)
+      → IsAt id now p task own
+      → IsAt id next q task own
+  at-kept (IsKept.same threads tasks _ _ _ _) _ at = record { has_task = tasks ∙ at.has_task; has_own = threads ∙ at.has_own }
+  at-kept (IsKept.is_woken a asleep _ _ _ _ _) awake at =
+      absurd (false≢true (sym (awake a) ∙ sym (ap (λ (own : Thread). sleeps_at own.doing a) at.has_own) ∙ asleep))
+
+  pub landed-kept : IsKept id now p next q → stores_waiting p id ≡ [] → stores_waiting q id ≡ []
+  landed-kept (IsKept.same _ _ _ still _ _) = still
+  landed-kept (IsKept.is_woken _ _ _ _ still _ _) = still
+
+  -- Who was there, or is as before, isn't born.
+  pub not-born : IsKept id now p next q → IsBorn id p q → ⊥
+  not-born (IsKept.same threads _ _ _ _ _) born = born.is_there (ap (λ (own : Thread). own.doing) threads ∙ born.was_absent)
+  not-born (IsKept.is_woken a asleep _ _ _ _ _) born =
+      false≢true (sym (ap (λ doing. sleeps_at doing a) born.was_absent) ∙ asleep)
+
+-- Two steps in a row. A thread that was woken doesn't sleep.
+pub kept-both : {processor : Processor} {id : ThreadId} {one two three : Middle processor} {p q r : Process}
+    → IsKept id one p two q
+    → IsKept id two q three r
+    → IsKept id one p three r
+kept-both (IsKept.same threads tasks seen landed set_up stack)
+    (IsKept.same then_threads then_tasks then_seen then_landed then_set_up then_stack) =
+    IsKept.same (then_threads ∙ threads) (then_tasks ∙ tasks)
+      (λ a pinned. then_seen a (ap (λ task. is_pinned task a) tasks ∙ pinned) ∙ seen a pinned)
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
+kept-both (IsKept.same threads tasks _ landed set_up stack)
+    (IsKept.is_woken a asleep then_threads then_tasks then_landed then_set_up then_stack) =
+    IsKept.is_woken a (sym (ap (λ (own : Thread). sleeps_at own.doing a) threads) ∙ asleep)
+      (then_threads ∙ ap (λ (own : Thread). record own { doing = Doing.woken }) threads) (then_tasks ∙ ap woken_up tasks)
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
+kept-both (IsKept.is_woken a asleep threads tasks landed set_up stack)
+    (IsKept.same then_threads then_tasks _ then_landed then_set_up then_stack) =
+    IsKept.is_woken a asleep (then_threads ∙ threads) (then_tasks ∙ tasks)
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
+kept-both (IsKept.is_woken _ _ threads _ _ _ _) (IsKept.is_woken a asleep _ _ _ _ _) =
+    absurd (false≢true (sym (ap (λ (own : Thread). sleeps_at own.doing a) threads) ∙ asleep))
+
+pub steps-both : {processor : Processor} {host : Host processor} {one two three : Middle processor} {first second : List Label}
+    → ProcessSteps host one first two
+    → ProcessSteps host two second three
+    → ProcessSteps host one (first ++ second) three
+steps-both ProcessSteps.stays more = more
+steps-both (ProcessSteps.then_steps own goes_on step rest) more =
+    ProcessSteps.then_steps own goes_on step (steps-both rest more)
+
+-- ## What others may know of a thread that neither sleeps nor is away
+
+abbrev pub has_left : Doing → Bool
+has_left Doing.absent = true
+has_left _ = false
+
+nothing-more : (parts : List Range) (a : ℕ) → is_among (parts ++ []) a ≡ true → is_among parts a ≡ true
+nothing-more [] _ is = is
+nothing-more (part ∷ rest) a is = elim (either _ _ is) [
+  | inl here ↦ or-left _ _ here
+  | inr later ↦ or-right _ _ (nothing-more rest a later)
+]
+
+mod _ {processor : Processor} {task : Task processor} (is_there : is_away task ≡ false)
+    (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) where
+  pub running-faces : {q : Process} {id : ThreadId} {registers : Registers} {kernel_read : List Range}
+      → q.threads id ≡ running_at registers kernel_read
+      → ((a : ℕ) → is_among kernel_read a ≡ true → is_pinned task a ≡ true)
+      → Faces task q id
+  running-faces {q} {id} {registers} {kernel_read} is reads =
+      let here : Process = record q { threads = λ _. running_at registers kernel_read } in
+      let faces : Faces task here id = record {
+            is_absent =
+                (λ never. absurd (false≢true (ap has_left never)),
+                 λ never. absurd (false≢true (sym is_there ∙ ap is_away never)));
+            sleeps = awake;
+            waits = λ _ never. absurd never;
+            fills = λ _ never. absurd (false≢true never);
+            reads = λ a used. reads a (nothing-more kernel_read a used);
+            rests = λ _ never. absurd (false≢true never);
+          } in
+      same-faces {p = here} {q = q} id is refl faces
+
+  pub serving-faces : {q : Process} {id : ThreadId} {registers : Registers} {number : ℕ}
+      → q.threads id ≡ serving_at registers number
+      → ((a : ℕ) → is_among (reads_for number (record (view q id) { registers = registers })) a ≡ true
+          → is_pinned task a ≡ true)
+      → ((a : ℕ) → is_among (fills_for number (record (view q id) { registers = registers })) a ≡ true
+          → is_being_filled task a || is_discarding task a ≡ true)
+      → Faces task q id
+  serving-faces {q} {id} {registers} {number} is reads fills =
+      let here : Process = record q { threads = λ _. serving_at registers number } in
+      let faces : Faces task here id = record {
+            is_absent =
+                (λ never. absurd (false≢true (ap has_left never)),
+                 λ never. absurd (false≢true (sym is_there ∙ ap is_away never)));
+            sleeps = awake;
+            waits = λ _ never. absurd never;
+            fills = fills;
+            reads = reads;
+            rests = λ _ never. absurd (false≢true never);
+          } in
+      same-faces {p = here} {q = q} id is refl faces
+
+pub less-read : (barrier : Bool) (parts : List Range) (a : ℕ) → is_among (cond barrier [] parts) a ≡ true
+    → is_among parts a ≡ true
+less-read true _ _ never = absurd (false≢true never)
+less-read false _ _ is = is
+
+-- ## Steps that touch no memory
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
+  mod _ {m : Middle (processor_of arm64_program abi)} {q : Process} (it : Agrees host m q) where
+    -- The thread's own entry changes in the process, and its task in the machine.
+    pub changes-own : (id : ThreadId) (own : Thread) (task : Task (processor_of arm64_program abi))
+        (tasks : ThreadId → Task (processor_of arm64_program abi)) {labels : List Label}
+        → (m.tasks id ≡ absent → ⊥)
+        → tasks id ≡ task
+        → ((other : ThreadId) → (other ≡ id → ⊥) → tasks other ≡ m.tasks other)
+        → ProcessSteps host m labels (record m { tasks = tasks })
+        → Faces {processor = processor_of arm64_program abi} task (record q { threads = assigned q.threads id own }) id
+        → (is_calling own.doing ≡ true → m.is_set_up ≡ true)
+        → (there : Carries host m q (record q { threads = assigned q.threads id own }) id task)
+          × (there.next ≡ record m { tasks = tasks })
+    changes-own id own task tasks is_there at_id at_others steps faces calls =
+        let seen = it.holds id in
+        let holds : Holds host.image (view (record q { threads = assigned q.threads id own }) id) =
+          record { are_bytes = seen.are_bytes; has_byte = seen.has_byte; is_code = seen.is_code } in
+        goes-with it id task own tasks m.memory.buffers q.memory.buffers m.trace q.trace is_there at_id at_others steps
+          it.trace it.stores (λ _ _. refl) (it.are_bytes id) holds faces calls
+
+    pub same-threads : (id : ThreadId) → assigned q.threads id (q.threads id) ≡ q.threads
+    same-threads id = fun_ext λ other. cond-split (eqb other id)
+        (λ is.
+          let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+          subst⁻¹ (λ other. assigned q.threads id (q.threads id) other ≡ q.threads other) itself
+            (at-its-own q.threads id (q.threads id)))
+        (λ isn't. at-another q.threads id (q.threads id) other ((eqb-eq-false_iff _ _).0 isn't))
+
+    -- Only the machine goes on.
+    pub changes-task : (id : ThreadId) (task : Task (processor_of arm64_program abi)) {labels : List Label}
+        → (m.tasks id ≡ absent → ⊥)
+        → ProcessSteps host m labels (with_task m id task)
+        → Faces {processor = processor_of arm64_program abi} task q id
+        → (there : Carries host m q q id task) × (there.next ≡ with_task m id task)
+    changes-task id task is_there steps faces =
+        subst
+          (λ threads. (there : Carries host m q (record q { threads = threads }) id task) × (there.next ≡ with_task m id task))
+          (same-threads id)
+          (changes-own id (q.threads id) task (assigned m.tasks id task) is_there (at-its-own m.tasks id task)
+            (at-another m.tasks id task) steps
+            (same-faces {p = q} {q = record q { threads = assigned q.threads id (q.threads id) }} id
+              (at-its-own q.threads id (q.threads id)) refl faces)
+            (it.calls id))
+
+  -- The same, with the steps in sight.
+  abbrev pub along : {m next : Middle (processor_of arm64_program abi)} {q r : Process} {id : ThreadId}
+      {task : Task (processor_of arm64_program abi)} {labels : List Label}
+      → (there : Carries host m q r id task)
+      → there.next ≡ next
+      → ProcessSteps host m labels next
+      → Carries host m q r id task
+  along {m} {next} {q} {r} {id} {task} {labels} there is steps = record {
+    next = next;
+    labels = labels;
+    steps = steps;
+    is_there = subst (λ (next : Middle (processor_of arm64_program abi)). next.tasks id ≡ task) is there.is_there;
+    shared = subst (λ next. Agrees host next r) is there.shared;
+    kept = λ other is_other. subst (λ next. IsKept other m q next r) is (there.kept other is_other);
+  }
+
+  -- Then the next one, from where the first left both.
+  abbrev pub then-carries : {m : Middle (processor_of arm64_program abi)} {q r s : Process} {id : ThreadId}
+      {one two : Task (processor_of arm64_program abi)}
+      → (first : Carries host m q r id one)
+      → Carries host first.next r s id two
+      → Carries host m q s id two
+  then-carries first second = record {
+    next = second.next;
+    labels = first.labels ++ second.labels;
+    steps = steps-both first.steps second.steps;
+    is_there = second.is_there;
+    shared = second.shared;
+    kept = λ other is_other. kept-both (first.kept other is_other) (second.kept other is_other);
+  }
+
+  -- The machine let the thread go on, and the thread is there.
+  pub record HasRun (id : ThreadId) (m : Middle (processor_of arm64_program abi)) (q r : Process)
+      (task : Task (processor_of arm64_program abi)) (own : Thread) : Type 0 where
+    pub there : Carries host m q r id task
+    pub has_own : r.threads id ≡ own
+    pub goes_on : r.fate ≡ Fate.goes_on
+
+  mod _ {task : Task (processor_of arm64_program abi)} (is_there : is_away task ≡ false)
+      (awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false) where
+    -- The machine needn't move for it.
+    pub stands-by : {m : Middle (processor_of arm64_program abi)} {q r : Process} {id : ThreadId} {registers : Registers}
+        {kernel_read : List Range}
+        → Agrees host m q
+        → m.tasks id ≡ task
+        → ((a : ℕ) → is_among kernel_read a ≡ true → is_pinned task a ≡ true)
+        → r ≡ record q { threads = assigned q.threads id (running_at registers kernel_read) }
+        → HasRun id m q r task (running_at registers kernel_read)
+    stands-by {m} {q} {r} {id} {registers} {kernel_read} it at reads is_after =
+        let own = running_at registers kernel_read in
+        let last : Process = record q { threads = assigned q.threads id own } in
+        let here : last.threads id ≡ own = at-its-own q.threads id own in
+        let faces = running-faces {task = task} is_there awake {q = last} {id = id} here reads in
+        let done : HasRun id m q last task own = record {
+              there =
+                  (changes-own it id own task m.tasks (λ never. false≢true (sym is_there ∙ ap is_away (sym at ∙ never))) at
+                    (λ _ _. refl) ProcessSteps.stays faces (λ never. absurd (false≢true never))).0;
+              has_own = here;
+              goes_on = it.goes_on.1;
+            } in
+        subst⁻¹ (λ r. HasRun id m q r task own) is_after done
+
+    pub runs-one : {m : Middle (processor_of arm64_program abi)} {q r : Process} {id : ThreadId} {registers : Registers}
+        {kernel_read : List Range} {i : Instr}
+        → Agrees host m q
+        → IsAt id m q task (running_at registers kernel_read)
+        → ((a : ℕ) → is_among kernel_read a ≡ true → is_pinned task a ≡ true)
+        → IsNext host.image registers i
+        → access_of i registers ≡ none
+        → Step q (Mover.by_thread id) r
+        → HasRun id m q r task (running_at (execute i (record { registers = registers; bytes = seen_by q.memory id })).registers
+            (cond (is_barrier i) [] kernel_read))
+    runs-one {q = q} {id = id} {kernel_read = kernel_read} {i = i} it at reads next made step =
+        let its_registers = ap (λ (own : Thread). own.registers) at.has_own in
+        let ran = one-step {q = q} {id = id} (subst⁻¹ (λ s. IsNext host.image s i) its_registers next)
+              (subst⁻¹ (λ s. access_of i s ≡ none) its_registers made) (it.holds id)
+              (ap (λ (own : Thread). own.doing) at.has_own) step in
+        let after : Thread → Process = λ own. record q {
+              threads = assigned q.threads id (running_at
+                (execute i (record { registers = own.registers; bytes = seen_by q.memory id })).registers
+                (cond (is_barrier i) [] own.kernel_read));
+            } in
+        stands-by it at.has_task (λ a is. reads a (less-read (is_barrier i) kernel_read a is)) (ran.is_after ∙ ap after at.has_own)
+
+pub same-none : (barrier : Bool) → cond {A = List Range} barrier [] [] ≡ []
+same-none true = refl
+same-none false = refl
+
+pub is-active : {processor : Processor} {id : ThreadId} {m : Middle processor} {q : Process} {task : Task processor}
+    {own : Thread}
+    → IsAt id m q task own → has_left own.doing ≡ false → doing_of q id ≡ Doing.absent → ⊥
+is-active at active gone =
+    false≢true (sym active ∙ ap has_left (sym (ap (λ (own : Thread). own.doing) at.has_own) ∙ gone))
+
+-- What the theorem about threads says of the program.
+abbrev pub IsSoundAlong : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    → Middle (processor_of arm64_program abi) → Type 0
+IsSoundAlong host first =
+    (labels : List Label) (now : Middle (processor_of arm64_program _))
+    → ProcessSteps host first labels now → now.ended ≡ none → (id : ThreadId) → IsSound host now id
+
+pub then-reached : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {first now next : Middle (processor_of arm64_program abi)} {labels : List Label}
+    → Reached host first (Agrees host) now → ProcessSteps host now labels next → Reached host first (Agrees host) next
+then-reached {labels = labels} (before, there) steps = (before ++ labels, steps-both there steps)
+
+pub stays-sound : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {first now : Middle (processor_of arm64_program abi)}
+    → IsSoundAlong host first → Reached host first (Agrees host) now → StaysSound host now
+stays-sound sound (before, there) labels next steps = sound (before ++ labels) next (steps-both there steps)
+
+-- ## Trees
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- What the machine does beside one step of the thread, and where the thread is then.
+  pub record Answer (id : ThreadId) (is_due : Bool) (m : State) (q r : Process) : Type 0 where
+    pub next : State
+    pub labels : List Label
+    pub still_due : Bool
+    pub steps : ProcessSteps host m labels next
+    pub leaves : Leaves host first (Agrees host) id m q next r
+    pub advances : is_due ≡ true → any (is_advance_of id) labels || still_due ≡ true
+    pub place : r.fate ≡ Fate.goes_on → Place host first (Agrees host) id still_due next r
+    pub born : (child : ThreadId) → r.fate ≡ Fate.goes_on → IsBorn child q r
+        → Place host first (Agrees host) child false next r
+
+  pub inside : {id : ThreadId} {is_due : Bool} {now : State} {p : Process}
+      → ((turn : Turn host first (Agrees host) id now p) → Answer id is_due turn.middle turn.before turn.after)
+      → Place host first (Agrees host) id is_due now p
+  inside answer = Place.is_inside
+      (λ turn. (answer turn).next)
+      (λ turn. (answer turn).labels)
+      (λ turn. (answer turn).still_due)
+      (λ turn. (answer turn).steps)
+      (λ turn. (answer turn).leaves)
+      (λ turn. (answer turn).advances)
+      (λ turn. (answer turn).place)
+      (λ turn. (answer turn).born)
+
+  -- Most steps start no thread and don't end the process.
+  pub going : {id : ThreadId} {is_due : Bool} {m : State} {q r : Process} {task : Task (processor_of arm64_program abi)}
+      (still_due : Bool)
+      → (there : Carries host m q r id task)
+      → (doing_of q id ≡ Doing.absent → ⊥)
+      → r.fate ≡ Fate.goes_on
+      → (is_due ≡ true → any (is_advance_of id) there.labels || still_due ≡ true)
+      → Place host first (Agrees host) id still_due there.next r
+      → Answer id is_due m q r
+  going {id = id} {q = q} still_due there is_there goes_on due place = record {
+    next = there.next;
+    labels = there.labels;
+    still_due = still_due;
+    steps = there.steps;
+    leaves = Leaves.goes_on goes_on there.shared (λ other is_other. inl (there.kept other is_other));
+    advances = due;
+    place = λ _. place;
+    born = λ child _ born. absurd (cond-split (eqb child id)
+      (λ is.
+        let itself : child ≡ id = (eqb-eq-true_iff _ _).0 is in
+        is_there (subst (λ child. doing_of q child ≡ Doing.absent) itself born.was_absent))
+      (λ isn't. not-born (there.kept child ((eqb-eq-false_iff _ _).0 isn't)) born));
+  }
+
+  any-more : (id : ThreadId) (some_labels more : List Label) → any (is_advance_of id) some_labels ≡ true
+      → any (is_advance_of id) (some_labels ++ more) ≡ true
+  any-more _ [] _ never = absurd (false≢true never)
+  any-more id (label ∷ rest) more is = elim (either _ _ is) [
+    | inl here ↦ or-left _ _ here
+    | inr later ↦ or-right _ _ (any-more id rest more later)
+  ]
+
+  -- **The machine first takes some steps by itself,** with the thread's advance among them, and then answers.
+  pub then-answers : {id : ThreadId} {m : State} {q r : Process} {task : Task (processor_of arm64_program abi)}
+      → (start : Carries host m q q id task)
+      → any (is_advance_of id) start.labels ≡ true
+      → Answer id false start.next q r
+      → Answer id true m q r
+  then-answers {id} {m} {q} {r} start advances rest = record {
+    next = rest.next;
+    labels = start.labels ++ rest.labels;
+    still_due = rest.still_due;
+    steps = steps-both start.steps rest.steps;
+    leaves = left rest.leaves;
+    advances = λ _. or-left _ _ (any-more id start.labels rest.labels advances);
+    place = rest.place;
+    born = rest.born;
+  }
+    where
+      left : {next : State} → Leaves host first (Agrees host) id start.next q next r
+          → Leaves host first (Agrees host) id m q next r
+      left (Leaves.ends stops stands) = Leaves.ends stops stands
+      left (Leaves.goes_on goes shared others) = Leaves.goes_on goes shared (λ other is_other. elim (others other is_other) [
+        | inl kept ↦ inl (kept-both (start.kept other is_other) kept)
+        | inr born ↦ inr born
+      ])
+
+  mod _ {Then : Registers → Type 0} {id : ThreadId} {task : Task (processor_of arm64_program abi)}
+      (is_there : is_away task ≡ false)
+      (awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false) where
+    -- **Whatever others do between its steps, the thread gets through these words to `Then`.** The machine stands still.
+    pub ahead : {is_due : Bool} {registers : Registers} {kernel_read : List Range} {now : State} {p : Process}
+        → Quietly arm64_chip host.image Then registers
+        → ((registers : Registers) (kernel_read : List Range) (now : State) (p : Process)
+            → Then registers
+            → IsAt id now p task (running_at registers kernel_read)
+            → ((a : ℕ) → is_among kernel_read a ≡ true → is_pinned task a ≡ true)
+            → Place host first (Agrees host) id is_due now p)
+        → IsAt id now p task (running_at registers kernel_read)
+        → ((a : ℕ) → is_among kernel_read a ≡ true → is_pinned task a ≡ true)
+        → Place host first (Agrees host) id is_due now p
+    ahead (settles there) arrives at reads = arrives _ _ _ _ there at reads
+    ahead {is_due} {registers} {kernel_read} (waits may _ after) arrives at reads = inside λ turn.
+        let nothing : ℕ → Bool = λ _. false in
+        let bytes = seen_by turn.before.memory id in
+        let (i, next, access) = may nothing nothing bytes in
+        let made : access_of i registers ≡ none =
+          no-access i registers (access_of i registers) (access-has_bytes i registers) access in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let run = runs-one is_there awake turn.shared here reads next made turn.step in
+        let done = execute i (record { registers = registers; bytes = bytes }) in
+        let left : Cpu Registers = record { registers = done.registers; bytes = done.bytes } in
+        going is_due run.there (is-active here refl) run.goes_on (λ due. or-right _ _ due)
+          (ahead (after nothing nothing bytes left (i, next, refl)) arrives
+            (record { has_task = run.there.is_there; has_own = run.has_own })
+            (λ a is. reads a (less-read (is_barrier i) kernel_read a is)))
+
+  -- ## Back to the program
+
+  -- What the machine did beside a step, maybe with the call's last step behind it, and where the thread is then.
+  pub record Settles (id : ThreadId) (m : State) (q r : Process) : Type 0 where
+    pub task : Task (processor_of arm64_program abi)
+    pub there : Carries host m q r id task
+    pub place : Place host first (Agrees host) id false there.next r
+
+  mod _ {Then : Registers → Type 0} {id : ThreadId} {before : Registers} {service : Service} {result : ℤ}
+      (awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a
+        (in_kernel before service (answered result)) ≡ false)
+      (back : (after : Registers) → Then after → host.kernel.Resumes before result after) where
+    abbrev has_answer : Task (processor_of arm64_program abi)
+    has_answer = in_kernel before service (answered result)
+
+    -- **The machine has the answer, and the thread gets through the words behind it.** With its last step the machine goes back
+    -- to the program too. Until then others may do anything, as before.
+    pub behind : {registers : Registers} {m : State} {q r : Process}
+        → Quietly arm64_chip host.image Then registers
+        → (there : Carries host m q r id has_answer)
+        → r.threads id ≡ running_at registers []
+        → r.fate ≡ Fate.goes_on
+        → Settles id m q r
+    behind {registers} {r = r} (settles last) there own goes_on =
+        let task : Task (processor_of arm64_program abi) = ready registers in
+        let returns = changes-task there.shared id task
+              (λ never. false≢true (ap is_away (sym there.is_there ∙ never)))
+              (ProcessSteps.then_steps id there.shared.goes_on.0
+                (ProcessStep.by_user there.is_there (UserStep.resumes (back registers last))) ProcessSteps.stays)
+              (running-faces {task = task} refl (λ _. refl) {q = r} own (λ _ never. absurd (false≢true never))) in
+        let whole = then-carries there returns.0 in
+        record {
+          task = task;
+          there = whole;
+          place = Place.is_ready (whole.is_there ∙ ap (λ (own : Thread). ready own.registers) (sym own))
+              (ap (λ (own : Thread). own.doing) own);
+        }
+    behind {registers} (waits may _ after) there own goes_on = record {
+      task = has_answer;
+      there = there;
+      place = inside λ turn.
+          let nothing : ℕ → Bool = λ _. false in
+          let bytes = seen_by turn.before.memory id in
+          let (i, next, access) = may nothing nothing bytes in
+          let made : access_of i registers ≡ none =
+            no-access i registers (access_of i registers) (access-has_bytes i registers) access in
+          let here = at-kept turn.kept (λ _. refl) (record { has_task = there.is_there; has_own = own }) in
+          let run = runs-one refl awake turn.shared here (λ _ never. absurd (false≢true never)) next made turn.step in
+          let done = execute i (record { registers = registers; bytes = bytes }) in
+          let left : Cpu Registers = record { registers = done.registers; bytes = done.bytes } in
+          let rest = behind (after nothing nothing bytes left (i, next, refl)) run.there
+                (run.has_own ∙ ap (running_at done.registers) (same-none (is_barrier i))) run.goes_on in
+          going false rest.there (is-active here refl) run.goes_on (λ never. absurd (false≢true never)) rest.place;
+    }
+
+    -- **The same from any state in which the machine has the answer,** if the thread has words ahead of it.
+    pub from-there : {registers : Registers} {now : State} {p : Process}
+        → Quietly arm64_chip host.image Then registers
+        → (Then registers → ⊥)
+        → IsAt id now p has_answer (running_at registers [])
+        → Place host first (Agrees host) id false now p
+    from-there (settles last) never _ = absurd (never last)
+    from-there {registers} (waits may _ after) _ at = inside λ turn.
+        let nothing : ℕ → Bool = λ _. false in
+        let bytes = seen_by turn.before.memory id in
+        let (i, next, access) = may nothing nothing bytes in
+        let made : access_of i registers ≡ none =
+          no-access i registers (access_of i registers) (access-has_bytes i registers) access in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let run = runs-one refl awake turn.shared here (λ _ never. absurd (false≢true never)) next made turn.step in
+        let done = execute i (record { registers = registers; bytes = bytes }) in
+        let left : Cpu Registers = record { registers = done.registers; bytes = done.bytes } in
+        let rest = behind (after nothing nothing bytes left (i, next, refl)) run.there
+              (run.has_own ∙ ap (running_at done.registers) (same-none (is_barrier i))) run.goes_on in
+        going false rest.there (is-active here refl) run.goes_on (λ never. absurd (false≢true never)) rest.place
+
+    -- **The thread's step gave the machine the answer,** and it goes home from there.
+    pub goes-home : {registers : Registers} {m : State} {q r : Process}
+        → Quietly arm64_chip host.image Then registers
+        → (there : Carries host m q r id has_answer)
+        → r.threads id ≡ running_at registers []
+        → r.fate ≡ Fate.goes_on
+        → (doing_of q id ≡ Doing.absent → ⊥)
+        → Answer id false m q r
+    goes-home quietly there own goes_on active =
+        let rest = behind quietly there own goes_on in
+        going false rest.there active goes_on (λ never. absurd (false≢true never)) rest.place
+
+  -- ## The first step
+
+  -- **A tree that stands at a ready thread gives the step that the thread takes there.**
+  pub onward : {id : ThreadId} {now : State} {p q : Process}
+      → Place host first (Agrees host) id true now p
+      → Reached host first (Agrees host) now
+      → Agrees host now p
+      → Step p (Mover.by_thread id) q
+      → Onward host first (Agrees host) id now p q
+  onward {id} {now} {p} {q} (Place.is_inside next labels still_due steps leaves advances place _) reached it step =
+      let turn : Turn host first (Agrees host) id now p = record {
+            middle = now;
+            before = p;
+            after = q;
+            kept = IsKept.same refl refl (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is);
+            is_reached = reached;
+            shared = it;
+            step = step;
+          } in
+      record {
+        next = next turn;
+        labels = labels turn;
+        is_due = still_due turn;
+        steps = steps turn;
+        leaves = leaves turn;
+        advances = advances turn refl;
+        place = place turn;
+      }
+
+-- No step that changes only the thread's own entry bears another.
+pub bears-none : {id child : ThreadId} {p q : Process} {own : Thread}
+    → doing_of p id ≡ Doing.running
+    → q.threads ≡ assigned p.threads id own
+    → IsBorn child p q → ⊥
+bears-none {id} {child} {p} {own = own} running same born = cond-split (eqb child id)
+    (λ is.
+      let itself : child ≡ id = (eqb-eq-true_iff _ _).0 is in
+      false≢true (ap has_left (sym running ∙ ap (doing_of p) (sym itself) ∙ born.was_absent)))
+    (λ isn't.
+      let another : assigned p.threads id own child ≡ p.threads child =
+        at-another p.threads id own child ((eqb-eq-false_iff _ _).0 isn't) in
+      born.is_there (ap (λ (own : Thread). own.doing) (ap (λ threads. threads child) same ∙ another) ∙ born.was_absent))

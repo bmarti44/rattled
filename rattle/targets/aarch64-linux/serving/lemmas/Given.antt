@@ -54,7 +54,7 @@ unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer same
 asked-served (IsAsked.is_report _) = as_plain 287 refl refl refl refl refl omega
 asked-served (IsAsked.is_row {number} has _) = serves-row number has
 
-served : {image : Image} {number : ℕ} {s : Registers} {service : Service}
+pub served : {image : Image} {number : ℕ} {s : Registers} {service : Service}
     → service_of_call image number s ≡ some service
     → Served number
 served {image} {number} {s} found = elim (which image s number found) [
@@ -112,7 +112,7 @@ translates-in-order {image} {number} {before} {now} {answer} {left} {place} byte
       (comes-back-in-order {readable = in_range part} {writable = in_range part} answer left bytes gives at.is_there at.fits
         at.is_asking is_word small (λ _. (there, there)))
 
-translates : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
+pub translates : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
     → (bytes : Bytes)
     → AtCall image number before now
     → status_place number before ≡ some place
@@ -127,7 +127,7 @@ translates : {image : Image} {number : ℕ} {before now : Registers} {answer lef
 translates bytes at is_place low small is_word = without-barriers (translates-in-order bytes at is_place low small is_word)
 
 -- **The words of each call,** as a process runs them.
-pub words-run : {image : Image} → WordsRun image
+unfoldable pub words-run : {image : Image} → WordsRun image
 words-run {image} = record {
   IsServed = Served;
   is_served = λ {number} {s} {service} found. served {image = image} {number = number} {s = s} {service = service} found;

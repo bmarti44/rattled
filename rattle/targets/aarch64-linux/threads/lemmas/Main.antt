@@ -1,0 +1,107 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The main thread is always there.** `IsSound` says that it never ends by itself, and no other thread's step ends it. So `exit`
+-- never ends the last thread, which the process with threads doesn't describe.
+
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from RattleFunction.Processor use Processor
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process, ProcessStep, Task, UserStep, absent, executing, in_kernel, ready, woken_up
+from RattleThreads.Runs use IsSound, ProcessSteps, is_leaving
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, []
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {processor : Processor} where
+  either-there : (test : Bool) (one other : Task processor) → is_away one ≡ false → is_away other ≡ false
+      → is_away (cond test one other) ≡ false
+  either-there true _ _ there _ = there
+  either-there false _ _ _ there = there
+
+  still-woken : (task : Task processor) → is_away task ≡ false → is_away (woken_up task) ≡ false
+  still-woken (ready _) there = there
+  still-woken (executing _ _) there = there
+  still-woken absent never = never
+  still-woken (in_kernel _ _ _) _ = refl
+
+  mod _ {host : Host processor} where
+    kernel-keeps : {now : Process processor} {id : ThreadId} {registers : processor.Registers} {service : Service}
+        {phase next : Phase} {after : Process processor}
+        → KernelStep host now id registers service phase next after
+        → (other : ThreadId) → is_away (now.tasks other) ≡ false → is_away (after.tasks other) ≡ false
+    kernel-keeps KernelStep.reserves_pages _ there = there
+    kernel-keeps (KernelStep.grants_pages _ _ _ _ _) _ there = there
+    kernel-keeps (KernelStep.refuses_pages _) _ there = there
+    kernel-keeps (KernelStep.removes_pages _ _) _ there = there
+    kernel-keeps (KernelStep.keeps_pages _ _) _ there = there
+    kernel-keeps (KernelStep.moves_pages _ _ _ _ _) _ there = there
+    kernel-keeps (KernelStep.refuses_move _) _ there = there
+    kernel-keeps KernelStep.takes_advice _ there = there
+    kernel-keeps (KernelStep.has_advised _) _ there = there
+    kernel-keeps (KernelStep.starts_discard _) _ there = there
+    kernel-keeps (KernelStep.has_discarded _) _ there = there
+    kernel-keeps {now} (KernelStep.grants_thread _ _ _ _) other there = either-there (eqb other now.task_count) _ _ refl there
+    kernel-keeps (KernelStep.refuses_thread _) _ there = there
+    kernel-keeps KernelStep.set_up _ there = there
+    kernel-keeps (KernelStep.has_set_up _) _ there = there
+    kernel-keeps (KernelStep.tells_size _ _) _ there = there
+    kernel-keeps (KernelStep.has_told _) _ there = there
+    kernel-keeps (KernelStep.grants_stack _ _) _ there = there
+    kernel-keeps KernelStep.refuses_stack _ there = there
+    kernel-keeps KernelStep.ends _ there = there
+    kernel-keeps (KernelStep.sleeps _ _) _ there = there
+    kernel-keeps KernelStep.retries _ there = there
+    kernel-keeps KernelStep.settles _ there = there
+    kernel-keeps (KernelStep.skips_sleep _) _ there = there
+    kernel-keeps (KernelStep.stops_sleeping _) _ there = there
+    kernel-keeps (KernelStep.has_yielded _) _ there = there
+    kernel-keeps {now} (KernelStep.wakes_some is_woken _ _ _ _) other there =
+        either-there (is_woken other) _ _ (still-woken (now.tasks other) there) there
+    kernel-keeps KernelStep.gathers _ there = there
+    kernel-keeps (KernelStep.uses_stack _ _ _) _ there = there
+    kernel-keeps KernelStep.sends _ there = there
+    kernel-keeps (KernelStep.replies _ _ _ _ _ _ _ _ _) _ there = there
+    kernel-keeps (KernelStep.copies _ _ _) _ there = there
+    kernel-keeps (KernelStep.has_copied _) _ there = there
+    kernel-keeps KernelStep.abandons _ there = there
+    kernel-keeps (KernelStep.clobbers _ _ _) _ there = there
+    kernel-keeps KernelStep.withdraws _ there = there
+    kernel-keeps (KernelStep.clobbers_early _ _ _) _ there = there
+
+    step-keeps : {now : Process processor} {id : ThreadId} {label : Label} {next : Process processor}
+        → IsSound host now 0
+        → ProcessStep host now id label next
+        → is_away (now.tasks 0) ≡ false → is_away (next.tasks 0) ≡ false
+    step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.begins _)) there = either-there (eqb 0 id) _ _ refl there
+    step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.acts _ _ _)) there = either-there (eqb 0 id) _ _ refl there
+    step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.retires _ _ _ _)) there = either-there (eqb 0 id) _ _ refl there
+    step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.enters _)) there = either-there (eqb 0 id) _ _ refl there
+    step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.resumes _)) there = either-there (eqb 0 id) _ _ refl there
+    step-keeps {now} {id = id} its (ProcessStep.by_user at UserStep.leaves) there = cond-split (eqb 0 id)
+        (λ is.
+          let itself : 0 ≡ id = (eqb-eq-true_iff _ _).0 is in
+          absurd (false≢true (sym (its.main_stays refl) ∙ ap (λ id. is_leaving (now.tasks id)) itself ∙ ap is_leaving at)))
+        (λ isn't. ap is_away (at-another now.tasks id absent 0 ((eqb-eq-false_iff _ _).0 isn't)) ∙ there)
+    step-keeps {id = id} _ (ProcessStep.by_kernel _ step) there =
+        either-there (eqb 0 id) _ _ refl (kernel-keeps step 0 there)
+    step-keeps _ (ProcessStep.flushes _ _ _) there = there
+    step-keeps _ (ProcessStep.flushes_early _ _ _ _ _ _) there = there
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
+  pub main-there : {first now : Process (processor_of arm64_program abi)} {labels : List Label}
+      → StaysSound host first
+      → ProcessSteps host first labels now
+      → is_away (first.tasks 0) ≡ false → is_away (now.tasks 0) ≡ false
+  main-there _ ProcessSteps.stays there = there
+  main-there {first} sound (ProcessSteps.then_steps id goes_on step rest) there =
+      main-there (λ labels last steps. sound _ last (ProcessSteps.then_steps id goes_on step steps)) rest
+        (step-keeps (sound [] first ProcessSteps.stays goes_on 0) step there)

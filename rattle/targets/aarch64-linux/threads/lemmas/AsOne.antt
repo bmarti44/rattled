@@ -1,0 +1,213 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a thread needs for a call, it has:** `permits-any`. With one thread `linux_join` proves this from the soundness of the
+-- machine's state, and this takes that over.
+--
+-- The machine is drawn as one thread sees it: that thread alone, numbered 0, with its own waiting stores in memory already. If it
+-- is sound among others, it is sound in this picture, since the picture only leaves away what could disturb it. The process's
+-- `view` is the same picture.
+
+from Arm64.State use Registers
+use LinuxProcess.Process as One
+from LinuxThreads.Process use Process
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own
+from Rattle.linux_join.specs.Lemmas.Permitting use IsGiven, permits
+from Rattle.linux_join.specs.Relation use Agrees as AgreesAsOne
+from Rattle.linux_serving.specs.Serving use Permits
+from Rattle.linux_thread_calls.specs.ThreadCalls use from_start
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Lemmas.World use sees-alike
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleFunction.Processor use Processor
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Log, assigned, seen_by
+from RattleThreads.Kernel use
+    Service, advises, claims_stack, discards, ends_process, ends_thread, finds_transfer, found_in, maps, reads_size, remaps,
+    sets_up, starts_thread, transfers, unmaps, waits, wakes, yields
+from RattleThreads.Machine use
+    Host, Process as Middle, ProcessStep, Task, UserStep, absent, advancing, entered, executing, in_kernel, is_new,
+    ready, with_task
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_leaving, is_pinned
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## The picture
+
+mod _ {processor : Processor} where
+  abbrev alone_at : Task processor → ThreadId → Task processor
+  alone_at task zero = task
+  alone_at _ (suc _) = absent
+
+  -- The counts are the process's, since `IsSound` says nothing of them.
+  abbrev picture : Middle processor → ThreadId → One.Process → Middle processor
+  picture now id one = record now {
+    tasks = alone_at (now.tasks id);
+    memory = record { ram = seen_by now.memory id; buffers = λ _. [] };
+    ledger = One.ledger_of one;
+  }
+
+  -- What is false of an absent task is true of the first alone.
+  only-first : {task : Task processor} (test : Task processor → Bool) → test absent ≡ false
+      → (other : ThreadId) → test (alone_at task other) ≡ true → other ≡ 0
+  only-first _ _ zero _ = refl
+  only-first _ none (suc _) is = absurd (false≢true (sym none ∙ is))
+
+  only-one : {task : Task processor} (other : ThreadId) → (other ≡ 0) ⊎ (alone_at task other ≡ absent)
+  only-one zero = inl refl
+  only-one (suc _) = inr refl
+
+  picture-sound : {host : Host processor} {now : Middle processor} {id : ThreadId} (one : One.Process)
+      → IsSound host now id
+      → ((start : processor.Registers) → (log : Log) → now.tasks id ≡ executing start log → ⊥)
+      → is_leaving (now.tasks id) ≡ false
+      → IsSound host (picture now id one) 0
+  picture-sound {now = now} {id = id} _ it never stays = record {
+    instruction = λ start _ is. absurd (never start _ is);
+    update = λ start _ _ _ _ is _ _ _ _ _. absurd (never start _ is);
+    is_set_up = it.is_set_up;
+    has_stack = it.has_stack;
+    claims_once = it.claims_once;
+    main_stays = λ _. stays;
+    buffer = λ _ none. absurd (false≢true none);
+    pins = λ a is. record {
+      is_mapped = (it.pins a is).is_mapped;
+      no_race = only-first {task = now.tasks id} (λ task. is_being_filled task a) refl;
+    };
+    fills = λ a is. record {
+      is_mapped = (it.fills a is).is_mapped;
+      no_race = only-first {task = now.tasks id} (λ task. is_pinned task a) refl;
+    };
+    is_found = it.is_found;
+    lends = it.lends;
+    gathered = it.gathered;
+    futex = λ a is. record {
+      is_mapped = (it.futex a is).is_mapped;
+      no_race = only-first {task = now.tasks id} (λ task. is_being_filled task a) refl;
+    };
+    unmapping = it.unmapping;
+    discarding = it.discarding;
+    still_leaving = it.still_leaving;
+    remapping = λ registers part size is.
+        let own = it.remapping registers part size is in
+        record { is_mapped = own.is_mapped; stays_low = own.stays_low };
+    uses_delivered = λ a _. only-first {task = now.tasks id} (λ task. is_new task a) refl;
+    claims_alone = λ _ other _. only-one {task = now.tasks id} other;
+  }
+
+  abbrev is_executing : Task processor → Bool
+  is_executing = elim [ executing _ _ ↦ true | _ ↦ false ]
+
+  abbrev pub asks : processor.Registers → (bytes : ℕ → ℕ) → Service → Task processor
+  asks before bytes service = in_kernel before (found_in bytes service) entered
+
+  given-stays : (before : processor.Registers) (bytes : ℕ → ℕ) (service : Service) → IsGiven service
+      → is_leaving (asks before bytes service) ≡ false
+  given-stays _ _ (maps _) _ = refl
+  given-stays _ _ (unmaps _) _ = refl
+  given-stays _ _ (remaps _ _) _ = refl
+  given-stays _ _ (advises _) _ = refl
+  given-stays _ _ (discards _) _ = refl
+  given-stays _ _ starts_thread _ = refl
+  given-stays _ _ ends_thread never = absurd never
+  given-stays _ _ (ends_process _) _ = refl
+  given-stays _ _ (waits _ _ _) _ = refl
+  given-stays _ _ (wakes _ _) _ = refl
+  given-stays _ _ yields _ = refl
+  given-stays _ _ (transfers _) _ = refl
+  given-stays _ _ (finds_transfer _) _ = refl
+  given-stays _ _ (sets_up _) _ = refl
+  given-stays _ _ (reads_size _ _) _ = refl
+  given-stays _ _ (claims_stack _) _ = refl
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) where
+  -- Whatever the thread is at, the picture agrees with its view.
+  picture-agrees : (id : ThreadId) (before : Registers) (tasks : ThreadId → Task (processor_of arm64_program abi))
+      → AgreesAsOne host (picture (record now { tasks = tasks }) id (from_start p id before)) (from_start p id before)
+  picture-agrees id before _ =
+      let holds = it.holds id in
+      record {
+        alone = λ _. refl;
+        drained = λ _. refl;
+        goes_on = it.goes_on.0;
+        is_alive = it.is_alive;
+        trace = it.trace;
+        ledger = record { asked = λ _. omega only tt; refused_maps = λ _. omega only tt; refused_threads = omega only tt };
+        bytes = sees-alike it id;
+        readable = it.readable;
+        writable = it.writable;
+        writable_loaded = it.writable_loaded;
+        low = it.low;
+        loaded_stays = it.loaded_stays;
+        can_unmap = it.can_unmap;
+        leaving = it.leaving;
+        holds = record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code };
+        image_is_loaded = it.image_is_loaded;
+        unclaimed = λ not_yet.
+            let own = it.unclaimed not_yet in
+            record {
+              floor = own.floor;
+              top = own.top;
+              sp = own.sp;
+              can = record {
+                has_pages = own.can.has_pages;
+                is_high = own.can.is_high;
+                is_low = own.can.is_low;
+                is_free = own.can.is_free;
+                is_stack = own.can.is_stack;
+              };
+              is_room = own.is_room;
+              is_in_stack = own.is_in_stack;
+              nothing_yet = own.nothing_yet;
+              is_elsewhere = own.is_elsewhere;
+            };
+        ignores_pipes = it.ignores_pipes;
+        limit = it.limit;
+      }
+
+  -- The machine's state right behind the first word of a piece.
+  abbrev pub once_asked : ThreadId → Registers → Service → Middle (processor_of arm64_program abi)
+  once_asked id before service = with_task now id (asks before (seen_by now.memory id) service)
+
+  pub enters-piece : {before : Registers} {service : Service} (id : ThreadId)
+      → now.tasks id ≡ ready before
+      → host.kernel.service_at before ≡ some service
+      → ProcessSteps host now (advancing id ∷ []) (once_asked id before service)
+  enters-piece id at is_service =
+      ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_user at (UserStep.enters is_service)) ProcessSteps.stays
+
+  -- **What a sound thread asks Linux for, it may have.**
+  pub permits-at : {before : Registers} {service : Service} (id : ThreadId)
+      (tasks : ThreadId → Task (processor_of arm64_program abi))
+      → IsSound host (record now { tasks = tasks }) id
+      → tasks id ≡ asks before (seen_by now.memory id) service
+      → host.kernel.service_at before ≡ some service
+      → IsGiven service
+      → Permits (from_start p id before) service
+  permits-at {before} {service} id tasks its there is_service given =
+      let in_picture : IsSound host (picture (record now { tasks = tasks }) id (from_start p id before)) 0 =
+        picture-sound (from_start p id before) its (λ _ _ is. false≢true (ap is_executing (sym there ∙ is)))
+          (ap is_leaving there
+            ∙ given-stays {processor = processor_of arm64_program abi} before (seen_by now.memory id) service given) in
+      permits in_picture (picture-agrees id before tasks) service given is_service there
+
+  -- **So may a thread that is ready at a piece,** whatever the others do. The machine needs only the possibility to go on, so the
+  -- process may be at any word of the piece.
+  pub permits-any : {before : Registers} {service : Service} (id : ThreadId)
+      → StaysSound host now
+      → now.tasks id ≡ ready before
+      → host.kernel.service_at before ≡ some service
+      → IsGiven service
+      → Permits (from_start p id before) service
+  permits-any {before} {service} id sound at is_service given =
+      let task = asks before (seen_by now.memory id) service in
+      permits-at id (assigned now.tasks id task)
+        (sound (advancing id ∷ []) (once_asked id before service) (enters-piece id at is_service) it.goes_on.0 id)
+        (at-its-own now.tasks id task) is_service given

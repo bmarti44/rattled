@@ -1,0 +1,498 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where Linux is at one of the runtime's own calls, and the thread takes its step, the machine's kernel does the same**
+-- (`answers`). `linux_thread_calls` says what the step did to the thread's view. `Serves`, `Claiming` and `Quiet` have the
+-- machine do it. Here the two are put together, one service after the other.
+--
+-- `answers-in-memory` is the same for the two calls that tell a size.
+--
+-- Two services take the machine two steps. A discard begins where Linux does, and ends with this step. The setting for signals
+-- begins with this step, and ends at the barrier behind it, since Linux may have read the program's memory late.
+
+from Arm64.Execute use stored, wrap
+from Arm64.State use Registers, reg
+use LinuxProcess.Process as One
+from LinuxProcess.Process use page_bytes, pages_for
+from LinuxThreads.Order use each_byte
+from LinuxThreads.Process use
+    NoneWaits, Process, Thread, answer_for, is_among, reads_for, stores_waiting, takes_pages, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use in-part, stored-outside
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own
+from Rattle.linux_join.specs.Lemmas.Memory use is_gone
+from Rattle.linux_join.specs.Lemmas.Pages use bounds-of, or-left
+from Rattle.linux_join.specs.Lemmas.Quiet use long-of, stored-at
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn, only-some
+from Rattle.linux_serving.specs.Lemmas.Owning use i64-low
+from Rattle.linux_serving.specs.Serving use Does, Holds, WordsRun, own_number, status_place
+from Rattle.linux_thread_calls.specs.Lemmas.Serving use no-futex
+from Rattle.linux_thread_calls.specs.ThreadCalls use IsServed, IsTold, after_telling, comes_back, from_start, tells
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Apart use answer-asked, answer-known, reads-asked, serving_phase
+from Rattle.linux_threads.specs.Lemmas.Calls use sees-same
+from Rattle.linux_threads.specs.Lemmas.Claiming use has-discarded
+from Rattle.linux_threads.specs.Lemmas.Finishing use is_last
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Lemmas.Quiet use sets-signals
+from Rattle.linux_threads.specs.Lemmas.Serves use TakesNoStore, serves
+from Rattle.linux_threads.specs.Lemmas.Trees use running-faces, running_at
+from Rattle.linux_threads.specs.Lemmas.World use sees-alike, tells-size
+from Rattle.linux_threads.specs.Relation use Agrees
+from Rattle.runtime.specs.Kernel use same
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image, Processor
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Proofs.Value use to_bits-from_bits
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits, to_bits
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use seen_by, through
+from RattleThreads.Kernel use
+    Service, Size, advises, answer_at, claims_stack, discards, ends_process, ends_thread, finds_transfer, kernel_reads,
+    kernel_writes, maps, memory_size, reads_size, remaps, sets_up, stack_limit, starts_thread, transfers, unmaps, waits, wakes,
+    yields
+from RattleThreads.Machine use
+    Host, IsAnswer, Phase, Process as Middle, answered, entered, in_kernel, sleeps_at, working
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Where the machine is
+
+-- Once Linux has answered. `serving_phase` says where it is until then.
+abbrev pub answered_phase : Service → ℤ → Phase
+answered_phase (sets_up _) _ = working
+answered_phase _ result = answered result
+
+abbrev pub is_setting : Service → Bool
+is_setting (sets_up _) = true
+is_setting _ = false
+
+pub at-answer : (service : Service) (result : ℤ) → is_setting service ≡ false → answered_phase service result ≡ answered result
+at-answer (maps _) _ _ = refl
+at-answer (unmaps _) _ _ = refl
+at-answer (remaps _ _) _ _ = refl
+at-answer (advises _) _ _ = refl
+at-answer (discards _) _ _ = refl
+at-answer starts_thread _ _ = refl
+at-answer ends_thread _ _ = refl
+at-answer (ends_process _) _ _ = refl
+at-answer (waits _ _ _) _ _ = refl
+at-answer (wakes _ _) _ _ = refl
+at-answer yields _ _ = refl
+at-answer (transfers _) _ _ = refl
+at-answer (finds_transfer _) _ _ = refl
+at-answer (sets_up _) _ never = absurd (false≢true (sym never))
+at-answer (reads_size _ _) _ _ = refl
+at-answer (claims_stack _) _ _ = refl
+
+-- Only a discard begins for the machine when it begins for Linux.
+pub which-phase : (service : Service) → (serving_phase service ≡ entered) ⊎ ((part : Range) × (service ≡ discards part))
+which-phase (maps _) = inl refl
+which-phase (unmaps _) = inl refl
+which-phase (remaps _ _) = inl refl
+which-phase (advises _) = inl refl
+which-phase (discards part) = inr (part, refl)
+which-phase starts_thread = inl refl
+which-phase ends_thread = inl refl
+which-phase (ends_process _) = inl refl
+which-phase (waits _ _ _) = inl refl
+which-phase (wakes _ _) = inl refl
+which-phase yields = inl refl
+which-phase (transfers _) = inl refl
+which-phase (finds_transfer _) = inl refl
+which-phase (sets_up _) = inl refl
+which-phase (reads_size _ _) = inl refl
+which-phase (claims_stack _) = inl refl
+
+mod _ {abi : Abi arm64_program} where
+  -- Nobody sleeps there.
+  pub entered-awake : (before : Registers) (service : Service) (a : ℕ)
+      → sleeps_at {processor = processor_of arm64_program abi} a (in_kernel before service entered) ≡ false
+  entered-awake _ (maps _) _ = refl
+  entered-awake _ (unmaps _) _ = refl
+  entered-awake _ (remaps _ _) _ = refl
+  entered-awake _ (advises _) _ = refl
+  entered-awake _ (discards _) _ = refl
+  entered-awake _ starts_thread _ = refl
+  entered-awake _ ends_thread _ = refl
+  entered-awake _ (ends_process _) _ = refl
+  entered-awake _ (waits _ _ _) _ = refl
+  entered-awake _ (wakes _ _) _ = refl
+  entered-awake _ yields _ = refl
+  entered-awake _ (transfers _) _ = refl
+  entered-awake _ (finds_transfer _) _ = refl
+  entered-awake _ (sets_up _) _ = refl
+  entered-awake _ (reads_size _ _) _ = refl
+  entered-awake _ (claims_stack _) _ = refl
+
+  pub serving-awake : (before : Registers) (service : Service) (a : ℕ)
+      → sleeps_at {processor = processor_of arm64_program abi} a (in_kernel before service (serving_phase service)) ≡ false
+  serving-awake before service a = elim (which-phase service) [
+    | inl is ↦
+        ap (λ phase. sleeps_at {processor = processor_of arm64_program abi} a (in_kernel before service phase)) is
+        ∙ entered-awake before service a
+    | inr (part, is) ↦
+        ap (λ service. sleeps_at {processor = processor_of arm64_program abi} a (in_kernel before service (serving_phase service))) is
+  ]
+
+-- ## What the call reads and gives
+
+-- Only the setting for signals is in the program's memory.
+pub reads-none : {image : Image} {before : Registers} {service : Service} {number : ℕ} (one : One.Process)
+    → IsOwn image before service number
+    → is_setting service ≡ false
+    → reads_for (own_number number) one ≡ []
+unfolding same
+reads-none _ (IsOwn.is_map _) _ = refl
+reads-none _ (IsOwn.is_unmap _) _ = refl
+reads-none _ (IsOwn.is_ignore found) isn't =
+    absurd (false≢true (sym isn't ∙ ap is_setting (sym (only-some _ found).1)))
+reads-none _ (IsOwn.is_claim _ _) _ = refl
+reads-none _ (IsOwn.is_yield _) _ = refl
+reads-none _ (IsOwn.is_remap _) _ = refl
+reads-none _ (IsOwn.is_advice _) _ = refl
+reads-none _ (IsOwn.is_limit _) _ = refl
+reads-none _ (IsOwn.is_memory _) _ = refl
+reads-none _ (IsOwn.is_futex _) _ = refl
+reads-none _ (IsOwn.is_exit _) _ = refl
+
+-- None of them gives a status.
+pub no-status : {image : Image} {before : Registers} {service : Service} {number : ℕ}
+    → IsOwn image before service number
+    → status_place number before ≡ none
+no-status (IsOwn.is_map _) = refl
+no-status (IsOwn.is_unmap _) = refl
+no-status (IsOwn.is_ignore _) = refl
+no-status (IsOwn.is_claim _ _) = refl
+no-status (IsOwn.is_yield _) = refl
+no-status (IsOwn.is_remap _) = refl
+no-status (IsOwn.is_advice _) = refl
+no-status (IsOwn.is_limit _) = refl
+no-status (IsOwn.is_memory _) = refl
+no-status (IsOwn.is_futex _) = refl
+no-status (IsOwn.is_exit _) = refl
+
+-- An address is the word that Linux gave.
+is-word : (start answer : ℕ) → start ≤ user_end → answer < 2 ^ 64 → pos start ≡ from_bits i64 answer → answer ≡ start
+is-word start answer low small is =
+    let few : start < 2 ^ 63 = omega low in
+    sym (to_bits-from_bits i64 answer small) ∙ ap (to_bits i64) (sym is ∙ sym (i64-low start few))
+    ∙ to_bits-from_bits i64 start (omega few)
+
+-- The pages that Linux takes a part to have.
+abbrev pages_from : (start size : ℕ) → Range
+pages_from start size = range (start / page_bytes * page_bytes) (pages_for size * page_bytes)
+
+-- They are all of a part that starts with a page.
+on-pages : (start size a : ℕ) → start % page_bytes ≡ 0
+    → is_gone (range start size) a ≡ true
+    → in_range (pages_from start size) a ≡ true
+on-pages start size a is_start gone =
+    let (above, below) = bounds-of start ((size + 4095) / 4096 * 4096) a gone in
+    in-part (start / 4096 * 4096) ((size + 4096 - 1) / 4096 * 4096) a (omega (above, is_start)) (omega (below, is_start))
+
+-- A call that moves pages is `mremap`, and it names them.
+record Moves (before : Registers) (part : Range) (number : ℕ) : Type 0 where
+  is_number : number ≡ 25
+  is_part : range (argument before 0) (argument before 1) ≡ part
+
+abbrev is_move : Service → Bool
+is_move (remaps _ _) = true
+is_move _ = false
+
+abbrev part_of : Service → Range
+part_of (remaps part _) = part
+part_of _ = range 0 0
+
+what-moves : {image : Image} {before : Registers} {service : Service} {number : ℕ} {part : Range} {size : ℕ}
+    → IsOwn image before service number
+    → service ≡ remaps part size
+    → Moves before part number
+what-moves (IsOwn.is_remap found) is = record {
+  is_number = refl;
+  is_part = ap part_of ((only-some _ found).1 ∙ is);
+}
+what-moves (IsOwn.is_map found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves (IsOwn.is_unmap found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves (IsOwn.is_ignore found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves (IsOwn.is_claim _ found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves (IsOwn.is_yield found) is = absurd (false≢true (ap is_move (some-injective _ _ found ∙ is)))
+what-moves (IsOwn.is_advice found) is =
+    absurd (false≢true (sym (stays _ _) ∙ ap is_move ((only-some _ found).1 ∙ is)))
+  where
+    stays : (test : Bool) (part : Range) → is_move (cond test (discards part) (advises part)) ≡ false
+    stays true _ = refl
+    stays false _ = refl
+what-moves (IsOwn.is_limit found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves (IsOwn.is_memory found) is = absurd (false≢true (ap is_move ((only-some _ found).1 ∙ is)))
+what-moves {before = before} (IsOwn.is_futex found) is =
+    absurd (no-futex {before = before} is_move (ap is_move is) (λ _ _ _. refl) (λ _ _. refl) found)
+what-moves (IsOwn.is_exit found) is = absurd (false≢true (ap is_move (some-injective _ _ found ∙ is)))
+
+mod _ {image : Image} (words : WordsRun image) {q r : Process} {id : ThreadId} {before : Registers} {number : ℕ}
+    {service : Service} (own : IsOwn image before service number) (its_asking : words.IsAsking number before (view q id).registers)
+    where
+  -- **Linux took pages only once no other thread's store waited there.**
+  none-stored : (served : IsServed words q id before number service r) → TakesNoStore q service served.result
+  unfolding same
+  none-stored served part size start is_service is_result is_start low moved other a gone =
+      let moves = what-moves own is_service in
+      let mine : Registers = (view q id).registers in
+      let asks_it : words.IsAsking 25 before mine =
+        subst (λ n. words.IsAsking n before mine) moves.is_number its_asking in
+      let first : reg mine 0 ≡ argument before 0 = words.passes asks_it 0 omega in
+      let second : reg mine 1 ≡ argument before 1 = words.passes asks_it 1 omega in
+      let start_is : argument before 0 ≡ part.start = ap (λ (part : Range). part.start) moves.is_part in
+      let whole : served.is_back.answer % 2 ^ 64 ≡ served.is_back.answer = omega (served.is_back.are_words.0) in
+      let gives : reg served.now 0 ≡ start =
+        ap (λ (s : Registers). reg s 0) served.is_back.registers ∙ whole
+        ∙ is-word start served.is_back.answer low served.is_back.are_words.0 (sym is_result ∙ served.is_back.is_result) in
+      let below : reg served.now 0 < 2 ^ 64 - 4095 = omega (gives, low) in
+      let elsewhere : eqb (reg served.now 0) (reg mine 0) ≡ false =
+        (eqb-eq-false_iff _ _).1 (λ same_place. moved (sym gives ∙ same_place ∙ first ∙ start_is)) in
+      let takes : takes_pages 216 (view q id) (record served.effect { registers = served.now }) ≡ true =
+        (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 below, ap not elsewhere) in
+      let none_waits : NoneWaits q id =
+        subst
+          (λ n. takes_pages (own_number n) (view q id) (record served.effect { registers = served.now }) ≡ true → NoneWaits q id)
+          moves.is_number served.none_waited takes in
+      let there : in_range (pages_from (argument before 0) (argument before 1)) a ≡ true =
+        on-pages (argument before 0) (argument before 1) a (ap (λ start. start % page_bytes) start_is ∙ is_start)
+          (subst⁻¹ (λ part. is_gone part a ≡ true) moves.is_part gone) in
+      none_waits other a
+        (subst⁻¹ (λ start. in_range (pages_from start (reg mine 1)) a ≡ true) first
+          (subst⁻¹ (λ size. in_range (pages_from (argument before 0) size) a ≡ true) second there))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    (words : WordsRun host.image) {q r : Process} {id : ThreadId} {before : Registers} {number : ℕ} {service : Service} where
+  pub answers : Agrees host now q
+      → StaysSound host now
+      → stores_waiting q id ≡ []
+      → (q.threads id).kernel_read ≡ []
+      → comes_back service ≡ true
+      → IsOwn host.image before service number
+      → words.IsAsking number before (view q id).registers
+      → now.tasks id ≡ in_kernel before service (serving_phase service)
+      → (served : IsServed words q id before number service r)
+      → Carries host now q r id (in_kernel before service (answered_phase service served.result))
+  answers it sound empty none_read comes own its_asking at served =
+      subst⁻¹ (λ r. Carries host now q r id (in_kernel before service (answered_phase service served.result))) served.is_after
+        (by service served.result served.effect comes own at served.does
+          (record { are_bytes = served.holds.are_bytes; has_byte = served.holds.has_byte; is_code = served.holds.is_code })
+          (none-stored {image = host.image} words own its_asking served))
+    where
+      reads : List Range
+      reads = reads_for (own_number number) (view q id)
+
+      after : Thread
+      after = running_at served.now ((q.threads id).kernel_read ++ reads)
+
+      only-new : (q.threads id).kernel_read ++ reads ≡ reads
+      only-new = ap (λ first. first ++ reads) none_read
+
+      by : (service : Service) (result : ℤ) (effect : One.Process)
+          → comes_back service ≡ true
+          → IsOwn host.image before service number
+          → now.tasks id ≡ in_kernel before service (serving_phase service)
+          → Does (from_start q id before) service result effect
+          → Holds host.image effect
+          → TakesNoStore q service result
+          → Carries host now q (after_own q id after effect) id (in_kernel before service (answered_phase service result))
+      by (maps _) _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by (unmaps _) _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by (remaps _ _) _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by (advises _) _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by yields _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by (claims_stack _) _ _ _ own at does holds none_waits =
+          serves it sound empty after refl (only-new ∙ reads-none (view q id) own refl) tt at none_waits does holds
+      by (discards _) _ _ _ own at (Does.discards_bytes result bytes _ others) holds _ =
+          has-discarded it sound empty after result bytes refl (only-new ∙ reads-none (view q id) own refl) at others holds
+      by (sets_up settings) _ _ _ own at Does.sets_signals holds _ =
+          let task = in_kernel before (sets_up settings) working in
+          sets-signals it (sound [] now ProcessSteps.stays it.goes_on.0) empty after at holds
+            (running-faces {task = task} refl (λ _. refl) (at-its-own q.threads id after) λ a used.
+              or-left (kernel_reads (sets_up settings) a) (kernel_writes (sets_up settings) a)
+                (reads-asked {image = host.image} words {p = q} {id = id} its_asking own a
+                  (subst (λ parts. is_among parts a ≡ true) only-new used)))
+            refl
+      by starts_thread _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by ends_thread _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (ends_process _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (waits _ _ _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (wakes _ _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (transfers _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (finds_transfer _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+      by (reads_size _ _) _ _ never _ _ _ _ _ = absurd (false≢true never)
+
+-- ## The setting for signals
+
+pub record SetsUp (service : Service) (result : ℤ) : Type 0 where
+  pub settings : Range
+  pub is_service : service ≡ sets_up settings
+  pub is_result : result ≡ pos 0
+
+pub what-sets : {p : One.Process} {service : Service} {result : ℤ} {effect : One.Process}
+    → Does p service result effect → is_setting service ≡ true → SetsUp service result
+what-sets (Does.maps_pages _ _ _ _) never = absurd (false≢true never)
+what-sets (Does.refuses_pages _) never = absurd (false≢true never)
+what-sets (Does.removes_pages _) never = absurd (false≢true never)
+what-sets (Does.keeps_pages _) never = absurd (false≢true never)
+what-sets (Does.moves_pages _ _ _ _ _ _) never = absurd (false≢true never)
+what-sets (Does.refuses_move _) never = absurd (false≢true never)
+what-sets (Does.takes_advice _) never = absurd (false≢true never)
+what-sets (Does.discards_bytes _ _ _ _) never = absurd (false≢true never)
+what-sets (Does.stops_waiting _) never = absurd (false≢true never)
+what-sets (Does.wakes_nobody _) never = absurd (false≢true never)
+what-sets Does.has_yielded never = absurd (false≢true never)
+what-sets Does.sets_signals _ = record { settings = _; is_service = refl; is_result = refl }
+what-sets Does.tells_limit never = absurd (false≢true never)
+what-sets (Does.tells_memory _ _ _) never = absurd (false≢true never)
+what-sets (Does.has_stack _) never = absurd (false≢true never)
+what-sets (Does.grows_stack _) never = absurd (false≢true never)
+what-sets Does.refuses_stack never = absurd (false≢true never)
+
+-- ## An answer in memory
+
+-- The service that the call gives is the size of something, and it goes to this place.
+pub record Reads {processor : Processor} (host : Host processor) (service : Service) (result : ℤ) (effect : One.Process) : Type 0 where
+  pub size : Size
+  pub place : ℕ
+  pub is_service : service ≡ reads_size size place
+  pub is_result : result ≡ pos 0
+  pub is_answer : ((a : ℕ) → in_range (answer_at size place) a ≡ true → a < 2 ^ 64)
+      → (bytes : ℕ → ℕ)
+      → ((a : ℕ) → in_range (answer_at size place) a ≡ true → bytes a ≡ effect.bytes a)
+      → IsAnswer host size place bytes
+
+pub what-reads : {processor : Processor} {host : Host processor} {p : One.Process} {service : Service} {result : ℤ} {effect : One.Process}
+    → (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64)
+    → Does p service result effect → tells service ≡ true → Reads host service result effect
+what-reads {p = p} is_limit (Does.tells_limit {place}) _ =
+    let first = stored 8 place p.stack_limit.0 p.bytes in
+    record {
+      size = stack_limit;
+      place = place;
+      is_service = refl;
+      is_result = refl;
+      is_answer = λ low bytes same.
+          let ends : place + 15 < 2 ^ 64 = low (place + 15) (in-part place 16 (place + 15) omega omega) in
+          long-of bytes place p.stack_limit.0 is_limit.1
+            (λ k early.
+              same (place + k) (in-part place 16 (place + k) omega (omega early))
+              ∙ stored-outside 8 (wrap (place + 8)) p.stack_limit.1 first (place + k) (inl (omega (early, ends)))
+              ∙ stored-at 8 place p.stack_limit.0 k p.bytes early)
+          ∙ is_limit.0;
+    }
+what-reads _ (Does.tells_memory _ _ _) _ =
+    record { size = memory_size; place = _; is_service = refl; is_result = refl; is_answer = λ _ _ _. tt }
+what-reads _ (Does.maps_pages _ _ _ _) never = absurd (false≢true never)
+what-reads _ (Does.refuses_pages _) never = absurd (false≢true never)
+what-reads _ (Does.removes_pages _) never = absurd (false≢true never)
+what-reads _ (Does.keeps_pages _) never = absurd (false≢true never)
+what-reads _ (Does.moves_pages _ _ _ _ _ _) never = absurd (false≢true never)
+what-reads _ (Does.refuses_move _) never = absurd (false≢true never)
+what-reads _ (Does.takes_advice _) never = absurd (false≢true never)
+what-reads _ (Does.discards_bytes _ _ _ _) never = absurd (false≢true never)
+what-reads _ (Does.stops_waiting _) never = absurd (false≢true never)
+what-reads _ (Does.wakes_nobody _) never = absurd (false≢true never)
+what-reads _ Does.has_yielded never = absurd (false≢true never)
+what-reads _ Does.sets_signals never = absurd (false≢true never)
+what-reads _ (Does.has_stack _) never = absurd (false≢true never)
+what-reads _ (Does.grows_stack _) never = absurd (false≢true never)
+what-reads _ Does.refuses_stack never = absurd (false≢true never)
+
+-- **Linux gives the answer, and the machine's kernel gives the same one.** Both leave it in the thread's own stores.
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    (words : WordsRun host.image) {q r : Process} {id : ThreadId} {before : Registers} {number : ℕ} {service : Service} where
+  pub answers-in-memory : Agrees host now q
+      → StaysSound host now
+      → (q.threads id).kernel_read ≡ []
+      → tells service ≡ true
+      → IsOwn host.image before service number
+      → words.IsAsking number before (view q id).registers
+      → now.tasks id ≡ in_kernel before service entered
+      → (told : IsTold words q id before number service r)
+      → Carries host now q r id (in_kernel before service (answered told.result))
+  answers-in-memory it sound none_read gives own its_asking at told =
+      let it_reads = what-reads {host = host} {p = from_start q id before} (it.limit.0, it.limit.1) told.does gives in
+      let size = it_reads.size in
+      let place = it_reads.place in
+      let at_it : now.tasks id ≡ in_kernel before (reads_size size place) entered =
+        at ∙ ap (λ service. in_kernel before service entered) it_reads.is_service in
+      let writes_same : (a : ℕ) → kernel_writes service a ≡ in_range (answer_at size place) a =
+        λ a. ap (λ service. kernel_writes service a) it_reads.is_service in
+      let pieces = each_byte told.writes in
+      let wanted : ℕ → ℕ = through pieces (seen_by now.memory id) in
+      let known : (a : ℕ) → in_range (answer_at size place) a ≡ true → host.is_loaded a || now.mapped a ≡ true =
+        λ a on. answer-known it sound {id = id} {before = before} {service = service} {image = host.image} {number = number}
+          words own its_asking at a (writes_same a ∙ on) in
+      let same_bytes : (a : ℕ) → in_range (answer_at size place) a ≡ true → wanted a ≡ told.effect.bytes a =
+        λ a on.
+          sees-same pieces (seen_by now.memory id) (seen_by q.memory id) a (sees-alike it id a (known a on))
+          ∙ told.are_written.end_as a in
+      let after : Thread = running_at told.now ((q.threads id).kernel_read ++ reads_for (own_number number) (view q id)) in
+      let isn't_setting : is_setting service ≡ false = ap is_setting it_reads.is_service in
+      let there =
+        tells-size it (sound [] now ProcessSteps.stays it.goes_on.0) {id = id} {before = before} {size = size} {place = place}
+          after wanted told.writes (answer_for (own_number number) (view q id)) at_it refl
+          (ap (λ first. first ++ reads_for (own_number number) (view q id)) none_read
+            ∙ reads-none (view q id) own isn't_setting)
+          (it_reads.is_answer (λ a on. omega only (it.low a (known a on))) wanted same_bytes)
+          (λ a used.
+            sym (writes_same a) ∙ answer-asked {image = host.image} words {p = q} {id = id} its_asking own a used)
+          told.are_written.are_inside (λ _ _. refl) in
+      subst⁻¹ (λ r. Carries host now q r id (in_kernel before service (answered told.result))) told.is_after
+        (subst⁻¹ (Carries host now q (after_telling q id after told.writes) id)
+          (ap (λ service. in_kernel before service (answered told.result)) it_reads.is_service
+            ∙ ap (λ result. in_kernel before (reads_size size place) (answered result)) it_reads.is_result) there)
+
+-- ## The end
+
+-- `exit_group` has the status of a process that ended by itself.
+pub ends-last : {image : Image} {before : Registers} {service : Service} {number : ℕ} {status : Status}
+    → IsOwn image before service number → service ≡ ends_process status → is_last status ≡ true
+ends-last {image} {before} {service} {status = status} own is = by own (ap is_end is)
+  where
+    is_end : Service → Bool
+    is_end (ends_process _) = true
+    is_end _ = false
+
+    last_of : Service → Bool
+    last_of (ends_process status) = is_last status
+    last_of _ = false
+
+    no : {here service : Service} {P : Type 0} → here ≡ service → is_end service ≡ true → is_end here ≡ false → P
+    no same ends isn't = absurd (false≢true (sym isn't ∙ ap is_end same ∙ ends))
+
+    no-advice : (test : Bool) (part : Range) → is_end (cond test (discards part) (advises part)) ≡ false
+    no-advice true _ = refl
+    no-advice false _ = refl
+
+    by : {number : ℕ} → IsOwn image before service number → is_end service ≡ true → is_last status ≡ true
+    by (IsOwn.is_exit found) _ = sym (ap last_of (some-injective _ _ found ∙ is))
+    by (IsOwn.is_map found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_unmap found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_ignore found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_claim _ found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_yield found) ends = no (some-injective _ _ found) ends refl
+    by (IsOwn.is_remap found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_advice found) ends = no (only-some _ found).1 ends (no-advice _ _)
+    by (IsOwn.is_limit found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_memory found) ends = no (only-some _ found).1 ends refl
+    by (IsOwn.is_futex found) ends = absurd (no-futex {before = before} is_end ends (λ _ _ _. refl) (λ _ _. refl) found)

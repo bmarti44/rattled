@@ -1,0 +1,96 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree at the word of a panic or of an overflow.** It is no call, and nothing comes behind it: the process ends with
+-- all its threads, and so does the machine.
+
+from Arm64.State use Registers
+from LinuxThreads.Process use
+    Doing, Fate, Mover, Next, Process, Step, Thread, doing_of, registers_of
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Kernel use IsThere, trap
+from Rattle.linux_thread_calls.specs.Lemmas.Ending use ends-at-traps
+from Rattle.linux_threads.specs.Beside use IsBorn, Place
+from Rattle.linux_threads.specs.Lemmas.Finishing use ends-call, is_last
+from Rattle.linux_threads.specs.Lemmas.Nearing use begins-call
+from Rattle.linux_threads.specs.Lemmas.Trees use IsAt, at-kept, inside, running_at, then-answers
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleBehavior.Behavior use Status
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use Host, Process as Middle, ready
+from std.Bool use Bool, false, false≢true, true
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- **No step that ends the process starts a thread.**
+pub nobody-born : {q r : Process} {id child : ThreadId}
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → (r.fate ≡ Fate.goes_on → ⊥)
+    → Step q (Mover.by_thread id) r
+    → IsBorn child q r
+    → ⊥
+nobody-born {q} {r} {id} {child} going running = by r
+  where
+    is_running : Doing → Bool
+    is_running Doing.running = true
+    is_running _ = false
+
+    elsewhere : {doing : Doing} → doing_of q id ≡ doing → is_running doing ≡ false → ⊥
+    elsewhere is isn't = false≢true (sym isn't ∙ ap is_running (sym is ∙ running))
+
+    by-next : {r : Process} → (r.fate ≡ Fate.goes_on → ⊥) → Next q id r → IsBorn child q r → ⊥
+    by-next stops (Next.runs _ _ _ _) _ = stops going
+    by-next stops (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.has_loaded _ _ _ _ _ _ _ _) _ = stops going
+    by-next _ (Next.panics _ _) born = born.is_there born.was_absent
+    by-next _ (Next.overflows _ _) born = born.is_there born.was_absent
+    by-next stops (Next.asks _ _ _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.reports _ _ _ _ _) _ = stops going
+    by-next stops (Next.enters _ _ _ _ _ _) _ = stops going
+    by-next _ (Next.serves _ _ is _ _ _ _) _ = elsewhere is refl
+    by-next _ (Next.answers _ _ _ is _ _ _ _) _ = elsewhere is refl
+    by-next stops (Next.starts_thread _ _ _ _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.refuses_thread _ _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.ends _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.sleeps _ _ _ _ _ _) _ = stops going
+    by-next stops (Next.returns_from_wait _ _ _ _ _ _ _) _ = stops going
+    by-next _ (Next.times_out _ _ _ is _ _) _ = elsewhere is refl
+    by-next _ (Next.wakes_up _ is _) _ = elsewhere is refl
+    by-next stops (Next.wakes _ _ _ _ _ _ _ _) _ = stops going
+
+    by : (r : Process) → (r.fate ≡ Fate.goes_on → ⊥) → Step q (Mover.by_thread id) r → IsBorn child q r → ⊥
+    by _ stops (Step.moves _ _ next) = by-next stops next
+    by _ _ (Step.is_lost _ _ _ _ _) = λ born. born.is_there born.was_absent
+    by _ _ (Step.races _ _ _ is _ _ _) = λ _. elsewhere is refl
+    by _ _ (Step.replies _ _ _ _ _ _ is _ _ _) = λ _. elsewhere is refl
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    {id : ThreadId} {before : Registers} {status : Status} where
+  -- **A thread that is ready there ends the process with this status.**
+  pub through-trap : {now : Middle (processor_of arm64_program abi)} {p : Process}
+      → host.kernel.service_at before ≡ some (ends_process status)
+      → is_last status ≡ true
+      → IsThere host.image before.pc (trap status)
+      → now.tasks id ≡ ready before
+      → registers_of p id ≡ before
+      → doing_of p id ≡ Doing.running
+      → Place host first (Agrees host) id true now p
+  through-trap {now} {p} is_service last there at is running =
+      let parts = (p.threads id).kernel_read in
+      let has_own : p.threads id ≡ running_at before parts =
+        ap (λ registers. record (p.threads id) { registers = registers }) is
+        ∙ ap (λ doing. record { registers = before; doing = doing; kernel_read = parts }) running in
+      let its_place : IsAt id now p (ready before) (running_at before parts) = record { has_task = at; has_own = has_own } in
+      inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) its_place in
+        let ended =
+          (ends-at-traps q id status
+            (subst⁻¹ (λ (own : Thread). IsThere host.image own.registers.pc (trap status)) here.has_own there) (it.holds id)
+            it.goes_on.1 it.is_alive (ap (λ (own : Thread). own.doing) here.has_own)).1 turn.after turn.step in
+        let (starts, advances) = begins-call it here is_service (λ _. refl) in
+        then-answers starts advances (ends-call starts.shared starts.is_there ended last)

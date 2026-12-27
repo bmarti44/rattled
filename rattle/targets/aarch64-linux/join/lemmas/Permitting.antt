@@ -42,7 +42,7 @@ isn't false _ = refl
 
 -- ## No piece asks for these
 
-abbrev IsGiven : Service → Type 0
+abbrev pub IsGiven : Service → Type 0
 IsGiven starts_thread = ⊥
 IsGiven ends_thread = ⊥
 IsGiven (transfers _) = ⊥
@@ -75,7 +75,7 @@ given-asked : {s : Registers} {service : Service} {number : ℕ} → IsAsked s s
 given-asked (IsAsked.is_report is) = subst IsGiven (only-some _ is).1 tt
 given-asked (IsAsked.is_row _ same) = subst IsGiven same tt
 
-given-call : (image : Image) (s : Registers) (number : ℕ) {service : Service} → service_of_call image number s ≡ some service
+pub given-call : (image : Image) (s : Registers) (number : ℕ) {service : Service} → service_of_call image number s ≡ some service
     → IsGiven service
 given-call image s number is = elim (which image s number is) [
   | inl own ↦ given-own own
@@ -162,7 +162,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (it.writable a is, it.readable a (writable-known it a is), it.low a (writable-known it a is));
       }
 
-  permits : (service : Service)
+  pub permits : (service : Service)
       → IsGiven service
       → host.kernel.service_at before ≡ some service
       → IsAt (found_in now.memory.ram service)

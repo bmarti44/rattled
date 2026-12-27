@@ -1,0 +1,262 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A piece of the runtime's own goes beside the machine's service,** whichever it is and whatever other threads do meanwhile
+-- (`from-piece`). It is the part of `Simulates.from_ready` that `from-instruction` leaves out.
+
+from Arm64.State use Registers
+from LinuxThreads.Process use Doing, Mover, Process, Step, doing_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Answers use HasPieces, ServesThreads
+from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, Resumes, ResumesFrom, call, service_of_call, trap, words_of
+from Rattle.linux_kernel.specs.Lemmas.Answering use threads-serve, with-threads
+from Rattle.linux_kernel.specs.Lemmas.Cloning use is-fork
+from Rattle.linux_kernel.specs.Lemmas.Finding use is-map
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use Begins, thread_service, threads_kernel
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_thread_calls.specs.Lemmas.Ending use ends-at-traps
+from Rattle.linux_thread_calls.specs.ThreadCalls use takes_two_steps
+from Rattle.linux_threads.specs.Beside use IsBorn, Onward, Place, Reached
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away
+from Rattle.linux_threads.specs.Lemmas.Exiting use exit-near, through-exit
+from Rattle.linux_threads.specs.Lemmas.Finishing use is_last
+from Rattle.linux_threads.specs.Lemmas.Forking use clone-near, through-clone
+from Rattle.linux_threads.specs.Lemmas.InCall use first-bears-none, through-call
+from Rattle.linux_threads.specs.Lemmas.Nearing use bears-nobody
+from Rattle.linux_threads.specs.Lemmas.Requesting use request-near, through-request
+from Rattle.linux_threads.specs.Lemmas.Sleeping use futex-near, through-futex
+from Rattle.linux_threads.specs.Lemmas.Trapping use nobody-born, through-trap
+from Rattle.linux_threads.specs.Lemmas.Trees use IsSoundAlong, onward
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleInstances.Behavior use Source
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range
+from RattleLinux.SystemCalls use linux_calls
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service, Transfer, advises, discards, ends_thread, finds_transfer, starts_thread
+from RattleThreads.Machine use Host, Process as Middle, Task
+from RattleThreads.Runs use FollowsSource
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+first-word : (list : List ℕ) → 0 < length list → (word : ℕ) × (get_elem? list 0 ≡ some word)
+first-word [] never = absurd (omega never)
+first-word (word ∷ _) _ = (word, refl)
+
+-- The program's code lies where a process has its memory, so a piece can't reach the end of the address space.
+is-low : {image : Image} {p : Process} {id : ThreadId} {piece : Piece} {pc : ℕ}
+    → Holds image (view p id)
+    → IsThere image pc piece
+    → pc + 160 < 2 ^ 64
+is-low {piece = piece} {pc} holds there =
+    let (word, is_word) = first-word (words_of piece) there.has_words in
+    let has = there.is_word 0 word is_word in
+    let low : pc + 4 * 0 + 0 < user_end = (holds.is_code _ (has.is_code 0 omega)).2 in
+    omega low
+
+-- Only two statuses have a word.
+last-there : (status : Status) → 0 < length (words_of (trap status)) → is_last status ≡ true
+last-there Status.panicked _ = refl
+last-there Status.overflowed _ = refl
+last-there Status.running never = absurd (omega never)
+last-there (Status.exited _) never = absurd (omega never)
+last-there Status.crashed never = absurd (omega never)
+last-there Status.deadlocked never = absurd (omega never)
+
+-- What is asked of the world, some transfer is found for.
+asks-a-transfer : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number
+    → (find : (ℕ → ℕ) → Option Transfer) × (service ≡ finds_transfer find)
+asks-a-transfer (IsAsked.is_report found) = (_, sym (only-some _ found).1)
+asks-a-transfer (IsAsked.is_row _ is) = (_, sym is)
+
+-- All but a wait and a wake are in two steps.
+in-two : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number
+    → (takes_two_steps service ≡ true) ⊎ (number ≡ 202)
+in-two (IsOwn.is_map found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_unmap found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_ignore found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_claim _ found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_yield found) = inl (ap takes_two_steps (sym (some-injective _ _ found)))
+in-two (IsOwn.is_remap found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_advice found) = inl (ap takes_two_steps (sym (only-some _ found).1) ∙ both _ _)
+  where
+    both : (test : Bool) (part : Range) → takes_two_steps (cond test (discards part) (advises part)) ≡ true
+    both true _ = refl
+    both false _ = refl
+in-two (IsOwn.is_limit found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_memory found) = inl (ap takes_two_steps (sym (only-some _ found).1))
+in-two (IsOwn.is_futex _) = inr refl
+in-two (IsOwn.is_exit found) = inl (ap takes_two_steps (sym (some-injective _ _ found)))
+
+-- The two services that only a process with threads has.
+data IsThreads (s : Registers) (service : Service) : (number : ℕ) → Type 0 where
+  starts : thread_service 56 s ≡ some starts_thread → service ≡ starts_thread → IsThreads s service 56
+  leaves : service ≡ ends_thread → IsThreads s service 60
+
+which-threads : (number : ℕ) (s : Registers) {service : Service} → thread_service number s ≡ some service
+    → IsThreads s service number
+which-threads number s {service} found =
+    cond-split (eqb number 56)
+      (λ is.
+        let itself : number ≡ 56 = (eqb-eq-true_iff _ _).0 is in
+        let there : thread_service 56 s ≡ some service = subst (λ n. thread_service n s ≡ some service) itself found in
+        let same : starts_thread ≡ service = (only-some _ there).1 in
+        subst⁻¹ (IsThreads s service) itself (IsThreads.starts (there ∙ ap some (sym same)) (sym same)))
+      (λ isn't. cond-split (eqb number 60)
+        (λ is.
+          let same : some ends_thread ≡ some service = rw (isn't, is) at found in
+          subst⁻¹ (IsThreads s service) ((eqb-eq-true_iff _ _).0 is) (IsThreads.leaves (sym (some-injective _ _ same))))
+        (λ neither.
+          let nothing : none ≡ some service = rw (isn't, neither) at found in
+          absurd (none-ne-some _ nothing)))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    {source : Source} (is_kernel : host.kernel ≡ threads_kernel host.image (pieces_in host.image))
+    (is_linux : host.system_calls ≡ linux_calls) (follows : FollowsSource host source first) (ordered : ORDERS_LOADS ≡ true)
+    (main : is_away (first.tasks 0) ≡ false) where
+  sound : IsSoundAlong host first
+  sound labels now steps goes_on = follows.is_sound labels now steps goes_on
+
+  pieces : HasPieces host.image host.kernel
+  pieces = with-threads is_kernel
+
+  threads : ServesThreads pieces
+  unfolding pieces
+  threads = threads-serve is_kernel
+
+  mod _ {now : Middle (processor_of arm64_program abi)} {p : Process} (id : ThreadId) (it : Agrees host now p)
+      (at : now.tasks id ≡ Task.ready (registers_of p id)) (running : doing_of p id ≡ Doing.running) where
+    abbrev before : Registers
+    before = registers_of p id
+
+    -- The tree that stands here, and that the first step starts no thread.
+    record Stands : Type 0 where
+      place : Place host first (Agrees host) id true now p
+      bears : {q : Process} {child : ThreadId} → Step p (Mover.by_thread id) q → IsBorn child p q → ⊥
+
+    mod _ {number : ℕ} (there : IsThere host.image before.pc (call number)) (here : pieces_in host.image before.pc ≡ some (call number))
+        where
+      fits : before.pc + 160 < 2 ^ 64
+      fits = is-low {p = p} {id = id} (it.holds id) there
+
+      back : (after : Registers) (result : ℤ) → Resumes (call number) before result after → host.kernel.Resumes before result after
+      back after result resumes =
+          pieces.goes_back before after result (subst⁻¹ (λ found. ResumesFrom found before result after) here resumes)
+
+      at-own : {service : Service} → host.kernel.service_at before ≡ some service
+          → service_of_call host.image number before ≡ some service → Stands
+      at-own {service} is_service asks_for = elim (which host.image before number asks_for) [
+        | inl own ↦ elim (in-two own) [
+            | inl two ↦ record {
+                place = through-call sound own back asks_for is_service two ordered there fits it at refl running;
+                bears = λ step born.
+                    first-bears-none sound own back asks_for is_service two ordered there fits it at refl running step _ born;
+              }
+            | inr is ↦ waits_or_wakes is own
+          ]
+        | inr asked ↦
+            let (find, is) = asks-a-transfer asked in
+            let asks_it : service_of_call host.image number before ≡ some (finds_transfer find) = asks_for ∙ ap some is in
+            let serves_it : host.kernel.service_at before ≡ some (finds_transfer find) = is_service ∙ ap some is in
+            record {
+              place = through-request sound back ordered is_linux asks_it serves_it there fits it at refl running;
+              bears = bears-nobody {host = host} {first = first}
+                (request-near sound {id = id} back ordered is_linux asks_it serves_it there fits) (it.holds id) refl running;
+            }
+      ]
+        where
+          waits_or_wakes : number ≡ 202 → IsOwn host.image before service number → Stands
+          waits_or_wakes is own =
+              let own_too = subst (IsOwn host.image before service) is own in
+              let asks_too = subst (λ n. service_of_call host.image n before ≡ some service) is asks_for in
+              let there_too = subst (λ n. IsThere host.image before.pc (call n)) is there in
+              let back_too =
+                subst
+                  (λ n. (after : Registers) (result : ℤ) → Resumes (call n) before result after
+                    → host.kernel.Resumes before result after) is back in
+              record {
+                place = through-futex sound back_too asks_too is_service own_too ordered there_too fits it at refl running;
+                bears = bears-nobody {host = host} {first = first}
+                  (futex-near sound {id = id} back_too asks_too is_service own_too ordered there_too fits) (it.holds id) refl running;
+              }
+
+    at-threads : {number : ℕ} {service : Service} → IsThreads before service number
+        → IsThere host.image before.pc (call number) → pieces_in host.image before.pc ≡ some (call number)
+        → host.kernel.service_at before ≡ some service → Stands
+    at-threads (IsThreads.starts is_start is) there here is_service =
+        let starts_it : host.kernel.service_at before ≡ some starts_thread = is_service ∙ ap some is in
+        let forks : (child : Registers) → Begins before child → host.kernel.Forks before child = λ child begins.
+              threads.may_fork before child (is-fork {pieces = pieces_in host.image} here begins) in
+        record {
+          place = through-clone sound starts_it is_start there (fits there here) (back there here) forks ordered it at refl running;
+          bears = bears-nobody {host = host} {first = first}
+            (clone-near sound {id = id} starts_it is_start there (fits there here) (back there here) forks ordered) (it.holds id)
+            refl running;
+        }
+    at-threads (IsThreads.leaves is) there here is_service = record {
+      place = through-exit sound main (is_service ∙ ap some is) ordered there (fits there here) it at refl running;
+      bears = bears-nobody {host = host} {first = first}
+        (exit-near sound main {id = id} (is_service ∙ ap some is) ordered there (fits there here)) (it.holds id) refl running;
+    }
+
+    at-call : (number : ℕ) {service : Service} → pieces_in host.image before.pc ≡ some (call number)
+        → host.kernel.service_at before ≡ some service → Stands
+    unfolding pieces
+    at-call number {service} here is_service = by (thread_service number before) refl
+      where
+        there : IsThere host.image before.pc (call number)
+        there = is-map {image = host.image} before.pc (call number) here
+
+        serves : pieces.serves number before ≡ some service
+        serves = sym (pieces.at_call before number here) ∙ is_service
+
+        by : (found : Option Service) → thread_service number before ≡ found → Stands
+        by (some its) found =
+            let same : its ≡ service = some-injective _ _ (sym (threads.starts number before found) ∙ serves) in
+            at-threads (which-threads number before (found ∙ ap some same)) there here is_service
+        by none found =
+            at-own there here is_service
+              (sym (ap (λ (first : Option Service). elim first [
+                  | some service ↦ some service
+                  | none ↦ service_of_call host.image number before
+                ]) found) ∙ serves)
+
+    at-trap : (status : Status) → pieces_in host.image before.pc ≡ some (trap status) → Stands
+    at-trap status here =
+        let there = is-map {image = host.image} before.pc (trap status) here in
+        record {
+          place = through-trap (pieces.at_trap before status here) (last-there status there.has_words) there at refl running;
+          bears = λ {q} step.
+              nobody-born it.goes_on.1 running
+                ((ends-at-traps p id status there (it.holds id) it.goes_on.1 it.is_alive running).1 q step).has_stopped step;
+        }
+
+    at-piece : (found : Option Piece) {service : Service} → pieces_in host.image before.pc ≡ found
+        → host.kernel.service_at before ≡ some service → Stands
+    at-piece none here is_service = absurd (none-ne-some _ (sym (pieces.elsewhere before here) ∙ is_service))
+    at-piece (some (call number)) here is_service = at-call number here is_service
+    at-piece (some (trap status)) here _ = at-trap status here
+
+    -- **`Simulates.from_ready`, at the first word of a piece.**
+    pub from-piece : {q : Process} {service : Service}
+        → Reached host first (Agrees host) now
+        → host.kernel.service_at before ≡ some service
+        → Step p (Mover.by_thread id) q
+        → Onward host first (Agrees host) id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+    from-piece reached is_service step =
+        let stands = at-piece (pieces_in host.image before.pc) refl is_service in
+        (onward stands.place reached it step, λ _ born. stands.bears step born)

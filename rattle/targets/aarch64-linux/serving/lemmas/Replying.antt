@@ -56,7 +56,7 @@ goes-on {image} words p r number result holds active no_status back =
 
 -- ## Which calls give a status
 
-no-place : (number : ℕ) (s : Registers) → eqb number 5 || eqb number 262 ≡ false → status_place number s ≡ none
+pub no-place : (number : ℕ) (s : Registers) → eqb number 5 || eqb number 262 ≡ false → status_place number s ≡ none
 no-place number s no_status =
     cond-split (eqb number 5)
       (λ is. absurd (false≢true (sym no_status ∙ rw is refl)))
@@ -65,7 +65,7 @@ no-place number s no_status =
         (λ not_262. rw (not_5, not_262) refl))
 
 -- Those that give none get each buffer as Linux wrote it.
-wrote-same : (number answer : ℕ) (received wrote : List (List ℕ))
+pub wrote-same : (number answer : ℕ) (received wrote : List (List ℕ))
     → eqb number 5 || eqb number 262 ≡ false
     → Wrote (form_of number) answer received wrote
     → wrote ≡ received

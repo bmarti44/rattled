@@ -1,0 +1,113 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree through its end.** x86-64 Linux's number for `exit` is 60, and ARM64's 93. The main thread never asks for it,
+-- and is always there (`main-there`), so another thread always is.
+
+from Arm64.Decode use decode
+from Arm64.State use Registers
+from LinuxThreads.Process use
+    Doing, Next, Process, Thread, doing_of, registers_of, stores_waiting, with_doing
+from Prim.Native.Nat use ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip, arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own
+from Rattle.linux_kernel.specs.Kernel use IsThere, call
+from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
+from Rattle.linux_kernel.specs.Lemmas.Cloning use weaken-quietly
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBefore, IsBetween, asks-linux, gets-before
+from Rattle.linux_threads.specs.Beside use Place
+from Rattle.linux_threads.specs.Lemmas.Absent use absent-place
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away
+from Rattle.linux_threads.specs.Lemmas.Main use main-there
+from Rattle.linux_threads.specs.Lemmas.Nearing use IsPaused, begins-call, through-piece
+from Rattle.linux_threads.specs.Lemmas.OwnRules use OwnRule, own-step
+from Rattle.linux_threads.specs.Lemmas.Sleeping use paused-before
+from Rattle.linux_threads.specs.Lemmas.Starting use leaves
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    Answer, IsAt, IsSoundAlong, at-kept, going, inside, is-active, landed-kept, running_at, stays-sound, then-answers,
+    then-reached
+from Rattle.linux_threads.specs.Relation use Agrees
+from Rattle.runtime.specs.Kernel use same
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use ends_thread
+from RattleThreads.Machine use Host, Process as Middle, entered, in_kernel, ready
+from RattleThreads.Runs use IsSound, ProcessSteps, is_leaving
+from std.Bool use false, false≢true, true
+from std.List use []
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+exit-served : Served 60
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer same
+exit-served = as_plain 93 refl refl refl refl refl omega
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    (sound : IsSoundAlong host first) (main : is_away (first.tasks 0) ≡ false) {id : ThreadId} {before : Registers}
+    (is_service : host.kernel.service_at before ≡ some ends_thread) where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- Linux ends the thread, and the machine's kernel does too.
+  begins-end : {m : State} {q r : Process}
+      → Agrees host m q
+      → ((other : ThreadId) → IsSound host m other)
+      → IsAt id m q (in_kernel before ends_thread entered) (running_at (registers_of q id) [])
+      → stores_waiting q id ≡ []
+      → OwnRule q id 93 r
+      → Answer {host = host} {first = first} id false m q r
+  begins-end {q = q} it its at landed OwnRule.ends =
+      let gone : Thread = record (q.threads id) { registers = registers_of q id; doing = Doing.absent } in
+      let there = leaves it its {before = before} landed gone refl (ap (λ (own : Thread). own.kernel_read) at.has_own) at.has_task in
+      going false there (is-active at refl) it.goes_on.1 (λ never. absurd (false≢true never))
+        (absent-place {p = with_doing q id Doing.absent} id
+          (ap (λ (own : Thread). own.doing) (at-its-own q.threads id gone)))
+
+  from-exit : (s : Registers) (now : State) (p : Process)
+      → IsBetween host.image 60 before s
+      → IsAt id now p (ready before) (running_at s [])
+      → stores_waiting p id ≡ []
+      → Place host first (Agrees host) id true now p
+  unfolding same
+  from-exit s _ _ between at empty = inside λ turn.
+      let q = turn.before in
+      let it = turn.shared in
+      let here = at-kept turn.kept (λ _. refl) at in
+      let landed = landed-kept turn.kept empty in
+      let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+      let asks =
+        asks-linux {q = q} {id = id} (subst⁻¹ (λ (own : Thread). IsBetween host.image 60 before own.registers) here.has_own between) (it.holds id)
+          landed in
+      let (starts, advances) = begins-call it here is_service (λ _. refl) in
+      let its = stays-sound sound (then-reached turn.is_reached starts.steps) [] starts.next ProcessSteps.stays
+            starts.shared.goes_on.0 in
+      let isn't_main : 0 ≡ id → ⊥ = λ is.
+            false≢true (sym ((its id).main_stays (sym is)) ∙ ap is_leaving starts.is_there) in
+      let main_there : doing_of q 0 ≡ Doing.absent → ⊥ = λ gone.
+            false≢true
+              (sym (main-there sound turn.is_reached.1 main) ∙ ap is_away ((it.faces 0).is_absent.0 gone)) in
+      let rule = own-step running asks.0 refl refl refl (Next.ends 0 running asks.0 landed isn't_main main_there) turn.step in
+      then-answers starts advances
+        (begins-end starts.shared its
+          (record {
+            has_task = starts.is_there;
+            has_own = here.has_own ∙ ap (λ (own : Thread). running_at own.registers []) (sym here.has_own);
+          }) landed rule)
+
+  mod _ (ordered : ORDERS_LOADS ≡ true) (there : IsThere host.image before.pc (call 60)) (fits : before.pc + 160 < 2 ^ 64) where
+    pub exit-near : Quietly arm64_chip host.image (IsPaused host.image (IsBetween host.image 60 before)) before
+    exit-near =
+        weaken-quietly {chip = arm64_chip} {image = host.image} {Then = IsBefore host.image 60 before}
+          {After = IsPaused host.image (IsBetween host.image 60 before)} paused-before
+          (gets-before ordered exit-served there fits)
+
+    -- **A thread that is ready at `exit` ends,** whatever others do meanwhile.
+    pub through-exit : {now : State} {p : Process}
+        → Agrees host now p
+        → now.tasks id ≡ ready before
+        → registers_of p id ≡ before
+        → doing_of p id ≡ Doing.running
+        → Place host first (Agrees host) id true now p
+    through-exit = through-piece from-exit exit-near

@@ -1,0 +1,208 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that have a rule of their own in a process with threads: a wait and a wake (98), a thread's start (220) and its end
+-- (93). Here is what a thread's step can be at such an `svc`, and while it sleeps.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use load
+from Arm64.State use reg
+from LinuxCalls.Table use Row, rows
+from LinuxProcess.Process use IsRequest, call_in, minus
+from LinuxThreads.Process use
+    AreWoken, CanRun, Doing, HasTimeout, Mover, Next, Process, Step, child_of, doing_of, is_active as is_active_doing,
+    is_served, registers_of, returned_to, view, wake_up, with_doing
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌<◌, ◌^◌
+from Rattle.linux_serving.specs.Lemmas.Rows use no-row
+from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use elsewhere
+from RattleLanguage.Options use any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from native.Bool use eqb
+from std.Bool use Bool, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Linux started a thread, with this number for whoever asked.
+abbrev pub started : Process → ThreadId → (number left left_too : ℕ) → Process
+started q id number left left_too = record (returned_to q id number left) {
+  threads = assigned (returned_to q id number left).threads q.count (record {
+    registers = child_of (registers_of q id) left_too; doing = Doing.running; kernel_read = [];
+  });
+  count = suc q.count;
+  memory = record q.memory { buffers = assigned q.memory.buffers q.count [] };
+  starts = suc q.starts;
+}
+
+abbrev pub not_started : Process → ThreadId → (error left : ℕ) → Process
+not_started q id error left = record (returned_to q id (minus error) left) {
+  starts = suc q.starts;
+  refused_starts = suc q.refused_starts;
+}
+
+pub data OwnRule (q : Process) (id : ThreadId) : (number : ℕ) → Process → Type 0 where
+  starts : (number left left_too : ℕ)
+      → 0 < number → number < 2 ^ 31 → left < 2 ^ 64
+      → OwnRule q id 220 (started q id number left left_too)
+  refuses : (error left : ℕ) → 0 < error → error < 4096 → left < 2 ^ 64 → OwnRule q id 220 (not_started q id error left)
+  ends : OwnRule q id 93 (with_doing q id Doing.absent)
+  sleeps : (has_timeout : Bool)
+      → reg (registers_of q id) 1 % 2 ^ 32 ≡ 128
+      → HasTimeout q id has_timeout
+      → load 4 (reg (registers_of q id) 0) q.memory.ram ≡ reg (registers_of q id) 2 % 2 ^ 32
+      → OwnRule q id 98 (with_doing q id (Doing.sleeping (reg (registers_of q id) 0) has_timeout))
+  returns : (answer left : ℕ)
+      → reg (registers_of q id) 1 % 2 ^ 32 ≡ 128
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → OwnRule q id 98 (returned_to q id answer left)
+  wakes : (are : ThreadId → Bool) (answer left : ℕ)
+      → reg (registers_of q id) 1 % 2 ^ 32 ≡ 129
+      → AreWoken q (reg (registers_of q id) 0) (reg (registers_of q id) 2 % 2 ^ 32) are
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → OwnRule q id 98 (returned_to (wake_up q are) id answer left)
+
+-- **At such an `svc` no other step has a rule.**
+mod _ {q : Process} {id : ThreadId} {number : ℕ} (running : doing_of q id ≡ Doing.running)
+    (request : IsRequest (view q id) number) (isn't_served : is_served number ≡ false)
+    (none_has : any (λ (row : Row). eqb row.number number) rows ≡ false) (isn't_message : eqb number 287 ≡ false) where
+  same-call : {other : ℕ} → IsRequest (view q id) other → other ≡ number
+  same-call there = sym there.1 ∙ request.1
+
+  no-instruction : {i : Instr} → CanRun q id i → ⊥
+  no-instruction can = unlike {p = view q id} can.is_there can.means request.0 call-unknown
+
+  is-own : {other : ℕ} {r : Process} → IsRequest (view q id) other → OwnRule q id other r → OwnRule q id number r
+  is-own {r = r} there = subst (λ n. OwnRule q id n r) (same-call there)
+
+  only-own : {r : Process} → Next q id r → OwnRule q id number r
+  only-own (Next.runs _ _ can _) = absurd (no-instruction can)
+  only-own (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = absurd (no-instruction can)
+  only-own (Next.has_loaded _ _ _ _ loading _ _ _) = absurd (elsewhere running loading refl)
+  only-own (Next.panics _ there) = absurd (omega only (same-word {p = view q id} there request.0))
+  only-own (Next.overflows _ there) = absurd (omega only (same-word {p = view q id} there request.0))
+  only-own (Next.asks _ row it _ asks found _ _) =
+      absurd (no-row rows number (view q id) none_has (row, it)
+        (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
+  only-own (Next.reports _ _ asks _ _) = absurd (false≢true (sym isn't_message ∙ ap (λ n. eqb n 287) (sym (same-call asks.0))))
+  only-own (Next.enters _ _ asks served _ _) =
+      absurd (false≢true (sym isn't_served ∙ ap is_served (sym (same-call asks.0)) ∙ served))
+  only-own (Next.serves _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-own (Next.answers _ _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-own (Next.starts_thread own left left_too _ asks some_number small is_left _) =
+      is-own asks.0.0 (OwnRule.starts own left left_too some_number small is_left)
+  only-own (Next.refuses_thread error left _ asks some_error small is_left) =
+      is-own asks.0.0 (OwnRule.refuses error left some_error small is_left)
+  only-own (Next.ends _ _ there _ _ _) = is-own there OwnRule.ends
+  only-own (Next.sleeps has_timeout _ asks time _ holds) = is-own asks.0.0 (OwnRule.sleeps has_timeout asks.1 time holds)
+  only-own (Next.returns_from_wait answer left _ asks _ is_answer is_left) =
+      is-own asks.0.0 (OwnRule.returns answer left asks.1 is_answer is_left)
+  only-own (Next.times_out _ _ _ sleeping _ _) = absurd (elsewhere running sleeping refl)
+  only-own (Next.wakes_up _ woken _) = absurd (elsewhere running woken refl)
+  only-own (Next.wakes are answer left _ asks woken is_answer is_left) =
+      is-own asks.0.0 (OwnRule.wakes are answer left asks.1 woken is_answer is_left)
+
+  -- So one step that it can take is enough to know that it isn't lost.
+  pub own-step : {can r : Process} → Next q id can → Step q (Mover.by_thread id) r → OwnRule q id number r
+  own-step _ (Step.moves _ _ next) = only-own next
+  own-step goes (Step.is_lost _ _ _ never _) = absurd (never _ goes)
+  own-step _ (Step.races _ _ _ serving _ _ _) = absurd (elsewhere running serving refl)
+  own-step _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (elsewhere running calling refl)
+
+-- ## Asleep
+
+is_sleeping : Doing → Bool
+is_sleeping (Doing.sleeping _ _) = true
+is_sleeping _ = false
+
+is_woken : Doing → Bool
+is_woken Doing.woken = true
+is_woken _ = false
+
+clash : {doing one other : Doing} (test : Doing → Bool) → doing ≡ one → doing ≡ other → test one ≡ true → test other ≡ false → ⊥
+clash test is_one is_other is isn't = false≢true (sym isn't ∙ ap test (sym is_other ∙ is_one) ∙ is)
+
+-- What Linux answered.
+pub record HasReturned (q : Process) (id : ThreadId) (r : Process) : Type 0 where
+  pub answer : ℕ
+  pub left : ℕ
+  pub is_word : answer < 2 ^ 64
+  pub is_after : r ≡ returned_to q id answer left
+
+-- **A thread that sleeps does nothing by itself but get tired of it.**
+pub after-sleep : {q r : Process} {id : ThreadId} {address : ℕ} {has_timeout : Bool}
+    → doing_of q id ≡ Doing.sleeping address has_timeout
+    → Step q (Mover.by_thread id) r
+    → HasReturned q id r
+unfolding is_sleeping
+after-sleep {q} {id = id} {address} {has_timeout} sleeping step = by step
+  where
+    never : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_sleeping doing ≡ false → A
+    never is isn't = absurd (clash is_sleeping sleeping is refl isn't)
+
+    next : {r : Process} → Next q id r → HasReturned q id r
+    next (Next.runs _ is _ _) = never is refl
+    next (Next.loads_byte _ _ _ _ _ (inl is) _ _ _ _ _) = never is refl
+    next (Next.loads_byte _ _ _ _ _ (inr is) _ _ _ _ _) = never is.0 refl
+    next (Next.has_loaded _ _ _ _ is _ _ _) = never is refl
+    next (Next.panics is _) = never is refl
+    next (Next.overflows is _) = never is refl
+    next (Next.asks _ _ _ is _ _ _ _) = never is refl
+    next (Next.reports _ is _ _ _) = never is refl
+    next (Next.enters _ is _ _ _ _) = never is refl
+    next (Next.serves _ _ is _ _ _ _) = never is refl
+    next (Next.answers _ _ _ is _ _ _ _) = never is refl
+    next (Next.starts_thread _ _ _ is _ _ _ _ _) = never is refl
+    next (Next.refuses_thread _ _ is _ _ _ _) = never is refl
+    next (Next.ends _ is _ _ _ _) = never is refl
+    next (Next.sleeps _ is _ _ _ _) = never is refl
+    next (Next.returns_from_wait _ _ is _ _ _ _) = never is refl
+    next (Next.times_out _ answer left _ is_word _) =
+        record { answer = answer; left = left; is_word = is_word; is_after = refl }
+    next (Next.wakes_up _ is _) = never is refl
+    next (Next.wakes _ _ _ is _ _ _ _) = never is refl
+
+    by : {r : Process} → Step q (Mover.by_thread id) r → HasReturned q id r
+    by (Step.moves _ _ goes) = next goes
+    by (Step.is_lost _ _ is_active _ _) = absurd (false≢true (ap is_active_doing (sym sleeping) ∙ is_active))
+    by (Step.races _ _ _ is _ _ _) = never is refl
+    by (Step.replies _ _ _ _ _ _ is _ _ _) = never is refl
+
+-- **One that was woken has the answer 0.**
+pub after-wake : {q r : Process} {id : ThreadId}
+    → doing_of q id ≡ Doing.woken
+    → Step q (Mover.by_thread id) r
+    → (left : ℕ) × (r ≡ returned_to q id 0 left)
+unfolding is_woken
+after-wake {q} {id = id} woken step = by step
+  where
+    never : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_woken doing ≡ false → A
+    never is isn't = absurd (clash is_woken woken is refl isn't)
+
+    next : {r : Process} → Next q id r → (left : ℕ) × (r ≡ returned_to q id 0 left)
+    next (Next.runs _ is _ _) = never is refl
+    next (Next.loads_byte _ _ _ _ _ (inl is) _ _ _ _ _) = never is refl
+    next (Next.loads_byte _ _ _ _ _ (inr is) _ _ _ _ _) = never is.0 refl
+    next (Next.has_loaded _ _ _ _ is _ _ _) = never is refl
+    next (Next.panics is _) = never is refl
+    next (Next.overflows is _) = never is refl
+    next (Next.asks _ _ _ is _ _ _ _) = never is refl
+    next (Next.reports _ is _ _ _) = never is refl
+    next (Next.enters _ is _ _ _ _) = never is refl
+    next (Next.serves _ _ is _ _ _ _) = never is refl
+    next (Next.answers _ _ _ is _ _ _ _) = never is refl
+    next (Next.starts_thread _ _ _ is _ _ _ _ _) = never is refl
+    next (Next.refuses_thread _ _ is _ _ _ _) = never is refl
+    next (Next.ends _ is _ _ _ _) = never is refl
+    next (Next.sleeps _ is _ _ _ _) = never is refl
+    next (Next.returns_from_wait _ _ is _ _ _ _) = never is refl
+    next (Next.times_out _ _ _ is _ _) = never is refl
+    next (Next.wakes_up left _ _) = (left, refl)
+    next (Next.wakes _ _ _ is _ _ _ _) = never is refl
+
+    by : {r : Process} → Step q (Mover.by_thread id) r → (left : ℕ) × (r ≡ returned_to q id 0 left)
+    by (Step.moves _ _ goes) = next goes
+    by (Step.is_lost _ _ is_active _ _) = absurd (false≢true (ap is_active_doing (sym woken) ∙ is_active))
+    by (Step.races _ _ _ is _ _ _) = never is refl
+    by (Step.replies _ _ _ _ _ _ is _ _ _) = never is refl

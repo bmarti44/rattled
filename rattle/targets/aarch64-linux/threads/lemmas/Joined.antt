@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Whatever step a process with threads takes, the machine with threads goes beside it** (`joins`), in a build whose loads are
+-- ordered. This puts the rows together: an instruction (`Instructions`), a piece of the runtime (`Whole`), a store that lands or
+-- passes others (`Landing`), and what the two show (`Standing`).
+
+from LinuxThreads.Process use Doing, Mover, Process, Step, doing_of, registers_of
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use threads_kernel
+from Rattle.linux_threads.specs.Beside use Beneath, IsBorn, Onward, Reached
+from Rattle.linux_threads.specs.Lemmas.Calls use is_away
+from Rattle.linux_threads.specs.Lemmas.Instructions use from-instruction
+from Rattle.linux_threads.specs.Lemmas.Landing use store-lands, store-passes
+from Rattle.linux_threads.specs.Lemmas.Standing use agrees-stands, no-broken-pipe, still-goes
+from Rattle.linux_threads.specs.Lemmas.Whole use from-piece
+from Rattle.linux_threads.specs.Relation use Agrees, Follows
+from RattleInstances.Behavior use Source
+from RattleLinux.SystemCalls use linux_calls
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use Host, Process as Middle, Task
+from RattleThreads.Runs use FollowsSource
+from std.Bool use false, false≢true, true
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    {source : Source} (is_kernel : host.kernel ≡ threads_kernel host.image (pieces_in host.image))
+    (is_linux : host.system_calls ≡ linux_calls) (follows : FollowsSource host source first) (ordered : ORDERS_LOADS ≡ true)
+    (main : is_away (first.tasks 0) ≡ false) where
+  at-ready : {now : Middle (processor_of arm64_program abi)} {p q : Process} (id : ThreadId)
+      → Reached host first (Agrees host) now
+      → Agrees host now p
+      → now.tasks id ≡ Task.ready (registers_of p id)
+      → doing_of p id ≡ Doing.running
+      → (found : Option Service) → host.kernel.service_at (registers_of p id) ≡ found
+      → Step p (Mover.by_thread id) q
+      → Onward host first (Agrees host) id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+  at-ready id reached it at running none is step = from-instruction follows ordered id reached it at running is step
+  at-ready id reached it at running (some _) is step =
+      from-piece is_kernel is_linux follows ordered main id it at running reached is step
+
+  by-other : {now : Middle (processor_of arm64_program abi)} {p : Process} (q : Process)
+      → Reached host first (Agrees host) now
+      → Agrees host now p
+      → Step p Mover.by_other q
+      → q.killed ≡ false
+      → Beneath host first (Agrees host) now p q (λ _. Unit)
+  by-other _ reached it (Step.passes id _ passed) _ = store-passes follows id reached it passed
+  by-other _ _ it (Step.breaks_pipe id _ _ _ calling heeds) _ = absurd (no-broken-pipe it id calling heeds)
+  by-other _ _ _ (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
+
+  -- **`Simulates` for the relation of `Relation.antt`.**
+  pub joins : Follows host first
+  joins = record {
+    goes_on = λ it. still-goes it;
+    stands = λ it. agrees-stands it;
+    from_ready = λ {p = p} id reached it at running step.
+        at-ready id reached it at running (host.kernel.service_at (registers_of p id)) refl step;
+    from_store = λ id reached it step. store-lands follows id reached it step;
+    from_other = λ {q = q} reached it step alive. by-other q reached it step alive;
+  }

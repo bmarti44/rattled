@@ -1,0 +1,594 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree through a request to the world,** from the piece's first word to the program's next instruction, in a build
+-- whose loads are ordered.
+--
+-- | The process | The machine |
+-- |---|---|
+-- | the words before the `svc`, which touch no memory | stands at the piece's first word |
+-- | the `svc`: the thread asks, and waits | `enters`, which is the thread's advance, and the kernel asks |
+-- | the world replies, and Linux's stores join the thread's | the reply comes, and the kernel makes the same stores |
+-- | the full barrier behind the `svc` | the kernel answers, if the call gives no status |
+-- | the words that make x86-64's status of ARM64's | the kernel makes the same stores, and answers at the end |
+--
+-- Nothing says that a reply comes. Until then the thread has no step.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Asked, MayReply, Wrote
+from LinuxThreads.Order use each_byte, waits_at
+from LinuxThreads.Process use
+    Doing, Fate, Process, Thread, doing_of, is_among, registers_of, sleeps_at, stores_waiting
+from MacosProcess.Calls use filled_in, received_fit
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use Quietly, settles
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.AnyThread use AreWrites
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own, no-pieces
+from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
+from Rattle.linux_join.specs.Lemmas.Permitting use given-call
+from Rattle.linux_join.specs.Lemmas.Rows use requests-have-rows
+from Rattle.linux_join.specs.Lemmas.World use may-allows
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Cloning use weaken-quietly
+from Rattle.linux_kernel.specs.Lemmas.Straight use next
+from Rattle.linux_serving.specs.Lemmas.Fills use filled-bytes
+from Rattle.linux_serving.specs.Lemmas.Given use words-run
+from Rattle.linux_serving.specs.Lemmas.Replying use IsStatus, is-status, no-place, wrote-same
+from Rattle.linux_serving.specs.Lemmas.Status use is-shown
+from Rattle.linux_serving.specs.Serving use CanLend, WordsRun, answered as with_answer, form_of, status_place
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBefore, IsBetween, asks-linux, gets-before
+from Rattle.linux_thread_calls.specs.Lemmas.Asking use asks-the-world
+from Rattle.linux_thread_calls.specs.Lemmas.Copying use
+    AreInside, HasMoved, HasStatus, IsAmid, IsFree, IsOnWay, is-over, steps_left, takes-along, turns-status
+from Rattle.linux_thread_calls.specs.Lemmas.Leaving use goes-back
+from Rattle.linux_thread_calls.specs.Lemmas.Replying use takes-its-reply
+from Rattle.linux_threads.specs.Beside use IsKept, Place, Reached
+from Rattle.linux_thread_calls.specs.ThreadCalls use from_start
+from Rattle.linux_threads.specs.Calls use Carries, after_stores
+from Rattle.linux_threads.specs.Lemmas.Apart use around, asks-its-own, busy-unused, request-apart, writable-known
+from Rattle.linux_threads.specs.Lemmas.AsOne use asks, permits-any
+from Rattle.linux_threads.specs.Lemmas.Calls use sees-same
+from Rattle.linux_threads.specs.Lemmas.InCall use past-barrier, still-between
+from Rattle.linux_threads.specs.Lemmas.Nearing use IsPaused, begins-call, through-piece
+from Rattle.linux_threads.specs.Lemmas.Sleeping use paused-before
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    IsAt, IsSoundAlong, Settles, at-kept, behind, going, inside, is-active, landed-kept, running_at, same-threads,
+    stays-sound, then-answers, then-carries, then-reached
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Lemmas.World use
+    asks-world, copies-more, has-copied, is_busy, sees-alike, sent-alike, takes-reply, wanted-alike
+from Rattle.linux_threads.specs.Relation use Agrees, AreBytes
+from RattleDenotation.Platform use Event, SystemRequest
+from RattleFunction.Processor use Cpu, Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleLinux.SystemCalls use linux_calls
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use Buffered, Store, assigned, seen_by, through
+from RattleThreads.Kernel use
+    Transfer, filled_with, finds_transfer, fits_buffers, in_ranges, request_for, sent_from, transfers
+from RattleThreads.Machine use
+    Host, Label, Phase, Process as Middle, Task, answered, asking, copying, entered, in_kernel, ready
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
+from native.Bool use eqb
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- A buffer that the kernel uses for the thread, the thread finds as it was.
+pinned-kept : {abi : Abi arm64_program} {id : ThreadId} {now next : Middle (processor_of arm64_program abi)} {p q : Process}
+    {task : Task (processor_of arm64_program abi)} {own : Thread}
+    → IsKept id now p next q
+    → ((a : ℕ) → sleeps_at own.doing a ≡ false)
+    → IsAt id now p task own
+    → (a : ℕ) → is_pinned task a ≡ true
+    → seen_by next.memory id a ≡ seen_by now.memory id a
+pinned-kept (IsKept.same _ _ seen _ _ _) _ at a pinned = seen a (ap (λ task. is_pinned task a) at.has_task ∙ pinned)
+pinned-kept (IsKept.is_woken b asleep _ _ _ _ _) awake at _ _ =
+    absurd (false≢true
+      (sym (awake b) ∙ sym (ap (λ (own : Thread). sleeps_at own.doing b) at.has_own) ∙ asleep))
+
+abbrev has_left : Doing → Bool
+has_left Doing.absent = true
+has_left _ = false
+
+busy-there : (doing : Doing) → is_busy doing ≡ true → has_left doing ≡ false
+busy-there Doing.absent never = absurd (false≢true never)
+busy-there Doing.running _ = refl
+busy-there (Doing.loading _) _ = refl
+busy-there (Doing.serving _) _ = refl
+busy-there (Doing.calling _ _) _ = refl
+busy-there (Doing.sleeping _ _) _ = refl
+busy-there Doing.woken _ = refl
+
+busy-awake : (doing : Doing) → is_busy doing ≡ true → (a : ℕ) → sleeps_at doing a ≡ false
+busy-awake (Doing.sleeping _ _) never _ = absurd (false≢true never)
+busy-awake Doing.running _ _ = refl
+busy-awake (Doing.loading _) _ _ = refl
+busy-awake (Doing.serving _) _ _ = refl
+busy-awake (Doing.calling _ _) _ _ = refl
+busy-awake Doing.woken _ _ = refl
+busy-awake Doing.absent _ _ = refl
+
+amid-busy : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {cpu : Cpu Registers} {doing : Doing}
+    → IsAmid image part Then cpu doing → is_busy doing ≡ true
+amid-busy (IsAmid.at_word _) = refl
+amid-busy (IsAmid.in_load _ _ _ _ _ _ _ _ _ _) = refl
+
+has-one : (found : Option ℕ) → is_some found ≡ true → (n : ℕ) × (found ≡ some n)
+has-one none never = absurd (false≢true never)
+has-one (some n) _ = (n, refl)
+
+-- What the thread's own words store into the buffer, the machine's kernel may store there.
+inside-writes : (it : Transfer) (part : Range)
+    → ((a : ℕ) → in_range part a ≡ true → is_among it.filled a ≡ true)
+    → (stores : List Store)
+    → AreInside part stores
+    → AreWrites (transfers it) stores × AreBytes stores
+      × ((a : ℕ) → in_range part a ≡ false → waits_at stores a ≡ false)
+inside-writes _ _ _ [] _ = (tt, tt, λ _ _. refl)
+inside-writes it part fills (one ∷ rest) (first, others) =
+    let (writes, bytes, outside) = inside-writes it part fills rest others in
+    let is_byte : (a n : ℕ) → one.patch a ≡ some n → n < 256 = λ a n is. (first a n is).1 in
+    ((λ a is.
+        let (n, there) = has-one (one.patch a) is in
+        or-right _ _ (fills a (first a n there).0),
+      is_byte, writes),
+     (is_byte, bytes),
+     λ a out. ap (λ (here : Bool). here || waits_at rest a)
+         (cond-split (is_some (one.patch a))
+           (λ is.
+             let (n, there) = has-one (one.patch a) is in
+             absurd (false≢true (sym out ∙ (first a n there).0)))
+           (λ isn't. isn't))
+       ∙ outside a out)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    (sound : IsSoundAlong host first) {id : ThreadId} {before : Registers} {number : ℕ}
+    (back : (after : Registers) (result : ℤ) → Resumes (call number) before result after
+      → host.kernel.Resumes before result after) where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  sound-there : {now next : State} {labels : List Label} {q : Process}
+      → Reached host first (Agrees host) now
+      → ProcessSteps host now labels next
+      → Agrees host next q
+      → (other : ThreadId) → IsSound host next other
+  sound-there reached steps it =
+      stays-sound sound (then-reached reached steps) [] _ ProcessSteps.stays it.goes_on.0
+
+  mod _ {it : Transfer} where
+    abbrev calls : Phase → Task (processor_of arm64_program abi)
+    calls = in_kernel before (transfers it)
+
+    -- The kernel still fills the buffers.
+    being-filled : {m : State} {wanted : ℕ → ℕ} {result : ℤ}
+        → m.tasks id ≡ calls (copying wanted result)
+        → (a : ℕ) → is_among it.filled a ≡ true → is_being_filled (m.tasks id) a ≡ true
+    being-filled at a among = ap (λ task. is_being_filled task a) at ∙ or-right _ _ among
+
+    copy-pinned : (wanted : ℕ → ℕ) (result : ℤ) (a : ℕ) → is_among it.filled a ≡ true
+        → is_pinned (calls (copying wanted result)) a ≡ true
+    copy-pinned _ _ _ among = or-right _ _ (or-right _ _ among)
+
+    -- So the program knows the memory there, and the two have the same.
+    both-see : {m : State} {q : Process} {wanted : ℕ → ℕ} {result : ℤ}
+        → Agrees host m q
+        → ((other : ThreadId) → IsSound host m other)
+        → m.tasks id ≡ calls (copying wanted result)
+        → (a : ℕ) → is_among it.filled a ≡ true → seen_by m.memory id a ≡ seen_by q.memory id a
+    both-see {wanted = wanted} {result} agrees its at a among =
+        sees-alike agrees id a
+          ((its id).pins a (ap (λ task. is_pinned task a) at ∙ copy-pinned wanted result a among)).is_mapped
+
+    -- **With the buffers as the program is to find them, the kernel answers.** The process takes no step for that.
+    answers-there : {m : State} {q r : Process} {wanted : ℕ → ℕ} {result : ℤ} {registers : Registers}
+        → (there : Carries host m q r id (calls (copying wanted result)))
+        → ((other : ThreadId) → IsSound host there.next other)
+        → r.threads id ≡ running_at registers []
+        → ((a : ℕ) → is_among it.filled a ≡ true → seen_by there.next.memory id a ≡ wanted a)
+        → Carries host m q r id (calls (answered result))
+    answers-there {r = r} {wanted} {result} there its own has =
+        let done =
+          has-copied there.shared its {id = id} {before = before} {asks_for = it} (r.threads id) {wanted = wanted}
+            {result = result} there.is_there (ap (λ (own : Thread). own.doing) own)
+            (ap (λ (own : Thread). own.kernel_read) own) has in
+        let unchanged : after_stores r id (r.threads id) (assigned r.memory.buffers id (stores_waiting r id ++ [])) r.trace ≡ r =
+          ap (λ (memory : Buffered). record r { threads = assigned r.threads id (r.threads id); memory = memory })
+            (sym (no-pieces r.memory id))
+          ∙ ap (λ threads. record r { threads = threads }) (same-threads there.shared id) in
+        then-carries there (subst (λ q. Carries host there.next r q id (calls (answered result))) unchanged done)
+
+    -- ## Behind a reply that gives no status
+
+    from-copied : {now : State} {p : Process} {s : Registers} {wanted : ℕ → ℕ} {result : ℤ} {answer left : ℕ}
+        {parts : List Range}
+        → IsBetween host.image number before s
+        → answer < 2 ^ 64
+        → result ≡ from_bits i64 answer
+        → status_place number before ≡ none
+        → ((a : ℕ) → is_among it.filled a ≡ true → seen_by now.memory id a ≡ wanted a)
+        → IsAt id now p (calls (copying wanted result)) (running_at (with_answer s answer left) parts)
+        → Place host first (Agrees host) id false now p
+    from-copied {wanted = wanted} {result} {answer} {left} between is_word is_result no_status has at = inside λ turn.
+        let here = at-kept turn.kept (λ _. refl) at in
+        let its = stays-sound sound turn.is_reached [] turn.middle ProcessSteps.stays turn.shared.goes_on.0 in
+        let (run, is_after) = past-barrier refl (λ _. refl) turn.shared between here turn.step in
+        let next_its = sound-there turn.is_reached run.there.steps run.there.shared in
+        let has_still : (a : ℕ) → is_among it.filled a ≡ true → seen_by run.there.next.memory id a ≡ wanted a = λ a among.
+              both-see run.there.shared next_its run.there.is_there a among
+              ∙ ap (λ (r : Process). seen_by r.memory id a) is_after
+              ∙ sym (both-see turn.shared its here.has_task a among)
+              ∙ pinned-kept turn.kept (λ _. refl) at a (copy-pinned wanted result a among)
+              ∙ has a among in
+        let rest = behind {service = transfers it} {result = result} (λ _. refl)
+              (λ after there. back after result (subst⁻¹ (λ result. Resumes (call number) before result after) is_result there))
+              (goes-back between answer left no_status is_word)
+              (answers-there run.there next_its run.has_own has_still) run.has_own run.goes_on in
+        going false rest.there (is-active here refl) run.goes_on (λ never. absurd (false≢true never)) rest.place
+
+    -- ## Behind a reply that may give a status
+
+    mod _ (ordered : ORDERS_LOADS ≡ true) {place answer : ℕ} {bytes wanted : ℕ → ℕ} {result : ℤ}
+        (is_result : result ≡ from_bits i64 answer) (fills : it.filled ≡ [ range place 144 ])
+        (is_wanted : (a : ℕ) → is_among it.filled a ≡ true → (after : Cpu Registers) → HasStatus number before answer place bytes after
+          → after.bytes a ≡ wanted a) where
+      abbrev buffer : Range
+      buffer = range place 144
+
+      abbrev task : Task (processor_of arm64_program abi)
+      task = calls (copying wanted result)
+
+      in-buffer : (a : ℕ) → in_range buffer a ≡ true → is_among it.filled a ≡ true
+      in-buffer a inside = subst⁻¹ (λ parts. is_among parts a ≡ true) fills (or-left _ _ inside)
+
+      from-buffer : (a : ℕ) → is_among it.filled a ≡ true → in_range buffer a ≡ true
+      from-buffer a among = elim (either _ _ (subst (λ parts. is_among parts a ≡ true) fills among)) [
+        | inl inside ↦ inside
+        | inr never ↦ absurd (false≢true never)
+      ]
+
+      -- No other thread's call uses it, and the thread may read and write there.
+      is-free : {m : State} {q : Process}
+          → Agrees host m q
+          → StaysSound host m
+          → m.tasks id ≡ task
+          → is_busy (doing_of q id) ≡ true
+          → IsFree buffer q id
+      is-free {m} agrees its at busy =
+          let known : (a : ℕ) → in_range buffer a ≡ true → host.is_loaded_writable a || m.mapped a ≡ true = λ a inside.
+                ((its [] m ProcessSteps.stays agrees.goes_on.0 id).fills a
+                  (being-filled {m = m} {wanted = wanted} {result = result} at a (in-buffer a inside))).is_mapped in
+          record {
+            rights = λ a inside.
+                let may = known a inside in
+                let there = writable-known (around agrees id) its a may in
+                (agrees.writable a may, agrees.readable a there, agrees.low a there);
+            is_unused = λ a inside.
+                busy-unused (around agrees id) its busy a
+                  (being-filled {m = m} {wanted = wanted} {result = result} at a (in-buffer a inside));
+          }
+
+      -- **The thread is somewhere in these words,** and `limit` is more than the steps that are left. With the last the kernel
+      -- answers, and the machine goes back to the program.
+      settles-amid : (limit : ℕ) {m : State} {q r : Process} {cpu : Cpu Registers} {doing : Doing}
+          (amid : IsAmid host.image buffer (HasStatus number before answer place bytes) cpu doing)
+          → steps_left amid < limit
+          → (there : Carries host m q r id task)
+          → Reached host first (Agrees host) there.next
+          → r.threads id ≡ record { registers = cpu.registers; doing = doing; kernel_read = [] }
+          → r.fate ≡ Fate.goes_on
+          → ((a : ℕ) → in_range buffer a ≡ true → seen_by there.next.memory id a ≡ cpu.bytes a)
+          → Settles {host = host} {first = first} id m q r
+      settles-amid zero _ never _ _ _ _ _ = absurd (omega never)
+      settles-amid (suc limit) {m} {q} {r} {cpu} {doing} amid few there reached own goes_on alike = elim (is-over amid) [
+        | inl (ends, runs) ↦
+            let its = stays-sound sound reached [] there.next ProcessSteps.stays there.shared.goes_on.0 in
+            let now_runs : r.threads id ≡ running_at cpu.registers [] =
+              own ∙ ap (λ doing. record { registers = cpu.registers; doing = doing; kernel_read = [] }) runs in
+            behind {service = transfers it} {result = result} (λ _. refl)
+              (λ after resumes. back after result (subst⁻¹ (λ result. Resumes (call number) before result after) is_result resumes))
+              (settles ends.0)
+              (answers-there there its now_runs (λ a among. alike a (from-buffer a among) ∙ is_wanted a among cpu ends)) now_runs
+              goes_on
+        | inr on_way ↦ record {
+            task = task;
+            there = there;
+            place = inside λ turn.
+                let busy = amid-busy amid in
+                let at : IsAt id there.next r task (record { registers = cpu.registers; doing = doing; kernel_read = [] }) =
+                  record { has_task = there.is_there; has_own = own } in
+                let b = turn.before in
+                let agrees = turn.shared in
+                let here = at-kept turn.kept (busy-awake doing busy) at in
+                let its_sound = stays-sound sound turn.is_reached in
+                let its = its_sound [] turn.middle ProcessSteps.stays agrees.goes_on.0 in
+                let its_doing : doing_of b id ≡ doing = ap (λ (own : Thread). own.doing) here.has_own in
+                let same : (a : ℕ) → in_range buffer a ≡ true → seen_by b.memory id a ≡ cpu.bytes a = λ a inside.
+                      sym (both-see agrees its here.has_task a (in-buffer a inside))
+                      ∙ pinned-kept turn.kept (busy-awake doing busy) at a (copy-pinned wanted result a (in-buffer a inside))
+                      ∙ alike a inside in
+                let (moved, fewer) =
+                  subst
+                    (λ registers.
+                      (amid : IsAmid host.image buffer (HasStatus number before answer place bytes)
+                        (record { registers = registers; bytes = cpu.bytes }) doing)
+                      → IsOnWay amid
+                      → (moved : HasMoved host.image buffer (HasStatus number before answer place bytes) b id turn.after)
+                        × (steps_left moved.is_amid < steps_left amid))
+                    (ap (λ (own : Thread). own.registers) here.has_own)
+                    (λ amid on_way.
+                      takes-along cpu.bytes ordered its_doing amid on_way same
+                        (ap (λ (own : Thread). own.kernel_read) here.has_own) (agrees.holds id)
+                        (is-free agrees its_sound here.has_task (ap is_busy its_doing ∙ busy)) turn.step)
+                    amid on_way in
+                let now_own : Thread = record { registers = moved.now.registers; doing = moved.doing; kernel_read = [] } in
+                let (writes, are_bytes, outside) = inside-writes it buffer in-buffer moved.stores moved.are_inside in
+                let done =
+                  copies-more agrees its {id = id} {before = before} {asks_for = it} now_own moved.stores {wanted = wanted}
+                    {result = result} here.has_task (amid-busy moved.is_amid) (λ _ never. absurd (false≢true never)) writes
+                    are_bytes
+                    (λ a out. outside a (cond-split (in_range buffer a)
+                      (λ is. absurd (false≢true (sym out ∙ in-buffer a is))) (λ isn't. isn't))) in
+                let (goes, sees) =
+                  subst⁻¹
+                    (λ after. (goes : Carries host turn.middle b after id task)
+                      × ((a : ℕ) → seen_by goes.next.memory id a
+                          ≡ through moved.stores (seen_by turn.middle.memory id) a))
+                    moved.is_after done in
+                let still : turn.after.fate ≡ Fate.goes_on =
+                  ap (λ (r : Process). r.fate) moved.is_after ∙ agrees.goes_on.1 in
+                let rest =
+                  settles-amid limit {cpu = moved.now} {doing = moved.doing} moved.is_amid (omega (fewer, few)) goes
+                    (then-reached turn.is_reached goes.steps)
+                    (ap (λ (r : Process). r.threads id) moved.is_after ∙ at-its-own b.threads id now_own) still
+                    (λ a inside.
+                      sees a
+                      ∙ sees-same moved.stores (seen_by turn.middle.memory id) (seen_by b.memory id) a
+                          (both-see agrees its here.has_task a (in-buffer a inside))
+                      ∙ moved.sees a inside) in
+                going false rest.there (is-active here (busy-there doing busy)) still (λ never. absurd (false≢true never))
+                  rest.place;
+          }
+      ]
+
+      from-status : {now : State} {p : Process} {s : Registers} {left : ℕ} {parts : List Range}
+          → IsBetween host.image number before s
+          → answer < 2 ^ 64
+          → status_place number before ≡ some place
+          → place + 144 ≤ user_end
+          → ((a : ℕ) → bytes a < 256)
+          → ((a : ℕ) → is_among it.filled a ≡ true → seen_by now.memory id a ≡ bytes a)
+          → IsAt id now p task (running_at (with_answer s answer left) parts)
+          → Place host first (Agrees host) id false now p
+      from-status {s = s} {left} between is_word is_place low small has at = inside λ turn.
+          let here = at-kept turn.kept (λ _. refl) at in
+          let its = stays-sound sound turn.is_reached [] turn.middle ProcessSteps.stays turn.shared.goes_on.0 in
+          let (run, is_after) = past-barrier refl (λ _. refl) turn.shared between here turn.step in
+          let next_its = sound-there turn.is_reached run.there.steps run.there.shared in
+          let ahead = turns-status between answer left bytes is_place low small is_word in
+          let amid : IsAmid host.image buffer (HasStatus number before answer place bytes)
+                (record { registers = next (with_answer s answer left); bytes = bytes }) Doing.running = IsAmid.at_word ahead in
+          let rest =
+            settles-amid (suc (steps_left amid)) amid omega run.there (then-reached turn.is_reached run.there.steps) run.has_own
+              run.goes_on
+              (λ a inside.
+                let among = in-buffer a inside in
+                both-see run.there.shared next_its run.there.is_there a among
+                ∙ ap (λ (r : Process). seen_by r.memory id a) is_after
+                ∙ sym (both-see turn.shared its here.has_task a among)
+                ∙ pinned-kept turn.kept (λ _. refl) at a (copy-pinned wanted result a among)
+                ∙ has a among) in
+          going false rest.there (is-active here refl) run.goes_on (λ never. absurd (false≢true never)) rest.place
+
+  -- ## The reply
+
+  mod _ (ordered : ORDERS_LOADS ≡ true) (is_linux : host.system_calls ≡ linux_calls)
+      {find : (ℕ → ℕ) → Option Transfer} (asks_for : service_of_call host.image number before ≡ some (finds_transfer find)) where
+    -- The thread waits, and so does the machine's.
+    from-world : {now : State} {p : Process} {s : Registers} {it : Transfer} {asked : Asked} {sent : List (List ℕ)} (seen : ℕ → ℕ)
+        → find seen ≡ some it
+        → ((a : ℕ) → in_ranges it.filled a ≡ true → a < user_end)
+        → IsBetween host.image number before s
+        → asked.fills ≡ it.filled
+        → asked.form ≡ form_of number
+        → request_for it sent ≡ request_for it (sent_from seen it)
+        → asked.request ≡ request_for it (sent_from seen it)
+        → IsAt id now p (in_kernel before (transfers it) (asking sent))
+            (record { registers = s; doing = Doing.calling asked it.sent; kernel_read = [] })
+        → Place host first (Agrees host) id false now p
+    unfolding words-run
+    from-world {s = s} {it} {asked} {sent} seen found low between fills form same_request is_request at = inside λ turn.
+        let m = turn.middle in
+        let q = turn.before in
+        let agrees = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let its = stays-sound sound turn.is_reached [] m ProcessSteps.stays agrees.goes_on.0 in
+        let words : WordsRun host.image = words-run in
+        let its_asking = subst⁻¹ (λ (own : Thread). words.IsAsking number before own.registers) here.has_own between.is_at in
+        let has =
+          takes-its-reply words q turn.after id before number it asked its_asking fills form low agrees.goes_on.1
+            (ap (λ (own : Thread). own.doing) here.has_own) turn.step in
+        let reply = has.reply in
+        let first_asked : reply.request ≡ request_for it (sent_from seen it) = has.is_its_reply ∙ is_request in
+        let request : reply.request ≡ request_for it sent = first_asked ∙ sym same_request in
+        let (its_call, is_call, accepts) =
+          requests-have-rows host.image (call number) before find seen it asks_for found in
+        let allowed : its_call.allows m.trace reply ≡ true =
+          may-allows reply.request m.trace reply its_call
+            (ap (λ (request : SystemRequest). linux_calls request.name) first_asked ∙ is_call)
+            (ap (λ (request : SystemRequest). its_call.accepts request.sent) first_asked ∙ accepts)
+            (subst⁻¹ (λ trace. MayReply reply.request trace reply) agrees.trace
+              (subst⁻¹ (λ request. MayReply request q.trace reply) has.is_its_reply has.is_allowed)) in
+        let one = q.memory in
+        let own : Thread = record {
+              registers = has.now; doing = Doing.running; kernel_read = (q.threads id).kernel_read ++ it.sent;
+            } in
+        let wanted = filled_with it.filled reply.received (seen_by m.memory id) in
+        let filled = filled_with it.filled has.wrote (seen_by one id) in
+        let task : Task (processor_of arm64_program abi) = in_kernel before (transfers it) (copying wanted reply.result) in
+        let answer = has.is_back.answer in
+        let left = has.is_back.left in
+        let reads_sent : (a : ℕ) → is_among own.kernel_read a ≡ true → in_ranges it.sent a ≡ true = λ a is.
+              subst (λ parts. is_among (parts ++ it.sent) a ≡ true) (ap (λ (own : Thread). own.kernel_read) here.has_own) is in
+        let goes : fits_buffers it.filled reply.received ≡ true
+              → (there : Carries host m q turn.after id task)
+                × ((a : ℕ) → is_among it.filled a ≡ true → seen_by there.next.memory id a ≡ filled a) = λ fits.
+              let done =
+                subst⁻¹
+                  (λ after. (there : Carries host m q after id task)
+                    × ((a : ℕ) → seen_by there.next.memory id a
+                        ≡ through (each_byte has.writes) (seen_by m.memory id) a))
+                  has.is_after
+                  (takes-reply agrees its {id = id} {before = before} {asks_for = it} reply its_call own has.writes {sent = sent}
+                    here.has_task request (ap (λ calls. calls it.name) is_linux ∙ is_call) allowed has.result_fits fits refl
+                    reads_sent has.are_written.are_inside) in
+              (done.0, λ a among.
+                let used : is_pinned (m.tasks id) a ≡ true =
+                  ap (λ task. is_pinned task a) here.has_task ∙ or-right _ _ (or-right _ _ among) in
+                done.1 a
+                ∙ sees-same (each_byte has.writes) (seen_by m.memory id) (seen_by one id) a
+                    (sees-alike agrees id a ((its id).pins a used).is_mapped)
+                ∙ has.are_written.end_as a) in
+        let is_wanted : (a : ℕ) → is_among it.filled a ≡ true
+              → filled_with it.filled reply.received (seen_by one id) a ≡ wanted a = λ a among.
+              sym (wanted-alike agrees its {id = id} {before = before} {asks_for = it} reply.received a
+                (ap (λ task. is_pinned task a) here.has_task ∙ or-right _ _ (or-right _ _ among))) in
+        let after_own : turn.after.threads id ≡ running_at (with_answer has.is_back.now answer left) own.kernel_read =
+          ap (λ (r : Process). r.threads id) has.is_after ∙ at-its-own q.threads id own
+          ∙ ap (λ registers. running_at registers own.kernel_read) has.is_back.registers in
+        let goes_on : turn.after.fate ≡ Fate.goes_on = ap (λ (r : Process). r.fate) has.is_after ∙ agrees.goes_on.1 in
+        let again = still-between between has.is_back.is_asking in
+        cond-split (eqb number 5 || eqb number 262)
+          (λ gives_one.
+            let status : IsStatus number before it =
+              is-status {image = host.image} number before seen {find = find} {it = it} asks_for found gives_one in
+            let part : Range = range status.place 144 in
+            let near : (status.place + 143) < user_end =
+              low (status.place + 143)
+                (subst⁻¹ (λ parts. in_ranges parts (status.place + 143) ≡ true) status.fills
+                  (or-left _ _ (in-part status.place 144 (status.place + 143) omega omega))) in
+            let is_low : status.place + 144 ≤ user_end = omega near in
+            let shown = is-shown status.place answer reply.received has.wrote (seen_by one id) filled is_low
+              (subst (λ f. Wrote f answer reply.received has.wrote) status.has_form
+                has.is_written)
+              (subst (λ parts. received_fit parts has.wrote ≡ true) status.fills has.fits_them)
+              (subst (λ parts. filled_in parts has.wrote (seen_by one id) ≡ some filled) status.fills has.fills_them)
+              (subst (λ parts. fits_buffers parts has.wrote ≡ true) status.fills has.has_room,
+               ap (λ parts. filled_with parts has.wrote (seen_by one id)) status.fills) in
+            let there = goes (subst⁻¹ (λ parts. fits_buffers parts reply.received ≡ true) status.fills shown.fits) in
+            going false there.0 (is-active here refl) goes_on (λ never. absurd (false≢true never))
+              (from-status {it = it} ordered {place = status.place} {answer = answer} {bytes = filled} {wanted = wanted}
+                {result = reply.result} has.is_back.is_result status.fills
+                (λ a among after ends.
+                  ap (λ (bytes : ℕ → ℕ). bytes a) ends.1 ∙ shown.is a
+                  ∙ sym (ap (λ parts. filled_with parts reply.received (seen_by one id) a) status.fills) ∙ is_wanted a among)
+                {left = left} again has.is_back.are_words.0 status.is_place is_low
+                (filled-bytes it.filled has.wrote (seen_by one id) has.has_room (agrees.holds id).are_bytes) there.1
+                (record { has_task = there.0.is_there; has_own = after_own })))
+          (λ no_status.
+            let same_lists : has.wrote ≡ reply.received =
+              wrote-same number answer reply.received has.wrote no_status has.is_written in
+            let there = goes (subst (λ list. fits_buffers it.filled list ≡ true) same_lists has.has_room) in
+            going false there.0 (is-active here refl) goes_on (λ never. absurd (false≢true never))
+              (from-copied {it = it} {wanted = wanted} {result = reply.result} {left = left} again has.is_back.are_words.0
+                has.is_back.is_result (no-place number before no_status)
+                (λ a among.
+                  there.1 a among ∙ ap (λ list. filled_with it.filled list (seen_by one id) a) same_lists ∙ is_wanted a among)
+                (record { has_task = there.0.is_there; has_own = after_own })))
+
+    -- ## The request
+
+    mod _ (is_service : host.kernel.service_at before ≡ some (finds_transfer find)) where
+      from-request : (s : Registers) (now : State) (p : Process)
+          → IsBetween host.image number before s
+          → IsAt id now p (ready before) (running_at s [])
+          → stores_waiting p id ≡ []
+          → Place host first (Agrees host) id true now p
+      unfolding words-run
+      from-request s _ _ between at empty = inside λ turn.
+          let m = turn.middle in
+          let q = turn.before in
+          let agrees = turn.shared in
+          let here = at-kept turn.kept (λ _. refl) at in
+          let landed = landed-kept turn.kept empty in
+          let its_sound = stays-sound sound turn.is_reached in
+          let words : WordsRun host.image = words-run in
+          let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+          let lends : CanLend (from_start q id before) find =
+            permits-any agrees id its_sound here.has_task is_service (given-call host.image before number asks_for) in
+          let it = lends.transfer in
+          let has =
+            (asks-the-world words q id before number find asks_for
+              (subst⁻¹ (λ (own : Thread). words.IsAsking number before own.registers) here.has_own between.is_at)
+              (agrees.holds id) lends agrees.goes_on.1 running
+              (asks-linux {q = q} {id = id} (subst⁻¹ (λ (own : Thread). IsBetween host.image number before own.registers) here.has_own between)
+                (agrees.holds id) landed)
+              (request-apart agrees its_sound {id = id} {before = before} {service = finds_transfer find} find here.has_task is_service
+                running lends)).1
+              turn.after turn.step in
+          let (starts, advances) = begins-call agrees here is_service (λ _. refl) in
+          let is_there : starts.next.tasks id ≡ in_kernel before (transfers it) entered =
+            starts.is_there
+            ∙ sym (at-its-own m.tasks id (asks {processor = processor_of arm64_program abi} before (seen_by m.memory id)
+                (finds_transfer find)))
+            ∙ asks-its-own agrees its_sound {id = id} {before = before} {service = finds_transfer find} find here.has_task is_service
+                lends in
+          let its = sound-there turn.is_reached starts.steps starts.shared in
+          let own : Thread = record (q.threads id) { doing = Doing.calling has.asked it.sent } in
+          let read = ap (λ (own : Thread). own.kernel_read) here.has_own in
+          let asks_it =
+            asks-world starts.shared its {id = id} {before = before} {asks_for = it} has.asked it.sent is_there read
+              has.is_request has.fills (λ _ is. is) in
+          let same_after : after_stores q id own (assigned q.memory.buffers id (stores_waiting q id ++ []))
+                (q.trace ++ [ Event.requested id has.asked.request ]) ≡ turn.after =
+            ap (λ (memory : Buffered). record q {
+                threads = assigned q.threads id own;
+                memory = memory;
+                trace = q.trace ++ [ Event.requested id has.asked.request ];
+              }) (sym (no-pieces q.memory id))
+            ∙ sym has.is_after in
+          let sent = sent_from (seen_by starts.next.memory id) it in
+          let there : Carries host starts.next q turn.after id (in_kernel before (transfers it) (asking sent)) =
+            subst (λ r. Carries host starts.next q r id (in_kernel before (transfers it) (asking sent))) same_after asks_it in
+          then-answers starts advances
+            (going false there (is-active here refl) (ap (λ (r : Process). r.fate) has.is_after ∙ agrees.goes_on.1)
+              (λ never. absurd (false≢true never))
+              (from-world {it = it} {asked = has.asked} {sent = sent} (seen_by q.memory id) lends.is_found
+                (λ a inside. (lends.filled a inside).2) between has.fills has.has_form
+                (sent-alike starts.shared its {id = id} {before = before} {asks_for = it} is_there)
+                has.is_request
+                (record {
+                  has_task = there.is_there;
+                  has_own =
+                      ap (λ (r : Process). r.threads id) has.is_after ∙ at-its-own q.threads id own
+                      ∙ ap (λ (own : Thread). record own { doing = Doing.calling has.asked it.sent }) here.has_own;
+                })))
+
+      mod _ (there : IsThere host.image before.pc (call number)) (fits : before.pc + 160 < 2 ^ 64) where
+        pub request-near : Quietly arm64_chip host.image (IsPaused host.image (IsBetween host.image number before)) before
+        unfolding words-run
+        request-near =
+            weaken-quietly {chip = arm64_chip} {image = host.image} {Then = IsBefore host.image number before}
+              {After = IsPaused host.image (IsBetween host.image number before)} paused-before
+              (gets-before ordered ((words-run {image = host.image}).is_served {s = before} asks_for) there fits)
+
+        -- **A thread that is ready at such a piece asks, waits, and gets back to the program with the reply.**
+        pub through-request : {now : State} {p : Process}
+            → Agrees host now p
+            → now.tasks id ≡ ready before
+            → registers_of p id ≡ before
+            → doing_of p id ≡ Doing.running
+            → Place host first (Agrees host) id true now p
+        through-request = through-piece from-request request-near

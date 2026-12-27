@@ -1,0 +1,561 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's tree through one of the runtime's own calls that comes back** (`through-call`), in a build whose loads are
+-- ordered. From the piece's first word to the program's next instruction the thread takes these steps:
+--
+-- | The process | The machine |
+-- |---|---|
+-- | the words before the `svc`, which touch no memory | stands at the piece's first word |
+-- | the full barrier before it, once the thread's own stores have landed | the same |
+-- | the `svc`: Linux begins the call | `enters`, which is the thread's advance, and a discard begins |
+-- | Linux is done | the kernel answers |
+-- | the full barrier behind it | nothing, or the setting for signals is done |
+-- | the words behind it | nothing, and with the last the thread goes back to the program |
+--
+-- Each lemma here is about one row and all that follow it, so they stand from the last to the first.
+
+from Arm64.Execute use access_of
+from Arm64.State use Registers
+from LinuxThreads.Process use
+    Doing, Fate, Mover, Process, Step, Thread, doing_of, is_among, reads_for, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-its-own
+from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
+from Rattle.linux_join.specs.Lemmas.Permitting use given-call
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Ordered use no-access
+from Rattle.linux_kernel.specs.Lemmas.Straight use next
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn
+from Rattle.linux_serving.specs.Lemmas.Given use words-run
+from Rattle.linux_serving.specs.Lemmas.Words use AtCall
+from Rattle.linux_serving.specs.Serving use Permits, WordsRun, answered as with_answer, own_number
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use
+    IsBefore, IsBetween, asks-linux, gets-before, passes-barrier, past_all
+from Rattle.linux_thread_calls.specs.Lemmas.Ending use ends-all
+from Rattle.linux_thread_calls.specs.Lemmas.Leaving use goes-back, leaves-barrier
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use one-step
+from Rattle.linux_thread_calls.specs.Lemmas.Serving use enters-its-call, serves-its-call
+from Rattle.linux_thread_calls.specs.Lemmas.Telling use tells-its-answer
+from Rattle.linux_thread_calls.specs.ThreadCalls use comes_back, ends, from_start, takes_two_steps, tells
+from Rattle.linux_threads.specs.Beside use IsBorn, Place, Reached
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Answered use
+    answered_phase, answers, answers-in-memory, at-answer, ends-last, entered-awake, is_setting, no-status, serving-awake,
+    what-sets, which-phase
+from Rattle.linux_threads.specs.Lemmas.Apart use
+    answer-asked, answer-low, call-apart, fills-asked, found-itself, reads-asked, serving_phase, takes-unused
+from Rattle.linux_threads.specs.Lemmas.AsOne use enters-piece, permits-any, permits-at
+from Rattle.linux_threads.specs.Lemmas.Calls use answered-awake, is_away
+from Rattle.linux_threads.specs.Lemmas.Claiming use starts-discard
+from Rattle.linux_threads.specs.Lemmas.Finishing use ends-call
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Lemmas.Quiet use has-set-up
+from Rattle.linux_threads.specs.Lemmas.Trees use
+    HasRun, IsAt, IsSoundAlong, ahead, along, at-kept, bears-none, behind, changes-own, changes-task, going, inside, is-active,
+    landed-kept, running-faces, running_at, same-threads, serving-faces, serving_at, stands-by, stays-sound, then-carries,
+    then-reached
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_discarding
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by, through
+from RattleThreads.Kernel use
+    Service, advises, claims_stack, discards, ends_process, ends_thread, finds_transfer, kernel_reads, kernel_writes, maps,
+    reads_size, remaps, sets_up, starts_thread, transfers, unmaps, waits as kernel_waits, wakes, yields
+from RattleThreads.Machine use
+    Host, Process as Middle, Task, advancing, answered, entered, in_kernel, ready, sleeps_at as machine_sleeps_at, with_task,
+    working
+from RattleThreads.Runs use IsSound, ProcessSteps, is_answered, is_pinned
+from native.Bool use eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## After the answer
+
+-- What Linux did to the thread's view, it did to the process: the thread's own stores have all landed.
+after-seen : {q : Process} {id : ThreadId} {before : Registers} (own : Thread)
+    → stores_waiting q id ≡ []
+    → q.fate ≡ Fate.goes_on
+    → after_own q id own (record (view q id) { registers = before }) ≡ record q { threads = assigned q.threads id own }
+after-seen {q} {id} own empty goes_on =
+    let changed : (ram : ℕ → ℕ) → Fate → Process = λ ram fate. record q {
+          threads = assigned q.threads id own;
+          memory = record q.memory { ram = ram };
+          fate = fate;
+        } in
+    ap (λ stores. changed (through stores q.memory.ram) Fate.goes_on) empty ∙ ap (changed q.memory.ram) (sym goes_on)
+
+more-parts : (parts others : List Range) (a : ℕ) → is_among parts a ≡ true → is_among (parts ++ others) a ≡ true
+more-parts [] _ _ never = absurd (false≢true never)
+more-parts (_ ∷ rest) others a is = elim (either _ _ is) [
+  | inl here ↦ or-left _ _ here
+  | inr later ↦ or-right _ _ (more-parts rest others a later)
+]
+
+-- A call has one `svc`, so the thread is still at the same.
+pub still-between : {image : Image} {number : ℕ} {before s now : Registers}
+    → IsBetween image number before s → AtCall image number before now → IsBetween image number before now
+still-between {image} {s = s} {now} between at =
+    let same_place : s.pc ≡ now.pc = between.is_at.is_asking.is_at ∙ sym at.is_asking.is_at in
+    record {
+      is_at = at;
+      is_behind = subst (λ pc. HasWord image (pc + 4) after_all) same_place between.is_behind;
+      is_low = subst (λ pc. pc + 4 < 2 ^ 64) same_place between.is_low;
+    }
+
+what-ends : (service : Service) → ends service ≡ true → (status : Status) × (service ≡ ends_process status)
+what-ends (ends_process status) _ = (status, refl)
+what-ends (maps _) never = absurd (false≢true never)
+what-ends (unmaps _) never = absurd (false≢true never)
+what-ends (remaps _ _) never = absurd (false≢true never)
+what-ends (advises _) never = absurd (false≢true never)
+what-ends (discards _) never = absurd (false≢true never)
+what-ends starts_thread never = absurd (false≢true never)
+what-ends ends_thread never = absurd (false≢true never)
+what-ends (kernel_waits _ _ _) never = absurd (false≢true never)
+what-ends (wakes _ _) never = absurd (false≢true never)
+what-ends yields never = absurd (false≢true never)
+what-ends (transfers _) never = absurd (false≢true never)
+what-ends (finds_transfer _) never = absurd (false≢true never)
+what-ends (sets_up _) never = absurd (false≢true never)
+what-ends (reads_size _ _) never = absurd (false≢true never)
+what-ends (claims_stack _) never = absurd (false≢true never)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {id : ThreadId} {before : Registers} {number : ℕ}
+    where
+  -- The thread takes its step past the barrier behind the `svc`.
+  pub past-barrier : {task : Task (processor_of arm64_program abi)} {m : Middle (processor_of arm64_program abi)} {q r : Process} {s : Registers} {answer left : ℕ}
+      {parts : List Range}
+      → is_away task ≡ false
+      → ((a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false)
+      → Agrees host m q
+      → IsBetween host.image number before s
+      → IsAt id m q task (running_at (with_answer s answer left) parts)
+      → Step q (Mover.by_thread id) r
+      → HasRun {host = host} id m q r task (running_at (next (with_answer s answer left)) []) × (r ≡ past_all q id)
+  past-barrier {q = q} {answer = answer} {left = left} is_there awake it between at step =
+      let is_after =
+        leaves-barrier between answer left {q = q} {id = id} (ap (λ (own : Thread). own.registers) at.has_own) (it.holds id)
+          (ap (λ (own : Thread). own.doing) at.has_own) step in
+      (stands-by is_there awake it at.has_task (λ _ never. absurd (false≢true never))
+        (is_after
+          ∙ ap (λ (own : Thread). record q { threads = assigned q.threads id (running_at (next own.registers) []) }) at.has_own),
+       is_after)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+    (sound : IsSoundAlong host first) {id : ThreadId} {before : Registers} {number : ℕ} {service : Service}
+    (own : IsOwn host.image before service number)
+    (back : (after : Registers) (result : ℤ) → Resumes (call number) before result after
+      → host.kernel.Resumes before result after) where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- **Linux has answered, and so has the machine's kernel.**
+  pub from-answer : {now : State} {p : Process} {s : Registers} {result : ℤ} {answer left : ℕ} {parts : List Range}
+      → IsBetween host.image number before s
+      → answer < 2 ^ 64
+      → result ≡ from_bits i64 answer
+      → IsAt id now p (in_kernel before service (answered result)) (running_at (with_answer s answer left) parts)
+      → Place host first (Agrees host) id false now p
+  from-answer {result = result} {answer = answer} {left = left} between is_word is_result at = inside λ turn.
+      let awake = answered-awake {processor = processor_of arm64_program abi} {before = before} service result in
+      let run = (past-barrier refl awake turn.shared between (at-kept turn.kept (λ _. refl) at) turn.step).0 in
+      let rest = behind {service = service} {result = result} awake
+            (λ after there. back after result (subst⁻¹ (λ result. Resumes (call number) before result after) is_result there))
+            (goes-back between answer left (no-status own) is_word) run.there run.has_own run.goes_on in
+      going false rest.there (is-active (at-kept turn.kept (λ _. refl) at) refl) run.goes_on (λ never. absurd (false≢true never))
+        rest.place
+
+  -- The setting for signals is done only here, where nobody can tell any more when Linux read it.
+  from-setting : {now : State} {p : Process} {s : Registers} {settings : Range} {answer left : ℕ} {parts : List Range}
+      → IsBetween host.image number before s
+      → answer < 2 ^ 64
+      → pos 0 ≡ from_bits i64 answer
+      → IsAt id now p (in_kernel before (sets_up settings) working) (running_at (with_answer s answer left) parts)
+      → stores_waiting p id ≡ []
+      → Place host first (Agrees host) id false now p
+  from-setting {settings = settings} {answer = answer} {left = left} between is_word is_result at empty = inside λ turn.
+      let here = at-kept turn.kept (λ _. refl) at in
+      let r = turn.after in
+      let (run, is_after) = past-barrier refl (λ _. refl) turn.shared between here turn.step in
+      let landed : stores_waiting r id ≡ [] =
+        ap (λ (r : Process). stores_waiting r id) is_after ∙ landed-kept turn.kept empty in
+      let its = run.there.shared in
+      let its_sound = stays-sound sound (then-reached turn.is_reached run.there.steps) in
+      let holds = its.holds id in
+      let done =
+        has-set-up its (its_sound [] run.there.next ProcessSteps.stays its.goes_on.0) {id = id} {before = before} landed
+          (r.threads id) (ap (λ (own : Thread). own.doing) run.has_own) (ap (λ (own : Thread). own.kernel_read) run.has_own)
+          {settings = settings} run.there.is_there
+          (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code }) in
+      let unchanged : after_own r id (r.threads id) (record (view r id) { registers = before }) ≡ r =
+        after-seen {before = before} (r.threads id) landed run.goes_on ∙ ap (λ threads. record r { threads = threads }) (same-threads its id) in
+      let ends : Carries host run.there.next r r id (in_kernel before (sets_up settings) (answered (pos 0))) =
+        subst (λ q. Carries host run.there.next r q id (in_kernel before (sets_up settings) (answered (pos 0)))) unchanged done in
+      let rest = behind {service = sets_up settings} {result = pos 0} (λ _. refl)
+            (λ after there. back after (pos 0) (subst⁻¹ (λ result. Resumes (call number) before result after) is_result there))
+            (goes-back between answer left (no-status own) is_word) (then-carries run.there ends) run.has_own run.goes_on in
+      going false rest.there (is-active here refl) run.goes_on (λ never. absurd (false≢true never)) rest.place
+
+  -- ## At Linux
+
+  mod _ (asks_for : service_of_call host.image number before ≡ some service)
+      (is_service : host.kernel.service_at before ≡ some service) (two : takes_two_steps service ≡ true) where
+    at-call : {q : Process} {s : Registers} {doing : Doing} {parts : List Range}
+        → IsBetween host.image number before s
+        → q.threads id ≡ record { registers = s; doing = doing; kernel_read = parts }
+        → AtCall host.image number before (view q id).registers
+    at-call between is = subst⁻¹ (λ (own : Thread). AtCall host.image number before own.registers) is between.is_at
+
+    -- The thread may still have what it asked for when the call began.
+    still-permits : {m : State} {q : Process}
+        → Agrees host m q
+        → StaysSound host m
+        → m.tasks id ≡ in_kernel before service (serving_phase service)
+        → Permits (from_start q id before) service
+    still-permits {m} {q} it its_sound at =
+        let its : IsSound host m id = its_sound [] m ProcessSteps.stays it.goes_on.0 id in
+        elim (which-phase service) [
+          | inl is ↦
+              permits-at it id m.tasks its
+                (at ∙ ap (in_kernel before service) is
+                  ∙ ap (λ service. in_kernel before service entered) (sym (found-itself (seen_by m.memory id) service two)))
+                is_service (given-call host.image before number asks_for)
+          | inr (part, is) ↦
+              subst⁻¹ (Permits (from_start q id before)) is λ a gone.
+                let leaves : m.leaving a ≡ true =
+                  its.still_leaving before part a
+                    (at ∙ ap (λ service. in_kernel before service (serving_phase service)) is) gone in
+                it.can_unmap a (or-right _ _ leaves) (it.off_stack a leaves)
+        ]
+
+    -- **Linux is at the call. With the thread's next step it's done, and so is the machine's kernel.**
+    from-serving : {now : State} {p : Process} {s : Registers}
+        → IsBetween host.image number before s
+        → IsAt id now p (in_kernel before service (serving_phase service)) (serving_at s (own_number number))
+        → stores_waiting p id ≡ []
+        → comes_back service ≡ true
+        → Place host first (Agrees host) id false now p
+    unfolding words-run
+    from-serving {s = s} between at empty comes = inside λ turn.
+        let q = turn.before in
+        let r = turn.after in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let landed = landed-kept turn.kept empty in
+        let its_sound = stays-sound sound turn.is_reached in
+        let words : WordsRun host.image = words-run in
+        let its_asking = at-call {q = q} between here.has_own in
+        let serving : doing_of q id ≡ Doing.serving (own_number number) = ap (λ (own : Thread). own.doing) here.has_own in
+        let served =
+          (serves-its-call words q id before number service asks_for comes its_asking (it.holds id)
+            (still-permits it its_sound here.has_task) it.goes_on.1 serving
+            (takes-unused it its_sound {id = id} {before = before} {service = service} {image = host.image} {number = number} words own
+              its_asking here.has_task landed serving)).1 r turn.step in
+        let there =
+          answers words it its_sound landed (ap (λ (own : Thread). own.kernel_read) here.has_own) comes own its_asking
+            here.has_task served in
+        let answer = served.is_back.answer in
+        let left = served.is_back.left in
+        let parts = (q.threads id).kernel_read ++ reads_for (own_number number) (view q id) in
+        let after : r.threads id ≡ running_at (with_answer served.is_back.now answer left) parts =
+          ap (λ (r : Process). r.threads id) served.is_after ∙ at-its-own q.threads id (running_at served.now parts)
+          ∙ ap (λ registers. running_at registers parts) served.is_back.registers in
+        let goes_on : r.fate ≡ Fate.goes_on = ap (λ (r : Process). r.fate) served.is_after in
+        let still_landed : stores_waiting r id ≡ [] = ap (λ (r : Process). stores_waiting r id) served.is_after ∙ landed in
+        let again = still-between between served.is_back.is_asking in
+        going false there (is-active here refl) goes_on (λ never. absurd (false≢true never))
+          (cond-split (is_setting service)
+            (λ is.
+              let sets = what-sets served.does is in
+              from-setting {settings = sets.settings} again served.is_back.are_words.0
+                (sym sets.is_result ∙ served.is_back.is_result)
+                (record {
+                  has_task =
+                      there.is_there
+                      ∙ ap (λ service. in_kernel before service (answered_phase service served.result)) sets.is_service;
+                  has_own = after;
+                })
+                still_landed)
+            (λ isn't.
+              from-answer {result = served.result} again served.is_back.are_words.0 served.is_back.is_result
+                (record {
+                  has_task = there.is_there ∙ ap (in_kernel before service) (at-answer service served.result isn't);
+                  has_own = after;
+                })))
+
+    at-entered : {task : Task (processor_of arm64_program abi)} (test : Service → Bool)
+        → ((part : Range) → test (discards part) ≡ false)
+        → test service ≡ true
+        → task ≡ in_kernel before service (serving_phase service)
+        → task ≡ in_kernel before service entered
+    at-entered test never is_so at = elim (which-phase service) [
+      | inl is ↦ at ∙ ap (in_kernel before service) is
+      | inr (part, is) ↦ absurd (false≢true (sym (never part) ∙ ap test (sym is) ∙ is_so))
+    ]
+
+    -- **Linux is about to tell a size.** Its answer waits in the thread's own stores, also for the machine.
+    from-telling : {now : State} {p : Process} {s : Registers}
+        → IsBetween host.image number before s
+        → IsAt id now p (in_kernel before service (serving_phase service)) (serving_at s (own_number number))
+        → tells service ≡ true
+        → Place host first (Agrees host) id false now p
+    unfolding words-run
+    from-telling {s = s} between at gives = inside λ turn.
+        let q = turn.before in
+        let r = turn.after in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let its_sound = stays-sound sound turn.is_reached in
+        let words : WordsRun host.image = words-run in
+        let its_asking = at-call {q = q} between here.has_own in
+        let its_task = at-entered tells (λ _. refl) gives here.has_task in
+        let told =
+          (tells-its-answer words q id before number service asks_for gives its_asking (it.holds id)
+            (still-permits it its_sound here.has_task) it.goes_on.1 (ap (λ (own : Thread). own.doing) here.has_own)
+            (answer-low it its_sound {id = id} {before = before} {service = service} {image = host.image} {number = number} words own
+              its_asking its_task)).1 r turn.step in
+        let there =
+          answers-in-memory words it its_sound (ap (λ (own : Thread). own.kernel_read) here.has_own) gives own its_asking its_task
+            told in
+        let parts = (q.threads id).kernel_read ++ reads_for (own_number number) (view q id) in
+        going false there (is-active here refl)
+          (ap (λ (r : Process). r.fate) told.is_after ∙ it.goes_on.1) (λ never. absurd (false≢true never))
+          (from-answer {result = told.result} (still-between between told.is_back.is_asking) told.is_back.are_words.0
+            told.is_back.is_result
+            (record {
+              has_task = there.is_there;
+              has_own =
+                  ap (λ (r : Process). r.threads id) told.is_after ∙ at-its-own q.threads id (running_at told.now parts)
+                  ∙ ap (λ registers. running_at registers parts) told.is_back.registers;
+            }))
+
+    -- **Or to end the process.**
+    from-ending : {now : State} {p : Process} {s : Registers}
+        → IsBetween host.image number before s
+        → IsAt id now p (in_kernel before service (serving_phase service)) (serving_at s (own_number number))
+        → ends service ≡ true
+        → Place host first (Agrees host) id false now p
+    unfolding words-run
+    from-ending between at last = inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let words : WordsRun host.image = words-run in
+        let (status, is) = what-ends service last in
+        let ended =
+          (ends-all words q id before number status (asks_for ∙ ap some is) (at-call {q = q} between here.has_own) (it.holds id)
+            it.goes_on.1 (ap (λ (own : Thread). own.doing) here.has_own)).1 turn.after turn.step in
+        ends-call it
+          (at-entered ends (λ _. refl) last here.has_task ∙ ap (λ service. in_kernel before service entered) is) ended
+          (ends-last own is)
+
+    from-linux : {now : State} {p : Process} {s : Registers}
+        → IsBetween host.image number before s
+        → IsAt id now p (in_kernel before service (serving_phase service)) (serving_at s (own_number number))
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id false now p
+    from-linux between at empty = elim (either (comes_back service || tells service) (ends service) two) [
+      | inl others ↦ elim (either (comes_back service) (tells service) others) [
+        | inl comes ↦ from-serving between at empty comes
+        | inr gives ↦ from-telling between at gives
+      ]
+      | inr last ↦ from-ending between at last
+    ]
+
+    -- What Linux reads and fills for the call, the machine's kernel uses too.
+    serving-there : {q : Process} {s : Registers}
+        → AtCall host.image number before s
+        → q.threads id ≡ serving_at s (own_number number)
+        → Faces {processor = processor_of arm64_program abi} (in_kernel before service (serving_phase service)) q id
+    unfolding words-run
+    serving-there {q} {s} its_asking is =
+        let task = in_kernel before service (serving_phase service) in
+        let words : WordsRun host.image = words-run in
+        let here : Process = record q { threads = λ _. serving_at s (own_number number) } in
+        let is_open : not (is_answered {processor = processor_of arm64_program abi} task) ≡ true = still-open service in
+        serving-faces {task = task} refl (serving-awake {abi = abi} before service) is
+          (λ a used.
+            (and-eq-true_iff _ _).1 (is_open, or-left (kernel_reads service a) (kernel_writes service a)
+              (reads-asked {image = host.image} words {p = here} {id = id} its_asking own a used)))
+          (λ a used. elim (fills-asked {image = host.image} words {p = here} {id = id} its_asking own) [
+            | inl same_parts ↦
+                or-left _ _ ((and-eq-true_iff _ _).1 (is_open,
+                  answer-asked {image = host.image} words {p = here} {id = id} its_asking own a
+                    (subst (λ parts. is_among parts a ≡ true) same_parts used)))
+            | inr discards_it ↦
+                or-right _ _
+                  (ap (λ service. is_discarding {processor = processor_of arm64_program abi}
+                      (in_kernel before service (serving_phase service)) a) discards_it.is_service
+                    ∙ discards_it.are_gone a used)
+          ])
+      where
+        still-open : (service : Service)
+            → not (is_answered {processor = processor_of arm64_program abi} (in_kernel before service (serving_phase service))) ≡ true
+        still-open service = elim (which-phase service) [
+          | inl is ↦
+              ap (λ phase. not (is_answered {processor = processor_of arm64_program abi} (in_kernel before service phase))) is
+          | inr (_, is) ↦
+              ap (λ service. not (is_answered {processor = processor_of arm64_program abi}
+                (in_kernel before service (serving_phase service)))) is
+        ]
+
+    -- **The thread is at the `svc`, and none of its stores waits.** Its next step is where Linux begins the call, and the machine
+    -- leaves the piece's first word.
+    from-svc : {now : State} {p : Process} {s : Registers}
+        → IsBetween host.image number before s
+        → IsAt id now p (ready before) (running_at s [])
+        → stores_waiting p id ≡ []
+        → Place host first (Agrees host) id true now p
+    unfolding words-run
+    from-svc {s = s} between at empty = inside λ turn.
+        let m = turn.middle in
+        let q = turn.before in
+        let r = turn.after in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let landed = landed-kept turn.kept empty in
+        let its_sound = stays-sound sound turn.is_reached in
+        let words : WordsRun host.image = words-run in
+        let its_asking = at-call {q = q} between here.has_own in
+        let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+        let service_own : Thread = serving_at s (own_number number) in
+        let is_after : r ≡ record q { threads = assigned q.threads id service_own } =
+          (enters-its-call words q id before number service asks_for two its_asking (it.holds id)
+            (permits-any it id its_sound here.has_task is_service (given-call host.image before number asks_for)) it.goes_on.1
+            running
+            (asks-linux {q = q} {id = id} (subst⁻¹ (λ (own : Thread). IsBetween host.image number before own.registers) here.has_own between)
+              (it.holds id) landed)
+            (call-apart it its_sound {id = id} {before = before} {service = service} here.has_task is_service running
+              {image = host.image} {number = number} words own two its_asking landed)).1 r turn.step
+          ∙ ap (λ (own : Thread).
+              record q { threads = assigned q.threads id (record own { doing = Doing.serving (own_number number) }) }) here.has_own in
+        let task : Task (processor_of arm64_program abi) = in_kernel before service entered in
+        let steps : ProcessSteps host m (advancing id ∷ []) (with_task m id task) =
+          subst (λ service. ProcessSteps host m (advancing id ∷ []) (with_task m id (in_kernel before service entered)))
+            (found-itself (seen_by m.memory id) service two) (enters-piece it id here.has_task is_service) in
+        let asked =
+          changes-task it id task (λ never. false≢true (ap is_away (sym here.has_task ∙ never))) steps
+            (running-faces {task = task} refl (entered-awake {abi = abi} before service) here.has_own
+              (λ _ never. absurd (false≢true never))) in
+        let enters = along asked.0 asked.1 steps in
+        let then_reached : Reached host first (Agrees host) enters.next = then-reached turn.is_reached steps in
+        let begins : Carries host enters.next q (record q { threads = assigned q.threads id service_own }) id
+              (in_kernel before service (serving_phase service)) =
+          elim (which-phase service) [
+            | inl is ↦
+                subst (λ phase. Carries host enters.next q (record q { threads = assigned q.threads id service_own }) id
+                    (in_kernel before service phase)) (sym is)
+                  (changes-own enters.shared id service_own task enters.next.tasks
+                    (λ never. false≢true (ap is_away (sym enters.is_there ∙ never))) enters.is_there (λ _ _. refl)
+                    ProcessSteps.stays
+                    (subst (λ phase. Faces {processor = processor_of arm64_program abi} (in_kernel before service phase)
+                        (record q { threads = assigned q.threads id service_own }) id) is
+                      (serving-there {q = record q { threads = assigned q.threads id service_own }} between.is_at
+                        (at-its-own q.threads id service_own)))
+                    (λ never. absurd (false≢true never))).0
+            | inr (part, is) ↦
+                let holds = it.holds id in
+                let same_after = after-seen {q = q} {id = id} {before = before} service_own landed it.goes_on.1 in
+                subst (λ r. Carries host enters.next q r id (in_kernel before service (serving_phase service))) same_after
+                  (subst (λ service. Carries host enters.next q
+                      (after_own q id service_own (record (view q id) { registers = before })) id
+                      (in_kernel before service (serving_phase service))) (sym is)
+                    (starts-discard enters.shared (stays-sound sound then_reached) {id = id} {before = before} landed service_own
+                      {part = part} (enters.is_there ∙ ap (λ service. in_kernel before service entered) is)
+                      (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+                      (subst (λ service. Faces {processor = processor_of arm64_program abi}
+                          (in_kernel before service (serving_phase service))
+                          (after_own q id service_own (record (view q id) { registers = before })) id) is
+                        (serving-there {q = after_own q id service_own (record (view q id) { registers = before })} between.is_at
+                          (at-its-own q.threads id service_own)))
+                      refl))
+          ] in
+        let whole = then-carries enters
+              (subst⁻¹ (λ r. Carries host enters.next q r id (in_kernel before service (serving_phase service))) is_after
+                begins) in
+        going false whole (is-active here refl) (ap (λ (r : Process). r.fate) is_after ∙ it.goes_on.1)
+          (λ _. or-left _ _ (or-left _ _ ((eqb-eq-true_iff id id).1 refl)))
+          (from-linux between
+            (record {
+              has_task = whole.is_there;
+              has_own = ap (λ (r : Process). r.threads id) is_after ∙ at-its-own q.threads id service_own;
+            })
+            (ap (λ (r : Process). stores_waiting r id) is_after ∙ landed))
+
+    -- ## Before Linux is asked
+
+    -- **The thread is at the barrier before the `svc`.** It gets past it only once its stores have landed.
+    from-barrier : (s : Registers) (parts : List Range) (now : State) (p : Process)
+        → IsBefore host.image number before s
+        → IsAt id now p (ready before) (running_at s parts)
+        → ((a : ℕ) → is_among parts a ≡ true → is_pinned {processor = processor_of arm64_program abi} (ready before) a ≡ true)
+        → Place host first (Agrees host) id true now p
+    from-barrier s _ _ _ near at _ = inside λ turn.
+        let q = turn.before in
+        let it = turn.shared in
+        let here = at-kept turn.kept (λ _. refl) at in
+        let running : doing_of q id ≡ Doing.running = ap (λ (own : Thread). own.doing) here.has_own in
+        let passed =
+          passes-barrier (subst⁻¹ (λ (own : Thread). IsBefore host.image number before own.registers) here.has_own near)
+            (it.holds id) running turn.step in
+        let run = stands-by {task = ready before} refl (λ _. refl) {registers = next s} it here.has_task
+              (λ _ never. absurd (false≢true never))
+              (passed.is_after
+                ∙ ap (λ (own : Thread). record q { threads = assigned q.threads id (running_at (next own.registers) []) })
+                    here.has_own) in
+        going true run.there (is-active here refl) run.goes_on (λ _. or-right _ _ refl)
+          (from-svc
+            (subst (λ (own : Thread). IsBetween host.image number before (next own.registers)) here.has_own passed.is_between)
+            (record { has_task = run.there.is_there; has_own = run.has_own })
+            (ap (λ (r : Process). stores_waiting r id) passed.is_after ∙ passed.has_landed))
+
+    mod _ (ordered : ORDERS_LOADS ≡ true) (there : IsThere host.image before.pc (call number)) (fits : before.pc + 160 < 2 ^ 64)
+        {now : State} {p : Process} (it : Agrees host now p) (at : now.tasks id ≡ ready before)
+        (is : registers_of p id ≡ before) (running : doing_of p id ≡ Doing.running) where
+      comes-near : Quietly arm64_chip host.image (IsBefore host.image number before) before
+      unfolding words-run
+      comes-near = gets-before ordered ((words-run {image = host.image}).is_served {s = before} asks_for) there fits
+
+      -- **The thread stands at the piece's first word.**
+      pub through-call : Place host first (Agrees host) id true now p
+      through-call =
+          let parts = (p.threads id).kernel_read in
+          let here : p.threads id ≡ running_at before parts =
+            ap (λ registers. record (p.threads id) { registers = registers }) is
+            ∙ ap (λ doing. record { registers = before; doing = doing; kernel_read = parts }) running in
+          ahead {task = ready before} refl (λ _. refl) comes-near from-barrier (record { has_task = at; has_own = here })
+            (λ a used.
+              ap (λ task. is_pinned {processor = processor_of arm64_program abi} task a) (sym at)
+              ∙ (it.faces id).reads a (more-parts parts _ a used))
+
+      -- Its first step starts no other thread.
+      pub first-bears-none : {q : Process} → Step p (Mover.by_thread id) q → (child : ThreadId) → IsBorn child p q → ⊥
+      first-bears-none {q} step child = by comes-near
+        where
+          by : Quietly arm64_chip host.image (IsBefore host.image number before) before → IsBorn child p q → ⊥
+          by (settles near) =
+              bears-none {id = id} running
+                (ap (λ (r : Process). r.threads)
+                  (passes-barrier (subst⁻¹ (IsBefore host.image number before) is near) (it.holds id) running step).is_after)
+          by (waits may _ _) =
+              let nothing : ℕ → Bool = λ _. false in
+              let (i, next, access) = may nothing nothing (seen_by p.memory id) in
+              let made = no-access i before (access_of i before) (access-has_bytes i before) access in
+              bears-none {id = id} running
+                (ap (λ (r : Process). r.threads)
+                  (one-step {q = p} {id = id} (subst⁻¹ (λ s. IsNext host.image s i) is next)
+                    (subst⁻¹ (λ s. access_of i s ≡ none) is made) (it.holds id) running step).is_after)
