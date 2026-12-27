@@ -130,7 +130,7 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 
 ### Phase 5: What real programs still need. Release 0.2
 
-Phase 6 has begun beside this. But starting a program adds a service that every system has to provide, so step 1 comes before the interface for systems is final.
+Phase 6 has begun beside this. But starting a program adds a service that every system has to provide, so step 1 comes before the interface for systems is final. The release also has the files for ARM64 Linux from Phase 6. A program with one thread can have a verdict there.
 
 1. **Start other programs,** with pipes, an exit status, a time limit and a way to stop them. On x86-64 Linux `process::Command` does all that. Stopping a program with all that it started needs Linux 6.9 (`L55`). It follows [the proposal](https://github.com/anthropics/rattle/issues/224) of a single operation, while `fork` and `execve` stay refused (`rattle/logic/linux/calls/src/Calls.antt`). The proof covers the parent. The started program stays outside it, which the verdict says, so tests check that the right one ran.
 2. **Contracts for the library.** A count over 237 public projects gives the order: reads that come back short and random bytes, then numbers to and from bytes, which 110 of them wrote themselves, then small gaps beside functions that are exact already, and whole files last. Comparisons in the Rust dialect, which came before those, are a stated limit (`L31`). The functions of iterators and maps that projects call most say what they return already, except for the dialect's maps. Test each new contract by planting small bugs in its function with `rattle-mutate`. Prove what is cheap in the 12 library modules that rule out a verdict today, and state the rest in one place.
@@ -142,6 +142,8 @@ Phase 6 has begun beside this. But starting a program adds a service that every 
 **Exit test:** every listed project that upstream's compiler can build also builds with ours or has a tested way to adapt, and no Rust library that worked is lost. Fresh agents with only the guide write and prove a tool that starts other programs, a network service and a program with threads. Whatever the library or the compiler lacked for that is fixed, or is a stated limit.
 
 ### Phase 6: The two adapters, with ARM64 plugged in. Release 0.3
+
+Release 0.2 already has the files for ARM64 Linux. What is left of this phase is the Mac: the compiler has to run there, and the tests of the exit test have to pass.
 
 1. Move the interface files to a neutral folder and take x86 and Linux details out of shared code. Programs built for x86-64 have to stay identical byte for byte, which shows that this step only moved code.
 2. Look at both ARM ports again, since they change daily. Then bring in the ARM64 generator and its proofs from `roscopeco/rattle` with credit. It replaces 118 files. About 70 belong to the two adapters, and the rest show where x86 leaks into shared code, so each of those leaks gets fixed at its source.
