@@ -1,0 +1,42 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Loops that fill.
+
+ghost { from native.List use replicate };
+
+#[total]
+pub fn pad(out: &mut Vec<u8>, text: &[u8], width: usize)
+    ensures { out.new ≡ (out.old ++ text.now) ++ replicate (width - length text.now) 32 }
+{
+    out.extend_from_bytes(text);
+    let mut size = text.len();
+    while size < width {
+        out.push(b' ');
+        size += 1;
+    }
+}
+
+#[total]
+pub fn fill(count: usize, value: u32) -> Vec<u32>
+    ensures { result ≡ replicate count value }
+{
+    let mut all = Vec::new();
+    for _turn in 0..count {
+        all.push(value);
+    }
+    all
+}
+
+#[total]
+pub fn fill_down(count: usize, value: u32) -> Vec<u32>
+    ensures { result ≡ replicate count value }
+{
+    let mut all = Vec::new();
+    let mut left = count;
+    while left > 0 {
+        all.push(value);
+        left -= 1;
+    }
+    all
+}

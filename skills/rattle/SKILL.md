@@ -177,7 +177,7 @@ A crate that exports no `default_tactic` has `auto`, so it needs no `proofs/Lib.
 - The modules `needs`, `given`, `goals`, `contracts` and `types` are generated, and no file has their text, so don't search for it. Errors show their names: `record { zzz = tt }` lists a record's fields, and importing `f-zzz` lists names that begin alike.
 - A `pub` lemma with a function's name counts as its answer, so name lemmas apart.
 - After an `if` or a `match` joins, split on it: `elim known.if-x-y.branch [ inl way ↦ .. | inr way ↦ .. ]`, or `known.match-e.branch`. An arm's own facts are `way.STEP.FIELD`. Indent the arms if they take several lines.
-- Tactics do no induction. Prove the fact about your spec as a lemma, by cases and a recursive call, and add it to `default_tactic`. It has to be `pub`, and above that line:
+- Tactics do no induction. Prove the fact about your spec as a lemma, by cases and a recursive call, and add it to `default_tactic`. That is often all that a goal still needs if it joins the promises of several calls, or if each arm of a `match` is one lemma away. The lemma has to be `pub`, and above that line:
 
 ```antt
 pub below-append : (limit : ℕ) (xs ys : List ℕ) → below limit (xs ++ ys) ≡ below limit xs ++ below limit ys

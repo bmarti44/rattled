@@ -1,15 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `chunk_is` and `put_there`.
+-- Changed by the Rattled project: `chunk_is`, `put_there`, `front_and_rest`, `fill_next`, `fill_pushed`, `take_least` and `drop_least`.
 
 -- Facts about lists that callers of slices and vectors need.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use still_member
 from Rattle.core.specs.Sequences.Slice use HasAt
-from native.List use drop, get_elem?, get_or, length, replicate, take, take_left
+from native.List use
+    drop, drop-nil, get_elem?, get_or, length, lengths, replicate, take, take-append-drop,
+    take-take, take_left, take_of_length-le
 from std.Bool use Bool, ◌&&◌
-from std.List use List, Memᴰ, Permᴰ, [], all, map, ◌++◌, ◌∷◌
+from std.List use List, Memᴰ, Permᴰ, [], all, append_assoc, map, ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
@@ -29,6 +31,37 @@ mod _ {A : Type 0} where
   at_replicate zero _ _ below = absurd (omega only below)
   at_replicate (suc _) zero _ _ = refl
   at_replicate (suc count) (suc i) x below = at_replicate count i x (omega only below)
+
+  -- What a loop that fills up to a length has left to do, before and after a turn.
+  pub fill_next : (count done : ℕ) (x : A)
+      → done < count → replicate (count - done) x ≡ [ x ] ++ replicate (count - (done + 1)) x
+  unfolding replicate
+  fill_next count done x more = ap (λ n. replicate n x) {y = suc (count - (done + 1))} (omega only more)
+
+  -- The same where a `push` stands before it. `auto` has only this one, since few places fit it. `fill_next` fits each
+  -- `replicate` of a difference, also in its own result, and so cost other code its proofs.
+  pub fill_pushed : (list : List A) (count done : ℕ) (x : A)
+      → done < count → (list ++ [ x ]) ++ replicate (count - (done + 1)) x ≡ list ++ replicate (count - done) x
+  fill_pushed list count done x more =
+      append_assoc list [ x ] (replicate (count - (done + 1)) x) ∙ ap (λ it. list ++ it) (sym (fill_next count done x more))
+
+  -- What `strip_prefix` says if the prefix was there. With `take_left` it proves that of a `str`.
+  pub front_and_rest : (len : ℕ) (whole front : List A) → take len whole ≡ front → whole ≡ front ++ drop len whole
+  front_and_rest len whole front is = sym (take-append-drop len whole) ∙ ap (λ it. it ++ drop len whole) is
+
+  -- ---- Cut at the lesser of a length and a number. These fit each `take` and `drop`, so in `auto` they cost other
+  -- code its proofs.
+
+  pub take_least : (count : ℕ) (list : List A) → take (min (length list) count) list ≡ take count list
+  take_least count list =
+      sym (take-take (length list) count list) ∙ take_of_length-le (take count list) (omega lengths)
+
+  pub drop_least : (count : ℕ) (list : List A) → drop (min (length list) count) list ≡ drop count list
+  drop_least zero list = grind
+  drop_least (suc count) [] = drop-nil (min 0 (suc count))
+  drop_least (suc count) (first ∷ rest) =
+      let is : min (length (first ∷ rest)) (suc count) ≡ suc (min (length rest) count) = omega in
+      ap (λ n. drop n (first ∷ rest)) is ∙ drop_least count rest
 
   -- ---- A `pop` after a `push`. The position is any number, so that a tactic can match it.
 

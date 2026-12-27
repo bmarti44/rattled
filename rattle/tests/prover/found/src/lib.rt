@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Goals that first users had to answer by hand. The default tactic proves each one: `proofs/` has only
+//! invariants, the names of lemmas that the guide lists, and what a function's own spec needs.
+
+#![targets("64-bit")]
+
+mod cuts;
+mod joined;
+mod lists;
+mod polls;
+mod prefixes;

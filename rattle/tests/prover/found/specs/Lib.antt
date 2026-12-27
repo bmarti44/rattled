@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+pub from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use
+    Err, List, Ok, Result, Some, [], cond, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.found.types use NoSign, TooLong, joined-Fault as Fault
+
+abbrev pub IsText : List ℕ → Type 0
+IsText line = IsUtf8 line
+
+abbrev pub written : ℕ → List ℕ
+written value = 43 ∷ value ∷ []
+
+abbrev pub read : List ℕ → Result ℕ Fault
+read [] = Err NoSign
+read (_ ∷ []) = Err NoSign
+read (sign ∷ value ∷ []) = cond (eqb sign 43) (Ok value) (Err NoSign)
+read (_ ∷ _ ∷ _ ∷ _) = Err TooLong
+
+-- A line is a value exactly if it is text and is written so.
+abbrev pub Parses : List ℕ → Result ℕ Fault → Type 0
+Parses line (Ok value) = IsUtf8 line × (line ≡ written value)
+Parses line (Err _) = IsUtf8 line → (value : ℕ) → line ≢ written value
+
+abbrev pub AreParts : List ℕ → List (ℕ × ℕ) → Type 0
+AreParts _ [] = ⊤
+AreParts items (part ∷ rest) = (get_elem? items part.0 ≡ Some part.1) × AreParts items rest

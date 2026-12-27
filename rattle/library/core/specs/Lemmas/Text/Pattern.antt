@@ -1,22 +1,37 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `front_is` and `has_front`.
 
 -- For searches of a text.
 
 from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use front_and_rest
 from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp, text_eq
 from Rattle.core.specs.Text.Str.Pattern use Implies, Matcher, Strips, another, nothing
-from native.List use length
+from native.List use drop, length, take, take_left
 from std.Bool use true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌↔◌
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 pub same_bytes : (xs ys : List ℕ) → (list_eq (λ x y. is_eq (nat_cmp x y)) xs ys ≡ true) ↔ (xs ≡ ys)
 same_bytes [] [] = (λ _. refl, λ _. refl)
 same_bytes [] (_ ∷ _) = grind
 same_bytes (_ ∷ _) [] = grind
 same_bytes (_ ∷ xs) (_ ∷ ys) = grind only (same_bytes xs ys)
+
+-- ---- What `strip_prefix` of a slice of numbers says: the whole is the prefix and the rest, or never is.
+
+pub front_is : (len : ℕ) (whole front : List ℕ)
+    → list_eq (λ x y. is_eq (nat_cmp x y)) (take len whole) front ≡ true
+    → whole ≡ front ++ drop len whole
+front_is len whole front same = front_and_rest len whole front ((same_bytes (take len whole) front).0 same)
+
+pub has_front : (len : ℕ) (front rest : List ℕ)
+    → len ≡ length front
+    → list_eq (λ x y. is_eq (nat_cmp x y)) (take len (front ++ rest)) front ≡ true
+has_front len front rest is =
+    (same_bytes (take len (front ++ rest)) front).1 (ap (λ n. take n (front ++ rest)) is ∙ take_left front rest)
 
 pub text_eq-eq : (xs ys : List ℕ) → (text_eq xs ys ≡ true) ↔ (xs ≡ ys)
 text_eq-eq [] [] = (λ _. refl, λ _. refl)

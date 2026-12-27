@@ -1,0 +1,75 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Goals that are one lemma away, once the results of calls are put in: `reads`, `reads_back` and
+//! `parts-append` are in this module's default tactic.
+
+#[derive(Clone, Copy)]
+pub enum Fault {
+    NotText,
+    NoSign,
+    TooLong,
+}
+
+#[total]
+fn read(line: &[u8]) -> Result<u8, Fault>
+    ensures { result ≡ specs.read line.now }
+{
+    if line.len() != 2 || line[0] != b'+' {
+        return Err(if line.len() > 2 { Fault::TooLong } else { Fault::NoSign });
+    }
+    Ok(line[1])
+}
+
+/// Each arm is one lemma away.
+#[total]
+pub fn parse(line: &[u8]) -> Result<u8, Fault>
+    ensures { specs.Parses line.now result }
+{
+    match str::from_utf8(line) {
+        Ok(_) => read(line),
+        Err(_) => Err(Fault::NotText),
+    }
+}
+
+#[total]
+pub fn write(value: u8) -> Vec<u8>
+    ensures { result ≡ specs.written value }
+{
+    let mut line = Vec::new();
+    line.push(b'+');
+    line.push(value);
+    line
+}
+
+/// `parse` speaks of the slice, and `write` of the vector.
+#[total]
+pub fn again(value: u8) -> Result<u8, Fault>
+    requires { specs.IsText (specs.written value) }
+    ensures { result ≡ Ok value }
+{
+    parse(&write(value))
+}
+
+/// The numbers of items, each with the item.
+#[total]
+fn some_parts(items: &[u32]) -> Vec<(usize, u32)>
+    ensures { specs.AreParts items.now result }
+{
+    let mut parts = Vec::new();
+    if items.len() > 0 {
+        parts.push((0, items[0]));
+    }
+    parts
+}
+
+/// Joins what two callees promise.
+#[total]
+pub fn all_parts(items: &[u32]) -> Vec<(usize, u32)>
+    ensures { specs.AreParts items.now result }
+{
+    let mut one = some_parts(items);
+    let mut others = some_parts(items);
+    others.append(&mut one);
+    others
+}

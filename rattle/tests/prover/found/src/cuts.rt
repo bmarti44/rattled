@@ -1,0 +1,27 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Cuts at the lesser of a length and a number.
+
+ghost { from native.List use drop, take };
+
+#[total]
+pub fn start_of(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ take 200 text.now }
+{
+    text.split_at(text.len().min(200)).0
+}
+
+#[total]
+pub fn first_of(items: &[u32], most: usize) -> &[u32]
+    ensures { result.now ≡ take most items.now }
+{
+    &items[..most.min(items.len())]
+}
+
+#[total]
+pub fn rest_of(items: &[u32], most: usize) -> &[u32]
+    ensures { result.now ≡ drop most items.now }
+{
+    items.split_at(items.len().min(most)).1
+}

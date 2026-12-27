@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! `poll` asks that the answers in its request are zero.
+
+use std::os::linux;
+
+#[partial]
+#[unconfined]
+pub fn is_ready(descriptor: u32) -> bool {
+    let [a, b, c, d] = descriptor.to_le_bytes();
+    let mut entry = [a, b, c, d, 1, 0, 0, 0];
+    linux::poll(&mut entry, 1, 0) > 0
+}
+
+#[partial]
+#[unconfined]
+pub fn wait_for_either(milliseconds: u32) -> bool {
+    let mut entries = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0];
+    linux::poll(&mut entries, 2, milliseconds) > 0
+}

@@ -1,0 +1,28 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.found.crate.given use lists-fill-given, lists-fill_down-given, lists-pad-given
+from RattleGenerated.Prelude use length, ◌++◌, ◌-◌, ◌≡◌
+from native.List use replicate
+
+abbrev pub lists-pad {𝓁} : lists-pad-given {𝓁, _}
+lists-pad = record {
+  loop-size = λ now.
+      now.out.old ++ replicate (now.width - now.size) 32
+        ≡ (now.args.out.old ++ now.text.now) ++ replicate (now.width - length now.text.now) 32;
+  loop-size-measure = λ now. now.width - now.size;
+}
+
+abbrev pub lists-fill {𝓁} : lists-fill-given {𝓁, _}
+lists-fill = record {
+  loop-_turn = λ now. now.all ++ replicate (now.count - now._turn) now.value ≡ replicate now.count now.value;
+}
+
+abbrev pub lists-fill_down {𝓁} : lists-fill_down-given {𝓁, _}
+lists-fill_down = record {
+  loop-left = λ now. now.all ++ replicate now.left now.value ≡ replicate now.count now.value;
+  loop-left-measure = λ now. now.left;
+}

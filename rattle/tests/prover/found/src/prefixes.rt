@@ -1,0 +1,28 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What is left after a word that a line begins with.
+
+#[total]
+pub fn after<'a>(line: &'a [u8], word: &[u8]) -> Option<&'a [u8]>
+    ensures found { (rest : specs.RefValue (List ℕ)) → result ≡ Some rest → line.now ≡ word.now ++ rest.now }
+    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ word.now ++ rest }
+{
+    line.strip_prefix(word)
+}
+
+#[total]
+pub fn key(line: &[u8]) -> Option<&[u8]>
+    ensures found { (key : specs.RefValue (List ℕ)) → result ≡ Some key → line.now ≡ (71 ∷ 69 ∷ 84 ∷ 32 ∷ []) ++ key.now }
+    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ (71 ∷ 69 ∷ 84 ∷ 32 ∷ []) ++ rest }
+{
+    line.strip_prefix(b"GET ")
+}
+
+#[total]
+pub fn after_text<'a>(line: &'a str, word: &str) -> Option<&'a str>
+    ensures found { (rest : specs.RefValue (List ℕ)) → result ≡ Some rest → line.now ≡ word.now ++ rest.now }
+    ensures none { result ≡ None → (rest : List ℕ) → line.now ≢ word.now ++ rest }
+{
+    line.strip_prefix(word)
+}

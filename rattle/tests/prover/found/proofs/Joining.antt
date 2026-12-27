@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the specs of `joined` say of each other.
+
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, [], cond, eqb, refl, true, false, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.found.specs use AreParts, Parses, read, written
+from Rattle.found.types use NoSign, joined-Fault as Fault
+
+pub reads : (line : List ℕ) → IsUtf8 line → Parses line (read line)
+reads [] _ = λ _ _. grind
+reads (_ ∷ []) _ = λ _ _. grind
+reads (sign ∷ value ∷ []) text = go (eqb sign 43) refl
+  where
+    go : (is : Bool) → eqb sign 43 ≡ is → Parses (sign ∷ value ∷ []) (cond is (Ok value) (Err NoSign))
+    go true e = (text, grind only e)
+    go false e = λ _ _. grind only e
+reads (_ ∷ _ ∷ _ ∷ _) _ = λ _ _. grind
+
+pub reads_back : (value : ℕ) (result : Result ℕ Fault)
+    → IsUtf8 (written value) → Parses (written value) result → result ≡ Ok value
+reads_back value (Ok other) _ (_, same) = grind only same
+reads_back value (Err _) text never = absurd (never text value refl)
+
+pub parts-append : (items : List ℕ) (xs ys : List (ℕ × ℕ))
+    → AreParts items xs → AreParts items ys → AreParts items (xs ++ ys)
+parts-append _ [] _ _ more = more
+parts-append items (_ ∷ xs) ys (first, rest) more = (first, parts-append items xs ys rest more)

@@ -1,17 +1,19 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `take_least` and `drop_least` are in `core`, and passed on here.
 
 -- For code that reads and writes.
 
-from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
+pub from Rattle.core.specs.Lemmas.Lists use drop_least, take_least
 from Rattle.std.specs.System.Io.Memory use overwrite
 from Rattle.std.specs.System.Io.Streams use Moving, Steps, lacks, no_step, one_more, through
 from native.Bool use eqb
 from native.List use
-    drop, drop-append, drop-drop, drop-nil, drop_left, drop_of_length-le, get_elem?, length,
+    drop, drop-append, drop-drop, drop_left, drop_of_length-le, get_elem?, length,
     lengths, replicate, replicate-append-replicate, set, take, take-append-drop, take-append_of_le,
-    take-take, take_left, take_of_length-le
+    take_left, take_of_length-le
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -19,20 +21,6 @@ from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Lists
-
-pub take_least :
-    (count : ℕ) (bytes : List ℕ) → take (min (length bytes) count) bytes ≡ take count bytes
-take_least count bytes =
-    sym (take-take (length bytes) count bytes)
-    ∙ take_of_length-le (take count bytes) (omega lengths)
-
-pub drop_least :
-    (count : ℕ) (bytes : List ℕ) → drop (min (length bytes) count) bytes ≡ drop count bytes
-drop_least zero bytes = grind
-drop_least (suc count) [] = drop-nil (min 0 (suc count))
-drop_least (suc count) (byte ∷ rest) =
-    let is : min (length (byte ∷ rest)) (suc count) ≡ suc (min (length rest) count) = omega in
-    ap (λ n. drop n (byte ∷ rest)) is ∙ drop_least count rest
 
 pub has_first :
     (bytes : List ℕ) (byte : ℕ) → get_elem? bytes 0 ≡ some byte → bytes ≡ byte ∷ drop 1 bytes
