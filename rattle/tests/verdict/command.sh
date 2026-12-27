@@ -15,6 +15,8 @@ package=tests/prover/axioms/classical # a small program whose proof uses three a
 passes() {
   gives "//$package" "axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"
   grep -qF "no undefined behavior, no input or output but what a panic prints, and what" "$work/output"
+  grep -qF "target: x86_64-linux, as the compiler says" "$work/output"
+  grep -qF '"RattleLanguage.Target.x86_64" = record {pointer_size = ' "build/verdicts/$package/classical.verdict/classical.verdict.claim"
   status=0
   "build/verdicts/$package/classical.verdict/classical" || status=$?
   [ $status = 10 ]

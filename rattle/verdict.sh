@@ -156,6 +156,8 @@ mapfile -t rests_on < "$made.verdict.rests_on"
 # What the rules of the program and of the crates in it chose. No option can, since this command takes none.
 settings=$(sed 's/^/  /' "$made.verdict.settings") || refuse "the rules don't say which settings the crates have"
 [ "$module" = "$here" ] || [[ ${rests_on[0]} == */external/rattle+/rattle ]] || refuse "its rules are of another Rattled"
+compiled_for=$("$root/${rests_on[0]}" --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-9]+),.*/\1/p')
+[ -n "$compiled_for" ] || refuse "the compiler doesn't say which target it is for"
 
 # If a step needs another attempt, AnTT checks what that accepts once more in a folder run-N inside the step's own, and
 # the compiler's yes rests on that. antt-core reads only a folder's own files and long/, so it would check others. In
@@ -221,8 +223,8 @@ unlisted=$(grep -vxF -e none -f "$listed.names" <<< "$used" | paste -sd' ' || tr
 [ -z "$unlisted" ] || refuse "the proof rests on axioms that aren't listed: $unlisted"
 
 # The theorem's statement, with each definition that it goes through, as the kernels have it. The logic's own are as
-# hashes, by name. The program's code isn't there: the promise is about it, so a change to it alone changes at most the
-# list of crates in the last definition.
+# hashes, by name, but for the record of the target. The program's code isn't there: the promise is about it, so a change
+# to it alone changes at most the list of crates in the last definition.
 mkdir "$work/kept" "$work/parts"
 claim=$work/kept/$program.verdict.claim
 awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
@@ -230,6 +232,7 @@ awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
   !reading { next }
   { sub(/\n-- it rests on .*/, ""); match($0, /"[^"]*"/); name = substr($0, RSTART, RLENGTH) }
   name ~ /^"Quoted-/ { next }
+  index($0, name " : \"RattleLanguage.Target.Target\"\n") == 1 { print $0 "\n"; next }
   name ~ /^"(Prim|native|std|Rattle[A-Z][A-Za-z]*)\./ {
     file = parts sprintf("%06d", ++last)
     print > file
@@ -239,6 +242,7 @@ awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
   }
   { print $0 "\n" }' "$work/checked" > "$claim"
 paste -d' ' <(cd "$work/parts" && sha256sum ./* | cut -d' ' -f1) "$work/names" | sort -k2 >> "$claim"
+grep -q '^"[^"]*" : "RattleLanguage\.Target\.Target"$' "$claim" || refuse "the theorem names no target"
 
 promised="no undefined behavior" open="a wrong answer"
 main=$(grep -E "^\"Rattle-${name%%.*}-contracts\.main-guarantee(\.@abbrev)?\" = .* record \{always = " "$claim" || true)
@@ -271,6 +275,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   echo "source: commit $commit"
   [ "$module" = "$here" ] || echo "library, logic and rules: Rattled's, commit $ours"
   echo "compiler: SHA-256 $(hash_of "$root/${rests_on[0]}"), which may be of another commit, and isn't itself verified"
+  echo "target: $compiled_for, as the compiler says, and the formal claim has its record"
   if [ "$program" = "$name" ]; then
     cp "$made" "$work/kept/$name"
     echo "executable: $kept/$name, SHA-256 $(hash_of "$work/kept/$name")"
@@ -291,7 +296,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
-  echo "settings: Linux on x86-64-v3, no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  echo "settings: a processor with x86-64-v3, no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"
