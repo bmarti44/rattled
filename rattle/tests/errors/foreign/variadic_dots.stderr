@@ -1,0 +1,7 @@
+error: `...` isn't supported; in a range write `..=`, and declare a variadic C function with `#[variadic(N)]`, once for each list of arguments, where N of them come before the `...`
+ --> variadic_dots.rt:7:36
+  |
+7 |     fn printf(format: *const u8, ...) -> i32;
+  |                                    ^
+
+found 1 error

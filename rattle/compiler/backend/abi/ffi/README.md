@@ -48,6 +48,8 @@ A variadic function is declared once for each list of arguments. `variadic` says
 
 The number is the declaration's duty, like the types. On Linux a variadic function finds its arguments where any other does, so there a missing mark changes nothing. On macOS they are elsewhere, and without the mark it gets wrong ones.
 
+Nothing can check a pointer that comes from C, as from `dlsym`. If its function is variadic, a call through it passes every argument as a named one, which on macOS is wrong too. Call such a function through a declaration of its own, or through a C function that isn't variadic.
+
 ## Callbacks and exports
 
 ```rattle

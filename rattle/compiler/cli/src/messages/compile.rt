@@ -188,7 +188,7 @@ fn syntax_error(error: syntax::Error) -> String {
 
         Error::UnclosedComment => "this comment is never closed",
         Error::Unsupported(Feature::Ellipsis) =>
-            "`...` isn't supported, in a variadic function or in a range",
+            "`...` isn't supported; in a range write `..=`, and declare a variadic C function with `#[variadic(N)]`, once for each list of arguments, where N of them come before the `...`",
         Error::Unsupported(Feature::Keyword) =>
             "this keyword isn't supported yet; if it is a name, write `r#` before it",
         Error::Unsupported(Feature::RawName) =>

@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Whoever writes C's or Rust's `...` has to learn of the attribute.
+
+unsafe extern "C" {
+    fn printf(format: *const u8, ...) -> i32;
+}
+
+fn main() {}
