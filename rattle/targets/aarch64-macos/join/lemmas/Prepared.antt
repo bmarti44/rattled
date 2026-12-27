@@ -46,7 +46,7 @@ from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, m
 from Rattle.macos_loaded.specs.Lemmas.Started use is_same_image
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Inputs use bounds_symbol
-from Rattle.runtime.specs.Launch use RunsProgram
+from Rattle.runtime.specs.Launch use RunsProgram, max_stack
 from Rattle.runtime.specs.Routines use FillsTables
 from Rattle.runtime_routines.specs.Lemmas.Bounds use with_bounds
 from Rattle.runtime_routines.specs.Lemmas.Bridge use At, HoldsImage
@@ -79,7 +79,10 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Small facts
 
--- The start's code cuts the limit lower than the specification does.
+-- The runtime claims what the claim about a program allows, no more and no less.
+same-largest : max_stack ≡ largest_stack
+same-largest = refl
+
 size-fits : (limit default : ℕ)
     → picked_size limit default ≤ cond (leb limit largest_stack) limit (min default largest_stack)
 size-fits limit default = grind_qf only tt
