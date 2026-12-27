@@ -1,0 +1,177 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a thread sees of its own stores is the same, whether they still wait or not. Nothing here has to be trusted.
+
+from Arm64.Execute use Bytes
+from LinuxThreads.Order use AreItsBytes, bytes_of, each_byte, waits_at
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, any, is_some
+from RattleThreads.Buffers use Patch, Store, no_patch, patched, through
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+pub cond-split : {P : Type 0} (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+cond-split true passes _ = passes refl
+cond-split false _ fails = fails refl
+
+-- What holds of both choices holds of `cond`.
+pub cond-either : {A : Type 0} (P : A → Type 0) (b : Bool) {x y : A} → (b ≡ true → P x) → (b ≡ false → P y) → P (cond b x y)
+cond-either _ true holds _ = holds refl
+cond-either _ false _ otherwise = otherwise refl
+
+pub cond-true : {A : Type 0} {b : Bool} {x y : A} → b ≡ true → cond b x y ≡ x
+cond-true {x = x} {y = y} is = ap (λ b. cond b x y) is
+
+pub cond-false : {A : Type 0} {b : Bool} {x y : A} → b ≡ false → cond b x y ≡ y
+cond-false {x = x} {y = y} is = ap (λ b. cond b x y) is
+
+pub or-parts : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+or-parts true _ never = absurd (false≢true (sym never))
+or-parts false _ is = (refl, is)
+
+-- ## Ranges
+
+pub inside : (start size a : ℕ) → start ≤ a → a < start + size → in_range (range start size) a ≡ true
+inside start size a low high =
+    (and-eq-true_iff _ _).1 ((leb-eq-true_iff start a).1 low, (ltb-eq-true_iff a (start + size)).1 high)
+
+pub is-inside : (start size a : ℕ) → in_range (range start size) a ≡ true → (start ≤ a) × (a < start + size)
+is-inside start size a is =
+    let (low, high) = (and-eq-true_iff _ _).0 is in
+    ((leb-eq-true_iff start a).0 low, (ltb-eq-true_iff a (start + size)).0 high)
+
+pub not-inside : (start size a : ℕ) → (a < start) ⊎ (start + size ≤ a) → in_range (range start size) a ≡ false
+not-inside start size a off =
+    cond-split (in_range (range start size) a)
+      (λ is. let (low, high) = is-inside start size a is in absurd (omega only (off, low, high)))
+      (λ no. no)
+
+-- ## Stores
+
+pub through-append : (first second : List Store) (ram : Bytes)
+    → through (first ++ second) ram ≡ through second (through first ram)
+through-append [] _ _ = refl
+through-append (it ∷ rest) second ram = through-append rest second (patched it.patch ram)
+
+-- Where all of these write what's in `new`, each address that they reach has that.
+each-through : (part : Range) (new : Bytes) (writes : List (ℕ × ℕ))
+    → all (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (new it.0)) writes ≡ true
+    → (old : Bytes) (a : ℕ)
+    → through (each_byte writes) old a ≡ cond (any (λ (it : ℕ × ℕ). eqb a it.0) writes) (new a) (old a)
+each-through _ _ [] _ _ _ = refl
+each-through part new ((at, byte) ∷ rest) are_new old a =
+    let (first, others) = (and-eq-true_iff _ _).0 are_new in
+    let is_new : byte ≡ new at =
+      (eqb-eq-true_iff _ _).0 ((and-eq-true_iff (in_range part at) (eqb byte (new at))).0 first).1 in
+    each-through part new rest others (patched (λ other. cond (eqb other at) (some byte) none) old) a
+    ∙ by_test (eqb a at) (any (λ (it : ℕ × ℕ). eqb a it.0) rest) refl is_new
+  where
+    by_test : (here later : Bool) → eqb a at ≡ here → byte ≡ new at
+        → cond later (new a) (elim (cond here (some byte) none) [ some n ↦ n | none ↦ old a ])
+          ≡ cond (here || later) (new a) (old a)
+    by_test true true _ _ = refl
+    by_test true false here is_new = is_new ∙ ap new (sym ((eqb-eq-true_iff a at).0 here))
+    by_test false true _ _ = refl
+    by_test false false _ _ = refl
+
+-- However often a store that isn't whole writes a byte, its thread sees the same.
+pub bytes-land : (part : Range) (new old : Bytes) (writes : List (ℕ × ℕ))
+    → ((a : ℕ) → in_range part a ≡ false → new a ≡ old a)
+    → AreItsBytes part new writes
+    → through (each_byte writes) old ≡ new
+bytes-land part new old writes same are = fun_ext λ a.
+    each-through part new writes are.are_new old a
+    ∙ cond-split (in_range part a)
+        (λ within. cond-true (are.has_each a within))
+        (λ off.
+          cond-either (λ it. it ≡ new a) (any (λ (it : ℕ × ℕ). eqb a it.0) writes) (λ _. refl) (λ _. sym (same a off)))
+
+-- The simplest way to write them: from the lowest up, once each.
+pub once_each : (count start : ℕ) → Bytes → List (ℕ × ℕ)
+once_each zero _ _ = []
+once_each (suc count) start new = (start, new start) ∷ once_each count (start + 1) new
+
+once-new : (part : Range) (new : Bytes) (count start : ℕ) → part.start ≤ start → start + count ≤ part.start + part.size
+    → all (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (new it.0)) (once_each count start new) ≡ true
+unfolding once_each
+once-new _ _ zero _ _ _ = refl
+once-new part new (suc count) start low high =
+    (and-eq-true_iff _ _).1 (
+      (and-eq-true_iff (in_range part start) (eqb (new start) (new start))).1 (
+        inside part.start part.size start low (omega only high), (eqb-eq-true_iff _ _).1 refl),
+      once-new part new count (start + 1) (omega only low) (omega only high))
+
+pub or-second : (first : Bool) {second : Bool} → second ≡ true → first || second ≡ true
+or-second true _ = refl
+or-second false is = is
+
+once-there : (new : Bytes) (count start a : ℕ) → start ≤ a → a < start + count
+    → any (λ (it : ℕ × ℕ). eqb a it.0) (once_each count start new) ≡ true
+unfolding once_each
+once-there _ zero _ _ low high = absurd (omega only (low, high))
+once-there new (suc count) start a low high = cond-split (ltb start a)
+    (λ is.
+      let above : start < a = (ltb-eq-true_iff _ _).0 is in
+      or-second (eqb a start) (once-there new count (start + 1) a (omega only above) (omega only high)))
+    (λ isn't.
+      let below : a ≤ start = (ltb-eq-false_iff _ _).0 isn't in
+      ap (λ b. b || any (λ (it : ℕ × ℕ). eqb a it.0) (once_each count (start + 1) new))
+        ((eqb-eq-true_iff a start).1 (omega only (low, below))))
+
+pub all-once : (part : Range) (new : Bytes) → AreItsBytes part new (once_each part.size part.start new)
+all-once part new = record {
+  are_new = once-new part new part.size part.start omega omega;
+  has_each = λ a within.
+      let (low, high) = is-inside part.start part.size a within in
+      once-there new part.size part.start a low high;
+}
+
+-- The same of a store that is whole, and of an update.
+pub update-lands : (part : Range) (new old : Bytes)
+    → ((a : ℕ) → in_range part a ≡ false → new a ≡ old a)
+    → patched (bytes_of part new) old ≡ new
+update-lands part new old same = fun_ext λ a. at a (in_range part a) refl
+  where
+    at : (a : ℕ) (b : Bool) → in_range part a ≡ b
+        → elim (cond b (some (new a)) none) [ some n ↦ n | none ↦ old a ] ≡ new a
+    at a true _ = refl
+    at a false off = sym (same a off)
+
+-- ## Landing early
+
+swapped : (one other : Patch) (ram : Bytes)
+    → ((a : ℕ) → is_some (one a) ≡ true → is_some (other a) ≡ false)
+    → patched one (patched other ram) ≡ patched other (patched one ram)
+swapped one other ram apart = fun_ext λ a. at a (one a) (other a) (apart a)
+  where
+    at : (a : ℕ) (first second : Option ℕ) → (is_some first ≡ true → is_some second ≡ false)
+        → elim first [ some n ↦ n | none ↦ elim second [ some n ↦ n | none ↦ ram a ] ]
+          ≡ elim second [ some n ↦ n | none ↦ elim first [ some n ↦ n | none ↦ ram a ] ]
+    at a none none _ = refl
+    at a none (some _) _ = refl
+    at a (some _) none _ = refl
+    at a (some _) (some _) never = absurd (false≢true (sym (never refl)))
+
+lands-early : (older : List Store) (patch : Patch) (ram : Bytes)
+    → ((a : ℕ) → is_some (patch a) ≡ true → waits_at older a ≡ false)
+    → patched patch (through older ram) ≡ through older (patched patch ram)
+lands-early [] _ _ _ = refl
+lands-early (it ∷ rest) patch ram apart =
+    lands-early rest patch (patched it.patch ram) (λ a is. (or-parts _ _ (apart a is)).1)
+    ∙ ap (through rest) (swapped patch it.patch ram (λ a is. (or-parts _ _ (apart a is)).0))
+
+-- Its thread sees the same after a store has passed others.
+pub passing-keeps : (older newer : List Store) (patch : Patch) (ram : Bytes)
+    → ((a : ℕ) → is_some (patch a) ≡ true → waits_at older a ≡ false)
+    → through (older ++ record { patch = no_patch; is_unordered = true } ∷ newer) (patched patch ram)
+      ≡ through (older ++ record { patch = patch; is_unordered = true } ∷ newer) ram
+passing-keeps older newer patch ram apart =
+    through-append older (record { patch = no_patch; is_unordered = true } ∷ newer) (patched patch ram)
+    ∙ ap (through newer) (sym (lands-early older patch ram apart))
+    ∙ sym (through-append older (record { patch = patch; is_unordered = true } ∷ newer) ram)
