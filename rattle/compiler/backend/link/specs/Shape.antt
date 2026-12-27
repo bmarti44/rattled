@@ -1,0 +1,41 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page's size comes from the target's file, and it says what near references need.
+
+-- What bytes the file has, whichever loader reads it: the headers in its first page, and then the body, laid out as
+-- `layout` says, with each section's contents. `Memory` says what Linux makes of it.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.base.specs.Text use Bytes
+from Rattle.limits.specs.TheConstants use MAX_OFFSET
+from Rattle.link.specs.Internal.Bytes use HasAt
+from Rattle.link.specs.Internal.Contents use IsContentsOf
+from Rattle.link.specs.Internal.Elf use body_of, bounds_of, headers
+from Rattle.link.specs.Internal.Layout use IsLayoutOf, address_in
+from Rattle.link.specs.Internal.Sections use padded_total
+from Rattle.link.specs.Link use all_relocations, definitions_of
+from Rattle.link.specs.Types.Layout use Layout
+from Rattle.link.types use Data, Pointers, Rodata, Text
+from Rattle.object.specs.Code use has_near
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use Runtime, Start
+from RattleTarget.Target use page_size
+from std.Bool use true
+from std.List use List
+from std.Path use ◌≡◌
+
+pub record LaidOut (objects : List Object) (file : List ℕ) : Type 0 where
+  pub layout : Layout
+  pub is_layout : IsLayoutOf layout (definitions_of objects)
+  pub reaches : has_near (all_relocations (definitions_of objects)) ≡ true → padded_total layout.sizes ≤ MAX_OFFSET
+  pub pointers : Bytes
+  pub rodata : Bytes
+  pub text : Bytes
+  pub variables : Bytes
+  pub is_pointers : IsContentsOf layout Pointers (definitions_of objects) pointers
+  pub is_rodata : IsContentsOf layout Rodata (definitions_of objects) rodata
+  pub is_text : IsContentsOf layout Text (definitions_of objects) text
+  pub is_variables : IsContentsOf layout Data (definitions_of objects) variables
+  pub table : ℕ  -- where the section headers are, which no loader reads
+  pub has_headers : HasAt file 0 (headers (bounds_of layout.sizes) (address_in layout (Runtime Start)) table)
+  pub has_body : HasAt file page_size (body_of layout.sizes pointers rodata text variables)

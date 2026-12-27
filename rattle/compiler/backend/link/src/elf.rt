@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a contract names the size of a page.
+// Changed by the Rattled project: a contract names the size of a page, and `write` promises its file's bytes.
 
 //! Writes the executable. It has three segments.
 //!
@@ -19,6 +19,7 @@ ghost { from Rattle.link.specs.Internal.Sections use padded_total };
 ghost { from Rattle.link.specs.Loading use FitsIn, IsStaticPie, WhenLoaded };
 ghost { from Rattle.link.specs.Memory use pointer_entry };
 ghost { from Rattle.link.specs.TheConstants use section-PAGE_BYTES as PAGE_BYTES };
+ghost { from RattleTarget.Target use page_size };
 
 mod build_id;
 mod format;
@@ -93,6 +94,12 @@ pub fn write(sizes: &Sizes, entry: u64, body: Rope, symbols: SymbolTable, pool: 
     ensures format { IsStaticPie result }
     ensures size { FitsIn (padded_total sizes.now) result }
     ensures loads { WhenLoaded result (spec.MapsBody sizes.now entry body) }
+    // What any loader reads: the headers in the first page, and then the body.
+    ensures shape {
+        (table : ℕ)
+        × HasAt result 0 (spec.headers (spec.bounds_of sizes.now) entry table)
+        × HasAt result page_size body
+    }
 {
     let build_id = build_id::compute(sizes, entry, &body, &symbols, pool);
     let sections = SectionTable::new(sizes, &symbols);

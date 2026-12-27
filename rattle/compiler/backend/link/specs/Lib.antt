@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: Code is new.
+-- Changed by the Rattled project: Code and Shape are new.
 
 -- `link` adds what `Stubs` says. Then it succeeds exactly when `Link` says, and the file loads as
 -- `Memory` says.
@@ -17,7 +17,8 @@ pub mod Link
 pub mod Memory
 pub mod Placement
 pub mod Loading
--- Only the contracts of private functions cite this.
+pub mod Shape
+-- Only `Shape` and the contracts of private functions cite this.
 pub mod Internal
 -- Names for the crate's types and constants, and lemmas.
 pub mod Allows
