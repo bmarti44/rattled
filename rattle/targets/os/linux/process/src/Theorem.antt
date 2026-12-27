@@ -8,11 +8,12 @@
 -- process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is one that
 -- MIR allows. It covers programs with one thread, and with no foreign code.
 --
--- It says less than x86-64's in two points:
--- - There a file's number that the system gives is never one that is still open (`IsRunFrom`). ARM64's Linux keeps to that
---   too, but nothing here says so.
--- - There `loads` says that Linux loads the file for each valid launch. Here it says that `executable_of` accepts the file,
---   and `Fits` that memory then has a place for it. That there is a start for each launch isn't proved.
+-- It says less than x86-64's in one point: there a file's number that the system gives is never one that is still open
+-- (`IsRunFrom`). ARM64's Linux keeps to that too, but nothing here says so.
+--
+-- x86-64's `loads` says that Linux loads the file for each valid launch. Here it says that `executable_of` accepts the
+-- file. `Proofs/Exists.antt` proves that there is a start for each accepted file and each launch that fits, and `Fits` that
+-- memory has a place for each such file.
 
 from LinuxProcess.Loading use Launch, Starts, executable_of, largest_stack
 from LinuxProcess.Process use Process, snapshot

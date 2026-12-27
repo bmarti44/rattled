@@ -7,10 +7,10 @@
 -- It is `refinement/linux/specs/Claim.antt`'s `MeetsClaim` for the files, launches and processes of `Theorem`, with what is
 -- assumed there and in `Loading`.
 --
--- It says less than x86-64's in the two points that `Theorem` names: that a file's number is never one that is still open
--- (`follows_table`), and that there is a start for each launch. `loads` covers x86-64's `no_writable_code`: `executable_of`
--- accepts only our linker's segments, and none of them can be both written and run. x86-64's `keeps_to_subset`, `has_rights`
--- and `waits_for_return` are about its own model of the processor and of Linux.
+-- It says less than x86-64's in the one point that `Theorem` names: that a file's number is never one that is still open
+-- (`follows_table`). `loads` covers x86-64's `no_writable_code`: `executable_of` accepts only our linker's segments, and none
+-- of them can be both written and run. x86-64's `keeps_to_subset`, `has_rights` and `waits_for_return` are about its own model
+-- of the processor and of Linux.
 
 from LinuxProcess.Loading use Executable, Launch, Starts, executable_of
 from LinuxProcess.Process use Activity, Process, snapshot
