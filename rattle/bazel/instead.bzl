@@ -71,24 +71,30 @@ def files_instead(crate, over = None, without = [], only = None):
         )
     _root(name = "root", srcs = ":src", visibility = ["//visibility:public"])
 
-def with_files_instead(attributes, arm64, macos):
+def with_files_instead(attributes, arm64, macos, every_target = False):
     """The crate's attributes, which take the files of one of those packages when the compiler is built for that.
 
     A Mac's processor is an ARM64 one too, so a crate that names both takes only the files of `macos` there.
+    With `every_target` the crate's own files are for x86-64 Linux alone, and `arm64` is for ARM64 Linux alone. Then a
+    target that has no package here can't be built, instead of taking another one's files.
     """
     chosen = {}
     if macos:
         chosen[Label("//targets:macos")] = native.package_relative_label(macos)
     if arm64:
-        chosen[Label("//targets:arm64_linux" if macos else "//targets:arm64")] = native.package_relative_label(arm64)
-    if not chosen:
+        chosen[Label("//targets:arm64_linux" if macos or every_target else "//targets:arm64")] = native.package_relative_label(arm64)
+    if not chosen and not every_target:
         return attributes
 
     def choose(attribute, own, wrapped):
         found = {setting: package.same_package_label(own) for setting, package in chosen.items()}
         if wrapped:
             found = {setting: [label] for setting, label in found.items()}
-        return select(found | {"//conditions:default": attributes[attribute]})
+        others = Label("//targets:x86_64_linux") if every_target else "//conditions:default"
+        return select(
+            found | {others: attributes[attribute]},
+            no_match_error = "this crate needs files of its own for each target, and has none for this one",
+        )
 
     return attributes | {
         "proofs": choose("proofs", "proofs", True),

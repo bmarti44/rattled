@@ -1,0 +1,10 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The target as a theorem about a program for macOS names it. ../../src/Target.antt defines it, beside `the_target`.
+
+from Rattle.antt.specs.Term use Term
+from Rattle.quote.specs.Basic use item
+
+abbrev pub build_target : Term
+build_target = item "RattleTarget" "Target" "aarch64_macos"
