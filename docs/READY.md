@@ -69,7 +69,7 @@ Every test that applies to a target passes on it.
 
 It installs with one command, and the published download has been tested.
 
-- **Evidence:** tests. Two systems install the release's files and then, with no network, prove and run programs. The draft has files with the same hashes.
+- **Evidence:** tests. Three systems, one of them on ARM64, install the release's files and then, with no network, prove and run programs. The draft has files with the same hashes.
 - **It doesn't show** that the public address works, since that exists only afterwards. The release's last step is [another workflow](../.github/workflows/published.yml), which installs from there on bare systems. Its result can't be on this page. It is under [its runs](https://github.com/bmarti44/rattled/actions/workflows/published.yml).
 - **Check it:** [the README's command](../README.md#install)
 

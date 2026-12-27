@@ -47,7 +47,7 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           sed -E 's|^[0-9a-f]+ [ *](\./)?||' SHA256SUMS > ../signed # not among the files, or it would hide one of that name
           echo SHA256SUMS >> ../signed
-          [ "$(wc -l < ../signed)" -ge 6 ]
+          [ "$(wc -l < ../signed)" -ge 7 ]
           while read -r file; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
               --source-digest "$COMMIT" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
@@ -88,7 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         system: ["ubuntu:24.04", "debian:13", "fedora:43"]
-    runs-on: ubuntu-24.04
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 40
     steps:
       - name: Install it on a bare system
@@ -119,7 +120,7 @@ jobs:
           cd
           if curl -s --max-time 5 https://github.com; then exit 1; fi
           export PATH=$HOME/.local/bin:$PATH
-          [[ $(rattle --version) = "rattled $VERSION for x86_64-linux, commit "* ]]
+          [[ $(rattle --version) = "rattled $VERSION for $(uname -m)-linux, commit "* ]]
           printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
           [ "$(rattle-run hello.rt)" = hello ]
           printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt

@@ -3,18 +3,19 @@
 
 # Tests the whole compiler for ARM64 Linux. An x86-64 machine builds it with our own compiler. Then ARM64 machines have
 # it build itself, which has to give the same bytes, and all tests that run programs, with the expected results of
-# x86-64. AnTT's own tests run there too. It takes about three hours, so it is started by hand, before each release.
+# x86-64. AnTT's own tests run there too. It takes about three hours, so it is started by hand, and by each release.
 
 name: ARM64 Linux
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: arm64-linux-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }} # called by a release, it has that one's name
   cancel-in-progress: true
 
 defaults:

@@ -356,6 +356,8 @@ esac
                     (store / version / "rattle" / file).touch()
                 (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version} for x\n")
                 (store / version / "rattle/build/rattle").chmod(0o755)
+                said = f"rattled {version} for {os.uname().machine}-linux, commit x\n"
+                (store / version / "rattle/build/VERSION").write_text(said)
             (store / "3.0.0").mkdir()
             shutil.copytree(store / "2.0.0", store / "4.0.0")  # it says that it is another
             for number, file in enumerate(("rattle-run", "build/antt", "build/release/crates")):  # half deleted
@@ -363,6 +365,8 @@ esac
                 (store / f"5.0.{number}/rattle" / file).unlink()
                 compiler = store / f"5.0.{number}/rattle/build/rattle"
                 compiler.write_text(compiler.read_text().replace("1.0.0", f"5.0.{number}"))
+            shutil.copytree(store / "1.0.0", store / "6.0.0")
+            (store / "6.0.0/rattle/build/VERSION").write_text("rattled 6.0.0 for vax-linux, commit x\n")
 
             def use(version):
                 command = ["bash", CI / "install.sh", "--use", version]
@@ -377,6 +381,7 @@ esac
             self.assertIn("1.0.0/ isn't installed", use("1.0.0/")[2])
             for number in range(3):
                 self.assertIn("isn't whole: it has no rattle/", use(f"5.0.{number}")[2])
+            self.assertIn(f"it has rattled 6.0.0 for vax-linux, and this is {os.uname().machine}", use("6.0.0")[2])
             self.assertEqual(os.readlink(store / "current"), "2.0.0")
             (home / ".local/bin/antt").unlink()
             (home / ".local/bin/antt").touch()

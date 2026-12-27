@@ -44,7 +44,7 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | It ties users to Anthropic | It is Apache-2.0 and never calls home. Proofs are still hard to write without an AI, but any assistant can read [the guides](../skills/rattle/SKILL.md) | `M12`, `V18`–`V20` | - |
 | **Use** | | | |
 | It takes hours to build | [A release](../README.md#install) installs in minutes, and only building the compiler yourself takes hours | `D1`, `M3` | 1, 4 |
-| It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
+| It runs only on Linux | On x86-64, and on ARM64, [which is tested](../rattle/docs/THREAT_MODEL_DETAILS.md#arm64). A program with one thread can have a verdict there. Threads run unproved | `S19`, `K25` | 6–9 |
 | Real programs hit walls | Most of the library has no contract that says what it returns, and some safe code gets no automatic proof, which stays: the error names it, and says what to do | `L2`, `V18` | 5 |
 | It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | - |
 | Slow spots | The compiler and some of its code. [What stays slow](../rattle/docs/REFERENCE.md#what-stays-slow) is stated, such as overflow checks that make a loop 10 to 27 times slower | `P2`–`P4` | 5 |

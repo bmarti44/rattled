@@ -52,9 +52,9 @@ LATER = {
         "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have no verdict on ARM64 (Phase 9)",
     ],
-    4: ["The release has no files for ARM64, and the recheck doesn't cover it (Phases 7 and 8)"],
+    4: ["A release's recheck doesn't cover ARM64, and the release has no files for macOS (Phases 7 and 8)"],
     5: ["macOS runs only a few programs, and not every test that is portable (Phase 6)"],
-    6: ["Nothing installs on ARM64 (Phases 7 and 8)"],
+    6: ["Nothing installs on macOS (Phase 7)"],
     8: [
         "No public project runs on ARM64 (Phase 11, step 1)",
         "Nothing here reads whether the way to adapt to each breaking change is written down and tested (Phase 11, step 1)",

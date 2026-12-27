@@ -23,7 +23,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-Rattle only supports x86-64 Linux. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+Rattle supports Linux on x86-64 and ARM64. [ARM64 is tested](docs/THREAT_MODEL_DETAILS.md#arm64), and a program with one thread can have a verdict there. Threads run unproved. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model and review guide](docs/THREAT_MODEL.md) explains the guarantees, assumptions and known holes.
 
@@ -42,7 +42,7 @@ Rattle is for programs whose machine code has to be what the proof is about. It 
 
 A release has `rattle-run`, which proves and runs a program of one crate without Bazel. A program with several crates goes into [a Bazel module of its own](tests/outside), which uses the installed release, and the release's folder stays as it is.
 
-To work in this folder, take a checkout. It needs Linux on x86-64-v3 (with AVX2, which the system has to allow), 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. First [build the compiler from source](#building-from-source), which takes two to three hours and also needs rustup. Then run the following from this folder.
+To work in this folder, take a checkout. On ARM64, the folder of an installed release does instead, since the compiler can't be built there from source alone. A checkout needs Linux on x86-64-v3 (with AVX2, which the system has to allow), 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. First [build the compiler from source](#building-from-source), which takes two to three hours and also needs rustup. Then run the following from this folder.
 
 ```sh
 echo hello | bazel run //tests/programs/cat   # prove a program that copies its input, and run it

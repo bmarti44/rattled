@@ -13,11 +13,14 @@
 
 set -euo pipefail
 
-version='' sum='' # pack-release fills them in
+# pack-release fills these in: the version, and the SHA-256 of the archive for each processor.
+version=''
+# shellcheck disable=SC2034 # install_it reads them by the processor's name
+x86_64='' aarch64=''
 
 # All is in a function, so a download that is cut off runs nothing.
 main() {
-  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin file said
+  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin file said there
   local commands=(rattle-run build/rattle build/antt build/antt-core)
   if [ "${1:-}" = --use ] && [ $# = 2 ]; then
     version=$2
@@ -29,17 +32,25 @@ main() {
   for file in "${commands[@]}"; do ours "$bin/${file#build/}"; done
   [ -d "$home/$version" ] || install_it "$home"
 
-  said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
-  [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't that release. Its compiler says: $said"
-  for file in "${commands[@]}" build/release/crates; do
+  for file in "${commands[@]}" build/VERSION build/release/crates; do
     [ -e "$home/$version/rattle/$file" ] ||
       stop "$home/$version isn't whole: it has no rattle/$file. Rename it to $version.old, and install $version again"
   done
+  # Two machines can share a home, and an emulator could run the other one's compiler.
+  there=$(< "$home/$version/rattle/build/VERSION")
+  [[ $there == *" for $(uname -m)-linux, "* ]] ||
+    stop "$home/$version is another machine's: it has ${there%%,*}, and this is $(uname -m)"
+  said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
+  [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't that release. Its compiler says: $said"
 
   mkdir -p "$bin"
   for file in "${commands[@]}"; do point "$bin/${file#build/}" "$home/current/rattle/$file"; done
   point "$home/current" "$version"
   echo "Installed: $said, with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
+  if [ "$(uname -m)" = aarch64 ]; then
+    echo "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved."
+    echo "What that means is under \"ARM64\" in $home/current/rattle/docs/THREAT_MODEL_DETAILS.md"
+  fi
   [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
 }
 
@@ -63,8 +74,10 @@ point() {
 }
 
 install_it() {
-  local name=rattled-$version-x86_64-linux command
-  [ "$(uname -sm)" = "Linux x86_64" ] || stop "this release is for x86-64 Linux"
+  local machine name command
+  machine=$(uname -m)
+  [[ $(uname -s) == Linux && $machine == @(x86_64|aarch64) ]] || stop "this release is for Linux on x86-64 and ARM64"
+  name=rattled-$version-$machine-linux
   for command in curl sha256sum tar zstd; do
     command -v $command > /dev/null || stop "it needs $command"
   done
@@ -75,7 +88,7 @@ install_it() {
   echo "Downloading $name (about 350 MB, and 3 GB once it is unpacked)"
   curl -fL --progress-bar -o "$work/packed" \
     "${RATTLED_URL:-https://github.com/bmarti44/rattled/releases/download/v$version}/$name.tar.zst"
-  echo "$sum  $work/packed" | sha256sum --check --quiet || stop "the download isn't the file that was released"
+  echo "${!machine}  $work/packed" | sha256sum --check --quiet || stop "the download isn't the file that was released"
   zstd -qdc --long=27 "$work/packed" | tar -x -C "$work"
   "$work/$name/rattle/build/rattle" --version > /dev/null || stop "the compiler doesn't run here"
   mv -T "$work/$name" "$1/$version"

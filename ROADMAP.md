@@ -152,7 +152,7 @@ Release 0.2 already has the files for ARM64 Linux. What is left of this phase is
 5. Re-check the imported proofs in our CI, and list every hole and axiom. Run the proof checker's own tests on ARM Linux and macOS too, where upstream has only had trial runs.
 6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes. From then on, `./dev check` runs the tests of an edited compiler on a Mac too.
 
-**Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled "tested; each function proved, whole programs not yet".
+**Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled: "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved."
 
 ### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
