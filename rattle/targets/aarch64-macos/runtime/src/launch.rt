@@ -6,9 +6,9 @@
 //!
 //! macOS maps the whole stack before the process starts, as large as the soft `RLIMIT_STACK` then says. From its
 //! top down it has: what macOS put there; our copy of the arguments and the environment; the room for libSystem's
-//! functions, below SP; a page that nobody can use; and the program's stack. So a function that needed more than its
-//! room would normally end the process, and not reach the program's stack. Only a frame larger than the page could step
-//! over it.
+//! functions, below SP; a page that nobody can use; 16 bytes that nobody uses; the program's stack; and the lowest page,
+//! which the program's stack leaves out, as on Linux. So a function that needed more than its room would normally end the
+//! process, and not reach the program's stack. Only a frame larger than the page could step over it.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
@@ -38,7 +38,8 @@ const PAGE_BYTES: i32 = 0x4000;
 const NO_RIGHTS: i32 = 0;
 
 /// What the stack has to have below the copy, at the least: the room for libSystem's functions, the page below that,
-/// and what rounding takes. [`claim_stack`] asks for more, so this refuses no program that it would let start.
+/// the lowest page, and what rounding the copy takes. [`claim_stack`] asks for that and for the room for a call, so this
+/// refuses no program that it would let start.
 const LEAST_BYTES: i32 = 0x8000 + 2 * PAGE_BYTES + 16;
 
 /// `mov x0, sp`
@@ -176,27 +177,28 @@ fn pick_size(asm: &mut Assembler, default: u64)
     asm.emit(Cmov(Condition::Above, R12, R13));
 }
 
-/// Puts the lowest address of the thread's stack, which is in `r14`, in `r13`, and the top of the program's part in
-/// `rsp`. It jumps to `failed` if that leaves no room for a call above the lowest page, or if macOS can't protect the
-/// page between.
+/// The thread's stack starts at `r14`. This puts the lowest address of the program's part, a page above that, in `r13`,
+/// and its top in `rsp`. It jumps to `failed` if that leaves no room for a call, or if macOS can't protect the page above
+/// the part.
 fn claim_stack(asm: &mut Assembler, reserve: i32, failed: Label)
     requires { IsMade asm.old failed }
     ensures appends { Appends asm.old asm.new (spec.ClaimsStack reserve failed) }
     ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
     raw(asm, START_CLAIM);
-    asm.emit(Mov(R13, Reg(R14)));
+    asm.emit(Lea(R13, at(R14, PAGE_BYTES)));
 
     // `mov x6, sp`, `sub x6, x6, #8, lsl #12`: 32 KiB for libSystem's functions and the runtime's saves.
     raw(asm, &[0x9100_03E6, 0xD140_20C6]);
     pages::round_down_to_pages(asm);
     asm.emit(Lea(Rdi, at(Rsi, -PAGE_BYTES)));
     asm.emit(Lea(Rcx, at(R13, reserve)));
-    asm.emit(Alu(Add, Rcx, Imm(thread::ENTRY_BYTES + PAGE_BYTES)));
+    asm.emit(Alu(Add, Rcx, Imm(thread::ENTRY_BYTES + 16)));
     asm.emit(Alu(Cmp, Rcx, Reg(Rdi)));
     asm.jump(JumpIf(Condition::Above), failed);
 
-    asm.emit(Mov(Rsp, Reg(Rdi)));
+    // MIR's memory counts the byte after a stack as the stack's, so that byte has to exist: it can't be the page's.
+    asm.emit(Lea(Rsp, at(Rdi, -16)));
     asm.emit(Mov(Rsi, Imm(PAGE_BYTES)));
     asm.emit(Mov(Rdx, Imm(NO_RIGHTS)));
     call_host(asm, MPROTECT, &[], Answer::Int);

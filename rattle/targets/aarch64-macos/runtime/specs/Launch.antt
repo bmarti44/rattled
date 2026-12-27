@@ -87,13 +87,14 @@ LeavesRoom reserve failed =
     ▹ RoundsDownToPages
     ▹ Is (Lea Rdi (offset_from Rsi (negsuc 16383)))
     ▹ Is (Lea Rcx (offset_from R13 reserve))
-    ▹ Is (Alu Add Rcx (Imm (pos 16400)))
+    ▹ Is (Alu Add Rcx (Imm (pos 32)))
     ▹ Is (Alu Cmp Rcx (Reg Rdi))
     ▹ RefersToLabel (JumpIf Above) failed
 
+-- The program's stack ends 16 bytes below the page, since the byte after a stack has to exist.
 abbrev pub ProtectsPage : (failed : Label) → Fragment
 ProtectsPage failed =
-    Is (Mov Rsp (Reg Rdi))
+    Is (Lea Rsp (offset_from Rdi (negsuc 15)))
     ▹ Is (Mov Rsi (Imm (pos 16384)))
     ▹ Is (Mov Rdx (Imm (pos 0)))
     ▹ CallsHost 9 [] Int
@@ -101,11 +102,11 @@ ProtectsPage failed =
     ▹ RefersToLabel (JumpIf NotEqual) failed
 
 -- The first word moves SP, so no instruction of the program's can be taken for the claim, which starts there. The second
--- takes that back.
+-- takes that back. The program's stack starts a page above dyld's.
 abbrev pub ClaimsStack : (reserve : ℤ) (failed : Label) → Fragment
 ClaimsStack reserve failed =
     Words [ 0xF81F_0FF0, 0xF841_07F0 ]
-    ▹ Is (Mov R13 (Reg R14)) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
+    ▹ Is (Lea R13 (offset_from R14 (pos 16384))) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
 abbrev pub RecordsSettings : (tables : ℕ) → Fragment
 RecordsSettings tables =
