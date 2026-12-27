@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a wrong count of level parameters is refused, macOS has a build id too, and a module read behind given arguments is known as such.
+// Changed by the Rattled project: a wrong count of level parameters is refused, macOS has a build id too, also for a dynamic library, and a module read behind given arguments is known as such.
 
 //! A module's CHECKED ARTIFACT: its admitted kernel items in their binary form plus the
 //! elaborator's interface for its names, written after the module is elaborated and read by an
@@ -430,7 +430,8 @@ const SOURCE_STAMP_CRATES: &str = antt_source_stamp::SOURCE_STAMP_CRATES;
 /// Which build this process is, for the cache, and why it could not be told if it could not: a
 /// hash of the sources this crate was compiled from (`build.rs`) joined with the LINKER'S BUILD ID
 /// of the running executable ([`linker_build_id`]), so that no program linked
-/// from other code shares it, and every copy of one executable does. When there is no build id
+/// from other code shares it, and every copy of one executable does. On macOS the id of a dynamic
+/// library that antt is in counts too. When there is no build id
 /// to read, a stamp of this one process. Computed once per process.
 fn build_stamp() -> &'static (String, Option<String>) {
     static STAMP: std::sync::OnceLock<(String, Option<String>)> = std::sync::OnceLock::new();
@@ -466,10 +467,20 @@ fn linker_build_id() -> Result<String, String> {
 /// The same on macOS, where Apple's linker keeps its hash in the `LC_UUID` load command ([`uuid_of`]).
 /// Read from the executable as it was loaded: there is no `/proc`, and the file at the process's
 /// path may be another build's by now.
+///
+/// Where antt is in a dynamic library, the library's id comes first and the executable's follows it.
+/// The executable's own hash says nothing of what is in the library, nor the library's of its host.
 #[cfg(target_os = "macos")]
 fn linker_build_id() -> Result<String, String> {
-    antt_process_sys::loaded_mach_header().and_then(uuid_of).ok_or_else(|| {
-        "its executable has no build id that antt can read, which is the UUID that Apple's linker writes into a 64-bit Mach-O file unless it is given -no_uuid".to_string()
+    let executable = antt_process_sys::loaded_mach_header();
+    let own = antt_process_sys::own_mach_header();
+    let mut files = vec![own];
+    if own.map(<[u8]>::as_ptr) != executable.map(<[u8]>::as_ptr) {
+        files.push(executable);
+    }
+    let ids: Option<Vec<String>> = files.into_iter().map(|it| it.and_then(uuid_of)).collect();
+    ids.map(|it| it.concat()).ok_or_else(|| {
+        "its executable, or the dynamic library that antt is in, has no build id that antt can read, which is the UUID that Apple's linker writes into a 64-bit Mach-O file unless it is given -no_uuid".to_string()
     })
 }
 
