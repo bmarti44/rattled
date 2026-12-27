@@ -3,15 +3,15 @@
 
 -- A thread's run on `Weak` as a table: where it stands before each step, and which write each step reads.
 
-from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌<◌
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Proofs.Landing.Facts use same_or_not
 from WeakToy.Code use Code, Term, chooses, loads, stores
 from WeakToy.Weak use
-    Local, MayMake, MayRead, Moves, Runs, Writes, after_choice, after_load, after_store, begins_alone,
+    Local, MayMake, MayRead, Moves, Runs, Writes, after_choice, after_load, after_store,
     begun, chooses_by, further, loads_from, stores_as
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
 

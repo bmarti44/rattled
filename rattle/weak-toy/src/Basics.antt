@@ -54,29 +54,29 @@ assigned_all P table id {new} here elsewhere other = elim (same_or_not other id)
       subst⁻¹ (λ test. P other (cond test new (table other))) (eqb_differs differs) (elsewhere other differs)
 ]
 
-pub assigned_both : {A B : Type 0} (P : ℕ → A → B → Type 0) (as : ℕ → A) (bs : ℕ → B) (id : ℕ) {a : A} {b : B}
+pub assigned_both : {A B : Type 0} (P : ℕ → A → B → Type 0) (ones : ℕ → A) (bs : ℕ → B) (id : ℕ) {a : A} {b : B}
     → P id a b
-    → ((other : ℕ) → other ≢ id → P other (as other) (bs other))
-    → (other : ℕ) → P other (assigned as id a other) (assigned bs id b other)
-assigned_both P as bs id {a} {b} here elsewhere other = elim (same_or_not other id) [
+    → ((other : ℕ) → other ≢ id → P other (ones other) (bs other))
+    → (other : ℕ) → P other (assigned ones id a other) (assigned bs id b other)
+assigned_both P ones bs id {a} {b} here elsewhere other = elim (same_or_not other id) [
   | inl same ↦
-      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other))) (eqb_same same)
+      subst⁻¹ (λ test. P other (cond test a (ones other)) (cond test b (bs other))) (eqb_same same)
         (subst⁻¹ (λ it. P it a b) same here)
   | inr differs ↦
-      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other))) (eqb_differs differs)
+      subst⁻¹ (λ test. P other (cond test a (ones other)) (cond test b (bs other))) (eqb_differs differs)
         (elsewhere other differs)
 ]
 
 pub assigned_three : {A B C : Type 0} (P : ℕ → A → B → C → Type 0)
-    (as : ℕ → A) (bs : ℕ → B) (cs : ℕ → C) (id : ℕ) {a : A} {b : B} {c : C}
+    (ones : ℕ → A) (bs : ℕ → B) (cs : ℕ → C) (id : ℕ) {a : A} {b : B} {c : C}
     → P id a b c
-    → ((other : ℕ) → other ≢ id → P other (as other) (bs other) (cs other))
-    → (other : ℕ) → P other (assigned as id a other) (assigned bs id b other) (assigned cs id c other)
-assigned_three P as bs cs id {a} {b} {c} here elsewhere other = elim (same_or_not other id) [
+    → ((other : ℕ) → other ≢ id → P other (ones other) (bs other) (cs other))
+    → (other : ℕ) → P other (assigned ones id a other) (assigned bs id b other) (assigned cs id c other)
+assigned_three P ones bs cs id {a} {b} {c} here elsewhere other = elim (same_or_not other id) [
   | inl same ↦
-      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other)) (cond test c (cs other)))
+      subst⁻¹ (λ test. P other (cond test a (ones other)) (cond test b (bs other)) (cond test c (cs other)))
         (eqb_same same) (subst⁻¹ (λ it. P it a b c) same here)
   | inr differs ↦
-      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other)) (cond test c (cs other)))
+      subst⁻¹ (λ test. P other (cond test a (ones other)) (cond test b (bs other)) (cond test c (cs other)))
         (eqb_differs differs) (elsewhere other differs)
 ]
