@@ -54,7 +54,7 @@ The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler)
 - For a claim, `prove_claim` in `session.sh` has the kernels print it with all that it mentions, once from the source and once from the caches, and compares each line. Every recheck does that, for x86-64 Linux too. The claim of `verified` mentions `Compiles`, so in `compiler.sh` this covers `Compiles` over the files of the compiler's proof.
 - `compiler.sh` also writes down the hashes of `Compiles` and of all that it mentions, from the source with `types/`. `by-compiler/recheck.sh` compares those with the hashes of `Compiles` over the files of the program's caches, which `by-compiler/TARGET.antt` is checked with.
 
-`for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders.
+`for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders. `layout.py` compares the libraries, crates and files that they take there with what Bazel builds for that target.
 
 **One file comes from Bazel and not from the sources here.** To make the compiler's MIR, run `generate_sources` of `../steps.sh` in the tree that `for-target.sh` laid out, put Bazel's `compiler/cli/source-hash/src/lib.rt` in the place of its own below `build/`, and run `mir.sh` there:
 
