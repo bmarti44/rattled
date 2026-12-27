@@ -1,0 +1,238 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Sends signals to programs, and to all that they started. Linux can signal a group only from version 6.9 on. Before
+//! that, this expects the error that says so, and stops the group by the program `kill`. Standard error tells which.
+
+use std::fs;
+use std::io::{self, ErrorKind, Read};
+use std::os::linux;
+use std::os::unix::process::{ChildExt, CommandExt, ExitStatusExt};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const SIGKILL: i32 = 9;
+const SIGTERM: i32 = 15;
+
+/// Each program that is meant to be stopped runs for longer than this.
+const PLENTY: Duration = Duration::from_secs(20);
+
+#[unconfined]
+fn main() -> io::Result<()> {
+    // What this program inherits itself isn't its children's.
+    let _ = linux::close_range_cloexec(3, u32::MAX, 4);
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
+    let signals_groups = is_from_6_9(&release);
+    eprintln!("Linux {} signals groups: {signals_groups}", release.trim());
+
+    ends_cleanly()?;
+    ignores_it()?;
+    only_these_signals()?;
+    a_whole_group(signals_groups)?;
+    the_leader_has_ended(signals_groups)?;
+    a_group_ends_cleanly(signals_groups)?;
+    at_once(signals_groups)?;
+    without_a_group()?;
+    by_the_program_kill()?;
+    Ok(())
+}
+
+fn is_from_6_9(release: &str) -> bool {
+    let mut numbers = release.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+    let (major, minor) = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
+    major > 6 || major == 6 && minor >= 9
+}
+
+#[unconfined]
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(script).stdin(Stdio::null()).stdout(Stdio::piped());
+    command
+}
+
+/// Waits until the program has written its first line, and so has come that far.
+#[unconfined]
+fn ready(child: &mut Child) -> io::Result<String> {
+    let mut line = Vec::new();
+    let mut byte = [0; 1];
+    if let Some(pipe) = &mut child.stdout {
+        while pipe.read(&mut byte)? == 1 && byte[0] != b'\n' {
+            line.push(byte[0]);
+        }
+    }
+    Ok(String::from_utf8_lossy(&line).into_owned())
+}
+
+/// What else comes, and whether every process that had the pipe ended long before its time.
+#[unconfined]
+fn rest(child: &mut Child) -> io::Result<(String, bool)> {
+    let start = Instant::now();
+    let mut bytes = Vec::new();
+    if let Some(pipe) = &mut child.stdout {
+        pipe.read_to_end(&mut bytes)?;
+    }
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), start.elapsed() < PLENTY))
+}
+
+#[unconfined]
+fn ends_cleanly() -> io::Result<()> {
+    let mut child = Command::new("/bin/sleep").arg("300").spawn()?;
+    child.send_signal(SIGTERM)?;
+    println!("sleep: {:?}", child.wait_timeout(PLENTY)?.and_then(|status| status.signal()));
+    // It is gone, and its number may be another's.
+    println!("again: {:?} {:?}", child.send_signal(SIGTERM).is_ok(), child.send_signal(SIGKILL).is_ok());
+
+    let mut child = shell("trap 'echo caught; exit 5' TERM; echo ready; while :; do sleep 0.05; done").spawn()?;
+    println!("{}", ready(&mut child)?);
+    child.send_signal(SIGTERM)?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let status = child.wait_reading(&mut stdout, &mut stderr, PLENTY)?;
+    println!("{:?} {:?}", String::from_utf8_lossy(&stdout), status.and_then(|status| status.code()));
+    Ok(())
+}
+
+#[unconfined]
+fn ignores_it() -> io::Result<()> {
+    let mut child = shell("trap '' TERM; echo ready; exec sleep 300").spawn()?;
+    println!("{}", ready(&mut child)?);
+    child.send_signal(SIGTERM)?;
+    println!("it goes on: {:?}", child.wait_timeout(Duration::from_millis(300))?);
+    child.send_signal(SIGKILL)?;
+    println!("killed: {:?}", child.wait_timeout(PLENTY)?.and_then(|status| status.signal()));
+    Ok(())
+}
+
+#[unconfined]
+fn only_these_signals() -> io::Result<()> {
+    let mut child = shell("exec sleep 300").process_group(0).spawn()?;
+    for signal in [0, 1, 2, 19, -9] {
+        for answer in [child.send_signal(signal), child.send_process_group_signal(signal)] {
+            if !matches!(answer, Err(error) if error.kind() == ErrorKind::Unsupported) {
+                println!("{signal} was sent");
+            }
+        }
+    }
+    println!("it still runs: {:?}", child.try_wait()?);
+    child.kill()?;
+    child.wait()?;
+    Ok(())
+}
+
+/// By the library if Linux can, and otherwise as `ChildExt` says to.
+#[unconfined]
+fn stop_group(child: &mut Child, signals_groups: bool) -> io::Result<()> {
+    let answer = child.kill_process_group();
+    if signals_groups {
+        return answer;
+    }
+    is_refused(answer);
+    kill_by_program(child)
+}
+
+#[unconfined]
+fn is_refused(answer: io::Result<()>) {
+    match answer {
+        Err(error) if error.kind() == ErrorKind::Unsupported && error.to_string().contains("Linux 6.9") => {}
+        other => println!("no refusal: {other:?}"),
+    }
+}
+
+#[unconfined]
+fn kill_by_program(child: &Child) -> io::Result<()> {
+    let status = Command::new("kill").arg("-KILL").arg("--").arg(format!("-{}", child.id())).status()?;
+    if !status.success() {
+        println!("kill: {status:?}");
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn a_whole_group(signals_groups: bool) -> io::Result<()> {
+    let mut child = shell("sleep 300 & (sleep 300; true) & echo ready; sleep 300; true").process_group(0).spawn()?;
+    println!("{}", ready(&mut child)?);
+    stop_group(&mut child, signals_groups)?;
+    println!("a group: {:?}", child.wait_timeout(PLENTY)?.and_then(|status| status.signal()));
+    println!("all of it has ended: {:?}", rest(&mut child)?);
+    // Nobody is left, or only what nobody has collected yet.
+    if signals_groups {
+        child.kill_process_group()?;
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn the_leader_has_ended(signals_groups: bool) -> io::Result<()> {
+    let mut child = shell("sleep 300 & echo $!").process_group(0).spawn()?;
+    let number = ready(&mut child)?;
+    println!("the leader: {:?}", child.wait()?.code());
+    if signals_groups {
+        child.kill_process_group()?;
+    } else {
+        is_refused(child.kill_process_group());
+        // The leader's number isn't safe any more, but `sleep` still runs.
+        Command::new("kill").arg("-KILL").arg(&number).status()?;
+    }
+    println!("all of it has ended: {:?}", rest(&mut child)?);
+    Ok(())
+}
+
+#[unconfined]
+fn a_group_ends_cleanly(signals_groups: bool) -> io::Result<()> {
+    // The inner shell says that it is ready, since the outer one's trap still holds in a copy of it that hasn't become
+    // another program yet. A signal then would be lost.
+    let script = "trap 'wait; echo caught; exit 5' TERM; sh -c 'echo ready; exec sleep 300' & wait; echo wrong";
+    let mut child = shell(script).process_group(0).spawn()?;
+    println!("{}", ready(&mut child)?);
+    let answer = child.send_process_group_signal(SIGTERM);
+    if signals_groups {
+        answer?;
+    } else {
+        is_refused(answer);
+        Command::new("kill").arg("-TERM").arg("--").arg(format!("-{}", child.id())).status()?;
+    }
+    println!("{:?} {:?}", rest(&mut child)?, child.wait()?.code());
+    Ok(())
+}
+
+/// The group is there as soon as `spawn` returns.
+#[unconfined]
+fn at_once(signals_groups: bool) -> io::Result<()> {
+    let mut well = 0_u32;
+    for _ in 0..300 {
+        let mut child = Command::new("/bin/sleep").arg("300").process_group(0).spawn()?;
+        stop_group(&mut child, signals_groups)?;
+        if child.wait_timeout(PLENTY)?.and_then(|status| status.signal()) != Some(SIGKILL) {
+            println!("it wasn't stopped");
+            child.kill()?;
+            child.wait()?;
+            break;
+        }
+        well = well.wrapping_add(1);
+    }
+    println!("at once: {well}");
+    Ok(())
+}
+
+#[unconfined]
+fn without_a_group() -> io::Result<()> {
+    let mut child = Command::new("/bin/sleep").arg("300").spawn()?;
+    for answer in [child.kill_process_group(), child.send_process_group_signal(SIGTERM)] {
+        println!("no group: {:?}", answer.map_err(|error| error.kind()));
+    }
+    println!("it still runs: {:?}", child.try_wait()?);
+    child.kill()?;
+    child.wait()?;
+    println!("another's: {:?}", Command::new("/bin/true").process_group(1).status().map_err(|error| error.kind()));
+    Ok(())
+}
+
+/// What the documentation tells for Linux before 6.9 works on any.
+#[unconfined]
+fn by_the_program_kill() -> io::Result<()> {
+    let mut child = shell("sleep 300 & echo ready; sleep 300; true").process_group(0).spawn()?;
+    println!("{}", ready(&mut child)?);
+    kill_by_program(&child)?;
+    println!("by the program: {:?}", child.wait()?.signal());
+    println!("all of it has ended: {:?}", rest(&mut child)?);
+    Ok(())
+}

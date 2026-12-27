@@ -42,6 +42,7 @@ plain program = record {
   input = None;
   output = None;
   errors = None;
+  group = None;
 }
 
 abbrev pub is_some : {A : Type 0} → Option A → Bool

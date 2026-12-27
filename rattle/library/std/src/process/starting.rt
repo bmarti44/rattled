@@ -58,6 +58,7 @@ pub(super) fn start(command: &Command, input: &Joined, others: &Joined) -> io::R
     child.stdin = stdin;
     child.stdout = stdout;
     child.stderr = stderr;
+    child.leads_group = command.group.is_some();
     Ok(child)
 }
 
@@ -204,6 +205,7 @@ fn search(command: &Command, pairs: &[(u32, u32)]) -> io::Result<Child> {
             None => None,
         },
         pairs,
+        leads_group: command.group.is_some(),
         errors: 0,
     };
     if program.is_empty() || program.contains(&b'/') {

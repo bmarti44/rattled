@@ -1,0 +1,23 @@
+sleep: Some(15)
+again: true true
+ready
+"caught\n" Some(5)
+ready
+it goes on: None
+killed: Some(9)
+it still runs: None
+ready
+a group: Some(9)
+all of it has ended: ("", true)
+the leader: Some(0)
+all of it has ended: ("", true)
+ready
+("caught\n", true) Some(5)
+at once: 300
+no group: Err(InvalidInput)
+no group: Err(InvalidInput)
+it still runs: None
+another's: Err(Unsupported)
+ready
+by the program: Some(9)
+all of it has ended: ("", true)

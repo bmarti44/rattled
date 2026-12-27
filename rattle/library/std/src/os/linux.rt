@@ -19,18 +19,21 @@
 //!
 //! `may_pass` is the test in `logic/linux/signatures`. For example, an open needs `O_NOCTTY`, and `fcntl_getfd`
 //! needs the command `F_GETFD`. `may_start` tests what a buffer holds, such as `openat2`'s flags.
-//! An `ioctl`'s descriptor has to be below 2^31, and so has the one of `pidfd_send_signal_kill`. No contract says
-//! that of the two that `pipe2` or `socketpair` writes, so test them first.
+//! An `ioctl`'s descriptor has to be below 2^31, and so has the one of `pidfd_send_signal_kill` and of
+//! `pidfd_send_signal_term`. No contract says that of the two that `pipe2` or `socketpair` writes, so test them first.
 //! `SO_LINGER` has to be off or have a time of 0, and a thread's name has at most 15 bytes before its zero.
 //! No guarantee survives opening a special file, such as `/proc/self/mem`.
 //!
 //! The clauses named `io` are a second contract, for a caller that says which system calls its program makes.
 //!
 //! `waitid` may write any bytes as its details, and may tell of a stop and not of an end, so test the code.
-//! `pidfd_send_signal_kill` may kill this program too, and then no `ensures` says anything.
+//! `pidfd_send_signal_kill` may kill this program too, and then no `ensures` says anything. With a flag of 4, it and
+//! `pidfd_send_signal_term` reach a whole group, from Linux 6.9 on.
 //!
 //! A call that closes or replaces a descriptor is `unsafe`, since something else may own it. So is `waitid`: it could
 //! collect a child that a `process::Child` owns, whose number Linux may then give to another process.
+//! And so is `pidfd_send_signal_term`: it must not reach this process or its group while a signal is blocked or a
+//! `signalfd` is open, since the compiler's theorem doesn't cover such a signal.
 //! The one that blocks signals has no public function here. Use `signal::Signals`.
 //!
 //! Nothing here protects a `File`'s descriptor, or 0 to 2. If a call closes or replaces one, later calls on it may
@@ -5548,6 +5551,26 @@ pub fn pidfd_send_signal_kill(number_1: u32, number_2: u32, bytes_3: &[u8], numb
 
 #[partial]
 #[unconfined]
+pub unsafe fn pidfd_send_signal_term(number_1: u32, number_2: u32, bytes_3: &[u8], number_4: u32) -> isize
+    requires bytes_3 { length bytes_3.now ≡ 48 }
+    requires may_start { specs.linux.may_start "pidfd_send_signal_term" [ bytes_3.now ] ≡ true }
+    requires may_pass { specs.linux.may_pass "pidfd_send_signal_term" [ number_1, number_2, 1, number_4 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "pidfd_send_signal_term" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "pidfd_send_signal_term") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "pidfd_send_signal_term" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "pidfd_send_signal_term" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_3_start = bytes_3.as_ptr();
+    unsafe { raw::pidfd_send_signal_term(number_1, number_2, bytes_3_start, number_4) }
+}
+
+#[partial]
+#[unconfined]
 pub fn poll(buffer_1: &mut [u8], number_2: u32, number_3: u32) -> isize
     requires buffer_1_not_empty { 0 < number_2 }
     requires buffer_1 { length buffer_1.old ≡ number_2 * 8 }
@@ -6645,6 +6668,9 @@ mod raw {
 
     #[system_call = "pidfd_send_signal_kill"]
     pub unsafe fn pidfd_send_signal_kill(number_1: u32, number_2: u32, bytes_3: *const u8, number_4: u32) -> isize;
+
+    #[system_call = "pidfd_send_signal_term"]
+    pub unsafe fn pidfd_send_signal_term(number_1: u32, number_2: u32, bytes_3: *const u8, number_4: u32) -> isize;
 
     #[system_call = "poll"]
     pub unsafe fn poll(buffer_1: *mut u8, number_2: u32, number_3: u32) -> isize;

@@ -118,6 +118,8 @@ pub struct Command {
     pub(super) input: Option<Joined>,
     pub(super) output: Option<Joined>,
     pub(super) errors: Option<Joined>,
+    /// The process group that the child joins, if not the parent's. Only 0 can start, which means one of its own.
+    pub(crate) group: Option<i32>,
 }
 
 impl Drop for Command {
@@ -143,6 +145,7 @@ impl Command {
             input: None,
             output: None,
             errors: None,
+            group: None,
         }
     }
 
@@ -340,6 +343,9 @@ impl Command {
         }
         if bad {
             return Err(Error::with_message(message!(InvalidInput, "nul byte found in provided data")));
+        }
+        if !matches!(self.group, None | Some(0)) {
+            return Err(Error::with_message(message!(Unsupported, "a program can only join a new process group, 0")));
         }
         Ok(())
     }

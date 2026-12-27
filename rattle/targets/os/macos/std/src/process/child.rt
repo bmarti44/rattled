@@ -170,6 +170,20 @@ impl Child {
         Ok(())
     }
 
+    /// What `ChildExt` says of `send_signal`. `kill` first asks whether the number is still the child's, and would have
+    /// to keep the answer in `self`.
+    pub(crate) fn signal_child(&self, _signal: i32) -> io::Result<()> {
+        if self.ended.is_some() {
+            return Ok(());
+        }
+        Err(Error::with_message(message!(Unsupported, "on macOS a program can only be stopped by `kill` yet")))
+    }
+
+    /// No child leads a group, since `start` refuses that.
+    pub(crate) fn signal_group(&self, _signal: i32) -> io::Result<()> {
+        Err(no_groups())
+    }
+
     /// Reads all that the program writes to its pipes, and waits for its end.
     #[partial]
     #[never_panics]
@@ -187,6 +201,10 @@ impl Child {
         let status = child.wait()?;
         Ok(Output { status, stdout, stderr })
     }
+}
+
+pub(super) fn no_groups() -> Error {
+    Error::with_message(message!(Unsupported, "a program can't have a process group of its own on macOS yet"))
 }
 
 fn no_limited_wait() -> Error {

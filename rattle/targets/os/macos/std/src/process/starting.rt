@@ -12,7 +12,7 @@ use crate::os::macos;
 use crate::os::macos::numbers::{AT_FDCWD, ELOOP, ENAMETOOLONG};
 use crate::path::RefPath;
 use crate::process::block::{Orders, block};
-use crate::process::child::Child;
+use crate::process::child::{Child, no_groups};
 use crate::process::command::{Command, Joined};
 use crate::slice::ToVec;
 use crate::vec::Vec;
@@ -38,6 +38,9 @@ pub(super) fn start(command: &Command, input: &Joined, others: &Joined) -> io::R
     }
 {
     command.check()?;
+    if command.group.is_some() {
+        return Err(no_groups());
+    }
     let (stdin, childs_input) = for_reading(chosen(&command.input, input))?;
     let (stdout, childs_output) = for_writing(chosen(&command.output, others))?;
     let (stderr, childs_errors) = for_writing(chosen(&command.errors, others))?;
@@ -197,6 +200,7 @@ fn search(command: &Command, pairs: &[(u32, u32)]) -> io::Result<Child> {
         environment: environment.as_slice(),
         folder: start,
         pairs,
+        leads_group: false,
         errors: 0,
     };
     if program.is_empty() || program.contains(&b'/') {

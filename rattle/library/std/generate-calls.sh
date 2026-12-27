@@ -306,7 +306,7 @@ add_parameter() {
 
 # ---- The text
 
-unsafety() { case $call in close | close_range | dup2 | dup3 | waitid | waitpid) printf 'unsafe ' ;; esac; }
+unsafety() { case $call in close | close_range | dup2 | dup3 | waitid | waitpid | pidfd_send_signal_term) printf 'unsafe ' ;; esac; }
 
 # Only Signals::new blocks signals, since it knows that no thread has started.
 if_private() { [[ $call != *sigprocmask_block ]] || printf "$1"; }

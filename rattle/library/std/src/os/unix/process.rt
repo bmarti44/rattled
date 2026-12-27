@@ -1,10 +1,89 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it has only what a child that ended can show.
+// Changed by the Rattled project: it has only what a child that ended can show, signals for a child, and process
+// groups. Those have contracts of their own.
 
 //! What Unix adds to `std::process`.
 
-use crate::process::ExitStatus;
+use crate::io;
+use crate::process::{Child, Command, ExitStatus};
+
+pub trait CommandExt {
+    ghost grouped: { Self → ℤ → Self };
+
+    /// `process_group(0)` starts the program in a process group of its own, which its own children join.
+    /// `ChildExt::kill_process_group` then stops all of them. When `spawn` returns, the group exists. Any number but 0
+    /// makes the start fail, since a program can't join another group.
+    ///
+    /// Ctrl-C at a terminal reaches only the group in front, so it no longer reaches this program. If the program reads
+    /// the terminal, it is suspended.
+    ///
+    /// On macOS such a start gives an error of the kind `Unsupported` for now.
+    fn process_group(&mut self, group: i32) -> &mut Self
+        ensures { (result.old ≡ grouped self.old group) × (self.new ≡ result.new) };
+}
+
+impl CommandExt for Command {
+    ghost grouped = { λ command group. record command { group = Some group } };
+
+    fn process_group(&mut self, group: i32) -> &mut Command {
+        self.group = Some(group);
+        self
+    }
+}
+
+/// Signals for a program that was started. Only 9, SIGKILL, and 15, SIGTERM, can be sent. The others are an error.
+///
+/// A program may handle SIGTERM or ignore it, so wait with a limit after it, and then use SIGKILL.
+///
+/// Linux can signal a group only from version 6.9 on. Before that, the methods for one give an error of the kind
+/// `Unsupported` and stop nothing. The program `kill` can do it there, for a child of `process_group(0)` that nothing
+/// has waited for yet:
+///
+/// ```
+/// Command::new("kill").arg("-KILL").arg("--").arg(format!("-{}", child.id())).status()?;
+/// child.wait()?;
+/// ```
+///
+/// After the wait, that number may be another group's.
+///
+/// On macOS all of these give an error of the kind `Unsupported` for now. `Child::kill` works there.
+pub trait ChildExt {
+    /// Sends the program a signal. It does nothing if a wait already told how the program ended.
+    fn send_signal(&self, signal: i32) -> io::Result<()>;
+
+    /// Sends a signal to each process in the program's group, which it has to have from `process_group(0)`. That also
+    /// works after the program itself has ended and was waited for. `Ok` if none is left.
+    ///
+    /// A process that has left the group, as by `setsid`, isn't reached.
+    fn send_process_group_signal(&self, signal: i32) -> io::Result<()>;
+
+    /// Ends each process in the program's group at once with SIGKILL, and doesn't wait for that.
+    fn kill_process_group(&mut self) -> io::Result<()>;
+}
+
+impl ChildExt for Child {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn send_signal(&self, signal: i32) -> io::Result<()> {
+        self.signal_child(signal)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn send_process_group_signal(&self, signal: i32) -> io::Result<()> {
+        self.signal_group(signal)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn kill_process_group(&mut self) -> io::Result<()> {
+        self.signal_group(9)
+    }
+}
 
 pub trait ExitStatusExt {
     ghost ended_by: { Self → Option ℤ };

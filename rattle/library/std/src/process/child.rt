@@ -21,6 +21,11 @@ const CLD_KILLED: u8 = 2;
 const CLD_DUMPED: u8 = 3;
 
 const SIGKILL: u8 = 9;
+const SIGTERM: u8 = 15;
+
+/// Whom a signal reaches: the child, or each process in the group that it leads.
+const TO_CHILD: u32 = 0;
+const TO_GROUP: u32 = 4;
 
 const POLLIN: u8 = 1;
 /// Linux passes over an entry with this in place of a descriptor.
@@ -33,6 +38,7 @@ const FIONREAD: u32 = 0x541b;
 
 const INTERRUPTED: isize = -4;
 const NO_SUCH_PROCESS: isize = -3;
+const INVALID: isize = -22;
 
 pub type ChildStdin = PipeWriter;
 pub type ChildStdout = PipeReader;
@@ -51,6 +57,8 @@ pub struct Child {
     descriptor: Option<OwnedFd>,
     /// Known once something has waited for it. From then on, nothing may wait for it or signal it again.
     ended: Option<ExitStatus>,
+    /// Whether it was started in a process group of its own.
+    pub(super) leads_group: bool,
 }
 
 impl Drop for Child {
@@ -68,7 +76,7 @@ impl Child {
     #[unconfined]
     pub(super) fn of(number: u32) -> io::Result<Child> {
         let descriptor = OwnedFd::from_answer(linux::pidfd_open(number, 0)).ok();
-        let mut child = Child { stdin: None, stdout: None, stderr: None, number, descriptor, ended: None };
+        let mut child = Child { stdin: None, stdout: None, stderr: None, number, descriptor, ended: None, leads_group: false };
         child.collect(WEXITED | WNOHANG)?;
         Ok(child)
     }
@@ -174,7 +182,7 @@ impl Child {
     fn watched(&self) -> io::Result<u32> {
         match &self.descriptor {
             Some(descriptor) => Ok(descriptor.descriptor),
-            None => Err(Error::with_message(message!(Other, "Linux had no descriptor left to watch the child by"))),
+            None => Err(Error::with_message(message!(Other, "Linux had no descriptor left to know the child by"))),
         }
     }
 
@@ -209,14 +217,77 @@ impl Child {
         if self.ended.is_some() {
             return Ok(());
         }
-        let Some(descriptor) = &self.descriptor else {
-            return Err(Error::with_message(message!(Other, "Linux has no descriptor left to kill the child by")));
-        };
-        let answer = linux::pidfd_send_signal_kill(in_31_bits(descriptor.descriptor)?, SIGKILL as u32, &DETAILS, 0);
-        if answer != NO_SUCH_PROCESS {
-            checked(answer)?;
+        done(self.send_kill(TO_CHILD)?)
+    }
+
+    /// What `ChildExt` says of `send_signal`.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub(crate) fn signal_child(&self, signal: i32) -> io::Result<()> {
+        if self.ended.is_some() {
+            return Ok(());
         }
-        Ok(())
+        done(self.send(signal, TO_CHILD)?)
+    }
+
+    /// What `ChildExt` says of `send_process_group_signal`. The descriptor names the group too, and for as long as it
+    /// is open, so this may also run after a wait.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub(crate) fn signal_group(&self, signal: i32) -> io::Result<()> {
+        if !self.leads_group {
+            return Err(Error::with_message(message!(
+                InvalidInput,
+                "the program wasn't started in a process group of its own"
+            )));
+        }
+        let answer = self.send(signal, TO_GROUP)?;
+        if answer == INVALID {
+            return Err(Error::with_message(message!(
+                Unsupported,
+                "only Linux 6.9 and later can signal a process group, and nothing was stopped"
+            )));
+        }
+        done(answer)
+    }
+
+    /// Gives Linux's answer.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn send(&self, signal: i32, to: u32) -> io::Result<isize>
+        requires { (to ≡ 0) ⊎ (to ≡ 4) }
+    {
+        if signal == SIGKILL as i32 {
+            self.send_kill(to)
+        } else if signal == SIGTERM as i32 {
+            self.send_term(to)
+        } else {
+            Err(Error::with_message(message!(Unsupported, "only the signals 9 and 15 can be sent")))
+        }
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn send_kill(&self, to: u32) -> io::Result<isize>
+        requires { (to ≡ 0) ⊎ (to ≡ 4) }
+    {
+        Ok(linux::pidfd_send_signal_kill(in_31_bits(self.watched()?)?, SIGKILL as u32, &KILL_DETAILS, to))
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn send_term(&self, to: u32) -> io::Result<isize>
+        requires { (to ≡ 0) ⊎ (to ≡ 4) }
+    {
+        // The child isn't this process, and its group isn't this process's group: it left that before it ran.
+        Ok(unsafe {
+            linux::pidfd_send_signal_term(in_31_bits(self.watched()?)?, SIGTERM as u32, &TERM_DETAILS, to)
+        })
     }
 
     /// Reads all that the program writes to its pipes, and waits for its end.
@@ -267,9 +338,22 @@ fn ending(details: &[u8; 28]) -> Option<ExitStatus> {
     }
 }
 
+/// Nobody is left if there is no such process.
+fn done(answer: isize) -> io::Result<()> {
+    if answer != NO_SUCH_PROCESS {
+        checked(answer)?;
+    }
+    Ok(())
+}
+
 /// A `siginfo_t`, as far as Linux reads it: the signal, no error, and SI_QUEUE.
-const DETAILS: [u8; 48] = [
+const KILL_DETAILS: [u8; 48] = [
     SIGKILL, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+const TERM_DETAILS: [u8; 48] = [
+    SIGTERM, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 

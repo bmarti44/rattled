@@ -23,6 +23,8 @@ pub(super) struct Orders<'a> {
     /// The second of each becomes a copy of the first. All of the first and `errors` are above 2, and all of the
     /// second are at most 2, so no copy replaces one that is still needed.
     pub(super) pairs: &'a [(u32, u32)],
+    /// Whether the child leads a process group of its own.
+    pub(super) leads_group: bool,
     /// Gets Linux's answer and the step that failed, if the program can't be started.
     pub(super) errors: u32,
 }
@@ -53,7 +55,7 @@ pub(super) fn block(orders: &Orders<'_>) -> Option<Vec<u8>> {
     push_word(&mut bytes, orders.pairs.len());
     push_word(&mut bytes, orders.errors as usize);
     bytes.extend_from_bytes(&[0; 32]);
-    push_word(&mut bytes, 0);
+    push_word(&mut bytes, orders.leads_group as usize);
     for pair in orders.pairs {
         push_word(&mut bytes, pair.0 as usize);
         push_word(&mut bytes, pair.1 as usize);
