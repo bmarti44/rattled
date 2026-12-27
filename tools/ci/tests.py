@@ -37,6 +37,7 @@ OTHER_TARGETS = (
     "//targets/cpu/arm64/...",
     "//targets/aarch64-linux/answers/...",
     "//targets/aarch64-linux/kernel/...",
+    "//targets/aarch64-linux/routines/...",
     "//targets/os/linux/process/...",
     "//targets/os/linux/loads/...",
     "//targets/os/macos/macho/reads/...",

@@ -1,0 +1,348 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **ARM64 Linux supplies what the proofs about the runtime's routines ask of a target.**
+--
+-- A request is all the runtime's words for a call here, and the map finds it by those words (`Finding` in `../../kernel`).
+-- Every call that the routines make asks Linux, `mremap` and `madvise` too.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_linux_routines.specs.Built use Own
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, has_words, then
+from Rattle.arm64_theory.specs.Lemmas.Follows use are_words
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use code_bytes, encode, number, words_of
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Lemmas.Runs use Runs, stops
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, load, set_register
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use
+    R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
+from Rattle.linux_kernel.specs.Kernel use
+    Piece, Resumes, ResumesFrom, call, keeps, linux_kernel, service_of, service_of_call, size_of, trap
+from Rattle.linux_kernel.specs.Lemmas.Finding use finds-overflow, finds-panic, is-map, is_among, mapped, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Laying use on-map
+from Rattle.linux_kernel.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.linux_kernel.specs.Services use find_report, least_woken, r10, r8, r9, rdi, rdx, rsi
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Kernel use Calls, same
+from Rattle.runtime_routines.specs.Kernel use HasKernel, Names, Wants, report_of, report_words, survives_call
+use Rattle.runtime_routines.specs.Kernel as Shared
+from Rattle.runtime_routines.specs.Lemmas.Requests use GetsToCall
+from RattleBehavior.Behavior use exited, overflowed, panicked
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind, only_if
+from RattleLinux.Translation use may_lend
+from RattleTarget.Target use page_size
+from RattleThreads.Kernel use
+    Kernel, Service, advises, discards, ends_process, finds_transfer, maps, remaps, unmaps, waits, wakes, yields
+from RattleThreads.Machine use long_at
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_or
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The calls
+
+pub record IsRequest (image : Image) (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) : Type 0 where
+  pub asked : ℕ
+  pub is_there : pieces_in image pc ≡ some (call asked)
+  pub goes_on : next ≡ pc + size_of (call asked)
+  -- Nothing puts the number into `rax` here.
+  pub names : Names words (λ other. cond (eqb (number other) (number Rax)) asked (register other))
+
+-- ## What the words ask for
+
+yes : {a b : ℕ} → a ≡ b → eqb a b ≡ true
+yes = (eqb-eq-true_iff _ _).1
+
+positive : {a size : ℕ} → a ≡ size → 0 < size → ltb 0 a ≡ true
+positive is size = (ltb-eq-true_iff _ _).1 (omega (is, size))
+
+map-asks : (image : Image) (s : Registers) {size : ℕ}
+    → 0 < size → rdi s ≡ 0 → rsi s ≡ size → rdx s ≡ 3 → r10 s ≡ 0x22 → r8 s ≡ 2 ^ 64 - 1 → r9 s ≡ 0
+    → service_of_call image 9 s ≡ some (maps size)
+map-asks _ s some_size in_rdi in_rsi in_rdx in_r10 in_r8 in_r9 =
+    let has_no_file : eqb (r8 s % 2 ^ 32) (2 ^ 32 - 1) ≡ true = yes (omega in_r8) in
+    rw (yes in_rdi, positive in_rsi some_size, yes in_rdx, yes in_r10, has_no_file, yes in_r9)
+      (ap (λ n. some (maps n)) in_rsi)
+
+unmap-asks : (image : Image) (s : Registers) {start size : ℕ}
+    → start % page_size ≡ 0 → 0 < size → rdi s ≡ start → rsi s ≡ size
+    → service_of_call image 11 s ≡ some (unmaps (range start size))
+unmap-asks _ s {start} aligned some_size in_rdi in_rsi =
+    let is_aligned : eqb (rdi s % page_size) 0 ≡ true = yes (ap (λ n. n % page_size) in_rdi ∙ aligned) in
+    rw (is_aligned, positive in_rsi some_size) (λ i. some (unmaps (range (in_rdi i) (in_rsi i))))
+
+remap-asks : (image : Image) (s : Registers) {start size new_size : ℕ}
+    → 0 < size → size ≤ new_size → rdi s ≡ start → rsi s ≡ size → rdx s ≡ new_size → r10 s ≡ 1
+    → service_of_call image 25 s ≡ some (remaps (range start size) new_size)
+remap-asks _ s some_size grows in_rdi in_rsi in_rdx in_r10 =
+    let no_less : leb (rsi s) (rdx s) ≡ true = (leb-eq-true_iff _ _).1 (omega (in_rsi, in_rdx, grows)) in
+    rw (positive in_rsi some_size, no_less, yes in_r10) (λ i. some (remaps (range (in_rdi i) (in_rsi i)) (in_rdx i)))
+
+is_advice : (advice : ℕ) → (advice ≡ 14) ⊎ (advice ≡ 15)
+    → (eqb advice 4 ≡ false) × (eqb advice 4 || eqb advice 14 || eqb advice 15 ≡ true)
+is_advice advice (inl is) = subst (λ n. (eqb n 4 ≡ false) × (eqb n 4 || eqb n 14 || eqb n 15 ≡ true)) (sym is) (refl, refl)
+is_advice advice (inr is) = subst (λ n. (eqb n 4 ≡ false) × (eqb n 4 || eqb n 14 || eqb n 15 ≡ true)) (sym is) (refl, refl)
+
+-- What `madvise` asks for with a page's start and a size, by the advice alone.
+abbrev by_advice : (advice start size : ℕ) → Option Service
+by_advice advice start size =
+    cond (eqb advice 4 || eqb advice 14 || eqb advice 15)
+      (some (cond (eqb advice 4) (discards (range start size)) (advises (range start size)))) none
+
+advice-asks : (image : Image) (s : Registers) {start size advice : ℕ}
+    → start % page_size ≡ 0 → 0 < size → rdi s ≡ start → rsi s ≡ size → rdx s ≡ advice
+    → service_of_call image 28 s ≡ by_advice advice start size
+advice-asks _ s aligned some_size in_rdi in_rsi in_rdx =
+    let is_aligned : eqb (rdi s % page_size) 0 ≡ true = yes (ap (λ n. n % page_size) in_rdi ∙ aligned) in
+    rw (is_aligned, positive in_rsi some_size) (λ i. by_advice (in_rdx i) (in_rdi i) (in_rsi i))
+
+report-asks : (image : Image) (s : Registers) {list : ℕ}
+    → rdi s ≡ 2 → rsi s ≡ list → rdx s ≡ 1 → r10 s ≡ 2 ^ 64 - 1 → r8 s ≡ 0 → r9 s ≡ 0
+    → service_of_call image 328 s ≡ some (finds_transfer (find_report list))
+report-asks _ s in_rdi in_rsi in_rdx in_r10 in_r8 in_r9 =
+    rw (yes in_rdi, yes in_rdx, yes in_r10, yes in_r8, yes in_r9) (λ i. some (finds_transfer (find_report (in_rsi i))))
+
+-- A request's registers have x86-64 Linux's number and the arguments.
+abbrev pub AreNamed : (words : List ℕ) (asked : ℕ) → Registers → Type 0
+AreNamed words asked s = Names words (λ other. cond (eqb (number other) (number Rax)) asked (s.x (number other) % 2 ^ 64))
+
+-- With these words in its registers, a call asks for the service.
+abbrev pub MeansHere : (words : List ℕ) → Service → Type 0
+MeansHere words service =
+    (image : Image) (s : Registers) (asked : ℕ) → AreNamed words asked s → service_of_call image asked s ≡ some service
+
+-- One of the words.
+pub at-word : {xs ys : List ℕ} (i : ℕ) → xs ≡ ys → get_or xs i 0 ≡ get_or ys i 0
+at-word i same_words = ap (λ (words : List ℕ). get_or words i 0) same_words
+
+-- The call is the one that the first word names.
+pub by-number : {image : Image} (s : Registers) (asked : ℕ) {service : Service} (own : ℕ) → asked ≡ own
+    → service_of_call image own s ≡ some service
+    → service_of_call image asked s ≡ some service
+by-number {image} s _ {service} _ is = subst (λ n. service_of_call image n s ≡ some service) (sym is)
+
+pub wanted-means : {words : List ℕ} {service : Service} → Wants words service → MeansHere words service
+wanted-means (Shared.to_map some_size) image s asked names =
+    by-number {image = image} s asked 9 (at-word 0 names)
+      (map-asks image s some_size (at-word 1 names) (at-word 2 names) (at-word 3 names) (at-word 4 names)
+        (at-word 5 names) (at-word 6 names))
+wanted-means (Shared.to_unmap aligned some_size) image s asked names =
+    by-number {image = image} s asked 11 (at-word 0 names)
+      (unmap-asks image s aligned some_size (at-word 1 names) (at-word 2 names))
+wanted-means (Shared.to_remap (some_size, grows, _)) image s asked names =
+    by-number {image = image} s asked 25 (at-word 0 names)
+      (remap-asks image s some_size grows (at-word 1 names) (at-word 2 names) (at-word 3 names) (at-word 4 names))
+wanted-means (Shared.to_advise {start = start} {size = size} {advice = advice} (aligned, _) some_size is) image s asked
+      names =
+    let (isn't_four, is_one) = is_advice advice is in
+    let advised : by_advice advice start size ≡ some (advises (range start size)) =
+        ap (λ test. cond test (some (cond (eqb advice 4) (discards (range start size)) (advises (range start size)))) none)
+          is_one
+        ∙ ap (λ test. some (cond test (discards (range start size)) (advises (range start size)))) isn't_four in
+    by-number {image = image} s asked 28 (at-word 0 names)
+      (advice-asks image s aligned some_size (at-word 1 names) (at-word 2 names) (at-word 3 names) ∙ advised)
+wanted-means (Shared.to_discard aligned some_size) image s asked names =
+    by-number {image = image} s asked 28 (at-word 0 names)
+      (advice-asks image s aligned some_size (at-word 1 names) (at-word 2 names) (at-word 3 names))
+wanted-means Shared.to_exit image s asked names =
+    by-number {image = image} s asked 231 (at-word 0 names)
+      (ap (λ n. some (ends_process (exited (n % 256)))) (at-word 1 names))
+
+pub report-means : (list : ℕ) → MeansHere (report_words list) (finds_transfer (find_report list))
+report-means _ image s asked names =
+    by-number {image = image} s asked 328 (at-word 0 names)
+      (report-asks image s (at-word 1 names) (at-word 2 names) (at-word 3 names) (at-word 4 names) (at-word 5 names)
+        (at-word 6 names))
+
+-- ## Sleeping and waking
+
+pub yield-means : MeansHere [ 24 ] yields
+yield-means image s asked names = by-number {image = image} s asked 24 (at-word 0 names) refl
+
+-- What `futex` asks for by its second argument.
+abbrev by_operation : (operation address word timeout : ℕ) → Option Service
+by_operation operation address word timeout =
+    cond (eqb operation 128) (some (waits address word (only_if (ltb 0 timeout) (range timeout 16))))
+      (only_if (eqb operation 129) (wakes address (least_woken word)))
+
+pub wait-means : (address expected timeout : ℕ) → expected < 2 ^ 32
+    → MeansHere [ 202, address, 128, expected, timeout ]
+        (waits address expected (only_if (ltb 0 timeout) (range timeout 16)))
+wait-means address expected timeout small image s asked names =
+    let its_word : rdx s % 2 ^ 32 ≡ expected = omega (at-word 3 names, small) in
+    by-number {image = image} s asked 202 (at-word 0 names)
+      (λ i. by_operation (at-word 2 names i) (at-word 1 names i) (its_word i) (at-word 4 names i))
+
+pub wake-means : (address count : ℕ) → count < 2 ^ 31
+    → MeansHere [ 202, address, 129, count ] (wakes address (only_if (leb count (2 ^ 22)) count))
+wake-means address count small image s asked names =
+    let its_count : rdx s % 2 ^ 32 ≡ count = omega (at-word 3 names, small) in
+    by-number {image = image} s asked 202 (at-word 0 names) (
+      (λ i. by_operation (at-word 2 names i) (at-word 1 names i) (its_count i) (r10 s))
+      ∙ ap (λ test. some (wakes address (cond (leb count (2 ^ 22)) (some count) (cond test none (some 1)))))
+          ((ltb-eq-true_iff _ _).1 small))
+
+-- ## What a report finds
+
+long-is : (bytes : ℕ → ℕ) (list address : ℕ)
+    → ((a : ℕ) → list ≤ a → a < list + 16 → bytes a < 256)
+    → list ≤ address → address + 8 ≤ list + 16
+    → long_at bytes address ≡ load 8 address bytes
+unfolding load
+long-is bytes list address small above below =
+    let e2 : address + 1 + 1 ≡ address + 2 = omega in
+    let e3 : address + 2 + 1 ≡ address + 3 = omega in
+    let e4 : address + 3 + 1 ≡ address + 4 = omega in
+    let e5 : address + 4 + 1 ≡ address + 5 = omega in
+    let e6 : address + 5 + 1 ≡ address + 6 = omega in
+    let e7 : address + 6 + 1 ≡ address + 7 = omega in
+    let each = λ (i : ℕ) (inside : i < 8). small (address + i) (omega above) (omega (below, inside)) in
+    let first : bytes address < 256 = small address above (omega below) in
+    let in_6 : address + 4 + 2 ≡ address + 6 = omega in
+    let in_7 : address + 4 + 3 ≡ address + 7 = omega in
+    rw (e2, e3, e4, e5, e6, e7)
+      (omega only (ap bytes in_6, ap bytes in_7, first, each 1 omega, each 2 omega, each 3 omega,
+        each 4 omega, each 5 omega, each 6 omega, each 7 omega))
+
+lends-message : (text size : ℕ) → (0 < size) ⊎ (text ≡ 1) → may_lend (Extent.items 1 1) text size ≡ true
+lends-message text size (inl some_size) =
+    ap (λ test. test || (eqb 1 1 && eqb text 1)) ((ltb-eq-true_iff _ _).1 some_size)
+lends-message text size (inr at_one) = by_size (ltb 0 size)
+  where
+    by_size : (test : Bool) → test || (eqb 1 1 && eqb text 1) ≡ true
+    by_size true = refl
+    by_size false = yes at_one
+
+pub finds-report : (list text size : ℕ) (bytes : ℕ → ℕ)
+    → ((a : ℕ) → list ≤ a → a < list + 16 → bytes a < 256)
+    → (0 < size) ⊎ (text ≡ 1)
+    → (load 8 list bytes ≡ text) × (load 8 (list + 8) bytes ≡ size)
+    → find_report list bytes ≡ some (report_of list text size)
+finds-report list text size bytes small may (has_text, has_size) =
+    let at_text : long_at bytes list ≡ text = long-is bytes list list small omega omega ∙ has_text in
+    let at_size : long_at bytes (list + 8) ≡ size = long-is bytes list (list + 8) small omega omega ∙ has_size in
+    (λ i. cond (may_lend (Extent.items 1 1) (at_text i) (at_size i)) (some (report_of list (at_text i) (at_size i))) none)
+    ∙ ap (λ test. cond test (some (report_of list text size)) none) (lends-message text size may)
+
+-- ## What a call leaves
+
+-- It changes only `rax` and `rcx`, and these proofs allow it to change `r11` too.
+pub survivor : (r : Register) → survives_call r ≡ true → (number r < 16) × (keeps (number r) ≡ true)
+survivor Rax never = absurd (false≢true never)
+survivor Rcx never = absurd (false≢true never)
+survivor Rdx _ = (omega, refl)
+survivor Rbx _ = (omega, refl)
+survivor Rsp _ = (omega, refl)
+survivor Rbp _ = (omega, refl)
+survivor Rsi _ = (omega, refl)
+survivor Rdi _ = (omega, refl)
+survivor R8 _ = (omega, refl)
+survivor R9 _ = (omega, refl)
+survivor R10 _ = (omega, refl)
+survivor R11 never = absurd (false≢true never)
+survivor R12 _ = (omega, refl)
+survivor R13 _ = (omega, refl)
+survivor R14 _ = (omega, refl)
+survivor R15 _ = (omega, refl)
+
+-- ## The record
+
+-- `ud2` is the word 0 here.
+pub panic-word : {image : Image} {at : Placement} {from to : ℕ}
+    → HasCode image at.image → Rattle.assembler.specs.Assembler.Is Ud2 at from to
+    → HasWord image from 0 × (from % 4 ≡ 0)
+unfolding code_bytes encode
+panic-word {image} {at} {from} has_code is =
+    (first-of (has_words image at.image (words_of Ud2) from has_code is.has_text (are_words Ud2 is.in_range)), is.is_aligned)
+  where
+    first-of : {a word : ℕ} {rest : List ℕ} → HasWords image a (word ∷ rest) → HasWord image a word
+    first-of (then has _) = has
+
+mod _ {image : Image} where
+  pub gets-there : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (words : List ℕ) (s : Core)
+      → HasCode image at.image
+      → Own n at from to
+      → Names words (set_register Rax n s).register
+      → Runs image scratch scratch
+          (λ pc now. IsRequest image words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax n s)))
+          from s
+  gets-there at scratch n from to words s has_code (is_mapped, code) names =
+      let it = on-map {image = image} {at = at} n is_mapped has_code code in
+      stops (record { asked = n; is_there = it.is_found; goes_on = it.ends_at; names = names }, inl refl)
+
+-- The way to a request, for one number.
+pub gets-to-own : {image : Image} (number : ℕ) → is_among number mapped ≡ true
+    → GetsToCall image (IsRequest image) number (Calls number)
+gets-to-own {image} number is_mapped at scratch from to words s has_code code names =
+    gets-there {image = image} at scratch number from to words s has_code (is_mapped, code) names
+
+-- These calls are the runtime's own.
+pub sleeps-and-wakes : is_among 202 mapped ≡ true
+unfolding same
+sleeps-and-wakes = refl
+
+pub lets-others-run : is_among 24 mapped ≡ true
+unfolding same
+lets-others-run = refl
+
+pub exits : is_among 231 mapped ≡ true
+unfolding same
+exits = refl
+
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kernel (processor_of arm64_program abi)}
+    (is_linux : kernel ≡ linux_kernel image (pieces_in image)) where
+  pub finds-service : (s : Registers) (piece : Piece) → pieces_in image s.pc ≡ some piece
+      → kernel.service_at s ≡ service_of image piece s
+  finds-service s piece is =
+      ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is_linux
+      ∙ ap (λ found. bind found (λ piece. service_of image piece s)) is
+
+  -- The linker puts `brk #0` where a program goes that has no stack left.
+  abbrev pub linux_has_kernel :
+      HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
+      → linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0
+      → HasKernel arm64_program abi kernel image linked
+  linux_has_kernel has_overflow is_aligned = record {
+    Calls = Own;
+    IsCall = IsRequest image;
+    Means = MeansHere;
+    knows = wanted-means;
+    reports = λ list text size _ may.
+        (find_report list, report-means list, λ bytes small has. finds-report list text size bytes small may has);
+    asks = λ _. true;
+    always_asks = (refl, refl, refl, refl);
+    calls = λ at scratch n from to words s has_code code _ names.
+        gets-there {image = image} at scratch n from to words s has_code code names;
+    skips = λ _ _ _ _ _ _ _ _ never. absurd (false≢true (sym never));
+    serves = λ s pc next words service request at_pc wanted.
+        finds-service s (call request.asked) (ap (pieces_in image) at_pc ∙ request.is_there)
+        ∙ wanted image s request.asked request.names;
+    resumes = λ before after pc next words result request at_pc resumed.
+        let it : Resumes (call request.asked) before result after =
+            subst (λ (found : Option Piece). ResumesFrom found before result after)
+              (ap (pieces_in image) at_pc ∙ request.is_there)
+              (subst (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after)
+                is_linux resumed) in
+        (it.goes_on ∙ ap (λ n. n + size_of (call request.asked)) at_pc ∙ sym request.goes_on,
+         it.has_result,
+         λ r survives. let (small, is_kept) = survivor r survives in it.keeps_others (number r) small is_kept);
+    is_not_run = λ rights cpu may_run.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at cpu.registers) is_linux
+        ∙ requests-are-not-run {abi = abi} {image = image} (pieces_in image) (is-map {image = image}) rights cpu may_run;
+    panics = λ s pc is_at at_pc.
+        let (has, aligned) = panic-word {image = image} {at = is_at.at} is_at.has_code is_at.is in
+        finds-service s (trap panicked) (ap (pieces_in image) at_pc ∙ finds-panic pc has aligned);
+    overflows = λ s at_pc.
+        finds-service s (trap overflowed) (ap (pieces_in image) at_pc ∙ finds-overflow _ has_overflow is_aligned);
+  }

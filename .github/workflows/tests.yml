@@ -297,7 +297,8 @@ jobs:
       - name: Prove
         run: |
           targets=(//targets/cpu/arm64/... //targets/aarch64-linux:proofs //targets/aarch64-linux/answers/...
-            //targets/aarch64-linux/kernel/... //targets/os/linux/process/... //targets/os/linux/loads/...)
+            //targets/aarch64-linux/kernel/... //targets/aarch64-linux/routines/... //targets/os/linux/process/...
+            //targets/os/linux/loads/...)
           tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=aarch64-linux "${targets[@]}"
           # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
           tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=aarch64-linux --define=loads=ordered \

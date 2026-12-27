@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the runtime's routines do on ARM64 Linux, in the machine with threads. The proofs for all targets ask for a record
+//! of the target's calls, and this gives it. There is no Rattle code, and only a compiler for ARM64 Linux needs it.
+
+#![total]
