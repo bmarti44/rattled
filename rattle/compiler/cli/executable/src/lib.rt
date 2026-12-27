@@ -9,8 +9,8 @@
 
 use object::Rope;
 
-/// Whether a later link may change the last one's file in its place.
-pub const CAN_BE_PATCHED: bool = true;
+/// Whether it is the linker's own file. Only then may a later link change the last one's in its place.
+pub const IS_LINKERS: bool = true;
 
 /// The file to write in place of the linker's, if the target needs another. `path` is where it goes.
 pub fn for_target(_path: &str, _linked: &Rope) -> Result<Option<Rope>, String> {

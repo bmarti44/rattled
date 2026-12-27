@@ -17,8 +17,9 @@ ghost { from std.List use map };
 
 use object::Rope;
 
-/// Whether a later link may change the last one's file in its place. This one has a signature of all its pages.
-pub const CAN_BE_PATCHED: bool = false;
+/// Whether it is the linker's own file. A later link can't change this one in its place, since it has a signature of
+/// all its pages.
+pub const IS_LINKERS: bool = false;
 
 /// The file to write in place of the linker's, if the target needs another. `path` is where it goes. The last part
 /// of that names the signature. The file names the functions that the runtime's specs do, in the order of their slots.

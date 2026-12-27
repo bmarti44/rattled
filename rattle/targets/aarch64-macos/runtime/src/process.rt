@@ -7,7 +7,8 @@
 //! whose addresses are in this routine's frame. The frame is on the stack of libSystem's functions, at SP, and
 //! `r14` points to it.
 //!
-//! No theorem speaks of the child. std has to put all that its orders say into the block, and only tests check it.
+//! No theorem speaks of the child. std has to put all that its orders say into the block, and only a test can check
+//! that. std has none for macOS yet, since its calls are Linux's.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
