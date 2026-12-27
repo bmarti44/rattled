@@ -1,9 +1,9 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Tries on this Mac what `../src/Process.antt` promises of macOS: how an instruction ends the process, and what each of
-// the runtime's own functions does. What it calls undefined isn't tried. Of what `../src/Loading.antt` assumes, it tries
-// that there is one thread, with the default floating-point mode.
+// Tries on this Mac what `../src/Process.antt` promises of macOS: how an instruction or a signal ends the process, and
+// what each of the runtime's own functions does. What it calls undefined isn't tried. Of what `../src/Loading.antt`
+// assumes, it looks at two moments whether there is one thread, with the default floating-point mode.
 #include <errno.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -92,6 +92,15 @@ int main(void) {
     check(ends_in_time(1) == SIGILL, "it ends the process once `pthread_sigmask` has unblocked it");
     pthread_sigmask(SIG_SETMASK, &before, 0);
 
+    // Signals from outside, which `is_killed` allows at any time
+    check(ENDS(sigset_t one = sigmask(SIGILL); pthread_sigmask(SIG_BLOCK, &one, 0); kill(getpid(), SIGILL);
+               pthread_sigmask(SIG_UNBLOCK, &one, 0)) == SIGILL, "a signal that was sent while it was blocked ends it then");
+    char path[] = "/tmp/facts.XXXXXX";
+    int file = mkstemp(path);
+    unlink(path);
+    check(ENDS(struct rlimit none = {0, 0}; signal(SIGXFSZ, SIG_DFL); setrlimit(RLIMIT_FSIZE, &none); write(file, "x", 1)) == SIGXFSZ,
+          "a write past the largest size of a file ends in SIGXFSZ");
+
     // Pages
     volatile unsigned char *pages = map(4 * PAGE);
     check((uintptr_t)pages % PAGE == 0 && (uintptr_t)pages >= PAGE, "`mmap` gives the start of a page, and not page zero");
@@ -154,6 +163,8 @@ int main(void) {
     check(getrlimit(RLIMIT_STACK, (void *)(room + 8)) == 0 && are(room, 8, 0xa5) && are(room + 24, 8, 0xa5)
               && !memcmp(room + 8, &limit.rlim_cur, 8) && !memcmp(room + 16, &limit.rlim_max, 8),
           "`getrlimit` writes the soft limit, then the hard one, and nothing else");
+    errno = 77;
+    check(*__error() == 77, "`__error` leaves the number as it is");
     check(__error() == __error() && (uintptr_t)__error() % 4 == 0, "`__error` gives the same place, at a multiple of 4");
     uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(pthread_self()), here = (uintptr_t)room;
     check(top % PAGE == 0 && here < top && top - pthread_get_stacksize_np(pthread_self()) < here, "the thread's stack is where pthread says");

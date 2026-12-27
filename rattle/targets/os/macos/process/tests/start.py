@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: written again in functions, with the same checks. It takes the names of the runtime's own
-# functions from the model.
+# Changed by the Rattled project: written again in functions. It looks at each region and each byte of the image, and takes
+# the names of the runtime's own functions from the model.
 """start.py FILE: starts an executable that the compiler or its writer wrote, under lldb, and compares the process at its
 entry with `Starts` in `../src/Loading.antt`.
 
@@ -11,6 +11,7 @@ nothing is mapped below the image, that each slot holds the address of the funct
 environment, the stack and SP. It runs with addresses chosen at random, as programs do.
 """
 
+import ctypes
 import os
 import re
 import resource
@@ -23,6 +24,17 @@ sys.path.insert(0, subprocess.run(["lldb", "-P"], capture_output=True, text=True
 import lldb
 
 PAGE = 16384
+BASE = 2**32
+IMAGE_LIMIT = 0x1_7000_0000
+# The segments after `__PAGEZERO`: name, rights, flags.
+KINDS = [
+    ("__TEXT", 5, 0),
+    ("__RATTLE_CONST", 1, 0),
+    ("__RATTLE_TEXT", 5, 0),
+    ("__RATTLE_DATA", 3, 0),
+    ("__DATA_CONST", 3, 0x10),
+    ("__LINKEDIT", 1, 0),
+]
 HERE = Path(__file__).resolve().parent
 failures = []
 
@@ -38,45 +50,57 @@ class Executable:
 
     def __init__(self, path):
         self.data = path.read_bytes()
-        assert self.u(0, 4) == 0xFEEDFACF and self.u(4, 4) == 0x0100000C, "the header"
-        assert self.u(12, 4) == 2 and self.u(24, 4) == 0x200085, "the header"
-        self.segments, entries, fixups, libraries = [], [], [], []
-        size_of_commands, at = self.u(20, 4), 32
+        assert self.words(0, 4) == [0xFEEDFACF, 0x0100000C, 0, 2] and self.u(24, 4) == 0x200085, "the header"
+        segments, entries, fixups, libraries, loaders = [], [], [], [], []
+        at = 32
         for _ in range(self.u(16, 4)):
-            kind, size = self.u(at, 4), self.u(at + 4, 4)
+            kind, size = self.words(at, 2)
             assert size >= 8 and size % 8 == 0, "a command's size"
             if kind == 0x19:
-                self.segments.append(self.segment(at, size))
+                segments.append(self.segment(at, size))
             elif kind == 0x80000034:
                 assert size == 16
-                fixups.append((self.u(at + 8, 4), self.u(at + 12, 4)))
+                fixups.append(self.words(at + 8, 2))
             elif kind == 0x80000028:
-                assert size == 24
+                assert size == 24 and self.u(at + 16, 8) == 0, "an entry that asks for no stack of its own"
                 entries.append(self.u(at + 8, 8))
-            elif kind == 0xC:  # The path ends with its zero inside the command.
-                libraries.append(self.name(at + self.u(at + 8, 4), size - self.u(at + 8, 4)))
+            elif kind == 0xC:
+                assert self.words(at, 6) == [0xC, 56, 24, 2, 88539136, 65536], "libSystem's command"
+                libraries.append(self.name(at + 24, size - 24))
+            elif kind == 0xE:  # The path ends with its zero inside the command.
+                loaders.append(self.name(at + self.u(at + 8, 4), size - self.u(at + 8, 4)))
+            elif kind == 0x32:
+                assert self.words(at, 6) == [0x32, 24, 1, 983040, 983040, 0], "for macOS 15.0"
             else:
-                assert kind in (2, 0xB, 0xE, 0x32, 0x1B, 0x1D), f"command {kind:#x}"
+                assert kind in (2, 0xB, 0x1B, 0x1D), f"command {kind:#x}"
             at += size
-        assert at == 32 + size_of_commands <= len(self.data), "the commands' size"
+        assert at == 32 + self.u(20, 4) <= PAGE, "the commands' size"
         assert len(entries) == 1 and len(fixups) == 1 and libraries == [b"/usr/lib/libSystem.B.dylib"], "one of each"
+        assert loaders == [b"/usr/lib/dyld"], "one loader"
         self.entry = entries[0]
-        zero, *self.mapped = self.segments
-        assert zero["address"] == zero["stored"] == zero["rights"] == 0 < zero["size"], "__PAGEZERO"
-        self.end = zero["size"]
-        for it in self.mapped:
-            assert it["address"] % PAGE == it["size"] % PAGE == it["offset"] % PAGE == 0, "whole pages"
-            assert self.end <= it["address"] and it["stored"] <= it["size"] > 0, "one after the other"
-            assert it["offset"] + it["stored"] <= len(self.data), "inside the file"
-            assert it["rights"] < 8 and it["rights"] & 6 != 6, "never both written and run"
-            self.end = it["address"] + it["size"]
-        first = self.mapped[0]
-        self.base = first["address"]
-        assert first["offset"] == 0 and first["rights"] & 5 == 5 and at <= first["stored"], "the headers' segment"
-        self.binds = list(self.read_binds(*fixups[0]))
+        nothing, *self.mapped = segments
+        assert nothing == self.kind("__PAGEZERO", 0, 0) | {"address": 0, "size": BASE, "offset": 0, "stored": 0}
+        assert len(self.mapped) == len(KINDS), "seven segments"
+        address, offset = BASE, 0
+        for it, kind in zip(self.mapped, KINDS):
+            assert it == it | self.kind(*kind) | {"address": address, "offset": offset}, "each where the last one ends"
+            assert offset % PAGE == it["size"] % PAGE == 0 and it["stored"] <= it["size"] > 0, "whole pages"
+            address, offset = address + it["size"], offset + it["stored"]
+        assert address <= IMAGE_LIMIT and offset == len(self.data), "the end"
+        self.end = address
+        text, table, link = self.mapped[0], self.mapped[4], self.mapped[5]
+        assert all(size == PAGE for it in (text, table) for size in (it["size"], it["stored"])), "one page each"
+        self.binds = list(self.read_binds(table, link, *fixups[0]))
+
+    @staticmethod
+    def kind(name, rights, flags):
+        return {"name": name, "rights": rights, "flags": flags}
 
     def u(self, at, size):
         return int.from_bytes(self.data[at : at + size], "little")
+
+    def words(self, at, count):
+        return [self.u(at + 4 * i, 4) for i in range(count)]
 
     def name(self, at, room):
         end = self.data.find(b"\0", at, at + room)
@@ -86,43 +110,23 @@ class Executable:
     def segment(self, at, size):
         assert size == 72 and self.u(at + 64, 4) == 0 and self.u(at + 56, 4) == self.u(at + 60, 4), "a segment"
         fields = {"address": 24, "size": 32, "offset": 40, "stored": 48}
-        return {
-            "name": self.data[at + 8 : at + 24].rstrip(b"\0").decode(),
-            **{field: self.u(at + place, 8) for field, place in fields.items()},
-            "rights": self.u(at + 60, 4),
-            "flags": self.u(at + 68, 4),
-        }
+        name = self.data[at + 8 : at + 24].rstrip(b"\0").decode()
+        return self.kind(name, self.u(at + 60, 4), self.u(at + 68, 4)) | {it: self.u(at + place, 8) for it, place in fields.items()}
 
-    def file_offset(self, offset):
-        for it in self.segments:
-            if it["address"] - self.base <= offset < it["address"] - self.base + it["stored"]:
-                return it["offset"] + offset - (it["address"] - self.base)
-        raise AssertionError("a slot outside the file")
-
-    def read_binds(self, f, size):
+    def read_binds(self, table, link, at, size):
         """Each slot's distance from the base, and the name that it is bound to."""
-        starts, imports, names, count = (self.u(f + at, 4) for at in (4, 8, 12, 16))
-        assert self.u(f, 4) == 0 and self.u(f + 20, 4) == 1 and self.u(f + 24, 4) == 0, "the fixups' header"
-        assert self.u(f + starts, 4) == len(self.segments), "the fixups' segments"
-        assert f + size <= len(self.data) and starts + 4 <= size and imports + 4 * count <= size and names <= size
-        for k in range(len(self.segments)):
-            info = self.u(f + starts + 4 + 4 * k, 4)
-            if info == 0:
-                continue
-            s = f + starts + info
-            assert self.u(s + 4, 2) == PAGE and self.u(s + 6, 2) == 6, "the pointers' format"
-            for page in range(self.u(s + 20, 2)):
-                start = self.u(s + 22 + 2 * page, 2)
-                offset, step = self.u(s + 8, 8) + page * PAGE + start, start != 0xFFFF
-                while step:
-                    pointer = self.u(self.file_offset(offset), 8)
-                    index = pointer % 2**24
-                    assert pointer >> 63 and (pointer >> 24) % 2**27 == 0 and index < count, "a bind"
-                    word = self.u(f + imports + 4 * index, 4)
-                    assert word % 512 == 1, "of libSystem"
-                    yield offset, self.name(f + names + word // 512, 4096).decode()
-                    step = pointer >> 51 & 0xFFF
-                    offset += 4 * step
+        count = self.u(at + 16, 4)
+        names, place = 88 + 4 * count, table["address"] - BASE
+        assert link["offset"] <= at and at + size <= link["offset"] + link["stored"] and names <= size, "the fixups' place"
+        assert 0 < 8 * count <= PAGE, "the slots, in the table"
+        assert self.words(at, 7) == [0, 32, 88, names, count, 1, 0], "the fixups' header"
+        assert self.words(at + 32, 14) == [7, 0, 0, 0, 0, 0, 32, 0, 24, PAGE + 6 * 2**16, place, 0, 0, 1], "the starts"
+        for k in range(count):
+            step = 2 if k + 1 < count else 0
+            assert self.u(table["offset"] + 8 * k, 8) == 2**63 + step * 2**51 + k, "a bind"
+            library, name = self.u(at + 88 + 4 * k, 4) % 512, names + self.u(at + 88 + 4 * k, 4) // 512
+            assert library == 1, "of libSystem"
+            yield place + 8 * k, self.name(at + name, min(4096, size - name)).decode()
 
 
 class Started:
@@ -133,7 +137,7 @@ class Started:
         debugger.SetAsync(False)
         debugger.HandleCommand("settings set target.disable-aslr false")
         self.target = debugger.CreateTarget(str(path))
-        self.target.BreakpointCreateBySBAddress(self.target.ResolveFileAddress(executable.base + executable.entry))
+        self.target.BreakpointCreateBySBAddress(self.target.ResolveFileAddress(BASE + executable.entry))
         info = lldb.SBLaunchInfo(arguments[1:])
         info.SetEnvironmentEntries(environment, False)
         info.SetLaunchFlags(info.GetLaunchFlags() & ~lldb.eLaunchFlagDisableASLR)
@@ -160,9 +164,15 @@ class Started:
         self.process.GetMemoryRegionInfo(address, found)
         return found
 
-    def rights(self, address):
-        found = self.region(address)
-        return found.IsMapped() and (found.IsReadable(), found.IsWritable(), found.IsExecutable())
+    def rights(self, start, end):
+        """The rights of each region from `start` to `end`."""
+        found = set()
+        while start < end:
+            it = self.region(start)
+            found.add(it.IsMapped() and (it.IsReadable(), it.IsWritable(), it.IsExecutable()))
+            assert start < it.GetRegionEnd(), "regions go on"
+            start = it.GetRegionEnd()
+        return found
 
     def strings(self, at):
         while pointer := self.word(at):
@@ -189,7 +199,19 @@ def names_of_the_model():
     rows = (HERE / "../../../../../logic/macos/calls/src/Calls.antt").read_text()
     own = set(re.findall(r'"([^"]+)", Own\.', (HERE / "../src/Loading.antt").read_text()))
     assert len(own) >= 20 and "write$NOCANCEL" in own, "the model's list of the runtime's own functions"
-    return own | set(re.findall(r'"(\w+)"', rows))
+    # The table also has rows that share a function, whose names libSystem doesn't have.
+    return own, set(re.findall(r'"(\w+)"', rows))
+
+
+def check_names():
+    """`BindsAll` can hold only if no two names of the model's have one address."""
+    system, at = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), {}
+    own, rows = names_of_the_model()
+    for name in sorted(own | rows):
+        if name in own or hasattr(system, name):
+            at.setdefault(ctypes.cast(getattr(system, name), ctypes.c_void_p).value, []).append(name)
+    shared = [names for names in at.values() if len(names) > 1]
+    check(not shared and len(at) > 80, f"each of the model's {len(at)} functions has an address of its own {shared or ''}")
 
 
 def check_image(file, it, slide):
@@ -198,19 +220,24 @@ def check_image(file, it, slide):
     for s in file.mapped:
         start = s["address"] + slide
         want = (bool(s["rights"] & 1), bool(s["rights"] & 2) and not s["flags"] & 0x10, bool(s["rights"] & 4))
-        check(it.rights(start) == want, f"{s['name']} has the rights {want}, and has {it.rights(start)}")
-        size = min(s["stored"], 4096)
-        if not any(s["address"] - file.base <= slot < s["address"] - file.base + size for slot, _ in file.binds):
-            same = size == 0 or it.read(start, size) == file.data[s["offset"] : s["offset"] + size]
-            check(same, f"{s['name']} holds the file's bytes")
-    check(not any(it.rights(slide + PAGE) or ()), "nothing of the process's is mapped below the image")
+        found = it.rights(start, start + s["size"])
+        check(found == {want}, f"all of {s['name']} has the rights {want}, and has {found}")
+        want = bytearray(file.data[s["offset"] : s["offset"] + s["stored"]]) + bytes(s["size"] - s["stored"])
+        found = bytearray(it.read(start, s["size"]))
+        slots = [slot + BASE - s["address"] for slot, _ in file.binds]
+        for slot in slots:  # `check_binds` looks at these.
+            if 0 <= slot < s["size"]:
+                want[slot : slot + 8] = found[slot : slot + 8]
+        check(found == want, f"{s['name']} holds the file's {s['stored']} bytes, then {s['size'] - s['stored']} zeros")
+    below = it.rights(0, BASE + slide)
+    check(not any(any(rights or ()) for rights in below), "nothing below the image may be read, written or run")
 
 
 def check_binds(file, it, slide, path):
-    known = names_of_the_model()
+    own, rows = names_of_the_model()
     for slot, name in file.binds:
-        check(name[0] == "_" and name[1:] in known, f"{name} names a function of the model's")
-        function = it.word(file.base + slide + slot)
+        check(name[0] == "_" and name[1:] in own | rows, f"{name} names a function of the model's")
+        function = it.word(BASE + slide + slot)
         check(it.module(function) != path.name, f"{name}'s slot holds an address outside the image, in {it.module(function)}")
         # A function may have other names at its address, such as `__sendto` for `sendto`.
         found = [each.GetSymbol().GetStartAddress().GetLoadAddress(it.target) for each in it.target.FindSymbols(name[1:])]
@@ -227,7 +254,7 @@ def check_strings(it, arguments, environment):
 
 
 def check_stack(file, it, slide):
-    sp, start, end = it.register("sp"), file.base + slide, file.end + slide
+    sp, start, end = it.register("sp"), BASE + slide, file.end + slide
     stack = it.region(sp)
     top, bottom = stack.GetRegionEnd(), stack.GetRegionBase()
     check(sp % 16 == 0, "SP is a multiple of 16")
@@ -237,7 +264,7 @@ def check_stack(file, it, slide):
     check(not it.region(bottom - 1).IsReadable(), "nothing readable is just below it")
     check(end <= bottom or top <= start, "it is apart from the image")
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
-    check(top - bottom == soft, f"its size is the soft RLIMIT_STACK, {soft}")
+    check(top - bottom == -(-soft // PAGE) * PAGE, f"its size is the soft RLIMIT_STACK, {soft}, in whole pages")
     check(soft < 2**64 and hard < 2**64, "both limits are words")
     me = it.call("pthread_self", "void*")
     check(it.call("pthread_get_stackaddr_np", "void*", "void*", me) == top, "pthread gives its end")
@@ -253,12 +280,13 @@ def check_stack(file, it, slide):
 
 def main():
     path = Path(sys.argv[1]).resolve()
+    check_names()
     file = Executable(path)
     file.name = path.name
     arguments = [str(path), "one", "two words", ""]
     environment = ["A=1", "LONGER=" + "x" * 300]
     it = Started(path, file, arguments, environment)
-    slide = it.register("pc") - (file.base + file.entry)
+    slide = it.register("pc") - (BASE + file.entry)
     check_image(file, it, slide)
     check_binds(file, it, slide, path)
     check_strings(it, arguments, environment)
