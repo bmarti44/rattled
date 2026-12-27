@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: macOS has another signal for a guard.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -8,7 +9,10 @@ program_test(
     cc_deps = [],
     interpret = False,
     proved = False,
-    status = 139,  # SIGSEGV
+    status = select({
+        "//targets:runs_on_macos": 138,  # SIGBUS
+        "//conditions:default": 139,  # SIGSEGV
+    }),
     deps = [
         "//library/std",
         "//tests/ffi/probes",

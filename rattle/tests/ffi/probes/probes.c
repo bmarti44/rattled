@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: clang doesn't see that `use_stack` needs only one byte of each page.
 
 // Reports on the state in which a hosted program leaves libc and the machine.
 
@@ -22,6 +23,7 @@ void greet(void) {
 
 uint32_t use_stack(uint32_t pages) {
     volatile uint8_t page[4096];
-    page[0] = 1;
-    return pages == 0 ? 0 : use_stack(pages - 1) + page[0];
+    uint32_t place = pages % sizeof page;
+    page[place] = 1;
+    return pages == 0 ? 0 : use_stack(pages - 1) + page[place];
 }

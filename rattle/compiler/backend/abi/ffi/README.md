@@ -133,7 +133,7 @@ There `imports` writes arguments for `clang`. They have the library export just 
 - **The two files belong together, in one folder.** macOS looks for the library beside the program, and doesn't start the program without it, or if a function is missing. A library that has them all but does something else goes unnoticed, so whoever can replace it can change the program.
 - **Foreign code can't call an export by its name,** or have the `main`. The link refuses such an export. Pass a pointer to the function instead.
 - **There is no verdict,** not even one with axioms.
-- Under Bazel, `rattle_binary` makes a program that names `NAME.dylib`, and no rule makes that library yet.
+- Under Bazel, `rattle_binary` makes a program that names `NAME.dylib`, and no rule makes that library yet. [This script](../../../../targets/aarch64-macos/tests/foreign.sh) does it for our tests.
 
 ### With a verdict
 

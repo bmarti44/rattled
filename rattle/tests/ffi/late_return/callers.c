@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a semaphore that macOS has.
 
 // Suspends a call on a coroutine, and resumes it only as its thread ends.
 
@@ -8,6 +9,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <ucontext.h>
+
+#ifdef __APPLE__
+// Its `sem_init` always fails.
+#include <dispatch/dispatch.h>
+#define sem_t dispatch_semaphore_t
+#define sem_init(at, shared, count) (*(at) = dispatch_semaphore_create(count))
+#define sem_post(at) dispatch_semaphore_signal(*(at))
+#define sem_wait(at) dispatch_semaphore_wait(*(at), DISPATCH_TIME_FOREVER)
+#endif
 
 typedef uint64_t (*Callback)(void);
 

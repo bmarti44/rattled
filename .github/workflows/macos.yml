@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. It starts a few of
-# tests/programs too, which the compiler for macOS built with their proofs. And it tries what the model of a macOS process
-# says.
+# tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
+# it tries what the model of a macOS process says.
 
 name: macOS
 
@@ -86,8 +86,7 @@ jobs:
       - name: Compare a process at its start with what the proofs assume
         run: rattle/targets/os/macos/process/tests/start.py programs/program0
 
-  # The proved programs have two jobs of their own, so that one which lost its proof doesn't stop the checks above.
-  prove:
+  compiler:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -107,6 +106,64 @@ jobs:
           install bazel-bin/compiler/cli/rattle/rattle_image build/image
           "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
           install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/rattle
+
+  # Programs that call C and Rust.
+  foreign:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/rattle && rattle/targets/aarch64-macos/tests/foreign.sh build foreign
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: foreign
+          path: foreign
+
+  run-foreign:
+    needs: foreign
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: foreign
+          path: foreign
+      - run: rattle/targets/aarch64-macos/tests/foreign.sh run foreign
+
+  # The proved programs have two jobs of their own, so that one which lost its proof doesn't stop the checks above.
+  prove:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/rattle
       - name: Build proved programs with it, and see that it refuses others for the reason in the list
         run: |
           cd rattle

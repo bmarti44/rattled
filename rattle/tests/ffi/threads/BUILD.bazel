@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: macOS has no limit of the address space.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -8,10 +9,10 @@ program_test(
     cc_deps = [],
     interpret = False,
     proved = False,
-    ulimits = [
-        "-s 8192",
-        "-v 4194304",
-    ],
+    ulimits = ["-s 8192"] + select({
+        "//targets:runs_on_macos": [],
+        "//conditions:default": ["-v 4194304"],
+    }),
     deps = [
         "//library/std",
         "//tests/ffi/probes",
