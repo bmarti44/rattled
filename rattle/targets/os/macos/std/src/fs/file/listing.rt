@@ -1,0 +1,97 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// From roscopeco/rattle at 3730cd798, with our changes.
+// Changed by the Rattled project: this is `library/std/src/fs/file/listing.rt` for macOS.
+
+//! How a file that is a directory gets its next entries. `call_listing` is proved by hand. Its answer is macOS's: how
+//! many entries there are, and not how many bytes.
+
+use crate::fs::File;
+use crate::fs::directory::AFTER_NAME;
+use crate::fs::file::other_calls::to_count;
+use crate::intrinsics;
+use crate::intrinsics::calls::LISTING;
+use crate::io::{self, Error, message};
+
+/// What `read_entries` returns, from the call's answer and the filled buffer: `specs.system.Listed`.
+macro_rules! listed {
+    ($answer:expr, $entries:expr) => {
+        $crate::fs::file::listing::to_size($answer, $entries)
+    };
+}
+
+pub(super) use listed;
+
+pub(super) fn to_size(answer: isize, entries: &[u8]) -> io::Result<usize>
+    requires { specs.io.IsAnswer answer }
+    ensures { specs.system.Listed entries.now answer result }
+{
+    let count = to_count(answer)?;
+    match size_of_entries(entries, count) {
+        Some(size) => Ok(size),
+        None => Err(Error::with_message(message!(InvalidData, "a directory's entry is malformed"))),
+    }
+}
+
+/// The size of the first entries, or `None` if one is malformed. Nothing is assumed of what macOS gave.
+fn size_of_entries(entries: &[u8], count: usize) -> Option<usize>
+    ensures { result ≡ specs.system.size_of_entries count entries.now 0 }
+{
+    let mut rest = entries;
+    let mut left = count;
+    while left > 0 {
+        let size = size_of_entry(rest)?;
+        rest = rest.split_at(size).1;
+        left -= 1;
+    }
+    Some(entries.len() - rest.len())
+}
+
+fn size_of_entry(entries: &[u8]) -> Option<usize>
+    ensures is { result ≡ specs.system.size_of_entry entries.now }
+    ensures fits { (size : ℕ) → result ≡ Some size → size ≤ length entries.now }
+{
+    let start: &[u8; 4] = entries.first_chunk()?;
+    let size = u32::from_le_bytes(*start) as usize;
+    if size < AFTER_NAME || size > entries.len() {
+        return None;
+    }
+    Some(size)
+}
+
+impl File {
+    #[partial]
+    pub(super) fn call_read_entries(&mut self, buffer: &mut [u8], size: u32) -> isize
+        requires allowed {
+            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
+        }
+        requires not_empty { 0 < size }
+        requires is_size { length buffer.old ≡ size }
+        ensures {
+            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
+        }
+        panics_only_if { ⊥ }
+    {
+        self.call_listing(&LISTING, buffer, size as usize)
+    }
+
+    #[partial]
+    fn call_listing(&mut self, attributes: &[u8], buffer: &mut [u8], size: usize) -> isize
+        requires allowed {
+            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
+        }
+        requires listing { attributes.now ≡ specs.system.listed_attributes }
+        requires not_empty { 0 < size }
+        requires is_size { length buffer.old ≡ size }
+        ensures {
+            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
+        }
+        panics_only_if { ⊥ }
+    {
+        let asked = attributes.as_ptr();
+        let start = buffer.as_mut_ptr();
+        unsafe { intrinsics::getattrlistbulk(self.descriptor, asked, start, size, 0) }
+    }
+}

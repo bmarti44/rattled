@@ -1,0 +1,156 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// From roscopeco/rattle at 3730cd798, with our changes.
+// Changed by the Rattled project: this is `library/std/src/intrinsics/calls.rt` for macOS.
+
+//! The functions of macOS's that this crate calls directly. `os::macos` has the others.
+
+use crate::io::{IoSlice, IoSliceMut};
+
+/// `specs.system.listed_attributes`: a `struct attrlist` that asks which attributes an entry has, and for its name, kind
+/// and number.
+pub(crate) const LISTING: [u8; 24] = [5, 0, 0, 0, 9, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+#[system_call = "start_process"]
+pub unsafe fn start_process(block: *const u8, size: usize) -> isize;
+
+#[system_call = "read"]
+pub unsafe fn read(file: u32, buffer: *mut u8, size: usize) -> isize;
+
+#[system_call = "write"]
+pub unsafe fn write(file: u32, bytes: *const u8, size: usize) -> isize;
+
+#[system_call = "readv"]
+pub unsafe fn readv(file: u32, buffers: *mut IoSliceMut<'_>, count: usize) -> isize;
+
+#[system_call = "writev"]
+pub unsafe fn writev(file: u32, buffers: *const IoSlice<'_>, count: usize) -> isize;
+
+#[system_call = "preadv"]
+pub unsafe fn preadv(file: u32, buffers: *mut IoSliceMut<'_>, count: usize, offset: usize) -> isize;
+
+#[system_call = "pwritev"]
+pub unsafe fn pwritev(file: u32, buffers: *const IoSlice<'_>, count: usize, offset: usize) -> isize;
+
+#[system_call = "openat"]
+pub unsafe fn openat(directory: u32, path: *const u8, flags: u32, mode: u32, path_size: usize) -> isize;
+
+#[system_call = "close"]
+pub unsafe fn close(file: u32) -> isize;
+
+#[system_call = "fstat"]
+pub unsafe fn fstat(file: u32, status: *mut u8) -> isize;
+
+#[system_call = "fcntl_fullfsync"]
+pub unsafe fn fcntl_fullfsync(file: u32, command: u32) -> isize;
+
+#[system_call = "ftruncate"]
+pub unsafe fn ftruncate(file: u32, size: usize) -> isize;
+
+#[system_call = "lseek"]
+pub unsafe fn lseek(file: u32, offset: usize, origin: u32) -> isize;
+
+#[system_call = "pread"]
+pub unsafe fn pread(file: u32, buffer: *mut u8, size: usize, offset: usize) -> isize;
+
+#[system_call = "pwrite"]
+pub unsafe fn pwrite(file: u32, bytes: *const u8, size: usize, offset: usize) -> isize;
+
+#[system_call = "renameat"]
+pub unsafe fn renameat(
+    from_directory: u32,
+    from: *const u8,
+    to_directory: u32,
+    to: *const u8,
+    from_size: usize,
+    to_size: usize,
+) -> isize;
+
+#[system_call = "unlinkat"]
+pub unsafe fn unlinkat(directory: u32, path: *const u8, flags: u32, path_size: usize) -> isize;
+
+#[system_call = "mkdirat"]
+pub unsafe fn mkdirat(directory: u32, path: *const u8, mode: u32, path_size: usize) -> isize;
+
+#[system_call = "getattrlistbulk"]
+pub unsafe fn getattrlistbulk(file: u32, attributes: *const u8, buffer: *mut u8, size: usize, options: usize) -> isize;
+
+#[system_call = "fstatat"]
+pub unsafe fn fstatat(directory: u32, path: *const u8, status: *mut u8, flags: u32, path_size: usize) -> isize;
+
+#[system_call = "recvmsg"]
+pub unsafe fn recvmsg(socket: u32, header: *mut [*mut u8; 7], flags: u32) -> isize;
+
+#[system_call = "sendmsg"]
+pub unsafe fn sendmsg(socket: u32, header: *const [*mut u8; 7], flags: u32) -> isize;
+
+// ---- Calls that another system makes with other arguments
+
+/// Writes a file's contents and metadata to its drive, by `F_FULLFSYNC`. After `fsync` they may still be in its cache.
+macro_rules! sync_file {
+    ($file:expr) => {
+        intrinsics::fcntl_fullfsync($file, 51)
+    };
+}
+
+/// The same. macOS has no call for less that also makes the drive write its cache.
+macro_rules! sync_data {
+    ($file:expr) => {
+        intrinsics::fcntl_fullfsync($file, 51)
+    };
+}
+
+/// Renames a file, in place of any that has the new name.
+macro_rules! rename_file {
+    ($from:expr, $to:expr, $from_size:expr, $to_size:expr) => {
+        intrinsics::renameat(AT_FDCWD, $from, AT_FDCWD, $to, $from_size, $to_size)
+    };
+}
+
+/// The part of some bytes that one write hands over, `specs.system.asked_bytes`.
+macro_rules! asked_of {
+    ($bytes:expr) => {
+        $crate::intrinsics::calls::start_of($bytes)
+    };
+}
+
+/// The start of a buffer that one read fills, `specs.system.asked` of its size.
+macro_rules! asked_in {
+    ($buffer:expr) => {
+        $crate::intrinsics::calls::start_in($buffer)
+    };
+}
+
+/// How much one read asks for that has this much room: `specs.system.asked`.
+macro_rules! asked_room {
+    ($room:expr) => {
+        $crate::intrinsics::calls::min($room, $crate::intrinsics::calls::MOST_AT_ONCE)
+    };
+}
+
+pub(crate) use {asked_in, asked_of, asked_room, rename_file, sync_data, sync_file};
+
+/// `INT_MAX`: macOS refuses a read or a write of more bytes.
+pub(crate) const MOST_AT_ONCE: usize = i32::MAX as usize;
+
+#[intrinsic = "min"]
+pub(crate) fn min<T>(left: T, right: T) -> T;
+
+pub(crate) fn start_of(bytes: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.system.asked_bytes bytes.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let size = bytes.len();
+    bytes.split_at(if size < MOST_AT_ONCE { size } else { MOST_AT_ONCE }).0
+}
+
+pub(crate) fn start_in(buffer: &mut [u8]) -> &mut [u8]
+    ensures size { length result.old ≡ specs.system.asked (length buffer.old) }
+    ensures front { result.old ≡ take (specs.system.asked (length buffer.old)) buffer.old }
+    ensures writes_back { buffer.new ≡ result.new ++ drop (specs.system.asked (length buffer.old)) buffer.old }
+    ensures starts { (count : ℕ) → count ≤ length result.new → take count buffer.new ≡ take count result.new }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let size = buffer.len();
+    buffer.split_at_mut(if size < MOST_AT_ONCE { size } else { MOST_AT_ONCE }).0
+}
