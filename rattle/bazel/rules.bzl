@@ -341,7 +341,9 @@ def _test_impl(ctx):
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     command = " ".join([file.short_path for file in files])
     ctx.actions.write(script, '#!/bin/sh\nexec %s "$@"\n' % command, is_executable = True)
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data))]
+    # On a Mac a harness may have a library.
+    libraries = [harness[DefaultInfo].default_runfiles for harness in (ctx.attr.harness, ctx.attr.io_harness)]
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data).merge_all(libraries))]
 
 def _dev_impl(ctx):
     return [dev_script(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED))]
