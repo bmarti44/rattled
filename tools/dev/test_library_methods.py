@@ -68,25 +68,43 @@ class Methods(unittest.TestCase):
             with mock.patch.object(subprocess, "run", side_effect=results):
                 self.assertEqual(library_methods.compiling(["a", "b"]), {"a", "b"} - refused)
 
-    def test_wrong_rows_and_new_names_in_a_prelude_fail(self):
-        methods = {("Vec", "push"), ("Vec", "try_push"), ("Vec", "close"), ("ExtendZeroed", "extend_zeroed")}
-        methods.add(("$Handle", "write_fmt"))
-        listed = {"Vec": {"push", "close", "gone"}, "Stdout": {"write_fmt"}, "Stderr": {"write_fmt"}}
-        lacked = re.compile("try_push|close|ExtendZeroed|write_fmt")
+    def run_with(self, methods, listed, lacked, ours=frozenset()):
+        """Whether the script fails, and what it prints, if Rust refuses the lines that `lacked` matches."""
         with (
             mock.patch.object(library_methods, "methods_of", return_value=methods),
-            mock.patch.object(library_methods, "listed_in", return_value=(set(), listed)),
+            mock.patch.object(library_methods, "listed_in", return_value=(ours, listed)),
             mock.patch.object(library_methods, "compiling", lambda lines: {it for it in lines if not lacked.search(it)}),
             contextlib.redirect_stdout(io.StringIO()) as told,
             self.assertRaises(SystemExit) as ended,
         ):
             library_methods.main()
-        self.assertTrue(ended.exception.code)
+        return bool(ended.exception.code), told.getvalue()
+
+    def test_wrong_rows_fail(self):
+        methods = {("Vec", "push"), ("Vec", "try_push"), ("Vec", "close"), ("$Handle", "write_fmt")}
+        listed = {"Vec": {"push", "close", "gone"}, "Stdout": {"write_fmt"}, "Stderr": {"write_fmt"}}
+        fails, told = self.run_with(methods, listed, re.compile("try_push|close|write_fmt"))
+        self.assertTrue(fails)
         locks = ('("StdoutLock", &["write_fmt"])', '("StderrLock", &["write_fmt"])')
-        for part in ('("Vec", &["try_push"])', "Vec::push,", "Vec::gone,", "not in Rust: ExtendZeroed.", *locks):
-            self.assertIn(part, told.getvalue())
+        for part in ('("Vec", &["try_push"])', "Vec::push,", "Vec::gone,", *locks):
+            self.assertIn(part, told)
         for part in ("Vec::close", '("Stdout",', "Stdout::write_fmt"):
-            self.assertNotIn(part, told.getvalue())
+            self.assertNotIn(part, told)
+
+    def test_a_name_that_nobody_decided_about_fails(self):
+        methods, lacked = {("Vec", "push"), ("Fresh", "start")}, re.compile("Fresh")
+        fails, told = self.run_with(methods, {}, lacked)
+        self.assertTrue(fails)
+        self.assertIn("Not in Rust: Fresh.", told)
+        self.assertEqual(self.run_with(methods, {}, lacked, ours={"Fresh"})[0], False)
+        with mock.patch.dict(library_methods.UNMET, {"Fresh": "nothing gives one"}):
+            self.assertEqual(self.run_with(methods, {}, lacked)[0], False)
+
+    def test_a_name_in_a_prelude_is_met(self):
+        with mock.patch.dict(library_methods.UNMET, {"ExtendZeroed": "wrong"}):
+            fails, told = self.run_with({("ExtendZeroed", "extend_zeroed")}, {}, re.compile("ExtendZeroed"))
+        self.assertTrue(fails)
+        self.assertIn("Not in Rust: ExtendZeroed.", told)
 
 
 if __name__ == "__main__":

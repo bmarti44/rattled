@@ -8,9 +8,9 @@
 A method that is missing there silently hides a program's own method of that name. Rust has a method if
 `Type::name` or `Trait::name` compiles, with the traits of its prelude in scope and without unstable features.
 
-What this can't ask is printed: methods that a macro names, and types and traits that Rust has under no name that
-this knows. If a program can meet such a type, it belongs in OURS there or in IN_RUST here. A name in a prelude
-that isn't there fails, since every program has it.
+A type or a trait whose name Rust lacks fails until somebody decides about it: it belongs in OURS there, or in
+IN_RUST or UNMET here. Each list goes by the name alone, so a second type of that name goes unnoticed. What this
+can't ask is printed: methods that a macro names.
 
 A listed method that Rust has, or that our library lacks, fails too. It goes unnoticed for a type some of whose
 methods a macro names, such as `f32`, and in OURS. It can only refuse a right program.
@@ -69,6 +69,7 @@ IN_RUST = {
     "$pointer": "*const+u8 *mut+u8",
     "$Handle": "std::io::Stdout std::io::Stderr std::io::StdoutLock<'_> std::io::StderrLock<'_>",
     "LooseIterator $Walk": "Iterator",
+    "Peeking": "std::iter::Peekable<std::vec::IntoIter<u8>>",
     "LooseOrd": "Ord",
     "LoosePartialOrd": "PartialOrd",
     "LoosePartialEq": "PartialEq",
@@ -83,6 +84,28 @@ IN_RUST = {
 }
 IN_RUST = {ours: rust.split() or [ours] for names, rust in IN_RUST.items() for ours in names.split()}
 IN_RUST |= {f"impl &'a {it}(dyn Any + 'b)": ["dyn+std::any::Any"] for it in ("", "mut ")} | {"impl [T; N]": ["[u8;1]"]}
+IN_RUST |= {"impl &'a pin mut T": ["std::pin::Pin<&mut+u8>"], "pub trait $name": ["std::fmt::Binary", "std::fmt::LowerExp"]}
+# What no program meets that stable Rust accepts, and why. A trait is met by a glob of a module that Rust has, such as
+# `use std::vec::*`, and a type also by a function that Rust has.
+UNMET = {
+    "SimdFloat SimdInt SimdOrd SimdPartialEq SimdPartialOrd SimdUint StdFloat": "in `std::simd`, which is unstable",
+    "Elementary Select ToBytes": "in `std::simd`, which is unstable",
+    "Pattern": "in `std::str::pattern`, which is unstable",
+    "AnyArguments Pieces Printer": "in `pieces` and `printing` of `std::fmt`, modules that Rust lacks",
+    "Logged Stream": "in `std::fs::logged`, a module that Rust lacks",
+    "Name Resolver": "in `std::net::dns`, a module that Rust lacks",
+    "Branded": "in `std::sync::promise`, a module that Rust lacks",
+    "FloatCast": "in `std::num::casts`, a module that Rust lacks",
+    "Magnitude": "in `core::str::print_float`, a module that Rust lacks",
+    "Order": "in `core::slice::sort`, which is unstable",
+    "RefTail Table": "in `core::object`, a module that Rust lacks",
+    "LocationText": "in `core::panicking`, and only `Location::text` gives one, which Rust lacks",
+    "MaybeNan": "a type that a program has to name to get one",
+    "Outline": "only `Error::error_outline` gives one, which Rust lacks",
+    "RawMap": "private to `std`",
+    "$name": "a thread local of `access`, a crate for the library alone",
+}
+UNMET = {name: reason for names, reason in UNMET.items() for name in names.split()}
 # Rust knows the name if it only asks for a type, sees two such methods, or forbids the call of a destructor.
 KNOWN = {"E0034", "E0040", "E0282", "E0283", "E0284", "E0790"}
 
@@ -174,18 +197,19 @@ def main():
     known = {it for name, row in listed.items() for it in ((name, method) for method in row)} - lacking
     wrong = sorted(it for it in known if it in asked.values() or not by_macro & set(it))
     unknown = [it for it in names if not places.get(it)]
-    in_preludes = sorted(set(unknown) & set(re.findall(r"\w+", preludes)))
+    # Every program meets what is in a prelude.
+    undecided = [it for it in unknown if it not in UNMET or it in re.findall(r"\w+", preludes)]
 
-    print("Rust has no such name:", *unknown)
     print("Named by a macro:", *sorted("::".join(it) for it in methods if "$" in it[1]))
     print(f"Rust has {len(set(asked.values())) - len(lacking)} of the other methods, and lacks {len(lacking)}.")
     for name, row in missing.items():
         print(f'Add to {LIST.name}: ("{name}", &[{", ".join(json.dumps(it) for it in row)}]),')
     for name, method in wrong:
         print(f"Take out of {LIST.name}: {name}::{method}, which Rust has or our library lacks")
-    for name in in_preludes:
-        print(f"In a prelude, but not in Rust: {name}. Add it to OURS in {LIST.name}, or to IN_RUST in this script")
-    sys.exit(bool(missing or wrong or in_preludes))
+    for name in undecided:
+        print(f"Not in Rust: {name}. Add it to OURS in {LIST.name} if a program for stable Rust can meet it, as after a")
+        print("    glob import. If not, add it to UNMET in this script, or to IN_RUST if Rust has it by another name")
+    sys.exit(bool(missing or wrong or undecided))
 
 
 if __name__ == "__main__":
