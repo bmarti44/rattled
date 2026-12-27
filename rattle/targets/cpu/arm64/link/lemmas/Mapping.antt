@@ -131,7 +131,7 @@ mod _ {bytes body : List ℕ} {sizes : Sizes} {entry : ℕ} (sections : Sections
       base = process.base;
       is_aligned = laid_out.is_aligned;
       is_above_null = laid_out.is_above_null;
-      in_user_space = laid_out.in_user_space;
+      in_user_space = omega only laid_out.in_user_space;
       has_part = has_part process laid_out;
       starts = tt;
     };

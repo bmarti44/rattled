@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: who asks for a block shows that it ends below 2^64.
 
 -- Rules for `Goes`, each derived from those of `Reaches`.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleDenotation.Operations use
     AtomicAnswer, AtomicOp, Call, Invocation, Op, atomic, atomic_store, on_memory, on_world, plain,
     swap
@@ -34,10 +35,11 @@ from RattleFunctionTests.Toy use
     read_word, restored, sp, take_stack, toy, write_word
 from RattleInstances.Program use enter
 from RattleInstances.Thread use ThreadStep, calls
-from RattleLanguage.Bytes use Bytes, digits, in_range, range, read_digits
+from RattleLanguage.Bytes use Bytes, digits, end_of, in_range, range, read_digits
 from RattleLanguage.MemoryOp use allocate_stack, free_stack, load, store
 from RattleLanguage.Options use any
 from RattleLanguage.Syntax use Ordering, stack_overflow
+from RattleLanguage.Target use address_space
 from RattleLanguage.Value use BlockId, Pointer, Provenance, Value, no_provenance, to_block, uninit
 use RattleMachine.History
 from RattleMachine.Machine use runs_out
@@ -47,6 +49,7 @@ from RattleMemory.Memory use
     Block, Memory, block_id, deallocate, is_stack, load_bytes, new_block, pointer_into, stack,
     store_bytes
 from RattleMemory.Result use done, impossible, ◌>>=◌
+from RattleTarget.Target use address_end, the_target
 from RattleTrees.Node use Node, fault, map_children, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use root-generate, root-node
 from RattleTrees.Tree use generate, node, root
@@ -390,6 +393,7 @@ mod _ {code : List Instruction} {setting : Setting} {address : ℕ} {body : List
       pub allocates : {size : ℕ} {next : Pointer → Computation} {bytes : ℕ → ℕ} (place : ℕ)
           → Keeps it no_slots memory bytes
           → 0 < size
+          → ((entered it).sp ≤ address_end → ltb (place + size) (address_space the_target) ≡ true)
           → lies_on
               (range setting.stack.start ((entered it).sp - setting.stack.start))
               (range place size)
@@ -409,14 +413,18 @@ mod _ {code : List Instruction} {setting : Setting} {address : ℕ} {body : List
           → Goes it fuel stepped executed
               (at_builtin (on_memory (allocate_stack size 1)) next callers)
               frames memory touched cpu
-      allocates {size} {next} place keeps is_positive in_frame rest =
+      allocates {size} {next} place keeps is_positive fits_in in_frame rest =
           given_well_formed λ well_formed. record {
             out = λ origin m n a b.
                 let fits = it.is_entry.is_call.passes.1.1 in
+                let last = end_of setting.stack - 1 in
+                let is_low : (entered it).sp ≤ address_end =
+                  omega only (fits, well_formed.is_mapped last
+                    (grind_qf only (in_frame, is_positive, fits))) in
                 let result = λ (skipped : ℕ).
                   frame_after_allocation keeps well_formed place size 1 skipped
                     (grind_qf only (in_frame, is_positive)) (grind_qf only is_positive) fits
-                    in_frame λ _ part never. absurd (none-ne-some part never) in
+                    (fits_in is_low) in_frame λ _ part never. absurd (none-ne-some part never) in
                 by_memory {o = allocate_stack size 1} refl place
                   (grind_qf only (in_frame, fits, is_positive))
                   (λ skipped never.

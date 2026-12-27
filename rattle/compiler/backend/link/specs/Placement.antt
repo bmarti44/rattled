@@ -54,7 +54,7 @@ mod _ (offset : Symbol → ℕ) where
     -- The runtime's proof puts the two exceptions on Linux's stack.
     pub last :
         (symbol : Symbol) → is_from_linux symbol ≡ false → offset symbol ≤ offset (Marker LocalsEnd)
-    -- Linux never maps the first or the last page of user space.
+    -- The first page is never mapped. Nor does a program get the last one: it is never mapped either, or the stack has it.
     pub is_above_null : page_size ≤ base
     pub in_user_space : base + offset (Marker LocalsEnd) + page_size ≤ address_end
 

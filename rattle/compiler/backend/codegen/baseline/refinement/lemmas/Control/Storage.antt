@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a new block is shown to end below 2^64.
 
 -- MIR makes and frees the block of a `with_storage`.
 
@@ -143,7 +144,7 @@ mod _ {linked : Linked} {this : Activation linked} (goal : Goal (runner_of this.
       let made = λ (skipped : ℕ).
         frame_after_allocation frame.in_frame well_formed address size align skipped
           (omega only (bounds this, scope.places.is_ordered)) is_aligned (omega only (bounds this))
-          (is_on _ (arguments_top this) address size inside)
+          (grind_qf only (inside, bounds this)) (is_on _ (arguments_top this) address size inside)
           λ id part is_block.
             are_apart part.addresses (range address size)
               (is_clear _ _ (is_scope.has_blocks id part is_block)) in

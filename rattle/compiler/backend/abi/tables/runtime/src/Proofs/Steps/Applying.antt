@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Setting a key, and finding an item's table for it.
 
@@ -104,8 +105,11 @@ mod _ (caller : Caller) where
   sources_are_few [] _ = omega
   sources_are_few (first ∷ rest) it =
       let last = element_at (first ∷ rest) (length rest) omega in
+      let start = it.each 0 first refl in
       let own = it.each (length rest) last.0 last.1 in
-      omega only (unit_fits caller.is_linked _ own.0 own.1).1
+      omega only (
+          (unit_fits caller.is_linked _ start.0 start.1).0,
+          (unit_fits caller.is_linked _ own.0 own.1).1)
 
   pub listed_run : {frame address recipe at : ℕ} {table : Table} {now : Progress} (memory : Memory)
       → HasFrame caller.executable memory.tables.view memory.scratch_word frame address recipe table

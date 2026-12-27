@@ -206,18 +206,14 @@ is_in_frame : (whole : Range) (top address size align : ℕ)
     → whole.start < top
     → top ≤ end_of whole
     → 0 < whole.start
-    → end_of whole - 1 < 2 ^ 47
     → address % align ≡ 0
     → lies_on (range whole.start (top - whole.start)) (range address size) ≡ true
     → (lies_on whole (range address size) ≡ true)
       × (ltb 0 address && eqb (address % align) 0 ≡ true)
-      × (ltb (address + size) (address_space the_target) ≡ true)
-is_in_frame whole top address size align has_room top_fits first last is_aligned lies =
+is_in_frame whole top address size align has_room top_fits first is_aligned lies =
     elim (lies_on_cases whole.start top (range address size) (omega only has_room) lies) [
-      | inl real ↦ (grind_qf only (real, top_fits), grind_qf only (real, first, is_aligned),
-          grind_qf only (real, top_fits, last))
-      | inr hidden ↦ (grind_qf only (hidden, top_fits), grind_qf only (hidden, is_aligned),
-          grind_qf only (hidden, top_fits, last))
+      | inl real ↦ (grind_qf only (real, top_fits), grind_qf only (real, first, is_aligned))
+      | inr hidden ↦ (grind_qf only (hidden, top_fits), grind_qf only (hidden, is_aligned))
     ]
 
 same_either_way : (test : Bool) (block : Block) → cond test block block ≡ block
@@ -306,12 +302,14 @@ mod _ {setting : Setting} {start : Start setting} {Describes : Provenance → Ty
           any_at (has_byte (pointer.address + i)) after id block changes.here
             (reached.1 (pointer.address + i) (grind_qf only less)))
 
-  -- A block goes in a part of the frame, or of its shadow, that no slot has.
+  -- A block goes in a part of the frame, or of its shadow, that no slot has. The shadow of a stack that ends where all
+  -- addresses do would reach the end of MIR's, so the caller shows that the block doesn't.
   pub frame_after_allocation : {some_bytes : ℕ → ℕ}
       → IsWellFormed setting memory some_bytes
       → (address size align skipped : ℕ) → setting.stack.start < start.top
       → address % align ≡ 0
       → start.top ≤ end_of setting.stack
+      → ltb (address + size) (address_space the_target) ≡ true
       → lies_on (range setting.stack.start (start.top - setting.stack.start)) (range address size)
         ≡ true
       → ((id : BlockId) (part : Block)
@@ -327,7 +325,7 @@ mod _ {setting : Setting} {start : Start setting} {Describes : Provenance → Ty
         × Grows setting memory after
         × InFrame start Describes (with_slot slots id (some new)) after bytes
   frame_after_allocation {some_bytes} well_formed address size align skipped has_room is_aligned
-        top_fits in_frame apart =
+        top_fits fits_in in_frame apart =
       let new = new_block stack (range address size) λ _. uninit in
       let padded = memory ++ repeat skipped unknown_block in
       let id = length padded in
@@ -335,9 +333,9 @@ mod _ {setting : Setting} {start : Start setting} {Describes : Provenance → Ty
       let (first, last) =
         stack_bounds setting memory some_bytes start.top well_formed has_room top_fits in
       let is_clear = is_clear_of (range address size) in
-      let (on_stack, is_placed, fits_in) =
-        is_in_frame setting.stack start.top address size align has_room top_fits first last
-          is_aligned in_frame in
+      let (on_stack, is_placed) =
+        is_in_frame setting.stack start.top address size align has_room top_fits first is_aligned
+          in_frame in
       let all_clear : all is_clear padded ≡ true = all_padded is_clear memory skipped refl (
         all_unless_found is_clear memory λ other old found.
           clear_unless_shared (range address size) old λ shared is_in has.

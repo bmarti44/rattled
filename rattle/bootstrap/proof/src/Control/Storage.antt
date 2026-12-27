@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Allocating and freeing a block on the stack.
 
@@ -242,6 +243,8 @@ mod _ {linked : Linked} (this : Activation linked) (goal : Goal (runner_of this.
         let made = λ (skipped : ℕ).
           frame_after_allocation frame.is_laid_out.in_frame well_formed address layout.size
             layout.align skipped (omega only inside) is_aligned order.is_inside
+            (grind_qf only
+              (is_inside, is_deeper, order.has_frame, order.has_plan, order.is_low))
             (is_on _ (arguments_top this) address layout.size (omega only inside))
             λ id part is_block.
               are_apart part.addresses (range address layout.size)

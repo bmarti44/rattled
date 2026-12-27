@@ -26,6 +26,5 @@ abbrev pub user_end : ℕ
 user_end = 2 ^ 48
 
 -- Each address that a program works with, of code or of data, lies below this.
--- Linux goes up to `user_end`, but not all proofs do yet.
 abbrev pub address_end : ℕ
-address_end = 2 ^ 47
+address_end = 2 ^ 48

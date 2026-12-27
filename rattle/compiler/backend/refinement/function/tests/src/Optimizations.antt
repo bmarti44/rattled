@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: who asks for a block shows that it ends below 2^64.
 
 -- Optimized code meets `Implements`, and so does code that needs a precondition.
 
@@ -137,7 +138,8 @@ mod _ {setting : Setting} where
       opens (
         checks_stack (refl, refl, refl, refl)
           λ has_room.
-            allocates place keeps (omega only has_room) (grind_qf only has_room)
+            allocates place keeps (omega only has_room) (λ low. grind_qf only (has_room, low))
+              (grind_qf only has_room)
               λ id allocated is_fresh changes grown with_slot_kept.
                 let slot = pointer_into id place in
                 let is_slot = with_slot_here no_slots id (some new) in
@@ -277,7 +279,8 @@ mod _ {setting : Setting} where
       opens (
         checks_stack (refl, refl, refl, refl)
           λ has_room.
-            allocates place keeps (omega only has_room) (grind_qf only has_room)
+            allocates place keeps (omega only has_room) (λ low. grind_qf only (has_room, low))
+              (grind_qf only has_room)
               λ id _ _ _ _ allocated.
                 let slots = with_slot no_slots id (some new) in
                 let is_new = with_slot_here no_slots id (some new) in
