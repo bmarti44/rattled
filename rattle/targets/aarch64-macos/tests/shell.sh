@@ -19,6 +19,6 @@ if [ "${BASH_VERSINFO[0]}" = 3 ]; then
   if [ -n "${BASH_EXECUTION_STRING+x}" ]; then
     trap 'exec /opt/homebrew/bin/bash -c "$BASH_EXECUTION_STRING" "$0" "$@"' DEBUG
   else
-    [ "$0" = "$BASH" ] || trap 'exec /opt/homebrew/bin/bash "$0" "$@"' DEBUG
+    trap '[ "$0" = "$BASH" ] || exec /opt/homebrew/bin/bash "$0" "$@"' DEBUG
   fi
 fi
