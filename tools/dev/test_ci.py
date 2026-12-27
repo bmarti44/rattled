@@ -80,8 +80,13 @@ class Scripts(unittest.TestCase):
                 self.assertEqual("1 built twice" in said.getvalue(), projects.TWICE in ours)
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
-    def test_a_killed_proof_has_a_second_build(self):
-        for said, codes in [("failed: (Killed)", [1, 3]), ("failed: (Killed)", [124, 124]), ("failed: (Exit 1)", [1])]:
+    def test_what_was_killed_has_a_second_build(self):
+        for said, codes in [
+            ("failed: (Killed)", [1, 3]),
+            ("failed: (Killed)", [124, 124]),
+            ("Server terminated abruptly", [37, 1]),
+            ("failed: (Exit 1)", [1]),
+        ]:
             ended = [mock.Mock(stdout="x_test rule //a:b\n"), *(mock.Mock(returncode=code) for code in codes)]
 
             def bazel(folder, log, *words, said=said, ended=ended, **options):
@@ -95,6 +100,21 @@ class Scripts(unittest.TestCase):
             self.assertEqual((ended, found["bazelisk test"]["status"]), ([], f"EXIT CODE {codes[-1]}"))
             self.assertEqual("--jobs=1" in called.call_args.args, len(codes) == 2)
             self.assertEqual(projects.TWICE in found, len(codes) == 2)
+
+    def test_a_project_is_fetched_again_if_github_does_not_answer(self):
+        silent = subprocess.CalledProcessError(128, "git")
+        for answers, tries in [([None], 1), ([silent, None], 2), ([silent, silent], 2)]:
+            left = list(answers)
+
+            def run(words, left=left, **options):
+                if "fetch" in words and (answer := left.pop(0)):
+                    raise answer
+
+            with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.time, "sleep") as slept:
+                failed = contextlib.nullcontext() if answers[-1] is None else self.assertRaises(type(silent))
+                with failed, mock.patch.object(projects.subprocess, "run", side_effect=run):
+                    projects.fetch({"repository": "x/y", "commit": "0" * 40}, Path(work, "project"))
+            self.assertEqual((left, slept.call_count), ([], tries - 1))
 
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:

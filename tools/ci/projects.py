@@ -32,7 +32,8 @@ HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
 NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")  # Bazel's, if a build or a test failed. With any other it broke off, or was stopped.
-TWICE = "a second build"  # beside the targets, if a proof was killed in the first
+BROKE_OFF = 37  # Bazel's exit code if its own server was killed
+TWICE = "a second build"  # beside the targets, if a proof or that server was killed in the first
 MINUTES = 90  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -58,12 +59,13 @@ def build(folder, checkout, work, name):
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
         before = time.monotonic()
-        # Which proofs are killed for lack of memory is chance. So what is left then builds again, one step at a time.
+        # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
         for alone in [], ["--jobs=1"]:
             events.write_text("", encoding="utf-8")
             left = MINUTES - int((time.monotonic() - before) / 60)
             ended = bazel(folder, log, rattle, max(left, 1), verb, *options, *alone, stdout=log).returncode
-            if "failed: (Killed)" not in Path(log.name).read_text(encoding="utf-8", errors="replace"):
+            said = Path(log.name).read_text(encoding="utf-8", errors="replace")
+            if ended != BROKE_OFF and "failed: (Killed)" not in said:
                 break
     found = results(events, hoped, ended)
     if alone:
@@ -84,7 +86,12 @@ def fetch(project, folder):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     git("init", "--quiet", f"--object-format={'sha256' if len(project['commit']) == 64 else 'sha1'}")
-    git("fetch", "--quiet", "--depth=1", f"https://github.com/{project['repository']}", project["commit"])
+    words = ("fetch", "--quiet", "--depth=1", f"https://github.com/{project['repository']}", project["commit"])
+    try:
+        git(*words)
+    except subprocess.SubprocessError:  # sometimes GitHub doesn't answer
+        time.sleep(60)
+        git(*words)
     git("checkout", "--quiet", "FETCH_HEAD")
 
 
@@ -164,7 +171,7 @@ def compare(folder):
     kinds["errors that only our compiler gives, with the number of projects"] = [
         f"{number} {error}" for error, number in ours.most_common()
     ]
-    kinds["built twice, since a proof was killed for lack of memory"] = twice
+    kinds["built twice, since a proof or Bazel itself was killed"] = twice
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
