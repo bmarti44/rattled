@@ -3,7 +3,7 @@
 
 # Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. It starts a few of
 # tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
-# it tries what the model of a macOS process says.
+# it tries what the model of a macOS process says. Last, it has AnTT tell its own builds apart.
 
 name: macOS
 
@@ -63,6 +63,21 @@ jobs:
           persist-credentials: false
       - name: Try what the proofs assume of macOS
         run: rattle/targets/os/macos/process/tests/run.sh
+
+  # AnTT's gate runs on Linux, so it leaves out what AnTT does only on a Mac.
+  antt:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: See that two builds of AnTT never share a cache, also as libraries of one program
+        working-directory: antt
+        run: |
+          cargo build --locked -p antt-elab --example in_a_library
+          cargo test --locked -p antt-elab --test a_librarys_stamp_is_its_own
+          cargo test --locked -p antt --test antt_report -- --exact a_report_names_its_build_and_the_cache_files_carry_that_stamp
 
   run:
     needs: write

@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-# Changed by the Rattled project: on macOS it depends on antt-process-sys.
+# Changed by the Rattled project: on macOS it depends on antt-process-sys, and `in_a_library` is new.
 
 # antt's surface language: lexer, layout, parser, formatter, scope checking and elaboration into kernel terms — outside the trusted base.
 [package]
@@ -32,7 +32,7 @@ antt-values = { path = "../antt-values" }
 # already carries for its wire format
 serde_json.workspace = true
 
-# the header of the running executable, which holds its UUID
+# the headers of the running executable and of the file that antt is in, which hold their UUIDs
 [target.'cfg(target_os = "macos")'.dependencies]
 antt-process-sys = { path = "../antt-process-sys" }
 
@@ -44,6 +44,11 @@ antt-proved = { path = "../../kernels/proved" }
 [[test]]
 name = "uncaught_limit"
 harness = false
+
+# antt as a dynamic library, for tests/a_librarys_stamp_is_its_own.rs
+[[example]]
+name = "in_a_library"
+crate-type = ["dylib"]
 
 # Named for this crate, so that no two packages have a target of one name.
 [[test]]
