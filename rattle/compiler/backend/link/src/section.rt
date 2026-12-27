@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the size of a page comes from the target's file.
+// Changed by the Rattled project: the size of a page is in a file of its own, for targets with other pages.
 
 //! The executable's sections. Each one starts on a new page, after a page of headers.
 
@@ -10,11 +10,9 @@ ghost { from Rattle.link.specs.TheConstants use section-PAGE_BYTES as PAGE_BYTES
 ghost { from RattleTarget.Target use page_size };
 
 use crate::align::padding_at;
+pub use crate::page::PAGE_BYTES;
 use limits::MAX_IMAGE_BYTES;
 use object::Contents;
-
-/// The target's file says the same: `page_size`. If it differed, the proofs would fail.
-pub const PAGE_BYTES: u64 = 4096;
 
 /// A page of headers, and a page of padding for each section.
 const OVERHEAD_BYTES: u64 = 8 * PAGE_BYTES;

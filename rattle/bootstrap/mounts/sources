@@ -17,6 +17,7 @@ link constants src/elf/sections.rt
 link constants src/elf/symbols.rt
 link constants src/elf/build_id.rt
 link constants src/contents.rt
+link constants src/page.rt
 link constants src/section.rt
 link constants src/relink/image.rt
 link constants src/relink/spare.rt

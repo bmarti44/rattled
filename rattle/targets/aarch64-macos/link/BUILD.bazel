@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The linker's file that differs for macOS: how large a page is. The others are the processor's.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/link",
+    over = "//targets/cpu/arm64/link",
+)

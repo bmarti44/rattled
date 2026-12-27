@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How large pages are.
+
+/// The target's `page_size` says the same. If it differed, the proofs would fail.
+pub const PAGE_BYTES: u64 = 4096;

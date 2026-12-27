@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `code` is new, and `link` promises its file's bytes.
+// Changed by the Rattled project: `code` and `page` are new, and `link` promises its file's bytes.
 
 //! The linker. It joins objects into a static, position-independent ELF executable.
 //!
@@ -27,6 +27,7 @@ mod contents;
 mod elf;
 mod layout;
 mod locals;
+mod page;
 mod parts;
 mod reach;
 mod recent;
