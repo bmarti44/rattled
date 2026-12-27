@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <limits.h>
 #include <mach/mach.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -25,6 +26,7 @@
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -132,6 +134,54 @@ static void *write_late(void *end) {
     return 0;
 }
 
+// ## How much one call reads or writes
+
+// These take INT_MAX bytes, and refuse one more, also as the sum of several buffers.
+static void most_at_once(int file) {
+    size_t most = INT_MAX, half = most / 2 + 1;
+    char *pages = mmap(0, most + 1, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
+    struct iovec halves[2] = {{pages, half}, {pages, half}};
+    struct msghdr message = {.msg_iov = halves, .msg_iovlen = 2};
+    int nowhere = open("/dev/null", O_RDWR), ends[2];
+    check(pages != MAP_FAILED && nowhere >= 0 && socketpair(AF_UNIX, SOCK_DGRAM, 0, ends) == 0, "room");
+    check(pread(file, pages, most, 0) == 10 && pread(file, pages, most + 1, 0) == -1 && errno == EINVAL, "the most of pread");
+    lseek(file, 0, SEEK_SET);
+    check(read(file, pages, most) == 10 && read(file, pages, most + 1) == -1 && errno == EINVAL, "the most of read");
+    check(write(nowhere, pages, most) == INT_MAX && write(nowhere, pages, most + 1) == -1 && errno == EINVAL, "the most of write");
+    check(pwrite(file, pages, most + 1, 0) == -1 && errno == EINVAL, "the most of pwrite");
+    check(readv(file, halves, 2) == -1 && errno == EINVAL, "the most of readv");
+    check(writev(nowhere, halves, 2) == -1 && errno == EINVAL, "the most of writev");
+    check(sendto(ends[0], pages, most, 0, 0, 0) == -1 && errno == EMSGSIZE, "a datagram of INT_MAX bytes is too long");
+    check(sendto(ends[0], pages, most + 1, 0, 0, 0) == -1 && errno == EINVAL, "the most of sendto");
+    check(sendmsg(ends[0], &message, 0) == -1 && errno == EINVAL, "the most of sendmsg");
+    check(write(ends[1], "hey", 3) == 3 && recvfrom(ends[0], pages, most + 1, 0, 0, 0) == -1 && errno == EINVAL, "the most of recvfrom");
+    check(recvmsg(ends[0], &message, 0) == -1 && errno == EINVAL, "the most of recvmsg");
+    check(recvfrom(ends[0], pages, most, 0, 0, 0) == 3, "recvfrom takes INT_MAX");
+    munmap(pages, most + 1), close(nowhere), close(ends[0]), close(ends[1]);
+}
+
+// ## A program in another folder
+
+// Rust doesn't use `posix_spawn` for a relative program with a folder, since some macOS starts it and still answers ENOENT.
+// Neither do we give it a relative one then. The status is that of the child, or -1 if there is none.
+static void in_another_folder(void) {
+    char here[PATH_MAX], path[PATH_MAX + 32];
+    posix_spawn_file_actions_t actions;
+    check(getcwd(here, sizeof here) && mkdir("facts-in", 0700) == 0 && mkdir("facts-bin", 0700) == 0, "folders");
+    int script = open("facts-bin/x", O_WRONLY | O_CREAT | O_TRUNC, 0700), length = snprintf(path, sizeof path, "%s/facts-in/../facts-bin/x", here);
+    check(length < PATH_MAX && write(script, "#!/bin/sh\n[ \"${PWD##*/}\" = facts-in ] && exit 7\n", 48) == 48 && close(script) == 0, "a script");
+    posix_spawn_file_actions_init(&actions), posix_spawn_file_actions_addchdir_np(&actions, "facts-in");
+    for (int is_relative = 0; is_relative < 2; is_relative++) {
+        char *arguments[] = {"x", 0};
+        pid_t child;
+        int status = -1, answer = posix_spawn(&child, is_relative ? "../facts-bin/x" : path, &actions, 0, arguments, environ);
+        int started = waitpid(-1, &status, 0) > 0;
+        if (is_relative) printf("a relative program in another folder: posix_spawn answers %d, and %s\n", answer, started ? "started it" : "didn't start it");
+        else check(answer == 0 && started && status == 7 << 8, "posix_spawn starts a program with a whole path in another folder");
+    }
+    unlink("facts-bin/x"), rmdir("facts-bin"), rmdir("facts-in");
+}
+
 // ## What `std/src/os/macos/named.rt` has to make up for
 
 static volatile int broken_pipes;
@@ -224,6 +274,7 @@ int main(void) {
         "futimens takes the low 32 bits of UTIME_OMIT for a time");
     clear(), check(fcntl(from, F_GETPATH, room) == 0 && written() == (int)strlen((char *)room) + 1, "F_GETPATH writes the path and its zero");
     check(fcntl(from, F_GETPATH, 0) == -1 && errno == EFAULT, "F_GETPATH refuses a null pointer");
+    most_at_once(from);
     sockets();
 
     int one, two;
@@ -248,6 +299,7 @@ int main(void) {
     for (int i = 0; i < 256; i++) all += changed[i];
     check(all == 256, "getentropy fills each of its 256 bytes");
 
+    in_another_folder();
     pid_t child = start("sleep 30");
     clear(), check(waitpid(child, (void *)room, WNOHANG) == 0 && written() == 0, "waitpid writes nothing while the child runs");
     kill(child, SIGSTOP), usleep(100000);

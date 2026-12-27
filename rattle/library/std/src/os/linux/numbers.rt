@@ -80,6 +80,15 @@ pub(crate) const EINPROGRESS: i32 = 115;
 pub(crate) const ESTALE: i32 = 116;
 pub(crate) const EDQUOT: i32 = 122;
 
+/// The kind of an error whose number `kind_of` doesn't list. Another system has one more that it knows.
+macro_rules! other_kind {
+    ($code:expr) => {
+        ErrorKind::Uncategorized
+    };
+}
+
+pub(crate) use other_kind;
+
 // ---- Sockets
 
 pub(crate) const AF_INET6: u8 = 10;

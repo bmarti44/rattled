@@ -109,6 +109,7 @@ NOT_IN_C = {
     *("FAILURE", "FIRST_COPY", "HEAD_WORDS", "LEAST_STACK_BYTES", "SIGN_BIT", "SUCCESS", "TRIES", "ZERO"),
     *("AFTER_NAME", "BUFFER_BYTES", "NAME_OFFSET", "RETURNED_OFFSET", "UNKNOWN_KIND"),  # in a directory
     *("KNOWN", "MOST"),  # how many signals std knows, and how many random bytes it asks for
+    "MOST_AT_ONCE",  # which a contract ties to the `INT_MAX` of `OwnNumbers.antt`
 }
 # The folders and files of `library/std/src` that say something to the system.
 SHARED = {"env", "fs", "intrinsics", "io", "net", "os", "process", "signal", "thread", "time"}
@@ -158,7 +159,7 @@ ERRORS = {
     "StorageFull": ["ENOSPC"],
     "TimedOut": ["ETIMEDOUT"],
     "TooManyLinks": ["EMLINK"],
-    "Unsupported": ["ENOSYS", "EOPNOTSUPP"],
+    "Unsupported": ["ENOSYS", "EOPNOTSUPP", "ENOTSUP"],
     "WouldBlock": ["EAGAIN"],
 }
 ENDS = {"Read": "SHUT_RD", "Write": "SHUT_WR", "Both": "SHUT_RDWR"}
@@ -197,11 +198,11 @@ FIELDS = {
 
 # How many numbers std has of each sort. Fewer means that this no longer reads them, or that std has fewer: then lower it.
 AT_LEAST = {
-    "constant": 152,
+    "constant": 154,
     "signal's name": 31,
     "signal": 21,
     "list of changes": 2,
-    "error": 37,
+    "error": 38,
     "error's text": 108,
     "end of a socket": 3,
     "kind of file": 7,

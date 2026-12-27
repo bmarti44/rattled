@@ -7,10 +7,10 @@
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: Rust's non-exhaustive types are so here too; it takes the
-// system's numbers from `os::system`.
+// system's numbers from `os::system`, which may know one more.
 
 use crate::fmt::{self, Debug, Display, Formatter};
-use crate::os::system::numbers;
+use crate::os::system::numbers::{self, other_kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -148,6 +148,6 @@ pub(super) fn kind_of(code: i32) -> ErrorKind
         numbers::EHOSTUNREACH => ErrorKind::HostUnreachable,
         numbers::ESTALE => ErrorKind::StaleNetworkFileHandle,
         numbers::EDQUOT => ErrorKind::QuotaExceeded,
-        _ => ErrorKind::Uncategorized,
+        _ => other_kind!(code),
     }
 }
