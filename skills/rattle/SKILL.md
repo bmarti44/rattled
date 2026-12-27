@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked`, `--explain` and `cp/whole` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked`, `--explain`, `cp/whole` and `rattle-run` too. -->
 
 # Writing and proving Rattle
 
@@ -12,6 +12,8 @@ Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof as
 Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide leaves you to find out. For AnTT's syntax and tactics, use the `antt` skill. Search the long documents by heading, and don't read them whole.
 
 ## The loop
+
+Without Bazel, use the release's `rattle-run`: `rattle-run --only PREFIX FOLDER` for step 2, with `--explain` too if you want, and `rattle-run FOLDER` for step 6, which says `proved` on standard error. The folder's name is the crate's name. `rattle/docs/RELEASE_ALONE.md` has the rest, such as how to run a program before it is proved. All of that makes development builds: only `verdict.sh` gives a verdict, and it needs Bazel.
 
 1. Write the spec, the code and its contracts.
 2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit. To see what a contract means and not how it reads, run `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain`. A PREFIX has `-` where the path has `::`, and `impl-` before the type of an impl's method: `lists-find`, `lists-impl-List-len`.
@@ -255,6 +257,7 @@ These are proved, and a caller's proof can use what they say. In a crate with `#
 | Task | Start from |
 |---|---|
 | Claims about standard input and output, and files | `rattle/tests/programs/cp/whole` for whole files, `rattle/tests/programs/cat` for input and output, and `cp` or `save` beside it for files in pieces |
+| A struct around a `HashMap`, a parser over bytes with a lemma for each arm | `rattle/examples/store` |
 | Recursive enums, parsers, compilers | `rattle/examples/exprc`, `rattle/tests/programs/set` |
 | A type with an invariant and a model | `rattle/tests/programs/set`, `rattle/tests/programs/by_hand/slots` |
 | Searching and sorting in place | `rattle/library/core/src/slice` and `rattle/library/core/proofs/Sequences` |

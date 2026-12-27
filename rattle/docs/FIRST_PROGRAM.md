@@ -164,6 +164,8 @@ The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds w
 
 ## Where to go next
 
+- [Working with a release alone](RELEASE_ALONE.md) says how to go on with `rattle-run`: where specifications and proofs go, how to prove one function, and how to try a program before it is proved.
+- [A store of texts](../examples/store/README.md) is a small proved program with a map and a parser.
 - [The guide](GUIDE.md) has the rest of the language, with [contracts](GUIDE.md#contracts) and [proofs](GUIDE.md#proofs) that need more than the tactic.
 - A program with a loop needs an invariant for its contract. [Here is a full example](REFERENCE.md#a-loop).
 - If you have Rust code already, start with [the Rust dialect](GUIDE.md#starting-without-proofs).

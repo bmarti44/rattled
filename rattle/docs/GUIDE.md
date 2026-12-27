@@ -2,7 +2,7 @@
 
 <!-- Changed by the Rattled project in many places. The history says what and why. -->
 
-If you are new here, start with [a first program, in three stages](FIRST_PROGRAM.md).
+If you are new here, start with [a first program, in three stages](FIRST_PROGRAM.md). This guide builds with Bazel. If you have only a release, [this page](RELEASE_ALONE.md) says what to do instead.
 
 Rattle should feel familiar if you know Rust. Each value has a single owner, who can lend it to many readers with `&` or to one writer with `&mut`, and the language has structs, enums, pattern matching, generics, traits, closures and `async`.
 
