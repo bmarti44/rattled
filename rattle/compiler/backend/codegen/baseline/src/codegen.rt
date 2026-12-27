@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 //! The state of the pass, and what every part of it uses.
 
@@ -35,7 +36,7 @@ use assembler::Instruction::*;
 use assembler::Register::*;
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{
-    Address, AluOp, Assembler, Condition, Instruction, Label, Register, RelativeOp, Source,
+    Address, AluOp, Assembler, Condition, Instruction, Label, ORDERS_LOADS, Register, RelativeOp, Source,
     Unbound, Width,
 };
 use base::ItemId;
@@ -189,6 +190,14 @@ impl<'a> Codegen<'a> {
         ensures { Adds self.old self.new (Is instruction) }
     {
         self.asm.emit(instruction);
+    }
+
+    /// Loads a whole word of the frame. Such a word is aligned, and an ordered load that knows that is cheaper.
+    pub fn load_home(&mut self, to: Register, from: Address)
+        ensures { Adds self.old self.new (spec.LoadHome to from) }
+    {
+        let load = if ORDERS_LOADS { LoadAcquire(to, Width::Bits64, from) } else { Mov(to, Mem(from)) };
+        self.emit(load);
     }
 
     pub fn store(&mut self, to: Address, from: Register)
@@ -361,7 +370,7 @@ impl<'a> Codegen<'a> {
         ensures frame { self.new.frame ≡ self.old.frame }
     {
         match operand {
-            Operand::Copy(local) => self.emit(Mov(to, Mem(self.readable_home(local)?))),
+            Operand::Copy(local) => self.load_home(to, self.readable_home(local)?),
             Operand::Constant(ty, bits) => self.load_word(to, self.scalar(ty)?.extended(bits)),
             Operand::WideConstant(..) => return Err(Refusal::IllTyped),
         }

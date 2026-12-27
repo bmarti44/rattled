@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- The steps of the code that fills an array with one value.
 
@@ -15,7 +16,7 @@ from Rattle.x64_refinement.specs.Instructions use Mem, Mov, Rax, Rbp, Rcx, Rdi, 
 from Rattle.x64_refinement.specs.Internal.Codegen use
     CallRuntime, LoadScalar, Spill, constant_word, operand_repr, size_in
 from Rattle.x64_refinement.specs.Internal.Frame use
-    Plan, Repr, above, below, deeper, fixed_repr, home_size, local_repr, minus, no_repr, open_repr,
+    Plan, Repr, above, below, deeper, fixed_repr, home, home_size, local_repr, minus, no_repr, open_repr,
     scalar_repr, unit_repr
 from Rattle.x64_refinement.specs.Internal.Memory.Repeat use
     CopyFilled, FillBytes, LoadSize, WriteLast, is_open, is_open_constant
@@ -25,8 +26,8 @@ from Rattle.x64_refinement.specs.Lemmas.Activation use
 from Rattle.x64_refinement.specs.Lemmas.Copies use OnlyWrites, run_call_fill, run_copy_routine_call
 from Rattle.x64_refinement.specs.Lemmas.Invariant use IsScratch, Ready, Scope, kept
 from Rattle.x64_refinement.specs.Lemmas.Operands use
-    can_read_private, can_write_private, constant_represents, effective-below, home_represents,
-    repr_of_operand, run_load_word
+    can_read_private, can_write_private, constant_represents, effective-below, home_is_aligned,
+    home_represents, repr_of_operand, run_home_load, run_load_word
 from Rattle.x64_refinement.specs.Lemmas.Places.Elsewhere.Placed use HoldsAt, write_part
 from Rattle.x64_refinement.specs.Lemmas.Places.Elsewhere.Sites use
     IsBuilding, Site, after_writing, can_call_on_part, can_write_part, keeps_others, part_is_clear,
@@ -380,11 +381,11 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) (tree : Com
                     → word ≡ constant_word this.plan ty bits)
                 → At aim tree h end (set_register Rsi word u))
             → At aim tree h start u
-        load_value (Mir.copy local) loads reads u still next =
-            go loads.code tt
+        load_value (Mir.copy local) {end} loads reads u still next =
+            run_home_load at end Rsi (home this.plan local) loads.code
+              (home_is_aligned scope local u still.ready.has_rbp)
               (home_is_readable h site.memory u still.ready site.is_hidden local
                 (ap home_size loads.fact.0))
-              refl
               (next _
                 (home_represents (record h { shared.memory = site.memory }) u still.ready local
                   value loads.fact reads)

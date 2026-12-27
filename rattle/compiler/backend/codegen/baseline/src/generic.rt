@@ -151,7 +151,7 @@ impl<'a> Codegen<'a> {
         ensures { ReadsSlot self.old self.new to offset λ word. Is (Instruction.Mov to (Mem word)) }
     {
         self.table.is_read = true;
-        self.emit(Mov(to, Mem(TABLES)));
+        self.load_home(to, TABLES);
         self.emit(Mov(to, Mem(at(to, offset))));
     }
 
@@ -163,7 +163,7 @@ impl<'a> Codegen<'a> {
         }
     {
         self.table.is_read = true;
-        self.emit(Mov(R8, Mem(TABLES)));
+        self.load_home(R8, TABLES);
         self.emit(Alu(AluOp::Add, to, Mem(at(R8, offset))));
     }
 

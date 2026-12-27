@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- The code that passes each argument in one word, for a call through a descriptor.
 
@@ -15,7 +16,7 @@ from Rattle.x64_refinement.specs.Convention use
 from Rattle.x64_refinement.specs.Instructions use Above, Equal, Mem, Mov, R10, R11, Register
 from Rattle.x64_refinement.specs.Internal.Call use
     ConstantAddress, LoadIfLent, OneWord, PassEachWord, SkipUnlessScalar, carrier, word_depth
-from Rattle.x64_refinement.specs.Internal.Codegen use LoadTable, info_in, operand_repr, size_in
+from Rattle.x64_refinement.specs.Internal.Codegen use LoadHome, LoadTable, info_in, operand_repr, size_in
 from Rattle.x64_refinement.specs.Internal.Frame use
     Repr, Scalar, above, fixed_repr, home, is_lent, local_repr, local_ty, no_repr, open_repr,
     scalar_repr, type_repr, unit_repr
@@ -438,7 +439,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
     run_lent_word : (repr : Repr)
         → type_repr this.plan local ≡ repr
         → HasRepr this repr value
-        → Is (Mov r (Mem (home this.plan local))) at from middle
+        → LoadHome r (home this.plan local) at from middle
         → LoadIfLent this.plan repr r at middle to
         → Then
         → At aim tree m.heap from s

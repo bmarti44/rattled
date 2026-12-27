@@ -1,34 +1,38 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- Ordered loads and stores, `LDAR` and `STLR`, under any rights. Their address is in X16, and has to be aligned.
+-- Ordered loads and stores under any rights, at an aligned address: `STLR`, and `LDAR` or, where loads are ordered, `LDAPUR`.
+-- `LDAPUR` may have an offset. The others' address is in X16.
 
-from Arm64.Decode use Instr, decode, decode_more, richer
+from Arm64.Decode use Instr, decode, decode_more, ldapur, richer, unscaled
 use Arm64.Execute
-from Arm64.Execute use execute
+from Arm64.Execute use byte_count, execute
 from Arm64.Richer use decode_richer, load_acquire, logical_constant, repeated, store_release
 use Arm64.RicherRuns
 from Arm64.State use Registers, reg
+from Arm64.Traps use names
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccessInOrder, arm64_program
-from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
-from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce, at_once, finished
-from Rattle.arm64_theory.specs.Lemmas.Operands use fitting, run_address
+from Rattle.arm64_theory.specs.Lemmas.Decoding use is_acquiring_load, number-lt, size_for
+from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce, Reached, at_once, finished
+from Rattle.arm64_theory.specs.Lemmas.Operands use fitting, has_loaded, near_address, run_address, same_count, there
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, sets
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    HasWords, Stands, is_divided_at, is_no_hole, isn't_x18, no_hole, on, ordered_by, reads_register,
-    then, word_at
-from Rattle.assembler.specs.Encoding use IsI32, number, place_word, size_code
+    Goes, HasWords, Stands, fills, is_below_x18, is_divided_at, is_no_hole, is_no_stack, isn't_x18, no_hole, on, ordered_by,
+    reads_register, then, word_at
+from Rattle.assembler.specs.Encoding use
+    IsI32, ORDERS_LOADS, acquiring_words, is_near_base, low_bits, number, offset_word, place_word, size_code
 from Rattle.assembler.specs.Follows use Allows, HasExecuted, Runs
 from Rattle.assembler.specs.Instructions use
     Address, Bits16, Bits32, Bits64, Bits8, Instruction, LoadAcquire, Register, StoreRelease, Width
 use Rattle.assembler.specs.Machine as Small
-from Rattle.assembler.specs.Machine use Core, effective
+from Rattle.assembler.specs.Machine use Core, effective, set_register
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
 from RattleLanguage.Bytes use range
 from RattleTarget.Target use address_end
 from native.Bool use eqb
-from std.Bool use Bool, cond, not, true
+from native.List use length
+from std.Bool use Bool, false, not, true, ◌&&◌
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -194,6 +198,33 @@ loads_ordered {image = image} {rights} r w a {to = to} {s} {now} has_word sizes 
           same_load (Small.byte_count w) (effective a s) now.bytes
           ∙ ap (Small.load (Small.byte_count w) (effective a s)) stands.bytes)
 
+-- The same by `LDAPUR`, from wherever its address is.
+pub acquires_at : {image : Image} {rights : Rights} (r : Register) (w : Width) (a : Address) (n imm9 : ℕ) {pc to : ℕ}
+    {s : Core} {now : Cpu Registers}
+    → ORDERS_LOADS ≡ true
+    → imm9 < 512
+    → effective a s % Small.byte_count w ≡ 0
+    → Reached image rights (LoadAcquire r w a) a n imm9 (offset_word 0x19400000 w (number r) n imm9) pc to s now
+    → DoesAtOnce image rights (LoadAcquire r w a) to s now
+acquires_at {image = image} {rights} r w a n imm9 {pc} {to} {s} {now} is_built is_field divides place =
+    let i = ldapur (size_for w) (number r) n imm9 in
+    let at = Execute.access_address unscaled n imm9 now.registers in
+    let is_aligned : at % byte_count (size_for w) ≡ 0 = rw (same_count w, place.address) divides in
+    let may : Allows rights (some (reads (range at (byte_count (size_for w))))) =
+      rw (same_count w, place.address) place.allowed in
+    let loaded = has_loaded w (number r) at (effective a s) place.address (omega only place.sizes) place.stands in
+    let leaves_x18 : not (names 18 i) ≡ true = rw (isn't_x18 r, is_below_x18 place.is_low) refl in
+    at_once {i = LoadAcquire r w a} {to = to} {s = s} (word_at place.stands.is_at place.word)
+      (omega only (place.stands.is_at, place.sizes))
+      (is_acquiring_load w (number r) n imm9 (omega only (number-lt r, place.is_low, is_field)))
+      (λ i. is_built i && leaves_x18 i) refl
+      (may,
+        rw (is_aligned, is_no_stack n {is_aligned = eqb (now.registers.sp % 16) 0} (omega only place.is_low)) refl,
+        ordered_by image rights now.registers i may (λ i. is_built i && is_not_zero r i))
+      (finished (LoadAcquire r w a) to s _ tt refl
+        (subst⁻¹ (λ next. Stands no_hole (set_register r (Small.load (Small.byte_count w) (effective a s) s.bytes) s) next _)
+          place.sizes.0 (fills r _ loaded.has_word loaded.stands)))
+
 pub stores_ordered : {image : Image} {rights : Rights} (w : Width) (a : Address) (r : Register) {pc to : ℕ} {s : Core}
     {now : Cpu Registers}
     → HasWord image pc (place_word 0x089FFC00 w (number r))
@@ -245,18 +276,65 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Site image readable writable (LoadAcquire r w a) pc to s now
       → DoesIn image readable writable (LoadAcquire r w a) to s now
   does_load_acquire r w a pc to s now fits site =
-      run_address a pc fits (omega only (site.ends, site.sizes)) site.words site.stands lands
+      by_order ORDERS_LOADS (is_near_base a) refl refl site.words site.ends
     where
-      lands : (after : Cpu Registers) (last : ℕ)
+      acquires : (n imm9 at : ℕ) {after : Cpu Registers}
+          → ORDERS_LOADS ≡ true
+          → imm9 < 512
+          → Reached image (plain readable writable) (LoadAcquire r w a) a n imm9
+              (offset_word 0x19400000 w (number r) n imm9) at to s after
+          → Goes image (plain readable writable) (HasExecuted arm64_program (LoadAcquire r w a) to s) after
+      acquires n imm9 _ {after} is_built is_field place =
+          in_one {i = LoadAcquire r w a} {to = to} {s = s} {now = after}
+            (acquires_at {image = image} {rights = plain readable writable} r w a n imm9 is_built is_field
+              site.can_execute place)
+
+      lands : to ≡ pc + 24 → (after : Cpu Registers) (last : ℕ)
           → last ≡ pc + 20
           → Stands no_hole s last after
           → after.registers.x 16 % 2 ^ 64 ≡ effective a s
           → HasWords image last [ place_word 0x08DFFC00 w (number r) ]
           → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program (LoadAcquire r w a) to s) after
-      lands after last is_last stands address (then word _) =
+      lands is_end after last is_last stands address (then word _) =
           on (in_one {i = LoadAcquire r w a} {to = to} {s = s} {now = after}
             (loads_ordered {image = image} {rights = plain readable writable} r w a word
-              (omega only (is_last, site.ends, site.sizes)) site.can_execute site.allowed stands address))
+              (omega only (is_last, is_end, site.sizes)) site.can_execute site.allowed stands address))
+
+      lands_ordered : ORDERS_LOADS ≡ true → to ≡ pc + 24 → (after : Cpu Registers) (last : ℕ)
+          → last ≡ pc + 20
+          → Stands no_hole s last after
+          → after.registers.x 16 % 2 ^ 64 ≡ effective a s
+          → HasWords image last [ offset_word 0x19400000 w (number r) 16 0 ]
+          → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program (LoadAcquire r w a) to s) after
+      lands_ordered is_built is_end after last is_last stands address (then word _) =
+          on (acquires 16 0 last {after = after} is_built omega (record {
+            word = word;
+            sizes = omega only (is_end, is_last, site.sizes);
+            is_low = omega;
+            address = there after.registers address;
+            allowed = site.allowed;
+            stands = stands;
+          }))
+
+      by_order : (orders is_near : Bool)
+          → ORDERS_LOADS ≡ orders
+          → is_near_base a ≡ is_near
+          → HasWords image pc (acquiring_words orders is_near w (number r) a)
+          → to ≡ pc + 4 * length (acquiring_words orders is_near w (number r) a)
+          → DoesIn image readable writable (LoadAcquire r w a) to s now
+      by_order true true is_built is_near (then word _) is_end =
+          acquires (number a.base) (low_bits a.offset % 2 ^ 9) pc is_built (omega only) (record {
+            word = word;
+            sizes = omega only (is_end, site.sizes);
+            is_low = omega only (number-lt a.base);
+            address = near_address a fits is_near site.stands (is_no_hole a.base);
+            allowed = site.allowed;
+            stands = site.stands;
+          })
+      by_order true false is_built _ words is_end =
+          run_address a pc fits (omega only (is_end, site.sizes)) words site.stands (lands_ordered is_built is_end)
+      by_order false _ _ _ words is_end =
+          run_address a pc fits (omega only (is_end, site.sizes)) words site.stands (lands is_end)
 
   pub does_store_release : (w : Width) (a : Address) (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)
       → IsI32 a.offset

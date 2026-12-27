@@ -14,6 +14,9 @@ pub const JUMP_SIZE: u32 = 5;
 /// Code for this processor may have so many times the bytes that it has for x86-64.
 pub const SIZE_FACTOR: usize = 1;
 
+/// Whether a load needs other code so that what follows it stays behind it. This processor keeps them in order.
+pub const ORDERS_LOADS: bool = false;
+
 /// No REX prefix, unless a register needs one.
 pub const NO_REX: u8 = 0;
 

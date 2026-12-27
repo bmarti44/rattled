@@ -21,7 +21,7 @@ use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights
 from RattleLanguage.Bytes use in_range, range
 from native.Bool use eqb
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, false, not, true, ◌&&◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -65,6 +65,9 @@ wanted (some access) = some (made_by access)
 -- An atomic access needs an instruction that orders it. XZR as the destination drops the acquire.
 abbrev pub is_ordered : Processor.Access → Instr → Bool
 is_ordered (Processor.reads _) (richer (load_acquire _ t _)) = not (eqb t 31)
+-- It never passes `SWPAL`, `LDADDAL` or `CASAL`, which a sequentially consistent store is, but an earlier `STLR` to another
+-- address, as on x86-64. A plain build has `LDAR`, which passes neither.
+is_ordered (Processor.reads _) (ldapur _ t _ _) = ORDERS_LOADS && not (eqb t 31)
 is_ordered (Processor.writes _) (richer (store_release _ _ _)) = true
 is_ordered (Processor.updates _) (swpal _ _ t _) = not (eqb t 31)
 is_ordered (Processor.updates _) (ldaddal _ _ t _) = not (eqb t 31)

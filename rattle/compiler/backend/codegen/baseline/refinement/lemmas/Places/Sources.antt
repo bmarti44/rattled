@@ -1,22 +1,23 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- Where code reads a local's value: in the frame, or where the caller has it.
 
 from Prim.Native.Nat use max, min, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Is, Placement
+from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Lemmas.Running use set_register-own, set_register-same
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core, Flags, effective, load, set_flags, set_register
 from Rattle.x64_refinement.specs.Convention use bytes_from, padded
-from Rattle.x64_refinement.specs.Instructions use Address, Mem, Mov, Rbp, Rdi, Register, Rsi, Rsp
+from Rattle.x64_refinement.specs.Instructions use Address, Rbp, Rdi, Register, Rsi, Rsp
 from Rattle.x64_refinement.specs.Internal.Codegen use
-    CopyLoan, FindSource, Write, WriteAny, WriteAs, source_address
+    CopyLoan, FindSource, LoadHome, Write, WriteAny, WriteAs, source_address
 from Rattle.x64_refinement.specs.Internal.Frame use
     Repr, Scalar, above, fixed_repr, home, home_size, is_fixed, is_kept, is_lent, local_repr,
     local_ty, locals_depth, no_repr, open_repr, scalar_repr, source_repr, type_repr
 from Rattle.x64_refinement.specs.Lemmas.Activation use
-    Activation, Aim, At, CanWrite, Heap, HoldsIn, Shared, at_address, at_core, frame_base, go,
+    Activation, Aim, At, CanWrite, Heap, HoldsIn, Shared, at_address, at_core, frame_base,
     the_context, the_declarations
 from Rattle.x64_refinement.specs.Lemmas.Copies use
     CanCallCopy, HasBase, HasCopied, IsClearOfCalls, OnlyWrites, run_copy_fixed, same_effective
@@ -25,8 +26,8 @@ from Rattle.x64_refinement.specs.Lemmas.Invariant use
     kept_as, kept_for, kept_is_housed, lent_has_none, loan_at, local_is_own, local_place,
     source_cases
 from Rattle.x64_refinement.specs.Lemmas.Operands use
-    can_read_private, effective-home, found_is_housed, local_place-as, place_has_room,
-    place_is_inside, places_are_apart, written_is_housed
+    can_read_private, effective-home, found_is_housed, home_is_aligned, local_place-as, place_has_room,
+    place_is_inside, places_are_apart, run_home_load, written_is_housed
 from Rattle.x64_refinement.specs.Lemmas.Places.Buffers use run_find_local
 from Rattle.x64_refinement.specs.Lemmas.Reprs use HasRepr, repr_of_type
 from Rattle.x64_refinement.specs.Lemmas.Transfers use
@@ -160,17 +161,17 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       → IsOwn scope address ⊎ IsScratch scope address
       → is_private this.host.setting h.shared.memory address ≡ true) where
   pub run_load_loan : (r : Register) (local : Local) (value : Value)
-      → Is (Mov r (Mem (home this.plan local))) at from to
+      → LoadHome r (home this.plan local) at from to
       → is_lent this.plan local ≡ true
       → locals local ≡ some value
       → At aim tree h to (set_register r (source_start scope local) s)
       → At aim tree h from s
   run_load_loan r local value code lent is_set rest =
       let loan = (ready.frame.has_values local value is_set).is_away lent in
-      go code tt
+      run_home_load at to r (home this.plan local) code
+        (home_is_aligned scope local s ready.has_rbp)
         (home_is_readable h memory s ready is_hidden local
           (ap home_size (lent_has_none this.plan local lent)))
-        refl
         (at_core
           (ap (λ word. set_register r word s)
             (lent_start scope local lent

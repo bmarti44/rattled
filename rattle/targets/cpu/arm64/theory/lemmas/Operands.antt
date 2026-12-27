@@ -248,7 +248,7 @@ after_load w t place now = record {
   bytes = now.bytes;
 }
 
-has_loaded : {s : Core} {pc : ℕ} {now : Cpu Registers} (w : Width) (t place address : ℕ)
+pub has_loaded : {s : Core} {pc : ℕ} {now : Cpu Registers} (w : Width) (t place address : ℕ)
     → place ≡ address
     → pc + 4 < 2 ^ 64
     → Stands no_hole s pc now

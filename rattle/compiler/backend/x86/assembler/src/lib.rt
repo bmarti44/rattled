@@ -13,7 +13,7 @@ mod fields;
 mod instruction;
 
 pub use assembler::{Assembler, Label, TooLarge, Unbound};
-pub use fields::{JUMP_SIZE, SIZE_FACTOR};
+pub use fields::{JUMP_SIZE, ORDERS_LOADS, SIZE_FACTOR};
 pub use instruction::{
     Address, AluOp, BitsOp, Condition, FloatOp, Instruction, LockedOp, Precision, Register,
     RelativeOp, Rounding, ShiftOp, Source, Width, Xmm,

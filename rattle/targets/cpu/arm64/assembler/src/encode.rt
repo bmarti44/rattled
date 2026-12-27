@@ -55,7 +55,7 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
         }
         Load(r, width, from) => load(out, width, number(r), from),
         Store(width, to, r) => access(out, 0x3800_0000, width, number(r), to),
-        LoadAcquire(r, width, from) => ordered(out, 0x08DF_FC00, width, number(r), from),
+        LoadAcquire(r, width, from) => acquiring(out, width, number(r), from),
         StoreRelease(width, to, r) => ordered(out, 0x089F_FC00, width, number(r), to),
         ZeroExtend(r, width) => extension(out, 0xD340_0000, width, number(r)),
         SignExtend(r, width) => extension(out, 0x9340_0000, width, number(r)),
@@ -273,6 +273,23 @@ fn ordered_load(out: &mut Vec<u8>, width: Width, t: u8, n: u8, offset: u32)
             word(out, offset_word(0x3840_0000, width, t, n, offset));
             word(out, AFTER_LOADS);
         }
+    }
+}
+
+/// A load that acquires, from an aligned address.
+fn acquiring(out: &mut Vec<u8>, width: Width, t: u8, from: Address)
+    requires { t < 32 }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.acquiring_words spec.ORDERS_LOADS (spec.is_near_base from) width t from) }
+{
+    if ORDERS_LOADS {
+        if is_near_base(from) {
+            word(out, offset_word(0x1940_0000, width, t, number(from.base), low_bits(from.offset) % 512));
+        } else {
+            address(out, from);
+            word(out, offset_word(0x1940_0000, width, t, X16, 0));
+        }
+    } else {
+        ordered(out, 0x08DF_FC00, width, t, from);
     }
 }
 

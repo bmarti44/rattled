@@ -30,7 +30,7 @@ from Rattle.x64_refinement.specs.Lemmas.Activation use
 from Rattle.x64_refinement.specs.Lemmas.Changes use is_unreachable
 from Rattle.x64_refinement.specs.Lemmas.Invariant use
     Ready, Scope, away_facts, bounds, is_open, kept, own_type, source_cases, type_repr-as
-from Rattle.x64_refinement.specs.Lemmas.Operands use effective-above, effective-below
+from Rattle.x64_refinement.specs.Lemmas.Operands use effective-above, effective-below, run_home_load
 from RattleDenotation.Context use type_layout
 from RattleDenotation.Denotation use can_start
 from RattleDenotation.Expressions use Locals
@@ -525,15 +525,16 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       let same = set_register-same r table s in
       let (n, is_filled, answers) =
         (own.is_instance code.has_table).asked code.word request code.is_asked in
-      run_load_known s table code.code.first
-        (reads_at this h s tables_home (frame_base this - 8) _
-          (omega only (own.has_rbp, bounds this)) own.can_read refl)
-        (seeing_cache λ cache. assuming λ _ words.
+      let is_home : effective tables_home s ≡ frame_base this - 8 = omega only (own.has_rbp, bounds this) in
+      let has_table = reads_at this h s tables_home (frame_base this - 8) _ is_home own.can_read refl in
+      run_home_load at _ r tables_home code.code.first (omega only (is_home, own.has_rbp, bounds this))
+        has_table.can_read
+        (at_core (ap (λ word. set_register r word s) (sym has_table.has_word)) (seeing_cache λ cache. assuming λ _ words.
           rest _ table n (home_in this.plan r code.word) code.code.rest
             (reads_home t cache words r code.word n (
               ap (λ it. h.shared.tables.view.word (home_at this.plan it code.word)) same
               ∙ is_filled))
-            answers)
+            answers))
 
   pub run_own_slot :
       HasOwnTable this h s

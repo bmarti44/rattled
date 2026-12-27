@@ -22,5 +22,7 @@ For the code of a compiler with ordered loads, one trial compared 3,114 small ra
 model of memory, by the tool `herd7`. None had a result that the machine of the proof about threads can't give. In that machine a plain
 store may pass older ones to other addresses. In x86-64 it can't, and 186 of the programs had a result that x86-64 can't give. The trial
 says little of `DMB ISH`: without it, only 1 program of 551 had a result that the machine can't give, so for that barrier the argument is
-Arm's definition, and not the trial. `herd7` knows neither `LDAPUR` nor an access that isn't aligned, so each load was `LDAPR`, and none
+Arm's definition, and not the trial. A later trial had 4,039 programs, with swaps, additions and compare-exchanges among them, and an
+atomic load as `LDAPR`. `herd7` finished 3,938, none of which had a result that the machine can't give. The other 101 took it more than a
+minute. `herd7` knows neither `LDAPUR` nor an access that isn't aligned, so each load was `LDAPR`, and none
 had `DMB ISHLD` behind it.

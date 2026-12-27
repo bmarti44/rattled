@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 //! Variables of one open type share an allocation, so a call pays once for each type.
 //!
@@ -209,7 +210,7 @@ impl<'a> Codegen<'a> {
         ensures same { self.new ≡ record self.old { asm = self.new.asm } }
     {
         let Some(member) = self.pools.member(local) else {
-            self.emit(Mov(to, Mem(self.local_home(local)?.address)));
+            self.load_home(to, self.local_home(local)?.address);
             return Ok(());
         };
         let stride = self.local_home(member.pool.first)?.address;
@@ -224,10 +225,10 @@ impl<'a> Codegen<'a> {
         ensures { Adds self.old self.new (AddStrides to stride lowest count) }
     {
         if count == 0 {
-            return self.emit(Mov(to, Mem(lowest)));
+            return self.load_home(to, lowest);
         }
 
-        self.emit(Mov(to, Mem(stride)));
+        self.load_home(to, stride);
         self.multiply(to, count);
         self.emit(Alu(AluOp::Add, to, Mem(lowest)));
     }

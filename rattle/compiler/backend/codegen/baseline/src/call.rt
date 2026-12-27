@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 //! Calls and returns.
 
@@ -514,7 +515,7 @@ impl<'a> Codegen<'a> {
         if let Operand::Copy(local) = argument
             && let Some(home) = self.loan(local)
         {
-            self.emit(Mov(to, Mem(home.address)));
+            self.load_home(to, home.address);
             load_if_lent(self, home.repr, to)?;
             return Ok(());
         }

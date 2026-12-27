@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target says where addresses end.
+-- Changed by the Rattled project: the target says where addresses end, and a local's home is aligned.
 
 -- What holds of a function's frame between its statements.
 
@@ -439,6 +439,18 @@ mod _ (plan : Plan) where
         × (depth_after plan (suc local) ≤ locals_depth plan)
   home_bounds local = (omega only (depth_after-zero, depth_grows 0 local (omega only)),
       depth_after-suc local, depth_is_bounded (suc local))
+
+  pub depth_is_whole : (count : ℕ) → depth_after plan count % 8 ≡ 0
+  depth_is_whole zero = omega only depth_after-zero
+  depth_is_whole (suc local) =
+      omega only (depth_is_whole local, depth_after-suc local, size_is_whole (local_repr plan local))
+    where
+      size_is_whole : (repr : Repr) → home_size repr % 8 ≡ 0
+      size_is_whole unit_repr = refl
+      size_is_whole (scalar_repr _) = refl
+      size_is_whole (fixed_repr _ _) = omega
+      size_is_whole (open_repr _) = refl
+      size_is_whole no_repr = refl
 
   pub homes_are_apart : (a b : Local)
       → ¬ (a ≡ b)

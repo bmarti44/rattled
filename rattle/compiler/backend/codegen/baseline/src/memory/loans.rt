@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 //! Parameters that are read where the caller has them.
 
@@ -19,9 +20,7 @@ ghost { from RattleLemmas.Results use IfOk, OnOk };
 use crate::codegen::Codegen;
 use crate::frame::{Home, Repr, at};
 use crate::refusal::Refusal;
-use assembler::Instruction::Mov;
 use assembler::Register::Rsi;
-use assembler::Source::Mem;
 use assembler::{Address, Register};
 use mir::{Local, Operand};
 
@@ -125,7 +124,7 @@ impl<'a> Codegen<'a> {
         let Some(home) = self.loan(local) else {
             return Ok(self.local_bytes(scratch, local)?);
         };
-        self.emit(Mov(scratch, Mem(home.address)));
+        self.load_home(scratch, home.address);
         Ok(at(scratch, 0))
     }
 
@@ -139,7 +138,7 @@ impl<'a> Codegen<'a> {
         if let Operand::Copy(local) = operand
             && let Some(home) = self.loan(local)
         {
-            self.emit(Mov(Rsi, Mem(home.address)));
+            self.load_home(Rsi, home.address);
             self.copy_loan(home.repr, to)?;
             return Ok(());
         }

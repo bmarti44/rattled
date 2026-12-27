@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- What it means for one of the pass's functions to emit a fragment.
 --
@@ -20,7 +21,8 @@ from Rattle.x64_backend.specs.Types.Codegen use Codegen
 from Rattle.x64_backend.specs.Types.Frame use Frame
 from Rattle.x64_backend.types use
     frame-Home as Home, generic-OwnTable as OwnTable, signature-Signatures as Signatures
-from Rattle.x64_refinement.specs.Instructions use Address, Mem, Mov, Register
+from Rattle.x64_refinement.specs.Instructions use Address, Register
+from Rattle.x64_refinement.specs.Internal.Codegen use LoadHome
 from Rattle.x64_refinement.specs.Internal.Frame use
     Plan, all_types, depth_after, home, is_away, is_scalar, local_repr, locals_depth, own_signature,
     repr_of, spare_of, tables_home, type_repr, unit_repr
@@ -143,7 +145,7 @@ abbrev pub ReadsSlot :
     (old new : Codegen) (base : Register) (offset : ℤ) (Then : Address → Fragment) → Type 0
 ReadsSlot old new base offset Then =
     Adds (record old { table.is_read = true }) new
-      (Is (Mov base (Mem tables_home)) ▹ Then (record { base = base; offset = offset }))
+      (LoadHome base tables_home ▹ Then (record { base = base; offset = offset }))
 
 pub record FindsTable (old new : Codegen) (id : ℕ) (instantiates : Bool) : Type 0 where
   pub rest : new ≡ record old { asm = new.asm }

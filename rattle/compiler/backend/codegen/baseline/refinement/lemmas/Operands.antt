@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target says where addresses end.
+-- Changed by the Rattled project: the target says where addresses end, and a load of a word of the frame that it is aligned.
 
 -- The code that loads an operand, or assigns to a local.
 
@@ -13,12 +13,13 @@ from Rattle.assembler.specs.Loaded use Linked, sign_extend
 from Rattle.assembler.specs.Machine use
     Core, Flags, bit_count, compared, effective, flip_sign, immediate_word, load, set_bytes,
     set_flags, set_register, source_access, source_word, stored, wrap
+from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
 from Rattle.x64_refinement.specs.Convention use bytes_from, padded, type_of, type_size
 from Rattle.x64_refinement.specs.Instructions use
-    Address, Mov, MovAbs, R15, Rax, Rbp, Rcx, Reg, Register, Rsp, SignExtend, ZeroExtend
+    Address, Bits64, LoadAcquire, Mem, Mov, MovAbs, R15, Rax, Rbp, Rcx, Reg, Register, Rsp, SignExtend, ZeroExtend
 from Rattle.x64_refinement.specs.Internal.Codegen use
-    CheckStack, Extend, FindLocal, IsReadable, IsScalar, LoadScalar, LoadWord, LowerStack,
+    CheckStack, Extend, FindLocal, IsReadable, IsScalar, LoadHome, LoadScalar, LoadWord, LowerStack,
     PrepareSource, PrepareWord, Read, StoreScalar, Write, as_scalar, constant_word, extended,
     has_sign, immediate, is_immediate, is_narrow, operand_repr, operand_source, scalar_width,
     word_source
@@ -31,7 +32,7 @@ from Rattle.x64_refinement.specs.Lemmas.Activation use
     the_context, the_declarations, unless_fault
 from Rattle.x64_refinement.specs.Lemmas.Changes use is_unreachable, with_local_written, with_value
 from Rattle.x64_refinement.specs.Lemmas.Invariant use
-    CanHold, HasValue, IsFrame, IsOwn, Ready, Scope, bounds, buffer_size, held_repr, home_address,
+    CanHold, HasValue, IsFrame, IsOwn, Ready, Scope, bounds, buffer_size, depth_is_whole, held_repr, home_address,
     home_bounds, housed_is_unlent, kept, local_is_own, local_place, own_exists, own_type, stays_in,
     whose_place
 from Rattle.x64_refinement.specs.Lemmas.Reprs use HasRepr, byte_count-range, repr_of_type
@@ -447,6 +448,11 @@ mod _ {linked : Linked} {this : Activation linked} (scope : Scope this) (local :
             (omega only (has_rbp, home_is_inside scope local, bounds this)),
           has_rbp)
 
+  pub home_is_aligned : effective (home this.plan local) s % 8 ≡ 0
+  home_is_aligned =
+      omega only
+        (effective-home, home_is_inside scope local, bounds this, depth_is_whole this.plan (suc local))
+
   -- The word in the home of a scalar or an open local.
   pub home_is_own :
       home_size (local_repr this.plan local) ≡ 8
@@ -481,6 +487,20 @@ mod _ {linked : Linked} {this : Activation linked} {scope : Scope this} {rsp : �
 
 mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Computation} {h : Heap}
     {from : ℕ} (to : ℕ) {s : Core} where
+  pub run_home_load : (r : Register) (address : Address)
+      → LoadHome r address at from to
+      → effective address s % 8 ≡ 0
+      → CanRead this h (effective address s) 8
+      → At aim tree h to (set_register r (load 8 (effective address s) s.bytes) s)
+      → At aim tree h from s
+  run_home_load r address code is_aligned can_read rest = by_order ORDERS_LOADS code
+    where
+      by_order : (orders : Bool)
+          → Is (cond orders (LoadAcquire r Bits64 address) (Mov r (Mem address))) at from to
+          → At aim tree h from s
+      by_order true loads = go loads is_aligned can_read refl rest
+      by_order false loads = go loads tt can_read refl rest
+
   pub run_load_word : (r : Register) (word : ℕ)
       → LoadWord r word at from to
       → word < 2 ^ 64
@@ -619,7 +639,8 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
             → At aim tree h to (set_register r word s))
         → At aim tree h from s
     run_load_scalar r (copy local) value code is_value rest = assuming λ well_formed _.
-        go code.code tt (can_read_home h s ready well_formed local (ap home_size code.fact.0)) refl
+        run_home_load r (home this.plan local) code.code (home_is_aligned scope local s ready.has_rbp)
+          (can_read_home h s ready well_formed local (ap home_size code.fact.0))
           (rest _ (home_represents h s ready local value code.fact is_value))
     run_load_scalar r (constant ty bits) value code is_value rest =
         let represents = constant_represents this h.shared bits ty value is_value code.fact in

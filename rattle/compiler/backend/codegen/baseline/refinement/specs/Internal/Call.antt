@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- The code that `src/call.rt` and the files in `src/call/` emit.
 
@@ -15,7 +16,7 @@ from Rattle.x64_refinement.specs.Instructions use
     Above, BelowOrEqual, Call, CallIndirect, Double, Equal, FromXmm, Lea, Mem, Mov, R10, R11, Rax,
     Rbp, Rdi, Rdx, Reg, Register, Ret, Rsp, ToXmm, Xmm0
 from Rattle.x64_refinement.specs.Internal.Codegen use
-    CheckStack, Extend, FindLocal, FindSource, IsMaybeUninit, JumpWhen, LoadScalar, LoadTable,
+    CheckStack, Extend, FindLocal, FindSource, IsMaybeUninit, JumpWhen, LoadHome, LoadScalar, LoadTable,
     LoadWord, Never, PutAddress, Read, Spill, StoreWord, Using, Write, WriteLong, argument_repr,
     local_address, operand_repr, size_in, small, source_address, word_at
 from Rattle.x64_refinement.specs.Internal.Frame use
@@ -225,7 +226,7 @@ mod _ (plan : Plan) where
           λ label. SkipUnlessScalar term label ▹ Is (Mov to (Mem (above to 0))) ▹ Binds label
   OneWord no_repr _ to (copy local) =
       Given (is_lent plan local ≡ true)
-        (Is (Mov to (Mem (home plan local))) ▹ LoadIfLent (type_repr plan local) to)
+        (LoadHome to (home plan local) ▹ LoadIfLent (type_repr plan local) to)
   OneWord _ depth to source = AddressOf depth to source
 
   abbrev pub word_depth : Repr → (depth : ℕ) → Operand → ℕ

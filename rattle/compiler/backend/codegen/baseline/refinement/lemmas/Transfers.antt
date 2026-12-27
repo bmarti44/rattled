@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- The code that moves a value between a local and memory.
 
@@ -35,8 +36,9 @@ from Rattle.x64_refinement.specs.Lemmas.Invariant use
     kept_as, kept_is_housed, local_place, stays_in
 from Rattle.x64_refinement.specs.Lemmas.Operands use
     can_read_home, can_read_private, can_write_private, constant_represents, effective-home,
-    home_is_inside, home_is_own, home_represents, local_place-as, place_has_room, place_is_inside,
-    place_is_own, read_is_housed, repr_of_operand, run_load_word, run_store_scalar
+    home_is_aligned, home_is_inside, home_is_own, home_represents, local_place-as, place_has_room,
+    place_is_inside, place_is_own, read_is_housed, repr_of_operand, run_home_load, run_load_word,
+    run_store_scalar
 from Rattle.x64_refinement.specs.Lemmas.Places.Buffers use run_load_buffer
 from Rattle.x64_refinement.specs.Lemmas.Places.Long use run_write_long
 from Rattle.x64_refinement.specs.Lemmas.Reprs use HasRepr, byte_count-range
@@ -559,8 +561,9 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
           let is_start : address ≡ (local_place scope local).start =
             effective-home scope local s ready.has_rbp
             ∙ sym (ap (λ (it : Range). it.start) (local_place-as scope local _ has_repr)) in
-          go parts.first.code tt
-            (home_is_readable h memory s ready is_hidden local (ap home_size has_repr)) refl
+          run_home_load at _ Rax (home this.plan local) parts.first.code
+            (home_is_aligned scope local s ready.has_rbp)
+            (home_is_readable h memory s ready is_hidden local (ap home_size has_repr))
             (stores_word (copy local) kind (load 8 address s.bytes) _ parts.rest has_kind
               (home_represents (record h { shared.memory = memory }) s ready local value
                 parts.first.fact has_value)

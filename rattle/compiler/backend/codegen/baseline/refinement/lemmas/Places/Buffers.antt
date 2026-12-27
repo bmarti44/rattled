@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- The code that finds a local's bytes.
 
@@ -10,9 +11,9 @@ from Rattle.assembler.specs.Lemmas.Running use
 from Rattle.assembler.specs.Machine use
     Core, Flags, carried, effective, load, register_number, set_flags, set_register, unknown_flags,
     wrap
-from Rattle.x64_refinement.specs.Instructions use Add, Alu, Imul, Mem, Mov, Rbp, Register
+from Rattle.x64_refinement.specs.Instructions use Add, Alu, Imul, Mem, Rbp, Register
 from Rattle.x64_refinement.specs.Internal.Codegen use
-    FindLocal, LoadBuffer, LoadPooled, Never, local_address, small
+    FindLocal, LoadBuffer, LoadHome, LoadPooled, Never, local_address, small
 from Rattle.x64_refinement.specs.Internal.Frame use
     Repr, above, home, home_size, is_pooled, local_repr, no_repr, open_repr, rank
 from Rattle.x64_refinement.specs.Lemmas.Activation use
@@ -20,7 +21,7 @@ from Rattle.x64_refinement.specs.Lemmas.Activation use
 from Rattle.x64_refinement.specs.Lemmas.Invariant use
     IsFrame, Ready, Scope, bounds, kept, local_place
 from Rattle.x64_refinement.specs.Lemmas.Operands use
-    can_read_home, effective-home, local_place-as, place_is_inside
+    can_read_home, effective-home, home_is_aligned, local_place-as, place_is_inside, run_home_load
 from Rattle.x64_refinement.specs.Lemmas.Prologue.Pools use mate, member
 from RattleDenotation.Expressions use Locals
 from RattleFunction.Proofs.Blocks use by_test
@@ -54,10 +55,11 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
 
   run_load_home : (other : Local) (own : TermIndex) (pc : ℕ)
       → local_repr this.plan other ≡ open_repr own
-      → Is (Mov r (Mem (home this.plan other))) at from pc
+      → LoadHome r (home this.plan other) at from pc
       → At aim tree h pc (set_register r (scope.places.word other) s)
       → At aim tree h from s
-  run_load_home other own _ is code next = go code tt (can_read other (ap home_size is)) refl (
+  run_load_home other own pc is code next = run_home_load at pc r (home this.plan other) code
+      (home_is_aligned scope other s has_rbp) (can_read other (ap home_size is)) (
       at_core
         (ap (λ word. set_register r word s)
           (sym (
@@ -109,7 +111,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
             at_core (ap (λ word. set_register r word s) (omega only (is_start, is_sum, none_below)))
               (rest s.flags)))
         λ is_higher.
-          let code : (Is (Mov r (Mem (home this.plan it.first)))
+          let code : (LoadHome r (home this.plan it.first)
                 ▹ When (ltb 1 count) (Is (Imul r (small count)))
                 ▹ Is (Alu Add r (Mem (home this.plan it.second))))
               at from to =

@@ -3,7 +3,7 @@
 
 -- Running a sequence of words, and what is known between two of them.
 
-from Arm64.Decode use Instr, decode, richer
+from Arm64.Decode use Instr, decode, ldapur, richer
 from Arm64.Execute use access_of, execute, holds, is_predictable
 from Arm64.Richer use load_acquire
 from Arm64.State use Registers, reg, with_pc, with_reg
@@ -13,7 +13,7 @@ from Rattle.arm64_theory.specs.Chip use
     HasWord, IsNext, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, cpu_of, is_in_build,
     is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
-from Rattle.assembler.specs.Encoding use code_bytes, condition_code, number, xmm_number
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
 from Rattle.assembler.specs.Lemmas.Appends use split_text
 from Rattle.assembler.specs.Lemmas.Running use register_number-injective
@@ -107,6 +107,11 @@ pub is_divided_at : (i : Instr) (registers : Registers) {address size : ℕ}
     → (takes_any_address i || eqb (address % size) 0) && has_stack (base_of i) registers ≡ true
 is_divided_at i registers has_base divides = rw (has_base.0, has_base.1, divides) refl
 
+both_are : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both_are {a = true} {b = true} _ = (refl, refl)
+both_are {a = true} {b = false} never = absurd (cc only never)
+both_are {a = false} never = absurd (cc only never)
+
 -- An access that is ordered well enough for what it is.
 pub ordered_by : (image : Image) (rights : Rights) {made : Processor.Access} (registers : Registers) (i : Instr)
     → Allows rights (some made)
@@ -116,6 +121,7 @@ ordered_by image (plain _ _) {made} registers i _ is_ordered_so = by_access made
   where
     also_acquires : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → acquires i ≡ true
     also_acquires (richer (load_acquire _ _ _)) so = so
+    also_acquires (ldapur _ t _ _) so = (both_are {a = ORDERS_LOADS} {b = not (eqb t 31)} so).1
     also_acquires _ never = absurd (cc only never)
 
     by_access : (made : Processor.Access) → is_ordered made i ≡ true → KeepsOrder image registers i made
@@ -162,11 +168,6 @@ both_hold : {a b : Bool} → a && not b ≡ true → (a ≡ true) × (b ≡ fals
 both_hold {a = true} {b = false} _ = (refl, refl)
 both_hold {a = true} {b = true} never = absurd (cc only never)
 both_hold {a = false} never = absurd (cc only never)
-
-both_are : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
-both_are {a = true} {b = true} _ = (refl, refl)
-both_are {a = true} {b = false} never = absurd (cc only never)
-both_are {a = false} never = absurd (cc only never)
 
 mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
     (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)

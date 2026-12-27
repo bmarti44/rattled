@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 -- From the slots that the pass asks for to the fragments that read them.
 
@@ -29,7 +30,7 @@ from Rattle.x64_backend.specs.Thunks use HoldsTerm, typed
 from Rattle.x64_backend.specs.Types.Codegen use Codegen
 from Rattle.x64_backend.types use scopes-table-ScopeTables as ScopeTables
 from Rattle.x64_refinement.specs.Instructions use Mem, Mov, R10, Rax, Reg
-from Rattle.x64_refinement.specs.Internal.Codegen use InSlot, LoadSlot, home_in
+from Rattle.x64_refinement.specs.Internal.Codegen use InSlot, LoadHome, LoadSlot, home_in
 from Rattle.x64_refinement.specs.Internal.Frame use Plan, above, below, tables_home
 from Rattle.x64_refinement.specs.Internal.Generic use
     LoadSite, NameOwnTable, StartWith, SuitsNeeds, is_flat, term_count
@@ -157,7 +158,7 @@ mod _ (old new : Codegen) {slots : Slots}
                 is_asked = has_room.1.slots.has_asked _ asks.1;
                 has_table = has_room.1.is_kept refl;
                 code =
-                    subst⁻¹ (λ word. (Is (Mov base (Mem tables_home)) ▹ Then word) at from to)
+                    subst⁻¹ (λ word. (LoadHome base tables_home ▹ Then word) at from to)
                       (is_asked_at plan slots base request offset has_room.1.slots.has_order asks)
                       it;
               })))

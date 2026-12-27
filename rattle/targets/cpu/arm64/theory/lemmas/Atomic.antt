@@ -16,18 +16,18 @@ from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_add, is_add_update, is_compare_swap, is_expected, is_full_barrier, is_movk, is_movz, is_subs, is_swap,
     number-lt, size_for
 from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce
-from Rattle.arm64_theory.specs.Lemmas.Ordered use loads_ordered, stores_ordered
+from Rattle.arm64_theory.specs.Lemmas.Ordered use acquires_at, loads_ordered, stores_ordered
 from Rattle.arm64_theory.specs.Lemmas.Registers use sets
 from Rattle.arm64_theory.specs.Lemmas.Operands use
-    added, goes_to, immediate_is, moves_on, same_count, same_load, same_store, scratch_isn't_ours
+    added, goes_to, immediate_is, moves_on, near_address, same_count, same_load, same_store, scratch_isn't_ours, there
 use Rattle.arm64_theory.specs.Lemmas.Steps
 from Rattle.arm64_theory.specs.Lemmas.Steps use
     HasWords, Stands, can_use, ends, forgets_flags, goes_one_way, is_divided_at, is_no_hole,
     isn't_x18, may_run, no_access, no_hole, ordered_by, reads_register, register-lt, shows, sp_of,
     stands, word_at
 from Rattle.assembler.specs.Encoding use
-    FitsTypes, InRange, IsI32, ORDERS_LOADS, address_words, after_all, atomic_word, barrier, condition_code, last_bit,
-    number, sign_extended, three_registers, words_of
+    FitsTypes, InRange, IsI32, ORDERS_LOADS, acquiring_words, address_words, after_all, atomic_word, barrier, condition_code,
+    is_near_base, last_bit, low_bits, number, sign_extended, three_registers, words_of
 from Rattle.assembler.specs.Follows use Allows, HasExecuted, HasImage, MakesAccess, Quietly, Shows, Suits, settles, waits
 from Rattle.assembler.specs.Instructions use Address, Condition, Equal, NotEqual, Rax, Bits16, Bits32, Bits64, Bits8, Instruction, LoadAcquire, Locked, LockedOp, Register, StoreRelease, Width
 from Rattle.assembler.specs.Lemmas.Bytes use load-lt
@@ -408,6 +408,45 @@ makes_one image access i a word pc to s registers fits words is_end sizes shown 
     first_word : {at word : ℕ} {rest : List ℕ} → HasWords image at (word ∷ rest) → HasWord image at word
     first_word (Steps.then word _) = word
 
+-- An atomic load, by either instruction. `LDAPUR` may take its address from the base itself.
+makes_load : (image : Image) (access : Access) (r : Register) (w : Width) (a : Address) (pc to : ℕ) (s : Core)
+    (registers : Registers)
+    → IsI32 a.offset
+    → (orders is_near : Bool)
+    → (ORDERS_LOADS ≡ orders) × (is_near_base a ≡ is_near)
+    → HasWords image pc (acquiring_words orders is_near w (number r) a)
+    → to ≡ pc + 4 * length (acquiring_words orders is_near w (number r) a)
+    → (pc % 4 ≡ 0) × (to < address_end)
+    → Shows arm64_program registers pc s
+    → Quietly arm64_program image (MakesAccess arm64_program image access (LoadAcquire r w a) to s) registers
+makes_load image access r w a pc to s registers fits true true (is_built, is_near) (Steps.then word _) is_end sizes shown =
+    at_once (LoadAcquire r w a) to s λ bytes allowed.
+      let old = with_memory bytes (stands shown) in
+      acquires_at {rights = atomic access} r w a (number a.base) (low_bits a.offset % 2 ^ 9) is_built (omega only)
+        allowed.1 (record {
+          word = word;
+          sizes = omega only (is_end, sizes);
+          is_low = omega only (number-lt a.base);
+          address = near_address a fits is_near old (is_no_hole a.base);
+          allowed = allowed;
+          stands = old;
+        })
+makes_load image access r w a pc to s registers fits true false (is_built, _) words is_end sizes shown =
+    makes_one image access (LoadAcquire r w a) a _ pc to s registers fits words (omega only is_end) sizes shown
+      λ next last bytes word sizes allowed old address.
+        acquires_at {rights = atomic access} r w a 16 0 is_built (omega only) allowed.1 (record {
+          word = word;
+          sizes = omega only sizes;
+          is_low = omega only;
+          address = there next address;
+          allowed = allowed;
+          stands = old;
+        })
+makes_load image access r w a pc to s registers fits false _ _ words is_end sizes shown =
+    makes_one image access (LoadAcquire r w a) a _ pc to s registers fits words (omega only is_end) sizes shown
+      λ next last bytes word sizes allowed old address.
+        loads_ordered {rights = atomic access} r w a word sizes allowed.1 allowed old address
+
 pub makes_access : (image : Image) (access : Access) (i : Instruction) (pc to : ℕ) (s : Core)
     (registers : Registers)
     → InRange i
@@ -418,9 +457,8 @@ pub makes_access : (image : Image) (access : Access) (i : Instruction) (pc to : 
     → Suits (atomic access) i
     → Quietly arm64_program image (MakesAccess arm64_program image access i to s) registers
 makes_access image access (LoadAcquire r w a) pc to s registers fits words is_end sizes shown _ =
-    makes_one image access (LoadAcquire r w a) a _ pc to s registers fits.0 words (omega only is_end) sizes shown
-      λ next last bytes word sizes allowed old address.
-        loads_ordered {rights = atomic access} r w a word sizes allowed.1 allowed old address
+    makes_load image access r w a pc to s registers fits.0 ORDERS_LOADS (is_near_base a) (refl, refl) words is_end
+      sizes shown
 makes_access image access (StoreRelease w a r) pc to s registers fits words is_end sizes shown _ =
     makes_one image access (StoreRelease w a r) a _ pc to s registers fits.0 words (omega only is_end) sizes shown
       λ next last bytes word sizes allowed old address.

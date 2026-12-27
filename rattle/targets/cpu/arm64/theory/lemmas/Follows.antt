@@ -31,7 +31,7 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use
     AreWords, Stands, no_hole, HasWords, and_word, has_words, no_words, stands
 from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Encoding use
-    FitsTypes, InRange, ORDERS_LOADS, access_words, address_words, after_all, after_loads, barrier, is_even_base,
+    FitsTypes, InRange, ORDERS_LOADS, access_words, acquiring_words, address_words, after_all, after_loads, barrier, is_even_base,
     load_words, low_bits, offset_word, ordered_load_words, remainder_word, is_near_base, is_near_wide, place_word,
     wide_access, wide_place, wide_word, alu_words, atomic_word, last_bit, code_bytes, condition_code, double_bit,
     limit_word, constant_words, encode, extension_word, inverted_code, memory_word, number, pop_words,
@@ -190,6 +190,16 @@ plain_or_ordered true w t a fits = by_even (is_even_base w a)
     by_even true = ordered_loads w t (number a.base) (low_bits a.offset % 2 ^ 9) (omega only (fits, number-lt a.base))
     by_even false = append_words (addresses a) (ordered_loads w t 16 0 (omega only fits))
 
+acquirings : (orders is_near : Bool) (w : Width) (t : ℕ) (a : Address)
+    → t < 32
+    → AreWords (acquiring_words orders is_near w t a)
+acquirings true true w t a fits =
+    and_word (offsets 0x19400000 w t (number a.base) (low_bits a.offset % 2 ^ 9) (omega only (fits, number-lt a.base)))
+      no_words
+acquirings true false w t a fits =
+    append_words (addresses a) (and_word (offsets 0x19400000 w t 16 0 (omega only fits)) no_words)
+acquirings false _ w t a fits = append_words (addresses a) (and_word (places 0x08DFFC00 w t (omega only fits)) no_words)
+
 wide_accesses : (opcode : ℕ) (orders : Bool) (first second : ℕ) (a : Address)
     → (opcode ≤ 0x3CC00000) × (first < 32) × (second < 32)
     → AreWords (wide_access opcode orders first second a)
@@ -264,8 +274,7 @@ are_words (Lea r a) _ =
       (and_word (omega only (number-lt r, number-lt a.base)) no_words)
 are_words (Load r w a) _ = plain_or_ordered ORDERS_LOADS w (number r) a (omega only (number-lt r))
 are_words (Store w a r) _ = accesses 0x38000000 w (number r) a (omega only (number-lt r))
-are_words (LoadAcquire r w a) _ =
-    append_words (addresses a) (and_word (places 0x08DFFC00 w (number r) (omega only (number-lt r))) no_words)
+are_words (LoadAcquire r w a) _ = acquirings ORDERS_LOADS (is_near_base a) w (number r) a (omega only (number-lt r))
 are_words (StoreRelease w a r) _ =
     append_words (addresses a) (and_word (places 0x089FFC00 w (number r) (omega only (number-lt r))) no_words)
 are_words (ZeroExtend r w) _ = and_word (extensions 0xD3400000 w r (omega only)) no_words

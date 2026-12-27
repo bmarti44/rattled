@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`. A load of a
+-- word of the frame says that it is aligned.
 
 -- The code that prepares each try of a `fetch`, and the whole loop.
 
@@ -17,11 +18,12 @@ from Rattle.assembler.specs.Loaded use IsUserAddress, Linked, displace, sign_ext
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, access_of, bit_count, byte_count, compared, destination, effective, exchanged,
     execute, is_known, load, set_register, source_access, source_word, test
+from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
 from Rattle.x64_refinement.specs.Instructions use
-    Below, Instruction, JumpIf, Less, Mov, MovAbs, NotEqual, R8, Rax, Rcx, Rdi, Rdx, Reg, Register,
-    Relative, SignExtend, Source, ZeroExtend
+    Address, Below, Bits64, Instruction, JumpIf, Less, LoadAcquire, Mem, Mov, MovAbs, NotEqual, R8,
+    Rax, Rcx, Rdi, Rdx, Reg, Register, Relative, SignExtend, Source, ZeroExtend
 from Rattle.x64_refinement.specs.Internal.Codegen use
-    Extend, IsReadable, IsScalar, LoadScalar, PrepareSource, constant_word, has_sign, immediate,
+    Extend, IsReadable, IsScalar, LoadHome, LoadScalar, PrepareSource, constant_word, has_sign, immediate,
     is_immediate, is_narrow, operand_source, scalar_width
 from Rattle.x64_refinement.specs.Internal.Frame use
     Scalar, a_bool, a_float, above, an_int, home, home_size, local_repr, repr_of, scalar_repr
@@ -44,7 +46,7 @@ from Rattle.x64_refinement.specs.Lemmas.Intrinsics.Spelling use
 from Rattle.x64_refinement.specs.Lemmas.Intrinsics.Synchronizing use afresh, at_root, world_on
 from Rattle.x64_refinement.specs.Lemmas.Invariant use Kept, Ready, Scope, bounds, kept
 from Rattle.x64_refinement.specs.Lemmas.Operands use
-    constant_represents, home_is_own, home_represents, immediate-word
+    constant_represents, home_is_aligned, home_is_own, home_represents, immediate-word
 from Rattle.x64_refinement.specs.Lemmas.Scalars.Operators use IsWordKind
 from Rattle.x64_refinement.specs.Lemmas.Values use Represents, cond_found, extend, represents_word
 from RattleDenotation.Context use Action
@@ -127,6 +129,21 @@ mod _ {at : Placement} {readable : ℕ → Bool} {goal : ℕ} {Then : Core → T
                   (f result).1)
               is_plain rest.leads;
   }
+
+  onward_home : {to : ℕ} (r : Register) (address : Address)
+      → LoadHome r address at pc to
+      → effective address u % 8 ≡ 0
+      → Allows (Rights.plain readable λ _. false) (some (reads (range (effective address u) 8)))
+      → Nears at readable goal Then count to
+          (set_register r (load 8 (effective address u) u.bytes) u)
+      → Nears at readable goal Then (suc count) pc u
+  onward_home {to} r address code is_aligned is_allowed rest = by_order ORDERS_LOADS code
+    where
+      by_order : (orders : Bool)
+          → Is (cond orders (LoadAcquire r Bits64 address) (Mov r (Mem address))) at pc to
+          → Nears at readable goal Then (suc count) pc u
+      by_order true loads = onward loads is_aligned is_allowed refl rest
+      by_order false loads = onward loads tt is_allowed refl rest
 
   in_place : {to : ℕ} {t : Core}
       → to ≡ pc
@@ -214,9 +231,11 @@ mod _ (at : Placement) {this : Activation at.image} (h : Heap) {scope : Scope th
               → Represents (PublicIn this h.shared) word value
               → Gets count to (set_register r word u))
           → Gets (suc count) pc u
-      past_load _ (Mir.copy local) code is_value rest =
+      past_load r (Mir.copy local) code is_value rest =
           let (is_allowed, represents) = from_home local code.fact is_value in
-          onward code.code tt is_allowed refl (rest _ represents)
+          let still = subst⁻¹ (Ready scope scope.bottom locals h.shared) is_kept ready in
+          onward_home r (home this.plan local) code.code
+            (home_is_aligned scope local u still.has_rbp) is_allowed (rest _ represents)
       past_load r (Mir.constant ty bits) code is_value rest =
           let word = constant_word this.plan ty bits in
           let represents = constant_represents this h.shared bits ty value is_value code.fact in

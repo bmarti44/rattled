@@ -14,7 +14,7 @@ from Rattle.assembler.specs.Machine use Core, effective, load, set_bytes, set_re
 from Rattle.x64_refinement.specs.Convention use
     Passing, arguments_end, by_address, bytes_from, next_slot, next_word, padded, type_size
 from Rattle.x64_refinement.specs.Instructions use Mem, Mov, R11, Rbp, Rdi, Rdx, Register, Rsi, Rsp
-from Rattle.x64_refinement.specs.Internal.Codegen use IsScalar, Read, ReadAs, scalar_width, size_in
+from Rattle.x64_refinement.specs.Internal.Codegen use IsScalar, LoadHome, Read, ReadAs, scalar_width, size_in
 from Rattle.x64_refinement.specs.Internal.Frame use
     Repr, a_float, above, below, depth_after, fixed_repr, home, home_size, is_lent, is_pooled,
     local_repr, no_repr, open_repr, own_signature, passing_of, scalar_repr, unit_repr
@@ -29,9 +29,9 @@ from Rattle.x64_refinement.specs.Lemmas.Activation use
 from Rattle.x64_refinement.specs.Lemmas.Copies use
     CanCallCopy, HasBase, by_when, run_call_copy, run_copy_fixed
 from Rattle.x64_refinement.specs.Lemmas.Invariant use
-    Kept, arguments_top, bounds, buffer_size, depth_after-suc, home_address, homes_are_apart, kept,
+    Kept, arguments_top, bounds, buffer_size, depth_after-suc, depth_is_whole, home_address, homes_are_apart, kept,
     loan_at, room_size, the_start
-from Rattle.x64_refinement.specs.Lemmas.Operands use effective-below
+from Rattle.x64_refinement.specs.Lemmas.Operands use effective-below, run_home_load
 from Rattle.x64_refinement.specs.Lemmas.Prologue.Allocating use run_allocate
 from Rattle.x64_refinement.specs.Lemmas.Prologue.Opening use
     FitsStack, IsReceived, extend_if_scalar, first_heap, first_word, frame_after_writes,
@@ -668,12 +668,12 @@ mod _ (at : Placement) {this : Activation at.image} (goal : Goal (runner_of this
             let alone =
               is_alone this.plan local
                 (inr (inl (is_argument this started local value found).is_parameter)) in
-            let loads : Is (Mov Rdi (Mem (home this.plan local))) at code.middle code.rest.middle =
+            let loads : LoadHome Rdi (home this.plan local) at code.middle code.rest.middle =
               rw alone at code.rest.first in
-            go loads tt
+            run_home_load at code.rest.middle Rdi (home this.plan local) loads
+              (omega only (limits, is_home, depth_is_whole this.plan (suc local), bounds this))
               (read_private this heap _ 8
                 λ a inside. is_free this a (omega only (limits, is_home, inside)))
-              refl
               (at_core
                 (ap (λ n. set_register Rdi n t)
                   (sym (ap (λ a. load 8 a t.bytes) is_home ∙ has_buffer)))

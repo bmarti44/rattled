@@ -281,6 +281,15 @@ top_word r = three_registers 0x93C0FC00 r r 16
 abbrev pub ordered_words : (opcode : ℕ) → Width → (t : ℕ) → Address → List ℕ
 ordered_words opcode width t a = address_words a ++ [ place_word opcode width t ]
 
+-- A load that acquires, from an aligned address. `LDAPUR` takes an offset, and `LDAR` doesn't. An atomic load by `LDAPUR`
+-- may come before an earlier `STLR` to another address, as on x86-64, but never before a `SWPAL`.
+abbrev pub acquiring_words : (orders is_near : Bool) → Width → (t : ℕ) → Address → List ℕ
+acquiring_words orders is_near width t a =
+    cond orders
+      (cond is_near [ offset_word 0x19400000 width t (number a.base) (low_bits a.offset % 2 ^ 9) ]
+        (address_words a ++ [ offset_word 0x19400000 width t 16 0 ]))
+      (ordered_words 0x08DFFC00 width t a)
+
 -- ## Instructions
 
 -- Puts an operand in X17.
@@ -346,7 +355,7 @@ words_of (Lea r a) =
     ++ [ three_registers 0x8B000000 (number r) (number a.base) 16 ]
 words_of (Load r w a) = load_words ORDERS_LOADS w (number r) a
 words_of (Store w a r) = access_words 0x38000000 w (number r) a
-words_of (LoadAcquire r w a) = ordered_words 0x08DFFC00 w (number r) a
+words_of (LoadAcquire r w a) = acquiring_words ORDERS_LOADS (is_near_base a) w (number r) a
 words_of (StoreRelease w a r) = ordered_words 0x089FFC00 w (number r) a
 words_of (ZeroExtend r width) = [ extension_word 0xD3400000 width (number r) ]
 words_of (SignExtend r width) = [ extension_word 0x93400000 width (number r) ]

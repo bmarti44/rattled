@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a load of a word of the frame says that it is aligned.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Pools {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -28,9 +29,9 @@ pub generic-pools-impl-Codegen-a-add_strides-returns :
     goal.generic-pools-impl-Codegen-a-add_strides-returns-goal
 generic-pools-impl-Codegen-a-add_strides-returns known =
     let is_higher : eqb known.args.count 0 ≡ false = grind_qf only known.if-count-eq0.is in
-    let (loaded, loads, _) = known.emit-2.ensures.value in
+    let (loaded, loads, _) = known.load_home-2.ensures.value in
     let (scaled, scales, _) = known.multiply.ensures.value in
-    let (added, adds, _) = known.emit-3.ensures.value in
+    let (added, adds, _) = known.emit.ensures.value in
     (grind only (loaded, scaled, added), rw is_higher (loads ▸ scales ▸ adds), grind_qf)
 
 pub generic-pools-impl-Codegen-a-load_buffer-returns-clause-emits :
