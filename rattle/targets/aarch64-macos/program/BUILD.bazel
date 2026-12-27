@@ -43,9 +43,12 @@ rattle_library(
     ],
 )
 
+# The theorem rests on every crate below it, and most of those are proved only by a test. A run for x86-64 proves them with
+# its own files, so this proves each of them for macOS, whatever the lists of tests have.
 theorem_test(
     name = "macos_program_test",
     tags = ["manual"],
     size = "small",
     crate = ":macos_program",
+    whole = True,
 )

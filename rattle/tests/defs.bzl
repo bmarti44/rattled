@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
 # its edition, and what a program says that runs out of something is checked, and an errors
-# test can have module files or be of a crate that nothing proves, and can run the step for the MIR.
+# test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
+# and a theorem_test can prove all crates below its own.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -111,17 +112,21 @@ interpreter_test = rule(
 
 def _theorem_test_impl(ctx):
     proof = ctx.attr.crate[ProofInfo]
-    return _script(ctx, "test -s %s\n" % proof.theorem.short_path, [proof.theorem]) + [OutputGroupInfo(_validation = proof.checks)]
+    checks = [proof.checks] + ([proof.theorems] if ctx.attr.whole else [])
+    return _script(ctx, "test -s %s\n" % proof.theorem.short_path, [proof.theorem]) + [OutputGroupInfo(_validation = depset(transitive = checks))]
 
 _theorem_test = rule(
     doc = "Proves a crate without building its code.",
     implementation = _theorem_test_impl,
-    attrs = {"crate": attr.label(providers = [ProofInfo])},
+    attrs = {
+        "crate": attr.label(providers = [ProofInfo]),
+        "whole": attr.bool(doc = "Whether it also proves each crate below that has `proves_on_build = False`."),
+    },
     test = True,
 )
 
 def theorem_test(name, tags = [], **kwargs):
-    """Proves a crate without building its code."""
+    """Proves a crate without building its code. With `whole`, it proves all crates below it too, for this target."""
     _theorem_test(name = name, tags = tags, **kwargs)
 
 def _verdict_test_impl(ctx):
