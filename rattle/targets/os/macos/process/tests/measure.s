@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it also looks at X29 and at the floating-point mode.
+// Changed by the Rattled project: it also looks at X29 and at the floating-point mode, and `note_start` is new.
 //
 // long measure(void *function, const long arguments[8], void *stack_top, long *changed)
 //
@@ -159,3 +159,13 @@ _measure:
     add sp, sp, #160
     ldp x29, x30, [sp], #16
     ret
+
+// void *note_start(void *noted): a thread's first instructions. They write down SP and FPCR, and go on in C.
+    .globl _note_start
+    .p2align 2
+_note_start:
+    mov x9, sp
+    str x9, [x0]
+    mrs x9, fpcr
+    str x9, [x0, #8]
+    b _rest_of_thread
