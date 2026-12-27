@@ -19,6 +19,7 @@ compile.py can't get yet.
 //tests/programs/linux/others:others.baseline_test
 
 == it is about x86-64
+//examples/exprc/cli:run_test
 //tests/starting:processor_test
 
 == it needs AVX-512

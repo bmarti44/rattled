@@ -41,7 +41,10 @@ SIZES = ("foreign_stack", "stack_size", "table_space")
 TWIN = "the baseline generator's twin of it is taken"
 ONLY_O3 = "only the optimizer builds it"
 PROGRAMS = ("_binary", "_hosted_binary", "cc_binary")
-ONLY_X86 = ("//tests/starting:processor_test",)  # it changes what `cpuid` says
+ONLY_X86 = (
+    "//examples/exprc/cli:run_test",  # its program writes an executable for x86-64, which the test then runs
+    "//tests/starting:processor_test",  # it changes what `cpuid` says
+)
 
 
 def bazel(command, expression, *options):
