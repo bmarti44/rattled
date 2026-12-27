@@ -10,29 +10,73 @@ from pathlib import Path
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 
 
+def made(crate, *steps):
+    return [f"{crate}/{Path(crate).name}.{step}.cache" for step in steps]
+
+
+LOGIC = ["bazel/checked_linux_logic"]
+STD = [
+    folder
+    for name in ["os", "access", "global", "alloc", "heap", "std"]
+    for folder in made(f"library/{name}", "contracts", "theorem")
+]
+CORE = made("library/core", "contracts", "theorem")
+
+
 class Caches(unittest.TestCase):
-    def listed(self, program, made):
+    def run_with(self, program, folders):
+        """What the script lists if a build left these, and how it ends."""
         with tempfile.TemporaryDirectory() as folder:
-            for name in made:
+            for name in folders:
                 (Path(folder) / name).mkdir(parents=True)
             # It needs a newer bash than the one in a Mac's /bin.
             command = ["bash", RATTLE / "bootstrap/recheck/caches.sh", program]
-            done = subprocess.run(command, env={**os.environ, "BIN": folder}, check=True, capture_output=True, text=True)
-            return [str(Path(line).relative_to(Path(folder).resolve())) for line in done.stdout.splitlines()]
+            done = subprocess.run(command, env={**os.environ, "BIN": folder}, capture_output=True, text=True)
+            listed = [str(Path(line).relative_to(Path(folder).resolve())) for line in done.stdout.splitlines()]
+            return listed, done
+
+    def listed(self, program, folders):
+        listed, done = self.run_with(program, folders)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return listed
 
     def test_program_with_no_logic_of_the_compiler(self):
-        made = [
-            "bazel/checked_linux_logic",
-            "library/core/core.theorem.cache",
-            "tests/programs/cat/cat.typing.cache",
-            "tests/programs/cat/cat.verdict.cache",
-        ]
-        self.assertEqual(self.listed("tests/programs/cat", made), made)
+        folders = [*LOGIC, *CORE, *STD, *made("tests/programs/cat", "theorem", "verdict")]
+        self.assertEqual(self.listed("tests/programs/cat", folders), folders)
+
+    def test_logic_of_the_compiler(self):
+        logic = [*LOGIC, "compiler/logic"]
+        folders = [*logic, *CORE, *STD, *made("tests/programs/cat", "theorem", "verdict")]
+        self.assertEqual(self.listed("tests/programs/cat", folders), folders)
 
     def test_library_crates_that_are_sliced_and_not(self):
-        sliced, whole = "library/core/core.typing.cache", "library/arena/arena.typing.cache"
-        listed = self.listed("tests/programs/boxes", ["bazel/checked_linux_logic", sliced, whole])
-        self.assertEqual(listed, ["bazel/checked_linux_logic", whole])
+        arena = made("library/arena", "contracts", "theorem", "typing")
+        folders = [*LOGIC, *CORE, *arena, *STD, *made("tests/programs/boxes", "theorem", "verdict")]
+        unused = made("library/core", "typing")
+        self.assertEqual(self.listed("tests/programs/boxes", folders + unused), folders)
+
+    def test_crate_that_only_another_program_of_the_file_uses(self):
+        # `bits` itself uses only `core`, and `single_ones` beside it uses `std`.
+        folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
+        listed, done = self.run_with("tests/library/bits", folders)
+        self.assertEqual((listed, done.returncode), (folders, 0), done.stderr)
+        self.assertIn("note: no proof of library/std in ", done.stderr)
+
+    def test_proof_that_is_missing(self):
+        arena = made("library/arena", "contracts", "theorem", "typing")
+        program = made("tests/programs/boxes", "theorem", "verdict")
+        folders = [*LOGIC, *CORE, *arena, *STD, *program]
+        for crate, step in [
+            ("library/std", "theorem"),
+            ("library/arena", "typing"),
+            ("library/core", "contracts"),
+            ("tests/programs/boxes", "verdict"),
+        ]:
+            with self.subTest(crate=crate, step=step):
+                left = [it for it in folders if it not in made(crate, step)]
+                _, done = self.run_with("tests/programs/boxes", left)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(f"error: no {step} of {crate} in ", done.stderr)
 
 
 if __name__ == "__main__":

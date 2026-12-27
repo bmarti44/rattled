@@ -3,19 +3,33 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # caches.sh FOLDER: lists, in order, the caches that `bazel build //FOLDER` left as it proved that program.
-# Changed by the Rattled project: it no longer stops, or leaves some out, for programs that aren't the compiler.
+# Changed by the Rattled project: it also works for programs that aren't the compiler, and ends with an error if the proof of a
+# crate isn't there.
 
 set -euo pipefail
+shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
 source bootstrap/steps.sh
 bin=$(realpath "${BIN:-bazel-bin}")
 
-shopt -s nullglob # most programs don't use the compiler's own logic
+# Most programs use no logic beside the shared one, so none of these has to be there. The kernels refuse a proof that uses
+# one which is missing.
+shopt -s nullglob
 printf '%s\n' "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic
-for crate in $(crates "$1"); do
+
+listed=$(crates "$1")
+for crate in $listed; do
   own=$bin/${crate%:*}/$(name "$crate")
-  # A verdict type checks its own part of each sliced crate.
-  for step in contracts theorem $(grep -q 'sliced = True' "${crate%:*}/BUILD.bazel" || echo typing) verdict; do
-    [ ! -d "$own.$step.cache" ] || echo "$own.$step.cache"
+  # `crates` also takes what BUILD.bazel names for another target or another case. Such a crate has no cache at all, and gets
+  # only a note. If the program does use it, the kernels refuse the proof.
+  [ "$crate" = "$1" ] || compgen -G "$own.*.cache" > /dev/null || { echo "note: no proof of $crate in $bin" >&2; continue; }
+  # No other crate reads a program's contracts and types, so its theorem and its verdict check them. A verdict also type
+  # checks its own part of each sliced crate.
+  if [ "$crate" = "$1" ]; then steps='theorem verdict'
+  elif grep -q 'sliced = True' "${crate%:*}/BUILD.bazel"; then steps='contracts theorem'
+  else steps='contracts theorem typing'; fi
+  for step in $steps; do
+    [ -d "$own.$step.cache" ] || { echo "error: no $step of $crate in $bin, so nothing shows that it was proved" >&2; exit 1; }
+    echo "$own.$step.cache"
   done
 done
