@@ -1,0 +1,785 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process with threads, on arm64 macOS. **This file is trusted.** It is a draft: nothing is proved about it yet.
+--
+-- `os/macos/process` says what a process with one thread does. This says it of several, and uses that file for all that one
+-- thread does by itself. For this, `view` is the process as one thread sees it: its own registers and `errno`, the pages that
+-- all share, and memory with its own waiting stores. What other threads see of a store, and when, is Linux's `Order`, which
+-- names no system. New here are what a function of libSystem does while other threads run, the start and the end of a thread,
+-- and how one waits and is woken.
+--
+-- As there, a step that isn't described makes the process `undefined`, and a proof of a program shows that it never gets there.
+-- Here that also covers a load that nothing orders, a call while stores wait, and a race with a function that is running.
+--
+-- **How each function can end, and the rule that says so.** Any call may also end by a signal from outside (`is_killed`), and
+-- so does one of which macOS itself kills the process, such as `pthread_create` where the kernel has no port left.
+--
+-- | Function | How it can end | Rule |
+-- |---|---|---|
+-- | any | begins, and uses its frame until it returns | `enters`, `asks`, `reports` |
+-- | `pthread_create` | the new thread is there, while its parent is still in the call | `starts_thread` |
+-- | | then the parent returns, with 0 and the handle | `start_returns` |
+-- | | an error, and no thread | `refuses_thread` |
+-- | `pthread_detach` | 0, whether or not the thread has ended | `detaches` |
+-- | `pthread_exit` | never returns, and another thread is left | `ends` |
+-- | | the last thread, or the first: not described | `is_lost` |
+-- | `os_sync_wait_on_address`, and `_with_timeout` | sleeps | `sleeps` |
+-- | | returns without having slept, with any answer | `returns_from_wait` |
+-- | | returns after it has slept: woken, late, or cut short | `stops_sleeping` |
+-- | `os_sync_wake_by_address_any`, `_all` | wakes one, or all, or finds nobody | `wakes` |
+-- | `munmap` | done, once no other thread's store to these pages waits | `serves` |
+-- | | an error, and all stays | `refuses_unmap` |
+-- | | takes pages from under another thread's call: not described | `races` |
+-- | `mmap` | done, or an error | `serves` |
+-- | `sched_yield`, `__error`, `_exit` | as with one thread | `serves` |
+-- | `mprotect`, `signal`, `pthread_sigmask`, `getrlimit`, `pthread_self`, | as with one thread, | `serves` |
+-- | `pthread_get_stackaddr_np`, `pthread_get_stacksize_np` | while there is only the first | |
+-- | a row's function | the world's reply, or SIGPIPE | `replies`, `breaks_pipe` |
+--
+-- **All that a function does lies between two full barriers.** Apple promises no order for most of them, and the kernel uses
+-- plain loads and stores, so what it looks at may be read late, and what it changes may be seen late. So once there is another
+-- thread, a `DMB ISH` has to come right before each call and right behind it (`Asks`), as an ordered build has it. Then the text
+-- needs no case for this in each call.
+--
+-- **`pthread_create` takes two steps.** The new thread may run, and even end, before its parent has returned. In between, the
+-- function still uses its frame and the word for the handle, and no other thread may touch those. One step would hide that.
+--
+-- **Memory that macOS's own library maps for itself isn't counted,** such as the stack of 512 KiB that it gives each new thread.
+-- The ledger has what the program asks of the system by its own calls, and a thread is one of those.
+--
+-- **A store that waits while another thread takes its page away** lands on the old page. macOS takes the page out of the table,
+-- has all processors forget it (`TLBI`), and waits with `DSB ISH` (`pmap_remove_options_internal` in `osfmk/arm64/pmap`,
+-- `sync_tlb_flush` in `osfmk/arm64/tlb.h`) before it gives the page away. So `munmap` ends only once none waits (`NoneWaits`). At
+-- the end of a thread this isn't said of its stack, which only allows more.
+--
+-- **Where several things can happen, all are here, or none.** `is_lost` applies only where nothing is described. So if a function
+-- can do two things and only one of them had a rule, the other would vanish.
+--
+-- It was written from the sources of libpthread 539.100.4, libplatform 375.100.10 and xnu 12377.121.6. `Loading` lists what is
+-- assumed.
+
+from LinuxThreads.Order use
+    Acts, Lands, Passes, acquires, each_byte, is_barrier, is_full_barrier, is_whole, machine_in, may_store_nothing, waits_at,
+    waits_for_stores, with_byte, with_stores
+from LinuxThreads.Process use AreWritten, Fate, Mover, all_below, is_among
+from MacosProcess.Calls use Answers, Reading, request_of
+from MacosProcess.Process use
+    AreFree, Callee, CanFetch, CanLend, MayReply, Own, OwnStep, Pages, Readable, Returns, SIGILL, SIGTRAP, Writable, call_for,
+    can_write, count_of, in_pages, int_from, is_apart, is_described, is_sure, map_pages, may_reach, overflow_word, page_bytes,
+    pages_for, panic_word, report_reading, report_row, unmap_pages, word_at, word_from, zeroed
+use MacosProcess.Process as One
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, execute, load, stored, wrap
+from Arm64.State use Registers, reg, with_pc
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use Ledger, Snapshot, Status
+from RattleBehavior.Budget use Resource
+from RattleDenotation.Platform use Event, Exchange
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## The process
+
+pub data Doing : Type 0 where
+  running : Doing
+  -- It is in the middle of a load that isn't whole, and has got these bytes.
+  loading : (got : Patch) → Doing
+  -- One of the runtime's own functions is running for it.
+  serving : Own → Doing
+  -- `pthread_create` has made this thread, and hasn't returned yet.
+  started : (child : ThreadId) → Doing
+  -- It called a row's function, and waits for the reply.
+  calling : Row → Reading → Doing
+  -- It waits until another thread wakes it, or the wait ends by itself.
+  sleeping : (address : ℕ) (has_timeout : Bool) → Doing
+  woken : Doing
+  -- It hasn't started, or has ended.
+  absent : Doing
+
+pub record Thread : Type 0 where
+  pub registers : Registers
+  pub doing : Doing
+  pub kernel_read : List Range  -- what was read for its calls since its last barrier
+  pub errno_at : ℕ  -- what `__error` gives this thread
+  pub handle : ℕ  -- what `pthread_self` gives it, and `pthread_create` its parent
+  pub is_joinable : Bool  -- another thread started it, and nobody has detached it
+  pub own_pages : Range  -- the numbers of those that libSystem mapped for it. The first thread has none
+
+-- The fields that `os/macos/process` has too mean the same there. `stack_top` and `stack_bytes` are the first thread's.
+pub record Process : Type 0 where
+  pub threads : ThreadId → Thread
+  pub count : ℕ  -- how many have ever started. They have the numbers below it, in that order
+  pub memory : Buffered
+  pub pages : Pages
+  pub can_unmap : (page : ℕ) → Bool
+  pub system : (page : ℕ) → Bool
+  pub bound : (address : ℕ) → Option Callee
+  pub frame_room : ℕ
+  pub stack_limit : ℕ × ℕ
+  pub stack_top : ℕ
+  pub stack_bytes : ℕ
+  pub ignores_broken_pipes : Bool
+  -- One for all threads: a new one has its creator's set of blocked signals (`uthread_init` in `bsd/kern/kern_fork.c`), and
+  -- only the first changes its own, while it's alone.
+  pub blocks_traps : Bool
+  pub fate : Fate
+  pub killed : Bool
+  pub trace : List Event
+  pub mapped : ℕ
+  pub unmappings : ℕ
+  pub refused : List ℕ
+  pub starts : ℕ  -- how often it asked for a thread
+  pub refused_starts : ℕ
+
+abbrev pub registers_of : Process → ThreadId → Registers
+registers_of p id = (p.threads id).registers
+
+abbrev pub doing_of : Process → ThreadId → Doing
+doing_of p id = (p.threads id).doing
+
+abbrev pub stores_waiting : Process → ThreadId → List Store
+stores_waiting p id = p.memory.buffers id
+
+abbrev pub view : Process → ThreadId → One.Process
+view p id = record {
+  registers = registers_of p id;
+  bytes = seen_by p.memory id;
+  pages = p.pages;
+  can_unmap = p.can_unmap;
+  system = p.system;
+  bound = p.bound;
+  errno_at = (p.threads id).errno_at;
+  frame_room = p.frame_room;
+  stack_limit = p.stack_limit;
+  stack_top = p.stack_top;
+  stack_bytes = p.stack_bytes;
+  thread_self = (p.threads id).handle;
+  ignores_broken_pipes = p.ignores_broken_pipes;
+  blocks_traps = p.blocks_traps;
+  activity = One.Activity.running;
+  killed = p.killed;
+  trace = p.trace;
+  mapped = p.mapped;
+  unmappings = p.unmappings;
+  refused = p.refused;
+}
+
+abbrev pub with_doing : Process → ThreadId → Doing → Process
+with_doing p id doing = record p { threads = assigned p.threads id (record (p.threads id) { doing = doing }) }
+
+abbrev pub with_fate : Process → Fate → Process
+with_fate p fate = record p { fate = fate }
+
+-- No other thread is there to see anything.
+abbrev pub IsAlone : Process → ThreadId → Type 0
+IsAlone p id = (other : ThreadId) → (other ≡ id → ⊥) → doing_of p other ≡ Doing.absent
+
+-- ## What a running function uses
+
+abbrev pub argument : Process → ThreadId → (number : ℕ) → ℕ
+argument p id number = reg (registers_of p id) number
+
+-- Below SP. The function may write there at any time until it returns.
+abbrev pub frame_of : Process → ThreadId → Range
+frame_of p id = range ((registers_of p id).sp % 2 ^ 64 - p.frame_room) p.frame_room
+
+-- Where `pthread_create` puts the new thread's handle.
+abbrev pub handle_word : Process → ThreadId → Range
+handle_word p id = range (argument p id 0) 8
+
+-- What such a function reads and fills besides its frame and `errno`. The word of a wait has rules of its own.
+abbrev pub reads_for : Own → Process → ThreadId → List Range
+reads_for Own.unblock p id = [ range (argument p id 1) 4 ]
+reads_for _ _ _ = []
+
+abbrev pub fills_for : Own → Process → ThreadId → List Range
+fills_for Own.spawn p id = [ handle_word p id ]
+fills_for Own.stack_limit p id = [ range (argument p id 1) 16 ]
+fills_for _ _ _ = []
+
+abbrev pub lent_to_read : Process → ThreadId → List Range
+lent_to_read p id = (p.threads id).kernel_read ++ elim (doing_of p id) [
+  | Doing.serving which ↦ reads_for which p id
+  | Doing.calling _ it ↦ it.reads
+  | _ ↦ []
+]
+
+abbrev pub lent_to_fill : Process → ThreadId → List Range
+lent_to_fill p id = elim (doing_of p id) [
+  | Doing.serving which ↦ frame_of p id ∷ fills_for which p id
+  | Doing.started _ ↦ [ frame_of p id, handle_word p id ]
+  | Doing.calling _ it ↦ frame_of p id ∷ it.fills
+  | Doing.sleeping _ _ ↦ [ frame_of p id ]
+  | Doing.woken ↦ [ frame_of p id ]
+  | _ ↦ []
+]
+
+-- From here to `CanRun`, all but what names libSystem says what Linux's `Process` says of its own process.
+abbrev pub IsFilled : Process → (address : ℕ) → Type 0
+IsFilled p address = (other : ThreadId) × (is_among (lent_to_fill p other) address ≡ true)
+
+-- For a thread other than this one.
+abbrev pub IsRead : Process → (id : ThreadId) → (address : ℕ) → Type 0
+IsRead p id address = (other : ThreadId) × (other ≡ id → ⊥) × (is_among (lent_to_read p other) address ≡ true)
+
+-- What a call uses, no other thread is about to change, nor uses in a way that matters.
+pub record AreApart (p : Process) (id : ThreadId) (reads fills : List Range) : Type 0 where
+  pub reads_apart : (address : ℕ) → is_among reads address ≡ true → IsFilled p address → ⊥
+  pub fills_apart :
+      (address : ℕ) → is_among fills address ≡ true → (IsFilled p address → ⊥) × (IsRead p id address → ⊥)
+  pub none_waits : (other : ThreadId) (address : ℕ)
+      → (other ≡ id → ⊥)
+      → is_among reads address || is_among fills address ≡ true
+      → waits_at (stores_waiting p other) address ≡ false
+
+-- ## Instructions
+
+-- This word is at PC, which isn't a function's address.
+abbrev pub IsAtWord : One.Process → (word : ℕ) → Type 0
+IsAtWord p word = (p.bound p.registers.pc ≡ none) × CanFetch p × (word_at p ≡ word)
+
+-- The instruction at this address is one of these.
+abbrev pub HasNext : Process → ThreadId → (pc : ℕ) → (Instr → Bool) → Type 0
+HasNext p id pc is_one =
+    let here = view p id in
+    (word : ℕ) × (i : Instr) × IsAtWord (record here { registers = with_pc pc here.registers }) word
+    × (decode word ≡ some i) × (is_one i ≡ true)
+
+-- No other thread ever writes these bytes, so nobody can tell when they were read: the code's nobody writes, and the thread's
+-- `errno` only its own calls do.
+abbrev pub NeverChanges : Process → Range → Type 0
+NeverChanges p part =
+    (address : ℕ) → in_range part address ≡ true
+    → (can_write p.pages address ≡ false) × (p.can_unmap (address / page_bytes) ≡ false)
+
+-- `Order` describes the access, or no other thread can tell.
+abbrev pub IsInOrder : Process → ThreadId → Instr → Option Access → Type 0
+IsInOrder p id i (some (Access.reads start size)) =
+    (acquires i ≡ true) ⊎ HasNext p id (wrap ((registers_of p id).pc + 4)) is_barrier
+    ⊎ NeverChanges p (range start size) ⊎ IsAlone p id
+IsInOrder p id i (some (Access.updates _ _)) =
+    ((acquires i ≡ true) × (may_store_nothing i ≡ true → stores_waiting p id ≡ [])) ⊎ IsAlone p id
+IsInOrder _ _ _ _ = Unit
+
+-- It doesn't race with a function that is running.
+abbrev pub IsApart : Process → ThreadId → Instr → Option Access → Type 0
+IsApart p _ _ (some (Access.reads start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true → IsFilled p address → ⊥
+IsApart p id _ (some (Access.writes start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true
+    → (IsFilled p address → ⊥) × (IsRead p id address → ⊥)
+IsApart p id i (some (Access.updates start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true
+    → (IsFilled p address → ⊥)
+      × (IsRead p id address
+          → (execute i (machine_in (registers_of p id) p.memory id)).bytes address ≡ seen_by p.memory id address)
+IsApart _ _ _ none = Unit
+
+-- The thread's next instruction is this one, and what it does is described. The system's pages have no rights here, so it
+-- reaches none of them but by a read of its own `errno` (`may_reach`).
+pub record CanRun (p : Process) (id : ThreadId) (i : Instr) : Type 0 where
+  pub word : ℕ
+  pub is_there : IsAtWord (view p id) word
+  pub means : decode word ≡ some i
+  pub is_certain : is_sure (view p id) i ≡ true
+  pub may_access : may_reach (view p id) (access_of i (registers_of p id))
+  pub is_in_order : IsInOrder p id i (access_of i (registers_of p id))
+  pub is_apart : IsApart p id i (access_of i (registers_of p id))
+
+abbrev pub after_instruction : Process → ThreadId → Instr → Bytes → Buffered → Process
+after_instruction p id i bytes memory =
+    let after = execute i (record { registers = registers_of p id; bytes = bytes }) in
+    record p {
+      threads = assigned p.threads id (record (p.threads id) {
+        registers = after.registers;
+        doing = Doing.running;
+        kernel_read = cond (is_barrier i) [] (p.threads id).kernel_read;
+      });
+      memory = memory;
+    }
+
+-- ## Calls
+
+-- The thread is at this function, and all that it stored has landed. What the function does comes after all that, and before all
+-- that the thread does once it has returned to the address in X30. The frame fits in the thread's own pages.
+pub record Asks (p : Process) (id : ThreadId) (which : Callee) : Type 0 where
+  pub is_there : p.bound (registers_of p id).pc ≡ some which
+  pub has_room : Writable p.pages (frame_of p id)
+  pub is_aligned : (registers_of p id).sp % 16 ≡ 0
+  pub none_waits : stores_waiting p id ≡ []
+  -- One that starts a thread isn't alone any more when it returns.
+  pub is_ordered : HasNext p id (argument p id 30) is_full_barrier ⊎ (IsAlone p id × (which ≡ Callee.own Own.spawn → ⊥))
+
+-- What the function wrote, byte by byte: in what it may fill, in its frame and in the thread's `errno`. That is no barrier, so
+-- others may see one of these late. What libSystem writes in its own pages isn't here, and nobody else reads those.
+abbrev pub IsWritten : Process → ThreadId → (now : Bytes) → (writes : List (ℕ × ℕ)) → Type 0
+IsWritten p id now writes =
+    AreWritten (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) (seen_by p.memory id) now writes
+
+-- The thread goes on with these registers, and its call wrote this.
+abbrev pub resumed : Process → ThreadId → Registers → (writes : List (ℕ × ℕ)) → Process
+resumed p id registers writes = record p {
+  threads = assigned p.threads id (record (p.threads id) {
+    registers = registers;
+    doing = Doing.running;
+    kernel_read = lent_to_read p id;
+  });
+  memory = with_stores p.memory id (each_byte writes);
+}
+
+-- The function returns, with memory as expected but in its frame, and changes nothing else that is described.
+pub record ComesBack (p : Process) (id : ThreadId) (expected : Bytes) (one : One.Process) (writes : List (ℕ × ℕ)) : Type 0 where
+  pub returns : Returns (view p id) expected none one
+  pub changes_only :
+      one ≡ record (view p id) { registers = one.registers; bytes = one.bytes; activity = One.Activity.running }
+  pub is_written : IsWritten p id one.bytes writes
+
+-- These do what they do with one thread.
+abbrev pub is_served : Own → Bool
+is_served which = elim which [
+  | Own.error_address ↦ true
+  | Own.map ↦ true
+  | Own.unmap ↦ true
+  | Own.yield ↦ true
+  | Own.exit ↦ true
+  | _ ↦ false
+]
+
+-- And so do these, which only the first thread calls, before there is another.
+abbrev pub is_for_start : Own → Bool
+is_for_start which = elim which [
+  | Own.protect ↦ true
+  | Own.handle ↦ true
+  | Own.unblock ↦ true
+  | Own.stack_limit ↦ true
+  | Own.self ↦ true
+  | Own.stack_address ↦ true
+  | Own.stack_size ↦ true
+  | _ ↦ false
+]
+
+abbrev pub is_report : Own → Bool
+is_report which = elim which [ Own.write ↦ true | _ ↦ false ]
+
+abbrev pub fate_after : One.Activity → Fate
+fate_after (One.Activity.exited code) = Fate.exited code
+fate_after _ = Fate.goes_on
+
+-- A new page holds zeros at once, for all threads. That is no store of the thread that asked for it.
+abbrev pub cleared_by : Process → ThreadId → Own → (one : One.Process) → Bytes
+cleared_by p id which one = elim which [
+  | Own.map ↦
+      cond (eqb (word_from one) (2 ^ 64 - 1)) p.memory.ram
+        (zeroed p.memory.ram (word_from one) (pages_for (argument p id 1) * page_bytes))
+  | _ ↦ p.memory.ram
+]
+
+-- The function has done to the thread's view what `one` shows. This leaves out what became of memory.
+abbrev pub after_call : Process → ThreadId → (one : One.Process) → Process
+after_call p id one = record p {
+  threads = assigned p.threads id (record (p.threads id) {
+    registers = one.registers;
+    doing = Doing.running;
+    kernel_read = lent_to_read p id;
+  });
+  pages = one.pages;
+  can_unmap = one.can_unmap;
+  ignores_broken_pipes = one.ignores_broken_pipes;
+  blocks_traps = one.blocks_traps;
+  fate = fate_after one.activity;
+  mapped = one.mapped;
+  unmappings = one.unmappings;
+  refused = one.refused;
+}
+
+-- ## Pages that go away
+
+abbrev pub pages_asked : Process → ThreadId → Range
+pages_asked p id = range (argument p id 0) (pages_for (argument p id 1) * page_bytes)
+
+-- No other thread's store to these waits.
+abbrev pub NoneWaits : Process → ThreadId → Type 0
+NoneWaits p id =
+    (other : ThreadId) (address : ℕ)
+    → in_range (pages_asked p id) address ≡ true
+    → waits_at (stores_waiting p other) address ≡ false
+
+-- Another thread's call is using one of them.
+pub record IsRace (p : Process) (id : ThreadId) (pages : Range) : Type 0 where
+  pub address : ℕ
+  pub is_there : in_range pages address ≡ true
+  pub other : ThreadId
+  pub is_other : other ≡ id → ⊥
+  pub is_used : is_among (lent_to_fill p other ++ lent_to_read p other) address ≡ true
+
+-- From a page's start, and only pages that the thread mapped, as `OwnStep.unmaps` asks.
+pub record AsksToUnmap (p : Process) (id : ThreadId) : Type 0 where
+  pub is_aligned : argument p id 0 % page_bytes ≡ 0
+  pub has_some : 0 < argument p id 1
+  pub is_off_frame : is_apart (view p id) [ pages_asked p id ] ≡ true
+  pub are_its : (page : ℕ)
+      → in_pages (argument p id 0 / page_bytes) (pages_for (argument p id 1)) page ≡ true
+      → p.can_unmap page ≡ true
+
+-- ## The start of a thread
+
+-- `pthread_create(handle, 0, code, argument)`
+pub record AsksForThread (p : Process) (id : ThreadId) : Type 0 where
+  pub has_no_attributes : argument p id 1 ≡ 0
+  pub may_fill : Writable p.pages (handle_word p id)
+  pub is_off_frame : is_apart (view p id) [ handle_word p id ] ≡ true
+
+-- A new thread has at least this much of its stack below SP. **Assumed**: the stack has 512 KiB, and SP starts close to its top.
+-- `os/macos/process/tests/frames.c` finds twice as much on macOS 15. The page in which SP starts isn't counted.
+abbrev pub thread_stack_room : ℕ
+thread_stack_room = 2 ^ 18
+
+-- What macOS maps for a new thread (`_pthread_allocate` in `src/pthread.c`): from `first` on `count` pages, of which some in
+-- the middle are its stack. Below it one has no rights, and above it is the thread's record, with its `errno`. Those are the
+-- system's.
+--
+-- **SP may start in the record's first page.** The record begins 12 KiB into a page (`PTHREAD_T_OFFSET` in
+-- `src/types_internal.h`), and the stack ends right below it. That page is the system's as a whole here, so a thread has to move
+-- SP down into the pages below before it calls a function.
+--
+-- **Its registers may hold anything** but for X0, SP and PC, also X1 to X30, the flags and V0 to V31. Linux copies the parent's.
+pub record IsBorn (p : Process) (id : ThreadId) (child : Thread) (first count stack_first stack_count : ℕ) (ram : Bytes)
+    : Type 0 where
+  pub is_free : AreFree p.pages first count
+  pub is_not_system : (page : ℕ) → in_pages first count page ≡ true → p.system page ≡ false
+  pub is_in_place : (0 < first) × ((first + count) * page_bytes < 2 ^ 47)
+  pub has_stack : (first ≤ stack_first) × (stack_first + stack_count ≤ first + count)
+  pub is_new : (child.doing ≡ Doing.running) × (child.kernel_read ≡ []) × (child.is_joinable ≡ true)
+      × (child.own_pages ≡ range first count) × (child.handle < 2 ^ 64)
+  pub at_code : child.registers.pc ≡ argument p id 2
+  pub has_argument : child.registers.x 0 ≡ argument p id 3
+  pub stack_aligned : child.registers.sp % 16 ≡ 0
+  pub stack_room : ((stack_first + 1) * page_bytes + thread_stack_room ≤ child.registers.sp)
+      × (child.registers.sp ≤ (stack_first + stack_count + 1) * page_bytes)
+  pub errno_apart : (in_pages first count (child.errno_at / page_bytes) ≡ true)
+      × (in_pages stack_first stack_count (child.errno_at / page_bytes) ≡ false)
+  pub errno_word : child.errno_at % 4 ≡ 0
+  -- The new pages may hold anything, since libSystem has used them.
+  pub keeps_others : (address : ℕ) → in_pages first count (address / page_bytes) ≡ false → ram address ≡ p.memory.ram address
+  pub are_bytes : (address : ℕ) → ram address < 256
+
+-- `pthread_detach(handle)`, of a thread that some thread started and nobody detached. It may have ended.
+pub record AsksToDetach (p : Process) (id other : ThreadId) : Type 0 where
+  pub is_named : argument p id 0 ≡ (p.threads other).handle
+  pub is_joinable : (p.threads other).is_joinable ≡ true
+
+abbrev pub with_detached : Process → ThreadId → Process
+with_detached p other =
+    record p { threads = assigned p.threads other (record (p.threads other) { is_joinable = false }) }
+
+-- By their numbers.
+abbrev pub own_pages : Process → ThreadId → Range
+own_pages p id = (p.threads id).own_pages
+
+-- ## Waiting and waking
+
+-- `os_sync_wait_on_address(address, value, 4, 0)`, and `…_with_timeout(address, value, 4, 0, clock, nanoseconds)`. macOS looks at
+-- an aligned word, so no function may be filling it. With these arguments the functions (`src/os/lock.c` in libplatform) only ask
+-- the kernel, by `UL_COMPARE_AND_WAIT` and `ULF_NO_ERRNO`, and put its error into `errno`. Those that wake do the same.
+pub record AsksToWait (p : Process) (id : ThreadId) (has_timeout : Bool) : Type 0 where
+  pub is_there : doing_of p id ≡ Doing.serving (cond has_timeout Own.wait_at_most Own.wait)
+  pub has_size : argument p id 2 ≡ 4
+  pub is_private : argument p id 3 % 2 ^ 32 ≡ 0
+  pub has_clock : has_timeout ≡ true → argument p id 4 % 2 ^ 32 ≡ 32  -- OS_CLOCK_MACH_ABSOLUTE_TIME
+  pub may_look : argument p id 0 % 4 ≡ 0
+      → Readable p.pages (range (argument p id 0) 4)
+        × (is_apart (view p id) [ range (argument p id 0) 4 ] ≡ true)
+        × ((address : ℕ) → in_range (range (argument p id 0) 4) address ≡ true → IsFilled p address → ⊥)
+
+abbrev pub sleeps_at : Doing → (address : ℕ) → Bool
+sleeps_at (Doing.sleeping own _) address = eqb own address
+sleeps_at _ _ = false
+
+abbrev pub sleeps : Doing → Bool
+sleeps (Doing.sleeping _ _) = true
+sleeps Doing.woken = true
+sleeps _ = false
+
+-- `os_sync_wake_by_address_any(address, 4, 0)`, and `…_all`
+abbrev pub AsksToWake : Process → ThreadId → (wakes_all : Bool) → Type 0
+AsksToWake p id wakes_all =
+    (doing_of p id ≡ Doing.serving (cond wakes_all Own.wake_all Own.wake_one))
+    × (argument p id 1 ≡ 4) × (argument p id 2 % 2 ^ 32 ≡ 0)
+
+-- These sleep there: all who do, or one of them if there is one.
+pub record AreWoken (p : Process) (address : ℕ) (wakes_all : Bool) (are : ThreadId → Bool) : Type 0 where
+  pub sleep : (other : ThreadId) → are other ≡ true → sleeps_at (doing_of p other) address ≡ true
+  pub are_all : wakes_all ≡ true → (other : ThreadId) → sleeps_at (doing_of p other) address ≡ true → are other ≡ true
+  pub is_one : wakes_all ≡ false
+      → ((one : ThreadId) × ((other : ThreadId) → are other ≡ eqb other one))
+        ⊎ ((other : ThreadId) → sleeps_at (doing_of p other) address ≡ true → ⊥)
+
+abbrev pub wake_up : Process → (are : ThreadId → Bool) → Process
+wake_up p are = record p {
+  threads = λ other. cond (are other) (record (p.threads other) { doing = Doing.woken }) (p.threads other);
+}
+
+-- ## A step
+
+abbrev pub asks_world : Process → ThreadId → Row → Reading → Process
+asks_world p id r it = record (with_doing p id (Doing.calling r it)) {
+  trace = p.trace ++ [ Event.requested id (request_of r it) ];
+}
+
+-- What a thread does next by itself, where that is described.
+pub data Next (p : Process) (id : ThreadId) : Process → Type 0 where
+  runs : (i : Instr) {memory : Buffered}
+      → doing_of p id ≡ Doing.running
+      → CanRun p id i
+      → Acts i (registers_of p id) p.memory id memory
+      → Next p id (after_instruction p id i (seen_by p.memory id) memory)
+  -- A load that isn't whole, byte by byte.
+  loads_byte : (i : Instr) (start size address : ℕ) (got : Patch)
+      → (doing_of p id ≡ Doing.loading got) ⊎ ((doing_of p id ≡ Doing.running) × (got ≡ no_patch))
+      → CanRun p id i
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → in_range (range start size) address ≡ true
+      → got address ≡ none
+      → Next p id (with_doing p id (Doing.loading (with_byte p.memory id got address)))
+  has_loaded : (i : Instr) (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ Doing.loading got
+      → CanRun p id i
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
+      → Next p id (after_instruction p id i (patched got (seen_by p.memory id)) p.memory)
+  -- These end the process with all its threads, as each signal does that isn't handled.
+  panics : doing_of p id ≡ Doing.running → p.blocks_traps ≡ false
+      → IsAtWord (view p id) panic_word → Next p id (with_fate p (Fate.signalled SIGILL))
+  overflows : doing_of p id ≡ Doing.running → p.blocks_traps ≡ false
+      → IsAtWord (view p id) overflow_word → Next p id (with_fate p (Fate.signalled SIGTRAP))
+  asks : (symbol : String) (r : Row) (it : Reading)
+      → doing_of p id ≡ Doing.running
+      → Asks p id (Callee.system symbol)
+      → call_for symbol (registers_of p id) (seen_by p.memory id) ≡ some (r, it)
+      → CanLend (view p id) it
+      → AreApart p id it.reads (frame_of p id ∷ it.fills)
+      → Next p id (asks_world p id r it)
+  reports : (it : Reading)
+      → doing_of p id ≡ Doing.running
+      → Asks p id (Callee.own Own.write)
+      → argument p id 0 % 2 ^ 32 ≡ 2
+      → report_reading (registers_of p id) (seen_by p.memory id) ≡ some it
+      → CanLend (view p id) it
+      → AreApart p id it.reads (frame_of p id ∷ it.fills)
+      → Next p id (asks_world p id report_row it)
+  -- One of the runtime's own functions begins,
+  enters : (which : Own)
+      → doing_of p id ≡ Doing.running
+      → Asks p id (Callee.own which)
+      → is_report which ≡ false
+      → AreApart p id (reads_for which p id) (frame_of p id ∷ fills_for which p id)
+      → Next p id (with_doing p id (Doing.serving which))
+  -- and this is where it's done. A `munmap` waits for other threads' stores to its pages. That hides none, since those can always
+  -- land first. Until then a refusal has its rule, so the thread is never lost for that.
+  serves : (which : Own) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ Doing.serving which
+      → (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone p id)
+      → OwnStep (view p id) which one
+      → (which ≡ Own.unmap → NoneWaits p id × (IsRace p id (pages_asked p id) → ⊥))
+      → AreWritten (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) (cleared_by p id which one) one.bytes writes
+      → Next p id (record (after_call p id one) {
+          memory = with_stores (record p.memory { ram = cleared_by p id which one }) id (each_byte writes);
+        })
+  -- `munmap` with any error. macOS has no reason for one here, but this doesn't rest on that (`OwnStep.unmaps`).
+  refuses_unmap : (error : ℕ) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ Doing.serving Own.unmap
+      → AsksToUnmap p id
+      → 0 < error → error < 4096
+      → Returns (view p id) (seen_by p.memory id) (some error) one
+      → int_from one ≡ 2 ^ 32 - 1
+      → IsWritten p id one.bytes writes
+      → Next p id (record (resumed p id one.registers writes) { unmappings = p.unmappings + 1 })
+  -- The new thread is there, and sees all that its parent did before the call.
+  starts_thread : (child : Thread) (first count stack_first stack_count : ℕ) (ram : Bytes)
+      → doing_of p id ≡ Doing.serving Own.spawn
+      → AsksForThread p id
+      → IsBorn p id child first count stack_first stack_count ram
+      → Next p id (record p {
+          threads = assigned (with_doing p id (Doing.started p.count)).threads p.count child;
+          count = suc p.count;
+          memory = record { ram = ram; buffers = assigned p.memory.buffers p.count [] };
+          pages = map_pages p.pages stack_first stack_count;
+          system = λ page.
+              in_pages first count page && not (in_pages stack_first stack_count page) || p.system page;
+          starts = suc p.starts;
+        })
+  start_returns : (child : ThreadId) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ Doing.started child
+      → ComesBack p id (stored 8 (argument p id 0) (p.threads child).handle (seen_by p.memory id)) one writes
+      → int_from one ≡ 0
+      → Next p id (resumed p id one.registers writes)
+  -- It answers with the error itself, and may leave anything in the word for the handle.
+  refuses_thread : (error word : ℕ) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ Doing.serving Own.spawn
+      → AsksForThread p id
+      → 0 < error → error < 4096
+      → ComesBack p id (stored 8 (argument p id 0) word (seen_by p.memory id)) one writes
+      → int_from one ≡ error
+      → Next p id (record (resumed p id one.registers writes) {
+          starts = suc p.starts;
+          refused_starts = suc p.refused_starts;
+        })
+  detaches : (other : ThreadId) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ Doing.serving Own.detach
+      → AsksToDetach p id other
+      → ComesBack p id (seen_by p.memory id) one writes
+      → int_from one ≡ 0
+      → Next p id (with_detached (resumed p id one.registers writes) other)
+  -- `pthread_exit`, of a thread that another one started, while there is another. A later `mmap` may give its pages at once,
+  -- which is earlier than macOS does. The function has to run on these pages, since it goes on for a while after this step, and
+  -- nobody else may be using them.
+  ends : (other : ThreadId)
+      → doing_of p id ≡ Doing.serving Own.end_thread
+      → 0 < id
+      → (other ≡ id → ⊥)
+      → (doing_of p other ≡ Doing.absent → ⊥)
+      → ((address : ℕ) → in_range (frame_of p id) address ≡ true
+          → in_range (own_pages p id) (address / page_bytes) ≡ true)
+      → (IsRace p id (range ((own_pages p id).start * page_bytes) ((own_pages p id).size * page_bytes)) → ⊥)
+      → Next p id (record (with_doing p id Doing.absent) {
+          pages = unmap_pages p.pages (own_pages p id).start (own_pages p id).size;
+          system = λ page. p.system page && not (in_range (own_pages p id) page);
+        })
+  -- It sleeps if the word holds what it expects. macOS looks at the word while it holds the lock of those who sleep there, so
+  -- this is one step, as far as a wake can tell (`ull_get` before `copyin_atomic32` in `bsd/kern/sys_ulock.c`).
+  falls_asleep : (has_timeout : Bool)
+      → AsksToWait p id has_timeout
+      → argument p id 0 % 4 ≡ 0
+      → load 4 (argument p id 0) p.memory.ram ≡ argument p id 1 % 2 ^ 32
+      → Next p id (with_doing p id (Doing.sleeping (argument p id 0) has_timeout))
+  -- A wait may always return, with any answer.
+  returns_from_wait : (has_timeout : Bool) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → AsksToWait p id has_timeout
+      → ComesBack p id (seen_by p.memory id) one writes
+      → Next p id (resumed p id one.registers writes)
+  -- It was woken, or its time is over, or a signal that kills nobody cut it short. Linux begins such a wait again, and macOS
+  -- returns, also from one without a timeout.
+  stops_sleeping : (writes : List (ℕ × ℕ)) {one : One.Process}
+      → sleeps (doing_of p id) ≡ true
+      → ComesBack p id (seen_by p.memory id) one writes
+      → Next p id (resumed p id one.registers writes)
+  wakes : (wakes_all : Bool) (are : ThreadId → Bool) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → AsksToWake p id wakes_all
+      → AreWoken p (argument p id 0) wakes_all are
+      → ComesBack p id (seen_by p.memory id) one writes
+      → Next p id (resumed (wake_up p are) id one.registers writes)
+
+-- It can go on once some stores have landed, and they always do.
+pub data IsHeld (p : Process) (id : ThreadId) : Type 0 where
+  at_instruction : (i : Instr)
+      → doing_of p id ≡ Doing.running
+      → CanRun p id i
+      → waits_for_stores i ≡ true
+      → (stores_waiting p id ≡ [] → ⊥)
+      → IsHeld p id
+  -- While it's alone, no one can tell whether its stores land before the call. A new thread could.
+  at_call : (which : Callee)
+      → doing_of p id ≡ Doing.running
+      → p.bound (registers_of p id).pc ≡ some which
+      → (which ≡ Callee.own Own.spawn → ⊥)
+      → IsAlone p id
+      → (stores_waiting p id ≡ [] → ⊥)
+      → IsHeld p id
+
+-- It's up to this thread what it does next.
+abbrev pub is_active : Doing → Bool
+is_active Doing.running = true
+is_active (Doing.loading _) = true
+is_active (Doing.serving _) = true
+is_active (Doing.started _) = true
+is_active _ = false
+
+pub data Step (p : Process) : Mover → Process → Type 0 where
+  moves : (id : ThreadId) {after : Process} → p.fate ≡ Fate.goes_on → Next p id after → Step p (Mover.by_thread id) after
+  is_lost : (id : ThreadId)
+      → p.fate ≡ Fate.goes_on
+      → is_active (doing_of p id) ≡ true
+      → ((after : Process) → Next p id after → ⊥)
+      → (IsHeld p id → ⊥)
+      → Step p (Mover.by_thread id) (with_fate p Fate.undefined)
+  -- It may take pages from under another thread's call, and what that does isn't described. Without this rule only the refusal
+  -- would be left, as if macOS always refused then.
+  races : (id : ThreadId)
+      → p.fate ≡ Fate.goes_on
+      → doing_of p id ≡ Doing.serving Own.unmap
+      → AsksToUnmap p id
+      → IsRace p id (pages_asked p id)
+      → Step p (Mover.by_thread id) (with_fate p Fate.undefined)
+  lands : (id : ThreadId) {memory : Buffered}
+      → p.fate ≡ Fate.goes_on
+      → Lands p.memory id memory
+      → Step p (Mover.by_store id) (record p { memory = memory })
+  passes : (id : ThreadId) {memory : Buffered}
+      → p.fate ≡ Fate.goes_on
+      → Passes p.memory id memory
+      → Step p Mover.by_other (record p { memory = memory })
+  replies : (id : ThreadId) (r : Row) (it : Reading) (reply : Exchange) (registers : Registers) (bytes : Bytes)
+        (writes : List (ℕ × ℕ))
+      → p.fate ≡ Fate.goes_on
+      → doing_of p id ≡ Doing.calling r it
+      → MayReply r p.trace reply
+      → Answers r it reply (is_described (view p id)) (p.threads id).errno_at p.frame_room (registers_of p id)
+          (seen_by p.memory id) registers bytes
+      → IsWritten p id bytes writes
+      → Step p (Mover.by_thread id) (record (resumed p id registers writes) {
+          trace = p.trace ++ [ Event.replied id reply ];
+        })
+  -- As in `os/macos/process`, for any thread's call.
+  breaks_pipe : (id : ThreadId) (r : Row) (it : Reading)
+      → p.fate ≡ Fate.goes_on
+      → doing_of p id ≡ Doing.calling r it
+      → p.ignores_broken_pipes ≡ false
+      → Step p Mover.by_other (with_fate p (Fate.signalled 13))
+  is_killed : (signal : ℕ)
+      → p.fate ≡ Fate.goes_on
+      → Step p Mover.by_other (record p { fate = Fate.signalled signal; killed = true })
+
+-- ## What it shows
+
+-- Only another thread can wake it, or nothing.
+abbrev pub is_stuck : Doing → Bool
+is_stuck (Doing.sleeping _ false) = true
+is_stuck Doing.absent = true
+is_stuck _ = false
+
+abbrev pub shown_as : Process → Status
+shown_as p = elim p.fate [
+  | Fate.goes_on ↦ cond (all_below p.count (λ id. is_stuck (doing_of p id))) Status.deadlocked Status.running
+  | Fate.exited code ↦ Status.exited code
+  | Fate.signalled signal ↦
+      cond p.killed Status.running
+        (cond (eqb signal SIGILL) Status.panicked (cond (eqb signal SIGTRAP) Status.overflowed Status.crashed))
+  | Fate.undefined ↦ Status.crashed
+]
+
+-- What the program asked for. What libSystem maps for itself isn't in it, as the top of this file says.
+abbrev pub ledger_of : Process → Ledger
+ledger_of p = record {
+  asked = elim [
+    | Resource.mapped_bytes ↦ p.mapped
+    | Resource.unmappings ↦ p.unmappings
+    | Resource.new_threads ↦ p.starts
+  ];
+  refused_maps = λ has_size. count_of has_size p.refused;
+  refused_threads = p.refused_starts;
+}
+
+abbrev pub snapshot : Process → Snapshot
+snapshot p = record { status = shown_as p; trace = p.trace; ledger = ledger_of p }
