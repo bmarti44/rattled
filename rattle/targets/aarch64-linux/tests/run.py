@@ -15,7 +15,8 @@ GROUP is one of these:
 All but a few programs are built as if none asked for a verdict, which saves days of proofs. A build with a verdict would
 refuse those that start a thread too. It changes the rules in this checkout for that.
 
-ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
+ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
+less often, as FEWER says.
 
 What can't pass is in missing.txt, with the reason, and an error if it passes now. Where the reason begins with `error: `,
 some test of this part that can't pass has to say that. Any failure will do for the others. Whatever else fails is an error.
@@ -45,10 +46,21 @@ AS_PROVED = (
     "//tests/programs/head:head.baseline_test",
     "//tests/programs/inputs/variable:variable.baseline_test",
 )
+# The slowest tests with threads are here, so the first part of `programs` has just these.
+SLOWEST = "//compiler/backend/"
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
 TIMES = 200
-SLOW = 30  # seconds. A test that takes longer runs once.
+# These take about 30 seconds or more, up to 12 minutes. Each runs as often as fits into about ten minutes. That is written
+# down here, not measured each time, or it would depend on what else runs on the machine.
+FEWER = {
+    "//compiler/driver/tests:driver_tests_run": 20,
+    "//compiler/backend/passes/quick-specialize/tests/stack:specialized_stack_test": 9,
+    "//compiler/backend/passes/quick-specialize/tests/locals:specialized_locals_test": 5,
+    "//compiler/backend/build/objects/tests/threads:fuel_threads_test": 2,
+    "//compiler/backend/passes/quick-specialize/tests/declared:specialized_declared_test": 1,
+    "//examples/ray_tracer/demo:run_test": 1,
+}
 NEVER = "never run here: "
 NEVER_IN = "all in "
 
@@ -131,8 +143,8 @@ def main(group, which):
     if lost := {label for label in never if only_here(rules[label])}:
         sys.exit(f"error: no machine would run {min(lost)}, which needs this one, but missing.txt leaves it out")
     rules = {label: rule for label, rule in rules.items() if not label.startswith(folders)}
-    if gone := listed.keys() - rules.keys():
-        sys.exit(f"error: missing.txt names {min(gone)}, which is no test")
+    if gone := (listed.keys() | FEWER.keys()) - rules.keys():
+        sys.exit(f"error: missing.txt or FEWER names {min(gone)}, which is no test")
     if group == "programs":
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
@@ -144,7 +156,8 @@ def main(group, which):
         }
         long = rules.pop(LONG)
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    chosen, options = part_of(weights, [], part, parts), []
+    alone = [{label for label in weights if label.startswith(SLOWEST)}] if group == "programs" else []
+    chosen, options = part_of(weights, alone, part, parts), []
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
     if any("needs_gdb" in value(rules[label], "tags") for label in chosen):
@@ -155,17 +168,20 @@ def main(group, which):
     proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
     rest = [label for label in expected if label not in proofs]
     # The slowest program takes 19 minutes without the optimizer.
-    found = test(proofs) | test(rest, "--norun_validations", "--test_timeout=3600,3600,10800,14400", *options)
+    options += ["--norun_validations", "--test_timeout=3600,3600,10800,14400"]
+    found = test(proofs) | test(rest, *options)
 
     in_question = [label for label in expected if may_have_threads(rules[label]) and is_good(found[label])]
     print(f"== which of {len(in_question)} start a thread", flush=True)
     traced = test(in_question, "--norun_validations", "--test_output=summary", f"--run_under={HERE / 'thread.sh'}")
     # One that only fails under strace may start one too.
     threaded = [label for label in in_question if not is_good(traced[label])]
-    slow = [label for label in threaded if found[label]["seconds"] > SLOW]
-    often = [label for label in threaded if label not in slow]
-    print(f"== {len(often)} tests, {TIMES} times each", flush=True)
-    found |= test(often, "--norun_validations", f"--runs_per_test={TIMES}")
+    counts = {label: FEWER.get(label, TIMES) for label in threaded}
+    again = [label for label in threaded if counts[label] > 1]
+    print(f"== {len(again)} tests again, {sum(counts[label] for label in again)} runs", flush=True)
+    # Bazel takes the last pattern that a label matches.
+    often = [f"--runs_per_test={re.escape(label)}$@{counts[label]}" for label in again if label in FEWER]
+    found |= test(again, *options, f"--runs_per_test={TIMES}", *often)
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
@@ -176,8 +192,8 @@ def main(group, which):
 
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
-    lines.append(f"{len(often)} of them ran {TIMES} times, since they start threads")
-    lines += [f"{label} starts threads too, but ran once, since it takes {found[label]['seconds']} seconds" for label in slow]
+    lines.append(f"{len(threaded)} of them start threads. They ran {sum(counts.values())} times, up to {TIMES} times each")
+    lines += [f"{label} ran {counts[label]} times, since it is slow" for label in threaded if label in FEWER]
     lines.append(f"{len(bad)} others can't pass, as missing.txt says")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

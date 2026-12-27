@@ -329,7 +329,7 @@ esac
         job = (root / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8").partition("\n  tests:\n")[2]
         self.assertIn("    runs-on: ubuntu-24.04-arm\n", job.partition("\n  antt:\n")[0])
         parts = re.findall(r"^ +- (\w+ \d/\d)$", job, re.MULTILINE)
-        sizes = {"programs": 4, "others": 3, "variants": 3}
+        sizes = {"programs": 5, "others": 3, "variants": 3}
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
 
