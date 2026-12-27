@@ -90,7 +90,7 @@ pub from Rattle.std.crate.invariants.Fmt {𝓁} use
     fmt-integer-wide-spell_all, fmt-integer-wide-spell_decimal, fmt-list, fmt-quoted-plain_len,
     fmt-quoted-show_inside, fmt-duration-impl-Decimal-rounded, fmt-duration-impl-Decimal-trimmed
 pub from Rattle.std.crate.invariants.Fs {𝓁} use
-    fs-directory-impl-ReadDir-next_entry, fs-directory-read_dir,
+    fs-file-listing-size_of_entries, fs-directory-impl-ReadDir-next_entry, fs-directory-read_dir,
     fs-metadata-metadata, fs-remove-remove_file, fs-path-impl-Terminated-of, fs-control-copy,
     fs-rename-rename
 pub from Rattle.std.crate.invariants.Sets {𝓁} use

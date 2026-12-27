@@ -2,12 +2,13 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""generate-allowances.py macos [--check RATTLE]: writes two files of targets/os/macos/std from those of the same name here.
+"""generate-allowances.py macos [--check RATTLE]: writes three files of targets/os/macos/std from those of the same name here.
 
 With `--check` it writes nothing, and names those of that folder `rattle` that it would write differently.
 
 `specs/Allows.antt`: a function of `std` may make on macOS what stands for the calls that it may make on Linux.
-`proofs/Invariants.antt`: the list of invariants, without those of a loop that only Linux's part has.
+`proofs/Invariants.antt`: the list of invariants, with those of macOS's loops for those of Linux's part.
+`proofs/System/Io/Filling.antt`: the proof of a read into a vector's room, with the step that makes the room smaller.
 """
 
 import pathlib
@@ -64,8 +65,20 @@ OWN = {
     "process::child::impl-Child::of": None,
     "process::starting::start_child": None,
     "process::starting::try_path": ["start_process"],
-    "process::starting::search": ["fstatat", "start_process"],
+    "process::starting::search": [
+        "close",
+        "fcntl_getpath",
+        "fstatat",
+        "openat",
+        "start_process",
+    ],
 }
+
+# A program with a relative path needs the working directory there, if a relative folder is set.
+STARTS = [
+    "process::starting::start",
+    *(f"process::command::impl-Command::{it}" for it in ("output", "spawn", "status")),
+]
 
 # Functions that only macOS has. `named_calls` finds the others of `os::macos::named`.
 MORE = {
@@ -73,17 +86,66 @@ MORE = {
     "os::macos::named::close_both_on_exec": NEW_DESCRIPTOR,
     "os::macos::named::close_on_exec": ["fcntl_setfd"],
     "os::macos::named::outcome": ["getsockopt_error", "poll"],
+    "process::starting::placed": ["close", "fcntl_getpath", "openat"],
 }
 
 
-# The invariants of loops that macOS's files don't have.
-LOOPS_OF_LINUX = ["fs-directory-first_entry"]
+# The invariants of loops that only Linux's files have, and those of macOS's in their place.
+LOOPS = {"fs-directory-first_entry": "fs-file-listing-size_of_entries"}
+
+
+# How the proof of a read into a vector's room differs there: how often each text is in it, and what stands there instead.
+CAPPED = [
+    (1, "Chosen use named\n", "Chosen use INT_MAX, asked, named\n"),
+    (1, "Nat use suc, zero,", "Nat use min, suc, zero,"),
+    (1, "from std.Bool use false, true\n", "from std.Bool use cond, false, true\n"),
+    (
+        1,
+        "  as_count : (answer : ℤ)\n",  # noqa: RUF001
+        """\
+  -- What the smaller of the two is, as `asked` says it.
+  least : (room : ℕ) → cond (ltb_ℤ (pos INT_MAX) (pos room)) (pos INT_MAX) (pos room) ≡ pos (min room INT_MAX)
+  least room = grind
+
+  as_asked : (room : ℕ)
+      → let word = unsigned_word S.declarations.target in
+        some (Value.int word (cond (ltb_ℤ (pos INT_MAX) (pos room)) (pos INT_MAX) (pos room)))
+        ≡ some (a_usize (asked room))
+  as_asked room = ap (λ it. some (Value.int (unsigned_word S.declarations.target) it)) (least room)
+
+  as_count : (answer : ℤ)
+""",  # noqa: RUF001
+    ),
+    (
+        2,
+        """\
+          let size : ℕ = capacity - len
+          let is_within : 0 < size × len + size ≤ capacity = grind only has_room
+""",  # noqa: RUF001
+        """\
+          let room : ℕ = capacity - len
+          let is_room : 0 < room × len + room ≤ capacity = grind only has_room
+          let size : ℕ = asked room
+          let is_within : 0 < size × len + size ≤ capacity = omega only is_room
+""",  # noqa: RUF001
+    ),
+    (
+        2,
+        "          xs ← obtain",
+        "          computing refl (as_asked room)\n          xs ← obtain",
+    ),
+    (1, "(size, it_reads file log", "(room, it_reads file log"),
+    (2, "io = ((size, reads),", "io = ((room, reads),"),
+]
 
 
 def write(path, text):
     """Gives what is wrong, if it only checks."""
     said = f"-- `library/std/generate-allowances.py macos` wrote this file from `library/std/{path}`."
-    file, text = RATTLE / "targets/os/macos/std" / path, text.replace("\n\n", f"\n{said}\n\n", 1)
+    file, text = (
+        RATTLE / "targets/os/macos/std" / path,
+        text.replace("\n\n", f"\n{said}\n\n", 1),
+    )
     if not CHECKS:
         file.write_text(text)
     elif file.read_text() != text:
@@ -110,6 +172,8 @@ def main():
     def entry(found):
         path, names = found[1], re.findall(r'"(\w+)"', found[2])
         calls = OWN.get(path) or {call for name in names for call in INSTEAD.get(name, [name])}
+        if path in STARTS:
+            calls.add("fcntl_getpath")
         if path in OWN and not OWN[path]:
             return ""
         return line(path, calls)
@@ -126,10 +190,17 @@ def main():
     wrong = [write("specs/Allows.antt", text)]
 
     text = (STD / "proofs/Invariants.antt").read_text()
-    for name in LOOPS_OF_LINUX:
+    for name, own in LOOPS.items():
         assert text.count(f" {name},") == 1, name
-        text = text.replace(f" {name},", "")
+        text = text.replace(f" {name},", f" {own},")
     wrong.append(write("proofs/Invariants.antt", text))
+
+    path = "proofs/System/Io/Filling.antt"
+    text = (STD / path).read_text()
+    for count, old, new in CAPPED:
+        assert text.count(old) == count, old
+        text = text.replace(old, new)
+    wrong.append(write(path, text))
     return "\n".join(filter(None, wrong)) or None
 
 

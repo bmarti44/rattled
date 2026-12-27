@@ -1,0 +1,134 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this is `library/std/proofs/System/Io/Asking.antt` for macOS.
+
+-- What one `read` or `write` of `io.rt` asks and gives. macOS takes at most `INT_MAX` bytes at once.
+from RattleGenerated.Prelude use ThisTarget
+mod Asking {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.Transfers {𝓁} use
+    buffer_starts, count_at_most, length_taken, read_counts, write_counts
+from Rattle.std.specs.Lemmas.Asked use asked_length
+from Rattle.std.specs.System.Chosen use asked, asked_bytes, named, read_at_call
+from Rattle.std.specs.System.Fs.Control use IsReadAt
+from Rattle.std.specs.System.Io use Reads, Writes, count_of, decode
+from RattleDenotation.Platform use Exchange
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleSpecs.SystemCalls use IsAnswer
+from native.List use
+    drop, drop-append_of_le, get_or, length, length-take, lengths, take, take-append-drop,
+    take-append_of_le
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub io-read-io-returns : needs.io-read-io-returns-goal
+io-read-io-returns it =
+    let (made, (is, ((same, starts), _))) = it.read.ensures.io in
+    let call = made.call in
+    let got = get_or call.received 0 [] in
+    let part = it.borrow.new in
+    let size = it.asked_in!start_in.ensures.size in
+    let counts = read_counts call call.result made.is_call.1 in
+    let few : count_of call ≤ length got = count_at_most call (length got) call.result counts in
+    let within : count_of call ≤ length part =
+      omega only (few, ap length starts, length-take (length got) part) in
+    let reads : Reads it.args.file (asked (length it.args.buffer.old)) it.io.old it.read.io = record {
+      call = call;
+      is_next = made.is_next;
+      name = ap (λ request. request.name) made.is_call.0;
+      arguments = cc only (ap (λ request. request.arguments) made.is_call.0, size);
+      not_empty = omega only it.requires.io;
+      at_most = omega only (within, same, size);
+      has_bytes = length_taken (count_of call) got few;
+    } in
+    record {
+      plain = grind lengths;
+      io = (reads,
+          rw it.end-buffer (
+            it.asked_in!start_in.ensures.starts (count_of call) (omega only (within, ap length it.end-value))
+            ∙ ap (take (count_of call)) it.end-value
+            ∙ buffer_starts 0 0 call.received call.result part counts starts),
+          rw (← is) it.decode.ensures.value);
+    }
+
+pub io-write-io-returns : needs.io-write-io-returns-goal
+io-write-io-returns it =
+    let (made, (is, _)) = it.write.ensures.io in
+    let call = made.call in
+    let start = it.asked_of!start_of.ensures.value in
+    let sent = ap (λ request. request.sent) made.is_call.0 in
+    let writes : Writes it.args.file (asked_bytes it.args.bytes.now) it.io.old it.write.io = record {
+      call = call;
+      is_next = made.is_next;
+      name = ap (λ request. request.name) made.is_call.0;
+      arguments = cc only (ap (λ request. request.arguments) made.is_call.0, start);
+      not_empty = omega only (it.requires.io, asked_length it.args.bytes.now);
+      sent = cc only (sent, start);
+      at_most = grind only (sent, start,
+        count_at_most call _ call.result (write_counts call call.result made.is_call.1));
+    } in
+    record { plain = grind (asked_length it.args.bytes.now); io = (writes, rw (← is) it.decode.ensures.value) }
+
+pub intrinsics-calls-start_in-returns-clause-starts :
+    needs.intrinsics-calls-start_in-returns-clause-starts-goal
+intrinsics-calls-start_in-returns-clause-starts it count few =
+    let start = it.borrow.new in
+    let rest = it.split_at_mut.result.1.new in
+    let whole : it.args.buffer.new ≡ start ++ rest =
+      it.end-buffer
+      ∙ it.split_at_mut.ensures.writes_back
+      ∙ ap (λ front. front ++ rest) (it.end-value-field-0 ∙ it.end-value) in
+    ap (take count) whole ∙ take-append_of_le count start rest few
+
+counts_few : (call : Exchange) (answer : ℤ) (most : ℕ)
+    → IsAnswer (named read_at_call) call answer
+    → length (get_or call.received 0 []) ≤ most
+    → (count : ℕ) → decode {A = Result ℕ ℕ} Ok Err answer ≡ Ok count → count ≤ most
+counts_few _ (pos _) _ it few count is = grind only (it.0, few, is)
+counts_few _ (negsuc _) _ _ _ _ is = absurd (grind only is)
+
+-- The buffer's rest is as it was: what lies beyond the part that was asked for, and that part's own rest.
+pub fs-file-impl-Logged-for-File-read_at-returns :
+    needs.fs-file-impl-Logged-for-File-read_at-returns-goal
+fs-file-impl-Logged-for-File-read_at-returns _ it =
+    let did = it.call_read_at.ensures.value in
+    let call = did.call in
+    let got = get_or call.received 0 [] in
+    let count = length got in
+    let (told, ((same, starts), (as_before, _))) = did.gives in
+    let part = it.borrow.new in
+    let size = it.asked_in!start_in.ensures.size in
+    let front = it.asked_in!start_in.ensures.front in
+    let old = it.args.buffer.old in
+    let later = drop (asked (length old)) old in
+    let whole : it.args.buffer.new ≡ part ++ later =
+      it.end-buffer
+      ∙ it.asked_in!start_in.ensures.writes_back
+      ∙ ap (λ front. front ++ later) it.end-value in
+    let within : count ≤ length part = omega only (ap length starts, length-take count part) in
+    let is_decoded = it.to_count.ensures.value ∙ ap (decode Ok Err) told in
+    record {
+      value = record {
+        call = call;
+        is = subst (λ size. IsReadAt it.args.self.old.descriptor size it.args.offset call) size did.is;
+        made = did.made;
+        gives = (
+            ((it.ranges.buffer-last_length,
+                ap (take count) whole ∙ take-append_of_le count part later within ∙ starts),
+              (ap (drop count) whole
+                  ∙ drop-append_of_le count part later within
+                  ∙ ap (λ rest. rest ++ later) (as_before ∙ ap (drop count) front)
+                  ∙ sym
+                    (drop-append_of_le count (take (asked (length old)) old) later
+                      (omega only (within, same, ap length front)))
+                  ∙ ap (drop count) (take-append-drop (asked (length old)) old),
+                tt)),
+            is_decoded);
+      };
+      same_length = it.ranges.buffer-last_length;
+      at_most = λ count is.
+          counts_few call call.result (length old) did.is.1 (omega only (within, same, size)) count
+            (sym is_decoded ∙ is);
+    }
