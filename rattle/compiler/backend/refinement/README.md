@@ -43,5 +43,5 @@ The theorem's statement is part of the trusted base, along with [MIR's semantics
 |---|---|
 | [`Behavior.antt`](behavior/src/Behavior.antt) | The observable behavior of a run |
 | [`Executable.antt`](linux/specs/Executable.antt) | `IsCompiledFrom` |
-| [`Claim.antt`](linux/specs/Claim.antt) | What `main`'s contract means for the process |
+| [`Claim.antt`](linux/specs/Claim.antt) | What `main`'s contract means for the process. The theorems about ARM64 share [another](behavior/src/Claim.antt), which says the same |
 | [`Program.antt`](../codegen/specs/Program.antt) | `IsBuiltFrom`, which is what a build ensures (`IsBuiltWithRoutines` with an `asm fn`) |

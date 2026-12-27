@@ -15,15 +15,13 @@ from Rattle.linux.specs.Observe use status_of
 from Rattle.linux.specs.Settings use config_at, inputs_of, launched
 from RattleBehavior.Behavior use HangingCalls, Snapshot, StartsIn, Status, as_loaded
 from RattleBehavior.Budget use RuntimeConfig
-from RattleBehavior.Proofs.Behavior use IsUnfinished, keeps_termination, never_crashes, steps_to
-from RattleBehavior.Proofs.Claim use
-    Ensures, Facts, IsShown, from_mir, is_safe, must_halt, shown_panic, shown_requests,
-    shows_a_trace
+use RattleBehavior.Claim as Shared
+from RattleBehavior.Proofs.Behavior use IsUnfinished, keeps_termination, never_crashes
+from RattleBehavior.Proofs.Claim use is_safe, keeps_claim, must_halt, shows_a_trace
 from RattleDenotation.Operations use Builtin
 from RattleDenotation.Program use Program
 from RattleGuarantees.Crates use CrateCode, link
 from RattleGuarantees.Guarantee use Claim, IsCorrect
-from RattleGuarantees.Limit use KeepsWithin, RequestsOnly
 from RattleGuarantees.Verified use IsCorrectForAllInputs, IsVerified
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Syntax use FunctionId
@@ -32,7 +30,6 @@ from RattleLinux.SystemCalls use linux_calls
 from RattleLinuxDescriptors.Proofs.Seen use IsSeenOf, with_refusals
 from RattleLinuxInputs.Inputs use Inputs, linux_loader
 from RattleMachine.Machine use State
-from RattleThreads.Proofs.Endless.Extend use is_true
 from X86.Isa use x86Isa
 from X86User.Abi.Elf use File
 from X86User.Linux.Execve.Loaded use Launch, loadable
@@ -45,7 +42,7 @@ from X86User.Machine.UserConfig use UserConfig
 from std.Bool use Bool, cond, false, true
 from std.HLevel use ⊥_prop
 from std.List use List
-from std.Logic use ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop
+from std.Logic use ∥∥₁_elim, ∥∥₁_map
 from std.Option use Option, none, some
 from std.Path use refl, subst, sym, ◌≡◌
 
@@ -73,44 +70,42 @@ is_unfinished now alive =
 
 -- ## The process
 
-mod _ (config : RuntimeConfig) (program : Program) (main : FunctionId) where
-  shows_only : (limit : Option (Builtin → Type 0))
-      → program.system_calls ≡ linux_calls
-      → ((first : State)
-          → StartsIn (source_of config program main) first
-          → KeepsWithin (as_loaded config program) (source_of config program main).main limit)
-      → (seen : Snapshot) → ∥ IsShown config program main seen ∥₁
-      → ShowsOnly limit seen
-  shows_only none _ _ _ _ = tt
-  shows_only (some _) on_linux keeps seen shown = λ may passes.
-      (∥∥₁_elim shown ∥∥₁_prop λ it.
-          subst (λ table. ∥ RequestsOnly table (λ operation. may operation ≡ true) seen.trace ∥₁)
-            on_linux (shown_requests config program main (keeps _ it.2 may passes) seen it),
-        λ same. is_true _ (
-          ∥∥₁_elim shown ∥∥₁_prop λ (run, time, starts, explains).
-            shown_panic config program main (keeps _ starts may passes) starts explains.0
-              (steps_to run time) same))
+own_limit : (limit : Option (Builtin → Type 0)) (seen : Snapshot)
+    → Shared.ShowsOnly linux_calls limit seen
+    → ShowsOnly limit seen
+own_limit none _ it = it
+own_limit (some _) _ it = it
+
+shared_limit : (limit : Option (Builtin → Type 0)) (seen : Snapshot)
+    → ShowsOnly limit seen
+    → Shared.ShowsOnly linux_calls limit seen
+shared_limit none _ it = it
+shared_limit (some _) _ it = it
+
+-- What the theorems about ARM64 say of a snapshot is what this one says.
+pub same_claim {κ μ} : {claim : Claim {κ, μ}} {seen : Snapshot}
+    → (Shared.KeepsClaim linux_calls claim seen → KeepsClaim claim seen)
+      × (KeepsClaim claim seen → Shared.KeepsClaim linux_calls claim seen)
+same_claim {claim} {seen} =
+    (λ it. record {
+        has_not_crashed = it.has_not_crashed;
+        may_panic = it.may_panic;
+        always = it.always;
+        ensures = it.ensures;
+        limit = own_limit claim.limit seen it.limit;
+      },
+      λ it. record {
+        has_not_crashed = it.has_not_crashed;
+        may_panic = it.may_panic;
+        always = it.always;
+        ensures = it.ensures;
+        limit = shared_limit claim.limit seen it.limit;
+      })
 
 mod _ {κ μ} (config : RuntimeConfig) (program : Program) (main : FunctionId) {claim : Claim {κ, μ}}
     (correct : (first : State)
       → StartsIn (source_of config program main) first
       → IsCorrect (as_loaded config program) main claim) where
-  keeps_claim :
-      (seen : Snapshot)
-      → ∥ Facts config program main correct seen ∥₁
-      → ShowsOnly claim.limit seen
-      → KeepsClaim claim seen
-  keeps_claim seen facts within = record {
-    has_not_crashed = λ same. ∥∥₁_elim facts ⊥_prop λ it. it.0 same;
-    may_panic = λ same.
-        is_true _
-          (∥∥₁_map facts λ it. (subst (λ status. Ensures claim status seen.trace) same it.2).lower);
-    always = ∥∥₁_map facts λ it. it.1;
-    ensures =
-        λ _ same. ∥∥₁_map facts λ it. subst (λ status. Ensures claim status seen.trace) same it.2;
-    limit = within;
-  }
-
   runs_well :
       {host : UserConfig} {may_hang : HangingCalls} {start : Process} (allocator : Allocator)
       → program.system_calls ≡ linux_calls
@@ -123,11 +118,10 @@ mod _ {κ μ} (config : RuntimeConfig) (program : Program) (main : FunctionId) {
     waits_for_return = runs.waits_for_return;
     follows_table = runs.follows_table;
     keeps = λ now reached.
-        let shown = runs.is_explained now reached in
-        keeps_claim (snapshot now)
-          (∥∥₁_elim shown ∥∥₁_prop (from_mir config program main correct (snapshot now))) (
-          shows_only config program main claim.limit on_linux
-            (λ first starts. (correct first starts).keeps_limit) (snapshot now) shown);
+        same_claim.0
+          (subst (λ table. Shared.KeepsClaim table claim (snapshot now)) on_linux
+            (keeps_claim config program main correct (snapshot now)
+              (runs.is_explained now reached)));
     is_explained = runs.is_explained;
     has_cause = runs.is_allowed;
     ends = λ assumed is_total grants run is_fair since settled endless.

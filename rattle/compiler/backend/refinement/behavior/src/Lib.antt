@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Claim` is new.
 
 -- What a MIR program allows its executable to do.
 
 pub mod Budget
 pub mod Locals
 pub mod Behavior
+pub mod Claim
 pub mod Proofs

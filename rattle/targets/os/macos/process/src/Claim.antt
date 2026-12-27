@@ -1,0 +1,79 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is about the process of `Process`, on arm64 macOS.
+
+-- What it means for an executable on arm64 macOS to keep `main`'s contract. **This file is trusted.**
+--
+-- It is `refinement/linux/specs/Claim.antt`'s `MeetsClaim` for the files, launches and processes of `Theorem`, with what is
+-- assumed there and in `Loading`.
+--
+-- It says less than Linux's in one point, as `Theorem` does. There a file's number that the system gives is never one that
+-- is still open (`follows_table`). macOS keeps to that too, but nothing here says so. `loads` covers Linux's
+-- `no_writable_code`: `executable_of` accepts only our writer's segments, and none of them can be both written and run.
+-- Linux's `keeps_to_subset`, `has_rights` and `waits_for_return` are about the model of x86-64 and Linux.
+
+from MacosProcess.Loading use Executable, Launch, Starts, all_named, executable_of
+from MacosProcess.Process use Activity, Process, snapshot
+from MacosProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from MacosProcess.Theorem use MayShow, frame_room_bound, inputs_of, launched
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use Allows, HangingCalls, Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Claim use KeepsClaim, source_of
+from RattleBehavior.Locals use LocalsNeed
+from RattleDenotation.Program use Program
+from RattleGuarantees.Calls use calls_of, count
+from RattleGuarantees.Guarantee use Assumptions, Claim
+from RattleLanguage.Syntax use FunctionId
+from RattleLinuxInputs.Inputs use Inputs
+from RattleMacos.SystemCalls use macos_calls
+from std.Bool use false, true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- It has exited, or died of a signal, whoever sent that. One that waits for ever hasn't ended.
+abbrev pub HasEnded : Process → Type 0
+HasEnded p = elim p.activity [
+  | Activity.exited _ ↦ Unit
+  | Activity.signalled _ ↦ Unit
+  | _ ↦ ⊥
+]
+
+pub record RunsWell {κ μ} (source : Source) (claim : Claim {κ, μ}) (may_hang : HangingCalls) (start : Process)
+    : Type (κ ⊔ μ) where
+  -- No run does anything that the model doesn't describe.
+  pub is_defined : Defined start
+  -- On any run, fair or not, and through a kill.
+  pub keeps : (now : Process) → Reachable start now → KeepsClaim macos_calls claim (snapshot now)
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  -- One run of MIR explains the whole run, and says which overflow it was, if any.
+  pub has_cause : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)
+  -- A fair run ends if the calls that the claim assumes to return do, and those it counts stop.
+  pub ends : (assumed : Assumptions)
+      → claim.total ≡ some assumed
+      → ((name : String) (arguments : List ℕ)
+          → assumed.returns name arguments ≡ true
+          → may_hang name arguments ≡ false)
+      → (run : Run start) → IsFair may_hang run
+      → (since : ℕ)
+      → ((time : ℕ)
+          → since ≤ time
+          → count assumed.finitely_many (calls_of (snapshot (run.state time)).trace)
+            ≡ count assumed.finitely_many (calls_of (snapshot (run.state since)).trace))
+      → ¬ ((time : ℕ) → ¬ (HasEnded (run.state time)))
+
+pub record MeetsClaim {κ μ} (defaults : RuntimeConfig) (program : Program) (main : FunctionId)
+    (claim : Inputs → Claim {κ, μ}) (file : List ℕ) : Type (κ ⊔ μ) where
+  pub loads : (it : Executable) × (executable_of file ≡ some it) × (all_named it.binds ≡ true)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed program.declarations locals_size
+  pub runs : (launch : Launch) (frame_room : ℕ) (may_hang : HangingCalls) (start : Process)
+      → frame_room ≤ frame_room_bound
+      → Starts file launch frame_room start
+      → RunsWell
+          (launched launch locals_size (source_of defaults program main))
+          (claim (inputs_of launch))
+          may_hang start

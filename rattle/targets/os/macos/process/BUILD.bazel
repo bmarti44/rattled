@@ -8,6 +8,7 @@ antt_library(
     name = "process",
     deps = [
         "//compiler/backend/refinement/behavior",
+        "//logic/guarantees",
         "//logic/linux/calls",
         "//logic/linux/inputs",
         "//logic/linux/table",

@@ -5,6 +5,7 @@
     "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
     "RattleCallTable": "../../../../logic/linux/table",
     "RattleDenotation": "../../../../logic/semantics/denotation",
+    "RattleGuarantees": "../../../../logic/guarantees",
     "RattleIntegers": "../../../../logic/semantics/integers",
     "RattleLanguage": "../../../../logic/semantics/language",
     "RattleLinux": "../../../../logic/linux/calls",
