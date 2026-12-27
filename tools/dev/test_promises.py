@@ -119,6 +119,20 @@ class TakenBack(unittest.TestCase):
         two = "impl A for B {\n    const LIMIT: u8 = 1;\n}\nimpl A for C {\n    const LIMIT: u8 = 2;\n}\n"
         self.assertEqual(list(taken_back("rattle/a.rt", two, two.replace("1", "7"), lambda: {"LIMIT"})), found)
 
+    def test_a_problem_that_blocks_a_release(self):
+        file, head = "docs/known-problems.csv", "id,problem,source,silent,blocks_1.0,phase,status,closed_by\n"
+        old = head + 'S1,"It hangs, at times.",here,no,yes,6,open,\nP1,It is slow.,here,no,no,11,open,\n'
+        found = [f"S1, which blocks 1.0, in {file}"]
+        for new in (old.replace("open", "limit"), old.replace("yes", "no"), old.replace("open", "split"), head):
+            self.assertEqual(list(taken_back(file, old, new)), found)
+        for new in (
+            old.replace("open", "fixed"),
+            old.replace("open", "refused"),
+            old.replace("hangs", "stops"),
+            old + "S2,x,x,no,no,-,limit,x\n",
+        ):
+            self.assertEqual(list(taken_back(file, old, new)), [])
+
     def test_files_that_only_promise(self):
         for file in (
             "rattle/library/std/specs/Vec.antt",

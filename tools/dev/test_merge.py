@@ -71,6 +71,16 @@ class Refusals(unittest.TestCase):
             "rattle/targets/aarch64-linux/runtime/src/kernel.rt",
             "rattle/targets/os/macos/process/src/Theorem.antt",
             "rattle/.bazelrc",
+            "rattle/.bazelversion",
+            ".bazeliskrc",
+            "rattle/.bazeliskrc",
+            "rattle/.bazelignore",
+            "rattle/tools/bazel",
+            "rattle/tools/bazel.linux-x86_64",
+            "rattle/MODULE.bazel.lock",
+            "rattle/rattle-run",
+            "rattle/docs/THREAT_MODEL.md",
+            "rattle/docs/THREAT_MODEL_DETAILS.md",
             ".claude/settings.json",
             "AGENTS.md",
             "rattle/library/CLAUDE.md",
@@ -82,7 +92,9 @@ class Refusals(unittest.TestCase):
         ):
             self.assertIn("Judge", refused(files=[file]))
             self.assertEqual(refused(files=[file], comments=[INTENT, JUDGE]), "")
-        self.assertEqual(refused(files=["rattle/compiler/lower/src/lib.rt", "rattle/library/std/src/vec.rt"]), "")
+        self.assertEqual(
+            refused(files=["rattle/compiler/lower/src/lib.rt", "rattle/library/std/src/vec.rt", "rattle/docs/GUIDE.md"]), ""
+        )
 
     def test_a_judge_gives_a_reason(self):
         for word in ("Judge: yes, Astra", "Judge: yes, Astra,", "Judge: yes, Astra, ", "Judge: yes, , it is right"):

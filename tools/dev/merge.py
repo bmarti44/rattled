@@ -31,9 +31,13 @@ TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/test
 # nothing, since any job that may write checks can give any commit one of any name.
 OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml", "workflow_dispatch"))
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
-# processors mean, how the compiler is built, how it asks for proofs and runs tests, and what agents are told to do.
+# processors mean, how the compiler is built, how it asks for proofs and runs tests, what a verdict assumes, and what agents
+# are told to do. The front end isn't here, though a verdict takes its word for what the source says: nearly every change of
+# the compiler touches it, and its tests judge it.
 JUDGES = re.compile(
-    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
+    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazel(isk)?rc|bzl|sh)$"
+    r"|rattle/((MODULE|REPO)\.bazel|MODULE\.bazel\.lock|\.bazel(version|ignore)|tools/bazel[^/]*|rattle-run)$"
+    r"|rattle/docs/THREAT_MODEL\w*\.md$"
     r"|rattle/(bazel|bootstrap|logic|reference|targets|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
     r"|(.*/)?((AGENTS|CLAUDE)\.md$|\.(agents|claude)/)|skills/|docs/(READY|WORKING)\.md$"
 )

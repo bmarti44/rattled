@@ -6,6 +6,7 @@ back and not every way, so whoever reads the change still looks for others.
 """
 
 import ast
+import csv
 import re
 from collections import Counter
 
@@ -96,11 +97,21 @@ def targets(text):
     return found
 
 
+def blocking(text):
+    """The status of each known problem that blocks 1.0, by its id."""
+    return {row["id"]: row["status"] for row in csv.DictReader(text.splitlines()) if row["blocks_1.0"] == "yes"}
+
+
 def taken_back(file, old, new, cited=set):
     """What a file that was there before no longer promises. `new` is empty if the file is gone, and `cited` gives the constants
     that contracts name: they say something else once such a constant changes."""
     if FIXED.match(home(file)):
         yield file
+    elif file == "docs/known-problems.csv":
+        after = blocking(new)
+        for name, was in blocking(old).items():
+            if after.get(name) not in (was, "fixed", "refused"):
+                yield f"{name}, which blocks 1.0, in {file}"
     elif file.endswith("BUILD.bazel"):
         after = targets(new)
         yield from (f"the target {name} in {file}" for name, was in targets(old).items() if after.get(name) != was)
