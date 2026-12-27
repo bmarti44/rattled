@@ -1,0 +1,12 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::io;
+use std::process::Command;
+
+fn main() -> io::Result<()> {
+    Command::new("/usr/bin/true").status()?;
+    Ok(())
+}

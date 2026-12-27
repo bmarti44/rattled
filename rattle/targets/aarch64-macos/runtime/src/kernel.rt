@@ -29,7 +29,7 @@ use assembler::Instruction::{Alu, Mov, Store};
 use assembler::Register::{R8, R9, R10, R11, Rax, Rcx, Rdx, Rsi};
 use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
-use assembler::{Assembler, Condition, Width};
+use assembler::{Assembler, Condition, ORDERS_LOADS, Width};
 use object::{Code, Marker, Symbol};
 
 /// Its name, as `--version` says it.
@@ -44,8 +44,8 @@ pub const HAS_AVX512: bool = false;
 /// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
 pub const HAS_ASM_FN: bool = false;
 
-/// Whether a theorem can cover a whole executable here.
-pub const HAS_VERDICT: bool = false;
+/// Whether a theorem can cover a whole executable here. Nobody has proved it for a compiler that orders loads.
+pub const HAS_VERDICT: bool = !ORDERS_LOADS;
 
 // The slots of the runtime's own functions, in the order of `IMPORTS`.
 const ERROR: u16 = 0;

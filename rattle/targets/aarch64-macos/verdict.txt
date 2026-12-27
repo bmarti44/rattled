@@ -1,0 +1,32 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+What ../../verdict.sh has to know of this target, and what only a verdict for it says. These words are trusted, as the
+script's own are.
+
+The bytes at this place of an executable say that it is a Mach-O file for ARM64:
+file: 0 cffaedfe0c000001
+
+Bazel's options for it:
+options: --define=target=aarch64-macos --define=library=macos
+
+What the program runs on:
+processor: an Apple processor with macOS 15 or later
+system: macOS
+
+Whether a program with a verdict may start others:
+starts programs: no
+
+What the page says besides:
+page: assumed of the Mac and of the build, which no proof shows (docs/THREAT_MODEL_DETAILS.md has more on it):
+page:   The processor does what our model of ARM64 says. macOS accepts the file, runs it unchanged and finishes its own work.
+page:   Apple's loader gives each name in the file Apple's own function of libSystem, with none put in front of it, as
+page:   DYLD_INSERT_LIBRARIES does. The function does what our model of a macOS process says, takes at most 16 KiB of stack,
+page:   and leaves its arguments there as they are. Apple promises neither of the last two.
+page:   The program starts with one thread, at most 1 MiB of arguments and environment, and 64 KiB of stack free below them.
+page:   The stack is one region that can be read and written, apart from the program, and all is below address 2^47.
+page:   Whoever starts it doesn't have it ignore SIGILL, SIGTRAP, SIGBUS or SIGSEGV, or a panic could hang.
+page:   No debugger, other process or thread of Apple's changes it.
+page:   The compiler's driver, `rattle`, wrote out unchanged the file that its proved parts made. No proof covers that step
+page:   in a compiler for macOS.
+page: less than for x86-64 Linux: nothing here says that a new file never gets the number of one that is still open.

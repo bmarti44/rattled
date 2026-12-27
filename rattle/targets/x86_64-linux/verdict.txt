@@ -1,0 +1,18 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+What ../../verdict.sh has to know of this target, and what only a verdict for it says. These words are trusted, as the
+script's own are.
+
+The bytes at this place of an executable name its processor:
+file: 18 3e00
+
+Bazel's options for it:
+options:
+
+What the program runs on:
+processor: a processor with x86-64-v3
+system: Linux
+
+Whether a program with a verdict may start others:
+starts programs: yes

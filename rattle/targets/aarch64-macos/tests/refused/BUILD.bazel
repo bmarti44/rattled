@@ -1,0 +1,24 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Each makes the system call of its name, which no verdict for macOS allows. ../programs.txt has them.
+[
+    rattle_binary(
+        name = call,
+        srcs = [call + ".rt"],
+        proofs = glob(["proofs/*.antt"]) if call == "recvmsg" else [],
+        root = call + ".rt",
+        tags = ["manual"],
+        deps = ["//library/std"],
+    )
+    for call in [
+        "preadv",
+        "pwritev",
+        "recvmsg",
+        "sendmsg",
+        "start_process",
+        "writev",
+    ]
+]

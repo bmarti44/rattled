@@ -97,8 +97,17 @@ take "$here" "$work/rattled"
 rattled=$work/rattled/rattle ours=$commit
 mkdir "$rattled/build"
 cp -L "$here/build/rattle" "$rattled/build" || refuse "it needs the compiler in build/rattle"
-other_target="it isn't for x86-64, and on other processors nothing is proved of a whole program"
-[[ $("$rattled/build/rattle" --version) != *" for aarch64-"* ]] || refuse "$other_target"
+
+# What differs by target is in a file of its own, and only the compiler says which target it is.
+target_of() { "$1" --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-9]+),.*/\1/p'; }
+compiled_for=$(target_of "$rattled/build/rattle")
+[ -n "$compiled_for" ] || refuse "the compiler doesn't say which target it is for"
+about=$rattled/targets/$compiled_for/verdict.txt
+[ -f "$about" ] || refuse "the compiler is for $compiled_for, where this gives no verdict yet"
+for key in file options processor system "starts programs"; do
+  [ "$(grep -c "^$key:" "$about")" = 1 ] || refuse "targets/$compiled_for/verdict.txt has to say once: $key"
+done
+of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 
 # The checker is built in our own module, which chooses its Rust compiler.
 cd "$rattled"
@@ -118,7 +127,8 @@ else
   common+=(--override_module=rattle="$rattled")
   options+=(--override_module=rattle="$rattled" --@rattle//bazel:rattle=@rattle//:bootstrapped)
 fi
-options+=(--define checked=off)
+read -ra for_target <<< "$(of_target options)"
+options+=(--define checked=off "${for_target[@]}")
 copy=$PWD
 
 kind=$("${bazel[@]}" query "${common[@]}" --output=label_kind "$target") || refuse "Bazel finds no such target"
@@ -151,15 +161,24 @@ all_from_commit
 root=$("${bazel[@]}" info "${options[@]}" execution_root)
 made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
-# A compiler for another target proves less. An ELF file names its processor at byte 18, and x86-64 is 62.
-[ "$(od -An -tu2 -j18 -N2 "$made" | tr -d ' ')" = 62 ] ||
-  refuse "$other_target"
+# A compiler for another target proves less.
+read -r at bytes <<< "$(of_target file)"
+[ "$(od -An -v -tx1 -j"$at" -N$((${#bytes} / 2)) "$made" | tr -d ' \n')" = "$bytes" ] ||
+  refuse "its executable isn't one for $compiled_for"
+# A compiler can be built in a way that no theorem covers, and then its last step says so. Bazel's event of a step names a
+# file of messages exactly if there were some.
+step=$(grep '"type":"RattleVerdict"' "$work/events") || refuse "Bazel doesn't say that the step for the verdict ran"
+notes=
+if [[ $step == *'"stderr":'* ]]; then
+  notes=$(sed -nE 's|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' <<< "$step")
+  [ -r "$notes" ] || refuse "what the compiler said can't be read"
+  ! grep -q "^note: this is no verdict" "$notes" || refuse "the compiler says that this is no verdict"
+fi
 mapfile -t rests_on < "$made.verdict.rests_on"
 # What the rules of the program and of the crates in it chose. No option can, since this command takes none.
 settings=$(sed 's/^/  /' "$made.verdict.settings") || refuse "the rules don't say which settings the crates have"
 [ "$module" = "$here" ] || [[ ${rests_on[0]} == */external/rattle+/rattle ]] || refuse "its rules are of another Rattled"
-compiled_for=$("$root/${rests_on[0]}" --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-9]+),.*/\1/p')
-[ -n "$compiled_for" ] || refuse "the compiler doesn't say which target it is for"
+[ "$(target_of "$root/${rests_on[0]}")" = "$compiled_for" ] || refuse "another compiler built it"
 
 # If a step needs another attempt, AnTT checks what that accepts once more in a folder run-N inside the step's own, and
 # the compiler's yes rests on that. antt-core reads only a folder's own files and long/, so it would check others. In
@@ -271,7 +290,6 @@ done
   foreign=$(sed -n 's/^axiom \([^ ]*\), of the symbol .*/\1/p' "$made.verdict.axioms" | paste -sd' ')
 of=", if the machine does what docs/THREAT_MODEL.md assumes"
 [ -z "$foreign" ] || of=" of its intermediate code (MIR), if the foreign code does what its contracts say"
-notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' "$work/events")
 {
   echo "VERDICT for $target"
   echo "source: commit $commit"
@@ -285,20 +303,21 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     echo "  $kept/$program.verdict.claim is the formal claim, with shared definitions as hashes and without the program's code."
     echo "  What it leaves open can happen, such as $open or a full stack."
     [ -n "$foreign" ] || {
-      echo "  A run that can't go on for lack of stack or memory ends with status 133 and no message, or Linux kills it (status 137). Then \`ensures\` promises nothing."
+      echo "  A run that can't go on for lack of stack or memory ends with status 133 and no message, or $(of_target system) kills it (status 137). Then \`ensures\` promises nothing."
     }
     # Each start is a system call. The code can't tell, as an optimized program has the routines of all calls.
-    [ -n "$io" ] || {
+    [ -n "$io" ] || [ "$(of_target "starts programs")" = no ] || {
       echo "other programs: it may start some, unless \`main\`'s contract rules that out. Nothing is promised of those, and we"
       echo "  assume that they don't harm this one."
     }
+    of_target page
   else
     echo "executable: none, since the proof is of an empty program that links all of the library"
     echo "  Some of its contracts may be false for some callers. Only rely on them from a program with its own verdict."
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
-  echo "settings: a processor with x86-64-v3, no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  echo "settings: $(of_target processor), no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"

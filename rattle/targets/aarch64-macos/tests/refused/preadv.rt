@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::io::{self, IoSliceMut};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut byte = [0];
+    match io::read_vectored_at(0, &mut [IoSliceMut::new(&mut byte)], 4) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

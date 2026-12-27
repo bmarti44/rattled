@@ -22,6 +22,18 @@ Its test names only one file, so it says that with its status, and copies nothin
 The model of a macOS process has neither of these yet.
 == makes the system call `readv`, which a verdict for this target doesn't allow
 //tests/programs/cat/vectored:vectored_test
+== makes the system call `writev`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:writev
+== makes the system call `preadv`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:preadv
+== makes the system call `pwritev`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:pwritev
+== makes the system call `sendmsg`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:sendmsg
+== makes the system call `recvmsg`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:recvmsg
+== makes the system call `start_process`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:start_process
 == starts a thread, which a verdict for this target doesn't allow
 //tests/programs/counter:counter_test
 
@@ -32,3 +44,4 @@ An `asm fn` has machine code only for x86-64.
 A verdict with foreign code is about MIR alone, and Linux gives it.
 == a program with foreign code gets no verdict on this target
 //tests/programs/assuming:assuming_test
+//tests/programs/assuming:assuming.o3_test

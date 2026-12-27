@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::io::{self, IoSliceMut};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut no_room: [IoSliceMut<'_>; 0] = [];
+    let mut no_address = [];
+    match io::receive_message(0, &mut no_room, &mut no_address, 0) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

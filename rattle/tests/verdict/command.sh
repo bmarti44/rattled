@@ -11,9 +11,9 @@ source "$(dirname "$(realpath "$0")")/common.sh"
 
 package=tests/prover/axioms/classical # a small program whose proof uses three axioms
 
-# A compiler for ARM64 gives none.
+# A compiler for ARM64 Linux gives none.
 if [ "$(uname -m)" = aarch64 ]; then
-  refused "it isn't for x86-64, and on other processors nothing is proved of a whole program" ""
+  refused "the compiler is for aarch64-linux, where this gives no verdict yet" ""
   exit
 fi
 
@@ -41,6 +41,7 @@ passes
 edited tests/prover/axioms/digits/src/lib.rt 's/^    10$/    9/' refused "a proof of it fails" \
   "Checking the theorem of //tests/prover/axioms/digits:digits failed"
 passes
+edited targets/x86_64-linux/verdict.txt '/^system:/d' refused "has to say once: system" ""
 
 # What isn't in the commit is refused, whatever git's settings say.
 uncommitted="some changes aren't in a commit"
@@ -67,7 +68,18 @@ other=$PWD/build/verdicts/$package/classical.verdict
 refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDICT > '$other/classical.verdict.statement'"
 
 # An ELF file names its processor at byte 18, and ARM64 is 183.
-refused "it isn't for x86-64" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=classical"
+refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=classical"
+
+# What a compiler says that was built in a way no theorem covers. Here it is added to what this one said.
+# shellcheck disable=SC2016 # the stand-in for Bazel expands it
+refused "the compiler says that this is no verdict" "" \
+  'for said in "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*; do echo "note: this is no verdict: planted" >> "$said"; done'
+# Without its words, nobody knows whether it said that.
+# shellcheck disable=SC2016
+refused "what the compiler said can't be read" "" 'rm "${2#*=}"/execroot/_main/bazel-out/_tmp/actions/stderr-*'
+# shellcheck disable=SC2016
+refused "Bazel doesn't say that the step for the verdict ran" "" \
+  'sed -i "/\"type\":\"RattleVerdict\"/d" "$(dirname "${2#*=}")/events"'
 
 unaccepted="the kernels don't accept"
 refused "$unaccepted" "no definition \`Rattle-classical-crate-code.own\` is installed" 'rm -r classical.theorem.cache/*'

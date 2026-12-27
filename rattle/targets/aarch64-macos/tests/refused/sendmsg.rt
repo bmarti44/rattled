@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::io::{self, IoSlice, Write};
+use std::os::unix::net::UnixStream;
+
+fn main() -> io::Result<()> {
+    let mut stream = UnixStream::connect("socket")?;
+    stream.write_vectored(&[IoSlice::new(b"text")])?;
+    Ok(())
+}
