@@ -167,7 +167,9 @@ This comes before ARM64 Linux because the port that Phase 6 brings in is further
 
 On x86-64 Linux the theorem also says one thing that it doesn't say on macOS and ARM64 Linux, about **open files**: the system never gives a program the number of a file that is still open, unless it asked to replace that file. Upstream's model of Linux keeps a table of open files, and our two models have none. So a proof about one program can't use that fact there. Each verdict for these targets says so, and Phase 11 decides whether 1.0 needs it.
 
-That a start exists is proved beside the theorem, as upstream does on x86-64 Linux. A test compares real processes with the description, as far as it can be seen from outside: one program, started in many ways on ARM64 Linux and in five on macOS. Upstream also proves there that each state that a process can reach lies on a fair run. What the theorem says of a program's end speaks only of those, so that has to be proved for our two models too before their phases end.
+That a start exists is proved beside the theorem, as upstream does on x86-64 Linux. A test compares real processes with the description, as far as it can be seen from outside: one program, started in many ways on ARM64 Linux and in five on macOS.
+
+What the theorem says of a program's end speaks only of fair runs in which nothing from outside kills the process. As upstream does on x86-64 Linux, we proved for our two models that such runs exist: each state that a process can reach lies on one, unless it was already killed there. Nothing rests on this proof. It shows that this part of the theorem isn't empty.
 
 ### Phase 8: Programs proved on ARM64 Linux. Release 0.5
 
