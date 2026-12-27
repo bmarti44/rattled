@@ -164,8 +164,9 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
         elim (finds writes id (traces id) (codes id) (begin id) limit waits (omega below) there) [
           | in_buffer k late made is_there latest shows ↦
               let is_known = subst (λ x. k ≤ old.known x) is_there (sane.is_known k made) in
+              let cases : (k ≤ n) ⊎ (n < k) = omega in
               let above : k ≤ n =
-                elim (omega : (k ≤ n) ⊎ (n < k)) [
+                elim cases [
                   | inl it ↦ it
                   | inr passed ↦
                       absurd (newest k passed (omega (is_known, larger-right old.acquired (old.known there)))

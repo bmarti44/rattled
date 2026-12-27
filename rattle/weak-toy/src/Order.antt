@@ -68,7 +68,7 @@ mod _ (writes : Writes) (id : ThreadId) where
     pub known : (place : ℕ) → now.known place ≤ next.known place
     pub made : (m : ℕ) → now.made m ≡ true → next.made m ≡ true
 
-  pub grows : {now next : Local} {read : ℕ} → Does writes id now read next → Grows now next
+  pub grows : {now : Local} {read : ℕ} {next : Local} → Does writes id now read next → Grows now next
   grows {now} (reads _ _ place _ n _ _ _) = record {
     acquired = larger-left _ _;
     chosen = larger-left _ _;
@@ -129,7 +129,7 @@ mod _ (writes : Writes) (id : ThreadId) where
   cond_within true one _ = one
   cond_within false _ two = two
 
-  pub stays_sane : {now next : Local} {read : ℕ} → Sane now → Does writes id now read next → Sane next
+  pub stays_sane : {now : Local} {read : ℕ} {next : Local} → Sane now → Does writes id now read next → Sane next
   stays_sane {now} sane (reads acquires into place _ n value _ may) =
       let is_low : n ≤ writes.count = elim may.gives [ inl it ↦ omega it.0 | inr it ↦ it.0.1 ] in
       let at = value_of place now.registers in
@@ -220,7 +220,7 @@ mod _ (writes : Writes) (id : ThreadId) where
     pub others_handed : (place : ℕ) → place ≢ place_of n → next.handed place ≡ now.handed place
     pub others_made : (m : ℕ) → next.made m ≡ true → (now.made m ≡ true) ⊎ (m ≡ n)
 
-  pub stored : {now next : Local} {read : ℕ}
+  pub stored : {now : Local} {read : ℕ} {next : Local}
       → Does writes id now read next
       → (n : ℕ) → next.made n ≡ true
       → ¬ (now.made n ≡ true)
@@ -258,7 +258,7 @@ mod _ (writes : Writes) (id : ThreadId) where
         })
 
   -- What a load has read, it knows. It makes nothing.
-  pub read_is_known : {now next : Local} {read : ℕ}
+  pub read_is_known : {now : Local} {read : ℕ} {next : Local}
       → Does writes id now read next
       → (read ≡ 0) ⊎ (IsNumber writes read × read ≤ next.known (place_of read))
   read_is_known {now} (reads _ _ place _ n _ _ may) = elim may.gives [
@@ -282,7 +282,7 @@ mod _ (writes : Writes) (id : ThreadId) where
     pub is_acquired : acquires ≡ true → is_own writes id n ≡ false → n ≤ next.acquired
     pub makes_nothing : (m : ℕ) → next.made m ≡ true → now.made m ≡ true
 
-  pub loaded : {now next : Local} {read : ℕ} → Does writes id now read next → ¬ (read ≡ 0) → IsLoad now next read
+  pub loaded : {now : Local} {read : ℕ} {next : Local} → Does writes id now read next → ¬ (read ≡ 0) → IsLoad now next read
   loaded (makes _ _ _ _ _ _ _) some_write = absurd (some_write refl)
   loaded (picks _ _ _ _) some_write = absurd (some_write refl)
   loaded {now} (reads acquires into place rest n _ is_code may) some_write =
@@ -321,7 +321,7 @@ mod _ (writes : Writes) (id : ThreadId) where
     pub place_is_chosen : bound_of place now.bounds ≤ next.chosen
     pub is_released : releases ≡ true → now.latest < n
 
-  pub storing : {now next : Local} {read : ℕ}
+  pub storing : {now : Local} {read : ℕ} {next : Local}
       → Does writes id now read next
       → (n : ℕ) → next.made n ≡ true
       → ¬ (now.made n ≡ true)
@@ -346,7 +346,7 @@ mod _ (writes : Writes) (id : ThreadId) where
         })
 
   -- Either the step leaves what the thread's last store to the place depends on, or it makes one there.
-  pub handed_or_stored : {now next : Local} {read : ℕ}
+  pub handed_or_stored : {now : Local} {read : ℕ} {next : Local}
       → Does writes id now read next
       → Sane now
       → (place : ℕ)
@@ -379,7 +379,7 @@ mod _ (writes : Writes) (id : ThreadId) where
   raised grows (inl it) = inl (omega (it, grows))
   raised _ (inr it) = inr it
 
-  pub stays_sorted : {limit : ℕ} {now next : Local} {read : ℕ}
+  pub stays_sorted : {limit : ℕ} {now : Local} {read : ℕ} {next : Local}
       → IsSorted limit now
       → Does writes id now read next
       → next.acquired < limit
