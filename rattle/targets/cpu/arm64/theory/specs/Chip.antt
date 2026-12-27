@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
--- it is atomic or other threads may see it, no instruction uses X18, and `arm64_program` is new.
+-- it is atomic or other threads may see it, no instruction uses X18, `LDAPUR` runs only in a build that orders its
+-- loads, and `arm64_program` is new.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
@@ -31,6 +32,13 @@ pub record HasWord (image : Image) (address word : ℕ) : Type 0 where
   pub byte : (i : ℕ) → i < 4 → image.bytes (address + i) ≡ some (word / 256 ^ i % 256)
   pub is_code : (i : ℕ) → i < 4 → in_range image.code (address + i) ≡ true
 
+-- Whether a compiler of this build may use it. `LDAPUR` needs a processor with `FEAT_LRCPC2`, which only a build with
+-- ordered loads asks for. macOS's model of a process describes it, since each of Apple's processors for the Mac has the
+-- feature. One for ARM64 Linux can't assume that.
+abbrev pub is_in_build : Instr → Bool
+is_in_build (ldapur _ _ _ _) = ORDERS_LOADS
+is_in_build _ = true
+
 -- What the processor does next.
 pub record IsNext (image : Image) (registers : Registers) (i : Instr) : Type 0 where
   pub word : ℕ
@@ -41,6 +49,7 @@ pub record IsNext (image : Image) (registers : Registers) (i : Instr) : Type 0 w
   -- X18 belongs to the system. macOS changes it at any time, so what an instruction finds or leaves there is open.
   -- Nothing needs it on Linux either, so every ARM64 system has the same promise.
   pub leaves_x18 : names 18 i ≡ false
+  pub is_in_build : is_in_build i ≡ true
 
 abbrev pub made_by : Access → Processor.Access
 made_by (reads address size) = Processor.reads (range address size)

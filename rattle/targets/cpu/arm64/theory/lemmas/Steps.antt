@@ -10,7 +10,8 @@ from Arm64.State use Registers, reg, with_pc, with_reg
 from Arm64.Traps use base_of, has_stack, names, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, cpu_of, is_ordered, machine_of
+    HasWord, IsNext, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, cpu_of, is_in_build,
+    is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
 from Rattle.assembler.specs.Encoding use code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
@@ -149,7 +150,7 @@ on goes = advances goes.0 goes.1
 
 -- What the chip asks of an instruction, wherever it runs.
 abbrev pub can_use : Instr → Bool
-can_use i = is_predictable i && not (names 18 i)
+can_use i = is_in_build i && (is_predictable i && not (names 18 i))
 
 pub is_below_x18 : {n : ℕ} → n < 18 → eqb n 18 ≡ false
 is_below_x18 is_low = grind_qf only is_low
@@ -162,18 +163,26 @@ both_hold {a = true} {b = false} _ = (refl, refl)
 both_hold {a = true} {b = true} never = absurd (cc only never)
 both_hold {a = false} never = absurd (cc only never)
 
+both_are : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both_are {a = true} {b = true} _ = (refl, refl)
+both_are {a = true} {b = false} never = absurd (cc only never)
+both_are {a = false} never = absurd (cc only never)
+
 mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
     (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
     (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
   pub is_next : IsNext image now.registers i
-  is_next = record {
-    word = word;
-    is_aligned = is_aligned;
-    has_word = has_word;
-    means = means;
-    is_predictable = (both_hold {a = is_predictable i} {b = names 18 i} is_usable).0;
-    leaves_x18 = (both_hold {a = is_predictable i} {b = names 18 i} is_usable).1;
-  }
+  is_next =
+      let (is_here, others) = both_are {a = is_in_build i} {b = is_predictable i && not (names 18 i)} is_usable in
+      record {
+        word = word;
+        is_aligned = is_aligned;
+        has_word = has_word;
+        means = means;
+        is_predictable = (both_hold {a = is_predictable i} {b = names 18 i} others).0;
+        leaves_x18 = (both_hold {a = is_predictable i} {b = names 18 i} others).1;
+        is_in_build = is_here;
+      }
 
   pub goes_one_way : (after : Cpu Registers)
       → arm64_program.Step image rights now after

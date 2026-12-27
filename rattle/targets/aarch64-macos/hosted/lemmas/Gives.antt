@@ -196,6 +196,7 @@ errno-words {image} {readable} {writable} {Along} at g agrees along words pc ali
           means = loads_errno-decodes;
           is_predictable = refl;
           leaves_x18 = refl;
+          is_in_build = refl;
         } in
     let from : (value g.registers 0 + 0) % 2 ^ 64 ≡ g.errno_at = omega (x0, agrees.errno_low) in
     let above : leb g.errno_at g.errno_at ≡ true = (leb-eq-true_iff _ _).1 omega in

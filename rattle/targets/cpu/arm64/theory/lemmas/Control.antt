@@ -368,8 +368,8 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
               inl is_alone)
             (on (jumps_back (pc + 4) (omega only (is_end, site.sizes)) rest (loaded (omega only (is_end, site.sizes)))
               is_target))
-      by_order true _ words is_end =
-          ordered {more = [ 0xD2800111, 0x8B110084, jump_word ]} Bits64 16 4 0 pc (s.register Rsp) (omega only) refl
+      by_order true is_built words is_end =
+          ordered {more = [ 0xD2800111, 0x8B110084, jump_word ]} Bits64 16 4 0 pc (s.register Rsp) is_built (omega only) refl
             (omega only (is_end, site.sizes)) site.allowed words site.stands (omega only stack)
             λ last is_last after got more. moves_up last (omega only is_last) after got more
         where
