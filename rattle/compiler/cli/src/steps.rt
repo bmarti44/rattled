@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: code that no theorem covers has checks, or says that it has none, and
-// a step says who checks the crate's proofs.
+// a step says who checks the crate's proofs. A target without foreign code has no imports.
 
 //! What each step reads and writes.
 
@@ -193,6 +193,10 @@ pub fn shims(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 
 #[unconfined]
 pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    // The link refuses it too, but the system's linker comes between, and its error would say less.
+    if !runtime::HAS_FOREIGN_CODE {
+        return Err(link_error(arguments, &BuildError::NoForeignCode));
+    }
     let (_, objects) = read_objects(arguments, pool)?;
     let boundary = boundary_of(arguments, &objects)?;
     disk::write(arguments.output, &hosted::imports(&boundary))

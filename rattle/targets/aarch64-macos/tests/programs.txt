@@ -28,3 +28,7 @@ The model of a macOS process has neither of these yet.
 An `asm fn` has machine code only for x86-64.
 == is x86-64's, and this verdict is for `aarch64-macos`
 //tests/programs/levels/assembly:assembly_test
+
+The compiler can't link foreign code for macOS yet.
+== the program has foreign code, which Rattled doesn't support on this target yet
+//tests/programs/assuming:assuming_test
