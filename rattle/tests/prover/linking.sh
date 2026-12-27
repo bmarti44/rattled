@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, a mark on a
-# default body, the names of unproved modules, and a missing file of contracts.
+# default body, the names of unproved modules, a missing file of contracts, and ARM64's refusal of machine code.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -43,6 +43,15 @@ refused() {
   for words in "${@:2}"; do
     grep -qF -- "$words" "$work/errors" || { echo "expected: $words"; cat "$work/errors"; exit 1; }
   done
+}
+
+# A verdict on a program with an `asm fn`. ARM64 checks the program too, and then refuses the machine code.
+verdict_with_code() {
+  if [ "$(uname -m)" = aarch64 ]; then
+    refused "$*" "the machine code of an \`asm fn\` is x86-64's"
+  else
+    verdict "$@"
+  fi
 }
 
 step logic core "${logic[@]}"
@@ -233,7 +242,7 @@ idle-asm-by_hand _ _ _ _ = record {
 END
 specs="--antt Lib.antt=$work/specs.antt" proofs="--antt Lib.antt=$work/proofs.antt" prove app \
   "$defines { idle(0); 5 } asm fn idle(_x: u64) for \"x86-64-v3\" { specs.body } {}" low user gives
-verdict low user gives
+verdict_with_code low user gives
 
 # A slice may go below one that the build lists first, and needs a definition only if it reaches the call.
 sliced=--sliced
@@ -267,7 +276,7 @@ verdict low user
 # Nor does one with machine code.
 specs="--antt Lib.antt=$work/specs.antt" proofs="--antt Lib.antt=$work/proofs.antt" prove app \
   "$own fn main() -> u8 { idle(0); user::take_from(&OWN) } asm fn idle(_x: u64) for \"x86-64-v3\" { specs.body } {}" low user
-verdict low user
+verdict_with_code low user
 
 # One that passes the library's impl does.
 prove app 'static USUAL: user::Usual = user::Usual; fn main() -> u8 { user::take_from(&USUAL) }' low user

@@ -1,11 +1,18 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests a constant that doesn't fit.
+# Changed by the Rattled project: tests a constant that doesn't fit, and ARM64's words for what it refuses.
 
 # Checks that an `asm fn` has a theorem only if its machine code is proved, and what its author is told.
 source "$(dirname "$0")/steps.sh"
 logic+=(--untracked)
+
+processor='take this `--processor`'
+mir="a file of MIR can't hold"
+if [ "$(uname -m)" = aarch64 ]; then
+  processor="\`--processor\` chooses among x86-64's"
+  mir="the machine code of an \`asm fn\` is x86-64's"
+fi
 
 step() {
   "$RATTLE" "$1" --crate-name app --threads 8 --output "$work/$1" "${logic[@]}" "${@:2}" "$work/main.rt"
@@ -87,7 +94,7 @@ refused 'has to use AVX-512' 'mov rax (reg rdi), ret' Unit proof.antt
 sed -i 's/x86-64-v4[^"]*/x86-64-v3/' "$work/main.rt"
 
 if ! fails step contracts --processor x86-64-v4+vbmi2+vnni+vpopcntdq ||
-  ! grep -q 'take this `--processor`' "$work/errors"; then
+  ! grep -qF -- "$processor" "$work/errors"; then
   echo "a step that has no use for the processor has to refuse it"
   exit 1
 fi
@@ -108,7 +115,7 @@ cp "$work/one.rt" "$work/main.rt"
 echo 'fn main() -> u8 { idle(0); 0 }' >> "$work/main.rt"
 prove 'mov rax (reg rdi), ret' Unit proof.antt
 if "$RATTLE" verdict --crate-name app --mir --output "$work/mir" "${logic[@]}" "$work/theorem" 2> "$work/errors" ||
-  ! grep -q "a file of MIR can't hold" "$work/errors"; then
+  ! grep -qF -- "$mir" "$work/errors"; then
   echo "a verdict has to refuse to write MIR that calls machine code"
   cat "$work/errors"
   exit 1
