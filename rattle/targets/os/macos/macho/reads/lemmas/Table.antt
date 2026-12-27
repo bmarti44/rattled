@@ -1,0 +1,97 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The table of macOS's functions, as the runtime's code uses it.
+
+from Arm64.Decode use Instr, decode, decode_more, richer
+from Arm64.Execute use Access, load
+from Arm64.Richer use Transfer, ahead, decode_richer, moves
+from MacosProcess.Loading use BindsAll, all_named, callee_named, one_more, own_in, same_bytes, symbol_in
+from MacosProcess.Process use Callee, Process, can_read, page_bytes
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Reads use read_only, slots
+from Rattle.arm64_macho_reads.specs.Table use FindsFunction, KnowsImports, slot_load, slot_word
+from Rattle.runtime.specs.Calls use imports
+from RattleLemmas.Text use codes
+from native.Bool use all_below, eqb, leb-eq-true_iff, of_all_below
+from native.List use get_or, length
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+pub knows-imports : KnowsImports
+unfolding all_named own_in same_bytes symbol_in
+knows-imports _ = refl
+
+-- One page of the table has room for all of them.
+pub few-imports : length (map codes imports) ≤ 2048
+few-imports = (leb-eq-true_iff _ _).0 refl
+
+-- ## The words
+
+is_slot_load : (slot : ℕ) → Option Instr → Bool
+is_slot_load slot (some (richer (moves Transfer.load log (ahead n offset) t))) =
+    eqb log 3 && eqb n 11 && eqb offset (8 * slot) && eqb t 16
+is_slot_load _ _ = false
+
+is_slot_load-means : (slot : ℕ) (it : Option Instr) → is_slot_load slot it ≡ true → it ≡ some (slot_load slot)
+unfolding is_slot_load
+is_slot_load-means slot (some (richer (moves Transfer.load log (ahead n offset) t))) same =
+    let in_log : log ≡ 3 = grind_qf in
+    let in_n : n ≡ 11 = grind_qf in
+    let in_offset : offset ≡ 8 * slot = grind_qf in
+    let in_t : t ≡ 16 = grind_qf in
+    rw (in_log, in_n, in_offset, in_t) refl
+is_slot_load-means _ _ never = cc
+
+all-decode : all_below (length (map codes imports)) (λ slot. is_slot_load slot (decode (slot_word slot))) ≡ true
+unfolding is_slot_load decode decode_more decode_richer
+all-decode = refl
+
+pub slot-decodes : (slot : ℕ) → slot < length (map codes imports) → decode (slot_word slot) ≡ some (slot_load slot)
+slot-decodes slot below =
+    is_slot_load-means slot (decode (slot_word slot))
+      (of_all_below (length (map codes imports)) (λ n. is_slot_load n (decode (slot_word n))) all-decode slot below)
+
+-- ## The slots
+
+-- What dyld bound in one slot of a table whose first has this number.
+slot-bound : (p : Process) (base slide table first : ℕ) (names : List (List ℕ))
+    → BindsAll p base slide (slots table first names)
+    → (slot : ℕ) → slot < length names
+    → (callee : Callee) × (callee_named (95 ∷ get_or names slot []) ≡ some callee)
+      × (p.bound (load 8 (base + slide + (table + 8 * (first + slot))) p.bytes) ≡ some callee)
+slot-bound p base slide table first [] _ slot below = absurd omega
+slot-bound p base slide table first (name ∷ rest) (one_more function callee named bound _ loads _) zero _ =
+    let there : base + slide + (table + 8 * (first + 0)) ≡ base + slide + (table + 8 * first) = omega in
+    (callee, named, ap (λ a. p.bound (load 8 a p.bytes)) there ∙ ap p.bound loads ∙ bound)
+slot-bound p base slide table first (name ∷ rest) (one_more _ _ _ _ _ _ more) (suc slot) below =
+    let found = slot-bound p base slide table (suc first) rest more slot omega in
+    let there : base + slide + (table + 8 * (first + suc slot)) ≡ base + slide + (table + 8 * (suc first + slot)) = omega in
+    (found.0, found.1, ap (λ a. p.bound (load 8 a p.bytes)) there ∙ found.2)
+
+pub finds-function : (p : Process) (base slide table : ℕ)
+    → BindsAll p base slide (slots table 0 (map codes imports))
+    → ((i : ℕ) → i < page_bytes → p.pages ((base + slide + table + i) / page_bytes) ≡ some read_only)
+    → base + slide + table + page_bytes ≤ 2 ^ 47
+    → (slot : ℕ) → slot < length (map codes imports)
+    → FindsFunction p (base + slide + table) slot (get_or (map codes imports) slot [])
+finds-function p base slide table binds pages low slot below =
+    let found = slot-bound p base slide table 0 (map codes imports) binds slot below in
+    let at = base + slide + table in
+    let inside : 8 * slot + 8 ≤ 16384 = omega only (few-imports, below) in
+    let there : base + slide + (table + 8 * (0 + slot)) ≡ at + 8 * slot = omega in
+    record {
+      decodes = slot-decodes slot below;
+      asks = λ s held.
+          let same : (s.x 11 % 2 ^ 64 + 8 * slot) % 2 ^ 64 ≡ at + 8 * slot = omega only (held, inside, low) in
+          ap (λ a. some (Access.reads a 8)) same;
+      may_read = λ i early.
+          let same : (at + 8 * slot + i) % 2 ^ 64 ≡ at + (8 * slot + i) = omega only (early, inside, low) in
+          ap (can_read p.pages) same
+          ∙ ap (λ rights. elim rights [ some it ↦ it.read | none ↦ false ]) (pages (8 * slot + i) (omega only (early, inside)));
+      callee = found.0;
+      is_named = found.1;
+      is_bound = subst (λ a. p.bound (load 8 a p.bytes) ≡ some found.0) there found.2;
+    }

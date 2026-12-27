@@ -4,4 +4,6 @@
 
 pub mod Reads
 pub mod Image
+pub mod Table
+pub mod Program
 pub mod Lemmas

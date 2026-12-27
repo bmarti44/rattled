@@ -13,3 +13,5 @@ pub mod Loads
 pub mod Memory
 pub mod Elf
 pub mod Image
+pub mod Table
+pub mod Program

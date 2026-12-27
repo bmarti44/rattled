@@ -1,0 +1,44 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the table of macOS's functions has for the code that the runtime makes.
+
+from Arm64.Decode use Instr, decode, richer
+from Arm64.Execute use Access, access_of, load
+from Arm64.Richer use Transfer, ahead, moves
+from Arm64.State use Registers
+from MacosProcess.Loading use all_named, callee_named
+from MacosProcess.Process use Callee, Process, Readable
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+from Rattle.arm64_macho_reads.specs.Reads use slots
+from Rattle.runtime.specs.Calls use imports
+from RattleLanguage.Bytes use range
+from RattleLemmas.Text use codes
+from std.Bool use true
+from std.List use List, map, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- **What it proves of the names,** as `knows-imports` in `../lemmas/Table.antt`: the model of a process knows each
+-- function that the runtime imports. With one that it doesn't know no process satisfies `Starts`, and a theorem about a
+-- started program would say nothing.
+abbrev pub KnowsImports : Type 0
+KnowsImports = (table : ℕ) → all_named (slots table 0 (map codes imports)) ≡ true
+
+-- `LDR X16, [X11, #(8 * slot)]`, with which `CallsSlot` of the runtime's `specs/Kernel.antt` reads the table.
+abbrev pub slot_word : (slot : ℕ) → ℕ
+slot_word slot = 0xF940_0170 + slot * 1024
+
+abbrev pub slot_load : (slot : ℕ) → Instr
+slot_load slot = richer (moves Transfer.load 3 (ahead 11 (8 * slot)) 16)
+
+-- With the table's address in X11, the word of this slot reads the address that dyld bound to the function of this name.
+-- It is of the process as it starts: that later steps leave the table alone is for the proof about a whole program.
+pub record FindsFunction (p : Process) (table slot : ℕ) (name : List ℕ) : Type 0 where
+  pub decodes : decode (slot_word slot) ≡ some (slot_load slot)
+  pub asks : (s : Registers) → s.x 11 % 2 ^ 64 ≡ table
+      → access_of (slot_load slot) s ≡ some (Access.reads (table + 8 * slot) 8)
+  pub may_read : Readable p.pages (range (table + 8 * slot) 8)
+  pub callee : Callee
+  pub is_named : callee_named (95 ∷ name) ≡ some callee
+  pub is_bound : p.bound (load 8 (table + 8 * slot) p.bytes) ≡ some callee

@@ -1,0 +1,125 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program of ours as macOS starts it: its first instruction, and its table.
+
+from MacosProcess.Loading use BindsAll
+from MacosProcess.Process use Process, can_execute
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Image use MacHas
+from Rattle.arm64_macho_reads.specs.Lemmas.Image use linked-as-meant
+from Rattle.arm64_macho_reads.specs.Lemmas.Table use finds-function
+from Rattle.arm64_macho_reads.specs.Program use ProgramAsMeant, StartsInCode
+from Rattle.arm64_macho_reads.specs.Reads use slots
+from Rattle.arm64_macho_reads.specs.Table use FindsFunction
+from Rattle.link.specs.Code use has_whole_words
+from Rattle.link.specs.Link use CanLink, IsPlaceable, is_code, suits
+from Rattle.link.specs.Loading use executable
+from Rattle.link.specs.Memory use HasImage, HasItemIn, bytes_at, rights_of
+from Rattle.link.specs.Placement use end_of_item, start_of_item
+from Rattle.object.specs.Code use Code, relocate
+from Rattle.object.specs.Contents use size_of
+from Rattle.object.specs.Object use Object, symbol_of
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use
+    LocalsEnd, LocalsStart, Marker, Runtime, Start, contents-Contents as Kind, symbol-Symbol as Symbol
+from Rattle.runtime.specs.Calls use imports
+from RattleLemmas.Tests use MatchBool
+from RattleLemmas.Text use codes
+from native.Bool use eqb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use false, true
+from std.List use List, [], map
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+code-of : (contents : Contents) → is_code contents ≡ true → (code : Code) × (contents ≡ Kind.Code code)
+code-of (Kind.Code code) _ = (code, refl)
+code-of _ never = absurd cc
+
+-- Only a thread local may start elsewhere than at a multiple of 16.
+start-is-whole : (offset : ℕ) (symbol : Symbol) → symbol ≡ Runtime Start
+    → ((id : ℕ) × (symbol ≡ Symbol.ThreadLocal id)) ⊎ (offset % 16 ≡ 0) → offset % 16 ≡ 0
+start-is-whole offset symbol is_start (inl (id, is_local)) = absurd cc
+start-is-whole offset symbol is_start (inr whole) = whole
+
+mod _ (p : Process) (objects : List Object) (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects)
+    (can : CanLink objects) where
+  pub starts-in-code : StartsInCode p objects image
+  starts-in-code =
+      let k = can.has_start.0 in
+      let it = can.has_start.1 in
+      let below = can.has_start.2 in
+      let same = can.has_start.3 in
+      let is_start = can.has_start.4 in
+      let placeable : IsPlaceable it = subst IsPlaceable same (can.can_lay_out.are_placeable k it below) in
+      let found = code-of it.contents (subst (λ s. suits s it.contents ≡ true) is_start placeable.0.0) in
+      let code = found.0 in
+      let whole : length code.bytes % 4 ≡ 0 =
+          (eqb-eq-true_iff _ _).0 (subst (λ c. has_whole_words (Runtime Start) c ≡ true) found.1
+            (subst (λ s. has_whole_words s it.contents ≡ true) is_start placeable.2)) in
+      let start = image.offset (Runtime Start) in
+      let offset = image.offset in
+      let start = offset (Runtime Start) in
+      let item : HasItemIn offset (MacHas p) image.base it =
+          subst (HasItemIn offset (MacHas p) image.base) same (image.has_items k it below) in
+      let held : MacHas p (image.base + start) executable (relocate offset start code.relocations code.bytes) =
+          subst (λ c. MacHas p (image.base + start) (rights_of c) (bytes_at offset start c)) found.1
+            (subst (λ s. MacHas p (image.base + offset s) (rights_of it.contents) (bytes_at offset (offset s) it.contents)) is_start
+              item.has_bytes) in
+      let sized : length (relocate offset start code.relocations code.bytes) ≡ length code.bytes =
+          subst (λ c. length (bytes_at offset start c) ≡ size_of c) found.1
+            (subst (λ s. length (bytes_at offset (offset s) it.contents) ≡ size_of it.contents) is_start item.has_size) in
+      let text = image.has_text in
+      let within : (text.start ≤ start) × (start + length code.bytes ≤ text.end) =
+          subst (λ c. MatchBool (is_code c) ((text.start ≤ start) × (start + size_of c ≤ text.end))
+                  ((start + size_of c ≤ text.start) ⊎ (text.end ≤ start))) found.1
+            (subst (λ s. MatchBool (is_code it.contents)
+                      ((text.start ≤ offset s) × (offset s + size_of it.contents ≤ text.end))
+                      ((offset s + size_of it.contents ≤ text.start) ⊎ (text.end ≤ offset s))) is_start
+              (subst (λ i. MatchBool (is_code i.contents)
+                        ((text.start ≤ start_of_item offset i) × (end_of_item offset i ≤ text.end))
+                        ((end_of_item offset i ≤ text.start) ⊎ (text.end ≤ start_of_item offset i))) same
+                (text.separates k it below))) in
+      let pc : p.registers.pc ≡ image.base + start = image.starts in
+      let slot : start % 16 ≡ 0 =
+          subst (λ s. offset s % 16 ≡ 0) is_start (start-is-whole (offset (symbol_of it)) (symbol_of it) is_start item.starts_a_slot) in
+      let paged : image.base % 16384 ≡ 0 = image.has_bounds.is_aligned.0 in
+      let aligned : p.registers.pc % 4 ≡ 0 = omega only (pc, slot, paged) in
+      record {
+        it = it;
+        is_there = (k, below, same);
+        is_start = is_start;
+        code = code;
+        is_code = found.1;
+        has_bytes = subst (λ a. MacHas p a executable (relocate offset start code.relocations code.bytes)) (sym pc) held;
+        is_inside = (omega only (pc, within.0), omega only (pc, within.1));
+        is_aligned = aligned;
+        can_fetch = λ some_code. (aligned, λ i early.
+            let low : image.base + offset (Marker LocalsEnd) + 16384 ≤ 2 ^ 47 = image.has_bounds.in_user_space in
+            let locals : offset (Marker LocalsStart) < offset (Marker LocalsEnd) = image.has_bounds.has_locals in
+            let before : text.end ≤ offset (Marker LocalsStart) = text.is_in_range.2 in
+            let there : (p.registers.pc + i) % 2 ^ 64 ≡ image.base + start + i =
+                omega only (pc, early, some_code, whole, within.1, before, locals, low) in
+            let has_byte : i < length (relocate offset start code.relocations code.bytes) =
+                omega only (early, some_code, whole, sized) in
+            ap (can_execute p.pages) there
+            ∙ ap (λ rights. elim rights [ some it ↦ it.execute | none ↦ false ]) (held i has_byte).1);
+      }
+
+pub program-as-meant : ProgramAsMeant
+program-as-meant objects linked names name file launch frame_room p can laid are_bytes same made st =
+    let held = linked-as-meant objects linked names name file launch frame_room p laid are_bytes made st in
+    let image = held.0 in
+    let table = 16384 + image.offset (Marker LocalsEnd) in
+    let binds : BindsAll p (2 ^ 32) st.slide (slots table 0 (map codes imports)) =
+        subst (λ all. BindsAll p (2 ^ 32) st.slide (slots table 0 all)) same held.2 in
+    let based : image.base ≡ 2 ^ 32 + st.slide + 16384 = held.1 in
+    let there : 2 ^ 32 + st.slide + table ≡ image.base + image.offset (Marker LocalsEnd) = omega only (based) in
+    let room : image.base + image.offset (Marker LocalsEnd) + 16384 ≤ 2 ^ 47 = image.has_bounds.in_user_space in
+    let low : 2 ^ 32 + st.slide + table + 16384 ≤ 2 ^ 47 = omega only (based, room) in
+    (image, based, starts-in-code p objects image can,
+     λ slot below.
+       subst (λ at. FindsFunction p at slot (get_or (map codes imports) slot [])) there
+         (finds-function p (2 ^ 32) st.slide table binds held.3 low slot below))

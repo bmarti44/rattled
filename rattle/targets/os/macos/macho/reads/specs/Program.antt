@@ -1,0 +1,64 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program of ours in a macOS process: where it starts, and where its code finds macOS's functions.
+
+from MacosProcess.Loading use Launch, Starts
+from MacosProcess.Process use CanFetch, Process
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use texts
+from Rattle.arm64_macho.specs.Linked use IsMadeOf
+from Rattle.arm64_macho_reads.specs.Image use MacHas
+from Rattle.arm64_macho_reads.specs.Table use FindsFunction
+from Rattle.link.specs.Link use CanLink, definitions_of
+from Rattle.link.specs.Loading use executable
+from Rattle.link.specs.Memory use HasImage
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.object.specs.Code use Code, relocate
+from Rattle.object.specs.Object use Definition, Object, symbol_of
+from Rattle.object.types use LocalsEnd, Marker, Runtime, Start, contents-Contents as Kind
+from Rattle.runtime.specs.Calls use imports
+from RattleLemmas.Quantifiers use Contains
+from RattleLemmas.Text use codes
+from RattleOwnership.References use RefValue
+from native.List use get_or, length
+from std.List use List, [], map
+from std.Path use ◌≡◌
+
+-- The first instruction is the first of `Runtime::Start`'s code, which is all there, among the program's code.
+pub record StartsInCode (p : Process) (objects : List Object)
+    (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects) : Type 0 where
+  pub it : Definition
+  pub is_there : Contains (definitions_of objects) it
+  pub is_start : symbol_of it ≡ Runtime Start
+  pub code : Code
+  pub is_code : it.contents ≡ Kind.Code code
+  pub has_bytes :
+      MacHas p p.registers.pc executable
+        (relocate image.offset (image.offset (Runtime Start)) code.relocations code.bytes)
+  pub is_inside :
+      (image.base + image.has_text.start ≤ p.registers.pc)
+      × (p.registers.pc + length code.bytes ≤ image.base + image.has_text.end)
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  -- The linker takes a start without any code. The runtime's has some.
+  pub can_fetch : 0 < length code.bytes → CanFetch p
+
+-- **What it proves of a program,** as `program-as-meant` in `../lemmas/Program.antt`: if the linker accepted these objects
+-- and laid them out in a file, the writer made a macOS file of it with the runtime's imports, and macOS started that, then
+-- the process has the linker's image, starts in the program's code, and has each function where the code looks for it. That
+-- is from `LocalsEnd`, whose address the runtime's code puts in X11.
+--
+-- `link` promises the first two of what it returns, `Rope` that it holds bytes, and `for_target` of `aarch64-macos/executable` the next two. The rest,
+-- `Starts`, is what we trust macOS to do. No program runs here: it is all of the process as it starts.
+abbrev pub ProgramAsMeant : Type 0
+ProgramAsMeant =
+    (objects : List Object) (linked : List ℕ) (names : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ)
+    (launch : Launch) (frame_room : ℕ) (p : Process)
+    → CanLink objects → LaidOut objects linked → ((i : ℕ) → get_or linked i 0 < 256)
+    → texts names ≡ map codes imports → IsMadeOf linked names name file
+    → (st : Starts file launch frame_room p)
+    → (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects)
+      × (image.base ≡ 2 ^ 32 + st.slide + 16384)
+      × StartsInCode p objects image
+      × ((slot : ℕ) → slot < length (map codes imports)
+          → FindsFunction p (image.base + image.offset (Marker LocalsEnd)) slot (get_or (map codes imports) slot []))
