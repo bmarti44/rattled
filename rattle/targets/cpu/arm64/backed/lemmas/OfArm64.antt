@@ -150,7 +150,7 @@ mod _ {mapped : Mapped} {image : Image mapped.objects} {can : CanStart mapped.ob
   -- ## The items
 
   mod _ {space : Space} (is_space : IsSpace mapped space) where
-    fixed_is_final : {it : Definition} {address : ℕ}
+    pub fixed_is_final : {it : Definition} {address : ℕ}
         → Owns mapped it address
         → is_fixed it.contents ≡ true
         → prepared_ram mapped space address ≡ final_ram mapped address

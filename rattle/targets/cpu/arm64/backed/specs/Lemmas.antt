@@ -9,3 +9,6 @@ pub mod Backed
 pub mod ByArm64
 pub mod AtPlace
 pub mod Given
+pub mod Statics
+pub mod MakingTables
+pub mod Prepared
