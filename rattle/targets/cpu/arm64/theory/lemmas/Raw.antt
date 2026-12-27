@@ -1,0 +1,56 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The processor itself, for the runtime's own words, and how a program's runs are runs of it that keep the stack pointer.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use access_of, execute, is_predictable
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess, arm64_chip, arm64_program, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Steps use can_use, goes_one_way, is_next
+from Rattle.assembler.specs.Follows use Runs, advances, arrives
+from RattleFunction.Processor use Cpu, Image, Rights
+from std.Bool use true
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- It runs, and takes at least one step.
+abbrev pub Goes : (image : Image) → Rights → (Then : Cpu Registers → Type 0) → Cpu Registers → Type 0
+Goes image rights Then now =
+    arm64_chip.MayRun image rights now
+    × ((after : Cpu Registers) → arm64_chip.Step image rights now after → Runs arm64_chip image rights Then after)
+
+pub on : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers}
+    → Goes image rights Then now
+    → Runs arm64_chip image rights Then now
+on goes = advances goes.0 goes.1
+
+mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
+    (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
+    (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
+  -- The first step of a few.
+  pub first_step : {Then : Cpu Registers → Type 0}
+      → MayAccess rights i now.registers (access_of i now.registers)
+      → Runs arm64_chip image rights Then (cpu_of (execute i (machine_of now)))
+      → Goes image rights Then now
+  first_step {Then} allowed rest = ((i, is_next {rights = rights} {now = now} has_word is_aligned means is_usable, allowed), λ after went.
+      subst⁻¹ (Runs arm64_chip image rights Then)
+        (goes_one_way {rights = rights} {now = now} has_word is_aligned means is_usable after went) rest)
+
+next_one : {image : Image} {rights : Rights} {now after : Cpu Registers} {i : Instr} (next : IsNext image now.registers i)
+    → arm64_chip.Step image rights now after
+    → after ≡ cpu_of (execute i (machine_of now))
+next_one {rights = rights} {now} {after} {i} next went =
+    let is_usable : can_use i ≡ true = rw (next.is_predictable, next.leaves_x18) refl in
+    goes_one_way {rights = rights} {now = now} next.has_word next.is_aligned next.means is_usable after went
+
+pub keeps_sp : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers} (sp : ℕ)
+    → Runs arm64_program image rights Then now
+    → now.registers.sp ≡ sp
+    → Runs arm64_chip image rights (λ after. Then after × (after.registers.sp ≡ sp)) now
+keeps_sp sp (arrives there) same = arrives (there, same)
+keeps_sp {rights = rights} {now = now} sp (advances (i, next, keeps, allowed) rest) same =
+    advances (i, next, allowed) λ after went.
+      keeps_sp sp (rest after went)
+        (ap (λ (cpu : Cpu Registers). cpu.registers.sp) (next_one {rights = rights} {now = now} next went) ∙ keeps ∙ same)

@@ -153,7 +153,7 @@ both_hold {a = false} never = absurd (cc only never)
 mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
     (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
     (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
-  is_next : IsNext image now.registers i
+  pub is_next : IsNext image now.registers i
   is_next = record {
     word = word;
     is_aligned = is_aligned;
