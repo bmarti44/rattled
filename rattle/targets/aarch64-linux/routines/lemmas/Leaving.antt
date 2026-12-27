@@ -1,0 +1,173 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread that has given its stack away gets to its end on ARM64 Linux, whatever is in memory.**
+--
+-- An instruction of the runtime's is several words here, and one of a jump's words loads the distance from among the code. So
+-- memory may change between two words, but not the image, and these words read nothing else.
+
+use Arm64.Execute
+from Arm64.Decode use Instr
+from Arm64.Execute use access_of, execute, next_pc, set_bytes, set_registers
+from Arm64.State use Registers, with_pc
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use MayAccessInOrder, arm64_program, behind, cpu_of, machine_of, past
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at, same-reads
+from Rattle.arm64_theory.specs.Lemmas.Steps use same_step
+from Rattle.assembler.specs.Assembler use Is, Placement
+from Rattle.assembler.specs.Follows use Allows, HasCode, HasExecuted, Runs, Shows, advances, arrives
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use CanExecute, Core, access_of as small_access, destination, execute as small_execute
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use Imm, JumpIf, Mov, Relative, instruction-Instruction as Instruction
+from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Lemmas.Swapping use shows_with
+from Rattle.runtime_routines.specs.Threads use IsAside
+from RattleFunction.Processor use Cpu, Image, Rights, plain
+from RattleLanguage.Options use is_some
+from RattleThreads.Build use Build
+from RattleThreads.Stubs use HasImage, Leaves, leaves_next
+from native.Bool use leb, ltb
+from std.Bool use false, false≢true, true, ◌&&◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Words that read only the image
+
+abbrev aside : Image → Rights
+aside image = plain (λ address. is_some (image.bytes address)) λ _. false
+
+mod _ (image : Image) (i : Instr) (s : Registers) where
+  reads-image : (made : Option Execute.Access) → MayAccessInOrder image (aside image) i s made → (c : ℕ)
+      → reads_at made c ≡ true → is_some (image.bytes c) ≡ true
+  reads-image none _ _ never = absurd (false≢true never)
+  reads-image (some (Execute.reads start size)) allowed c inside =
+      let (low, high) = in-reads start size c inside in
+      allowed.0.each c low high
+  reads-image (some (Execute.writes _ _)) _ _ never = absurd (false≢true never)
+  reads-image (some (Execute.updates _ _)) allowed _ _ = absurd allowed.0
+
+  writes-nothing : (made : Option Execute.Access) → MayAccessInOrder image (aside image) i s made → (at : ℕ)
+      → reaches made at ≡ false
+  writes-nothing none _ _ = refl
+  writes-nothing (some (Execute.reads _ _)) _ _ = refl
+  writes-nothing (some (Execute.writes start size)) allowed at =
+      cond-split (leb start at && ltb at (start + size))
+        (λ inside.
+          let (low, high) = in-reads start size at inside in
+          absurd (false≢true (allowed.0.each at low high)))
+        (λ outside. outside)
+  writes-nothing (some (Execute.updates _ _)) allowed _ = absurd allowed.0
+
+byte-of : (image : Image) (c : ℕ) → is_some (image.bytes c) ≡ true → (n : ℕ) × (image.bytes c ≡ some n)
+byte-of image c is = by-byte (image.bytes c) refl is
+  where
+    by-byte : (found : Option ℕ) → image.bytes c ≡ found → is_some found ≡ true → (n : ℕ) × (image.bytes c ≡ some n)
+    by-byte none _ never = absurd (false≢true never)
+    by-byte (some n) here _ = (n, here)
+
+mod _ {abi : Abi arm64_program} {build : Build (processor_of arm64_program abi)} where
+  -- So the registers go the same way whatever else is in memory.
+  same-way : (i : Instr) (s : Registers) (one other : ℕ → ℕ)
+      → MayAccessInOrder build.host.image (aside build.host.image) i s (access_of i s)
+      → HasImage build one → HasImage build other
+      → with_pc (next_pc i s) (set_registers i one s) ≡ with_pc (next_pc i s) (set_registers i other s)
+  same-way i s one other allowed has has_too =
+      ap (with_pc (next_pc i s)) (same-reads i s one other λ c reads.
+        let (n, here) = byte-of build.host.image c (reads-image build.host.image i s (access_of i s) allowed c reads) in
+        has.1 c n here ∙ sym (has_too.1 c n here))
+
+  still-there : (i : Instr) (s : Registers) (bytes : ℕ → ℕ)
+      → MayAccessInOrder build.host.image (aside build.host.image) i s (access_of i s)
+      → HasImage build bytes
+      → HasImage build (set_bytes i s bytes)
+  still-there i s bytes allowed has =
+      let same = λ (a : ℕ).
+        set_bytes-outside i s bytes a (writes-nothing build.host.image i s (access_of i s) allowed a) in
+      (λ a. subst⁻¹ (λ byte. byte < 256) (same a) (has.0 a), λ a n here. same a ∙ has.1 a n here)
+
+  mod _ (is_not_run : (rights : Rights) (cpu : Cpu Registers) → arm64_program.MayRun build.host.image rights cpu
+      → build.host.kernel.service_at cpu.registers ≡ none) where
+    pub leaves-by : {Then : Cpu Registers → Type 0} {now : Cpu Registers}
+        → ((last : Cpu Registers) → Then last → Leaves build last.registers)
+        → HasImage build now.bytes
+        → Runs arm64_program build.host.image (aside build.host.image) Then now
+        → Leaves build now.registers
+    leaves-by next _ (arrives there) = next _ there
+    leaves-by {now = now} next has (advances may goes) =
+        let (i, is_next, keeps, allowed) = may in
+        let s = now.registers in
+        -- Where the instruction itself runs, which is behind its barrier if it takes one along.
+        let at = past i s in
+        leaves_next (is_not_run (aside build.host.image) now may)
+          (λ bytes has_too.
+            (i, is_next, ap (λ (r : Registers). r.sp) (same-way i at bytes now.bytes allowed has_too has) ∙ keeps, allowed))
+          λ bytes after has_too (j, other_next, is_after).
+            let on : Cpu Registers = record { registers = s; bytes = bytes } in
+            let same : after.registers ≡ (execute i (machine_of (behind i now))).registers =
+                ap (λ (cpu : Cpu Registers). cpu.registers) is_after
+                ∙ ap (λ (it : Instr). (execute it (machine_of (behind it on))).registers) (same_step other_next is_next)
+                ∙ same-way i at bytes now.bytes allowed has_too has in
+            subst⁻¹ (Leaves build) same
+              (leaves-by next (still-there i at now.bytes allowed has)
+                (goes (cpu_of (execute i (machine_of (behind i now)))) (i, is_next, refl)))
+
+-- ## The two instructions
+
+mod _ {abi : Abi arm64_program} {linked : Linked} {build : Build (processor_of arm64_program abi)}
+    (kernel : HasKernel arm64_program abi build.host.kernel build.host.image linked)
+    (has_bytes : (address n : ℕ) → build.host.image.bytes address ≡ some n → n < 256) where
+  abbrev byte_or_zero : Option ℕ → ℕ
+  byte_or_zero found = elim found [ some n ↦ n | none ↦ 0 ]
+
+  abbrev image_only : ℕ → ℕ
+  image_only a = byte_or_zero (build.host.image.bytes a)
+
+  holds-image : HasImage build image_only
+  holds-image = (λ a. small (build.host.image.bytes a) refl, λ a n found. ap byte_or_zero found)
+    where
+      small : {a : ℕ} (found : Option ℕ) → build.host.image.bytes a ≡ found → byte_or_zero found < 256
+      small none _ = omega
+      small {a} (some n) here = has_bytes a n here
+
+  mod _ (at : Placement) {from to : ℕ} (registers : Registers) (s : Core)
+      (has_code : HasCode build.host.image at.image) (shows : Shows arm64_program registers from s) where
+    abbrev found : Core
+    found = record s { bytes = image_only }
+
+    steps-aside : (i : Instruction)
+        → Is i at from to
+        → CanExecute i to found
+        → Allows (aside build.host.image) (small_access i found)
+        → ((last : Registers) (result : ℕ)
+            → Shows arm64_program last (destination i to found) (small_execute i to result found)
+            → Leaves build last)
+        → Leaves build registers
+    steps-aside i is can allowed next =
+        let run =
+          arm64_follows.executes build.host.image at (λ address. is_some (build.host.image.bytes address)) (λ _. false)
+            i from to registers found has_code is (shows_with found shows (refl, refl, refl, refl))
+            holds-image.0 holds-image.1 (λ _ _ here. ap is_some here) can allowed in
+        leaves-by {abi = abi} {build = build} kernel.is_not_run
+          {Then = HasExecuted arm64_program i to found}
+          {now = record { registers = registers; bytes = image_only }}
+          (λ last (result, _, shown, _). next last.registers result shown)
+          holds-image (advances run.0 run.1)
+
+    pub passes-by : (i : Instruction)
+        → Is i at from to
+        → IsAside i
+        → CanExecute i to s
+        → ((last : Registers) (result : ℕ)
+            → Shows arm64_program last (destination i to s) (small_execute i to result s)
+            → Leaves build last)
+        → Leaves build registers
+    passes-by (Mov r (Imm n)) is _ _ next =
+        steps-aside (Mov r (Imm n)) is tt tt λ last result shown.
+          next last result (shows_with (small_execute (Mov r (Imm n)) to result s) shown (refl, refl, refl, refl))
+    passes-by (Relative (JumpIf c) distance) is _ can next =
+        steps-aside (Relative (JumpIf c) distance) is can tt λ last result shown.
+          next last result (shows_with s shown (refl, refl, refl, refl))
+    passes-by _ _ never _ _ = absurd never

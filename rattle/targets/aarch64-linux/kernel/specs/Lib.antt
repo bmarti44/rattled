@@ -6,5 +6,6 @@ pub mod Transfers
 pub mod Kernel
 pub mod Map
 pub mod Threads
+pub mod Answers
 pub mod Rows
 pub mod Lemmas

@@ -1,0 +1,101 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Both kernels for ARM64 Linux answer by the runtime's pieces, and one of them starts threads.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ
+from Rattle.linux_kernel.specs.Answers use HasPieces, ServesThreads
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Kernel use Piece, linux_kernel, service_of, service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Standing use by_test
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use thread_service, thread_service_at, threads_kernel
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image
+from RattleLanguage.Options use bind
+from RattleThreads.Kernel use Kernel, Service
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {image : Image} {kernel : Kernel (processor_of arm64_program abi)} where
+  -- With one thread.
+  abbrev pub one-thread : kernel ≡ linux_kernel image (pieces_in image) → HasPieces image kernel
+  one-thread is = record {
+    serves = service_of_call image;
+    knows = λ _ _ found. found;
+    at_call = λ s _ here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is
+        ∙ ap (λ (found : Option Piece). bind found (λ piece. service_of image piece s)) here;
+    at_trap = λ s _ here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is
+        ∙ ap (λ (found : Option Piece). bind found (λ piece. service_of image piece s)) here;
+    elsewhere = λ s here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is
+        ∙ ap (λ (found : Option Piece). bind found (λ piece. service_of image piece s)) here;
+    resumes = λ before after result.
+        subst (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after) is;
+    goes_back = λ before after result.
+        subst⁻¹ (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after) is;
+  }
+
+-- ## With threads
+
+-- No program's own call has these two numbers, and neither has a service with one thread.
+no-clone : (image : Image) (s : Registers) → service_of_call image 56 s ≡ none
+unfolding same RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
+no-clone _ _ = refl
+
+no-end : (image : Image) (s : Registers) → service_of_call image 60 s ≡ none
+unfolding same RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
+no-end _ _ = refl
+
+abbrev either : Option Service → Option Service → Option Service
+either first other = elim first [ some service ↦ some service | none ↦ other ]
+
+abbrev serves-both : Image → (number : ℕ) → Registers → Option Service
+serves-both image number s = either (thread_service number s) (service_of_call image number s)
+
+pub knows-both : (image : Image) (number : ℕ) (s : Registers) {service : Service}
+    → service_of_call image number s ≡ some service → serves-both image number s ≡ some service
+knows-both image number s {service} found =
+    by_test (eqb number 56)
+      (λ is.
+        absurd (cc only (subst (λ n. service_of_call image n s ≡ some service) ((eqb-eq-true_iff _ _).0 is) found, no-clone image s)))
+      (λ isn't_56.
+        by_test (eqb number 60)
+          (λ is.
+            absurd (cc only (subst (λ n. service_of_call image n s ≡ some service) ((eqb-eq-true_iff _ _).0 is) found, no-end image s)))
+          (λ isn't_60.
+            let neither : thread_service number s ≡ none = rw (isn't_56, isn't_60) refl in
+            ap (λ first. either first (service_of_call image number s)) neither ∙ found))
+
+mod _ {abi : Abi arm64_program} {image : Image} {kernel : Kernel (processor_of arm64_program abi)} where
+  abbrev by-piece : Registers → Option Piece → Option Service
+  by-piece s found = either (thread_service_at found s) (bind found (λ piece. service_of image piece s))
+
+  abbrev pub with-threads : kernel ≡ threads_kernel image (pieces_in image) → HasPieces image kernel
+  with-threads is = record {
+    serves = serves-both image;
+    knows = knows-both image;
+    at_call = λ s _ here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is ∙ ap (by-piece s) here;
+    at_trap = λ s _ here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is ∙ ap (by-piece s) here;
+    elsewhere = λ s here.
+        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is ∙ ap (by-piece s) here;
+    resumes = λ before after result.
+        subst (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after) is;
+    goes_back = λ before after result.
+        subst⁻¹ (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after) is;
+  }
+
+  pub threads-serve : (is : kernel ≡ threads_kernel image (pieces_in image)) → ServesThreads (with-threads is)
+  threads-serve is = record {
+    starts = λ number s found. ap (λ first. either first (service_of_call image number s)) found;
+    forks = λ parent child. subst (λ (own : Kernel (processor_of arm64_program abi)). own.Forks parent child) is;
+    may_fork = λ parent child.
+        subst⁻¹ (λ (own : Kernel (processor_of arm64_program abi)). own.Forks parent child) is;
+  }

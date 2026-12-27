@@ -19,6 +19,7 @@ from Rattle.assembler.specs.Assembler use Contains, Fragment, HasFragment, Label
 from Rattle.assembler.specs.Encoding use code_bytes
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use HasText, Linked
+from Rattle.assembler.types use Rbx, Rdx, instruction-Register as Register
 from Rattle.base.specs.Item use item_id
 from Rattle.base.specs.Text use Text
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, entry_for
@@ -27,11 +28,12 @@ from Rattle.linux_kernel.specs.Rows use bits_of, number_of
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
-from Rattle.runtime.specs.Kernel use Calls, breakpoint, same
+from Rattle.runtime.specs.Kernel use Calls, StartsThread, breakpoint, same
 from Rattle.runtime.specs.Object use HasIfWanted, IsRuntime, Provides, allowed, call_named, routine_for
 from Rattle.runtime.specs.Routines use
-    AdvisesOnHugePagesBy, CallsMmapBy, MakesRoomBy, MapCode, MapCodeBy, ReleasesBy, RemapCode, RemapCodeBy, ReportCode,
-    ReportCodeBy, UnmapCode, UnmapCodeBy
+    AdvisesOnHugePagesBy, CallsMmapBy, ClonesBy, EndsChildBy, FindsRegionBy, MakesRoomBy, MapCode, MapCodeBy, ReleasesBy,
+    RemapCode, RemapCodeBy, ReportCode, ReportCodeBy, RunsChildBy, SpawnCode, SpawnCodeBy, UnmapCode, UnmapCodeBy,
+    UnmapsRegionBy
 from Rattle.x64_refinement.specs.Interface use Interface
 from RattleBehavior.Budget use RuntimeConfig
 from RattleCallTable.Abi.Sysno use Sysno
@@ -76,6 +78,10 @@ reports : Gives (Calls 328) (Own 328)
 unfolding same
 reports = owned 328 refl
 
+ends : Gives (Calls 60) (Own 60)
+unfolding same
+ends = owned 60 refl
+
 own-mmap : (flags : ℤ) → Gives (CallsMmapBy Calls flags) (CallsMmapBy Own flags)
 own-mmap _ = past (past (past (past (past maps))))
 
@@ -101,6 +107,33 @@ own-remap = within λ _.
 
 own-report : Gives ReportCode (ReportCodeBy Own)
 own-report = past (past (past (past (past (past (past (past (both reports as-is))))))))
+
+own-region-unmap : (register : Register) → Gives (UnmapsRegionBy Calls register) (UnmapsRegionBy Own register)
+own-region-unmap _ = past (past (past (past unmaps)))
+
+own-end : (reserve : ℤ) → Gives (EndsChildBy Calls reserve) (EndsChildBy Own reserve)
+own-end _ = within λ _. within λ _.
+    past (past (past (past (past (past (past (past (both (own-region-unmap Rbx) (past (past ends))))))))))
+
+own-child : (reserve : ℤ) → Gives (RunsChildBy Calls reserve) (RunsChildBy Own reserve)
+own-child reserve = past (past (past (past (past (past (own-end reserve))))))
+
+own-region : Gives (FindsRegionBy Calls) (FindsRegionBy Own)
+own-region = within λ _. within λ _. within λ _.
+    past (past (past (past (past (past (past (past (past (past (past (both (own-mmap (pos 0x2_0022)) as-is)))))))))))
+
+own-clone : (reserve : ℤ) (child clone_failed map_failed : Label)
+    → Gives (ClonesBy Calls StartsThread reserve child clone_failed map_failed)
+        (ClonesBy Own StartsThread reserve child clone_failed map_failed)
+own-clone reserve _ _ _ =
+    past (past (past (past (past (
+      past (past (past (past (past (both (own-region-unmap Rdx) (past (both (own-room reserve) (past (past (past (
+        own-child reserve))))))))))))))))
+
+own-spawn : (reserve : ℤ) → Gives (SpawnCode reserve) (SpawnCodeBy Own StartsThread reserve)
+own-spawn reserve = within λ child. within λ clone_failed. within λ map_failed.
+    past (past (past (past (past (past (past (past (past (both own-region (past (past (
+      own-clone reserve child clone_failed map_failed))))))))))))
 
 -- ## The word at an overflow
 
@@ -207,6 +240,7 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
     remap = there own-remap (has is_runtime.remap);
     wait = has is_runtime.wait;
     wake = has is_runtime.wake;
+    spawn = there (own-spawn (pos reserve)) (has is_runtime.spawn);
     has_call = is_wanted wanted;
     calls = λ n r found is.
         at-name r.name (asks-linux (asked_of r) (row-is-answered n r found) (has (row-provided n r found is)));

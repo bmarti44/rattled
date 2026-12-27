@@ -11,6 +11,8 @@
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from Rattle.arm64_linux_routines.specs.Built use IsBuilt, is_named
+from Rattle.linux_kernel.specs.Answers use HasPieces
+from Rattle.linux_kernel.specs.Lemmas.Answering use one-thread
 from Rattle.arm64_linux_routines.specs.Lemmas.Naming use names-only, starts-none
 from Rattle.arm64_linux_routines.specs.Lemmas.Provided use has-overflow, has-routines, is_wanted, same-calls
 from Rattle.arm64_linux_routines.specs.Lemmas.Routines use runtime_has_stubs
@@ -39,6 +41,7 @@ from RattleThreads.Build use Build, source_in
 from RattleThreads.Stubs use Stubs
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use [], ◌∷◌
+from std.Logic use inl
 from std.Option use some
 from std.Path use subst, sym, ◌≡◌
 
@@ -52,39 +55,53 @@ mod _ {interface : Interface} {linked : Linked}
     (is_entry : (routine : Routine) (symbol : Symbols)
         → symbol_in interface routine ≡ some symbol
         → build.host.image.entry routine ≡ some (linked.address symbol))
-    (regions : HasRegions linked build)
-    -- What the program is compiled for.
-    (is_linux : build.host.kernel ≡ linux_kernel build.host.image (pieces_in build.host.image))
-    (is_for_target : build.source.program.declarations.target ≡ the_target)
-    (has_calls : build.source.program.system_calls ≡ linux_calls)
-    (names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ])
-    (is_runtime : IsRuntime wanted main config (reserved_stack build.source.program) runtime)
-    -- What its text names.
-    (has_no_foreign : build.source.program.foreign ≡ no_foreign_code)
-    (asks_only_served : CallOnly is_named false build.source.program.functions)
-    (has_wanted : CallOnly (is_wanted wanted) true build.source.program.functions) where
-  entry : (routine : Routine) {symbol : Symbols}
-      → symbol_in interface routine ≡ some symbol
-      → build.host.image.entry routine ≡ some (linked.address symbol)
-  entry routine {symbol} = is_entry routine symbol
+    (regions : HasRegions linked build) where
+  mod _
+      -- What the program is compiled for.
+      (pieces : HasPieces build.host.image build.host.kernel)
+      (is_for_target : build.source.program.declarations.target ≡ the_target)
+      (has_calls : build.source.program.system_calls ≡ linux_calls)
+      (names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ])
+      (is_runtime : IsRuntime wanted main config (reserved_stack build.source.program) runtime)
+      -- What its text names.
+      (has_no_foreign : build.source.program.foreign ≡ no_foreign_code)
+      (may_spawn : Bool)
+      (asks_only_served : CallOnly is_named may_spawn build.source.program.functions)
+      (has_wanted : CallOnly (is_wanted wanted) true build.source.program.functions) where
+    entry : (routine : Routine) {symbol : Symbols}
+        → symbol_in interface routine ≡ some symbol
+        → build.host.image.entry routine ≡ some (linked.address symbol)
+    entry routine {symbol} = is_entry routine symbol
 
-  built : IsBuilt interface linked build
-  built = record {
-    is_linux = is_linux;
-    is_for_target = is_for_target;
-    has_calls = has_calls;
-    has_code = has_code;
-    entry = entry;
-    overflow = has-overflow {interface = interface} is_runtime names_calls is_placed has_code;
-    regions = regions;
-    routines = has-routines is_runtime names_calls is_placed;
-    names_only = λ name operands reached.
-        subst (λ test. is_named name && test ≡ true)
-          (sym (same-calls {interface = interface} is_runtime names_calls is_placed name))
-          (names-only {source = source_in build} (is_wanted wanted) asks_only_served has_wanted has_no_foreign name
-            operands reached);
-    starts_none = starts-none {source = source_in build} asks_only_served has_no_foreign;
-  }
+    pub built-by : IsBuilt interface linked build
+    built-by = record {
+      pieces = pieces;
+      is_for_target = is_for_target;
+      has_calls = has_calls;
+      has_code = has_code;
+      entry = entry;
+      overflow = has-overflow {interface = interface} is_runtime names_calls is_placed has_code;
+      regions = regions;
+      routines = has-routines is_runtime names_calls is_placed;
+      names_only = λ name operands reached.
+          subst (λ test. is_named name && test ≡ true)
+            (sym (same-calls {interface = interface} is_runtime names_calls is_placed name))
+            (names-only {source = source_in build} may_spawn (is_wanted wanted) asks_only_served has_wanted has_no_foreign name
+              operands reached);
+    }
 
-  pub has-stubs : Stubs build
-  has-stubs = runtime_has_stubs built
+  -- With one thread.
+  pub has-stubs : (is_linux : build.host.kernel ≡ linux_kernel build.host.image (pieces_in build.host.image))
+      → build.source.program.declarations.target ≡ the_target
+      → build.source.program.system_calls ≡ linux_calls
+      → ((name : String) → interface.system_call_id name ≡ item_id [ codes name ])
+      → IsRuntime wanted main config (reserved_stack build.source.program) runtime
+      → build.source.program.foreign ≡ no_foreign_code
+      → CallOnly is_named false build.source.program.functions
+      → CallOnly (is_wanted wanted) true build.source.program.functions
+      → Stubs build
+  has-stubs is_linux is_for_target has_calls names_calls is_runtime has_no_foreign asks_only_served has_wanted =
+      runtime_has_stubs
+        (built-by (one-thread is_linux) is_for_target has_calls names_calls is_runtime has_no_foreign false asks_only_served
+          has_wanted)
+        (inl (starts-none {source = source_in build} asks_only_served has_no_foreign))

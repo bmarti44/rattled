@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **What a build refuses, a program can't reach:** a call that the model of a process doesn't have, and a new thread. And the
--- linker puts in the routine of each call that is left. A build tests the text of the pruned program for both.
+-- **What a build refuses, a program can't reach:** a call that the model of a process doesn't have, and a new thread, if the
+-- build is for one thread. And the linker puts in the routine of each call that is left. A build tests the text of the pruned program for both.
 
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
@@ -22,17 +22,17 @@ from std.Path use refl, subst⁻¹, ◌≡◌
 
 -- ## What it gives
 
-pub names-only : {source : Source} (has_call : (name : String) → Bool)
-    → CallOnly is_named false source.program.functions
+pub names-only : {source : Source} (may_spawn : Bool) (has_call : (name : String) → Bool)
+    → CallOnly is_named may_spawn source.program.functions
     → CallOnly has_call true source.program.functions
     → source.program.foreign ≡ no_foreign_code
     → (name : String) (operands : List Value)
     → MayReach source (Builtin.system_call name operands)
     → is_named name && has_call name ≡ true
-names-only has_call names has foreign name operands reached =
+names-only may_spawn has_call names has foreign name operands reached =
     (and-eq-true_iff _ _).1
-      (reaches_only is_named false names
-          (subst⁻¹ (ForeignKeeps is_named false) foreign (no_foreign_keeps is_named false)) reached,
+      (reaches_only is_named may_spawn names
+          (subst⁻¹ (ForeignKeeps is_named may_spawn) foreign (no_foreign_keeps is_named may_spawn)) reached,
         reaches_only has_call true has
           (subst⁻¹ (ForeignKeeps has_call true) foreign (no_foreign_keeps has_call true)) reached)
 

@@ -9,6 +9,8 @@
 from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_linux_routines.specs.Built use Own
+from Rattle.linux_kernel.specs.Answers use HasPieces
+from Rattle.linux_kernel.specs.Lemmas.Answering use one-thread
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, has_words, then
 from Rattle.arm64_theory.specs.Lemmas.Follows use are_words
@@ -22,17 +24,17 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
 from Rattle.linux_kernel.specs.Kernel use
-    Piece, Resumes, ResumesFrom, call, keeps, linux_kernel, service_of, service_of_call, size_of, trap
+    Piece, Resumes, ResumesFrom, call, keeps, linux_kernel, service_of, service_of_call, size_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use finds-overflow, finds-panic, is-map
 from Rattle.linux_kernel.specs.Lemmas.Laying use on-map
-from Rattle.linux_kernel.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.linux_kernel.specs.Lemmas.Unrunnable use no-piece-runs
 from Rattle.linux_kernel.specs.Map use is_among, mapped, pieces_in
 from Rattle.linux_kernel.specs.Services use find_report, least_woken, r10, r8, r9, rdi, rdx, rsi
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Kernel use Calls, same
 from Rattle.runtime_routines.specs.Kernel use HasKernel, Names, Wants, report_of, report_words, survives_call
 use Rattle.runtime_routines.specs.Kernel as Shared
-from Rattle.runtime_routines.specs.Lemmas.Requests use GetsToCall
+from Rattle.runtime_routines.specs.Lemmas.Requests use GetsToCall, mmap_words
 from RattleBehavior.Behavior use exited, overflowed, panicked
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleFunction.Processor use Image
@@ -74,6 +76,16 @@ map-asks : (image : Image) (s : Registers) {size : ℕ}
 map-asks _ s some_size in_rdi in_rsi in_rdx in_r10 in_r8 in_r9 =
     let has_no_file : eqb (r8 s % 2 ^ 32) (2 ^ 32 - 1) ≡ true = yes (omega in_r8) in
     rw (yes in_rdi, positive in_rsi some_size, yes in_rdx, yes in_r10, has_no_file, yes in_r9)
+      (ap (λ n. some (maps n)) in_rsi)
+
+-- With MAP_STACK, as for a new thread's.
+stack-asks : (image : Image) (s : Registers) {size : ℕ}
+    → 0 < size → rdi s ≡ 0 → rsi s ≡ size → rdx s ≡ 3 → r10 s ≡ 0x2_0022 → r8 s ≡ 2 ^ 64 - 1 → r9 s ≡ 0
+    → service_of_call image 9 s ≡ some (maps size)
+stack-asks _ s some_size in_rdi in_rsi in_rdx in_r10 in_r8 in_r9 =
+    let has_no_file : eqb (r8 s % 2 ^ 32) (2 ^ 32 - 1) ≡ true = yes (omega in_r8) in
+    let isn't_plain : eqb (r10 s) 0x22 ≡ false = ap (λ n. eqb n 0x22) in_r10 in
+    rw (yes in_rdi, positive in_rsi some_size, yes in_rdx, isn't_plain, yes in_r10, has_no_file, yes in_r9)
       (ap (λ n. some (maps n)) in_rsi)
 
 unmap-asks : (image : Image) (s : Registers) {start size : ℕ}
@@ -159,6 +171,12 @@ wanted-means (Shared.to_discard aligned some_size) image s asked names =
 wanted-means Shared.to_exit image s asked names =
     by-number {image = image} s asked 231 (at-word 0 names)
       (ap (λ n. some (ends_process (exited (n % 256)))) (at-word 1 names))
+
+pub stack-means : {size : ℕ} → 0 < size → MeansHere (mmap_words 0x2_0022 size) (maps size)
+stack-means some_size image s asked names =
+    by-number {image = image} s asked 9 (at-word 0 names)
+      (stack-asks image s some_size (at-word 1 names) (at-word 2 names) (at-word 3 names) (at-word 4 names)
+        (at-word 5 names) (at-word 6 names))
 
 pub report-means : (list : ℕ) → MeansHere (report_words list) (finds_transfer (find_report list))
 report-means _ image s asked names =
@@ -301,6 +319,58 @@ pub exits : is_among 231 mapped ≡ true
 unfolding same
 exits = refl
 
+mod _ {abi : Abi arm64_program} {image : Image} {kernel : Kernel (processor_of arm64_program abi)}
+    (pieces : HasPieces image kernel) where
+  -- With these words in its registers, a call asks this kernel for the service.
+  abbrev pub MeansThere : (words : List ℕ) → Service → Type 0
+  MeansThere words service =
+      (s : Registers) (asked : ℕ) → AreNamed words asked s → pieces.serves asked s ≡ some service
+
+  pub means-there : {words : List ℕ} {service : Service} → MeansHere words service → MeansThere words service
+  means-there means s asked names = pieces.knows asked s (means image s asked names)
+
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kernel (processor_of arm64_program abi)}
+    (pieces : HasPieces image kernel) where
+  -- The linker puts `brk #0` where a program goes that has no stack left.
+  abbrev pub kernel_by :
+      HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
+      → linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0
+      → HasKernel arm64_program abi kernel image linked
+  kernel_by has_overflow is_aligned = record {
+    Calls = Own;
+    IsCall = IsRequest image;
+    Means = MeansThere pieces;
+    knows = λ wants. means-there pieces (wanted-means wants);
+    reports = λ list text size _ may.
+        (find_report list, means-there pieces (report-means list),
+          λ bytes small has. finds-report list text size bytes small may has);
+    asks = λ _. true;
+    always_asks = (refl, refl, refl, refl);
+    calls = λ at scratch n from to words s has_code code _ names.
+        gets-there {image = image} at scratch n from to words s has_code code names;
+    skips = λ _ _ _ _ _ _ _ _ never. absurd (false≢true (sym never));
+    serves = λ s pc next words service request at_pc wanted.
+        pieces.at_call s request.asked (ap (pieces_in image) at_pc ∙ request.is_there)
+        ∙ wanted s request.asked request.names;
+    resumes = λ before after pc next words result request at_pc resumed.
+        let it : Resumes (call request.asked) before result after =
+            subst (λ (found : Option Piece). ResumesFrom found before result after)
+              (ap (pieces_in image) at_pc ∙ request.is_there)
+              (pieces.resumes before after result resumed) in
+        (it.goes_on ∙ ap (λ n. n + size_of (call request.asked)) at_pc ∙ sym request.goes_on,
+         it.has_result,
+         λ r survives. let (small, is_kept) = survivor r survives in it.keeps_others (number r) small is_kept);
+    is_not_run = λ rights cpu may_run.
+        pieces.elsewhere cpu.registers
+          (no-piece-runs {image = image} (pieces_in image) (is-map {image = image}) rights cpu may_run);
+    panics = λ s pc is_at at_pc.
+        let (has, aligned) = panic-word {image = image} {at = is_at.at} is_at.has_code is_at.is in
+        pieces.at_trap s panicked (ap (pieces_in image) at_pc ∙ finds-panic pc has aligned);
+    overflows = λ s at_pc.
+        pieces.at_trap s overflowed (ap (pieces_in image) at_pc ∙ finds-overflow _ has_overflow is_aligned);
+  }
+
+-- With one thread.
 mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kernel (processor_of arm64_program abi)}
     (is_linux : kernel ≡ linux_kernel image (pieces_in image)) where
   pub finds-service : (s : Registers) (piece : Piece) → pieces_in image s.pc ≡ some piece
@@ -309,41 +379,8 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kern
       ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is_linux
       ∙ ap (λ found. bind found (λ piece. service_of image piece s)) is
 
-  -- The linker puts `brk #0` where a program goes that has no stack left.
   abbrev pub linux_has_kernel :
       HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
       → linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0
       → HasKernel arm64_program abi kernel image linked
-  linux_has_kernel has_overflow is_aligned = record {
-    Calls = Own;
-    IsCall = IsRequest image;
-    Means = MeansHere;
-    knows = wanted-means;
-    reports = λ list text size _ may.
-        (find_report list, report-means list, λ bytes small has. finds-report list text size bytes small may has);
-    asks = λ _. true;
-    always_asks = (refl, refl, refl, refl);
-    calls = λ at scratch n from to words s has_code code _ names.
-        gets-there {image = image} at scratch n from to words s has_code code names;
-    skips = λ _ _ _ _ _ _ _ _ never. absurd (false≢true (sym never));
-    serves = λ s pc next words service request at_pc wanted.
-        finds-service s (call request.asked) (ap (pieces_in image) at_pc ∙ request.is_there)
-        ∙ wanted image s request.asked request.names;
-    resumes = λ before after pc next words result request at_pc resumed.
-        let it : Resumes (call request.asked) before result after =
-            subst (λ (found : Option Piece). ResumesFrom found before result after)
-              (ap (pieces_in image) at_pc ∙ request.is_there)
-              (subst (λ (own : Kernel (processor_of arm64_program abi)). own.Resumes before result after)
-                is_linux resumed) in
-        (it.goes_on ∙ ap (λ n. n + size_of (call request.asked)) at_pc ∙ sym request.goes_on,
-         it.has_result,
-         λ r survives. let (small, is_kept) = survivor r survives in it.keeps_others (number r) small is_kept);
-    is_not_run = λ rights cpu may_run.
-        ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at cpu.registers) is_linux
-        ∙ requests-are-not-run {abi = abi} {image = image} (pieces_in image) (is-map {image = image}) rights cpu may_run;
-    panics = λ s pc is_at at_pc.
-        let (has, aligned) = panic-word {image = image} {at = is_at.at} is_at.has_code is_at.is in
-        finds-service s (trap panicked) (ap (pieces_in image) at_pc ∙ finds-panic pc has aligned);
-    overflows = λ s at_pc.
-        finds-service s (trap overflowed) (ap (pieces_in image) at_pc ∙ finds-overflow _ has_overflow is_aligned);
-  }
+  linux_has_kernel = kernel_by {linked = linked} (one-thread is_linux)

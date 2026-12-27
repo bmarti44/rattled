@@ -1,0 +1,104 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What ARM64 Linux supplies for the routine that starts a thread.**
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.arm64_linux_routines.specs.Built use IsBuilt
+from Rattle.linux_kernel.specs.Answers use ServesThreads
+from Rattle.arm64_linux_routines.specs.Lemmas.Leaving use passes-by
+from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
+    AreNamed, at-word, gets-to-own, kernel_by, means-there, stack-means
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use R8, R9, Rdx, Rsi
+from Rattle.linux_kernel.specs.Kernel use Piece, call, size_of
+from Rattle.linux_kernel.specs.Lemmas.Laying use on-map
+from Rattle.linux_kernel.specs.Map use is_among, mapped, pieces_in
+from Rattle.linux_kernel.specs.Services use rdi, rsi
+from Rattle.linux_kernel.specs.Threads use Begins, BeginsFrom, thread_service
+from Rattle.runtime.specs.Kernel use StartsThread, same
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.runtime_routines.specs.Threads use HasStarts, HasThreads
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Operations use Builtin, Invocation
+from RattleInstances.Behavior use MayReach
+from RattleThreads.Build use Build, source_in
+from RattleThreads.Kernel use starts_thread
+from RattleThreads.Stubs use has_left
+from native.Bool use eqb, eqb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub starts-a-thread : is_among 56 mapped ≡ true
+unfolding same
+starts-a-thread = refl
+
+pub ends-a-thread : is_among 60 mapped ≡ true
+unfolding same
+ends-a-thread = refl
+
+pub clone-asks : (s : Registers) (asked stack : ℕ) → 16 < stack → AreNamed [ 56, 0x5_0f00, stack ] asked s
+    → thread_service asked s ≡ some starts_thread
+clone-asks s asked stack above names =
+    let has_flags : eqb (rdi s) 0x5_0f00 ≡ true = (eqb-eq-true_iff _ _).1 (at-word 1 names) in
+    let in_rsi : rsi s ≡ stack = at-word 2 names in
+    subst (λ n. thread_service n s ≡ some starts_thread) (sym (at-word 0 names))
+      (rw (has_flags, (ltb-eq-true_iff _ _).1 (omega (in_rsi, above))) refl)
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    (built : IsBuilt interface linked build) where
+  abbrev pub supplied_by : Supplied arm64_program interface linked build
+  supplied_by = record {
+    follows = arm64_follows;
+    kernel = kernel_by {linked = linked} built.pieces built.overflow.0 built.overflow.1;
+    is_for_target = built.is_for_target;
+    has_code = built.has_code;
+    entry = built.entry;
+  }
+
+  unfoldable pub threads-by : ServesThreads built.pieces
+      → ((address n : ℕ) → build.host.image.bytes address ≡ some n → n < 256)
+      → HasThreads arm64_program interface linked build supplied_by.kernel
+  threads-by serves has_bytes = record {
+    Starts = StartsThread;
+    gets_to_start = gets-to-own {image = build.host.image} 56 starts-a-thread;
+    maps_stack = λ some_size. means-there built.pieces (stack-means some_size);
+    clones = λ {stack} above s asked names. serves.starts asked s (clone-asks s asked stack above names);
+    forks = λ parent child pc next words request is_at forks.
+        let (is_clone, begins) : (request.asked ≡ 56) × Begins parent child =
+            subst (λ (found : Option Piece). BeginsFrom found parent child)
+              (ap (pieces_in build.host.image) is_at ∙ request.is_there)
+              (serves.forks parent child forks) in
+        (begins.goes_on ∙ (λ i. is_at i + size_of (call (sym is_clone i))) ∙ sym request.goes_on,
+         begins.has_zero,
+         (begins.keeps_others (number Rdx) omega refl,
+          begins.keeps_others (number R8) omega refl,
+          begins.keeps_others (number R9) omega refl,
+          begins.keeps_others (number Rsi) omega refl));
+    passes = λ at i _ _ registers s has_code is aside can shows next.
+        passes-by {build = build} supplied_by.kernel has_bytes at registers s has_code shows i is aside can next;
+    ends = λ at _ _ registers s has_code code shows.
+        let it = on-map {image = build.host.image} {at = at} 60 code.0 has_code code.1 in
+        has_left (
+          built.pieces.at_call registers 60 (ap (pieces_in build.host.image) shows.is_at ∙ it.is_found)
+          ∙ serves.starts 60 registers refl);
+  }
+
+  -- What a program needs so that it may start threads.
+  pub record Spawns : Type 1 where
+    pub serves : ServesThreads built.pieces
+    pub has_bytes : (address n : ℕ) → build.host.image.bytes address ≡ some n → n < 256
+    pub starts : HasStarts arm64_program interface linked build built.regions
+
+  -- It starts none, or has all of that.
+  abbrev pub MaySpawn : Type 1
+  MaySpawn = ((invocation : Invocation) (asked : ℕ) → ¬ MayReach (source_in build) (Builtin.spawn invocation asked)) ⊎ Spawns

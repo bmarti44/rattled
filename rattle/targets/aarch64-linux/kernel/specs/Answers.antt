@@ -1,0 +1,41 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the proofs about the routines take of a kernel for ARM64 Linux: at each of the runtime's pieces it answers what the piece
+-- asks for. `linux_kernel` does, and so does `threads_kernel`, which starts threads too. Nothing here is trusted.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Kernel use ResumesFrom, call, service_of_call, trap
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use BeginsFrom, thread_service
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleThreads.Kernel use Kernel, Service, ends_process
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub record HasPieces {abi : Abi arm64_program} (image : Image) (kernel : Kernel (processor_of arm64_program abi)) : Type 0 where
+  -- What it does at a call, by x86-64 Linux's number.
+  pub serves : (number : ℕ) → Registers → Option Service
+  pub knows : (number : ℕ) (s : Registers) {service : Service}
+      → service_of_call image number s ≡ some service → serves number s ≡ some service
+  pub at_call : (s : Registers) (number : ℕ) → pieces_in image s.pc ≡ some (call number) → kernel.service_at s ≡ serves number s
+  pub at_trap : (s : Registers) (status : Status) → pieces_in image s.pc ≡ some (trap status)
+      → kernel.service_at s ≡ some (ends_process status)
+  pub elsewhere : (s : Registers) → pieces_in image s.pc ≡ none → kernel.service_at s ≡ none
+  pub resumes : (before after : Registers) (result : ℤ) → kernel.Resumes before result after
+      → ResumesFrom (pieces_in image before.pc) before result after
+  pub goes_back : (before after : Registers) (result : ℤ) → ResumesFrom (pieces_in image before.pc) before result after
+      → kernel.Resumes before result after
+
+-- And of one that has threads.
+pub record ServesThreads {abi : Abi arm64_program} {image : Image} {kernel : Kernel (processor_of arm64_program abi)}
+    (pieces : HasPieces image kernel) : Type 0 where
+  pub starts : (number : ℕ) (s : Registers) {service : Service}
+      → thread_service number s ≡ some service → pieces.serves number s ≡ some service
+  pub forks : (parent child : Registers) → kernel.Forks parent child → BeginsFrom (pieces_in image parent.pc) parent child
+  pub may_fork : (parent child : Registers) → BeginsFrom (pieces_in image parent.pc) parent child → kernel.Forks parent child
