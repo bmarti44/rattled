@@ -3,7 +3,7 @@
 // Changed by the Rattled project: a table is checked once each function has its summary, and
 // covers an allocator that the program sets. A definition may need `#[partial]`. A clause's names
 // that look like others are refused, and so is a constant whose name in `types` isn't its own. The
-// headers list each import that an item hides.
+// headers list each import that an item hides, and the files of specs/.
 
 //! States a crate's items.
 
@@ -54,6 +54,8 @@ pub struct Headers {
     pub earlier: Earlier,
     /// The imports of modules that the code's items hide from its clauses.
     pub hidden_imports: Vec<HiddenImport>,
+    /// The paths of the files in `specs/`, like `Lists/Sorted.antt`.
+    pub spec_files: Vec<String>,
 }
 
 /// `definitions` is what `source` resolved to, and `whole` is its MIR. `solved` has at least each body with a future
@@ -241,6 +243,7 @@ pub fn state(
         statics: source.computed.with_those_of(&[]),
         earlier,
         hidden_imports: Vec::new(),
+        spec_files: paths_of(specs),
     };
     constants::state(&mut headers, &source.computed, below, &mut stated)?;
     constants::scalars::refuse_hidden(source, specs, &headers, &mut stated.values)?;
@@ -675,4 +678,9 @@ fn ends_in(path: syntax::Path<'_>, name: &str) -> bool {
         is_last = segments.element(index).name().as_str() == name;
     }
     is_last
+}
+
+#[never_panics]
+fn paths_of(files: &[antt::File]) -> Vec<String> {
+    files.iter().map(|it| String::from(it.path())).collect()
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a name that the code has, and of a crate below with an error.
+// Changed by the Rattled project: what is said of a name that the code has, of a crate below with an error,
+// and of a module of specs/ that is named like a definition.
 
 //! Adds to antt's errors about a name or an import what only Rattle knows of it.
 
@@ -27,6 +28,10 @@ pub fn explain(mut errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
                 && let Some(advice) = explain_hidden(headers, name, *location)
             {
                 message.push_str(&format!("\n{advice}"));
+            } else if let Some(name) = module_of_specs(message, headers.definitions.krate(), &headers.spec_files) {
+                message.push_str(&format!(
+                    "\n`{name}` is a module there; for what it defines, write `pub from {name} use *`\nif it defines a `{name}` too, rename one of them, since the module hides that"
+                ));
             } else if let Some(name) = hidden_type(message, items) {
                 message.push_str(&format!("\n`{name}` is a variant, so the type is `{name}-Type`"));
             } else if message.contains("the value of `LetBind::Arguments` does not apply") {
@@ -56,6 +61,22 @@ fn missing_name(message: &str) -> Option<&str> {
 fn missing_module(message: &str) -> Option<&str> {
     let (_, rest) = message.split_once("no module, record or data type `")?;
     Some(rest.split_once("` is in scope")?.0)
+}
+
+/// The `X` that antt doesn't find in a module of this crate's `specs/`, if that has a file `X.antt`.
+#[never_panics]
+fn module_of_specs(message: &str, krate: &str, spec_files: &[String]) -> Option<String> {
+    let own = format!("module `Rattle.{krate}.specs");
+    let (_, rest) = message.split_once(own.as_str())?;
+    let (inside, rest) = rest.split_once("` has no `")?;
+    let (name, _) = rest.split_once("` that can be named from here")?;
+    let folder = inside.trim_start_matches('.').replace(".", "/");
+    let file = if folder.is_empty() {
+        format!("{name}.antt")
+    } else {
+        format!("{folder}/{name}.antt")
+    };
+    spec_files.contains(&file).then_some(String::from(name))
 }
 
 /// A crate whose contracts step exported no descriptions, since it leaves its errors to the theorem step.

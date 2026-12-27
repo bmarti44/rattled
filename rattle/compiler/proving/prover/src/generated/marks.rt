@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the `try_` function beside one that may panic.
 
 //! Says which marks would close the goals that need a guarantee which some function doesn't give.
 
@@ -101,6 +102,10 @@ impl WrittenMarks {
             text.push_str(&group.reason(function));
             if let Some(edit) = self.edit_to_promise(plan, function, group.needs) {
                 text.push_str(&format!("  to rule that out, {edit}\n"));
+            } else if !group.needs.ending
+                && let Some(name) = never_panicking_twin(plan, function)
+            {
+                text.push_str(&format!("  call `{name}` instead, which never panics\n"));
             }
         }
         if !is_for_lock
@@ -243,6 +248,19 @@ fn name_of(function: ItemRef<'_>) -> String {
         Some((ty, _)) => format!("`{}::{name}`", ty.name()),
         None => format!("`{name}`"),
     }
+}
+
+/// As `thread::try_sleep` is of `thread::sleep`. What waits for another thread has none, since `try_lock` doesn't wait.
+#[never_panics]
+fn never_panicking_twin(plan: &Plan<'_>, function: ItemRef<'_>) -> Option<String> {
+    let (parent, name) = function.get().path().as_str().rsplit_once("::")?;
+    if matches!(name, "lock" | "read" | "write" | "wait" | "send" | "recv") {
+        return None;
+    }
+    let (name, all) = (format!("try_{name}"), plan.items().all());
+    let path = format!("{parent}::{name}");
+    let twin = all.iter().find(|it| it.path().as_str() == path.as_str())?;
+    plan.summary(twin.id())?.never_panics.then_some(name)
 }
 
 /// For a method of a trait's impl for a named type, that type and how the impl came about.

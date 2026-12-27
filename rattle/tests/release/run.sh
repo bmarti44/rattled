@@ -146,6 +146,15 @@ if rattle-run --only parts-wrong halves 2> err > out || grep -q "after its folde
   fails "halves: its name isn't what is wrong"
 fi
 
+cat > sleeps.rt << 'END'
+#[unconfined]
+fn main() { rest(); }
+#[unconfined]
+#[never_panics]
+fn rest() { std::thread::sleep(std::time::Duration::from_millis(1)); }
+END
+refuses "call \`try_sleep\` instead, which never panics" rattle-run sleeps.rt
+
 refuses "there is no file none.rt" rattle-run none.rt
 # It writes over no source, also one that the program doesn't name.
 echo kept | tee other.rt other.rs other.antt > /dev/null

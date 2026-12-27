@@ -4,7 +4,7 @@
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
 # of what a constant calls, of texts with two meanings, of a static's false invariant, of a loop's
-# turn that joins, and of files made with another target's libraries.
+# turn that joins, of files made with another target's libraries, and of a module of specs/ that is named like a definition.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -65,6 +65,25 @@ step theorem --contracts "$work/contracts"
 echo "fn f(it: &Shape, width: u8, height: u8) requires { it.now ≡ specs.shape.Oblong height width } {} $shape" > "$work/main.rt"
 step contracts "${specs[@]}"
 refused "named fields in order"
+
+# A name that is only a module's: one that defines a `Half` too, which can't be named, and one that defines only `twice`.
+printf 'pub mod Half\npub from Half use *\n' > "$work/Specs.antt"
+for given in "antt Half" "spec Half" "antt twice" "spec twice"; do
+  read -r given defined <<< "$given"
+  printf 'from Prim.Native.Nat use ℕ\nabbrev pub %s : ℕ → ℕ\n%s a = a\n' $defined $defined > "$work/Half.antt"
+  named=specs.Half
+  [ $defined = Half ] || named=specs.Half.twice
+  echo "fn main() -> u8 ensures { $named result ≡ 7 } { 7 }" > "$work/main.rt"
+  step=contracts
+  [ $given = antt ] || step=theorem
+  if ! fails step $step "--$given" "Lib.antt=$work/Specs.antt" "--$given" "Half.antt=$work/Half.antt" ||
+    ! grep -qF '`Half` is a module there; for what it defines, write `pub from Half use *`' "$work/errors" ||
+    ! grep -qF 'if it defines a `Half` too, rename one of them' "$work/errors"; then
+    echo "expected an error about a module, $given $defined"
+    cat "$work/errors"
+    exit 1
+  fi
+done
 
 # The same goes for a module of lemmas/.
 printf 'pub mod Sizes\n' > "$work/Lemmas.antt"

@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of the default tactic, which a crate has without asking, and of
-# the advice about a false goal.
+# the advice about a false goal and about a function that may panic.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -64,6 +64,23 @@ proved '#![total] #[partial] fn g() {} #[partial] fn f() { g() }'
 told '#![total] #[derive(Clone, Copy, PartialEq)] #[partial] struct A(u8); #[derive(Clone, Copy, PartialEq)] struct B(A);' \
   'remove `#[partial]` from `A`'
 but_not 'to let `eq`'
+
+# If the function can't be marked, a `try_` function beside it may do.
+twins='macro_rules! twins { () => { #[partial] fn go() { panic!() } #[partial] #[never_panics] fn try_go() {} } } twins!();'
+told "$twins #[partial] #[never_panics] fn f() { go(); }" 'the contract of `go` lets it panic' 'call `try_go` instead, which never panics'
+told "$twins #[total] fn f() { go(); }" 'the contract of `go` lets it run forever or panic'
+but_not 'call `try_go`'
+# `try_lock` doesn't wait, so it does something else.
+told "${twins//go/lock} #[partial] #[never_panics] fn f() { lock(); }" 'the contract of `lock` lets it panic'
+but_not 'call `try_lock`'
+
+# The advice about a module of specs/ is about this crate's own, and `core` has none of that name.
+printf 'from Prim.Native.Nat use ℕ\nabbrev pub twice : ℕ → ℕ\ntwice a = a\n' > "$work/Half.antt"
+printf 'pub mod Half\nfrom Rattle.core.specs use Half\n' > "$work/Specs.antt"
+proofs=(--spec "Lib.antt=$work/Specs.antt" --spec "Half.antt=$work/Half.antt")
+told 'fn f() {}' 'module `Rattle.core.specs` has no `Half`'
+but_not 'is a module there'
+proofs=()
 
 # A derived drop needs no mark of its own.
 told 'struct A; impl Drop for A { fn drop(&mut self) {} } #[derive(Drop)] struct B(A); #[total] fn f(it: B) {}' 'the derived `B::drop`'
