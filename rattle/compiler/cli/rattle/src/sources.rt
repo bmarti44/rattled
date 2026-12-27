@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it lists what `--explain` found, and refuses an unproved module
-// by its name, and an error of MIR's types names the contracts that may be missing.
+// by its name, and an error of MIR's types names the contracts that may be missing. An `asm fn`'s machine code is
+// refused on another processor.
 
 //! The files that a proving step's errors can be in.
 
@@ -265,6 +266,11 @@ impl<'a> Sources<'a> {
                 Error::NeedsTypeDepth(krate, depth) => format!(
                     "error: `{}` is proved only for a `--max-type-depth` of at least {depth}\n\n",
                     krate.as_str()
+                ),
+                Error::NeedsX86(name) => format!(
+                    "error: the machine code of the `asm fn` `{}` is x86-64's, and this verdict is for `{}`; only a build without a verdict runs the function's body instead\n\n",
+                    name.as_str(),
+                    runtime::TARGET
                 ),
                 Error::NeedsAvx512(name) => format!(
                     "error: `{}` uses AVX-512, so this verdict needs `--processor x86-64-v4+vbmi2+vnni+vpopcntdq` (`processor` in Bazel)\n\n",

@@ -43,7 +43,7 @@ x86-64 has.
 //tests/starting:processor_test
 //tools/gdb/tests:callers_test
 
-== error: the machine code of an `asm fn` is x86-64's, and this target is another
+== error: the machine code of the `asm fn` `..` is x86-64's, and this verdict is for `..`; only a build without a verdict runs the function's body instead
 //examples/ray_tracer/claim:verdict_test
 //examples/ray_tracer/demo:verdict_test
 

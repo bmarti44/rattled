@@ -1051,7 +1051,7 @@ check_asm_identity() {
     local source=asm_identity/src/main.rt body=$'{\n    x\n}'
 
     if [ "$(uname -m)" = aarch64 ]; then
-        fails asm_identity 'machine code for another processor' "is x86-64's, and this target is another"
+        fails asm_identity 'machine code for another processor' "is x86-64's, and this verdict is for \`aarch64-linux\`"
         return
     fi
 

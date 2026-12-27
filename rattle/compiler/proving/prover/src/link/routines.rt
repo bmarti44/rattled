@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target may be unable to run the machine code.
 
 //! What a verdict adds for a program's `asm fn`s. Each one's machine code is a routine of the program.
 
@@ -66,7 +67,7 @@ impl Routines {
         self.kept.iter().map(|it| it.name().clone()).collect()
     }
 
-    /// A build for AVX-512 has all the code, and any other has none that needs it.
+    /// The code is x86-64's. A build for AVX-512 has all of it, and any other has none that needs that.
     #[never_panics]
     pub fn check_processor(&self, allows_avx512: bool) -> Result<(), Vec<Error>> {
         let mut errors = Vec::new();
@@ -76,7 +77,9 @@ impl Routines {
             }
         }
         'linked: for (_, it) in &self.all {
-            if !allows_avx512 && it.item().1.0 {
+            if !runtime::HAS_ASM_FN {
+                errors.push(Error::NeedsX86(it.name().clone()));
+            } else if !allows_avx512 && it.item().1.0 {
                 errors.push(Error::NeedsAvx512(it.name().clone()));
             }
         }

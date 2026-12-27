@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: two of its files differ for each target, and two for each system.
+# Changed by the Rattled project: two of its files differ for each target, and two for each system. It asks `runtime` what the target can run.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -21,6 +21,7 @@ rattle_library(
         "//compiler/backend/abi/tables",
         "//compiler/backend/codegen",
         "//compiler/backend/link",
+        "//compiler/backend/runtime",
         "//compiler/base",
         "//compiler/base/stack",
         "//compiler/base/walk",

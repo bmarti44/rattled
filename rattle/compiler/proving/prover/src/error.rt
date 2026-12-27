@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no clause may have the name that `--explain` is given, and an unproved module's
-// name says so.
+// Changed by the Rattled project: no clause may have the name that `--explain` is given, an unproved module's
+// name says so, and a target may be unable to run an `asm fn`'s machine code.
 
 //! Why a step failed.
 
@@ -91,6 +91,8 @@ pub enum Error {
     NeedsItself(Vec<Chain>),
     /// This crate's theorem is about programs with at least this `max_type_depth`.
     NeedsTypeDepth(Name, u32),
+    /// The build is for another processor than this `asm fn`'s machine code, which is x86-64's.
+    NeedsX86(Name),
     /// The build lacks AVX-512, and this `asm fn`'s crate was proved with it.
     NeedsAvx512(Name),
     /// The build has AVX-512, and this `asm fn`'s crate was proved without it.
