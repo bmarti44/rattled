@@ -410,11 +410,14 @@ count_below (suc limit) test = cond (test limit) 1 0 + count_below limit test
 abbrev pub wanted : (count : ℕ) → ℕ
 wanted count = cond (ltb 0 count && ltb count (2 ^ 31)) count 1
 
--- These sleep there, and are as many as were asked for, or all.
+-- These sleep there, and are as many as were asked for, or all. Linux stops early only once it has woken that many
+-- (`futex_wake` in `kernel/futex/waitwake.c`). Each thread of the system has a number of its own, above 0 and below 2^22
+-- (`PID_MAX_LIMIT` in `include/linux/threads.h`), and sleeps at one place at most. So a wake for 2^22 or more finds fewer, and
+-- wakes all.
 pub record AreWoken (p : Process) (address count : ℕ) (are : ThreadId → Bool) : Type 0 where
   pub sleep : (other : ThreadId) → are other ≡ true → sleeps_at (doing_of p other) address ≡ true
   pub is_enough :
-      (wanted count ≤ count_below p.count are)
+      ((wanted count ≤ count_below p.count are) × (wanted count < 2 ^ 22))
       ⊎ ((other : ThreadId) → sleeps_at (doing_of p other) address ≡ true → are other ≡ true)
 
 abbrev pub wake_up : Process → (are : ThreadId → Bool) → Process
