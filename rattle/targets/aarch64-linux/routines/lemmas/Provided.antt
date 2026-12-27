@@ -216,6 +216,10 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
     report = λ is. at-name "report" (there own-report (has (is_runtime.report is)));
   }
 
+  pub same-calls : (name : String) → has-routines.has_call name ≡ is_wanted wanted name
+  unfolding has-routines
+  same-calls _ = refl
+
   pub has-overflow : {image : Image} → HasCode image linked
       → let address = linked.address (Symbols.Runtime Runtime.Overflow) in
         HasWord image address 0xD420_0000 × (address % 4 ≡ 0)

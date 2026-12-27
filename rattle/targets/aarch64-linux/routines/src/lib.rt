@@ -3,5 +3,10 @@
 
 //! What the runtime's routines do on ARM64 Linux, in the machine with threads. The proofs for all targets ask for a record
 //! of the target's calls, and this gives it. There is no Rattle code, and only a compiler for ARM64 Linux needs it.
+//!
+//! **It isn't finished, even if its test passes.** `has-stubs` in `lemmas/Stubbed.antt` says nothing yet of a program where an
+//! ordinary kernel puts it, near the stack and so above 2^47. `Linked`, `HasText` and `HasRegions`, which it takes, have only
+//! addresses below 2^47, and `user_end` is 2^48. That goes once they say `user_end`. Until then the crate stays out of
+//! `//targets/aarch64-linux:proofs`.
 
 #![total]

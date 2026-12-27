@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The runtime's routines do what MIR asks of them** in every program for ARM64 Linux that the linker makes of its code and the
+-- runtime's object, that asks only for what the model of a process has, and that lies below 2^47. **An ordinary kernel puts it
+-- higher,** which `Linked` and `HasRegions` don't take yet. It is what the theorem about threads wants of a target's runtime.
+--
+-- `is_runtime` is the contract of the crate that writes the object. The premises before it are the linker's and the backend's,
+-- and those after it are what a build tests of the pruned program.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.arm64_linux_routines.specs.Built use IsBuilt, is_named
+from Rattle.arm64_linux_routines.specs.Lemmas.Naming use names-only, starts-none
+from Rattle.arm64_linux_routines.specs.Lemmas.Provided use has-overflow, has-routines, is_wanted, same-calls
+from Rattle.arm64_linux_routines.specs.Lemmas.Routines use runtime_has_stubs
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.base.specs.Item use item_id
+from Rattle.linux_kernel.specs.Kernel use linux_kernel
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Object use IsRuntime, Provides
+from Rattle.runtime_routines.specs.Supplied use HasRegions
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
+from RattleBehavior.Budget use RuntimeConfig
+from RattleDenotation.Program use no_foreign_code
+from RattleFunction.Processor use Routine
+from RattleInstances.Calls use CallOnly
+from RattleLemmas.Text use codes
+from RattleLinux.SystemCalls use linux_calls
+from RattleTarget.Target use the_target
+from RattleThreads.Build use Build, source_in
+from RattleThreads.Stubs use Stubs
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use subst, sym, ◌≡◌
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    {runtime : Object} {wanted : ℕ → Bool} {main : Symbol} {config : RuntimeConfig}
+    -- Where the linker puts things.
+    (is_placed : (name : Runtime) (Code : Fragment) → Provides runtime name Code
+        → HasFragment linked (linked.address (Symbols.Runtime name)) Code)
+    (has_code : HasCode build.host.image linked)
+    (is_entry : (routine : Routine) (symbol : Symbols)
+        → symbol_in interface routine ≡ some symbol
+        → build.host.image.entry routine ≡ some (linked.address symbol))
+    (regions : HasRegions linked build)
+    -- What the program is compiled for.
+    (is_linux : build.host.kernel ≡ linux_kernel build.host.image (pieces_in build.host.image))
+    (is_for_target : build.source.program.declarations.target ≡ the_target)
+    (has_calls : build.source.program.system_calls ≡ linux_calls)
+    (names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ])
+    (is_runtime : IsRuntime wanted main config (reserved_stack build.source.program) runtime)
+    -- What its text names.
+    (has_no_foreign : build.source.program.foreign ≡ no_foreign_code)
+    (asks_only_served : CallOnly is_named false build.source.program.functions)
+    (has_wanted : CallOnly (is_wanted wanted) true build.source.program.functions) where
+  entry : (routine : Routine) {symbol : Symbols}
+      → symbol_in interface routine ≡ some symbol
+      → build.host.image.entry routine ≡ some (linked.address symbol)
+  entry routine {symbol} = is_entry routine symbol
+
+  built : IsBuilt interface linked build
+  built = record {
+    is_linux = is_linux;
+    is_for_target = is_for_target;
+    has_calls = has_calls;
+    has_code = has_code;
+    entry = entry;
+    overflow = has-overflow {interface = interface} is_runtime names_calls is_placed has_code;
+    regions = regions;
+    routines = has-routines is_runtime names_calls is_placed;
+    names_only = λ name operands reached.
+        subst (λ test. is_named name && test ≡ true)
+          (sym (same-calls {interface = interface} is_runtime names_calls is_placed name))
+          (names-only {source = source_in build} (is_wanted wanted) asks_only_served has_wanted has_no_foreign name
+            operands reached);
+    starts_none = starts-none {source = source_in build} asks_only_served has_no_foreign;
+  }
+
+  pub has-stubs : Stubs build
+  has-stubs = runtime_has_stubs built

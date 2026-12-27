@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a build refuses, a program can't reach:** a call that the model of a process doesn't have, and a new thread. And the
+-- linker puts in the routine of each call that is left. A build tests the text of the pruned program for both.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.arm64_linux_routines.specs.Built use is_named
+from RattleDenotation.Operations use Builtin, Invocation
+from RattleDenotation.Program use no_foreign_code
+from RattleInstances.Behavior use MayReach, Source
+from RattleInstances.Calls use CallOnly, calls_only
+from RattleInstances.Proofs.Calls use never_spawns, reaches_only
+from RattleInstances.Proofs.Calls.Trees use ForeignKeeps, no_foreign_keeps
+use RattleLanguage.Syntax as Mir
+from RattleLanguage.Syntax use Statement, assign, block, intrinsic, loop, skip, ◌⨾◌
+from RattleLanguage.Value use Value
+from std.Bool use Bool, and-eq-true_iff, false, true, ◌&&◌
+from std.List use List, []
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+-- ## What it gives
+
+pub names-only : {source : Source} (has_call : (name : String) → Bool)
+    → CallOnly is_named false source.program.functions
+    → CallOnly has_call true source.program.functions
+    → source.program.foreign ≡ no_foreign_code
+    → (name : String) (operands : List Value)
+    → MayReach source (Builtin.system_call name operands)
+    → is_named name && has_call name ≡ true
+names-only has_call names has foreign name operands reached =
+    (and-eq-true_iff _ _).1
+      (reaches_only is_named false names
+          (subst⁻¹ (ForeignKeeps is_named false) foreign (no_foreign_keeps is_named false)) reached,
+        reaches_only has_call true has
+          (subst⁻¹ (ForeignKeeps has_call true) foreign (no_foreign_keeps has_call true)) reached)
+
+pub starts-none : {source : Source}
+    → CallOnly is_named false source.program.functions
+    → source.program.foreign ≡ no_foreign_code
+    → (invocation : Invocation) (asked : ℕ) → ¬ MayReach source (Builtin.spawn invocation asked)
+starts-none names foreign _ _ reached =
+    never_spawns is_named names (subst⁻¹ (ForeignKeeps is_named false) foreign (no_foreign_keeps is_named false)) reached
+
+-- ## Examples
+
+abbrev calls : (name : String) → Statement
+calls name = assign 0 (intrinsic (Mir.system_call name) [])
+
+reads-and-exits : calls_only is_named false (calls "read" ⨾ calls "exit_group" ⨾ skip) ≡ true
+reads-and-exits = refl
+
+reports : calls_only is_named false (calls "report" ⨾ skip) ≡ true
+reports = refl
+
+no-other-program : calls_only is_named false (calls "start_process" ⨾ calls "exit_group" ⨾ skip) ≡ false
+no-other-program = refl
+
+no-spawn : calls_only is_named false (assign 0 (intrinsic Mir.spawn []) ⨾ calls "exit_group" ⨾ skip) ≡ false
+no-spawn = refl
+
+-- Also deep inside.
+no-readv-in-a-loop :
+    calls_only is_named false (calls "read" ⨾ loop (block (calls "readv" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
+no-readv-in-a-loop = refl
