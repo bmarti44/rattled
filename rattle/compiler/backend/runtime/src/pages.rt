@@ -18,7 +18,7 @@ use assembler::Source::{Imm, Reg};
 use assembler::{AluOp, Assembler, Condition, RelativeOp, ShiftOp};
 use object::Code;
 
-/// No mapping can be this large.
+/// The runtime grows no mapping to this size. Only ARM64 Linux could give one, and growing a mapping may always fail.
 pub const ADDRESS_SPACE_BYTES: u64 = 1 << 47;
 
 /// Those bytes, less the first page and the last.

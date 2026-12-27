@@ -1,8 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a routine starts a process, atomic stores have an instruction of their own, the
--- bounds on code are the processor's, the target's file has `Calls`, `StartsThread` and the size of a page, and `Futex`
--- and `Process` have the code that sleeps, wakes and starts a process. What ends in `By` takes the calls as a parameter.
+-- bounds on code are the processor's, the target says where addresses end, its file has `Calls`, `StartsThread` and the
+-- size of a page, and `Futex` and `Process` have the code that sleeps, wakes and starts a process. What ends in `By`
+-- takes the calls as a parameter.
 
 -- The code of each routine. `theory/` shows that it does what the compiler's theorem needs.
 --
@@ -25,6 +26,7 @@ from Rattle.object.types use
 pub from Rattle.runtime.specs.Kernel use Calls
 from Rattle.runtime.specs.Kernel use StartsThread, page_bits, page_rest
 from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length
 from std.List use List, [], ◌∷◌
@@ -181,7 +183,7 @@ RoundsUpToPages = Is (Alu Add Rsi (Imm (pos page_rest))) ▹ RoundsDownToPages
 
 abbrev pub FindsRegionSize : (reserve : ℤ) → Fragment
 FindsRegionSize reserve =
-    Is (MovAbs Rcx (2 ^ 47))
+    Is (MovAbs Rcx address_end)
     ▹ Is (Alu Cmp Rsi (Reg Rcx))
     ▹ Is (Cmov Above Rsi Rcx)
     ▹ LoadsLocalsSize
