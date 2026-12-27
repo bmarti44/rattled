@@ -775,8 +775,9 @@ def litmus(program, name, rng, kinds):
         write(code)
         lines.append("END:")
         columns.append(lines)
-    for t, lines in enumerate(columns):  # labels are common to all threads, and stand beside an instruction
-        columns[t] = [re.sub(r"\b(END|L\d+)\b", lambda m: "P%d%s" % (t, m.group()), it) for it in lines]
+    # Labels are common to all threads, and stand beside an instruction. herd7 takes one that starts with P0 for a thread.
+    for t, lines in enumerate(columns):
+        columns[t] = [re.sub(r"\b(END|L\d+)\b", lambda m: "Q%d%s" % (t, m.group()), it) for it in lines]
         columns[t] = [it + " NOP" if it.endswith(":") else it for it in columns[t]]
     height = max(map(len, columns))
     rows = [" | ".join(c[i] if i < len(c) else "" for c in columns) for i in range(height)]
@@ -795,10 +796,38 @@ def depends_by_value(code):
     return (code[3] if code[0] == "L" else code[2])[2] or depends_by_value(code[4])
 
 
+def known_cases():
+    """A message between two threads, as programs, each with whether the reader may see the flag and an old message."""
+    cases = {}
+    for releases in (False, True):
+        for acquires in (False, True):
+            message, flag, one = number(0), number(1), number(1)
+            writer = ("S", False, message, one, ("S", releases, flag, one, None))
+            reader = ("L", acquires, 0, flag, ("L", False, 1, message, None))
+            cases["K%d%d" % (releases, acquires)] = ((writer, reader), not (releases and acquires))
+    return cases
+
+
+def check_known(found):
+    """Whether herd7's results for the known cases are the ones that everybody knows."""
+    for name, (_, is_weak) in known_cases().items():
+        had = {state[1][:2] for state in found.get(name, ())}
+        due = {(0, 0), (0, 1), (1, 1)} | ({(1, 0)} if is_weak else set())
+        print("known case %s (STLR %s, LDAPR %s): %s" % (name, name[1], name[2], "as it should be" if had == due else
+                                                         "WRONG, %s" % sorted(had)))
+        if had != due:
+            return False
+    return True
+
+
 def write_tests(args):
     rng = random.Random(args.seed)
     os.makedirs(args.litmus, exist_ok=True)
     programs = {}
+    for name, (program, _) in known_cases().items():
+        with open(os.path.join(args.litmus, name + ".litmus"), "w") as out:
+            out.write(litmus(program, name, rng, set()))
+        programs[name] = (program, [])
     while len(programs) < args.count:
         program = any_program(rng, args.most)
         if rng.random() < 0.5:  # without ordered accesses there is more to see
@@ -851,6 +880,8 @@ def compare(args):
                 found[name].add(tuple(tuple(int(values["%d:X%d" % (t, r)]) for r in range(REGISTERS))
                                       for t in range(len(programs[name])))
                                 + (tuple(int(values[n]) for n in NAMES[:PLACES]),))
+    if not check_known(found):
+        sys.exit("herd7 doesn't read these programs as we do, so its other results say nothing")
     drop = frozenset([args.drop] if args.drop else [])
     jobs = [(name, programs[name], states, drop) for name, states in found.items() if states]
     with multiprocessing.Pool(args.jobs) as pool:

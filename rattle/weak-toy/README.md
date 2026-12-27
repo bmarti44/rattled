@@ -61,3 +61,5 @@ Call a plain load *early* if its bound is above `acquired`: it read another thre
 **A race.** Say a load L of thread t with bound M is early. Its first cause reads write M of another thread u. Replay up to M, but hold back whichever of the two comes first to its access, L or the store of M, until the other one is there. That state has a clash, since L is plain. Only one thing can go wrong: some thread needs a write below M that the held thread makes later. That one is plain, because each later release of the held thread has a number above M. So hold the thread at that store instead, until its reader comes: a clash as well, unless the same happens again, further along in that thread. It has finitely many steps.
 
 **Without early loads** the same replay up to the last write ends with the right registers everywhere.
+
+[KERNEL.md](KERNEL.md) says what gives the order when a thread's stack changes hands.

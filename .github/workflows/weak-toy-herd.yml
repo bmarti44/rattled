@@ -49,14 +49,15 @@ jobs:
           cd rattle/weak-toy
           python3 -B search.py --litmus "$RUNNER_TEMP/tests" --count 6000 --seed 5
           cd "$RUNNER_TEMP"
-          # herd7 takes a label that starts with `P0` for a thread.
-          find tests -name '*.litmus' -exec sed -E -i 's/\bP([0-9])END\b/E\1/g; s/\bP([0-9])L([0-9]+)\b/L\1\2/g' {} +
-          opam exec --switch=herd -- herd7 -model aarch64.cat tests/T00000.litmus tests/T00001.litmus
+          opam exec --switch=herd -- herd7 -model aarch64.cat tests/K00.litmus tests/K11.litmus
           find tests -name '*.litmus' | sort | xargs -P 4 -n 50 sh -c \
             'opam exec --switch=herd -- timeout 900 herd7 -model aarch64.cat "$@" > "out.$$" 2> "err.$$"' sh || true
           cat out.* > log
           echo "Warnings:"; cat err.* | sed -E 's/T[0-9]{5}/T/; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -12 | cut -c1-300
           cd "$GITHUB_WORKSPACE/rattle/weak-toy"
-          for rule in "" chosen handed latest bounds known acquired "loads wait"; do
-            python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 ${rule:+--drop "$rule"} || true
+          status=0
+          python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 || status=$?
+          for rule in chosen handed latest bounds known acquired "loads wait"; do
+            python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 --drop "$rule" || true
           done
+          exit $status
