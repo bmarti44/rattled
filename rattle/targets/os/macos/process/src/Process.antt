@@ -367,6 +367,11 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
           })
       → OwnStep p map after
   -- With any error: ENOMEM, or EINVAL for a size near 2^64 or of 0.
+  --
+  -- For this and `refuses_protect`: a call that fails sets `errno` to the kernel's error, which isn't 0. XNU raises the
+  -- carry flag only for an error other than 0 (`bsd/dev/arm/systemcalls.c`, `arm_prepare_u64_syscall_return`), and only then
+  -- does libSystem's stub (`libsyscall/custom/SYS.h`) go to `cerror_nocancel`, which stores that number and returns -1
+  -- (`libsyscall/custom/errno.c`).
   refuses_map : {after : Process} (error : ℕ)
       → (reg p.registers 2 % 2 ^ 32 ≡ 3) → (reg p.registers 3 % 2 ^ 32 ≡ 0x1002) → (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1)
       → (reg p.registers 5 ≡ 0)
@@ -421,6 +426,7 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → (reg p.registers 0 % page_bytes ≡ 0) → (reg p.registers 1 ≡ page_bytes) → (reg p.registers 2 % 2 ^ 32 ≡ 0)
       → is_apart p [ range (reg p.registers 0) page_bytes ] ≡ true
       → is_own p (reg p.registers 0 / page_bytes) ≡ true
+      → (0 < error) → (error < 4096)
       → Returns p p.bytes (some error) after
       → int_from after ≡ 2 ^ 32 - 1
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })

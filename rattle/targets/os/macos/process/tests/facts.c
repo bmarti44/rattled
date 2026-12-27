@@ -129,6 +129,11 @@ int main(void) {
         refuses &= (uintptr_t)map(sizes[i]) == ~0ul && 0 < errno && errno < 4096;
     }
     check(refuses, "`mmap` refuses with -1, and an `errno` below 4096");
+    errno = 0;
+    int is_gone = mprotect((void *)pages, PAGE, PROT_NONE) == -1 && 0 < errno && errno < 4096;
+    errno = 0;
+    int is_odd = mprotect((void *)(pages + 2 * PAGE + 1), PAGE, PROT_NONE) == -1 && 0 < errno && errno < 4096;
+    check(is_gone && is_odd, "`mprotect` refuses a page that is gone, and an address inside a page, with -1 and an `errno` that isn't 0");
 
     // Waiting
     uint32_t word = 5;
