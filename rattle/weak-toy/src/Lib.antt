@@ -10,3 +10,4 @@ pub mod Statement
 pub mod Basics
 pub mod Trace
 pub mod Order
+pub mod Buffer

@@ -1,0 +1,427 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What waits in a thread's buffer when all writes up to some number have landed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, no_patch, patched, through
+from RattleThreads.Proofs.Landing.Facts use eqb_differs, eqb_same, patched_at, patched_off, same_or_not
+from WeakToy.Code use Code
+from WeakToy.Order use Grows, Sane, grows, handed_or_stored, starts_sane, stays_sane, stored
+from WeakToy.Ordered use only_at
+from WeakToy.Trace use Does, Trace
+from WeakToy.Weak use Local, Writes, begins_alone
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub blank : Store
+blank = record { patch = no_patch; is_unordered = true }
+
+pub data AllBlank : List Store → Type 0 where
+  no_more : AllBlank []
+  one_more : {rest : List Store} → AllBlank rest → AllBlank (blank ∷ rest)
+
+blank_last : {list : List Store} → AllBlank list → AllBlank (list ++ [ blank ])
+blank_last no_more = one_more no_more
+blank_last (one_more rest) = one_more (blank_last rest)
+
+through_last : (list : List Store) (last : Store) (ram : ℕ → ℕ) (place : ℕ)
+    → through (list ++ [ last ]) ram place ≡ patched last.patch (through list ram) place
+through_last [] _ _ _ = refl
+through_last (first ∷ rest) last ram place = through_last rest last (patched first.patch ram) place
+
+abbrev pub touches : (place : ℕ) → List Store → Bool
+touches place = any (λ (it : Store). is_some (it.patch place))
+
+neither : (one : Bool) {two three : Bool}
+    → one || two ≡ false
+    → (two ≡ false → three ≡ false)
+    → one || three ≡ false
+neither true never _ = never
+neither false it then = then it
+
+touches_last : (place : ℕ) (list : List Store) (last : Store)
+    → touches place list ≡ false
+    → is_some (last.patch place) ≡ false
+    → touches place (list ++ [ last ]) ≡ false
+touches_last _ [] _ _ empty = rw empty refl
+touches_last place (first ∷ rest) last empty also =
+    neither (is_some (first.patch place)) empty (λ it. touches_last place rest last it also)
+
+joined_twice : (a b c : List Store) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+joined_twice [] _ _ = refl
+joined_twice (first ∷ rest) b c = ap (first ∷◌) (joined_twice rest b c)
+
+mod _ (writes : Writes) (id : ThreadId) (trace : Trace writes id) (code : Code)
+    (begin : trace.first ≡ begins_alone code) where
+  abbrev at : ℕ → Local
+  at = trace.at
+
+  abbrev place_of : ℕ → ℕ
+  place_of n = (writes.numbered n).place
+
+  begins_at : trace.at 0 ≡ begins_alone code
+  begins_at = trace.starts ∙ begin
+
+  abbrev step : (i : ℕ) → i < trace.len → Does writes id (trace.at i) (trace.read i) (trace.at (suc i))
+  step i below = trace.does i below
+
+  pub sane_at : (i : ℕ) → i ≤ trace.len → Sane writes id (trace.at i)
+  sane_at zero _ = subst⁻¹ (Sane writes id) begins_at (starts_sane writes id code)
+  sane_at (suc i) below = stays_sane writes id (sane_at i (omega below)) (step i below)
+
+  no_growth : (now : Local) → Grows writes id now now
+  no_growth _ = record { acquired = omega; chosen = omega; latest = omega; made = λ _ it. it; }
+
+  pub grown : (i j : ℕ) → i ≤ j → j ≤ trace.len → Grows writes id (trace.at i) (trace.at j)
+  grown i zero below _ = subst⁻¹ (λ x. Grows writes id (at i) (at x)) (omega below) (no_growth (at i))
+  grown i (suc j) below ends =
+      let cases : (i ≤ j) ⊎ (suc j ≡ i) = omega below in
+      elim cases [
+        | inl it ↦
+            let before = grown i j it (omega ends) in
+            let last = grows writes id (step j ends) in
+            record {
+              acquired = omega (before.acquired, last.acquired);
+              chosen = omega (before.chosen, last.chosen);
+              latest = omega (before.latest, last.latest);
+              made = λ m is_made. last.made m (before.made m is_made);
+            }
+        | inr same ↦ subst⁻¹ (λ x. Grows writes id (at i) (at x)) same (no_growth (at i))
+      ]
+
+  none_made : (n : ℕ) → (trace.at 0).made n ≡ true → ⊥
+  none_made n made = false≢true (sym (ap (λ (it : Local). it.made n) begins_at) ∙ made)
+
+  mod _ (limit : ℕ) where
+    -- A thread's buffer after some of its steps. A write that has landed may leave an empty store behind.
+    pub data Waits (time : ℕ) : ℕ → List Store → Type 0 where
+      nothing : Waits time 0 []
+      passes : {i : ℕ} {buffer : List Store}
+          → Waits time i buffer
+          → ((n : ℕ) → (trace.at (suc i)).made n ≡ true → ((trace.at i).made n ≡ true) ⊎ n ≤ time)
+          → (leaves_blank : Bool)
+          → Waits time (suc i) (cond leaves_blank (buffer ++ [ blank ]) buffer)
+      adds : {i : ℕ} {buffer : List Store}
+          → Waits time i buffer
+          → (n value : ℕ)
+          → time < n
+          → (trace.at (suc i)).made n ≡ true
+          → ¬ ((trace.at i).made n ≡ true)
+          → ((trace.at (suc i)).handed (writes.numbered n).place < limit → value ≡ (writes.numbered n).value)
+          → (may_pass : Bool)
+          → (may_pass ≡ true) ⊎ ((m : ℕ) → (trace.at i).made m ≡ true → m < n)
+          → Waits time (suc i)
+              (buffer
+                ++ [ record { patch = only_at (writes.numbered n).place value; is_unordered = may_pass } ])
+
+    -- What the thread itself finds at a place: its last store there if that waits, or else what memory has.
+    pub data Finds (time i : ℕ) (buffer : List Store) (place : ℕ) : Type 0 where
+      in_memory :
+          ((m : ℕ) → (trace.at i).made m ≡ true → (writes.numbered m).place ≡ place → m ≤ time)
+          → ((ram : ℕ → ℕ) → through buffer ram place ≡ ram place)
+          → Finds time i buffer place
+      in_buffer : (n : ℕ)
+          → time < n
+          → (trace.at i).made n ≡ true
+          → (writes.numbered n).place ≡ place
+          → ((m : ℕ) → (trace.at i).made m ≡ true → (writes.numbered m).place ≡ place → m ≤ n)
+          → ((trace.at i).handed place < limit
+              → (ram : ℕ → ℕ) → through buffer ram place ≡ (writes.numbered n).value)
+          → Finds time i buffer place
+
+    blank_shows : (leaves : Bool) (buffer : List Store) (ram : ℕ → ℕ) (place : ℕ)
+        → through (cond leaves (buffer ++ [ blank ]) buffer) ram place ≡ through buffer ram place
+    blank_shows true buffer ram place = through_last buffer blank ram place
+    blank_shows false _ _ _ = refl
+
+    pub finds : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → (place : ℕ) → Finds time i buffer place
+    finds nothing _ _ = in_memory (λ m made _. absurd (none_made m made)) λ _. refl
+    finds {time} (passes {i} {buffer} before quiet leaves) below place =
+        let did = step i below in
+        let sane = sane_at i (omega below) in
+        elim (finds before (omega below) place) [
+          | in_memory all_in shows ↦
+              in_memory (λ m made there. elim (quiet m made) [ inl it ↦ all_in m it there | inr it ↦ it ])
+                λ ram. blank_shows leaves buffer ram place ∙ shows ram
+          | in_buffer n late made there newest shows ↦
+              let same_handed : (at (suc i)).handed place ≡ (at i).handed place =
+                elim (handed_or_stored writes id did sane place) [
+                  | inl same ↦ same
+                  | inr (k, is_made, is_new, also) ↦ elim (quiet k is_made) [
+                    | inl never ↦ absurd (is_new never)
+                    | inr landed ↦
+                        absurd (omega ((stored writes id did k is_made is_new).above_known, landed, late,
+                            subst (λ x. n ≤ (at i).known x) (there ∙ sym also) (sane.is_known n made)))
+                  ]
+                ] in
+              in_buffer n late ((grows writes id did).made n made) there
+                (λ m it also. elim (quiet m it) [
+                  | inl is_old ↦ newest m is_old also
+                  | inr landed ↦ omega (landed, late)
+                ])
+                λ low ram.
+                  blank_shows leaves buffer ram place ∙ shows (subst (λ x. x < limit) same_handed low) ram
+        ]
+    finds {time} (adds {i} {buffer} before n value late made is_new is_right may_pass _) below place =
+        let did = step i below in
+        let sane = sane_at i (omega below) in
+        let it = stored writes id did n made is_new in
+        let last : Store = record { patch = only_at (place_of n) value; is_unordered = may_pass } in
+        elim (same_or_not place (place_of n)) [
+          | inl same ↦
+              in_buffer n late made (sym same)
+                (λ m is_made there. elim (it.others_made m is_made) [
+                  | inl is_old ↦
+                      omega (subst (λ x. m ≤ (at i).known x) (there ∙ same) (sane.is_known m is_old),
+                        it.above_known)
+                  | inr is ↦ omega is
+                ])
+                λ low ram.
+                  through_last buffer last ram place
+                  ∙ patched_at last.patch (through buffer ram) place
+                      (ap (λ test. cond test (some value) none) (eqb_same same))
+                  ∙ is_right (subst (λ x. (at (suc i)).handed x < limit) same low)
+          | inr differs ↦
+              let same_handed = it.others_handed place differs in
+              let shown : (ram : ℕ → ℕ)
+                  → through (buffer ++ [ last ]) ram place ≡ through buffer ram place = λ ram.
+                through_last buffer last ram place
+                ∙ patched_off last.patch (through buffer ram) place
+                    (ap (λ test. cond test (some value) none) (eqb_differs differs)) in
+              let old : (m : ℕ) → (at (suc i)).made m ≡ true → place_of m ≡ place → (at i).made m ≡ true =
+                λ m is_made there. elim (it.others_made m is_made) [
+                  | inl is_old ↦ is_old
+                  | inr is ↦ absurd (differs (sym there ∙ ap place_of is))
+                ] in
+              elim (finds before (omega below) place) [
+                | in_memory all_in shows ↦
+                    in_memory (λ m is_made there. all_in m (old m is_made there) there)
+                      λ ram. shown ram ∙ shows ram
+                | in_buffer k waits is_made there newest shows ↦
+                    in_buffer k waits ((grows writes id did).made k is_made) there
+                      (λ m also at_place. newest m (old m also at_place) at_place)
+                      λ low ram. shown ram ∙ shows (subst (λ x. x < limit) same_handed low) ram
+              ]
+        ]
+
+    -- ## The next write lands
+
+    pub waits_on : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → ¬ ((trace.at i).made (suc time) ≡ true)
+        → Waits (suc time) i buffer
+    waits_on nothing _ _ = nothing
+    waits_on (passes {i} before quiet leaves) below never =
+        passes (waits_on before (omega below) λ it. never ((grows writes id (step i below)).made _ it))
+          (λ n made. elim (quiet n made) [ inl it ↦ inl it | inr it ↦ inr (omega it) ]) leaves
+    waits_on {time} (adds {i} before n value late made is_new is_right may_pass order) below never =
+        let differs : n ≢ suc time = λ same. never (subst (λ x. (at (suc i)).made x ≡ true) same made) in
+        adds (waits_on before (omega below) λ it. never ((grows writes id (step i below)).made _ it)) n value
+          (omega (late, differs)) made is_new is_right may_pass order
+
+    pub all_landed : (time i : ℕ) → i ≤ trace.len
+        → ((m : ℕ) → (trace.at i).made m ≡ true → m ≤ time)
+        → Waits time i []
+    all_landed _ zero _ _ = nothing
+    all_landed time (suc i) below all =
+        passes (all_landed time i (omega below) λ m it. all m ((grows writes id (step i below)).made m it))
+          (λ m it. inr (all m it)) false
+
+    blanks_stay : (leaves : Bool) {list : List Store}
+        → AllBlank list
+        → AllBlank (cond leaves (list ++ [ blank ]) list)
+    blanks_stay true it = blank_last it
+    blanks_stay false it = it
+
+    pub only_blanks : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → ((m : ℕ) → (trace.at i).made m ≡ true → m ≤ time)
+        → AllBlank buffer
+    only_blanks nothing _ _ = no_more
+    only_blanks (passes {i} before _ leaves) below all =
+        blanks_stay leaves
+          (only_blanks before (omega below) λ m it. all m ((grows writes id (step i below)).made m it))
+    only_blanks (adds _ n _ late made _ _ _ _) _ all = absurd (omega (late, all n made))
+
+    apart_stays : (leaves : Bool) (list : List Store) (place : ℕ)
+        → touches place list ≡ false
+        → touches place (cond leaves (list ++ [ blank ]) list) ≡ false
+    apart_stays true list place it = touches_last place list blank it refl
+    apart_stays false _ _ it = it
+
+    apart_from : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → (place : ℕ)
+        → ((m : ℕ) → (trace.at i).made m ≡ true → (writes.numbered m).place ≡ place → m ≤ time)
+        → touches place buffer ≡ false
+    apart_from nothing _ _ _ = refl
+    apart_from (passes {i} {buffer} before _ leaves) below place all =
+        apart_stays leaves buffer place
+          (apart_from before (omega below) place λ m it. all m ((grows writes id (step i below)).made m it))
+    apart_from (adds {i} {buffer} before n value late made _ _ may_pass _) below place all =
+        let differs : ¬ (place ≡ place_of n) = λ same. absurd (omega (late, all n made (sym same))) in
+        touches_last place buffer (record { patch = only_at (place_of n) value; is_unordered = may_pass })
+          (apart_from before (omega below) place λ m it. all m ((grows writes id (step i below)).made m it))
+          (ap (λ test. is_some (cond test (some value) none)) (eqb_differs differs))
+
+    -- Where the write stands in its buffer, and what the buffer is once it has landed.
+    pub record Lands (time i : ℕ) (buffer : List Store) : Type 0 where
+      pub older : List Store
+      pub newer : List Store
+      pub value : ℕ
+      pub may_pass : Bool
+      pub is_buffer :
+          buffer
+          ≡ older
+            ++ record { patch = only_at (writes.numbered (suc time)).place value; is_unordered = may_pass }
+            ∷ newer
+      pub is_right : value ≡ (writes.numbered (suc time)).value
+      pub how :
+          ((may_pass ≡ true) × (touches (writes.numbered (suc time)).place older ≡ false)
+            × Waits (suc time) i (older ++ blank ∷ newer))
+          ⊎ (AllBlank older × Waits (suc time) i newer)
+
+    longer : {time i : ℕ} {buffer : List Store} (last : Store)
+        → Lands time i buffer
+        → ((list : List Store) → Waits (suc time) i list → Waits (suc time) (suc i) (list ++ [ last ]))
+        → Lands time (suc i) (buffer ++ [ last ])
+    longer {time} {i} last it grow = record {
+      older = it.older;
+      newer = it.newer ++ [ last ];
+      value = it.value;
+      may_pass = it.may_pass;
+      is_buffer =
+          ap (λ (list : List Store). list ++ [ last ]) it.is_buffer
+          ∙ joined_twice it.older
+              (record {
+                  patch = only_at (writes.numbered (suc time)).place it.value;
+                  is_unordered = it.may_pass;
+                }
+              ∷ it.newer)
+              [ last ];
+      is_right = it.is_right;
+      how = elim it.how [
+        | inl (may, apart, rest) ↦ inl (may, apart,
+            subst (Waits (suc time) (suc i)) (joined_twice it.older (blank ∷ it.newer) [ last ]) (grow _ rest))
+        | inr (blanks, rest) ↦ inr (blanks, grow _ rest)
+      ];
+    }
+
+    lands_later : (leaves : Bool) {time i : ℕ} {list : List Store}
+        → Lands time i list
+        → ((n : ℕ) → (trace.at (suc i)).made n ≡ true → ((trace.at i).made n ≡ true) ⊎ n ≤ suc time)
+        → Lands time (suc i) (cond leaves (list ++ [ blank ]) list)
+    lands_later true it quiet = longer blank it λ _ rest. passes rest quiet true
+    lands_later false it quiet = record {
+      older = it.older;
+      newer = it.newer;
+      value = it.value;
+      may_pass = it.may_pass;
+      is_buffer = it.is_buffer;
+      is_right = it.is_right;
+      how = elim it.how [
+        | inl (may, apart, rest) ↦ inl (may, apart, passes rest quiet false)
+        | inr (blanks, rest) ↦ inr (blanks, passes rest quiet false)
+      ];
+    }
+
+    pub lands : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → (trace.at i).made (suc time) ≡ true
+        → suc time < limit
+        → Lands time i buffer
+    lands nothing _ made _ = absurd (none_made _ made)
+    lands {time} (passes {i} before quiet leaves) below made low =
+        let was : (at i).made (suc time) ≡ true =
+          elim (quiet (suc time) made) [ inl it ↦ it | inr never ↦ absurd (omega never) ] in
+        lands_later leaves (lands before (omega below) was low)
+          λ n it. elim (quiet n it) [ inl is_old ↦ inl is_old | inr landed ↦ inr (omega landed) ]
+    lands {time} (adds {i} {buffer} before n value late made is_new is_right may_pass order) below has low =
+        let did = step i below in
+        let sane = sane_at i (omega below) in
+        let it = stored writes id did n made is_new in
+        elim (it.others_made (suc time) has) [
+          | inl was ↦
+              let differs : n ≢ suc time = λ same. is_new (subst⁻¹ (λ x. (at i).made x ≡ true) same was) in
+              longer (record { patch = only_at (place_of n) value; is_unordered = may_pass })
+                (lands before (omega below) was low)
+                λ _ rest. adds rest n value (omega (late, differs)) made is_new is_right may_pass order
+          | inr is ↦
+              let never : ¬ ((at i).made (suc time) ≡ true) = λ was.
+                is_new (subst (λ x. (at i).made x ≡ true) is was) in
+              record {
+                older = buffer;
+                newer = [];
+                value = value;
+                may_pass = may_pass;
+                is_buffer =
+                    ap
+                      (λ (x : ℕ).
+                        buffer ++ [ record { patch = only_at (place_of x) value; is_unordered = may_pass } ])
+                      (sym is);
+                is_right =
+                    is_right (omega (it.above_handed, is, low)) ∙ ap (λ x. (writes.numbered x).value) (sym is);
+                how = elim order [
+                  | inl may ↦ inl (may,
+                      apart_from before (omega below) (place_of (suc time)) (λ m was there.
+                          omega (is, it.above_known,
+                            subst (λ x. m ≤ (at i).known x) (there ∙ ap place_of is) (sane.is_known m was))),
+                      passes (waits_on before (omega below) never)
+                        (λ m is_made. elim (it.others_made m is_made) [
+                          | inl was ↦ inl was
+                          | inr same ↦ inr (omega (same, is))
+                        ]) true)
+                  | inr all ↦ inr (
+                      only_blanks before (omega below) (λ m was. omega (is, all m was)),
+                      all_landed (suc time) (suc i) below λ m is_made. elim (it.others_made m is_made) [
+                        | inl was ↦ omega (is, all m was)
+                        | inr same ↦ omega (same, is)
+                      ])
+                ];
+              }
+        ]
+
+    waiting_stays : (leaves : Bool) {list : List Store}
+        (older : List Store) (it : Store) (newer : List Store)
+        → list ≡ older ++ it ∷ newer
+        → cond leaves (list ++ [ blank ]) list ≡ older ++ it ∷ cond leaves (newer ++ [ blank ]) newer
+    waiting_stays true older it newer same =
+        ap (λ (list : List Store). list ++ [ blank ]) same ∙ joined_twice older (it ∷ newer) [ blank ]
+    waiting_stays false _ _ _ same = same
+
+    -- A write that hasn't landed is in the buffer.
+    pub is_waiting : {time i : ℕ} {buffer : List Store}
+        → Waits time i buffer
+        → i ≤ trace.len
+        → (n : ℕ) → (trace.at i).made n ≡ true → time < n
+        → (older : List Store) × (it : Store) × (newer : List Store) × (buffer ≡ older ++ it ∷ newer)
+          × (is_some (it.patch (writes.numbered n).place) ≡ true)
+    is_waiting nothing _ n made _ = absurd (none_made n made)
+    is_waiting (passes {i} {buffer} before quiet leaves) below n made late =
+        let was : (at i).made n ≡ true =
+          elim (quiet n made) [ inl it ↦ it | inr landed ↦ absurd (omega (landed, late)) ] in
+        let (older, it, newer, same, has) = is_waiting before (omega below) n was late in
+        (older, it, cond leaves (newer ++ [ blank ]) newer, waiting_stays leaves older it newer same, has)
+    is_waiting (adds {i} {buffer} before k value _ made is_new _ may_pass _) below n is_made late =
+        let last : Store = record { patch = only_at (place_of k) value; is_unordered = may_pass } in
+        elim ((stored writes id (step i below) k made is_new).others_made n is_made) [
+          | inl was ↦
+              let (older, it, newer, same, has) = is_waiting before (omega below) n was late in
+              (older, it, newer ++ [ last ],
+                ap (λ (list : List Store). list ++ [ last ]) same ∙ joined_twice older (it ∷ newer) [ last ], has)
+          | inr is ↦ (buffer, last, [], refl,
+              ap (λ test. is_some (cond test (some value) none)) (eqb_same (ap place_of is)))
+        ]

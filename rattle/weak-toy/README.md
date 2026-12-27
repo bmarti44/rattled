@@ -3,6 +3,8 @@
 
 # Does ARM's order explain itself by x86's, without data races?
 
+What it costs to order every load instead stands in [LOADS.md](LOADS.md).
+
 An experiment, outside every build. `src/Statement.antt` says: if no run of a program on the machine with store buffers (`src/Ordered.antt`, over the buffers of `threads`) has a data race, then every run that `src/Weak.antt` allows ends as some run on that machine does. Plain loads and stores would then need no barrier on ARM.
 
 ## Why `Weak` allows at least what ARM does
@@ -24,7 +26,11 @@ A load waits for nothing that its address depends on. Arm orders the two if the 
 
 A load of a store that the same thread makes later isn't refused by its own step. But then `known` refuses that store, and so `all_made` the run.
 
-`search.py` has compare-exchanges as well (`casal`), which `src/` doesn't. There a clash counts one as a write only if it would succeed. They need one more of Arm's rules: `casal` reads after each earlier `stlr` of its thread has landed (`[Exp & W & L]; po; [Exp & R & A]` in `bob`). Without it, one that fails is no fence, and the search finds a store buffer's result that x86 doesn't have.
+**The theorem says nothing about updates.** `src/` has no compare-exchange, no swap and no fence. `search.py` has compare-exchanges (`casal`), and what they would add is this:
+- A new step in both machines. In the ordered one it needs an empty buffer.
+- A clash counts one as a write only if it would succeed. Otherwise a failed one beside a plain load would be a race, and the library does that.
+- `casal` reads after each earlier `stlr` of its thread has landed (`[Exp & W & L]; po; [Exp & R & A]` in `bob`). Without that rule, one that fails is no fence, and the search finds a store buffer's result that x86 doesn't have.
+- After one that succeeds, all later accesses come after its write, and no other write to the place comes between its read and its write.
 
 `Weak` leaves out what else Arm orders (addresses of loads, `LDAR` after `STLR`, barriers, updates), so it allows more. It has no accesses of several bytes, no updates and no endless runs. Those come after the experiment.
 
