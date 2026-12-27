@@ -4,5 +4,4 @@
 
 -- The files here still find it under this name.
 
-pub from Rattle.runtime_routines.specs.Lemmas.Memory.Locals use
-    FitsRoom, needed_size
+pub from Rattle.runtime_routines.specs.Lemmas.Memory.Locals use FitsRoom, needed_size

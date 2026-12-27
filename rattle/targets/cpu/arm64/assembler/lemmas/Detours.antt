@@ -15,7 +15,7 @@ from Rattle.object.types use
 from RattleLemmas.Proofs.Quantifiers use All-cons, All-head, All-nil, All-tail
 from RattleLemmas.Quantifiers use All
 from native.List use get_or, length
-from std.Bool use false, true
+from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, ◌≡◌
@@ -78,6 +78,10 @@ one_is_near (_ ∷ _) zero _ _ near = grind_qf only near
 one_is_near (_ ∷ rest) (suc k) default is_index near =
     grind_qf only (one_is_near rest k default omega near)
 
+-- Its instructions are words.
+abbrev pub needs_words : Bool
+needs_words = true
+
 mod _ {image : Linked} {base : ℕ} (code : Code) where
   pub loaded_directly :
       (image.start ≤ base) × (base + length code.bytes ≤ image.end)
@@ -98,6 +102,19 @@ mod _ {image : Linked} {base : ℕ} (code : Code) where
           (all_direct base code.relocations) has_text;
     reaches = λ k default is_index near _. are_close k default is_index near;
   }
+
+  -- Proofs for all processors use this one, which each of them has.
+  pub loaded_in_reach :
+      (image.start ≤ base) × (base + length code.bytes ≤ image.end)
+      → (needs_words ≡ true → (base % 4 ≡ 0) × (length code.bytes % 4 ≡ 0))
+      → HasText image.text base (relocate image.address base code.relocations code.bytes)
+      → All
+          (λ r.
+            is_near r.field ≡ true
+            → IsInReach (base + r.offset + width r.field) (image.address r.target))
+          code.relocations
+      → IsLoaded image base code
+  loaded_in_reach is_inside are_words = loaded_directly is_inside (are_words refl)
 
   pub has_plain_text :
       IsLoaded image base code

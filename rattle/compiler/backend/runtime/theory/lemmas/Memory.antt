@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what Linux loaded is in a file of its own.
 
 -- The loaded executable's memory.
 
@@ -14,3 +15,4 @@ pub mod Pointers
 pub mod Lists
 pub mod Items
 pub mod File
+pub mod Linux

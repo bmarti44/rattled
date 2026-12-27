@@ -51,7 +51,8 @@ mod _ (mapped : Mapped) where
       → IsLoaded (linked_of mapped) (address_of mapped symbol) code
   is_loaded {code} it =
       subst (λ own. IsLoaded (linked_of mapped) (address_of mapped own) code) it.has_symbol
-        (code_is_loaded mapped code (is_item it) it.has_contents)
+        (code_is_loaded mapped code (is_item it) it.has_contents
+          λ never. absurd (cc only never))
 
   pub are_apart : {a b : Symbol} {first second : Contents}
       → Defines (items mapped) a first

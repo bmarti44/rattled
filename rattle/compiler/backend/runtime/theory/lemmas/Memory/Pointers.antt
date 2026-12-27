@@ -5,5 +5,4 @@
 -- The files here still find it under this name.
 
 pub from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use
-    Misses, PointerFits, Spans, all_miss, entries_at, entries_of, filling_is_pointwise,
-    lists_items, others_miss, pointers_miss, stored_is_pointwise
+    PointerFits, entries_at, filling_is_pointwise

@@ -5,5 +5,5 @@
 -- The files here still find it under this name.
 
 pub from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use
-    IsIn, first_is_in, first_or_later, get_or-zeros, holds_of_one, index_is_in, later_is_in,
-    length-replicate, one_passes, part_is_in, which_passes
+    IsIn, first_is_in, get_or-zeros, holds_of_one, index_is_in, later_is_in, length-replicate,
+    part_is_in

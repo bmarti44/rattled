@@ -1,0 +1,126 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What Linux has loaded, as the proofs that know of no system take it.
+--
+-- `ram_holds` and the proof that the stack is above the file are from upstream's `Items.antt`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+use Rattle.link.specs.Loading
+from Rattle.link.specs.Link use CanLink, definitions_of
+from Rattle.link.specs.Loading use HasBytes, StartsAt
+from Rattle.link.specs.Memory use HasProgram
+from Rattle.linux.specs.Lemmas.Follows.Mapping.Stack use
+    pointer_is_below_top, segment_is_below, top_is_low
+from Rattle.linux.specs.Settings use inputs_of
+from Rattle.object.specs.Contents use pointers_of, size_of
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use LocalsEnd, LocalsStart, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime.specs.Object use IsSettings
+from Rattle.runtime_theory.specs.Lemmas.Environment use
+    holds_lists, holds_strings, lists_are_below, lists_start, ram_has_bytes, ram_of,
+    strings_are_below, strings_start
+from Rattle.runtime_theory.specs.Lemmas.Memory.FirstMemory.Strings use
+    lists_symbol, strings_symbol
+from Rattle.runtime_theory.specs.Lemmas.Memory.Items use Mapped
+from Rattle.runtime_theory.specs.Lemmas.Memory.Lists use IsIn, length-replicate
+from Rattle.runtime_theory.specs.Lemmas.Memory.Pointers use PointerFits
+from Rattle.runtime_theory.specs.Lemmas.Vdso.Loaded use MappedVdso
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use in_range, range
+from RattleLemmas.Quantifiers use All
+use X86.Base.Table
+use X86User.Abi.Elf
+from X86User.Linux.Execve.Loaded use
+    Launch, ProcessImage, ProcessImage-Valid, ProcessImage-byteAt, ProcessImage-rsp
+from X86User.Linux.State use Boot, UserPage-promised
+from X86User.Machine.AddressSpace use Mapping-allows, lookup
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+pub ram_holds :
+    {process : ProcessImage} {boot : Boot} {file : Elf.File} {launch : Launch} {address n : ℕ}
+    {rights : Loading.Rights}
+    → ProcessImage-Valid process boot file launch
+    → Loading.HasByte process address rights n
+    → ram_of process address ≡ n
+unfolding ProcessImage-byteAt lookup Mapping-allows UserPage-promised
+ram_holds valid has =
+    let (_, page, contents, _) = valid.segments has.segment has.offset has.is_listed has.contains in
+    rw (← has.is_at, Table.get_ofFn, rw has.has_rights.0 at page, contents) has.is_byte
+
+pub record LinuxProcess : Type 0 where
+  pub objects : List Object
+  pub process : ProcessImage
+  pub boot : Boot
+  pub file : Elf.File
+  pub launch : Launch
+  pub is_valid : ProcessImage-Valid process boot file launch
+  pub program : HasProgram objects process
+  pub has_strings : program.offset strings_symbol ≡ strings_start is_valid - program.base
+  pub has_lists : program.offset lists_symbol ≡ lists_start is_valid - program.base
+  pub can_link : CanLink objects
+  pub pointers_fit :
+      All
+        (λ it. All (PointerFits (size_of it.contents)) (pointers_of it.contents))
+        (definitions_of objects)
+  pub tables : ℕ
+  pub settings : Definition
+  pub has_settings : IsIn (definitions_of objects) settings × IsSettings tables settings
+  pub input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it
+  pub instances : Instances
+  pub vdso : MappedVdso process
+
+abbrev pub mapped_of : LinuxProcess → Mapped
+mapped_of own =
+    let valid = own.is_valid in
+    let rsp = ProcessImage-rsp own.process in
+    let stack = range rsp (own.process.stackTop - rsp) in
+    let bounds = own.program.has_bounds in
+    let locals = own.program.offset (Symbols.Marker LocalsStart) in
+    let end = own.program.offset (Symbols.Marker LocalsEnd) in
+    let is_above : own.program.base + end ≤ rsp =
+      let last =
+        own.program.locals_are_zeros.byte (end - locals - 1)
+          (rw length-replicate (omega only bounds.has_locals)) in
+      omega only (last.is_at, bounds.has_locals,
+        segment_is_below valid last.segment last.offset last.is_listed last.contains) in
+    record {
+      objects = own.objects;
+      ram = ram_of own.process;
+      are_bytes = ram_has_bytes own.process;
+      has = HasBytes own.process;
+      starts_at = StartsAt own.process;
+      program = own.program;
+      holds = λ has i inside. ram_holds valid (has.byte i inside);
+      inputs = inputs_of own.launch;
+      first_stack = stack;
+      lists_at = lists_start valid;
+      strings_at = strings_start valid;
+      has_strings = own.has_strings;
+      has_lists = own.has_lists;
+      stack_is_above = is_above;
+      stack_is_low = omega only (pointer_is_below_top valid, top_is_low valid);
+      inputs_fit =
+          omega only (lists_are_below valid, strings_are_below valid, pointer_is_below_top valid);
+      holds_strings =
+          holds_strings valid (in_range stack) (λ _ above below. grind_qf only (above, below))
+            (ram_of own.process) λ _ _. refl;
+      holds_lists =
+          holds_lists valid (in_range stack) (λ _ above below. grind_qf only (above, below))
+            (ram_of own.process) λ _ _. refl;
+      -- It is `argc`.
+      also_written = range rsp 1;
+      written_is_above = is_above;
+      written_is_below = omega only;
+      other = own.vdso.bytes;
+      other_is_low = own.vdso.is_low;
+      can_link = own.can_link;
+      pointers_fit = own.pointers_fit;
+      tables = own.tables;
+      settings = own.settings;
+      has_settings = own.has_settings;
+      input_bounds = own.input_bounds;
+      instances = own.instances;
+    }

@@ -1,0 +1,166 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it was in Linux's `Memory/File.antt`, and knows of no system.
+
+-- What a loaded program's image holds, and what of it memory holds before the start has filled anything in.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Follows use HasCode, HasImage
+from Rattle.link.specs.Link use is_cache, is_code
+use Rattle.link.specs.Loading
+from Rattle.link.specs.Memory use rights_of
+from Rattle.object.specs.Contents use pointers_of
+from Rattle.object.specs.Object use Definition
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use contents-Contents as Kinds, symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space, told_bytes
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, Owns, all_entries, cache_range, final_ram, has_no_pointer, image_end, image_of,
+    in_an_item, is_fixed, is_in_item, is_outside_cache, is_outside_locals, is_per_thread,
+    is_present, linked_of, locals_range, may_be_written, not_in_other_item, same_owner,
+    settings_are_not_code, settings_range, text_range, which_item
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use file_is_below, is_in_some_item
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use filling_keeps_bytes, settings_keep_bytes
+from RattleFunction.Processor use Image, Routine
+from RattleLanguage.Bytes use end_of, in_range
+from RattleLanguage.Options use is_some
+from RattleThreads.Machine use code_bytes
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use []
+from std.Option use Option, some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub is_code_at : Image → (address : ℕ) → Bool
+is_code_at image address = is_some (image.bytes address) && in_range image.code address
+
+mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol) where
+  abbrev image : Image
+  image = image_of mapped space symbol_for
+
+  pub image_has_code : HasCode (image_of mapped space symbol_for) (linked_of mapped)
+  image_has_code _ _ found = grind_qf only found
+
+  pub image_has_bytes :
+      (address n : ℕ) → (image_of mapped space symbol_for).bytes address ≡ some n → n < 256
+  image_has_bytes address _ found = grind_qf only (found,
+      filling_keeps_bytes mapped.program.base (all_entries mapped) mapped.ram
+        mapped.are_bytes address,
+      settings_keep_bytes (settings_range mapped).start space (told_bytes space) (λ _. omega)
+        address)
+
+  -- What memory holds from the start. The start code fills in the constants' pointers and the settings.
+  abbrev pub first_image : Image
+  first_image = record (image_of mapped space symbol_for) {
+    bytes = code_bytes (image_of mapped space symbol_for);
+  }
+
+  pub first_has_code : HasCode first_image (linked_of mapped)
+  first_has_code address n found =
+      let (is_there, inside) = image_has_code address n found in (rw inside is_there, inside)
+
+  pub first_is_part : (other : Space) (address n : ℕ)
+      → first_image.bytes address ≡ some n
+      → (image_of mapped other symbol_for).bytes address ≡ some n
+  first_is_part _ address _ found = grind_qf only (found, settings_are_not_code mapped address)
+
+  pub code_stays : (other : Space)
+      → code_bytes (image_of mapped other symbol_for) ≡ code_bytes first_image
+  code_stays _ = fun_ext λ address. grind_qf only (settings_are_not_code mapped address)
+
+  -- An executable byte belongs to some function.
+  pub record IsCode (address : ℕ) : Type 0 where
+    pub it : Definition
+    pub owns : Owns mapped it address
+    pub has_rights : rights_of it.contents ≡ Loading.executable
+    pub no_pointers : pointers_of it.contents ≡ []
+    pub is_not_cache : in_range (cache_range mapped) address ≡ false
+    pub is_not_local : in_range (locals_range mapped) address ≡ false
+
+  pub which_code : (address : ℕ) → is_code_at image address ≡ true → IsCode address
+  which_code address found =
+      let facts : (in_an_item mapped is_fixed address ≡ true)
+          × ((text_range mapped).start ≤ address)
+          × (address < end_of (text_range mapped)) =
+        grind_qf only (found, settings_are_not_code mapped address) in
+      let (it, owns, _) = which_item mapped is_fixed address facts.0 in
+      let separates =
+        rw (owns.is_item.is_at it) at
+          (mapped.program.has_text.separates owns.is_item.index it owns.is_item.is_index) in
+      let is_not_data : ¬ (is_code it.contents ≡ false) =
+        λ is_data. omega only (rw is_data at separates, facts, owns.is_inside) in
+      let only_code : (contents : Contents)
+          → ¬ (is_code contents ≡ false)
+          → (rights_of contents ≡ Loading.executable)
+            × (pointers_of contents ≡ [])
+            × (is_cache contents ≡ false)
+            × (is_per_thread contents ≡ false) =
+        elim [ Kinds.Code _ ↦ λ _. (refl, refl, refl, refl) | _ ↦ λ never. absurd (never refl) ] in
+      let (has_rights, no_pointers, is_other, is_shared) = only_code it.contents is_not_data in
+      record {
+        it = it;
+        owns = owns;
+        has_rights = has_rights;
+        no_pointers = no_pointers;
+        is_not_cache = is_outside_cache mapped owns is_other;
+        is_not_local = is_outside_locals mapped owns is_shared;
+      }
+
+  pub code_is_fixed :
+      (address : ℕ) → is_code_at image address ≡ true → may_be_written mapped address ≡ false
+  code_is_fixed address found =
+      let code = which_code address found in
+      grind_qf only
+        (not_in_other_item mapped (λ it. (rights_of it).may_write) code.owns
+            (ap (λ (it : Loading.Rights). it.may_write) code.has_rights),
+          code.is_not_cache, code.is_not_local, file_is_below mapped address, mapped.written_is_above,
+          is_in_item mapped (λ _. true) code.owns refl)
+
+  pub code_is_constant : (address : ℕ)
+      → is_code_at image address ≡ true
+      → (is_present mapped address ≡ true) × (may_be_written mapped address ≡ false)
+  code_is_constant address found =
+      (rw (is_in_item mapped (λ _. true) (which_code address found).owns refl),
+        code_is_fixed address found)
+
+  pub first_is_constant : (address n : ℕ)
+      → first_image.bytes address ≡ some n
+      → (is_present mapped address ≡ true) × (may_be_written mapped address ≡ false)
+  first_is_constant address _ found = code_is_constant address (grind_qf only found)
+
+  pub first_is_in_memory : HasImage first_image mapped.ram
+  first_is_in_memory address n found =
+      let facts : (is_code_at image address ≡ true) × (final_ram mapped address ≡ n) =
+        grind_qf only (found, settings_are_not_code mapped address) in
+      let code = which_code address facts.0 in
+      sym
+        (has_no_pointer mapped address
+          (λ _ also.
+            ap (λ (it : Definition). pointers_of it.contents) (same_owner mapped also code.owns)
+            ∙ code.no_pointers)
+          mapped.ram)
+      ∙ facts.1
+
+  -- The same of any image whose code is the program's.
+  pub text_is_held : (address n : ℕ)
+      → (linked_of mapped).text address ≡ some n
+      → (mapped.ram address ≡ n)
+        × (is_present mapped address ≡ true)
+        × (may_be_written mapped address ≡ false)
+        × (in_range mapped.also_written address ≡ false)
+  text_is_held address n found =
+      let has = (first_has_code address n found).0 in
+      let (present, is_kept) = first_is_constant address n has in
+      let owns = (which_code address (grind_qf only found)).owns in
+      (first_is_in_memory address n has, present, is_kept,
+        grind_qf only
+          (file_is_below mapped address, is_in_item mapped (λ _. true) owns refl,
+            mapped.written_is_above))
+
+-- Past the image, only what is `also_written` may change.
+pub after_image_is_fixed : (mapped : Mapped) (address : ℕ)
+    → image_end mapped ≤ address
+    → may_be_written mapped address && not (in_range mapped.also_written address) ≡ false
+after_image_is_fixed mapped address after =
+    grind_qf only
+      (after, file_is_below mapped address,
+        is_in_some_item mapped (λ it. (rights_of it).may_write) address)

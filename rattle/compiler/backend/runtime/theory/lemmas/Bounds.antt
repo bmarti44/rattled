@@ -5,5 +5,4 @@
 -- The files here still find it under this name.
 
 pub from Rattle.runtime_routines.specs.Lemmas.Bounds use
-    Bounds, HoldsEach, addresses_from, beside_bounds, bounds_from, bounds_keep_bytes,
-    holds_bounds, with_bounds, with_words
+    Bounds, HoldsEach, addresses_from, beside_bounds, bounds_from, with_bounds

@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: no import has the name of the library `X86`, and a routine starts
--- a process; what needs one step for each instruction asks for that.
+-- a process; what needs one step for each instruction asks for that; what Linux loaded is `LinuxProcess`.
 
 -- A linked program starts as the theorem about executables needs.
 
@@ -43,8 +43,7 @@ from Rattle.runtime_theory.specs.Built use
     HasClockRoutine, IsBuilt, locals_size, return_point, settings_address
 from Rattle.runtime_theory.specs.Lemmas.Bridge use prepares_run
 from Rattle.runtime_theory.specs.Lemmas.Claiming use usual_size
-from Rattle.runtime_theory.specs.Lemmas.Environment use
-    bounds_of, has_strings, lists_start, ram_has_bytes, ram_of, strings_start
+from Rattle.runtime_theory.specs.Lemmas.Environment use has_strings, lists_start, strings_start
 from Rattle.runtime_theory.specs.Lemmas.Linux use
     linux_kernel, model_has_clock, model_is_linux, same_resuming, same_services_in, stack_pointer
 from Rattle.runtime_theory.specs.Lemmas.Kernel use gets_to_call
@@ -58,13 +57,14 @@ from Rattle.runtime_theory.specs.Lemmas.Memory.FirstMemory.Strings use with_stri
 from Rattle.runtime_theory.specs.Lemmas.Memory.Holes use
     entry_for, fills_holes, holes_are_in_variables
 from Rattle.runtime_theory.specs.Lemmas.Memory.Items use
-    Mapped, address_of, all_entries, first_stack, image_of, is_fixed, is_in_item, is_present,
+    Mapped, address_of, all_entries, image_of, input_places, is_fixed, is_in_item, is_present,
     linked_of, may_be_written, owns_bounds
+from Rattle.runtime_theory.specs.Lemmas.Memory.Linux use LinuxProcess, mapped_of
 from Rattle.runtime_theory.specs.Lemmas.Memory.Lists use IsIn, index_is_in, part_is_in
 from Rattle.runtime_theory.specs.Lemmas.Memory.Loads use
-    build_of, cache_starts_zeroed, has_align, image_is_present, is_in_some_item, is_laid_out,
-    is_loaded, locals_bounds, prepared_is_well_formed, present_is_low, settings_pass,
-    tables_are_given, writable_is_present
+    IsHostOf, build_of, cache_starts_zeroed, has_align, image_is_present, is_host_of,
+    is_in_some_item, is_laid_out, is_loaded, locals_bounds, prepared_is_well_formed,
+    present_is_low, settings_pass, tables_are_given, writable_is_present
 from Rattle.runtime_theory.specs.Lemmas.Memory.Locals use FitsRoom, needed_size
 from Rattle.runtime_theory.specs.Lemmas.Memory.Pointers use filling_is_pointwise
 from Rattle.runtime_theory.specs.Lemmas.Memory.Space use
@@ -116,6 +116,7 @@ from RattleThreads.Build use Build, setting_of
 from RattleThreads.Start use IsPreparedIn, Layouts
 from RattleThreads.Stubs use Begins, Knowledge
 from RattleThreads.Theorem use IsLinked
+from X86.Base.Bits use toNat
 use package.X86.Std.BitVec
 from X86User.Linux.Execve.Loaded use Launch
 use X86User.Linux.Host as Linux
@@ -129,24 +130,27 @@ from std.Logic use ∥∥₁_elim
 from std.Option use Option, bind, some, some-injective
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
-mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
+mod _ (given : Behavior.Source) {host : Processor.Host} {own : LinuxProcess}
     (follows : Follows (x86_chip host)) (takes_one_step : TakesOneStep (x86_chip host))
-    (runtime : IsServed given mapped.objects) (size : ℕ)
-    (has_room : locals_size (linked_of mapped) ≤ bytes_for size)
+    (runtime : IsServed given own.objects) (size : ℕ)
+    (has_room : locals_size (linked_of (mapped_of own)) ≤ bytes_for size)
     (compiled : IsBacked
-      (launched mapped.launch size given)
-      host mapped runtime.main runtime.entry runtime.is_runtime.ids runtime.is_runtime.holes)
-    (is_announced : IsAnnounced mapped.process mapped.vdso.bytes
-      (ReadsClock (declaring (launched mapped.launch size given) mapped.instances)))
-    (same_tables : mapped.tables ≡ runtime.is_runtime.tables)
+      (launched own.launch size given)
+      host (mapped_of own) runtime.main runtime.entry runtime.is_runtime.ids runtime.is_runtime.holes)
+    (is_announced : IsAnnounced own.process own.vdso.bytes
+      (ReadsClock (declaring (launched own.launch size given) own.instances)))
+    (same_tables : own.tables ≡ runtime.is_runtime.tables)
     (is_sound : (placement : Placement given.program.declarations.target)
       → ¬ (
           initial_memory
-            (Behavior.as_loaded (launched mapped.launch size given).config given.program)
+            (Behavior.as_loaded (launched own.launch size given).config given.program)
             placement
           ≡ undefined)) where
+  abbrev mapped : Mapped
+  mapped = mapped_of own
+
   abbrev source : Behavior.Source
-  source = launched mapped.launch size given
+  source = launched own.launch size given
 
   abbrev linked : Linked
   linked = linked_of mapped
@@ -167,7 +171,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
 
   abbrev IsClock : (address : ℕ) → Type 0
   IsClock =
-      IsClockIf mapped.process mapped.vdso.bytes (ReadsClock (declaring source mapped.instances))
+      IsClockIf own.process own.vdso.bytes (ReadsClock (declaring source mapped.instances))
 
   clock_routine :
       (returns_to : ℕ) × returns_to + 4096 < 2 ^ 47
@@ -191,7 +195,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         λ unwanted. (0, omega, λ wanted. cc only (wanted, unwanted))
 
   abbrev clock : Clock
-  clock = clock_of mapped clock_routine.0
+  clock = clock_of own clock_routine.0
 
   abbrev first_abi : Running.Abi (x86_chip host)
   first_abi = abi_for (x86_chip host) compiled.interface
@@ -203,7 +207,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
     abbrev build_at : Build (processor_of (x86_chip host) abi_at)
     build_at =
         build_of mapped space symbol_for
-          (linux_kernel host abi_at clock (image_of mapped space symbol_for)) source
+          (linux_kernel host abi_at clock (image_of mapped space symbol_for))
+          (toNat own.launch.stackLimit) source
 
   first_memory :
       {Describes : Provenance → Type 0} {late : List Entry} {HasTables : Type 0}
@@ -226,6 +231,11 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
 
     abbrev build_in : Build (processor_of (x86_chip host) (abi_at space cache_at))
     build_in = build_at space cache_at
+
+    is_host : IsHostOf mapped space symbol_for build_in.host
+    is_host =
+        is_host_of mapped space symbol_for build_in.host.kernel (toNat own.launch.stackLimit) source
+          is_space
 
     is_built :
         IsClock (load 8 (settings_address linked + 24) space.told)
@@ -263,7 +273,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
             process = λ has.
                 rw (compiled.names_calls "start_process") (provides (it.process has));
           };
-          has_enough = runtime.has_enough mapped.instances mapped.launch size;
+          has_enough = runtime.has_enough mapped.instances own.launch size;
           has_descriptors = λ region known bytes origin callee updates holds has_image is_public.
               let it =
                 compiled.has_descriptors space is_space region
@@ -296,10 +306,10 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           has_clock =
               model_has_clock host (abi_at space cache_at) clock build_in.host.image
                 λ address is_entry.
-                  let inside : in_range mapped.vdso.bytes address ≡ true = grind_qf only is_entry in
-                  (omega only (mapped.vdso.is_low address inside),
+                  let inside : in_range own.vdso.bytes address ≡ true = grind_qf only is_entry in
+                  (omega only (own.vdso.is_low address inside),
                     grind_qf only
-                      (is_only_given mapped space symbol_for address (grind_qf only inside)).1);
+                      (is_only_given own space symbol_for address (grind_qf only inside)).1);
           has_clock_routine = clock_routine.2;
           clock_address = load 8 (settings_address linked + 24) space.told;
           has_clock_address =
@@ -318,7 +328,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               omega only (is_space.has_tables, tables_fit mapped space is_space));
           slots_are_free = λ address inside.
               let laid_out =
-                is_laid_out mapped space symbol_for build_in.host.kernel source is_space in
+                is_laid_out mapped space symbol_for build_in.host build_in.region_size source is_host is_space in
               (laid_out.slots_are_loaded address inside).1;
         }
 
@@ -335,13 +345,13 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
       }
 
   abbrev loading : Pages.Loading
-  loading = loading_of mapped no_space symbol_for clock_routine.0
+  loading = loading_of own no_space symbol_for clock_routine.0
 
   abbrev WasClaimed : Space → Type 0
   WasClaimed =
       IsClaimed (x86_chip host) first_abi (linux_host host abi loading) linked main Fills
-        given.config.stack_size runtime.is_runtime.tables reserve (ram_of mapped.process)
-        (bounds_of mapped.is_valid) IsClock
+        given.config.stack_size runtime.is_runtime.tables reserve mapped.ram
+        (input_places mapped) IsClock
 
   size_is_small : usual_size loading.stack_limit given.config.stack_size ≤ 2 ^ 46
   size_is_small = grind_qf only tt
@@ -350,8 +360,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
   claimed_is_space it = record {
     has_tables = omega only (it.has_tables, same_tables, runtime.is_runtime.has_page);
     has_size = omega only (it.has_size, size_is_small);
-    is_inside = omega only (it.has_stack, room_ends_at_pointer mapped.is_valid,
-        pointer_is_below_top mapped.is_valid, top_is_low mapped.is_valid);
+    is_inside = omega only (it.has_stack, room_ends_at_pointer own.is_valid,
+        pointer_is_below_top own.is_valid, top_is_low own.is_valid);
     is_apart = λ address inside. (it.is_free address inside).0;
     has_bytes = λ address inside. (it.is_free address inside).1;
   }
@@ -389,12 +399,13 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         implements = λ region _. compiled.implements space is_space region;
         stubs = runtime_has_stubs (is_built space is_space claimed.holds_clock);
         is_laid_out =
-            is_laid_out mapped space symbol_for (build_in space is_space).host.kernel source
-              is_space;
+            let build = build_in space is_space in
+            is_laid_out mapped space symbol_for build.host build.region_size source
+              (is_host space is_space) is_space;
         region_fits = λ asked.
             region_is_allowed source.config space.stack_size _ asked has_overhead (
               omega only (claimed.has_size, size_is_small, mapped.program.is_small,
-                runtime.is_runtime.reserve_fits, same_size mapped.launch given.config.stack_size));
+                runtime.is_runtime.reserve_fits, same_size own.launch given.config.stack_size));
         is_x86 = compiled.is_for_x86;
         same_calls = λ _. rw compiled.has_calls;
         ignores_refusals = λ name row _. rows_ignore_trace name row _ _;
@@ -406,24 +417,24 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         first_abi
         (linux_host host abi loading)
         linked main Fills given.config.stack_size runtime.is_runtime.tables reserve
-        (ram_of mapped.process)
-        (bounds_of mapped.is_valid)
+        mapped.ram
+        (input_places mapped)
         IsClock
-        (Processor.registers_of mapped.process.regs)
+        (Processor.registers_of own.process.regs)
   can_start =
       let locals = locals_bounds mapped in
       let bounds = mapped.program.has_bounds in
-      let valid = mapped.is_valid in
+      let valid = own.is_valid in
       let fixed =
         λ (address : ℕ). is_present mapped address && not (may_be_written mapped address) in
       let is_fixed_if : (address : ℕ)
-          → ltb (first_stack mapped).start address && in_range (first_stack mapped) address
-              || in_range mapped.vdso.bytes address
+          → ltb mapped.first_stack.start address && in_range mapped.first_stack address
+              || in_range own.vdso.bytes address
             ≡ true
           → fixed address ≡ true =
         λ address inside.
           grind_qf only
-            (inside, (is_only_given mapped no_space symbol_for address (grind_qf only inside)).0) in
+            (inside, (is_only_given own no_space symbol_for address (grind_qf only inside)).0) in
       let lists =
         has_strings valid fixed
           λ address above below. is_fixed_if address (grind_qf only (above, below)) in
@@ -434,21 +445,21 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         is_linux = model_is_linux host first_abi clock loading.image;
         has_code = first_has_code mapped no_space symbol_for;
         holds_image =
-            (ram_has_bytes mapped.process, first_is_in_memory mapped no_space symbol_for);
+            (mapped.are_bytes, first_is_in_memory mapped no_space symbol_for);
         image_is_fixed = first_is_constant mapped no_space symbol_for;
         has_clock = wants_clock runtime.wanted;
-        can_look_up = rw (stack_pointer host mapped.process) (record {
-          bounds = bounds_of valid;
+        can_look_up = rw (stack_pointer host own.process) (record {
+          bounds = input_places mapped;
           end = lists.0;
           strings = lists.1;
-          pairs = mapped.process.auxv;
+          pairs = own.process.auxv;
           has_pairs = lists.3;
           has_library =
               is_announced fixed λ address inside. is_fixed_if address (grind_qf only inside);
           if_missing = λ _. refl;
         });
         if_no_clock = λ unwanted _ (operands, reached). cc only (unwanted,
-            runtime.has_enough mapped.instances mapped.launch size "clock_gettime" operands
+            runtime.has_enough mapped.instances own.launch size "clock_gettime" operands
               reached);
         start = provides runtime.is_runtime.start;
         is_at =
@@ -470,8 +481,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         };
         has_sizes = (runtime.is_runtime.reserve_fits, omega only bounds.is_above_null);
         end = end;
-        has_strings = rw (stack_pointer host mapped.process) strings;
-        has_room = omega only (stack_pointer host mapped.process, room_ends_at_pointer valid,
+        has_strings = rw (stack_pointer host own.process) strings;
+        has_room = omega only (stack_pointer host own.process, room_ends_at_pointer valid,
             floor_is_high valid, size_fits valid, same_largest, is_near, valid.stackSize.0,
             pointer_is_below_top valid, top_is_low valid);
       }
@@ -491,8 +502,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
       has_image = image_is_present mapped space symbol_for;
       has_cache = λ address inside.
           let may_write : may_be_written mapped address ≡ true = grind_qf only (inside,
-            tables_are_given mapped space symbol_for
-              (build_in space (claimed_is_space claimed)).host.kernel source
+            let build = build_in space (claimed_is_space claimed) in
+            tables_are_given mapped space symbol_for build.host build.region_size source
               (claimed_is_space claimed) address) in
           (writable_is_present mapped address may_write, may_write);
       has_stack = λ _ inside. inside;
@@ -514,8 +525,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               first_abi
               (linux_host host abi loading)
               linked main Fills given.config.stack_size runtime.is_runtime.tables reserve
-              (ram_of mapped.process)
-              (bounds_of mapped.is_valid)
+              mapped.ram
+              (input_places mapped)
               IsClock
               (IsPreparedIn (linux_host host abi loading) layouts)
               space final
@@ -523,11 +534,13 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let is_space = claimed_is_space claimed in
         let build = build_in space is_space in
         let built = is_built space is_space claimed.holds_clock in
-        let own = compiled.has_statics space is_space tables is_reachable started in
-        let (statics, is_initial, is_first) = first_memory own space final in
+        let held = compiled.has_statics space is_space tables is_reachable started in
+        let (statics, is_initial, is_first) = first_memory held space final in
         let loaded =
-          is_loaded mapped space symbol_for build.host.kernel source is_space
-            (claimed.has_stack.1, claimed.has_stack.2 ∙ room_ends_at_pointer mapped.is_valid)
+          is_loaded mapped space symbol_for build.host build.region_size source
+            (is_host space is_space) is_space
+            (claimed.has_stack.1,
+              grind_qf only (claimed.has_stack.2, room_ends_at_pointer own.is_valid))
             statics tables finished has_cache tt is_first in
         record {
           holds_image =
@@ -543,14 +556,14 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
                 at = at;
                 has_code = rw is_ours built.has_code;
               } in
-              ((space, claimed), refl, own.placement, statics, is_initial, (tables, is_reachable,
+              ((space, claimed), refl, held.placement, statics, is_initial, (tables, is_reachable,
                 loaded,
                 subst⁻¹ (λ first. Begins build 0 (main_region linked space) known first cpu)
                   runtime.has_main
                   (main_begins built compiled.main_way runtime.main main known cpu
                     (main_region linked space) compiled.has_entry
                     (omega only (claimed.has_stack, is_space.is_inside,
-                      room_ends_at_pointer mapped.is_valid, pointer_is_aligned mapped.is_valid))
+                      room_ends_at_pointer own.is_valid, pointer_is_aligned own.is_valid))
                     λ readable writable may_write. rw is_ours at (
                       calls_main site main gets_to_call code readable writable
                         (core_of (x86_chip host) cpu)
@@ -563,8 +576,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           first_abi
           (linux_host host abi loading)
           linked main Fills given.config.stack_size runtime.is_runtime.tables reserve
-          (ram_of mapped.process)
-          (bounds_of mapped.is_valid)
+          mapped.ram
+          (input_places mapped)
           IsClock
           (IsPreparedIn (linux_host host abi loading) layouts)
           place.0
@@ -575,13 +588,14 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let is_space = claimed_is_space claimed in
         let built = is_built space is_space claimed.holds_clock in
         let region = main_region linked space in
+        let build = build_in space is_space in
         let Then = IsPreparedIn (linux_host host abi loading) layouts in
         let is_base : load_address linked ≡ mapped.program.base =
           omega only mapped.program.has_bounds.first in
         let is_prepared : s.bytes ≡ prepared_ram mapped space = has_bytes ∙ rw is_base in
         let in_file = λ (address : ℕ).
-          cache_starts_zeroed mapped space symbol_for (build_in space is_space).host.kernel source
-            is_space address in
+          cache_starts_zeroed mapped space symbol_for build.host build.region_size source is_space
+            address in
         compiled.can_start space is_space region follows built.has_code first_abi
           (linux_host host abi loading) (can_run_tables space claimed) Then
           (can_start.has_code, first_is_part mapped no_space symbol_for space) (main_stack linked reserve space)
@@ -589,8 +603,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           (record {
             well_formed =
                 subst⁻¹ (IsWellFormed (setting_of (build_in space is_space) region) []) is_prepared
-                  (prepared_is_well_formed mapped space symbol_for
-                    (build_in space is_space).host.kernel source is_space);
+                  (prepared_is_well_formed mapped space symbol_for build.host build.region_size
+                    source (is_host space is_space) is_space);
             is_reachable = no_updates;
             holds_tables = λ address inside.
                 (λ i. is_prepared i address)
@@ -621,7 +635,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
                 let finished : IsFinished mapped space late final = record {
                   are_bytes = filling_keeps_bytes 0 late u.bytes holds.well_formed.has_bytes;
                   in_variables = in_variables;
-                  keeps = λ address not_cache no_table no_stack.
+                  keeps = λ address not_cache no_table no_stack _.
                       filling_is_pointwise 0 late _ _ address
                         let same : u.bytes address ≡ s.bytes address =
                             grind_qf only (changes address, not_cache, no_table, no_stack) in
@@ -639,18 +653,18 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
   }
 
   compiled_is_linked :
-      IsLinkedAt (declaring source mapped.instances) host mapped.process mapped.boot mapped.launch
+      IsLinkedAt (declaring source mapped.instances) host own.process own.boot own.launch
   compiled_is_linked =
-      let in_file = is_loaded_as mapped no_space symbol_for clock_routine.0 clock_routine.1 in
+      let in_file = is_loaded_as own no_space symbol_for clock_routine.0 clock_routine.1 in
       record {
         abi = abi;
         loading = loading;
-        ram = ram_of mapped.process;
+        ram = mapped.ram;
         is_loaded = in_file;
         layouts = layouts;
         is_linked = is_linked;
         starts = record {
-          registers = Processor.registers_of mapped.process.regs;
+          registers = Processor.registers_of own.process.regs;
           is_new = record {
             one_task = refl;
             no_others = λ _. refl;
@@ -663,7 +677,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           no_stores = refl;
           has_no_stack = refl;
           none_leaving = λ _. refl;
-          has_bytes = ram_has_bytes mapped.process;
+          has_bytes = mapped.are_bytes;
           has_code = in_file.has_image;
           code_is_fixed =
               λ address found. in_file.is_loading.image_is_constant address (grind_qf only found);
@@ -674,8 +688,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           is_initial = (first_memory compiled.are_typed no_space λ _. 0).1;
           prepares =
               prepares (x86_chip host) first_abi (linux_host host abi loading) linked main Fills
-                given.config.stack_size runtime.is_runtime.tables reserve (ram_of mapped.process)
-                (bounds_of mapped.is_valid) IsClock can_start _
+                given.config.stack_size runtime.is_runtime.tables reserve mapped.ram
+                (input_places mapped) IsClock can_start _
                 λ space claimed. can_finish (space, claimed);
         };
       }
@@ -721,7 +735,7 @@ pub backed_is_executable :
         → mapped.instances ≡ instances
         → HasOffsets Known mapped.program.offset
         → IsBacked
-            (launched mapped.launch size given)
+            (launched launch size given)
             (chip_of is_host)
             mapped runtime.main runtime.entry runtime.is_runtime.ids runtime.is_runtime.holes)
     → IsExecutableOf (declaring given instances) (Loading.file_of bytes)
@@ -751,7 +765,7 @@ backed_is_executable given objects bytes can_link is_pie Known when_loaded runti
         let moved =
           with_strings_at can_link loaded (strings_start is_valid - loaded.base)
             (lists_start is_valid - loaded.base) in
-        let mapped : Mapped = record {
+        let own : LinuxProcess = record {
           vdso = vdso;
           objects = objects;
           process = process;
@@ -772,11 +786,11 @@ backed_is_executable given objects bytes can_link is_pie Known when_loaded runti
           input_bounds = linked_item runtime IsInputBounds runtime.is_runtime.input_bounds;
           instances = instances;
         } in
-        compiled_is_linked given follows takes_one_step runtime size
-          (let bounds = mapped.program.has_bounds in
-            grind_qf only (is_at_most, is_enough, mapped.program.locals_are_tight,
+        compiled_is_linked given {own = own} follows takes_one_step runtime size
+          (let bounds = own.program.has_bounds in
+            grind_qf only (is_at_most, is_enough, own.program.locals_are_tight,
               bounds.is_above_null, bounds.in_user_space))
-          (is_backed host launch size is_host follows mapped refl refl λ symbol is_linked.
+          (is_backed host launch size is_host follows (mapped_of own) refl refl λ symbol is_linked.
             subst⁻¹ (Known symbol) (moved.4 symbol is_linked) (known symbol is_linked))
           is_announced refl
           λ placement faults.
