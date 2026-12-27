@@ -2,7 +2,7 @@
 # would, since that checks proofs too: everything on 21 machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model, the check of the reference and the reference's tests run too, the proofs of ARM64's
-# crates and of macOS's std, and AnTT's own gate if the commit's AnTT isn't main's. The last job passes if
+# crates and of macOS's std, and AnTT's own gate if the commit's AnTT isn't main's, or on main or a tag. The last job passes if
 # all of that has, and runs the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge
 # asks for that job if a change touches one of upstream's folders, or what this runs through.
 #
@@ -160,7 +160,8 @@ jobs:
         id: gate
         run: |
           reads=(antt tools/ci/{make-room,measure.py} .github/workflows/tests.yml)
-          if [ "$GITHUB_REF_NAME" = main ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
+          # A release's evidence comes from main or from a tag, and there nothing is left out.
+          if [ "$GITHUB_REF_NAME" = main ] || [ "$GITHUB_REF_TYPE" = tag ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
 

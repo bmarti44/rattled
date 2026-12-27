@@ -76,6 +76,7 @@ class Refusals(unittest.TestCase):
             ".agents/skills",
             "skills/rattle/SKILL.md",
             "docs/WORKING.md",
+            "docs/READY.md",
         ):
             self.assertIn("Judge", refused(files=[file]))
             self.assertEqual(refused(files=[file], comments=[INTENT, JUDGE]), "")

@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""The report that says whether a commit is ready, with made-up results: all good, and then one kind of trouble each."""
+
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import random_tests  # noqa: E402
+import ready  # noqa: E402
+
+COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
+SUMS = f"{'1' * 64}  ./antt\n{'2' * 64}  ./install.sh\n"
+COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, NIGHT = 1, 2, 3, 4, 5, 6, 7, 100
+RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, *range(NIGHT, NIGHT + ready.NIGHTS)]
+PASSED = {"status": "PASSED"}
+PROBLEMS = [
+    {"id": "A1", "problem": "A limit", "blocks_1.0": "no", "status": "limit", "closed_by": "its reason"},
+    {"id": "A2", "problem": "Mended", "blocks_1.0": "yes", "status": "fixed", "closed_by": "a test"},
+]
+
+
+def zipped(files):
+    kept = io.BytesIO()
+    with zipfile.ZipFile(kept, "w") as file:
+        for name, content in files.items():
+            file.writestr(name, content if isinstance(content, str) else json.dumps(content))
+    return kept.getvalue()
+
+
+def night():
+    """What one machine finds in a quiet night, if four just reach the minimum."""
+    topics = [random_tests.PLAIN, *random_tests.TOPICS]
+    ways = sum(len(random_tests.ways_to_run(topic)) for topic in topics)
+    count = -(-random_tests.NIGHT // (4 * ways))
+    stopped = {random_tests.kind_of(reason): reason for reason in random_tests.library_reasons()}.values()
+    reasons = {random_tests.STOPPED + reason: 1000 for reason in stopped}
+    return [[topic, dict.fromkeys(random_tests.ways_to_run(topic), count), reasons, []] for topic in topics]
+
+
+class Pretended:
+    """GitHub, where everything is as it has to be."""
+
+    def __init__(self):
+        targets = [f"//tests/{folder}:{folder}_test" for folder in ("unproved", "verdict", "programs", "errors")]
+        results = dict.fromkeys(targets, PASSED)
+        proved = "pack (1),pack (2),read-twice,prove,recheck,draft,try (ubuntu-24.04)"
+        self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
+        self.add(COMPILED, "compiler", "first,build")
+        self.logs[COMPILED] += f"The compiler for commit {COMMIT}, with inputs 12, has"
+        gate = [{"name": "Get the commit", "conclusion": "success"}, {"name": ready.GATE, "conclusion": "success"}]
+        parts = {f"part-{part}": {f"results-{part}-of-2.json": results} for part in (1, 2)}
+        self.add(TESTS, "tests", "all tests", parts | {"arm64": {"results-1-of-1.json": results}})
+        self.jobs[TESTS] += [{"name": f"antt ({part})", "conclusion": "success", "steps": gate} for part in (1, 2, 3)]
+        self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}})
+        self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
+        self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
+        kinds = ("programs", "others", "variants")
+        self.add(ARM, "arm64-linux", "itself", {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds})
+        self.add(MACOS, "macos", "run")
+        for number in RUNS[7:]:
+            self.add(number, "random-tests", "sum", {f"random-{machine}": {"result.json": night()} for machine in range(4)})
+        assets = {"antt": "1" * 64, "install.sh": "2" * 64, "SHA256SUMS": hashlib.sha256(SUMS.encode()).hexdigest()}
+        files = [{"name": name, "digest": f"sha256:{digest}"} for name, digest in assets.items()]
+        self.releases = [
+            {"tag_name": "v1.0.0", "target_commitish": COMMIT, "assets": files, "prerelease": False, "published_at": None},
+            {"tag_name": "v0.9.1", "assets": [], "prerelease": True, "published_at": "2027-01-03T00:00:00Z"},
+        ]
+        self.issue = {"state": "closed", "created_at": "2027-01-01T00:00:00Z", "user": {"login": "stranger"}}
+        self.fixed, self.contains = "2027-01-02T00:00:00Z", "behind"
+
+    def add(self, number, name, jobs, artifacts=()):
+        self.runs[number] = {
+            "id": number,
+            "path": f".github/workflows/{name}.yml",
+            "run_attempt": 1,
+            "head_sha": COMMIT,
+            "event": "workflow_dispatch",
+            "head_repository": {"full_name": ready.REPOSITORY},
+            "status": "completed",
+            "conclusion": "success",
+        }
+        self.jobs[number] = [{"name": job, "conclusion": "success"} for job in jobs.split(",")]
+        self.logs[number] = f"2027-01-01 {COMPILER}  build/rattle\n"
+        self.artifacts[number] = dict(artifacts)
+
+    def get(self, path):
+        kind, _, rest = path.partition("/")
+        if kind == "actions":
+            if int(path.rpartition("/")[2]) not in self.runs:
+                raise ready.Gone(path)
+            return self.runs[int(path.rpartition("/")[2])]
+        if kind == "commits":
+            return {"commit": {"committer": {"date": self.fixed}}}
+        return {"issues": self.issue, "compare": {"status": self.contains}}[kind] if rest else None
+
+    def all(self, path, key=None):
+        if path == "releases":
+            return self.releases
+        if path.startswith("issues/"):
+            return [{"event": "commented"}, {"event": "referenced", "commit_id": "e" * 40}]
+        if "head_sha=" in path:
+            return [run for run in self.runs.values() if run["head_sha"] == COMMIT]
+        number = int(path.split("/")[2])
+        if key == "jobs":
+            return self.jobs[number]
+        return [{"name": name, "id": f"{number}:{name}", "expired": False, "created_at": "2027"} for name in self.artifacts[number]]
+
+    def bytes(self, path):
+        number, _, name = path.split("/")[2].partition(":")
+        files = self.artifacts[int(number)][name]
+        if files is None:
+            raise ready.Gone(path)
+        return zipped(files)
+
+    def log(self, number):
+        return self.logs[number]
+
+
+class Ready(unittest.TestCase):
+    good = Pretended()
+
+    def judged(self, github, runs=RUNS, problems=PROBLEMS, version="1.0.0", issue="9", later=False):
+        """What is missing for each condition, with 0 for the speed and all else, and the page."""
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(ready, "LATER", ready.LATER if later else {}),
+            mock.patch.object(ready.projects, "compare", side_effect=lambda _: print("9 same") or github.expected),
+        ):
+            github.expected = getattr(github, "expected", True)
+            report = ready.Report(github, COMMIT, problems, Path(folder), version, issue, runs)
+            template = (ROOT / "docs/READY.md").read_text(encoding="utf-8")
+            text, holds, rows, trouble = ready.page(report, template, "the command", [])
+        missing = {row.number: row.missing for row in rows if row.missing} | ({0: trouble} if trouble else {})
+        self.assertEqual(holds, not missing)
+        self.assertEqual(
+            text.splitlines()[0], f"# Rattled {version or COMMIT[:10]}: {'ready' if holds else 'not ready'} for production"
+        )
+        for number, troubles in missing.items():
+            for one in troubles:  # the page names the row too
+                self.assertIn(one, text.partition(f"### {number}\n")[2].partition("\n### ")[0] if number else text)
+        return missing, text
+
+    def test_all_good(self):
+        missing, text = self.judged(copy.deepcopy(self.good))
+        self.assertEqual(missing, {})
+        self.assertIn("as fast as light", text)
+        self.assertIn("- **A1:** A limit", text)
+        self.assertNotIn("](../", text)
+
+    def test_what_nothing_computes_yet_is_missing(self):
+        missing, _ = self.judged(copy.deepcopy(self.good), later=True)
+        self.assertEqual(missing, ready.LATER)
+        # Whoever takes one away names the computation that replaces it.
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 1, 5: 1, 6: 1, 8: 2, 9: 2})
+        self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
+
+    def test_each_trouble_is_named_in_its_rows(self):
+        def change(kind, number, **values):
+            return lambda it: getattr(it, kind)[number].update(values)
+
+        def new_finding(it, number=NIGHT):
+            found = {"what": "another output", "known": "", "seed": 1, "case": 2}
+            it.artifacts[number]["random-0"]["result.json"][-1][3].append(found)
+
+        def in_the_faults(it):
+            results = it.artifacts[NIGHT]["random-0"]["result.json"]
+            next(one for one in results if one[0] == "faults")[3].append({"what": "a crash", "known": "", "seed": 1, "case": 2})
+
+        def failed(it):
+            it.artifacts[TESTS]["part-2"]["results-2-of-2.json"] = {"//a:a_test": {"status": "FAILED"}}
+
+        def without_antt(it):
+            it.jobs[TESTS][2] = it.jobs[TESTS][2] | {"steps": [{"name": ready.GATE, "conclusion": "skipped"}]}
+
+        def night_that_is_gone(it):
+            listed = it.all
+
+            def expired(path, key=None):
+                return [
+                    one | {"expired": path.split("/")[2] == str(NIGHT)} if "expired" in one else one for one in listed(path, key)
+                ]
+
+            it.all = expired
+
+        def empty_on_arm(it):
+            it.artifacts[ARM]["others-1-1"]["results-others-1-1.json"] = {}
+
+        def empty_night(it):
+            for machine in it.artifacts[NIGHT].values():
+                machine["result.json"].clear()
+
+        def empty(kind, name, file):
+            return lambda it: it.artifacts[kind][name].update({file: {}})
+
+        def not_drafted(it):
+            it.jobs[RELEASE][5]["conclusion"] = "skipped"
+
+        def without(number):
+            return {"runs": [run for run in RUNS if run != number]}
+
+        nothing, tests = lambda it: None, {2, 3, 5, 9}
+        for name, trouble, given, rows, words in [
+            ("no complete run", nothing, without(TESTS), tests, "No runs of tests.yml"),
+            ("no release run", nothing, without(RELEASE), {4, 6}, "No runs of release.yml"),
+            ("no night", nothing, {"runs": RUNS[:7]}, {2, 7}, "No night was given"),
+            ("a night too few", nothing, without(NIGHT), {7}, "it takes 9,000,000"),
+            ("a night twice, for one too few", nothing, {"runs": [*without(NIGHT)["runs"], NIGHT + 1]}, {7}, "it takes 9,000,000"),
+            ("a run that isn't there", nothing, {"runs": [*RUNS, 999]}, {0}, "no run 999"),
+            ("two runs", lambda it: it.add(8, "tests", "all tests"), {"runs": [*RUNS, 8]}, tests, "2 runs of tests.yml"),
+            ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
+            ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
+            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {4, 6}, "another commit, dddddddddd"),
+            ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
+            ("an outside run", change("runs", MACOS, event="pull_request"), {}, {5}, "isn't one of our own"),
+            ("a night started again", change("runs", NIGHT, run_attempt=2), {}, {2, 7}, "was started again"),
+            ("an artifact that is gone", lambda it: it.artifacts[TESTS].update({"part-2": None}), {}, tests, "`part-2` any more"),
+            ("a part without results", lambda it: it.artifacts[TESTS].pop("part-2"), {}, tests, "lacks the results of a part"),
+            ("a night's artifact is gone", lambda it: it.artifacts[NIGHT].update({"random-1": None}), {}, {2, 7}, "`random-1`"),
+            ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6}, "`sums-2` any more"),
+            ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
+            ("a part of ARM64's", lambda it: it.artifacts[ARM].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
+            ("a failed test", failed, {}, tests, "1 of 5 targets"),
+            ("a run of some tests", lambda it: it.jobs[TESTS].clear(), {}, tests, "didn't run all tests"),
+            ("a run without AnTT's tests", without_antt, {}, {5}, "left out AnTT's own tests"),
+            ("no job with AnTT's tests", lambda it: it.jobs[TESTS].__delitem__(slice(1, 4)), {}, {5}, "left out AnTT's own tests"),
+            ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
+            (
+                "an empty table",
+                lambda it: it.artifacts[SPEED]["speed"].update({"speed.md": "# Speed\n"}),
+                {},
+                {0},
+                "an empty table",
+            ),
+            ("a night that nobody gave and that is gone", night_that_is_gone, without(NIGHT), {7}, "what it found is gone"),
+            ("no problems", nothing, {"problems": []}, {1}, "The list of problems is empty"),
+            ("an unknown status", nothing, {"problems": [PROBLEMS[1] | {"status": "Open"}]}, {1}, "nobody knows: A2"),
+            ("empty results", empty(TESTS, "part-1", "results-1-of-2.json"), {}, tests, "an empty result in `part-1`"),
+            ("empty results of the crates", empty(TESTS, "arm64", "results-1-of-1.json"), {}, {3}, "an empty result in `arm64`"),
+            ("an empty night", empty_night, {}, {7}, "116 of 120 machines compared anything"),
+            ("another compiler", lambda it: it.logs.update({SPEED: f"{'b' * 64}  build/rattle"}), {}, {0}, "another compiler"),
+            ("not from source", lambda it: it.jobs[COMPILED].pop(0), {}, {4}, "didn't start from source"),
+            ("built another", lambda it: it.logs.update({COMPILED: f"{COMPILER}  build/rattle"}), {}, {4}, "built another commit"),
+            ("no draft job", not_drafted, {}, {4}, "The job `draft`"),
+            ("another file", lambda it: it.releases[0]["assets"][0].update(digest="sha256:3"), {}, {4, 6}, "aren't those of"),
+            (
+                "one more file",
+                lambda it: it.releases[0]["assets"].append({"name": "x", "digest": ""}),
+                {},
+                {4, 6},
+                "aren't those of",
+            ),
+            ("no draft", lambda it: it.releases.pop(0), {}, {4, 6}, "no draft or release v1.0.0"),
+            ("no version", nothing, {"version": None}, {4, 6}, "No version was given"),
+            ("a finding", new_finding, {}, {7}, "another output"),
+            (
+                "a finding in a night that wasn't given",
+                new_finding,
+                without(NIGHT),
+                {7},
+                "wasn't given, and it found something new",
+            ),
+            ("a finding in the faults", in_the_faults, {}, {2, 7}, "a crash"),
+            ("lost projects", lambda it: setattr(it, "expected", False), {}, {8}, "differs from the list"),
+            (
+                "an open row",
+                nothing,
+                {"problems": [*PROBLEMS, PROBLEMS[1] | {"id": "A3", "status": "open"}]},
+                {1},
+                "block production: A3",
+            ),
+            (
+                "a harmless one",
+                nothing,
+                {"problems": [*PROBLEMS, PROBLEMS[0] | {"id": "A4", "status": "open"}]},
+                {1},
+                "don't block it: A4",
+            ),
+            ("no reason", nothing, {"problems": [PROBLEMS[0] | {"closed_by": ""}]}, {1}, "have no reason: A1"),
+            ("no exercise", nothing, {"issue": None}, {9}, "No issue was given"),
+            ("not fixed", lambda it: it.issue.update(state="open"), {}, {9}, "still open"),
+            (
+                "fixed before it was filed",
+                lambda it: setattr(it, "fixed", "2026-12-31T00:00:00Z"),
+                {},
+                {9},
+                "No commit names issue 9",
+            ),
+            ("released without the fix", lambda it: setattr(it, "contains", "ahead"), {}, {9}, "No commit names issue 9"),
+        ]:
+            with self.subTest(name):
+                github = copy.deepcopy(self.good)
+                trouble(github)
+                missing, _ = self.judged(github, **given)
+                self.assertEqual(set(missing), rows, missing)
+                for row in rows:
+                    self.assertTrue(any(words in one for one in missing[row]), missing[row])
+
+    def test_the_script_ends_with_an_error(self):
+        for holds in (True, False):
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(ready, "git", return_value=COMMIT),
+                mock.patch.object(ready, "Report"),
+                mock.patch.object(ready, "page", return_value=("# text\n", holds, [], [])),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(ready.main(COMMIT, f"{folder}/new", "1"), not holds)
+
+    def test_a_mistake_of_the_script_is_no_answer(self):
+        for ended, wanted in ((True, 1), (False, 0), (KeyError("x"), 2), (SystemExit("error: GitHub didn't answer"), 2)):
+            effect = {"side_effect": ended} if isinstance(ended, BaseException) else {"return_value": ended}
+            with mock.patch.object(ready, "main", **effect), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ready.status(), wanted)
+
+    def test_when_the_workflow_is_red(self):
+        workflow = (ROOT / ".github/workflows/ready.yml").read_text(encoding="utf-8")
+
+        def step(name):
+            text = workflow.partition(f"- name: {name}\n")[2].partition("        run: |\n")[2]
+            return re.match(r"(?: {10}.*\n|\n)+", text)[0]
+
+        for version, status, page, red in [
+            ("0.2.0", 0, True, False),
+            ("0.2.0", 1, True, False),
+            ("0.2.0", 1, False, True),  # as if Python couldn't even start the script
+            ("0.2.0", 2, True, True),
+            ("0.2.0", 137, False, True),
+            ("1.0.0", 0, True, False),
+            ("1.0.0", 1, True, True),
+            ("1.0.0", 2, False, True),
+            ("10.0.0", 1, True, True),
+        ]:
+            with self.subTest(version=version, status=status, page=page), tempfile.TemporaryDirectory() as folder:
+                script = Path(folder, "tools/ci/ready.py")
+                script.parent.mkdir(parents=True)
+                write = "mkdir -p ready/evidence; echo '# text' > ready/READY.md; " if page else ""
+                script.write_text(f"#!/bin/sh\n{write}exit {status}\n", encoding="utf-8")
+                script.chmod(0o755)
+                files = {name: f"{folder}/{name}" for name in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
+                given = {"PATH": os.environ["PATH"], "VERSION": version, "COMMIT": COMMIT, "RUNS": "1 2", "ISSUE": ""} | files
+
+                def ran(name, given=given, folder=folder, **more):
+                    command = ["bash", "-e", "-o", "pipefail", "-c", step(name)]  # as GitHub starts it
+                    return subprocess.run(command, cwd=folder, env=given | more, capture_output=True).returncode == 0
+
+                green = ran("Compute the page")
+                if green:
+                    said = Path(files["GITHUB_OUTPUT"]).read_text(encoding="utf-8").strip().partition("status=")[2]
+                    green = ran("Say whether it is ready", STATUS=said)
+                    summary = Path(files["GITHUB_STEP_SUMMARY"]).read_text(encoding="utf-8")
+                    self.assertEqual("is not ready" in summary, status == 1)
+                self.assertEqual(green, not red)
+
+    def test_github_that_does_not_answer_is_no_result(self):
+        for said, error in (("gh: Not Found (HTTP 404)", ready.Gone), ("rate limit exceeded (HTTP 403)", SystemExit)):
+            done = mock.Mock(returncode=1, stderr=said.encode())
+            with mock.patch.object(ready.subprocess, "run", return_value=done), self.assertRaises(error):
+                ready.GitHub().get("actions/runs/1")
+
+    def test_a_row_that_nothing_speaks_for_is_no_yes(self):
+        with mock.patch.object(ready.Report, "row_8", lambda self, row: None):
+            missing, _ = self.judged(copy.deepcopy(self.good))
+        self.assertEqual(missing, {8: ["No run showed anything for this"]})
+
+    def test_the_runs_that_nobody_gave_are_named(self):
+        github = copy.deepcopy(self.good)
+        github.runs[50] = github.runs[TESTS] | {"id": 50, "conclusion": "cancelled"}
+        github.runs[51] = github.runs[TESTS] | {"id": 51}
+        _, text = self.judged(github)
+        self.assertIn("tests.yml: not given, and it says `cancelled`", text)
+        self.assertNotIn("[51]", text)
+
+    def test_the_step_with_antts_own_tests_has_its_name(self):
+        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count(f"      - name: {ready.GATE}\n"), 1)
+
+    def test_the_conditions_are_those_of_the_roadmap(self):
+        part = (ROOT / "ROADMAP.md").read_text(encoding="utf-8").partition("## What 1.0 means\n")[2].partition("\n## ")[0]
+        wanted = {int(number): claim for number, claim in re.findall(r"^(\d+)\. (.+)$", part, re.MULTILINE)}
+        text = (ROOT / "docs/READY.md").read_text(encoding="utf-8")
+        self.assertEqual({int(number): claim for number, claim in re.findall(r"^### (\d)\n\n(.+)$", text, re.MULTILINE)}, wanted)
+        self.assertEqual(len(wanted), 9)
+
+
+if __name__ == "__main__":
+    unittest.main()

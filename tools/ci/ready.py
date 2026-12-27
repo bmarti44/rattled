@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+"""Says whether a commit is ready for production, by what runs on GitHub found.
+
+    ready.py COMMIT FOLDER [version=VERSION] [issue=NUMBER] RUN...    writes FOLDER/READY.md and FOLDER/evidence
+
+It takes docs/READY.md, which has the claim and its nine conditions, computes a result for each, and adds the speed and
+every limit. Nothing is filled in by hand. Its status is 0 if every condition holds, 1 if not, and 2 if it couldn't tell.
+Each RUN has to be green, of exactly this commit, and with the compiler that was built from source. Give one run of each
+of these workflows, and as many of Random tests as it takes: compiler.yml (from source), tests.yml, release.yml,
+projects.yml, speed.yml, arm64-linux.yml and macos.yml. VERSION is that of the draft whose files are compared, and NUMBER
+is the issue of the exercise in condition 9.
+
+It needs `gh`, logged in, and only reads. Only an account that may write sees a draft.
+
+How it is built: `Report.row_N` checks condition N, and LATER has what no check computes yet. Before a row uses a run,
+`Run` and `Report.good` have checked that it counts. `page` puts it all together.
+"""
+
+import contextlib
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import traceback
+import zipfile
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+import projects
+import random_tests
+from tests import NOT_RUN, gathered, is_good
+
+ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY = "bmarti44/rattled"
+NIGHTS = 30
+KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
+GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
+OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
+# What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
+LATER = {
+    2: ["The tests for memory faults don't run on macOS (Phase 6)"],
+    3: [
+        "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
+        "Programs with threads have no verdict on ARM64 (Phase 9)",
+    ],
+    4: ["The release has no files for ARM64, and the recheck doesn't cover it (Phases 7 and 8)"],
+    5: ["macOS runs only a few programs, and not every test that is portable (Phase 6)"],
+    6: ["Nothing installs on ARM64 (Phases 7 and 8)"],
+    8: [
+        "No public project runs on ARM64 (Phase 11, step 1)",
+        "Nothing here reads whether the way to adapt to each breaking change is written down and tested (Phase 11, step 1)",
+    ],
+    9: [
+        "No service has run under load for 5 hours on each target (Phase 11, step 2)",
+        "Lost memory, a full disk, killed builds and flipped bits haven't been tried as a whole (Phase 11, step 3)",
+    ],
+}
+
+
+class Gone(Exception):
+    """GitHub says that there is no such thing."""
+
+
+class GitHub:
+    """What GitHub says. Any answer but a clear "no such thing" ends the script, since silence is no evidence."""
+
+    def bytes(self, path, *options):
+        done = subprocess.run(["gh", "api", *options, f"repos/{REPOSITORY}/{path}"], capture_output=True, check=False)
+        if done.returncode:
+            said = done.stderr.decode(errors="replace").strip()
+            if re.search(r"HTTP (404|410)", said):
+                raise Gone(path)
+            sys.exit(f"error: GitHub didn't answer {path}: {said}")
+        return done.stdout
+
+    def get(self, path):
+        return json.loads(self.bytes(path))
+
+    def all(self, path, key=None):
+        """Each thing in a list, which GitHub gives in pages."""
+        path += "&per_page=100" if "?" in path else "?per_page=100"
+        pages = json.loads(self.bytes(path, "--paginate", "--slurp"))
+        return [one for page in pages for one in (page[key] if key else page)]
+
+    def log(self, run):
+        with zipfile.ZipFile(io.BytesIO(self.bytes(f"actions/runs/{run}/logs"))) as file:
+            return "\n".join(file.read(name).decode(errors="replace") for name in file.namelist())
+
+
+class Run:
+    """A run on GitHub, and what is wrong with it as evidence for this commit."""
+
+    def __init__(self, github, commit, folder, number):
+        self.github, self.folder, self.number = github, folder / str(number), number
+        said = self.said = github.get(f"actions/runs/{number}")
+        self.file, self.attempt = PurePosixPath(said["path"].partition("@")[0]).name, said["run_attempt"]
+        self.name, self.jobs, self.artifacts, self.compilers, self.built = f"Run {number} ({self.file})", {}, {}, set(), set()
+        self.wrong = []
+        if said["head_sha"] != commit:
+            self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
+        if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
+            self.wrong.append(f"{self.name} isn't one of our own runs")
+        if said["status"] != "completed":
+            self.wrong.append(f"{self.name} hasn't finished")
+        elif said["conclusion"] != "success":
+            self.wrong.append(f"{self.name} is red: {said['conclusion']}")
+        if self.wrong:
+            return
+        jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
+        self.jobs = {job["name"]: job["conclusion"] for job in jobs}
+        self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
+        # A run that was started again can have two artifacts of one name.
+        listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
+        self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it["created_at"])}
+        try:
+            log = github.log(number)
+        except Gone:
+            self.wrong.append(f"{self.name} has no log any more")
+            return
+        self.compilers = set(re.findall(r"\b([0-9a-f]{64})  (?:rattle/)?build/rattle\s*$", log, re.MULTILINE))
+        self.built = set(re.findall(r"The compiler for commit ([0-9a-f]{40}), with inputs", log))
+
+    def artifact(self, name):
+        """The folder with what is worth keeping of an artifact."""
+        found = self.artifacts.get(name)
+        if not found or found["expired"]:
+            raise Gone(f"{self.name} has no artifact `{name}` any more")
+        folder = self.folder / name.partition("-")[0] / name
+        if not folder.exists():
+            try:
+                content = self.github.bytes(f"actions/artifacts/{found['id']}/zip")
+            except Gone:
+                raise Gone(f"{self.name} has no artifact `{name}` any more") from None
+            folder.mkdir(parents=True)
+            with zipfile.ZipFile(io.BytesIO(content)) as file:
+                for member in file.namelist():
+                    if member.endswith(KEPT):
+                        file.extract(member, folder)
+        return folder
+
+
+class Row:
+    """The result of one condition: what the evidence says, and what is missing."""
+
+    def __init__(self, number):
+        self.number, self.facts, self.missing = number, [], list(LATER.get(number, []))
+
+    def needs(self, holds, trouble):
+        if not holds and trouble not in self.missing:
+            self.missing.insert(0, trouble)
+        return bool(holds)
+
+
+class Report:
+    def __init__(self, github, commit, problems, folder, version, issue, numbers):
+        self.github, self.commit, self.version, self.issue = github, commit, version, issue
+        self.problems, self.evidence = problems, folder / "evidence"
+        self.runs, self.lost = [], []
+        for number in sorted(set(numbers)):
+            try:
+                run = Run(github, commit, self.evidence, number)
+            except Gone:
+                self.lost.append(f"GitHub has no run {number}")
+                continue
+            self.runs.append(run)
+            run.folder.mkdir(parents=True)  # GitHub forgets a run after 90 days
+            (run.folder / "run.json").write_text(json.dumps(run.said, indent=1), encoding="utf-8")
+        # Those that nobody gave are named, so that none can be left out in silence.
+        self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
+        source = [run.compilers for run in self.runs if run.file == "compiler.yml" and not run.wrong]
+        self.compiler = source[0] if len(source) == 1 and len(source[0]) == 1 else None
+
+    def good(self, row, run):
+        """Whether a run counts. If not, the row says why."""
+        for trouble in run.wrong:
+            row.needs(False, trouble)
+        if run.wrong:
+            return False
+        same = not self.compiler or run.compilers == self.compiler
+        return row.needs(same, f"{run.name} had another compiler than the one that was built from source")
+
+    def run(self, row, file):
+        """The one run of a workflow, if it counts."""
+        found = [run for run in self.runs if run.file == file]
+        good = [run for run in found if self.good(row, run)]
+        one = row.needs(len(found) == 1, f"{len(found) or 'No'} runs of {file} were given, and it takes one")
+        return found[0] if one and good else None
+
+    def results(self, row, run, names, whole=False):
+        """The results of all targets in these artifacts of a run. None if any is gone, or has none."""
+        found = {}
+        for name in names:
+            folder = run.artifact(name)
+            files = list(folder.rglob("results-*.json"))
+            if not row.needs(files, f"{run.name} has no results in `{name}`"):
+                return None
+            for file in files:
+                part = json.loads(file.read_text(encoding="utf-8"))
+                row.needs(part, f"{run.name} has an empty result in `{name}`")
+                found |= part
+        if whole:  # then a test that one part left for lack of AVX-512 has its result in another
+            found, complete = gathered(run.folder / "part")
+            if not row.needs(complete, f"{run.name} lacks the results of a part"):
+                return None
+        bad = sorted(label for label, result in found.items() if not is_good(result) or result["status"] == NOT_RUN)
+        row.needs(not bad, f"{run.name}: {len(bad)} of {len(found)} targets have no good result, such as {', '.join(bad[:3])}")
+        return found
+
+    def tests(self, row):
+        """The results of all tests on x86-64 Linux."""
+        run = self.run(row, "tests.yml")
+        if not run or not row.needs(run.jobs.get("all tests") == "success", f"{run.name} didn't run all tests"):
+            return {}
+        names = sorted(name for name in run.artifacts if name.startswith("part-"))
+        row.needs(names, f"{run.name} has no results any more")
+        return self.results(row, run, names, whole=True) or {}
+
+    def on_arm(self, row):
+        run = self.run(row, "arm64-linux.yml")
+        if not run:
+            return {}
+        names = sorted(name for name in run.artifacts if re.match(r"(programs|others|variants)-\d+-\d+$", name))
+        kinds = {name.partition("-")[0] for name in names}
+        row.needs(len(kinds) == 3, f"{run.name} lacks tests: it has only {', '.join(sorted(kinds)) or 'none'}")
+        for kind in kinds:
+            parts = {int(name.rpartition("-")[2]) for name in names if name.startswith(kind)}
+            count = sum(name.startswith(kind) for name in names)
+            row.needs(parts == {count}, f"{run.name} lacks a part of `{kind}`")
+        return self.results(row, run, names) or {}
+
+    def count(self, row, what, found, wanted):
+        """How many targets with such a label passed. Failures are in the row already."""
+        passed = sum(is_good(result) for label, result in found.items() if re.search(wanted, label) and label.endswith("_test"))
+        if found and row.needs(passed, f"No result is of {what}"):
+            row.facts.append(f"{passed} {what} passed")
+
+    def nights(self, row):
+        """What all nights compared, in a folder with only the results that count, and how many nights that are."""
+        counted = []
+        for run in (run for run in self.runs if run.file == "random-tests.yml"):
+            if not self.good(row, run) or not row.needs(run.jobs.get("sum") == "success", f"{run.name} is no night"):
+                continue
+            # The first attempt could have found something, and GitHub may not have that any more.
+            if not row.needs(run.attempt == 1, f"{run.name} was started again, with the same programs, so it doesn't count"):
+                continue
+            names = sorted(name for name in run.artifacts if name.startswith("random-"))
+            try:
+                counted.append([run.artifact(name) for name in names])
+            except Gone as gone:
+                row.needs(False, str(gone))
+        row.needs(counted, "No night was given that counts")
+        return counted
+
+    def released(self, row):
+        """The run that packed the release. The draft has to have exactly its files."""
+        run = self.run(row, "release.yml")
+        if not run:
+            return None
+        sums = run.artifact("sums-2") / "SHA256SUMS"  # from the machine whose files aren't in the draft
+        text = sums.read_text(encoding="utf-8")
+        wanted = {PurePosixPath(name.lstrip("*")).name: digest for digest, name in (line.split() for line in text.splitlines())}
+        wanted["SHA256SUMS"] = hashlib.sha256(sums.read_bytes()).hexdigest()
+        if not row.needs(self.version, "No version was given, so no draft's files were compared"):
+            return run
+        drafts = [it for it in self.github.all("releases") if it["tag_name"] == f"v{self.version}"]
+        if row.needs(len(drafts) == 1, f"There is no draft or release v{self.version} that this account can see"):
+            has = {asset["name"]: (asset["digest"] or "").removeprefix("sha256:") for asset in drafts[0]["assets"]}
+            has = {name: digest for name, digest in has.items() if name not in OWN_FILES}
+            same = has == wanted and drafts[0]["target_commitish"] == self.commit
+            if row.needs(same, f"The files or the commit of v{self.version} aren't those of {run.name}"):
+                row.facts.append(f"the {len(has)} files of v{self.version} have the hashes that the second machine got")
+        return run
+
+    def row_1(self, row):
+        row.needs(self.problems, "The list of problems is empty")
+        odd = [it["id"] for it in self.problems if it["status"] not in ("open", "fixed", "refused", "limit", "split")]
+        row.needs(not odd, f"{len(odd)} rows have a status that nobody knows: {', '.join(odd)}")
+        still = [problem for problem in self.problems if problem["status"] == "open"]
+        for blocks, what in (("no", "are open, though they don't block it"), ("yes", "are open and block production")):
+            ids = [problem["id"] for problem in still if (problem["blocks_1.0"] == "yes") == (blocks == "yes")]
+            row.needs(not ids, f"{len(ids)} rows {what}: {', '.join(ids)}")
+        bare = [it["id"] for it in self.problems if it["status"] == "limit" and not it["closed_by"].strip()]
+        row.needs(not bare, f"{len(bare)} limits have no reason: {', '.join(bare)}")
+        counts = Counter(problem["status"] for problem in self.problems)
+        row.facts.append(", ".join(f"{number} {status}" for status, number in counts.most_common()))
+
+    def row_2(self, row):
+        known = r"^//tests/unproved\b|_interpreter_test$"
+        self.count(row, "tests without proofs or in the interpreter, on x86-64 Linux,", self.tests(row), known)
+        self.count(row, "of them, on ARM64 Linux,", self.on_arm(row), known)
+        wrong_on_purpose = 0
+        for night in self.nights(row):
+            for file in (file for folder in night for file in folder.rglob("result.json")):
+                results = json.loads(file.read_text(encoding="utf-8"))
+                wrong_on_purpose += sum(sum(ways.values()) for topic, ways, _, _ in results if topic == "faults")
+                for found in (found for topic, _, _, all_found in results for found in all_found if topic == "faults"):
+                    row.needs(found["known"], f"The nights' faults found something new: {found['what']}")
+        if row.needs(wrong_on_purpose, "No night compared programs that go wrong on purpose"):
+            row.facts.append(f"{wrong_on_purpose:,} comparisons in the nights were of programs that go wrong on purpose")
+
+    def row_3(self, row):
+        found = self.tests(row)
+        self.count(row, "tests of what a verdict says", found, r"^//tests/verdict\b")
+        self.count(row, "tests of programs, the proved ones among them, on x86-64 Linux", found, r"^//tests/programs\b")
+        run = self.run(row, "tests.yml")
+        if run and (crates := self.results(row, run, ["arm64"])):
+            row.facts.append(f"{len(crates)} targets with the proofs of ARM64's crates passed, which cover parts of a program only")
+
+    def row_4(self, row):
+        source = self.run(row, "compiler.yml")
+        if source:
+            row.needs(source.jobs.get("first") == "success", f"{source.name} didn't start from source")
+            row.needs(source.built == {self.commit}, f"{source.name} built another commit")
+            if row.needs(self.compiler, f"{source.name} doesn't say which compiler it built"):
+                row.facts.append(f"built from source, the compiler has SHA-256 `{next(iter(self.compiler))}`")
+        run = self.released(row)
+        if run:
+            jobs = ("pack (1)", "pack (2)", "read-twice", "prove", "recheck", "draft")
+            for job in jobs:
+                row.needs(run.jobs.get(job) == "success", f"The job `{job}` of {run.name} didn't pass")
+            if all(run.jobs.get(job) == "success" for job in jobs):
+                row.facts.append("the recheck passed with both kernels on x86-64 Linux, and the files are signed")
+
+    def row_5(self, row):
+        self.count(row, "tests on x86-64 Linux", self.tests(row), "")
+        if run := self.run(row, "tests.yml"):
+            row.needs(run.gate and {*run.gate} == {"success"}, f"{run.name} left out AnTT's own tests")
+        self.count(row, "tests on ARM64 Linux", self.on_arm(row), "")
+        if self.run(row, "macos.yml"):
+            row.facts.append("the programs for macOS ran as expected")
+
+    def row_6(self, row):
+        run = self.released(row)
+        if run:
+            tried = {name: result for name, result in run.jobs.items() if name.startswith("try ")}
+            if row.needs(tried and set(tried.values()) == {"success"}, f"{run.name} didn't try its files on every system"):
+                row.facts.append(
+                    f"{len(tried)} systems installed the files and used them with no network: {', '.join(sorted(tried))}"
+                )
+
+    def row_7(self, row):
+        nights = self.nights(row)
+        for other in self.others:
+            # A night that nobody gave may have broken off for any reason, but not have found something.
+            if not other["path"].startswith(".github/workflows/random-tests.yml"):
+                continue
+            name, found = f"Run {other['id']} (random-tests.yml)", Counter()
+            for artifact in self.github.all(f"actions/runs/{other['id']}/artifacts", "artifacts"):
+                if not artifact["name"].startswith("random-"):
+                    continue
+                if not row.needs(not artifact["expired"], f"{name} wasn't given, and what it found is gone"):
+                    continue
+                with zipfile.ZipFile(io.BytesIO(self.github.bytes(f"actions/artifacts/{artifact['id']}/zip"))) as file:
+                    results = json.loads(file.read("result.json")) if "result.json" in file.namelist() else []
+                found.update(it["what"] for _, _, _, all_found in results for it in all_found if not it["known"])
+            row.needs(not found, f"{name} wasn't given, and it found something new: {', '.join(found)}")
+        if not nights:
+            return
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            files = [file for night in nights for machine in night for file in machine.rglob("result.json")]
+            for number, file in enumerate(files):  # these alone, since a run that doesn't count may have some too
+                Path(folder, str(number)).mkdir()
+                shutil.copy(file, Path(folder, str(number)))
+            os.environ["MINUTES"] = str(random_tests.WHOLE)
+            wrong = random_tests.add_up(sum(map(len, nights)), folder)
+        verdict = re.search(r"^(PASS|FAIL) ([\d,]+) comparisons.*((?:\n- .*)*)", said.getvalue(), re.MULTILINE)
+        row.needs(not wrong, "The nights together: " + "; ".join(re.findall(r"^- (.*)", verdict[3], re.MULTILINE)))
+        compared, wanted = int(verdict[2].replace(",", "")), NIGHTS * random_tests.NIGHT
+        row.needs(compared >= wanted, f"The nights finished {compared:,} comparisons, and it takes {wanted:,}")
+        row.facts.append(f"{compared:,} comparisons, in nights that count: {len(nights)}")
+
+    def row_8(self, row):
+        run = self.run(row, "projects.yml")
+        if not run:
+            return
+        names = sorted(name for name in run.artifacts if re.match(r"projects-\d+$", name))
+        row.needs(names, f"{run.name} has no results any more")
+        for name in names:
+            run.artifact(name)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            expected = projects.compare(run.folder / "projects")
+        lines = [line for line in said.getvalue().splitlines() if not line.startswith(" ")]
+        row.needs(expected, f"{run.name} differs from the list of projects: {lines[-1]}")
+        row.facts.append("of the public projects, " + ", ".join(lines[:4]))
+
+    def row_9(self, row):
+        self.count(row, "tests of errors", self.tests(row), r"^//tests/errors\b")
+        if not row.needs(
+            self.issue, "No issue was given of a bug that the project found, fixed and released alone (Phase 11, step 4)"
+        ):
+            return
+        name = f"Issue {self.issue}"
+        try:
+            issue = self.github.get(f"issues/{self.issue}")
+        except Gone:
+            row.needs(False, f"There is no issue {self.issue}")
+            return
+        row.needs("pull_request" not in issue, f"{name} is a pull request")
+        row.needs(issue["state"] == "closed", f"{name} is still open")
+        events = self.github.all(f"issues/{self.issue}/timeline")
+        commits = {it["commit_id"] for it in events if it["event"] in ("referenced", "closed") and it.get("commit_id")}
+        versions = [it for it in self.github.all("releases") if it["prerelease"] and re.match(r"v\d", it["tag_name"])]
+        for commit in sorted(commits):
+            made = self.github.get(f"commits/{commit}")["commit"]["committer"]["date"]
+            for version in sorted(versions, key=lambda it: it["published_at"] or "~"):
+                put_out = version["published_at"]
+                if not put_out or not issue["created_at"] < made < put_out:
+                    continue
+                if self.github.get(f"compare/{version['tag_name']}...{commit}")["status"] in ("behind", "identical"):
+                    row.facts.append(
+                        f"issue {self.issue}, by {issue['user']['login']}, is of {issue['created_at']}, commit {commit[:10]} "
+                        f"that names it of {made}, and {version['tag_name']} with that commit of {put_out}"
+                    )
+                    return
+        row.needs(False, f"No commit names {name.lower()} and is in a prerelease that came after it")
+
+    def speed(self):
+        """The table of the speed, or what is missing."""
+        row = Row(0)
+        try:
+            if run := self.run(row, "speed.yml"):
+                text = (run.artifact("speed") / "speed.md").read_text(encoding="utf-8").partition("\n")[2]
+                row.needs(text.strip(), f"{run.name} has an empty table")
+                return text, row.missing
+        except Gone as gone:
+            row.needs(False, str(gone))
+        return "", row.missing
+
+    def rows(self):
+        for number in range(1, 10):
+            row = Row(number)
+            try:
+                getattr(self, f"row_{number}")(row)
+            except Gone as gone:
+                row.needs(False, str(gone))
+            # The last word for all of them: evidence that shows nothing is none.
+            row.needs(row.facts or row.missing != LATER.get(number, []), "No run showed anything for this")
+            yield row
+
+
+def result(row):
+    facts = "; ".join(row.facts) or "nothing counts"
+    lines = [f"- **Result: {'no' if row.missing else 'yes'}.** " + facts[:1].upper() + facts[1:] + "."]
+    return "\n".join([*lines, *(f"  - Missing: {trouble}." for trouble in row.missing)])
+
+
+def absolute(text, commit):
+    """The page with links that also lead somewhere from a release."""
+
+    def full(link):
+        path = os.path.normpath(f"docs/{link[1]}")
+        return f"](https://github.com/{REPOSITORY}/blob/{commit}/{path}"
+
+    return re.sub(r"\]\((?![a-z]+:|#)([^()\s]+)", full, text)
+
+
+def page(report, template, command, general):
+    """The finished page, and whether everything on it holds."""
+    speed, slow = report.speed()
+    rows = list(report.rows())
+    trouble = [*general, *report.lost, *slow]
+    ready = not trouble and not any(row.missing for row in rows)
+    title = f"# Rattled {report.version or report.commit[:10]}: {'ready' if ready else 'not ready'} for production"
+    kinds = re.findall(r"^- \*\*Evidence:\*\* (.*)$", template, re.MULTILINE)
+    head = [
+        title,
+        "",
+        f"`tools/ci/ready.py` made this page for commit `{report.commit}`. Do it again:",
+        "",
+        f"```sh\n{command}\n```",
+        "",
+        *(f"- Missing: {one}." for one in trouble),
+        "",
+        "| Condition | Evidence | Holds | Missing |",
+        "|---|---|---|--:|",
+        *(
+            f"| {row.number} | {re.split(r'[.,]', kind)[0]} | {'no' if row.missing else 'yes'} | {len(row.missing)} |"
+            for row, kind in zip(rows, kinds, strict=True)
+        ),
+        "",
+        "## The runs",
+        "",
+    ]
+    address = f"https://github.com/{REPOSITORY}/actions/runs"
+    for run in report.runs:
+        again = f", started {run.attempt} times" if run.attempt > 1 else ""
+        said = "; ".join(trouble.removeprefix(f"{run.name} ") for trouble in run.wrong) or "green"
+        head.append(f"- [{run.number}]({address}/{run.number}), {run.file}{again}: {said}")
+    for other in report.others:
+        file = PurePosixPath(other["path"].partition("@")[0]).name
+        if other["conclusion"] not in ("success", "skipped") and file != "ready.yml":
+            said = other["conclusion"] or other["status"]
+            head.append(f"- [{other['id']}]({address}/{other['id']}), {file}: not given, and it says `{said}`")
+    body = template.partition("\n## Scope\n")[2]
+    for row in rows:
+        before, mark, after = body.partition(f"\n### {row.number}\n")
+        own, following, rest = after.partition("\n### ")
+        body = f"{before}{mark}{own.rstrip()}\n{result(row)}\n{following}{rest}"
+    limits = [problem for problem in report.problems if problem["status"] == "limit"]
+    tail = [
+        "## Speed",
+        "",
+        "[What it means and what it doesn't](../rattle/docs/SPEED.md).",
+        speed or "\nNothing was measured that counts.\n",
+        f"## The {len(limits)} limits",
+        "",
+        "What stays as it is. [The list](known-problems.csv) has the reason for each.",
+        "",
+        *(f"- **{problem['id']}:** {' '.join(problem['problem'].split())}" for problem in limits),
+    ]
+    text = "\n".join([*head, "", "## Scope", absolute(body, report.commit).rstrip(), "", absolute("\n".join(tail), report.commit)])
+    return text + "\n", ready, rows, trouble
+
+
+def git(*words):
+    return subprocess.run(["git", *words], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def main(*words):
+    named = dict(word.split("=", 1) for word in words if "=" in word)
+    plain = [word for word in words if "=" not in word]
+    if len(plain) < 2 or named.keys() - {"version", "issue"} or not all(map(str.isdigit, plain[2:])):
+        sys.exit(__doc__)
+    commit, folder = git("rev-parse", "--verify", f"{plain[0]}^{{commit}}").strip(), Path(plain[1])
+    (folder / "evidence").mkdir(parents=True)  # a new one, so nothing in it is from an earlier time
+    here = git("rev-parse", "HEAD").strip()
+    general = [f"These scripts and lists are those of another commit, {here[:10]}"] if here != commit else []
+    problems = list(csv.DictReader(io.StringIO(git("show", f"{commit}:docs/known-problems.csv"))))
+    report = Report(GitHub(), commit, problems, folder, named.get("version"), named.get("issue"), [int(it) for it in plain[2:]])
+    template = (ROOT / "docs/READY.md").read_text(encoding="utf-8")
+    command = " ".join(["tools/ci/ready.py", commit, "ready", *(f"{key}={value}" for key, value in named.items()), *plain[2:]])
+    text, ready, rows, trouble = page(report, template, command, general)
+    (folder / "READY.md").write_text(text, encoding="utf-8")
+    print(text.partition("\n")[0].lstrip("# "))
+    for one in trouble:
+        print(f"- {one}")
+    for row in rows:
+        for one in row.missing:
+            print(f"- Condition {row.number}: {one}")
+    return not ready
+
+
+def status(*words):
+    """0 or 1 only if there is an answer. Python itself would end with 1 after a mistake."""
+    try:
+        return int(main(*words))
+    except SystemExit as ended:
+        print(ended.code, file=sys.stderr)
+    except Exception:
+        traceback.print_exc()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(status(*sys.argv[1:]))

@@ -1,0 +1,100 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Says whether a commit is ready for production, from what earlier runs found, and attaches that page and those results to
+# the release's draft, before its review. For 0.x "not ready" is what we expect. The draft gets the page, which says what is
+# missing, and the run is red only if the page couldn't be computed. From 1.0 on the run is red unless every condition
+# holds, and a draft gets no page that says "not ready".
+
+name: Ready
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: That of the draft, such as 0.2.0
+        required: true
+      commit:
+        description: The released commit, in full
+        required: true
+      runs:
+        description: The numbers of the runs, with spaces between them
+        required: true
+      issue:
+        description: The number of the issue that the project fixed and released by itself
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ready-${{ inputs.version }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ inputs.version }}
+  COMMIT: ${{ inputs.commit }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read # for the runs' logs and artifacts
+      contents: write # GitHub shows a draft to nobody else, and the page is attached to it
+      issues: read
+    steps:
+      # The commit's own scripts judge it, and may write here, so it has to be a part of what this workflow runs from.
+      - name: Look at what was asked for
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ && $COMMIT =~ ^[0-9a-f]{40}$ ]]
+          place=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$COMMIT" --jq .status)
+          [[ $place = identical || $place = behind ]] || { echo "error: $COMMIT isn't a part of $GITHUB_REF"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Compute the page
+        id: page
+        env:
+          RUNS: ${{ inputs.runs }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          read -ra runs <<< "$RUNS"
+          status=0
+          tools/ci/ready.py "$COMMIT" ready "version=$VERSION" ${ISSUE:+"issue=$ISSUE"} "${runs[@]}" > said || status=$?
+          cat said
+          # Only 0 and 1 are answers, and the script writes the page last.
+          [[ $status =~ ^[01]$ && -f ready/READY.md ]] || { echo "error: the page couldn't be computed"; exit 1; }
+          sed '/^## Scope$/,$d' ready/READY.md >> "$GITHUB_STEP_SUMMARY"
+          tar -C ready -czf ready/evidence.tar.gz evidence
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ready
+          path: |
+            ready/READY.md
+            ready/evidence.tar.gz
+
+      - name: Attach it to the draft
+        if: github.ref == 'refs/heads/main' && (startsWith(inputs.version, '0.') || steps.page.outputs.status == '0')
+        run: |
+          said=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish \
+            --jq '"\(.isDraft) \(.targetCommitish)"')
+          [ "$said" = "true $COMMIT" ] || { echo "error: v$VERSION is no draft of $COMMIT"; exit 1; }
+          gh release upload "v$VERSION" ready/READY.md ready/evidence.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Say whether it is ready
+        env:
+          STATUS: ${{ steps.page.outputs.status }}
+        run: |
+          [ "$STATUS" != 0 ] || exit 0
+          echo "**$VERSION is not ready for production.** The page above says why." | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ $VERSION = 0.* ]] # where we expect that
