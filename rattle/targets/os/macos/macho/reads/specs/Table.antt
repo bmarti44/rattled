@@ -9,7 +9,7 @@ from Arm64.Richer use Transfer, ahead, moves
 from Arm64.State use Registers
 from MacosProcess.Loading use all_named, callee_named
 from MacosProcess.Process use Callee, Process, Readable
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_macho_reads.specs.Reads use slots
 from Rattle.runtime.specs.Calls use imports
 from RattleLanguage.Bytes use range
@@ -41,4 +41,5 @@ pub record FindsFunction (p : Process) (table slot : ℕ) (name : List ℕ) : Ty
   pub may_read : Readable p.pages (range (table + 8 * slot) 8)
   pub callee : Callee
   pub is_named : callee_named (95 ∷ name) ≡ some callee
+  pub is_word : load 8 (table + 8 * slot) p.bytes < 2 ^ 64
   pub is_bound : p.bound (load 8 (table + 8 * slot) p.bytes) ≡ some callee

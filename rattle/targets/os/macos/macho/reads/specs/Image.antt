@@ -4,22 +4,23 @@
 
 -- The linker's program in a macOS process.
 
-from MacosProcess.Loading use BindsAll, Launch, Starts
-from MacosProcess.Process use Process, Rights as PageRights, page_bytes
-from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from MacosProcess.Loading use BindsAll, Launch, Starts, end_of
+from MacosProcess.Process use Process, Rights as PageRights, can_execute, page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_macho.specs use texts
 from Rattle.arm64_macho.specs.Linked use IsMadeOf
-from Rattle.arm64_macho_reads.specs.Reads use read_only, slots
+from Rattle.arm64_macho_reads.specs.Reads use code_only, data_only, read_only, slots
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Loading use Rights
 from Rattle.link.specs.Memory use HasImage
 from Rattle.link.specs.Shape use LaidOut
 from Rattle.object.specs.Object use Object
-from Rattle.object.types use LocalsEnd, Marker
+from Rattle.object.types use LocalsEnd, LocalsStart, Marker
 from RattleOwnership.References use RefValue
 from native.List use get_or, length
 from std.Bool use true
 from std.List use List
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -34,11 +35,41 @@ MacHas p address rights bytes =
     → (p.bytes (address + i) ≡ get_or bytes i 0)
       × (p.pages ((address + i) / page_bytes) ≡ some (page_rights rights))
 
+-- Each address from `start` up to `end` is on a page with these rights.
+abbrev pub HasRights : Process → (start end : ℕ) → PageRights → Type 0
+HasRights p start end rights =
+    (address : ℕ) → start ≤ address → address < end → p.pages (address / page_bytes) ≡ some rights
+
+-- The rights of the whole image, with no gap between its segments, and of the table's page after it. The file is in memory
+-- from `header` up to `end`.
+pub record HasSegments (objects : List Object) (p : Process) (header end : ℕ)
+    (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects) : Type 0 where
+  pub code_start : ℕ
+  pub code_end : ℕ
+  -- All of the program's code is in the code segment, and the cache and the thread locals are past it.
+  pub has_code :
+      (image.base ≤ code_start) × (code_start ≤ image.base + image.has_text.start)
+      × (image.base + image.has_text.end ≤ code_end)
+  pub has_variables :
+      (code_end ≤ image.base + image.has_cache.start) × (code_end ≤ image.base + image.offset (Marker LocalsStart))
+  pub constants_rights : HasRights p image.base code_start read_only
+  pub code_rights : HasRights p code_start code_end code_only
+  pub variables_rights : HasRights p code_end (image.base + image.offset (Marker LocalsEnd)) data_only
+  pub table_rights :
+      HasRights p (image.base + image.offset (Marker LocalsEnd)) (image.base + image.offset (Marker LocalsEnd) + page_bytes)
+        read_only
+  pub is_whole : image.base + image.offset (Marker LocalsEnd) + page_bytes ≤ end
+  -- **Of the file, only the code segment and the header's page can run.** macOS starts no file whose header isn't in a
+  -- segment that can be read and run, so we keep that segment to the one page of the header. Below it nothing can run
+  -- either. Of what lies past the file, such as the stack, this says nothing.
+  pub what_runs : (address : ℕ) → address < end → can_execute p.pages address ≡ true
+      → ((header ≤ address) × (address < header + page_bytes)) ⊎ ((code_start ≤ address) × (address < code_end))
+
 -- **What it proves of a linked program,** as `linked-as-meant` in `../lemmas/Image.antt`: if the linker laid these objects
 -- out in a file, the writer made a macOS file of it, and macOS started that, then the process has the linker's image, as
 -- `HasImage` says it for each system: every item at its place with its bytes and rights, and the program at its start.
--- The image is 16 KiB past the header, and the table of macOS's functions starts where the image ends, on a page that can
--- only be read.
+-- The image is 16 KiB past the header, and the table of macOS's functions starts where the image ends. `HasSegments` has the
+-- rights of all of it.
 --
 -- The linker's file is a list of numbers here, so that they are bytes is a premise. `Rope` promises it of each file.
 --
@@ -47,9 +78,9 @@ abbrev pub LinkedAsMeant : Type 0
 LinkedAsMeant =
     (objects : List Object) (linked : List ℕ) (imports : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ)
     (launch : Launch) (frame_room : ℕ) (p : Process)
-    → LaidOut objects linked → ((i : ℕ) → get_or linked i 0 < 256) → IsMadeOf linked imports name file → (st : Starts file launch frame_room p)
+    → LaidOut objects linked → ((i : ℕ) → get_or linked i 0 < 256) → IsMadeOf linked imports name file
+    → (st : Starts file launch frame_room p)
     → (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects)
       × (image.base ≡ 2 ^ 32 + st.slide + 16384)
       × BindsAll p (2 ^ 32) st.slide (slots (16384 + image.offset (Marker LocalsEnd)) 0 (texts imports))
-      × ((i : ℕ) → i < page_bytes
-          → p.pages ((2 ^ 32 + st.slide + (16384 + image.offset (Marker LocalsEnd)) + i) / page_bytes) ≡ some read_only)
+      × HasSegments objects p (2 ^ 32 + st.slide) (end_of st.executable.segments + st.slide) image

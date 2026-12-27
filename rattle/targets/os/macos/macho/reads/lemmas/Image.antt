@@ -4,33 +4,36 @@
 
 -- The linker's image in a process that macOS starts of the file that the writer makes of the linker's.
 
-from MacosProcess.Loading use BindsAll, Launch, Starts
-from MacosProcess.Process use Process, Rights as PageRights
+from MacosProcess.Loading use BindsAll, Launch, Starts, end_of
+from MacosProcess.Process use Pages, Process, Rights as PageRights, can_execute
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_macho.specs use pages, texts
 from Rattle.arm64_macho.specs.Linked use IsMadeOf, between, read_le
 from Rattle.arm64_macho.types use Placed
-from Rattle.arm64_macho_reads.specs.Image use LinkedAsMeant, MacHas, page_rights
+from Rattle.arm64_macho_reads.specs.Image use HasRights, HasSegments, LinkedAsMeant, MacHas, page_rights
 from Rattle.arm64_macho_reads.specs.Lemmas.Elf use laid-align, laid-loads
 from Rattle.arm64_macho_reads.specs.Lemmas.Lies use cond-split
-from Rattle.arm64_macho_reads.specs.Lemmas.Memory use in-user-space, starts-as-meant
+from Rattle.arm64_macho_reads.specs.Lemmas.Memory use in-user-space, past-table, starts-as-meant
 from Rattle.arm64_macho_reads.specs.Reads use Shows, code_only, data_only, read_only, slots
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Internal.Elf use MapsImage, body_of, bounds_of, rights_in
 from Rattle.link.specs.Internal.Layout use address_in
-from Rattle.link.specs.Internal.Sections use in_pages, size_in, start_of
+from Rattle.link.specs.Internal.Sections use end_of as end_of_section, in_pages, size_in, start_of
 from Rattle.link.specs.Lemmas.Alignment use aligned_for_less
 from Rattle.link.specs.Lemmas.Program use can_write, has_image, has_image-places
 from Rattle.link.specs.Loading use Rights, executable, read_only as linked_read_only, writable
+from Rattle.link.specs.Memory use HasImage
 from Rattle.link.specs.Shape use LaidOut
 from Rattle.link.types use Bss, Data, Pointers, Rodata, Tables, Text, ThreadLocals, section-Section as Section
 from Rattle.object.specs.Object use Object
-from Rattle.object.types use LocalsEnd, Marker, Runtime, Start
+from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start
 from RattleOwnership.References use RefValue
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_or, get_or-drop, get_or-eq_default, get_or-take, length, length-take_of_le, take
+from std.Bool use false, true
 from std.List use List, [], ◌∷◌
-from std.Option use some
+from std.Logic use inl, inr
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The first bytes of a list of bytes, with zeros after them, are bytes.
@@ -66,6 +69,32 @@ pub shows-move : (p : Process) (at size at' size' : ℕ) (rights : PageRights) (
     → at ≡ at' → size ≡ size' → Shows p at size rights bytes → Shows p at' size' rights bytes
 shows-move p at size at' size' rights bytes there sized shows =
     subst (λ n. Shows p at' n rights bytes) sized (subst (λ a. Shows p a size rights bytes) there shows)
+
+shown-rights : (p : Process) (at size : ℕ) (rights : PageRights) (bytes : List ℕ)
+    → Shows p at size rights bytes → HasRights p at (at + size) rights
+shown-rights p at size rights bytes shows address after before =
+    let there : address ≡ at + (address - at) = omega only (after) in
+    ap (λ a. p.pages (a / 16384)) there ∙ (shows (address - at) (omega only (after, before))).1
+
+rights-move : (p : Process) (start end start' end' : ℕ) (rights : PageRights) → start ≡ start' → end ≡ end'
+    → HasRights p start end rights → HasRights p start' end' rights
+rights-move p start end start' end' rights starts ends has address after before =
+    has address (omega only (starts, after)) (omega only (ends, before))
+
+-- One side or the other of an address.
+at-either : {P : Type 0} (a b : ℕ) → (a < b → P) → (b ≤ a → P) → P
+at-either a b below above =
+    cond-split (ltb a b) (λ is. below ((ltb-eq-true_iff _ _).0 is)) (λ is_not. above ((ltb-eq-false_iff _ _).0 is_not))
+
+runs-on : (pages : Pages) (address : ℕ) (rights : PageRights) → pages (address / 16384) ≡ some rights
+    → can_execute pages address ≡ true → rights.execute ≡ true
+runs-on pages address rights has runs =
+    sym (ap (λ r. elim r [ some it ↦ it.execute | none ↦ false ]) has) ∙ runs
+
+runs-nowhere : (pages : Pages) (address : ℕ) → pages (address / 16384) ≡ none → can_execute pages address ≡ true
+    → false ≡ true
+runs-nowhere pages address has runs =
+    sym (ap (λ r. elim r [ some it ↦ it.execute | none ↦ false ]) has) ∙ runs
 
 mod _ (objects : List Object) (linked : List ℕ) (laid : LaidOut objects linked) where
   abbrev body : Bytes
@@ -139,6 +168,8 @@ mod _ (objects : List Object) (linked : List ℕ) (laid : LaidOut objects linked
         × (base + (variables + pages (max v.size 1)) + 16384 ≤ 2 ^ 47)
         × BindsAll p (2 ^ 32) st.slide (slots (variables + pages (max v.size 1)) 0 (texts imports))
         × ((i : ℕ) → i < 16384 → p.pages ((base + (variables + pages (max v.size 1)) + i) / 16384) ≡ some read_only)
+        × ((last : ℕ) × (end_of st.executable.segments ≡ 2 ^ 32 + last) × (variables + pages (max v.size 1) + 16384 ≤ last)
+            × HasRights p (base + (variables + pages (max v.size 1) + 16384)) (base + last) read_only)
 
     memory-found : Memory made.0 made.1 made.2
     memory-found =
@@ -148,7 +179,9 @@ mod _ (objects : List Object) (linked : List ℕ) (laid : LaidOut objects linked
               (texts imports) file launch frame_room p made.4 st in
         let user = in-user-space (bytes c) (bytes k) (bytes v) c.size k.size v.size (read_le linked 24 8 - c.address) name
               (texts imports) file launch frame_room p made.4 st in
-        (started.0, started.1, started.2, started.5, user, started.3, started.4)
+        let past = past-table (bytes c) (bytes k) (bytes v) c.size k.size v.size (read_le linked 24 8 - c.address) name
+              (texts imports) file launch frame_room p made.4 st in
+        (started.0, started.1, started.2, started.5, user, started.3, started.4, past)
 
     memory : Memory ro tx wr
     memory =
@@ -252,6 +285,80 @@ mod _ (objects : List Object) (linked : List ℕ) (laid : LaidOut objects linked
             omega only (w.0, w.1, w.2, w.4, w.5, w.6) in
         subst (λ t. (i : ℕ) → i < 16384 → p.pages ((2 ^ 32 + st.slide + t + i) / 16384) ≡ some read_only) there memory.6
 
+    -- Where the table is, as an address past the header.
+    table-there : 16384 + pages (max T 1) + pages (max (D - T) 1) + pages (max (E - D) 1) ≡ 16384 + E
+    table-there =
+        let w = whole-bounds in
+        omega only (w.0, w.1, w.2, w.4, w.5, w.6)
+
+    -- The rights of the whole of it, for an image that is there and has the layout's places.
+    segments : (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects)
+        → image.base ≡ base → image.offset ≡ address_in laid.layout
+        → image.has_text.start ≡ start_of laid.layout.sizes Text → image.has_text.end ≡ end_of_section laid.layout.sizes Text
+        → image.has_cache.start ≡ start_of laid.layout.sizes Tables
+        → HasSegments objects p (2 ^ 32 + st.slide) (end_of st.executable.segments + st.slide) image
+    unfolding address_in
+    segments image based placed text_start text_end cache_start =
+        let w = whole-bounds in
+        let header = 2 ^ 32 + st.slide in
+        let ends : image.offset (Marker LocalsEnd) ≡ E = ap (λ f. f (Marker LocalsEnd)) placed in
+        let locals : image.offset (Marker LocalsStart) ≡ start_of laid.layout.sizes ThreadLocals =
+            ap (λ f. f (Marker LocalsStart)) placed in
+        let table : image.base + image.offset (Marker LocalsEnd) ≡ base + E = omega only (based, ends) in
+        let constants : HasRights p base (base + T) read_only =
+            rights-move p (base + 0) (base + 0 + T) base (base + T) read_only omega omega
+              (shown-rights p (base + 0) T read_only (between linked 0 (0 + T)) constants-shown) in
+        let code : HasRights p (base + T) (base + D) code_only =
+            rights-move p (base + T) (base + T + (D - T)) (base + T) (base + D) code_only refl (omega only (w.4))
+              (shown-rights p (base + T) (D - T) code_only (between linked T (T + (D - T))) code-shown) in
+        let variables : HasRights p (base + D) (base + E) data_only =
+            rights-move p (base + D) (base + D + (E - D)) (base + D) (base + E) data_only refl (omega only (w.5, w.6))
+              (shown-rights p (base + D) (E - D) data_only (between linked D (D + (Z - D))) variables-shown) in
+        let table_page : HasRights p (base + E) (base + E + 16384) read_only =
+            λ address after before.
+              let there : address ≡ header + (16384 + E) + (address - (base + E)) = omega only (after) in
+              ap (λ a. p.pages (a / 16384)) there ∙ table-read (address - (base + E)) (omega only (after, before)) in
+        let past = memory.7 in
+        let last = past.0 in
+        let counted : end_of st.executable.segments ≡ 2 ^ 32 + last = past.1 in
+        let long : 16384 + E + 16384 ≤ last = omega only (past.2, table-there) in
+        let rest : HasRights p (base + E + 16384) (header + last) read_only =
+            rights-move p (header + (16384 + pages (max T 1) + pages (max (D - T) 1) + pages (max (E - D) 1) + 16384))
+              (header + last) (base + E + 16384) (header + last) read_only (omega only (table-there)) refl past.3 in
+        record {
+          code_start = base + T;
+          code_end = base + D;
+          has_code = (omega only (based), omega only (based, text_start), omega only (based, text_end));
+          has_variables = (omega only (based, cache_start), omega only (based, locals));
+          constants_rights = rights-move p base (base + T) image.base (base + T) read_only (sym based) refl constants;
+          code_rights = code;
+          variables_rights =
+              rights-move p (base + D) (base + E) (base + D) (image.base + image.offset (Marker LocalsEnd)) data_only refl
+                (sym table) variables;
+          table_rights =
+              rights-move p (base + E) (base + E + 16384) (image.base + image.offset (Marker LocalsEnd))
+                (image.base + image.offset (Marker LocalsEnd) + 16384) read_only (sym table) (omega only (table)) table_page;
+          is_whole = omega only (table, counted, long);
+          what_runs = λ address within runs.
+              at-either address header
+                (λ below.
+                  let page : address / 16384 < header / 16384 = omega only (below, st.slides_by_pages) in
+                  let never = runs-nowhere p.pages address (st.zero_page (address / 16384) page) runs in
+                  absurd cc)
+                λ in_file. at-either address (header + 16384) (λ in_header. inl (in_file, in_header))
+                λ in_image. at-either address (base + T)
+                  (λ below. let never = runs-on p.pages address read_only (constants address in_image below) runs in absurd cc)
+                λ past_constants. at-either address (base + D) (λ in_code. inr (past_constants, in_code))
+                λ past_code. at-either address (base + E)
+                  (λ below. let never = runs-on p.pages address data_only (variables address past_code below) runs in absurd cc)
+                λ past_image. at-either address (base + E + 16384)
+                  (λ below. let never = runs-on p.pages address read_only (table_page address past_image below) runs in absurd cc)
+                λ past_table.
+                  let inside : address < header + last = omega only (within, counted) in
+                  let never = runs-on p.pages address read_only (rest address past_table inside) runs in
+                  absurd cc;
+        }
+
     -- So macOS maps the image as the linker asks of a loader.
     maps : MapsImage (MacHas p) (λ address. p.registers.pc ≡ address) laid.layout.sizes entry body
     maps =
@@ -277,6 +384,6 @@ linked-as-meant objects linked imports name file launch frame_room p laid are_by
      places.0,
      subst (λ offset. BindsAll p (2 ^ 32) st.slide (slots (16384 + offset (Marker LocalsEnd)) 0 (texts imports))) (sym places.1)
        (table-bound objects linked laid imports name file launch frame_room p made st are_bytes),
-     subst (λ offset. (i : ℕ) → i < 16384
-             → p.pages ((2 ^ 32 + st.slide + (16384 + offset (Marker LocalsEnd)) + i) / 16384) ≡ some read_only) (sym places.1)
-       (table-read objects linked laid imports name file launch frame_room p made st are_bytes))
+     segments objects linked laid imports name file launch frame_room p made st are_bytes
+       (has_image objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches mapped)
+       places.0 places.1 places.2 places.3 places.4)

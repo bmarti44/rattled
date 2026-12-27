@@ -31,6 +31,7 @@ rattle_library(
         "//compiler/backend/runtime",
         "//compiler/base",
         "//library/std",
+        "//targets/cpu/arm64/loading:arm64_loading",
         "//targets/os/macos/macho:arm64_macho",
     ],
 )

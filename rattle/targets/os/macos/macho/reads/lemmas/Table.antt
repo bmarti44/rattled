@@ -56,6 +56,10 @@ slot-decodes slot below =
 
 -- ## The slots
 
+load-small : (address : ℕ) (bytes : ℕ → ℕ) → load 8 address bytes < 2 ^ 64
+unfolding load
+load-small address bytes = omega
+
 -- What dyld bound in one slot of a table whose first has this number.
 slot-bound : (p : Process) (base slide table first : ℕ) (names : List (List ℕ))
     → BindsAll p base slide (slots table first names)
@@ -93,5 +97,6 @@ finds-function p base slide table binds pages low slot below =
           ∙ ap (λ rights. elim rights [ some it ↦ it.read | none ↦ false ]) (pages (8 * slot + i) (omega only (early, inside)));
       callee = found.0;
       is_named = found.1;
+      is_word = load-small (at + 8 * slot) p.bytes;
       is_bound = subst (λ a. p.bound (load 8 a p.bytes) ≡ some found.0) there found.2;
     }

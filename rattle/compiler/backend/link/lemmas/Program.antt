@@ -340,11 +340,14 @@ mod _ {layout : Layout} {pointers rodata text variables : Bytes} (objects : List
     starts = maps.starts;
   }
 
-  -- The image is where the loader put it, and each symbol where the layout has it.
+  -- The image is where the loader put it, and each symbol, the code and the cache where the layout has them.
   pub has_image-places : {has : ℕ → Rights → Bytes → Type 0} {starts_at : ℕ → Type 0}
       (reaches : has_near (all_relocations (definitions_of objects)) ≡ true → padded_total layout.sizes ≤ MAX_OFFSET)
       (maps : MapsImage has starts_at layout.sizes (address_in layout (Runtime Start))
           (body_of layout.sizes pointers rodata text variables))
       → ((has_image reaches maps).base ≡ maps.base) × ((has_image reaches maps).offset ≡ address_in layout)
+        × ((has_image reaches maps).has_text.start ≡ start_of layout.sizes Text)
+        × ((has_image reaches maps).has_text.end ≡ end_of layout.sizes Text)
+        × ((has_image reaches maps).has_cache.start ≡ start_of layout.sizes Tables)
   unfolding has_image
-  has_image-places reaches maps = (refl, refl)
+  has_image-places reaches maps = (refl, refl, refl, refl, refl)

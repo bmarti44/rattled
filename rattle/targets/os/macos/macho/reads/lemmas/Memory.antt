@@ -7,15 +7,16 @@
 
 from MacosProcess.Loading use Bind, BindsAll, IsBoundIn, Launch, Places, PlacesAll, Segment, Starts, drop_first, end_of, rights_of
 from MacosProcess.Process use Process
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_macho.specs use
-    Sizes, Writes, code_name, code_place, constants_name, constants_place, file_fixups, link_after, sizes_of, table_name, table_place,
-    variables_name, variables_place
+    Sizes, Writes, code_name, code_place, constants_name, constants_place, file_fixups, link_after, link_name, sizes_of, table_name,
+    table_place, variables_name, variables_place
 from Rattle.arm64_macho.types use Placed
+from Rattle.arm64_macho_reads.specs.Image use HasRights
 from Rattle.arm64_macho_reads.specs.Lemmas.Layout use laid-out, pages-past, places, whole-places
 from Rattle.arm64_macho_reads.specs.Lemmas.Lies use cond-split
 from Rattle.arm64_macho_reads.specs.Lemmas.Loads use reads-as-meant
-from Rattle.arm64_macho_reads.specs.Reads use Holds, Shows, StartsAsMeant, meant, segment_of, slots
+from Rattle.arm64_macho_reads.specs.Reads use Holds, Shows, StartsAsMeant, meant, read_only, segment_of, slots
 from native.Bool use leb, leb-eq-false_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_or, get_or-eq_default, length
 from std.Bool use cond, false
@@ -39,6 +40,13 @@ pub image-places : {file : List ℕ} {slide : ℕ} {p : Process} {binds : List B
       × Places file slide p binds base t
 image-places (PlacesAll.one_more _ (PlacesAll.one_more pc (PlacesAll.one_more pk (PlacesAll.one_more pv (PlacesAll.one_more pt _))))) =
     (pc, pk, pv, pt)
+
+-- What the loader itself needs, which is after them.
+link-place : {file : List ℕ} {slide : ℕ} {p : Process} {binds : List Bind} {base : ℕ}
+    {text c k v t l : Segment} {rest : List Segment}
+    → PlacesAll file slide p binds base (text ∷ c ∷ k ∷ v ∷ t ∷ l ∷ rest) → Places file slide p binds base l
+link-place (PlacesAll.one_more _ (PlacesAll.one_more _ (PlacesAll.one_more _ (PlacesAll.one_more _ (PlacesAll.one_more _ (PlacesAll.one_more pl _)))))) =
+    pl
 
 -- One segment's rights in memory.
 pub segment-rights : {file : List ℕ} {slide : ℕ} {p : Process} {binds : List Bind} {base : ℕ}
@@ -90,6 +98,26 @@ mod _ (constants code variables : List ℕ) (constants_size code_size variables_
   in-user-space =
       let fits = subst (λ e. end_of e.segments + st.slide < 2 ^ 47) as-meant st.fits in
       omega fits
+
+  -- From the table's page to where the file ends in memory, which is `last` past the header, all can only be read.
+  pub past-table :
+      (last : ℕ) × (end_of st.executable.segments ≡ 2 ^ 32 + last) × ((table_place s).address + 16384 ≤ last)
+      × HasRights p (2 ^ 32 + st.slide + ((table_place s).address + 16384)) (2 ^ 32 + st.slide + last) read_only
+  unfolding end_of
+  past-table =
+      let F = length (file_fixups s imports []) in
+      let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+      let L = link_after T F name in
+      let laid = laid-out s F name w.6 w.7 w.8 w.9 in
+      let whole = whole-places C K V T L laid in
+      let place = link-place (subst (λ e. PlacesAll file st.slide p e.binds (2 ^ 32) (drop_first e.segments)) as-meant st.places) in
+      let counted : end_of (meant s entry imports name).segments ≡ 2 ^ 32 + (L.address + L.size) = omega in
+      (L.address + L.size, ap (λ e. end_of e.segments) as-meant ∙ counted, omega,
+       λ address after before.
+         let i = address - (2 ^ 32 + st.slide + L.address) in
+         let there : address ≡ 2 ^ 32 + st.slide + L.address + i = omega only (after) in
+         ap (λ a. p.pages (a / 16384)) there
+         ∙ segment-rights link_name L 1 0 place whole.4 laid.link.whole st.slides_by_pages i (omega only (after, before)))
 
 pub starts-as-meant : StartsAsMeant
 starts-as-meant constants code variables constants_size code_size variables_size entry name imports file launch frame_room p w st =
