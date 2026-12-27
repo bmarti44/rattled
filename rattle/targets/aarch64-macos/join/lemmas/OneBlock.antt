@@ -4,7 +4,8 @@
 -- The blocks that call a function once and change no pages, each from its first word to its end: `macos_hosted`'s run through
 -- it, and what threads' machine does there. `IsSound` gives what the function asks for.
 
-from MacosProcess.Process use Callee, Process
+from Arm64.Execute use wrap
+from MacosProcess.Process use Callee, Process, Readable, can_read
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Blocks use
@@ -33,7 +34,7 @@ from native.Bool use eqb, eqb-eq-true_iff, ltb
 from std.Bool use and-eq-true_iff, true, ◌&&◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
     {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
@@ -121,10 +122,15 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
       let is_four : rdx p.registers ≡ 4 = (eqb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 test).0 in
       let known : (a : ℕ) → rdi p.registers ≤ a → a < rdi p.registers + 4 → is_known host now a ≡ true =
             λ a above below. (sound.futex a (inside (rdi p.registers) 4 a above below)).is_mapped in
+      let reads : Readable p.pages (range (rdi p.registers) 4) =
+            λ i small.
+              let is_known_there = known (rdi p.registers + i) (omega only tt) (omega only small) in
+              let same : wrap (rdi p.registers + i) ≡ rdi p.registers + i = omega only (it.low _ is_known_there) in
+              subst⁻¹ (λ (a : ℕ). can_read p.pages a ≡ true) same (it.readable _ is_known_there) in
       piece-follows it asks
         (runs-wait {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
-          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt) is_four
-          (apart-from-save (rdi p.registers) 4 omega known) (entered-stands it service))
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt) is_four reads
+          (off-the-room it (rdi p.registers) 4 omega known) (entered-stands it service))
         (λ done. elim done [
           | inl passed ↦ not-passed here service passed
           | inr sleeps ↦ not-running (sym (ap (λ (w : Process). w.activity) sleeps.same) ∙ it.is_running)

@@ -627,8 +627,6 @@ own_index _ = 0
 
 -- The model describes no step of `write` but the report.
 pub no-write-step : {p a : Process} → OwnStep p Own.write a → ⊥
-no-write-step (OwnStep.stops_waiting which _ _) =
-    elim which [ inl is ↦ false≢true (sym (ap (λ w. eqb (own_index w) 1) is)) | inr is ↦ false≢true (sym (ap (λ w. eqb (own_index w) 1) is)) ]
 no-write-step (OwnStep.wakes which _ _) =
     elim which [ inl is ↦ false≢true (sym (ap (λ w. eqb (own_index w) 1) is)) | inr is ↦ false≢true (sym (ap (λ w. eqb (own_index w) 1) is)) ]
 

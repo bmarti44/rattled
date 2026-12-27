@@ -21,13 +21,14 @@ from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-map, calls-unmap
 from Rattle.macos_hosted.specs.Lemmas.Own use
     MapGranted, fresh-kept, unmapped, zeroed-kept
+from Rattle.macos_hosted.specs.Lemmas.Request use alone, frame-apart
 from Rattle.macos_hosted.specs.Lemmas.Results use i64-high, i64-low, minus_errno
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
 from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi
 from RattleBehavior.Budget use bytes_for
 from RattleFunction.Processor use Image, plain
 from RattleIntegers.Integer use negsuc, pos
-from RattleLanguage.Bytes use overlap, range
+from RattleLanguage.Bytes use range
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
@@ -107,14 +108,6 @@ minus-small error some_error few = grind only (some_error, few)
 or-inr : (a b : Bool) → b ≡ true → (a || b) ≡ true
 or-inr true _ _ = refl
 or-inr false _ is = is
-
--- The function's frame, below `sp`, and a range on one side of it.
-pub frame-apart : (sp room start size : ℕ) → room ≤ sp → (start + size ≤ sp - room) ⊎ (sp ≤ start)
-    → overlap (range (sp - room) room) (range start size) ≡ false
-frame-apart sp room start size fits apart = (ltb-eq-false_iff _ _).1 (omega (fits, apart))
-
-pub alone : {hit : Bool} → hit ≡ false → not (hit || false) ≡ true
-alone is = rw is refl
 
 -- Zeros on the same pages of the same memory.
 zeroed-same : (f g : Bytes) (start size c : ℕ) → f c ≡ g c → zeroed f start size c ≡ zeroed g start size c

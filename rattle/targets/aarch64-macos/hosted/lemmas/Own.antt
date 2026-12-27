@@ -46,7 +46,7 @@ own_code Own.stack_address = 18
 own_code Own.stack_size = 19
 own_code Own.undescribed = 20
 
--- Two of the model's steps are each for two functions, so they match every other one too, and don't fit it.
+-- The model's step for a wake is for two functions, so it matches every other one too, and doesn't fit it.
 other-one : {it a b : Own} → (it ≡ a) ⊎ (it ≡ b) → (own_code it ≡ own_code a) ⊎ (own_code it ≡ own_code b)
 other-one (inl is) = inl (ap own_code is)
 other-one (inr is) = inr (ap own_code is)
@@ -74,21 +74,16 @@ same-of-plain plain = same-as plain.1 (record {
 
 pub yield-leaves : {q a : Process} → OwnStep q Own.yield a → Plain q q.bytes a
 yield-leaves (OwnStep.yields returned same) = (returned, same)
-yield-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 yield-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub wake-one-leaves : {q a : Process} → OwnStep q Own.wake_one a → Plain q q.bytes a
 wake-one-leaves (OwnStep.wakes _ returned same) = (returned, same)
-wake-one-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub wake-all-leaves : {q a : Process} → OwnStep q Own.wake_all a → Plain q q.bytes a
 wake-all-leaves (OwnStep.wakes _ returned same) = (returned, same)
-wake-all-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub wait-at-most-leaves : {q a : Process} → OwnStep q Own.wait_at_most a → Plain q q.bytes a
-wait-at-most-leaves (OwnStep.stops_waiting _ returned same) = (returned, same)
+wait-at-most-leaves (OwnStep.waits_at_most returned same) = (returned, same)
 wait-at-most-leaves (OwnStep.wakes which _ _) =
     absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
@@ -97,11 +92,17 @@ abbrev pub HoldsValue : Process → Type 0
 HoldsValue q =
     load (reg q.registers 2) (reg q.registers 0) q.bytes ≡ reg q.registers 1 % 2 ^ (8 * reg q.registers 2)
 
+-- The model describes only a wait on a word that the thread can read, and that isn't in the function's frame.
+abbrev pub ReadsWord : Process → Type 0
+ReadsWord q =
+    Readable q.pages (range (reg q.registers 0) (reg q.registers 2))
+    × (is_apart q [ range (reg q.registers 0) (reg q.registers 2) ] ≡ true)
+
 -- With one thread, a wait may last forever if the word holds the value.
 pub wait-leaves : {q a : Process} → OwnStep q Own.wait a
     → Plain q q.bytes a ⊎ (HoldsValue q × (a ≡ with_activity q Activity.stuck))
-wait-leaves (OwnStep.stops_waiting _ returned same) = inl (returned, same)
-wait-leaves (OwnStep.waits_on holds is) = inr (holds, is)
+wait-leaves (OwnStep.stops_waiting _ _ returned same) = inl (returned, same)
+wait-leaves (OwnStep.waits_on _ _ _ holds is) = inr (holds, is)
 wait-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 mod _ (q : Process) (bytes : (c : ℕ) → q.bytes c < 256) where
@@ -117,11 +118,11 @@ mod _ (q : Process) (bytes : (c : ℕ) → q.bytes c < 256) where
   pub wake-all-step : (after : Process) × OwnStep q Own.wake_all after
   wake-all-step = (success, OwnStep.wakes (inr refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
 
-  pub wait-step : (after : Process) × OwnStep q Own.wait after
-  wait-step = (success, OwnStep.stops_waiting (inl refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+  pub wait-step : ReadsWord q → (after : Process) × OwnStep q Own.wait after
+  wait-step reads = (success, OwnStep.stops_waiting reads.0 reads.1 (plain-return q 0 0 none q.bytes tt bytes) refl)
 
   pub wait-at-most-step : (after : Process) × OwnStep q Own.wait_at_most after
-  wait-at-most-step = (success, OwnStep.stops_waiting (inr refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+  wait-at-most-step = (success, OwnStep.waits_at_most (plain-return q 0 0 none q.bytes tt bytes) refl)
 
 -- ## Those that give a word
 
@@ -129,25 +130,19 @@ pub error-leaves : {q a : Process} → OwnStep q Own.error_address a
     → Returns q q.bytes (some (load 4 q.errno_at q.bytes)) a × (word_from a ≡ q.errno_at)
       × (a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running })
 error-leaves (OwnStep.gives_errno returned is same) = (returned, is, same)
-error-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 error-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub self-leaves : {q a : Process} → OwnStep q Own.self a → Plain q q.bytes a × (word_from a ≡ q.thread_self)
 self-leaves (OwnStep.names_self returned is same) = ((returned, same), is)
-self-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 self-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub stack-address-leaves : {q a : Process} → OwnStep q Own.stack_address a → Plain q q.bytes a × (word_from a ≡ q.stack_top)
 stack-address-leaves (OwnStep.gives_stack_top _ returned is same) = ((returned, same), is)
-stack-address-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 stack-address-leaves (OwnStep.wakes which _ _) =
     absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub stack-size-leaves : {q a : Process} → OwnStep q Own.stack_size a → Plain q q.bytes a × (word_from a ≡ q.stack_bytes)
 stack-size-leaves (OwnStep.gives_stack_size _ returned is same) = ((returned, same), is)
-stack-size-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 stack-size-leaves (OwnStep.wakes which _ _) =
     absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
@@ -183,8 +178,6 @@ with_limits q =
 
 pub stack-limit-leaves : {q a : Process} → OwnStep q Own.stack_limit a → Plain q (with_limits q) a × (int_from a ≡ 0)
 stack-limit-leaves (OwnStep.sizes_stack _ _ _ returned is same) = ((returned, same), is)
-stack-limit-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 stack-limit-leaves (OwnStep.wakes which _ _) =
     absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
@@ -207,7 +200,6 @@ pub handle-leaves : {q a : Process} → OwnStep q Own.handle a
     → Returns q q.bytes none a
       × (a ≡ record q { registers = a.registers; bytes = a.bytes; ignores_broken_pipes = true; activity = running })
 handle-leaves (OwnStep.ignores _ _ returned same) = (returned, same)
-handle-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 handle-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub handle-step : (q : Process) → ((c : ℕ) → q.bytes c < 256)
@@ -221,8 +213,6 @@ pub unblock-leaves : {q a : Process} → OwnStep q Own.unblock a
     → Returns q q.bytes none a
       × (a ≡ record q { registers = a.registers; bytes = a.bytes; blocks_traps = false; activity = running })
 unblock-leaves (OwnStep.unblocks _ _ _ _ _ returned _ same) = (returned, same)
-unblock-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 unblock-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub unblock-step : (q : Process) → ((c : ℕ) → q.bytes c < 256)
@@ -240,7 +230,6 @@ unblock-step q bytes is_unblock no_old readable apart signals =
 pub exit-leaves : {q a : Process} → OwnStep q Own.exit a
     → a ≡ with_activity q (Activity.exited (reg q.registers 0 % 2 ^ 32))
 exit-leaves (OwnStep.exits _) = refl
-exit-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 exit-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub exit-step : (q : Process) → reg q.registers 0 % 2 ^ 32 < 256 → (after : Process) × OwnStep q Own.exit after
@@ -305,7 +294,6 @@ map-leaves (OwnStep.refuses_map error _ _ _ _ is_error is_small returned failed 
   failed = failed;
   same = same;
 })
-map-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 map-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 -- macOS may refuse any map, so the model always describes a step.
@@ -381,7 +369,6 @@ after_unmap q a = record q {
 pub unmap-leaves : {q a : Process} → OwnStep q Own.unmap a
     → Returns q q.bytes none a × (int_from a ≡ 0) × (a ≡ after_unmap q a)
 unmap-leaves (OwnStep.unmaps _ _ _ _ returned is same) = (returned, is, same)
-unmap-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 unmap-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub unmap-step : (q : Process) → ((c : ℕ) → q.bytes c < 256) → AsksUnmap q → (after : Process) × OwnStep q Own.unmap after
@@ -426,8 +413,6 @@ pub protect-leaves : {q a : Process} → OwnStep q Own.protect a
 protect-leaves (OwnStep.protects _ _ _ _ _ returned is same) = inl (returned, is, same)
 protect-leaves (OwnStep.refuses_protect error _ _ _ _ _ is_error small returned is same) =
     inr (error, is_error, small, returned, is, same)
-protect-leaves (OwnStep.stops_waiting which _ _) =
-    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 protect-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
 
 pub protect-step : (q : Process) → ((c : ℕ) → q.bytes c < 256) → AsksProtect q

@@ -6,8 +6,8 @@
 from MacosProcess.Claim use HasEnded
 from MacosProcess.Process use
     Activity, Own, OwnStep, Process, Step, exits, gives_errno, gives_stack_size, gives_stack_top, ignores, maps, names_self,
-    protects, refuses_map, refuses_protect, sizes_stack, snapshot, status_of, stops_waiting, unblocks, unmaps, waits_on,
-    wakes, with_activity, yields
+    protects, refuses_map, refuses_protect, sizes_stack, snapshot, status_of, stops_waiting, unblocks, unmaps, waits_at_most,
+    waits_on, wakes, with_activity, yields
 from MacosProcess.Runs use IsNeverKilled, Run
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleBehavior.Behavior use Status
@@ -26,8 +26,9 @@ own_kills_none (refuses_map _ _ _ _ _ _ _ _ _ same) = same_killed same
 own_kills_none (unmaps _ _ _ _ _ _ same) = same_killed same
 own_kills_none (protects _ _ _ _ _ _ _ same) = same_killed same
 own_kills_none (refuses_protect _ _ _ _ _ _ _ _ _ _ same) = same_killed same
-own_kills_none (waits_on _ same) = same_killed same
-own_kills_none (stops_waiting _ _ same) = same_killed same
+own_kills_none (waits_on _ _ _ _ same) = same_killed same
+own_kills_none (stops_waiting _ _ _ same) = same_killed same
+own_kills_none (waits_at_most _ same) = same_killed same
 own_kills_none (wakes _ _ same) = same_killed same
 own_kills_none (yields _ same) = same_killed same
 own_kills_none (exits _) = refl

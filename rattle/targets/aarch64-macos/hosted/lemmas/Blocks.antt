@@ -3,11 +3,11 @@
 
 -- The runtime's blocks, each from its first word to its last: what a process does with one, and what `Services` says of it.
 
-from Arm64.Execute use Bytes, load
-from Arm64.State use Registers
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use
-    Activity, Callee, Own, Process, Writable, running_with, with_activity, word_from
+    Activity, Callee, Own, Pages, Process, Readable, Writable, can_read, running_with, with_activity, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
@@ -22,7 +22,8 @@ from Rattle.macos_hosted.specs.Lemmas.Host use
     Came, Stays, calls-wait, calls-wait-at-most, calls-wake-all, calls-wake-one, calls-yield
 from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
 from Rattle.macos_hosted.specs.Lemmas.Own use HoldsValue
-from Rattle.macos_hosted.specs.Lemmas.Request use Arrived, IsApart, Ready, arrived-room, request-arrives
+from Rattle.macos_hosted.specs.Lemmas.Request use
+    Arrived, Ready, alone, arrived-room, frame-apart, request-arrives
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
 from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, rdi, rdx, rsi, slot_of
 from Rattle.runtime.types use Any, kernel-Answer as Answer
@@ -32,7 +33,7 @@ from RattleLanguage.Bytes use range
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Before and after
 
@@ -92,6 +93,16 @@ word-holds q address expected at is four holds =
     subst (λ n. load n address q.bytes ≡ expected % 2 ^ (8 * n)) four
       (subst (λ e. load size address q.bytes ≡ e % 2 ^ (8 * size)) is
         (subst (λ a. load size a q.bytes ≡ q.registers.x 1 % 2 ^ 64 % 2 ^ (8 * size)) at holds))
+
+word-reads : (q : Process) (pages : Pages) (address : ℕ)
+    → q.pages ≡ pages
+    → q.registers.x 0 % 2 ^ 64 ≡ address
+    → q.registers.x 2 % 2 ^ 64 ≡ 4
+    → Readable pages (range address 4)
+    → Readable q.pages (range (reg q.registers 0) (reg q.registers 2))
+word-reads q pages address same at four reads i inside =
+    subst⁻¹ (λ (its : Pages). can_read its (wrap (q.registers.x 0 % 2 ^ 64 + i)) ≡ true) same
+      (subst⁻¹ (λ (start : ℕ). can_read pages (wrap (start + i)) ≡ true) at (reads i (omega only (four, inside))))
 
 -- ## From the return to the end
 
@@ -250,16 +261,25 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
 
   pub runs-wait : (p : Process) → StandsAt image at readable writable Block.wait Own.wait p
       → rdx p.registers ≡ 4
-      → IsApart p.registers.sp (rdi p.registers) 4
+      → Readable p.pages (range (rdi p.registers) 4)
+      -- The word is neither in the save nor in the function's frame.
+      → (rdi p.registers + 4 ≤ p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ rdi p.registers)
       → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
       → ProcRuns Along (λ f. Passed Block.wait p f ⊎ Sleeps p f) p
-  runs-wait p stands is_four apart along =
+  runs-wait p stands is_four reads apart along =
       reaches-function Block.wait p stands along λ q arrived room now.
         let as_before : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 128) ⊎ (p.registers.sp % 2 ^ 64 ≤ c) → q.bytes c ≡ p.bytes c =
             λ c out.
               ap (λ (g : ℕ → ℕ). g c) arrived.bytes
               ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low out in
+        let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+        let start_q : q.registers.x 0 % 2 ^ 64 ≡ rdi p.registers = arrived.arguments 0 omega in
+        let size_q : q.registers.x 2 % 2 ^ 64 ≡ 4 = arrived.arguments 2 omega ∙ is_four in
         calls-wait arrived.agrees room now arrived.is_bound
+          (word-reads q p.pages (rdi p.registers) (ap (λ (r : Process). r.pages) arrived.same) start_q size_q reads,
+            rw (arrived.sp, frame_q, start_q, size_q)
+              (alone (frame-apart (p.registers.sp % 2 ^ 64 - 128) p.frame_room (rdi p.registers) 4 (omega only stands.has_room)
+                (omega only (apart, stands.writes.is_deep)))))
           (λ a done came. weaken-runs (λ _. inl) (passes Block.wait refl p q a stands along arrived done.1 came))
           (λ holds. ProcRuns.arrives (inr (record {
             holds =

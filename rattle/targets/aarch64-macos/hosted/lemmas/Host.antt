@@ -19,8 +19,8 @@ from Rattle.macos_hosted.specs.Lemmas.Answer use
     readable-described, with-errno-outside, writable-described
 from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Own use
-    AsksMap, AsksProtect, AsksUnmap, HoldsValue, MapGranted, MapRefused, Plain, after_protect, after_unmap, error-leaves,
-    error-step, exit-leaves, exit-step, fresh-kept, handle-leaves, handle-step, map-leaves, map-step, own_code,
+    AsksMap, AsksProtect, AsksUnmap, HoldsValue, MapGranted, MapRefused, Plain, ReadsWord, after_protect, after_unmap,
+    error-leaves, error-step, exit-leaves, exit-step, fresh-kept, handle-leaves, handle-step, map-leaves, map-step, own_code,
     protect-leaves, protect-step, protected, same-as, same-of-plain, same-of-protect, same-of-refused, same-of-unmap,
     self-leaves, self-step, stack-address-leaves, stack-address-step, stack-limit-leaves, stack-limit-step,
     stack-size-leaves, stack-size-step, unblock-leaves, unblock-step, unmap-leaves, unmap-step, unmapped,
@@ -142,11 +142,13 @@ mod _ {image : Image} {rights : Rights} {Along P : Process → Type 0} {q : Proc
 
   -- With one thread, it may also never return, if the word holds the value.
   pub calls-wait : q.bound q.registers.pc ≡ some (Callee.own Own.wait)
+      → ReadsWord q
       → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
       → (HoldsValue q → ProcRuns Along P (with_activity q Activity.stuck))
       → ProcRuns Along P q
-  calls-wait bound rest stuck =
-      own-call Own.wait agrees.is_running bound room along (not-write Own.wait (λ is. omega is)) (wait-step q agrees.holds_bytes)
+  calls-wait bound reads rest stuck =
+      own-call Own.wait agrees.is_running bound room along (not-write Own.wait (λ is. omega is))
+        (wait-step q agrees.holds_bytes reads)
         λ a step. elim (wait-leaves step) [
           | inl done ↦ rest a done (came {error = none} agrees room leaves-all (same-of-plain done) done.0 (λ _ _ _. refl))
           | inr (holds, is) ↦ subst (ProcRuns Along P) (sym is) (stuck holds)

@@ -431,17 +431,28 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → int_from after ≡ 2 ^ 32 - 1
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p protect after
-  -- `os_sync_wait_on_address` and the one with a time limit. A wait may always return, with any result. With one thread,
-  -- nothing wakes one without a limit if the word holds the value, so it may never return.
+  -- `os_sync_wait_on_address`. A wait may always return, with any result. With one thread, nothing wakes one if the word holds
+  -- the value, so it may never return. A wait on a word that isn't the process's to read isn't described, since the bytes of
+  -- the system's own memory aren't known here. Nor is one on a word in the function's frame: the function may write there
+  -- before macOS compares. macOS refuses a word that isn't at a multiple of its size, and returns.
   waits_on : {after : Process}
+      → (reg p.registers 0 % reg p.registers 2 ≡ 0)
+      → Readable p.pages (range (reg p.registers 0) (reg p.registers 2))
+      → is_apart p [ range (reg p.registers 0) (reg p.registers 2) ] ≡ true
       → (load (reg p.registers 2) (reg p.registers 0) p.bytes ≡ reg p.registers 1 % 2 ^ (8 * reg p.registers 2))
       → (after ≡ with_activity p stuck)
       → OwnStep p wait after
-  stops_waiting : {after : Process} {it : Own}
-      → (it ≡ wait) ⊎ (it ≡ wait_at_most)
+  stops_waiting : {after : Process}
+      → Readable p.pages (range (reg p.registers 0) (reg p.registers 2))
+      → is_apart p [ range (reg p.registers 0) (reg p.registers 2) ] ≡ true
       → Returns p p.bytes none after
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
-      → OwnStep p it after
+      → OwnStep p wait after
+  -- `os_sync_wait_on_address_with_timeout`. It always returns, whatever the address is.
+  waits_at_most : {after : Process}
+      → Returns p p.bytes none after
+      → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
+      → OwnStep p wait_at_most after
   -- With one thread, a wake finds no waiter.
   wakes : {after : Process} {it : Own}
       → (it ≡ wake_one) ⊎ (it ≡ wake_all)

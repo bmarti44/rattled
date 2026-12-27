@@ -37,10 +37,10 @@ from Rattle.macos_hosted.specs.Lemmas.Finding use moves
 from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-protect
 from Rattle.macos_hosted.specs.Lemmas.Own use protected
-from Rattle.macos_hosted.specs.Lemmas.Paging use alone, frame-apart, minus-small
+from Rattle.macos_hosted.specs.Lemmas.Paging use minus-small
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
-from Rattle.macos_hosted.specs.Lemmas.Request use arrived-room, plain-arrives
+from Rattle.macos_hosted.specs.Lemmas.Request use alone, arrived-room, frame-apart, plain-arrives
 from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
