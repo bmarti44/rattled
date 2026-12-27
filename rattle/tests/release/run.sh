@@ -40,8 +40,14 @@ refuses() {
   fi
 }
 
-# proved NAME: what it says of a program that it proved.
+# proved NAME: what it says of a program that it proved. On ARM64 the compiler notes two things first.
+library="note: this target has no optimizing generator yet, so only the library's intermediate code is optimized"
+all="note: this target has no optimizing generator yet, so \`-O3\` optimizes only the intermediate code"
 proved() {
+  if [ "$(uname -m)" = aarch64 ]; then
+    echo "note: this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked"
+    echo "${2:-$library}"
+  fi
   echo "rattle-run: proved that each function of $1 is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts."
 }
 
@@ -92,13 +98,15 @@ rattle-run: deep ended with status 133, as a proved program does if it runs out 
 echo 'fn main() { panic!("on purpose") }' > panics.rs
 status=0
 rattle-run panics.rs > out 2> err || status=$?
-if [ "$status $(wc -l < err) $(sed -n 2p err | cut -c 1-12) $(tail -1 err)" != "132 3 panicked at  on purpose" ]; then
+said=$(tail -n 2 err | cut -c 1-12 | paste -sd'|')
+if [ "$status $said" != "132 panicked at |on purpose" ] || [ "$(head -n -2 err)" != "$(proved panics)" ]; then
   fails "panics.rs: status $status"
 fi
 
 # An optimized program does the same, with and without a proof.
-runs 0 "two words" "$(proved cat)" rattle-run -O3 programs/cat <<< "two words"
-runs 0 hello "$note" rattle-run --unproved -O3 hello.rt
+runs 0 "two words" "$(proved cat "$all")" rattle-run -O3 programs/cat <<< "two words"
+if [ "$(uname -m)" = aarch64 ]; then optimized="$all"$'\n'$note; else optimized=$note; fi
+runs 0 hello "$optimized" rattle-run --unproved -O3 hello.rt
 
 # It can try some of the functions, and says what their clauses mean.
 mkdir -p halves/{src,specs,proofs}

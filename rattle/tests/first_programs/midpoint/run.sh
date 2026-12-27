@@ -72,6 +72,12 @@ proved="rattle-run: proved that each function of midpoint is safe and keeps its 
 in_guide "$proved
 3
 150"
+# On ARM64 the compiler notes two things before that.
+if [ "$(uname -m)" = aarch64 ]; then
+  proved="note: this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked
+note: this target has no optimizing generator yet, so only the library's intermediate code is optimized
+$proved"
+fi
 runs 0 "3
 150" "$proved" rattle-run midpoint
 
@@ -79,7 +85,7 @@ runs 0 "3
 takes promises.rt src/main.rt
 refuses promises.txt
 takes keeps.rt src/main.rt
-in_guide "$proved
+in_guide "$(tail -n 1 <<< "$proved")
 4
 150"
 runs 0 "4

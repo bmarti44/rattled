@@ -1,9 +1,9 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its
-# table limits, `dyn`s whose impls disagree, and the variants of `digits`. All programs that there are get checked, share
-# the library's outputs, and more of them run at once on a large machine.
+# Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
+# limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
+# get checked, share the library's outputs, and more of them run at once on a large machine.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -1050,6 +1050,11 @@ check_macros() {
 check_asm_identity() {
     local source=asm_identity/src/main.rt body=$'{\n    x\n}'
 
+    if [ "$(uname -m)" = aarch64 ]; then
+        fails asm_identity 'machine code for another processor' "is x86-64's, and this target is another"
+        return
+    fi
+
     edit $source "$body" '{ let _old = COUNT.swap(1, core::sync::atomic::Ordering::AcqRel); x } static COUNT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);'
     fails asm_identity 'a reference that changes a static' 'may only compute'
 
@@ -1235,7 +1240,12 @@ free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
-programs=${VARIANTS:-$(compgen -A function check_ | sed 's/^check_//')}
+programs=$(compgen -A function check_ | sed 's/^check_//')
+case ${VARIANTS:-} in
+    '') ;;
+    */*) programs=$(awk -v part="${VARIANTS%/*}" -v parts="${VARIANTS#*/}" 'NR % parts == part % parts' <<< "$programs") ;; # 2/3
+    *) programs=$VARIANTS ;;
+esac
 for program in $programs; do
     while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
     in_copy $program > "$work/$program.log" 2>&1 &

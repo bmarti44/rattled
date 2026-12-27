@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: GCC has this option only for x86-64.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//tests:defs.bzl", "program_test")
@@ -7,7 +8,10 @@ load("//tests:defs.bzl", "program_test")
 cc_library(
     name = "values",
     srcs = ["values.c"],
-    copts = ["-mcmodel=medium"],
+    copts = select({
+        "//targets:arm64": [],
+        "//conditions:default": ["-mcmodel=medium"],
+    }),
 )
 
 # It takes about 22 GB of memory.
