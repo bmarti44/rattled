@@ -10,6 +10,8 @@ the compiler says. It is an error if one can be built, or if the compiler says s
 //tests/programs/hello:hello_test
 //tests/programs/ended:ended_test
 //tests/programs/inputs/variable:variable_test
+//tests/programs/inputs/lines:lines_test
+//tests/programs/inputs/exact:exact_test
 //tests/programs/vec/app:app_test
 
 Its test names only one file, so it says that with its status, and copies nothing.

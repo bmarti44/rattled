@@ -1,0 +1,33 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads its input by lines, in the two ways that a first tool would. The first line is a title, and each other one gets
+//! its number before it. It says nothing of its input or output, only of what it computes from them.
+
+use std::io;
+
+/// The length of the longest line so far.
+fn longer(before: usize, length: usize) -> usize
+    ensures { (before ≤ result) × (length ≤ result) }
+{
+    if before < length { length } else { before }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut title = String::new();
+    if io::stdin().read_line(&mut title).is_err() {
+        return 1;
+    }
+    println!("{}", title.trim_end());
+
+    let (mut count, mut longest) = (0_u64, 0_usize);
+    for line in io::stdin().lines() {
+        let Ok(line) = line else { return 2 };
+        count = count.saturating_add(1);
+        longest = longer(longest, line.len());
+        println!("{}: {}", count, line);
+    }
+    println!("{} lines, and the longest has {} bytes", count, longest);
+    0
+}

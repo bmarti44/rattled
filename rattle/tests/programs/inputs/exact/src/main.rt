@@ -1,0 +1,49 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads a record whose first two bytes say how long the rest is, as a tool for a binary format would. It writes the file
+//! first, into the directory that its argument names.
+
+use std::env;
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::Path;
+
+/// The lowest byte comes first.
+fn size(low: u8, high: u8) -> usize
+    ensures { result ≡ low + 256 * high }
+{
+    low as usize + 256 * high as usize
+}
+
+/// Its status is the number of the first step that goes wrong.
+#[unconfined]
+fn main() -> u8 {
+    let mut arguments = env::args();
+    let Some(_program) = arguments.next_bytes() else { return 1 };
+    let Some(folder) = arguments.next_bytes() else { return 1 };
+    let path = Path::new(OsStr::from_bytes(folder)).join("record");
+    if fs::write(&path, b"\x05\x00hello!").is_err() {
+        return 2;
+    }
+
+    let Ok(mut file) = File::open(&path) else { return 3 };
+    let mut header = [0_u8; 2];
+    if file.read_exact(&mut header).is_err() {
+        return 4;
+    }
+    let mut body = vec![0_u8; size(header[0], header[1])];
+    if file.read_exact(&mut body).is_err() || body.as_slice() != b"hello" {
+        return 5;
+    }
+    // One byte is left, and that is too few.
+    match file.read_exact(&mut header) {
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => {}
+        _ => return 6,
+    }
+    if fs::remove_file(&path).is_err() {
+        return 7;
+    }
+    0
+}
