@@ -1,0 +1,15 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: these are in a file of their own.
+
+//! Linux's clocks. macOS has a file of its own.
+
+/// A program may name no other.
+pub(super) fn is_clock(number: u64) -> bool {
+    number <= 7
+}
+
+/// The others count from the start: `CLOCK_REALTIME` and `CLOCK_REALTIME_COARSE` tell the date.
+pub(super) fn tells_the_date(clock: u64) -> bool {
+    clock == 0 || clock == 5
+}

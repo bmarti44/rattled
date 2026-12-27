@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: blocks stay clear of the lazy statics.
+// Changed by the Rattled project: blocks stay clear of the lazy statics, and each system has its clocks.
 
 //! The machine that interleaves a program's threads. See `Machine.antt` and `Thread.antt`.
 
@@ -13,6 +13,7 @@ ghost { from RattleLemmas.Results use IfOk, OnOk };
 
 pub(crate) mod atomics;
 pub(crate) mod clock;
+mod clocks;
 pub(crate) mod freeze;
 pub(crate) mod history;
 pub(crate) mod lazy_statics;
