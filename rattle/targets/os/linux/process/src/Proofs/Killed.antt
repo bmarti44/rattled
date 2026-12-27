@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The world may kill the process at any time. Whoever looks sees it as it was then, and it takes no more steps. It says what
--- macOS's `join/lemmas/Killed.antt` says, of Linux's steps.
+-- macOS's `targets/aarch64-macos/join/lemmas/Killed.antt` says, of Linux's steps.
 
 from LinuxProcess.Process use Activity, Asked, Next, Own, Process, Step
 from Prim.Native.Nat use ℕ

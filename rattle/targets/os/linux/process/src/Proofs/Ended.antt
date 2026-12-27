@@ -1,0 +1,49 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process that hasn't ended wasn't killed, and shows that it is unfinished.
+
+from LinuxProcess.Claim use HasEnded
+from LinuxProcess.Process use Activity, Process, snapshot
+from LinuxProcess.Proofs.Killed use kills
+from LinuxProcess.Runs use IsNeverKilled, Run
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleBehavior.Behavior use Status
+from RattleBehavior.Proofs.Behavior use IsUnfinished
+from std.Bool use false, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ {start : Process} (run : Run start) (fresh : start.killed ≡ false)
+    (endless : (time : ℕ) → ¬ (HasEnded (run.state time))) where
+  still_unkilled : (time : ℕ) → (run.state time).killed ≡ false
+  still_unkilled zero = ap (λ (it : Process). it.killed) run.starts ∙ fresh
+  still_unkilled (suc time) =
+      elim (run.steps time) [
+        | inl step ↦
+            elim (kills step) [
+              | inl same ↦ same ∙ still_unkilled time
+              | inr (_, is, _) ↦ absurd (endless (suc time) (subst⁻¹ HasEnded is tt))
+            ]
+        | inr (_, still) ↦ ap (λ (it : Process). it.killed) still ∙ still_unkilled time
+      ]
+
+  pub is_never_killed : IsNeverKilled run
+  is_never_killed time dead = false≢true (sym (still_unkilled time) ∙ dead)
+
+goes_on_with : (now : Process) (activity : Activity)
+    → ¬ (HasEnded (record now { activity = activity }))
+    → ¬ ((snapshot (record now { activity = activity })).status ≡ Status.crashed)
+    → IsUnfinished (snapshot (record now { activity = activity })).status
+goes_on_with _ Activity.running _ _ = tt
+goes_on_with _ (Activity.calling _) _ _ = tt
+goes_on_with _ Activity.stuck _ _ = tt
+goes_on_with _ (Activity.exited _) goes_on _ = absurd (goes_on tt)
+goes_on_with _ (Activity.signalled _) goes_on _ = absurd (goes_on tt)
+goes_on_with _ Activity.undefined _ fine = absurd (fine refl)
+
+pub is_unfinished : (now : Process)
+    → ¬ (HasEnded now)
+    → ¬ ((snapshot now).status ≡ Status.crashed)
+    → IsUnfinished (snapshot now).status
+is_unfinished now = goes_on_with now now.activity

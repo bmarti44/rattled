@@ -1,0 +1,53 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments and the environment that a process starts with are ones that `linux_loader` may give.
+
+from LinuxProcess.Loading use File, HoldsStrings, Launch, Starts
+from LinuxProcess.Process use Process
+from LinuxProcess.Theorem use inputs_of
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use are_possible, input_bytes, is_string, terminated
+from native.Bool use ltb
+from native.List use length, length-append
+from std.Bool use true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+
+-- The strings follow each other without a gap.
+pub strings_end : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
+    → HoldsStrings bytes to at from strings
+    → from + length (terminated strings) ≡ to
+strings_end (HoldsStrings.ends _) = omega
+strings_end (HoldsStrings.next {string} {rest} _ _ more) =
+    omega only (strings_end more, length-append string (0 ∷ terminated rest))
+
+strings_before : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
+    → HoldsStrings bytes to at from strings
+    → (more : List (List ℕ)) → all is_string more ≡ true
+    → all is_string (strings ++ more) ≡ true
+strings_before (HoldsStrings.ends _) _ those = those
+strings_before (HoldsStrings.next _ holds rest) more those = λ i. holds.0 i && strings_before rest more those i
+
+are_strings : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
+    → HoldsStrings bytes to at from strings
+    → all is_string strings ≡ true
+are_strings {strings} holds =
+    subst (λ it. all is_string it ≡ true) (append-nil strings) (strings_before holds [] refl)
+
+inputs_fit : {file : File} {launch : Launch} {start : Process}
+    → Starts file launch start
+    → length (input_bytes (inputs_of launch)) ≤ 6 * 2 ^ 20
+inputs_fit {launch} starts =
+    omega only (length-append (terminated launch.arguments) (terminated launch.environment),
+      strings_end starts.inputs.arguments, strings_end starts.inputs.environment, starts.inputs.are_few)
+
+pub inputs_are_possible : {file : File} {launch : Launch} {start : Process}
+    → Starts file launch start
+    → are_possible (inputs_of launch) ≡ true
+inputs_are_possible {launch} starts =
+    let those : all is_string (launch.arguments ++ launch.environment) ≡ true =
+      strings_before starts.inputs.arguments launch.environment (are_strings starts.inputs.environment) in
+    let fits : ltb (length (input_bytes (inputs_of launch))) (2 ^ 31) ≡ true = grind_qf only (inputs_fit starts) in
+    λ i. those i && fits i

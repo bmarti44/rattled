@@ -9,9 +9,10 @@
 
 from LinuxProcess.Loading use Launch, Starts
 from LinuxProcess.Process use Process
+from LinuxProcess.Proofs.Inputs use strings_end
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_linux_loaded.specs.Lemmas.Held use list_held, texts_held
-from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use bounds_are, lists_at, strings_end
+from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use bounds_are, lists_at
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded, LinuxHas
 from Rattle.arm64_loading.specs.Lemmas.Lists use index_of
 from Rattle.arm64_loading.specs.Started use CanStart

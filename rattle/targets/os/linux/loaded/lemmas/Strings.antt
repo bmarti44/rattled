@@ -6,6 +6,7 @@
 
 from LinuxProcess.Loading use HoldsString, HoldsStrings, Launch, Starts
 from LinuxProcess.Process use Process
+from LinuxProcess.Proofs.Inputs use strings_end
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
 from Rattle.assembler.specs.Follows use AllPass
@@ -15,9 +16,9 @@ from Rattle.linux_routines.specs.Lemmas.FirstStack use EndsAt, HasStrings, HasTe
 from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds, bounds_from
 from Rattle.runtime_routines.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from RattleLanguage.Bytes use range
-from RattleLinuxInputs.Inputs use is_string, terminated
+from RattleLinuxInputs.Inputs use is_string
 use X86.Std.List as Model
-from native.List use get_or, length, length-append
+from native.List use get_or, length
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -26,14 +27,6 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 same_length : (text : List ℕ) → Model.length text ≡ length text
 same_length [] = refl
 same_length (_ ∷ rest) = ap suc (same_length rest)
-
--- The strings follow each other without a gap.
-pub strings_end : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
-    → HoldsStrings bytes to at from strings
-    → from + length (terminated strings) ≡ to
-strings_end (HoldsStrings.ends _) = omega
-strings_end (HoldsStrings.next {string} {rest} _ _ more) =
-    omega only (strings_end more, length-append string (0 ∷ terminated rest))
 
 points_there : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
     → HoldsStrings bytes to at from strings

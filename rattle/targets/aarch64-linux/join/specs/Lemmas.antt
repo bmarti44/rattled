@@ -14,7 +14,6 @@ pub mod Standing
 pub mod Frame
 pub mod Retire
 pub mod Ordinary
-pub mod Killed
 pub mod WholeRuns
 pub mod Starting
 pub mod Through

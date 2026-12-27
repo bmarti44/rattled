@@ -3,6 +3,10 @@
 
 -- What follows from the definitions. Nothing here has to be trusted.
 
+pub mod Claim
+pub mod Ended
+pub mod Inputs
+pub mod Killed
 pub mod Stack
 pub mod Placed
 pub mod Written

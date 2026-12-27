@@ -5,11 +5,11 @@
 -- `join/lemmas/Runs.antt`, without the time before threads' machine starts.
 
 from LinuxProcess.Process use Activity, Process, Step, shown_as, snapshot
+from LinuxProcess.Proofs.Killed use IsAwake, can_step, killed_by, kills, step-awake
 from LinuxProcess.Runs use CanWait, MayWait, Path, Reachable
 from LinuxProcess.Theorem use MayShow
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.linux_join.specs.Beside use Beside, Stands
-from Rattle.linux_join.specs.Lemmas.Killed use IsAwake, can_step, killed_by, kills, step-awake
 from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
 from Rattle.linux_join.specs.Runs use FollowersRun, StandsFor, Underway
 use RattleBehavior.Behavior as Given
