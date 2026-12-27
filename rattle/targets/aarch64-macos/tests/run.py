@@ -7,6 +7,10 @@
     run.py PROGRAM
 
 Each way runs again with all signals blocked. A process inherits that, and a panic then has to end it all the same.
+
+No run shows these yet, and only their contracts fix them: that a thread is detached, that the page below the room for
+libSystem's functions can't be used, how large that room is, that a mapping can't grow, that a status is cut to 8 bits,
+and that a wait with a limit ends in time. Starting a program and the calls of std need std for macOS first.
 """
 
 import errno
@@ -47,6 +51,7 @@ WAYS = {
     "status": (["status"], 7, "", ""),
     "memory": (["memory"], 0, FILLED, ""),
     "threads": (["threads"], 0, str(1000 * sum(range(40))) + "\n", ""),
+    "wakes": (["wakes"], 0, "5\n", ""),
     "panic": (["panic"], -signal.SIGILL, "", "as asked"),
     "overflow": (["overflow"], -signal.SIGTRAP, "", "ran out of stack"),
 }

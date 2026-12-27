@@ -37,6 +37,7 @@ fn main() -> u8 {
         "memory" => println!("{}", fill()),
         "panic" => panic!("as asked"),
         "threads" => println!("{}", add_in_threads()),
+        "wakes" => println!("{}", wake_a_sleeper()),
         "refused" => return ask_for_too_many(),
         "overflow" => println!("{}", count(u64::MAX)),
         _ => println!("Hello from Rattled"),
@@ -87,7 +88,7 @@ fn add_byte(sum: u64, byte: u8) -> u64 {
     sum.wrapping_mul(31).wrapping_add(byte as u64)
 }
 
-/// Grows a vector byte by byte, twice, so that memory is mapped, moved and given back.
+/// Grows a vector byte by byte, twice, so that memory is mapped, copied and given back.
 fn fill() -> usize {
     let mut sum = 0;
     for _ in 0..2 {
@@ -117,6 +118,19 @@ fn add_in_threads() -> u64 {
         one.join().unwrap();
     }
     *sum.lock().unwrap()
+}
+
+/// A thread sleeps in a lock till this one opens it. If that doesn't wake it, the program never ends.
+fn wake_a_sleeper() -> u64 {
+    let shared = Arc::new(Mutex::new(0));
+    let mut value = shared.lock().unwrap();
+    let its = shared.clone();
+    let sleeper = thread::spawn(move || *its.lock().unwrap());
+    // This takes long enough for the thread to fall asleep.
+    fill();
+    *value = 5;
+    drop(value);
+    sleeper.join().unwrap()
 }
 
 /// Starts threads until macOS refuses one, and then asks for many more. It says so before and after, and each time
