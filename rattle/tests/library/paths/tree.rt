@@ -36,7 +36,7 @@ fn directories() -> io::Result<()> {
     fs::create_dir_all("a/b")?;
     DirBuilder::new().mode(0o700).create("kept")?;
     fs::write("kept/file", "text")?;
-    fs::write(Path::new("a").join(OsStr::from_bytes(b"\xff")), "")?;
+    println!("name that isn't UTF-8: {:?}", fs::write(Path::new("a").join(OsStr::from_bytes(b"\xff")), ""));
 
     println!("{:?} {:?}", failure(fs::create_dir("a")), failure(fs::create_dir("x/y")));
     println!("{:?} {:?}", failure(fs::create_dir_all("kept/file/y")), failure(fs::remove_dir("a")));

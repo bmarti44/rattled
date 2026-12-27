@@ -31,6 +31,7 @@ fn is_dense() -> bool {
     let blocks: Vec<Vec<u8>> = (0..16000).map(|_| Vec::with_capacity(4000)).collect();
     let parts: BTreeSet<usize> = blocks.iter().map(|block| block.as_ptr() as usize >> 19).collect();
     let followed = parts.iter().filter(|part| parts.contains(&(**part + 1))).count();
+    println!("{} parts, {followed} followed, {:x?}", parts.len(), parts.iter().take(24).collect::<Vec<_>>());
     followed * 4 > parts.len() * 3
 }
 

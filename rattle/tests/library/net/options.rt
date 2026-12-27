@@ -30,9 +30,9 @@ fn group_v4() -> io::Result<()> {
     member.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     // Only the second datagram reaches it.
-    sender.send_to(&[1], (group, port))?;
-    member.join_multicast_v4(&group, &Ipv4Addr::LOCALHOST)?;
-    sender.send_to(&[2], (group, port))?;
+    println!("first: {:?}", sender.send_to(&[1], (group, port)));
+    println!("join: {:?}", member.join_multicast_v4(&group, &Ipv4Addr::LOCALHOST));
+    println!("second: {:?}", sender.send_to(&[2], (group, port)));
     let mut received = [0; 1];
     member.recv(&mut received)?;
     println!("{received:?}");
@@ -64,6 +64,6 @@ fn group_v6() -> io::Result<()> {
 
 fn main() {
     println!("{}", time_to_live().is_ok());
-    println!("{}", group_v4().is_ok());
+    println!("{}", { let it = group_v4(); println!("{it:?}"); it.is_ok() });
     println!("{}", group_v6().is_ok());
 }
