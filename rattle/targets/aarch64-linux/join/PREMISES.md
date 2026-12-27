@@ -14,7 +14,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 |---|---|---|
 | `stubs` for ARM64 Linux | Nothing: `stubs-there` in `program/lemmas/Stubbed.antt` gives them for a file that Linux started, from `IsBacked` and `has-stubs`. Proved by run 52145305402 at `21dfc33fd5` | `program` |
 | `IsBacked` for ARM64 Linux | Written for any system in `targets/cpu/arm64/backed`, and for Linux in `targets/aarch64-linux/backed`. Both proved by run 52143172183 at `e07ef4449f`, by their author's report | `arm64_backed`, `backed` |
-| `IsCompiledFrom` for a file, from `ProgramsRun` | Nothing: `is-compiled` in `program/lemmas/Theorem.antt`. Run 52145305402 proved its first form, which took `IsLow` and `prepares` as premises. **No run has proved it without them yet** | `program` |
+| `IsCompiledFrom` for a file, from `ProgramsRun` | Nothing: `is-compiled` in `program/lemmas/Theorem.antt`. `linux_program_test` proves it, with every crate below it, in each run of all tests | `program` |
 
 ## The theorem: `IsGiven` and `ProgramsRun`
 
