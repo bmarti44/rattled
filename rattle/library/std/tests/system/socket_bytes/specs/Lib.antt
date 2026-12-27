@@ -1,0 +1,25 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Descriptors use IsReading, ReadsFrom
+pub from Rattle.std.specs.System.Io use Own
+from Rattle.std.specs.System.Io use Exchange, WritesOn
+from Rattle.std.specs.System.Io.Streams use Received
+from std.List use List, []
+from std.Logic use ◌⊎◌
+
+mod _ (socket : ℕ) (before : List Exchange) where
+  -- Its reads gave these bytes in this order, and what is `left` of them wasn't taken by a write yet.
+  abbrev pub Sends : (request left : List ℕ) (now : List Exchange) → Type 0
+  Sends request left now =
+      (middle : List Exchange) × Received (ReadsFrom socket) before request middle
+      × WritesOn socket request middle now left
+
+  abbrev pub Answers : (request : List ℕ) (after : List Exchange) → Type 0
+  Answers request = Sends request []
+
+  -- After each call.
+  abbrev pub IsAnswering : (now : List Exchange) → Type 0
+  IsAnswering now =
+      IsReading socket before now ⊎ ((request : List ℕ) × (left : List ℕ) × Sends request left now)

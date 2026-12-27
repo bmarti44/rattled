@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on a prefix, distinct keys or
-# an exact share-out.
+# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on distinct keys, a prefix, a
+# socket's bytes or an exact share-out.
 
 # The cases of variants.sh that break the library's own bodies.
 
@@ -152,6 +152,14 @@ check_prefixes() {
 
     edit $crate/src/lib.rt 'b"GET "' 'b"GET"'
     fails $crate 'leaving the space in the key' key_of
+}
+
+check_socket_bytes() {
+    local crate=std/tests/system/socket_bytes
+
+    edit $crate/src/main.rt 'io::write_all(socket, &request)' 'io::write_all(socket, &[0; 4])'
+    fails $crate 'answering with other bytes than those that came' \
+        'expected type `WritesOn known.args.socket known.borrow-read_exact.new'
 }
 
 check_handout() {

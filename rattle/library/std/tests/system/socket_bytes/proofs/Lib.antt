@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.socket_bytes.crate.needs use
+    answer-io-read_exact-always-goal, answer-io-returns-goal, answer-io-write_all-always-goal
+from Rattle.socket_bytes.specs use Answers
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.Logic use inl, inr
+from std.Path use subst
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub answer-io-read_exact-always {𝓁} : answer-io-read_exact-always-goal {𝓁}
+answer-io-read_exact-always _ = own_steps λ _ it. inl it
+
+pub answer-io-write_all-always {𝓁} : answer-io-write_all-always-goal {𝓁}
+answer-io-write_all-always known =
+    let (read, _) = rw known.in_ok-read_exact.is at known.read_exact.ensures.io in
+    own_steps λ _ it. inr (_, it.0, (_, read, it.1))
+
+pub answer-io-returns {𝓁} : answer-io-returns-goal {𝓁}
+answer-io-returns known =
+    let (read, _) = rw known.in_ok-read_exact.is at known.read_exact.ensures.io in
+    let sent = rw known.in_ok-write_all.is at known.write_all.ensures.io in
+    record {
+      plain = tt;
+      io = λ _ same. subst (λ request. Answers _ _ request _) grind (_, read, sent);
+    }

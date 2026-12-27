@@ -1,0 +1,57 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A function that claims which bytes it got from a socket and which it gave to it. The methods of a `TcpStream` say
+//! nothing of them, so it takes the socket's descriptor.
+
+#![never_panics]
+
+use std::io::{self, Read, Write};
+use std::net::TcpListener;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+
+/// Reads a request, sends the same bytes back, and makes no other call. The claim is of what passed between this
+/// program and Linux, and not of what the peer sent or will get. Whoever opens a socket is unconfined, and could not call
+/// this without the mark.
+#[unconfined]
+fn answer(socket: u32) -> io::Result<[u8; 4]>
+    always io { specs.Own (specs.IsAnswering socket io.old) io.log }
+    ensures io { (request : List ℕ) → result ≡ Ok request → specs.Answers socket io.old request io.new }
+{
+    let mut request = [0; 4];
+    io::read_exact(socket, &mut request)?;
+    io::write_all(socket, &request)?;
+    Ok(request)
+}
+
+/// The borrow keeps the stream, and so its descriptor, open until the answer is sent.
+#[unconfined]
+fn serve<S: AsRawFd>(stream: &S) -> io::Result<()> {
+    answer(stream.as_raw_fd().cast_unsigned())?;
+    Ok(())
+}
+
+#[unconfined]
+pub fn serve_next(listener: &TcpListener) -> io::Result<()> {
+    let (stream, _) = listener.accept()?;
+    serve(&stream)
+}
+
+#[unconfined]
+fn is_answered() -> io::Result<bool> {
+    let (ours, mut theirs) = UnixStream::pair()?;
+    theirs.write_all(b"ping")?;
+    serve(&ours)?;
+    let mut reply = [0; 4];
+    theirs.read_exact(&mut reply)?;
+    Ok(reply == *b"ping")
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match is_answered() {
+        Ok(true) => 0,
+        _ => 1,
+    }
+}
