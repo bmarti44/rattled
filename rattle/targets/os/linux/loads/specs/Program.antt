@@ -17,7 +17,7 @@ from Rattle.object.specs.Code use Code, relocate
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start, contents-Contents as Kind
 from RattleLemmas.Quantifiers use Contains
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from native.List use get_or, length
 from std.Bool use false, true
 from std.List use List
@@ -95,6 +95,12 @@ pub record IsLoaded (objects : List Object) (p : Process) (base end : ℕ) : Typ
   -- To the byte: the linker's thread locals end with a page, and so do the pages that Linux maps.
   pub is_whole : image.base + image.offset (Marker LocalsEnd) ≡ end
   pub has_segments : HasSegments objects p base end image
+  pub are_bytes : (address : ℕ) → p.bytes address < 256
+  -- No page of the file is one that the thread mapped itself, so it can't unmap one.
+  pub is_kept : (address : ℕ)
+      → base ≤ address
+      → address < end
+      → (p.can_unmap (address / page_bytes) ≡ false) × (address < user_end)
   -- The same image, as the theorem about the compiled code takes it, wherever the arguments' strings and lists are.
   -- **It says nothing of a real start yet:** `Inputs.are_low` wants both below 2^47, and with addresses of 48 bits Linux's
   -- stack, where they are, is always above that.

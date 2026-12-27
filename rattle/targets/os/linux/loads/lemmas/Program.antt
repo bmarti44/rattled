@@ -25,10 +25,10 @@ from Rattle.link.types use Tables, Text
 from Rattle.object.specs.Code use relocate
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from native.Bool use eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_or, length
-from std.Bool use false, true
+from std.Bool use Bool, false, true
 from std.List use List
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -45,12 +45,17 @@ same_test a b c d below above =
       (λ is. (ltb-eq-true_iff _ _).1 is ∙ sym ((ltb-eq-true_iff _ _).1 (below is)))
       (λ is. (ltb-eq-false_iff _ _).1 is ∙ sym ((ltb-eq-false_iff _ _).1 (above is)))
 
+-- What a page with these rights allows.
+allows : (right : PageRights → Bool) (pages : Pages) (address : ℕ) (rights : PageRights)
+    → pages (address / page_bytes) ≡ some rights
+    → has_right right pages address ≡ right rights
+allows right _ _ _ has = ap (λ found. elim found [ some it ↦ right it | none ↦ false ]) has
+
 runs_on : (pages : Pages) (address : ℕ) (rights : PageRights)
     → pages (address / page_bytes) ≡ some rights
     → has_right (λ it. it.execute) pages address ≡ true
     → rights.execute ≡ true
-runs_on pages address rights has runs =
-    sym (ap (λ found. elim found [ some it ↦ it.execute | none ↦ false ]) has) ∙ runs
+runs_on pages address rights has runs = sym (allows (λ it. it.execute) pages address rights has) ∙ runs
 
 mod _ {objects : List Object} {file : List ℕ} (laid : LaidOut objects file) (can : CanLink objects)
     (are_bytes : (i : ℕ) → get_or file i 0 < 256) {launch : Launch} {p : Process} (st : Starts file launch p) where
@@ -236,7 +241,7 @@ mod _ {objects : List Object} {file : List ℕ} (laid : LaidOut objects file) (c
                   omega only (pc, early, some_code, whole, held.is_inside, last, bounds.has_locals, bounds.in_user_space) in
               let has_byte : i < length bytes = omega only (early, some_code, whole, held.has_size) in
               ap (has_right (λ it. it.execute) p.pages) low
-              ∙ ap (λ found. elim found [ some it ↦ it.execute | none ↦ false ]) (there i has_byte).1;
+              ∙ allows (λ it. it.execute) p.pages (p.registers.pc + i) code_only (there i has_byte).1;
         }
 
     pub is_loaded : IsLoaded objects p st.base st.end
@@ -245,10 +250,37 @@ mod _ {objects : List Object} {file : List ℕ} (laid : LaidOut objects file) (c
       is_at = places.0;
       is_whole = is_whole;
       has_segments = segments;
+      are_bytes = st.holds_bytes;
+      is_kept = λ address _ before. (st.is_new.6 (address / page_bytes), omega only (before, st.fits));
       image_for = image_in p.bytes st.holds_bytes (λ _ _ _ held i inside. (held i inside).0) image;
       is_image = λ _. (refl, refl, refl, refl, refl, refl, refl, refl);
       starts_in_code = starts_in_code;
     }
+
+-- The program's code and constants, with their headers, stay as they are: they can be read but not written, and the thread
+-- can't unmap them. All of the code can run.
+pub cannot_change : {objects : List Object} {p : Process} {base end : ℕ} (loaded : IsLoaded objects p base end)
+    → (address : ℕ) → base ≤ address → address < loaded.has_segments.code_end
+    → (has_right (λ it. it.read) p.pages address ≡ true)
+      × (has_right (λ it. it.write) p.pages address ≡ false)
+      × (p.can_unmap (address / page_bytes) ≡ false)
+      × (address < user_end)
+      × (loaded.has_segments.code_start ≤ address → has_right (λ it. it.execute) p.pages address ≡ true)
+cannot_change {p} {end} loaded address after before =
+    let segments = loaded.has_segments in
+    let image = loaded.image in
+    let inside : address < end =
+        omega only (before, segments.has_variables.1, image.has_bounds.has_locals, loaded.is_whole) in
+    let kept = loaded.is_kept address after inside in
+    at_either address segments.code_start
+      (λ below.
+        let there = segments.constants_rights address after below in
+        (allows (λ it. it.read) p.pages address read_only there, allows (λ it. it.write) p.pages address read_only there,
+          kept.0, kept.1, λ past. absurd (omega only (below, past))))
+      (λ past.
+        let there = segments.code_rights address past before in
+        (allows (λ it. it.read) p.pages address code_only there, allows (λ it. it.write) p.pages address code_only there,
+          kept.0, kept.1, λ _. allows (λ it. it.execute) p.pages address code_only there))
 
 pub program_as_meant : ProgramAsMeant
 program_as_meant objects file can laid are_bytes =
