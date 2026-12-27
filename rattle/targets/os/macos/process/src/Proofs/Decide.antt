@@ -3,13 +3,14 @@
 
 -- Conditions that a computation decides, whatever the system is.
 
-from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from RattleLanguage.Options use is_some
 from native.Bool use all_below, all_below_of_forall, of_all_below
+from native.Decide use ℕ_discrete
 from std.Bool use Bool, cond, false, false≢true, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst⁻¹, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 pub none-is-some : {A P : Type 0} {a : A} → none ≡ some a → P
 none-is-some never = absurd (false≢true (ap is_some never))
@@ -47,3 +48,19 @@ of-some {P = P} (some a) decide =
 
 pub below : (count : ℕ) (test : ℕ → Bool) → Dec ((i : ℕ) → i < count → test i ≡ true)
 below count test = decide-as (of_all_below count test) (all_below_of_forall count test) (decide-test (all_below count test))
+
+-- A number below the bound that passes the test, or a proof that there is none.
+pub find-below : (count : ℕ) (test : ℕ → Bool) → Dec ((i : ℕ) × (i < count) × (test i ≡ true))
+find-below zero _ = no λ found. absurd (omega only found.1)
+find-below (suc count) test = go (test count) refl (find-below count test)
+  where
+    go : (here : Bool) → test count ≡ here
+        → Dec ((i : ℕ) × (i < count) × (test i ≡ true))
+        → Dec ((i : ℕ) × (i < suc count) × (test i ≡ true))
+    go true passes _ = yes (count, omega, passes)
+    go false _ (yes (i, low, passes)) = yes (i, omega only low, passes)
+    go false fails (no none_lower) = no λ found.
+      elim (ℕ_discrete found.0 count) [
+        | yes last ↦ false≢true (sym fails ∙ subst (λ i. test i ≡ true) last found.2)
+        | no other ↦ none_lower (found.0, omega only (found.1, other), found.2)
+      ]

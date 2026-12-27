@@ -1,0 +1,55 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A walk that goes on for ever, through states that are all good. It names no system. A run is such a walk: `Goes` is one time
+-- of a fair run, and a state is good while the world hasn't killed the process.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+mod _ {State : Type 0} (Goes : State → State → Type 0) (IsGood : State → Type 0) where
+  pub record Walk (start through : State) : Type 0 where
+    pub state : ℕ → State
+    pub starts : state 0 ≡ start
+    pub goes : (time : ℕ) → Goes (state time) (state (suc time))
+    pub are_good : (time : ℕ) → IsGood (state time)
+    pub passes : (time : ℕ) × (state time ≡ through)
+
+  abbrev pub GoesOn : State → Type 0
+  GoesOn now = (next : State) × Goes now next × IsGood next
+
+  -- If each good state goes on to one, a walk leads on from it.
+  mod _ (goes-on : (now : State) → IsGood now → GoesOn now) where
+    abbrev Good : Type 0
+    Good = (now : State) × IsGood now
+
+    abbrev next_of : (it : Good) → GoesOn it.0
+    next_of it = goes-on it.0 it.1
+
+    abbrev at_time : Good → ℕ → Good
+    at_time now zero = now
+    at_time now (suc time) = let next : GoesOn (at_time now time).0 = next_of (at_time now time) in (next.0, next.2)
+
+    pub walk-on : (now : State) → IsGood now → Walk now now
+    walk-on now good = record {
+      state = λ time. (at_time (now, good) time).0;
+      starts = refl;
+      goes = λ time. (next_of (at_time (now, good) time)).1;
+      are_good = λ time. (at_time (now, good) time).1;
+      passes = (zero, refl);
+    }
+
+  abbrev after_first : State → (ℕ → State) → ℕ → State
+  after_first first _ zero = first
+  after_first _ later (suc time) = later time
+
+  -- And one that starts a step earlier passes through the same state.
+  pub walk-before : {first second through : State} → IsGood first → Goes first second → Walk second through
+      → Walk first through
+  walk-before {first} good step walk = record {
+    state = after_first first walk.state;
+    starts = refl;
+    goes = elim [ zero ↦ subst⁻¹ (Goes first) walk.starts step | suc time ↦ walk.goes time ];
+    are_good = elim [ zero ↦ good | suc time ↦ walk.are_good time ];
+    passes = (suc walk.passes.0, walk.passes.1);
+  }

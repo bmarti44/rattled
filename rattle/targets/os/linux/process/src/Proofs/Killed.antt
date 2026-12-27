@@ -41,7 +41,7 @@ own-keeps-killed (Own.probes _ _) = refl
 own-keeps-killed (Own.grows _ _ _) = refl
 own-keeps-killed (Own.refuses_to_grow _ _ _) = refl
 
-next-keeps-killed : {p q : Process} → Next p q → q.killed ≡ p.killed
+pub next-keeps-killed : {p q : Process} → Next p q → q.killed ≡ p.killed
 next-keeps-killed (Next.runs _ _ _ _ _ _) = refl
 next-keeps-killed (Next.panics _) = refl
 next-keeps-killed (Next.overflows _) = refl

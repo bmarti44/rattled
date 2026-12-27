@@ -1,0 +1,360 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each state that a process reaches lies on a fair run in which the world never kills it**, unless the world already has.
+-- `is_allowed` speaks only of such runs, so without this it could say nothing of some state. Nothing rests on it.
+--
+-- The run takes a step wherever `Next` has one, and is lost where it has none. Each call gets a reply with nothing written,
+-- mostly an error. Where the process has ended, or waits for ever, the run stands still.
+
+from LinuxCalls.Table use Form, Row, plain_rows, rows
+from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Process use
+    Activity, Asked, Next, Own, Process, SIGPIPE, Step, Wrote, call_in, keeps_rules, reading_of, with_activity
+from LinuxProcess.Proofs.Decided use next-or-none
+from LinuxProcess.Proofs.Killed use kills, next-keeps-killed
+from LinuxProcess.Runs use CanWait, IsFair, IsNeverKilled, MayWait, Path, Reachable, Run
+from MacosProcess.Calls use Reading
+from MacosProcess.Proofs.Bytes use nothing-filled, nothing-fits
+from MacosProcess.Proofs.Decide use none-is-some, same-some
+from MacosProcess.Proofs.Walks use GoesOn, Walk, walk-before, walk-on
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use HangingCalls
+from RattleCallTable.Abi.Sysno use Sysno
+from RattleCallTable.Linux.External.Signature use Signature
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use bind
+from RattleLanguage.Proofs.Value use from_bits-to_bits, to_bits-lt
+from RattleLanguage.Syntax use i32, i64
+from RattleLanguage.Value use fits, from_bits, to_bits
+from RattleLinux.SystemCalls use Entry, by_row, linux_calls, row_of, with_size
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, cond, false, false≢true, not, or-true, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## A reply that the world may always give, with nothing written
+
+abbrev reply_with : ℤ → SystemRequest → Exchange
+reply_with result request = record { request = request; received = []; result = result }
+
+abbrev Allows : Option SystemCall → List Event → Exchange → Type 0
+Allows call trace reply = elim call [
+  | some it ↦ cond (it.accepts reply.request.sent) (it.allows trace reply ≡ true) Unit
+  | none ↦ Unit
+]
+
+if-asked : {P : Type 0} (asked : Bool) → P → cond asked P Unit
+if-asked true holds = holds
+if-asked false _ = tt
+
+small-reply : (call : Option SystemCall) (trace : List Event) (request : SystemRequest)
+    → (result : ℤ) × (fits i32 result ≡ true) × Allows call trace (reply_with result request)
+small-reply none _ _ = (negsuc 0, refl, tt)
+small-reply (some call) trace request =
+    let (result, small, allowed) = call.can_answer trace request in
+    (result, small, if-asked (call.accepts request.sent) allowed)
+
+is-word : (result : ℤ) → fits i32 result ≡ true → fits i64 result ≡ true
+is-word (pos _) small = grind only small
+is-word (negsuc _) small = grind only small
+
+-- A call that gives a file's status can't succeed and write nothing. So it needs an error, which its row allows.
+abbrev MayFail : Option SystemCall → Type 0
+MayFail call =
+    (trace : List Event) (request : SystemRequest)
+    → elim call [ some it ↦ it.allows trace (reply_with (negsuc 0) request) | none ↦ true ] ≡ true
+
+row-fails : (entry : Entry) (row : Option Signature)
+    → MayFail (bind row λ own. some (by_row entry own.result (map (with_size entry.1) own.params)))
+row-fails _ none _ _ = refl
+row-fails _ (some _) _ _ = or-true _
+
+fails-with : (call : Option SystemCall) → MayFail call → (trace : List Event) (request : SystemRequest)
+    → Allows call trace (reply_with (negsuc 0) request)
+fails-with none _ _ _ = tt
+fails-with (some call) may trace request = if-asked (call.accepts request.sent) (may trace request)
+
+abbrev CanReply : Form → (name : String) → Type 0
+CanReply Form.gives_status name = MayFail (linux_calls name)
+CanReply Form.plain _ = Unit
+CanReply (Form.opens _) _ = Unit
+
+abbrev Reply : Form → SystemRequest → List Event → Type 0
+Reply form request trace =
+    (result : ℤ) × (answer : ℕ) × (answer < 2 ^ 64) × (result ≡ from_bits i64 answer) × Wrote form answer [] []
+    × Allows (linux_calls request.name) trace (reply_with result request)
+
+reply-to : (form : Form) (request : SystemRequest) (trace : List Event) → CanReply form request.name
+    → Reply form request trace
+reply-to Form.gives_status request trace can =
+    (negsuc 0, 2 ^ 64 - 1, omega, refl, inr (omega, refl, inl refl),
+     fails-with (linux_calls request.name) can trace request)
+reply-to Form.plain request trace _ =
+    let (result, small, allowed) = small-reply (linux_calls request.name) trace request in
+    (result, to_bits i64 result, to_bits-lt i64 result, sym (from_bits-to_bits i64 result (is-word result small)), refl,
+     allowed)
+reply-to (Form.opens _) request trace _ =
+    let (result, small, allowed) = small-reply (linux_calls request.name) trace request in
+    (result, to_bits i64 result, to_bits-lt i64 result, sym (from_bits-to_bits i64 result (is-word result small)), refl,
+     allowed)
+
+-- What holds of each row holds of the one that a call finds.
+data Each (Is : Row → Type 0) : List Row → Type 0 where
+  none_left : Each Is []
+  one_more : {row : Row} {rest : List Row} → Is row → Each Is rest → Each Is (row ∷ rest)
+
+abbrev OfRow : Row → Type 0
+OfRow row = CanReply row.form row.name
+
+plain-rows : (names : List (String × ℕ)) {others : List Row} → Each OfRow others
+    → Each OfRow (map (λ (it : String × ℕ). record { name = it.0; number = it.1; form = Form.plain }) names ++ others)
+plain-rows [] last = last
+plain-rows (_ ∷ names) last = Each.one_more tt (plain-rows names last)
+
+rows-reply : Each OfRow rows
+rows-reply =
+    plain-rows plain_rows
+      {others = [
+        record { name = "openat"; number = 56; form = Form.opens 2 },
+        record { name = "pipe2"; number = 59; form = Form.opens 1 },
+        record { name = "fstat"; number = 80; form = Form.gives_status },
+        record { name = "newfstatat"; number = 79; form = Form.gives_status }
+      ]}
+      (Each.one_more tt (Each.one_more tt (
+        Each.one_more (row-fails ("fstat", Sysno.fstat) (row_of ("fstat", Sysno.fstat))) (
+          Each.one_more (row-fails ("newfstatat", Sysno.newfstatat) (row_of ("newfstatat", Sysno.newfstatat))) Each.none_left))))
+
+found-first : (Is : Row → Type 0) (first : Row) (found : Row × Reading) (read : Option Reading)
+    (others : Option (Row × Reading))
+    → Is first
+    → (others ≡ some found → Is found.0)
+    → elim read [ some it ↦ cond (keeps_rules first it) (some (first, it)) others | none ↦ others ] ≡ some found
+    → Is found.0
+found-first _ _ _ none _ _ later is = later is
+found-first Is first found (some it) others holds later is = go (keeps_rules first it) is
+  where
+    go : (keeps : Bool) → cond keeps (some (first, it)) others ≡ some found → Is found.0
+    go true same = subst Is (ap (λ (own : Row × Reading). own.0) (same-some same)) holds
+    go false rest = later rest
+
+found-here : (Is : Row → Type 0) (first : Row) (found : Row × Reading) (skips : Bool) (read : Option Reading)
+    (others : Option (Row × Reading))
+    → Is first
+    → (others ≡ some found → Is found.0)
+    → cond skips others (elim read [
+        | some it ↦ cond (keeps_rules first it) (some (first, it)) others
+        | none ↦ others
+      ]) ≡ some found
+    → Is found.0
+found-here _ _ _ true _ _ _ later is = later is
+found-here Is first found false read others holds later is = found-first Is first found read others holds later is
+
+found-in : (Is : Row → Type 0) (list : List Row) (number : ℕ) (p : Process) (found : Row × Reading)
+    → Each Is list
+    → call_in list number p.registers p.bytes ≡ some found
+    → Is found.0
+unfolding call_in
+found-in _ [] _ _ _ _ is = none-is-some is
+found-in Is (row ∷ rest) number p found (Each.one_more holds others) is =
+    found-here Is row found (not (eqb row.number number)) (reading_of row p.registers p.bytes)
+      (call_in rest number p.registers p.bytes) holds (λ later. found-in Is rest number p found others later) is
+
+-- ## What each step keeps
+
+-- A call that waits is one that the world can reply to.
+abbrev WaitsWell : Activity → Type 0
+WaitsWell (Activity.calling asked) = CanReply asked.form asked.request.name
+WaitsWell Activity.running = Unit
+WaitsWell Activity.stuck = Unit
+WaitsWell (Activity.exited _) = Unit
+WaitsWell (Activity.signalled _) = Unit
+WaitsWell Activity.undefined = Unit
+
+own-keeps : {p after : Process} {number : ℕ} → Own p number after → WaitsWell after.activity
+own-keeps (Own.maps _ _ _ _ _) = tt
+own-keeps (Own.refuses_map _ _ _ _) = tt
+own-keeps (Own.unmaps _) = tt
+own-keeps (Own.refuses_unmap _ _ _ _) = tt
+own-keeps (Own.remaps _ _ _ _ _ _ _) = tt
+own-keeps (Own.refuses_remap _ _ _ _ _) = tt
+own-keeps (Own.advises _ _ _) = tt
+own-keeps (Own.discards _ _ _ _ _ _) = tt
+own-keeps (Own.waits _ _ _ _ _) = tt
+own-keeps (Own.returns_from_wait _ _ _ _ _) = tt
+own-keeps (Own.wakes _ _ _) = tt
+own-keeps Own.yields = tt
+own-keeps Own.exits = tt
+own-keeps (Own.ignores _ _ _ _ _) = tt
+own-keeps (Own.gives_limit _ _) = tt
+own-keeps (Own.describes_machine _ _ _ _) = tt
+own-keeps (Own.probes _ _) = tt
+own-keeps (Own.grows _ _ _) = tt
+own-keeps (Own.refuses_to_grow _ _ _) = tt
+
+next-keeps : {p after : Process} → Next p after → WaitsWell p.activity → WaitsWell after.activity
+next-keeps (Next.runs _ _ _ _ _ _) well = well
+next-keeps (Next.panics _) _ = tt
+next-keeps (Next.overflows _) _ = tt
+next-keeps {p} (Next.asks number row it _ found _) _ = found-in OfRow rows number p (row, it) rows-reply found
+next-keeps (Next.asks_for_itself _ _ _ own _) _ = own-keeps own
+next-keeps (Next.reports _ _ _) _ = tt
+
+step-well : {p q : Process} → Step p q → WaitsWell p.activity → WaitsWell q.activity
+step-well (Step.goes_on _ next) well = next-keeps next well
+step-well (Step.is_lost _ _) _ = tt
+step-well (Step.replies _ _ _ _ answered) _ = subst⁻¹ WaitsWell (ap (λ (q : Process). q.activity) answered.is_after) tt
+step-well (Step.breaks_pipe _ _ _) _ = tt
+step-well (Step.is_killed _ _) _ = tt
+
+-- What is alive after a step was so before it.
+was-alive : {p q : Process} → Step p q → q.killed ≡ false → p.killed ≡ false
+was-alive step alive = elim (kills step) [
+  | inl same ↦ sym same ∙ alive
+  | inr (_, is, _) ↦ absurd (false≢true (sym alive ∙ ap (λ (it : Process). it.killed) is))
+]
+
+-- ## A step from each state that has to go on
+
+abbrev Moves : Process → Type 0
+Moves p = (q : Process) × Step p q × (q.killed ≡ p.killed)
+
+running-moves : (p : Process) → p.activity ≡ Activity.running → Moves p
+running-moves p active = elim (next-or-none p) [
+  | yes next ↦ (next.0, Step.goes_on active next.1, next-keeps-killed next.1)
+  | no never ↦ (_, Step.is_lost active (λ after next. never (after, next)), refl)
+]
+
+call-returns : (p : Process) (asked : Asked) → p.activity ≡ Activity.calling asked
+    → CanReply asked.form asked.request.name
+    → Moves p
+call-returns p asked waits can =
+    let (result, answer, is_word, is_result, is_written, allowed) = reply-to asked.form asked.request p.trace can in
+    (_, Step.replies asked (reply_with result asked.request) waits allowed
+      (record {
+        is_its_reply = refl;
+        answer = answer;
+        is_word = is_word;
+        result = is_result;
+        wrote = [];
+        is_written = is_written;
+        fits = nothing-fits asked.fills;
+        bytes = p.bytes;
+        fills = nothing-filled asked.fills p.bytes;
+        number = 0;
+        is_number = omega;
+        is_after = refl;
+      }), refl)
+
+-- ## Runs
+
+abbrev place_of : Activity → ℕ
+place_of Activity.running = 0
+place_of (Activity.calling _) = 1
+place_of Activity.stuck = 2
+place_of (Activity.exited _) = 3
+place_of (Activity.signalled _) = 4
+place_of Activity.undefined = 5
+
+differ : {now one other : Activity} → now ≡ one → now ≡ other → eqb (place_of one) (place_of other) ≡ false → ⊥
+differ is_one is_other apart = (eqb-eq-false_iff _ _).0 apart (ap place_of (sym is_one ∙ is_other))
+
+-- No step leaves the process waiting for a reply.
+call-ends : {p q : Process} (asked : Asked) → Step p q → p.activity ≡ Activity.calling asked
+    → q.activity ≡ Activity.calling asked
+    → ⊥
+call-ends _ (Step.goes_on active _) waits _ = differ active waits refl
+call-ends _ (Step.is_lost active _) waits _ = differ active waits refl
+call-ends _ (Step.replies _ _ _ _ answered) _ still =
+    differ {one = Activity.running} (ap (λ (q : Process). q.activity) answered.is_after) still refl
+call-ends _ (Step.breaks_pipe _ _ _) _ still = differ {one = Activity.signalled SIGPIPE} refl still refl
+call-ends _ (Step.is_killed signal _) _ still = differ {one = Activity.signalled signal} refl still refl
+
+mod _ (may_hang : HangingCalls) where
+  -- One time of a fair run.
+  abbrev IsFairly : Process → Process → Type 0
+  IsFairly p q = CanWait p × (q ≡ p) → MayWait may_hang p
+
+  abbrev Goes : Process → Process → Type 0
+  Goes p q = (Step p q ⊎ (CanWait p × (q ≡ p))) × IsFairly p q
+
+  abbrev IsGood : Process → Type 0
+  IsGood p = WaitsWell p.activity × (p.killed ≡ false)
+
+  abbrev Rests : Process → Type 0
+  Rests p = CanWait p × MayWait may_hang p
+
+  -- Whether it may stand still depends only on its activity.
+  rests : (p : Process) (activity : Activity) → p.activity ≡ activity → Rests (with_activity p activity) → Rests p
+  rests p _ is may = subst⁻¹ (λ it. Rests (with_activity p it)) is may
+
+  -- A step counts as standing still only where it changes nothing, and then the process may do so.
+  step-fair : {p q : Process} → Step p q → IsFairly p q
+  step-fair {p} {q} step (can, same) = go p.activity refl
+    where
+      go : (activity : Activity) → p.activity ≡ activity → MayWait may_hang p
+      go Activity.running is = absurd (subst (λ it. CanWait (with_activity p it)) is can)
+      go (Activity.calling asked) is = absurd (call-ends asked step is (ap (λ (now : Process). now.activity) same ∙ is))
+      go Activity.stuck is = (rests p Activity.stuck is (tt, tt)).1
+      go (Activity.exited code) is = (rests p (Activity.exited code) is (tt, tt)).1
+      go (Activity.signalled signal) is = (rests p (Activity.signalled signal) is (tt, tt)).1
+      go Activity.undefined is = (rests p Activity.undefined is (tt, tt)).1
+
+  goes-on : (p : Process) → IsGood p → GoesOn Goes IsGood p
+  goes-on p (well, alive) = go p.activity refl
+    where
+      moves : Moves p → GoesOn Goes IsGood p
+      moves (q, step, same) = (q, (inl step, step-fair step), (step-well step well, same ∙ alive))
+      stays : Rests p → GoesOn Goes IsGood p
+      stays (can, may) = (p, (inr (can, refl), λ _. may), (well, alive))
+      go : (activity : Activity) → p.activity ≡ activity → GoesOn Goes IsGood p
+      go Activity.running active = moves (running-moves p active)
+      go (Activity.calling asked) is = moves (call-returns p asked is (subst WaitsWell is well))
+      go Activity.stuck is = stays (rests p Activity.stuck is (tt, tt))
+      go (Activity.exited code) is = stays (rests p (Activity.exited code) is (tt, tt))
+      go (Activity.signalled signal) is = stays (rests p (Activity.signalled signal) is (tt, tt))
+      go Activity.undefined is = stays (rests p Activity.undefined is (tt, tt))
+
+  path-well : {count : ℕ} {start now : Process} → Path count start now → WaitsWell start.activity → WaitsWell now.activity
+  path-well Path.here well = well
+  path-well (Path.further path step) well = step-well step (path-well path well)
+
+  along : {count : ℕ} {start middle now : Process} → Path count start middle → WaitsWell start.activity
+      → middle.killed ≡ false
+      → Walk Goes IsGood middle now
+      → Walk Goes IsGood start now
+  along Path.here _ _ walk = walk
+  along (Path.further path step) well alive walk =
+      let before = path-well path well in
+      let living = was-alive step alive in
+      along path well living (walk-before Goes IsGood (before, living) (inl step, step-fair step) walk)
+
+  -- A fair run from `start` through `now` in which the world never kills the process.
+  abbrev pub FairlyThrough : (start now : Process) → Type 0
+  FairlyThrough start now =
+      (run : Run start) × IsFair may_hang run × IsNeverKilled run × ((time : ℕ) × (run.state time ≡ now))
+
+  run-of : {start now : Process} → Walk Goes IsGood start now → FairlyThrough start now
+  run-of walk =
+      (record { state = walk.state; starts = walk.starts; steps = λ time. (walk.goes time).0 },
+       λ time. (walk.goes time).1, λ time dead. false≢true (sym (walk.are_good time).1 ∙ dead), walk.passes)
+
+-- `now.killed ≡ false` is needed: once the world has killed a process, no run without a kill passes through that state.
+abbrev pub FairRunExists : Type 0
+FairRunExists =
+    (file : File) (launch : Launch) (may_hang : HangingCalls) (start : Process)
+    → Starts file launch start
+    → (now : Process)
+    → Reachable start now
+    → now.killed ≡ false
+    → FairlyThrough may_hang start now
+
+pub fair-run-exists : FairRunExists
+fair-run-exists _ _ may_hang start starts now (_, path) alive =
+    let well : WaitsWell start.activity = subst⁻¹ WaitsWell starts.is_new.0 tt in
+    let from_now = walk-on (Goes may_hang) (IsGood may_hang) (goes-on may_hang) now (path-well may_hang path well, alive) in
+    run-of may_hang (along may_hang path well alive from_now)

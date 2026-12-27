@@ -10,4 +10,5 @@ pub mod Block
 pub mod Bytes
 pub mod Decide
 pub mod Rights
+pub mod Walks
 pub mod Fair

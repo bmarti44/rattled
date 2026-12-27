@@ -1,0 +1,499 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether anything that `Next` describes can happen next is decided in each state: a computation gives a step, or a proof
+-- that there is none. `Step.is_lost` asks for such a proof.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of, load, wrap
+from Arm64.State use reg
+from LinuxCalls.Table use Row, rows
+from LinuxProcess.Process use
+    All, AreFree, AreItsPages, AsksForPages, AsksToGrow, CanLend, IsAtWord, IsRequest, MayAccess, Next, Own, Pages,
+    Probes, Process, Readable, Rights, SIGPIPE, StaysBelowEnd, Writable, are_map_flags, call_in, call_word, first_page,
+    first_probed, has_right, in_pages, is_sure, overflow_word, page_bytes, page_count, pages_for, panic_word,
+    report_kinds, text_at
+from MacosProcess.Calls use Reading, nothing_read, read_all
+from MacosProcess.Proofs.Bytes use by_test
+from MacosProcess.Proofs.Decide use
+    below, both, decide-as, decide-test, either, find-below, none-is-some, of-some
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Bytes use Range, range
+from RattleTarget.Target use user_end
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb-eq-true_iff
+from native.Decide use dec_le, dec_lt, ℕ_discrete
+from native.List use replicate
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], all, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Several conditions at once
+
+three : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × B × C)
+three (yes a) (yes b) (yes c) = yes (a, b, c)
+three (no never) _ _ = no λ it. never it.0
+three (yes _) (no never) _ = no λ it. never it.1
+three (yes _) (yes _) (no never) = no λ it. never it.2
+
+five : {A B C D E : Type 0} → Dec A → Dec B → Dec C → Dec D → Dec E → Dec (A × B × C × D × E)
+five {A} {B} {C} {D} {E} a b c d e = go (three a b c) (both d e)
+  where
+    go : Dec (A × B × C) → Dec (D × E) → Dec (A × B × C × D × E)
+    go (yes first) (yes last) = yes (first.0, first.1, first.2, last.0, last.1)
+    go (no never) _ = no λ it. never (it.0, it.1, it.2)
+    go (yes _) (no never) = no λ it. never (it.3, it.4)
+
+six : {A B C D E F : Type 0} → Dec A → Dec B → Dec C → Dec D → Dec E → Dec F → Dec (A × B × C × D × E × F)
+six {A} {B} {C} {D} {E} {F} a b c d e f = go (three a b c) (three d e f)
+  where
+    go : Dec (A × B × C) → Dec (D × E × F) → Dec (A × B × C × D × E × F)
+    go (yes first) (yes last) = yes (first.0, first.1, first.2, last.0, last.1, last.2)
+    go (no never) _ = no λ it. never (it.0, it.1, it.2)
+    go (yes _) (no never) = no λ it. never (it.3, it.4, it.5)
+
+always : Dec (Unit {0})
+always = yes tt
+
+impossible : Dec ⊥
+impossible = no λ never. never
+
+implies : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
+implies _ (yes holds) = yes λ _. holds
+implies (yes holds) (no fails) = no λ gives. fails (gives holds)
+implies (no never) (no _) = yes λ holds. absurd (never holds)
+
+choose : {P Q : Type 0} (test : Bool) → Dec P → Dec Q → Dec (cond test P Q)
+choose true one _ = one
+choose false _ other = other
+
+-- ## Memory
+
+readable : (pages : Pages) (it : Range) → Dec (Readable pages it)
+readable pages it = below it.size λ i. has_right (λ rights. rights.read) pages (wrap (it.start + i))
+
+writable : (pages : Pages) (it : Range) → Dec (Writable pages it)
+writable pages it = below it.size λ i. has_right (λ rights. rights.write) pages (wrap (it.start + i))
+
+first-of : {Is : Range → Type 0} {it : Range} {rest : List Range} → All Is (it ∷ rest) → Is it × All Is rest
+first-of (All.one_more one others) = (one, others)
+
+all-of : {Is : Range → Type 0} → ((it : Range) → Dec (Is it)) → (them : List Range) → Dec (All Is them)
+all-of _ [] = yes All.none_left
+all-of decide (it ∷ rest) =
+    decide-as (λ holds. All.one_more holds.0 holds.1) first-of (both (decide it) (all-of decide rest))
+
+access : (pages : Pages) (it : Option Access) → Dec (MayAccess pages it)
+access _ none = yes tt
+access pages (some (Access.reads address size)) = readable pages (range address size)
+access pages (some (Access.writes address size)) = writable pages (range address size)
+access pages (some (Access.updates address size)) =
+    both (readable pages (range address size)) (writable pages (range address size))
+
+can-lend : (p : Process) (it : Reading) → Dec (CanLend p it)
+can-lend p it = both (all-of (readable p.pages) it.reads) (all-of (writable p.pages) it.fills)
+
+-- ## Pages
+
+each-page : (first count : ℕ) (test : ℕ → Bool)
+    → Dec ((page : ℕ) → in_pages first count page ≡ true → test page ≡ true)
+each-page first count test =
+    decide-as
+      (λ each page inside.
+        subst (λ is. cond is (test page) true ≡ true) inside
+          (each page ((ltb-eq-true_iff page (first + count)).0 ((and-eq-true_iff _ _).0 inside).1)))
+      (λ each page _.
+        by_test (in_pages first count page)
+          (λ inside. rw inside (each page inside))
+          λ outside. rw outside refl)
+      (below (first + count) λ page. cond (in_pages first count page) (test page) true)
+
+abbrev is_free : (mapped : Option Rights) (systems : Bool) → Bool
+is_free (some _) _ = false
+is_free none systems = not systems
+
+free-of : (mapped : Option Rights) (systems : Bool) → is_free mapped systems ≡ true → (mapped ≡ none) × (systems ≡ false)
+free-of (some _) _ never = absurd (false≢true never)
+free-of none true never = absurd (false≢true never)
+free-of none false _ = (refl, refl)
+
+to-free : (mapped : Option Rights) (systems : Bool) → (mapped ≡ none) × (systems ≡ false) → is_free mapped systems ≡ true
+to-free (some _) _ both_are = none-is-some (sym both_are.0)
+to-free none true both_are = absurd (false≢true (sym both_are.1))
+to-free none false _ = refl
+
+abbrev in_use : (mapped : Option Rights) (systems : Bool) → Bool
+in_use (some _) _ = true
+in_use none systems = systems
+
+used-of : (mapped : Option Rights) (systems : Bool) → in_use mapped systems ≡ true
+    → (mapped ≡ none → ⊥) ⊎ (systems ≡ true)
+used-of (some _) _ _ = inl λ never. none-is-some (sym never)
+used-of none _ is = inr is
+
+to-used : (mapped : Option Rights) (systems : Bool) → (mapped ≡ none → ⊥) ⊎ (systems ≡ true)
+    → in_use mapped systems ≡ true
+to-used (some _) _ _ = refl
+to-used none _ (inl never) = absurd (never refl)
+to-used none _ (inr is) = is
+
+mod _ (p : Process) where
+  one-free : (page : ℕ) → Dec ((p.pages page ≡ none) × (p.system page ≡ false))
+  one-free page =
+      decide-as (free-of (p.pages page) (p.system page)) (to-free (p.pages page) (p.system page))
+        (decide-test (is_free (p.pages page) (p.system page)))
+
+  are-free : (first count : ℕ) → Dec (AreFree p first count)
+  are-free first count =
+      decide-as (λ each page inside. free-of (p.pages page) (p.system page) (each page inside))
+        (λ each page inside. to-free (p.pages page) (p.system page) (each page inside))
+        (each-page first count λ page. is_free (p.pages page) (p.system page))
+
+  are-its-pages : Dec (AreItsPages p)
+  are-its-pages =
+      three (ℕ_discrete (reg p.registers 0 % page_bytes) 0) (dec_lt 0 (reg p.registers 1))
+        (each-page (first_page p) (page_count p) p.can_unmap)
+
+  -- A page in use that keeps the pages from growing where they are.
+  abbrev last_page : ℕ
+  last_page = first_page p + pages_for (reg p.registers 2)
+
+  abbrev is_in_the_way : ℕ → Bool
+  is_in_the_way page = leb (first_page p + page_count p) page && in_use (p.pages page) (p.system page)
+
+  abbrev FoundPage : Type 0
+  FoundPage = (page : ℕ) × (page < last_page) × (is_in_the_way page ≡ true)
+
+  abbrev PageInTheWay : Type 0
+  PageInTheWay =
+      (page : ℕ) × (first_page p + page_count p ≤ page) × (page < last_page)
+      × ((p.pages page ≡ none → ⊥) ⊎ (p.system page ≡ true))
+
+  in-the-way : FoundPage → PageInTheWay
+  in-the-way (page, low, is) =
+      let parts = (and-eq-true_iff (leb (first_page p + page_count p) page) (in_use (p.pages page) (p.system page))).0 is in
+      (page, (leb-eq-true_iff (first_page p + page_count p) page).0 parts.0, low,
+       used-of (p.pages page) (p.system page) parts.1)
+
+  to-in-the-way : PageInTheWay → FoundPage
+  to-in-the-way (page, high, low, used) =
+      (page, low,
+       (and-eq-true_iff (leb (first_page p + page_count p) page) (in_use (p.pages page) (p.system page))).1
+         ((leb-eq-true_iff (first_page p + page_count p) page).1 high, to-used (p.pages page) (p.system page) used))
+
+  stays-below : Dec (StaysBelowEnd p)
+  stays-below =
+      either (dec_le (reg p.registers 0 + reg p.registers 2) user_end)
+        (decide-as in-the-way to-in-the-way (find-below last_page is_in_the_way))
+
+  -- ## The runtime's own calls
+
+  asks-for-pages : Dec (AsksForPages p)
+  asks-for-pages =
+      six (ℕ_discrete (reg p.registers 0) 0) (dec_lt 0 (reg p.registers 1)) (ℕ_discrete (reg p.registers 2) 3)
+        (decide-test (are_map_flags (reg p.registers 3))) (ℕ_discrete (reg p.registers 4 % 2 ^ 32) (2 ^ 32 - 1))
+        (ℕ_discrete (reg p.registers 5) 0)
+
+  asks-to-grow : Dec (AsksToGrow p)
+  asks-to-grow = both (dec_le (reg p.registers 1) (reg p.registers 2)) (ℕ_discrete (reg p.registers 3) 1)
+
+  asks-to-probe : Dec (Probes p)
+  asks-to-probe =
+      five (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 3) (ℕ_discrete (reg p.registers 1 % page_bytes) 0)
+        (dec_lt 0 (first_probed p)) (ℕ_discrete (reg p.registers 2) 0) (ℕ_discrete (reg p.registers 3) 8)
+
+  -- What a call by each number needs, so that some step of it is described.
+  abbrev Remaps : Type 0
+  Remaps = AsksToGrow p × ((AreItsPages p × StaysBelowEnd p) ⊎ (reg p.registers 0 % page_bytes ≡ 0 → ⊥))
+
+  abbrev Advises : Type 0
+  Advises = ((reg p.registers 2 ≡ 14) ⊎ (reg p.registers 2 ≡ 15)) ⊎ (AreItsPages p × (reg p.registers 2 ≡ 4))
+
+  abbrev Waits : Type 0
+  Waits =
+      (reg p.registers 1 % 2 ^ 32 ≡ 128)
+      × (reg p.registers 0 % 4 ≡ 0 → Readable p.pages (range (reg p.registers 0) 4))
+      × ((reg p.registers 3 ≡ 0) ⊎ Readable p.pages (range (reg p.registers 3) 16))
+
+  abbrev Ignores : Type 0
+  Ignores =
+      (reg p.registers 0 % 2 ^ 32 ≡ SIGPIPE) × Readable p.pages (range (reg p.registers 1) 32)
+      × (load 8 (reg p.registers 1) p.bytes ≡ 1) × (reg p.registers 2 ≡ 0) × (reg p.registers 3 ≡ 8)
+
+  abbrev GivesLimit : Type 0
+  GivesLimit = (reg p.registers 0 % 2 ^ 32 ≡ 3) × Writable p.pages (range (reg p.registers 1) 16)
+
+  abbrev grown_pages : ℕ
+  grown_pages = p.stack_start / page_bytes - first_probed p
+
+  abbrev Grows : Type 0
+  Grows =
+      (reg p.registers 1 < p.stack_start)
+      × (AreFree p (first_probed p) grown_pages
+        ⊎ ((p.pages (first_probed p) ≡ none) × (p.system (first_probed p) ≡ false)))
+
+  abbrev ProbesWell : Type 0
+  ProbesWell = Probes p × (Readable p.pages (range (reg p.registers 1) 8) ⊎ Grows)
+
+  abbrev IsDescribed : ℕ → Type 0
+  IsDescribed number =
+      cond (eqb number 222) (AsksForPages p) (
+        cond (eqb number 215) (AreItsPages p) (
+          cond (eqb number 216) Remaps (
+            cond (eqb number 233) Advises (
+              cond (eqb number 98) (Waits ⊎ (reg p.registers 1 % 2 ^ 32 ≡ 129)) (
+                cond (eqb number 124) (Unit {0}) (
+                  cond (eqb number 94) (Unit {0}) (
+                    cond (eqb number 134) Ignores (
+                      cond (eqb number 163) GivesLimit (
+                        cond (eqb number 179) (Writable p.pages (range (reg p.registers 0) 112)) (
+                          cond (eqb number 135) ProbesWell ⊥))))))))))
+
+  remaps-or-not : Dec Remaps
+  remaps-or-not =
+      both asks-to-grow
+        (either (both are-its-pages stays-below)
+          (implies (ℕ_discrete (reg p.registers 0 % page_bytes) 0) impossible))
+
+  advises-or-not : Dec Advises
+  advises-or-not =
+      either (either (ℕ_discrete (reg p.registers 2) 14) (ℕ_discrete (reg p.registers 2) 15))
+        (both are-its-pages (ℕ_discrete (reg p.registers 2) 4))
+
+  waits-or-not : Dec (Waits ⊎ (reg p.registers 1 % 2 ^ 32 ≡ 129))
+  waits-or-not =
+      either
+        (three (ℕ_discrete (reg p.registers 1 % 2 ^ 32) 128)
+          (implies (ℕ_discrete (reg p.registers 0 % 4) 0) (readable p.pages (range (reg p.registers 0) 4)))
+          (either (ℕ_discrete (reg p.registers 3) 0) (readable p.pages (range (reg p.registers 3) 16))))
+        (ℕ_discrete (reg p.registers 1 % 2 ^ 32) 129)
+
+  ignores-or-not : Dec Ignores
+  ignores-or-not =
+      five (ℕ_discrete (reg p.registers 0 % 2 ^ 32) SIGPIPE) (readable p.pages (range (reg p.registers 1) 32))
+        (ℕ_discrete (load 8 (reg p.registers 1) p.bytes) 1) (ℕ_discrete (reg p.registers 2) 0)
+        (ℕ_discrete (reg p.registers 3) 8)
+
+  gives-limit-or-not : Dec GivesLimit
+  gives-limit-or-not =
+      both (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 3) (writable p.pages (range (reg p.registers 1) 16))
+
+  probes-or-not : Dec ProbesWell
+  probes-or-not =
+      both asks-to-probe
+        (either (readable p.pages (range (reg p.registers 1) 8))
+          (both (dec_lt (reg p.registers 1) p.stack_start)
+            (either (are-free (first_probed p) grown_pages) (one-free (first_probed p)))))
+
+  is-described : (number : ℕ) → Dec (IsDescribed number)
+  is-described number =
+      choose (eqb number 222) asks-for-pages (
+        choose (eqb number 215) are-its-pages (
+          choose (eqb number 216) remaps-or-not (
+            choose (eqb number 233) advises-or-not (
+              choose (eqb number 98) waits-or-not (
+                choose (eqb number 124) always (
+                  choose (eqb number 94) always (
+                    choose (eqb number 134) ignores-or-not (
+                      choose (eqb number 163) gives-limit-or-not (
+                        choose (eqb number 179) (writable p.pages (range (reg p.registers 0) 112)) (
+                          choose (eqb number 135) probes-or-not impossible))))))))))
+
+  own-asks : {number : ℕ} {after : Process} → Own p number after → IsDescribed number
+  own-asks (Own.maps _ asks _ _ _) = asks
+  own-asks (Own.refuses_map _ asks _ _) = asks
+  own-asks (Own.unmaps pages) = pages
+  own-asks (Own.refuses_unmap _ pages _ _) = pages
+  own-asks (Own.remaps _ grows pages stays _ _ _) = (grows, inl (pages, stays))
+  own-asks (Own.refuses_remap _ grows why _ _) = (grows, why)
+  own-asks (Own.advises _ which _) = inl which
+  own-asks (Own.discards _ _ pages is_four _ _) = inr (pages, is_four)
+  own-asks (Own.waits is_wait for_ever _ can_read _) = inl (is_wait, λ _. can_read, inl for_ever)
+  own-asks (Own.returns_from_wait _ is_wait can_read has_time _) = inl (is_wait, can_read, has_time)
+  own-asks (Own.wakes _ is_wake _) = inr is_wake
+  own-asks Own.yields = tt
+  own-asks Own.exits = tt
+  own-asks (Own.ignores is_pipe can_read is_ignored no_old has_size) = (is_pipe, can_read, is_ignored, no_old, has_size)
+  own-asks (Own.gives_limit is_stack can_write) = (is_stack, can_write)
+  own-asks (Own.describes_machine _ _ _ can_write) = can_write
+  own-asks (Own.probes asks can_read) = (asks, inl can_read)
+  own-asks (Own.grows asks low free) = (asks, inr (low, inl free))
+  own-asks (Own.refuses_to_grow asks low free) = (asks, inr (low, inr free))
+
+  abbrev OwnStep : ℕ → Type 0
+  OwnStep number = (after : Process) × Own p number after
+
+  -- The step for one number, and then those for the numbers after it.
+  by-number : {Here Later : Type 0} (number own : ℕ) → (Here → OwnStep own) → (Later → OwnStep number)
+      → cond (eqb number own) Here Later
+      → OwnStep number
+  by-number {Here} {Later} number own here later asks = go (eqb number own) refl asks
+    where
+      go : (test : Bool) → eqb number own ≡ test → cond test Here Later → OwnStep number
+      go true is it = subst⁻¹ OwnStep ((eqb-eq-true_iff number own).0 is) (here it)
+      go false _ it = later it
+
+  own-maps : AsksForPages p → OwnStep 222
+  own-maps asks = (_, Own.refuses_map 12 asks omega omega)
+
+  own-unmaps : AreItsPages p → OwnStep 215
+  own-unmaps pages = (_, Own.unmaps pages)
+
+  own-remaps : Remaps → OwnStep 216
+  own-remaps (grows, why) = (_, Own.refuses_remap 12 grows why omega omega)
+
+  own-advises : Advises → OwnStep 233
+  own-advises (inl which) = (_, Own.advises 0 which omega)
+  own-advises (inr (pages, is_four)) = (_, Own.discards 0 (λ _. true) pages is_four omega (λ _ _. refl))
+
+  own-waits : Waits ⊎ (reg p.registers 1 % 2 ^ 32 ≡ 129) → OwnStep 98
+  own-waits (inl (is_wait, can_read, has_time)) = (_, Own.returns_from_wait 0 is_wait can_read has_time omega)
+  own-waits (inr is_wake) = (_, Own.wakes 0 is_wake omega)
+
+  own-yields : Unit {0} → OwnStep 124
+  own-yields _ = (_, Own.yields)
+
+  own-exits : Unit {0} → OwnStep 94
+  own-exits _ = (_, Own.exits)
+
+  own-ignores : Ignores → OwnStep 134
+  own-ignores (is_pipe, can_read, is_ignored, no_old, has_size) =
+      (_, Own.ignores is_pipe can_read is_ignored no_old has_size)
+
+  own-gives-limit : GivesLimit → OwnStep 163
+  own-gives-limit (is_stack, can_write) = (_, Own.gives_limit is_stack can_write)
+
+  own-describes : Writable p.pages (range (reg p.registers 0) 112) → OwnStep 179
+  unfolding replicate all
+  own-describes can_write = (_, Own.describes_machine (replicate 112 0) refl refl can_write)
+
+  own-probes : ProbesWell → OwnStep 135
+  own-probes (asks, inl can_read) = (_, Own.probes asks can_read)
+  own-probes (asks, inr (low, inl free)) = (_, Own.grows asks low free)
+  own-probes (asks, inr (low, inr free)) = (_, Own.refuses_to_grow asks low free)
+
+  own-none : {number : ℕ} → ⊥ → OwnStep number
+  own-none never = absurd never
+
+  own-step : (number : ℕ) → IsDescribed number → OwnStep number
+  own-step number =
+      by-number number 222 own-maps (
+        by-number number 215 own-unmaps (
+          by-number number 216 own-remaps (
+            by-number number 233 own-advises (
+              by-number number 98 own-waits (
+                by-number number 124 own-yields (
+                  by-number number 94 own-exits (
+                    by-number number 134 own-ignores (
+                      by-number number 163 own-gives-limit (
+                        by-number number 179 own-describes (
+                          by-number number 135 own-probes own-none))))))))))
+
+  own-or-none : (number : ℕ) → Dec (OwnStep number)
+  own-or-none number = decide-as (own-step number) (λ found. own-asks found.1) (is-described number)
+
+  -- ## What happens next
+
+  -- The word at PC, and the number of the call that the thread would make there.
+  abbrev word_here : ℕ
+  word_here = load 4 p.registers.pc p.bytes
+
+  abbrev number_here : ℕ
+  number_here = reg p.registers 8 % 2 ^ 32
+
+  is-at : (word : ℕ) → Dec (IsAtWord p word)
+  is-at word =
+      three (ℕ_discrete (p.registers.pc % 4) 0)
+        (below 4 λ i. has_right (λ rights. rights.execute) p.pages (wrap (p.registers.pc + i)))
+        (ℕ_discrete word_here word)
+
+  abbrev Runs : Instr → Type 0
+  Runs i = (is_sure p i ≡ true) × MayAccess p.pages (access_of i p.registers)
+
+  abbrev RunsOne : Type 0
+  RunsOne = IsAtWord p word_here × ((i : Instr) × (decode word_here ≡ some i) × Runs i)
+
+  abbrev found_row : Option (Row × Reading)
+  found_row = call_in rows number_here p.registers p.bytes
+
+  abbrev AsksWorld : Type 0
+  AsksWorld = IsAtWord p call_word × ((it : Row × Reading) × (found_row ≡ some it) × CanLend p it.1)
+
+  abbrev AsksItself : Type 0
+  AsksItself = IsAtWord p call_word × OwnStep number_here
+
+  abbrev IsToErrors : Type 0
+  IsToErrors =
+      (reg p.registers 0 % 2 ^ 32 ≡ 2) × (reg p.registers 2 ≡ 1) × (reg p.registers 3 ≡ 2 ^ 64 - 1)
+      × (reg p.registers 4 ≡ 0) × (reg p.registers 5 % 2 ^ 32 ≡ 0)
+
+  abbrev found_text : Option Reading
+  found_text = read_all 0 report_kinds (text_at p) p.bytes nothing_read
+
+  abbrev HasText : Type 0
+  HasText =
+      Readable p.pages (range (reg p.registers 1) 16) × ((text : Reading) × (found_text ≡ some text) × CanLend p text)
+
+  abbrev Tells : Type 0
+  Tells = IsRequest p 287 × (IsToErrors × HasText)
+
+  abbrev GoesOn : Type 0
+  GoesOn = RunsOne ⊎ (IsAtWord p panic_word ⊎ (IsAtWord p overflow_word ⊎ (AsksWorld ⊎ (AsksItself ⊎ Tells))))
+
+  runs-or-not : Dec RunsOne
+  runs-or-not =
+      both (is-at word_here)
+        (of-some {P = Runs} (decode word_here) λ i.
+          both (decide-test (is_sure p i)) (access p.pages (access_of i p.registers)))
+
+  asks-world-or-not : Dec AsksWorld
+  asks-world-or-not =
+      both (is-at call_word) (of-some {P = λ it. CanLend p it.1} found_row λ it. can-lend p it.1)
+
+  to-errors-or-not : Dec IsToErrors
+  to-errors-or-not =
+      five (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 2) (ℕ_discrete (reg p.registers 2) 1)
+        (ℕ_discrete (reg p.registers 3) (2 ^ 64 - 1)) (ℕ_discrete (reg p.registers 4) 0)
+        (ℕ_discrete (reg p.registers 5 % 2 ^ 32) 0)
+
+  tells-or-not : Dec Tells
+  tells-or-not =
+      both (both (is-at call_word) (ℕ_discrete number_here 287))
+        (both to-errors-or-not
+          (both (readable p.pages (range (reg p.registers 1) 16)) (of-some {P = CanLend p} found_text (can-lend p))))
+
+  goes-on-or-not : Dec GoesOn
+  goes-on-or-not =
+      either runs-or-not
+        (either (is-at panic_word)
+          (either (is-at overflow_word)
+            (either asks-world-or-not
+              (either (both (is-at call_word) (own-or-none number_here)) tells-or-not))))
+
+  next-goes : {after : Process} → Next p after → GoesOn
+  next-goes (Next.runs i word at is sure may) = inl ((at.0, at.1, refl), (i, ap decode at.2 ∙ is, (sure, may)))
+  next-goes (Next.panics at) = inr (inl at)
+  next-goes (Next.overflows at) = inr (inr (inl at))
+  next-goes (Next.asks _ row it asks found lends) =
+      let here : found_row ≡ some (row, it) =
+          subst⁻¹ (λ number. call_in rows number p.registers p.bytes ≡ some (row, it)) asks.1 found in
+      inr (inr (inr (inl (asks.0, ((row, it), here, lends)))))
+  next-goes (Next.asks_for_itself _ _ {after} asks own _) =
+      inr (inr (inr (inr (inl (asks.0, subst⁻¹ OwnStep asks.1 (after, own))))))
+  next-goes (Next.reports text asks tells) =
+      inr (inr (inr (inr (inr (asks, (tells.to_errors, (tells.list, (text, tells.is_text, tells.can_lend))))))))
+
+  goes-next : GoesOn → (after : Process) × Next p after
+  goes-next (inl (at, (i, is, (sure, may)))) = (_, Next.runs i word_here at is sure may)
+  goes-next (inr (inl at)) = (_, Next.panics at)
+  goes-next (inr (inr (inl at))) = (_, Next.overflows at)
+  goes-next (inr (inr (inr (inl (at, ((row, it), found, lends)))))) =
+      (_, Next.asks number_here row it (at, refl) found lends)
+  goes-next (inr (inr (inr (inr (inl (at, (_, own))))))) = (_, Next.asks_for_itself number_here 0 (at, refl) own omega)
+  goes-next (inr (inr (inr (inr (inr (asks, (to_errors, (list, (text, is_text, lends))))))))) =
+      (_, Next.reports text asks (record { to_errors = to_errors; list = list; is_text = is_text; can_lend = lends }))
+
+  -- **Something that `Next` describes can happen next, or nothing can.**
+  pub next-or-none : Dec ((after : Process) × Next p after)
+  next-or-none = decide-as goes-next (λ found. next-goes found.1) goes-on-or-not
