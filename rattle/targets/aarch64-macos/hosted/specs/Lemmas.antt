@@ -26,6 +26,7 @@ pub mod Found
 pub mod Rows
 pub mod Asked
 pub mod Modelled
+pub mod Derived
 pub mod Exit
 pub mod Placed
 pub mod Pushing
