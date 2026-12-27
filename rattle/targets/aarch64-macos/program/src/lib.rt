@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The theorem about a file that the compiler writes for macOS: `IsCompiledFrom` of `../../os/macos/process`. It puts
+//! together what the build ensures, what macOS's loader makes of the file, and what `../join` proves of a process. There
+//! is no Rattle code, and only a compiler for macOS needs it.
+
+#![total]

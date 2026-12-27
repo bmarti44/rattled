@@ -1,0 +1,75 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a served name stands for:** a panic's message, the exit, or a row of macOS's table. The table has more names, and
+-- the build refuses a program with one of those.
+
+from Prim.Native.String use String
+from Rattle.macos_join.specs.Lemmas.Asks use IsIn
+from Rattle.macos_join.specs.Lemmas.Naming use is_served
+from RattleDenotation.Platform use SystemCall
+from RattleLinux.SystemCalls use exit_group, report
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use find_row, macos_calls, meaning, same_name
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextEquality use path_by_compare
+
+pub data IsNamed : String → SystemCall → Type 0 where
+  is_report : IsNamed "report" report
+  is_exit : IsNamed "exit" exit_group
+  is_row : {row : Row} → IsIn row rows → IsNamed row.name (meaning row)
+
+by-test : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
+by-test true so _ = so refl
+by-test false _ not_so = not_so refl
+
+are-same : (a b : String) → same_name a b ≡ true → a ≡ b
+are-same a b same = path_by_compare a b (grind_qf only same)
+
+-- A served name isn't one of the others.
+is-other : {name : String} (other : String)
+    → is_served name ≡ true
+    → is_served other ≡ false
+    → same_name name other ≡ false
+is-other {name} other served refused =
+    by-test (same_name name other)
+      (λ same. absurd (false≢true (sym refused ∙ ap is_served (sym (are-same name other same)) ∙ served)))
+      (λ differs. differs)
+
+in-the-list : (list : List Row) (name : String) {call : SystemCall}
+    → find_row name list ≡ some call
+    → (row : Row) × IsIn row list × (row.name ≡ name) × (meaning row ≡ call)
+in-the-list [] _ never = absurd (none-ne-some _ never)
+in-the-list (row ∷ rest) name found =
+    by-test (same_name row.name name)
+      (λ same. (row, IsIn.here, are-same row.name name same, some-injective _ _ (rw same at found)))
+      λ differs.
+        let (later, is_in, is_name, is_call) = in-the-list rest name (rw differs at found) in
+        (later, IsIn.there is_in, is_name, is_call)
+
+pub which-call : (name : String) {call : SystemCall}
+    → is_served name ≡ true
+    → macos_calls name ≡ some call
+    → IsNamed name call
+which-call name {call} served found =
+    by-test (same_name name "report")
+      (λ same.
+        let is : name ≡ "report" = are-same name "report" same in
+        let is_call : report ≡ call = some-injective _ _ (ap macos_calls (sym is) ∙ found) in
+        subst (λ own. IsNamed own call) (sym is) (subst (IsNamed "report") is_call IsNamed.is_report))
+      λ not_report.
+        by-test (same_name name "exit")
+          (λ same.
+            let is : name ≡ "exit" = are-same name "exit" same in
+            let is_call : exit_group ≡ call = some-injective _ _ (ap macos_calls (sym is) ∙ found) in
+            subst (λ own. IsNamed own call) (sym is) (subst (IsNamed "exit") is_call IsNamed.is_exit))
+          λ not_exit.
+            let in_rows : find_row name rows ≡ some call =
+              rw (not_report, is-other "start_process" served refl, is-other "readv" served refl,
+                  is-other "writev" served refl, is-other "preadv" served refl, is-other "pwritev" served refl, not_exit,
+                  is-other "sendmsg" served refl, is-other "recvmsg" served refl) at found in
+            let (row, is_in, is_name, is_call) = in-the-list rows name in_rows in
+            subst (λ own. IsNamed own call) is_name (subst (IsNamed row.name) is_call (IsNamed.is_row is_in))

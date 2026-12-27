@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What `rattle` builds for macOS does only what its source says.** The trusted `IsCompiledFrom` says what that means.
+--
+-- The build is of the program without the code that `main` can't reach. That one stands in for the old one (`StandsIn`): it is
+-- safe if the old one is, and shows nothing that the old one doesn't.
+--
+-- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
+-- nothing that this theorem doesn't cover (`asks_only_served`).
+
+from MacosProcess.Theorem use IsCompiledFrom, launched
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_macho_reads.specs.Lemmas.Program use program-as-meant
+from Rattle.arm64_macho_reads.specs.Program use LoadsAs
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Program use program_of
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, stands-in
+from Rattle.macos_join.specs.Lemmas.Supplied use needed, runs-when-launched
+from Rattle.macos_program.specs.Lemmas.Stubbed use routines-do
+from Rattle.plain_build.specs.Builds use Builds
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Declaring use plain_source
+from RattleInstances.Program use no_instances
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function, Ty, u8
+from std.List use List, []
+from std.Option use some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub source_of : CompilationConfig → RuntimeConfig → List CrateCode → (main : ℕ) → Source
+source_of limits config crates main =
+    record { program = program_of limits crates; main = main_call main; config = config }
+
+mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCode} {main : ℕ} {linked : List ℕ}
+    (built : Builds limits config old main linked) (closed : IsClosed (program_of limits old)) where
+  abbrev new : List CrateCode
+  new = built.new
+
+  -- The code of the new program.
+  abbrev pub code : HasCodeOf (source_of limits config built.new main) no_instances linked
+  code = built.is_built.is_compiled (built.stands.stays_closed closed)
+
+  -- At any launch the new program stands for the old one.
+  stands : (at : RuntimeConfig)
+      → Behavior.IsSafe (source_of limits at old main)
+      → StandsFor (plain_source (source_of limits at new main)) (source_of limits at old main)
+  stands at safe =
+      let (also_safe, shows_no_more) = built.stands.replaces at safe in
+      stands-in (source_of limits at new main) (source_of limits at old main) also_safe shows_no_more
+
+  mod _ {file : List ℕ} (is_file : IsFileFor linked file) where
+    loads : LoadsAs code.objects file
+    loads =
+        let (names, name, same, made) = is_file in
+        program-as-meant code.objects linked names name file code.can_start.can_link code.is_laid_out built.are_bytes same made
+
+    -- **The program is compiled into this file.**
+    pub is-compiled : (has_main : (f : Function) × ((program_of limits old).functions main ≡ some f))
+        → IsCompiledFrom config (program_of limits old) main file
+    is-compiled (f, found) =
+        let does = routines-do code built.asks_only_served refl file in
+        let (some_executable, is_there, are_named, becomes) = loads in
+        let (takes_no_types, takes_nothing, gives_a_byte) = signature-of f found in
+        record {
+          is_for_macos = (refl, refl, refl);
+          has_no_foreign_code = refl;
+          has_main = (f, found, takes_no_types, takes_nothing, gives_a_byte);
+          is_executable = record {
+            loads = (some_executable, is_there, are_named);
+            locals_size = (needed code).0;
+            locals_need_it = built.stands.no_more_locals _ (needed code).1;
+            runs = λ launch frame_room may_hang start safe is_small starts.
+                runs-when-launched code built.are_bytes does starts (becomes launch frame_room start starts) is_small
+                  (stands (launched launch (needed code).0 (source_of limits config old main)).config safe) may_hang;
+          };
+        }
+      where
+        signature-of : (f : Function) → (program_of limits old).functions main ≡ some f
+            → (f.generics.parameter_count ≡ 0) × (f.parameters ≡ []) × (f.result ≡ Ty.int u8)
+        signature-of f found =
+            built.is_built.has_signature f (built.stands.same_main ∙ found)

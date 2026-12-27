@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the theorem asks of a program holds of each program with a verdict: it is closed, and it has a `main`. So what
+-- is built of it for macOS keeps `main`'s contract (`verified_meets_claim`).
+--
+-- The verdict's loader and claim don't matter for the two.
+
+from MacosProcess.Claim use MeetsClaim
+from MacosProcess.Proofs.Claim use executable_meets_claim
+from MacosProcess.Theorem use IsCompiledFrom
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Lemmas.Closed use correct_is_closed
+from Rattle.codegen.specs.Program use program_of
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.macos_program.specs.Lemmas.Theorem use is-compiled
+from Rattle.plain_build.specs.Builds use Builds
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Proofs.Main use has_main
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified, Loader
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMacos.SystemCalls use macos_calls
+from RattleTarget.Target use the_target
+from std.List use List
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+mod _ {κ μ} {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {Input : Type 0}
+    {loader : Loader Input} {claim : Input → Claim {κ, μ}}
+    (verified : IsVerified the_target limits macos_calls loader crates main claim) where
+  pub verified_is_closed : IsClosed (program_of limits crates)
+  verified_is_closed = correct_is_closed limits macos_calls crates verified.typed verified.loads
+
+  pub verified_has_main : (f : Function) × ((program_of limits crates).functions main ≡ some f)
+  verified_has_main = has_main refl verified.correct
+
+  -- **What is built of a program with a verdict is compiled from it.** Only the contracts of the build and of the file
+  -- are left as premises.
+  pub verified_is_compiled : {config : RuntimeConfig} {linked file : List ℕ}
+      → Builds limits config crates main linked
+      → IsFileFor linked file
+      → IsCompiledFrom config (program_of limits crates) main file
+  verified_is_compiled built is_file = is-compiled built verified_is_closed is_file verified_has_main
+
+-- **And its process keeps `main`'s contract,** which is the claim that the verdict is about. Here the loader is the one
+-- that gives a process its arguments and its environment.
+pub verified_meets_claim {κ μ} :
+    {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {claim : Inputs → Claim {κ, μ}}
+    {config : RuntimeConfig} {linked file : List ℕ}
+    → IsVerified the_target limits macos_calls linux_loader crates main claim
+    → Builds limits config crates main linked
+    → IsFileFor linked file
+    → MeetsClaim config (program_of limits crates) main claim file
+verified_meets_claim {file = file} verified built is_file =
+    executable_meets_claim verified file (verified_is_compiled verified built is_file)
