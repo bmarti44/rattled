@@ -11,7 +11,9 @@ antt_library(
     deps = [
         "//compiler/backend/refinement/behavior",
         "//compiler/backend/refinement/threads",
+        "//logic/guarantees",
         "//logic/linux/calls",
+        "//logic/linux/inputs",
         "//logic/linux/table",
         "//logic/semantics/denotation",
         "//logic/semantics/language",

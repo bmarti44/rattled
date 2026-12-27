@@ -54,8 +54,8 @@ pub programs-run : ProgramsRun
 programs-run file launch p starts new old may_hang stands given plainly =
     let first : Middle (processor_of arm64_program given.abi) = first_with p.registers p.bytes in
     let follows : FollowsSource given.host new first =
-      threads_are_correct (processor_of arm64_program given.abi) given.host new given.layouts first given.are_linked
-        given.is_start stands.is_safe in
+      threads_are_correct (processor_of arm64_program given.abi) given.host new given.program.layouts first
+        given.program.are_linked given.program.is_start stands.is_safe in
     let underway : Underway {processor = processor_of arm64_program given.abi} new p = record {
       host = given.host;
       Matched = Matches given.host;

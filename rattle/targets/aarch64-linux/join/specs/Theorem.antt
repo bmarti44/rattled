@@ -33,10 +33,8 @@ from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (source : Source) where
-  pub record IsGiven : Type 1 where
-    pub abi : Abi arm64_program
-    pub host : Host (processor_of arm64_program abi)
-    pub is_linux : IsLinux host
+  -- All but the kernel, which another one may stand for if the program has threads.
+  pub record HasProgram {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) : Type 1 where
     pub has_limit : host.stack_limit ≡ p.stack_limit.0
 
     -- ## The claim. `most` is the most that the runtime ever claims, `max_stack`.
@@ -63,6 +61,12 @@ mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch
     pub layouts : Layouts host source
     pub are_linked : (place : layouts.Place) → IsLinked (layouts.build place)
     pub is_start : IsStart host layouts (first_with p.registers p.bytes)
+
+  pub record IsGiven : Type 1 where
+    pub abi : Abi arm64_program
+    pub host : Host (processor_of arm64_program abi)
+    pub is_linux : IsLinux host
+    pub program : HasProgram host
 
   -- The two match at the process's first instruction.
   abbrev pub StartsMatching : Type 1

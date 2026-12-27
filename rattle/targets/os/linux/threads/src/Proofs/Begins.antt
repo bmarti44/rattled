@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a start (`Loading`) has: all that fair runs need of it (`start-is-new`). And there is one for each file that
+-- `executable_of` accepts and each launch that fits (`can-start`). Nothing says that Linux makes this very process.
+
+from LinuxProcess.Loading use Executable, File, Launch, executable_of
+use LinuxProcess.Loading as One
+from LinuxProcess.Process use Process as OneProcess
+from LinuxProcess.Proofs.Exists use can_start
+from LinuxProcess.Proofs.Written use FitsLaunch
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Doing, Process
+from LinuxThreads.Proofs.Fair use IsNew, with_one_thread
+from RattleMemory.Memory use ThreadId
+from native.Bool use eqb-eq-false_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+pub start-is-new : {file : File} {launch : Launch} {p : Process} → Starts file launch p → IsNew p
+unfolding is_calling
+start-is-new {p} starts =
+    record {
+      none_beyond = λ id beyond.
+          (starts.others id (λ is. absurd (omega (is, beyond, starts.has_one.0))), starts.none_waits id,
+            starts.none_read id);
+      none_asks = λ id _ _ asks. asks-nothing id (ap is_calling asks);
+    }
+  where
+    asks-nothing : (id : ThreadId) → is_calling (p.threads id).doing ≡ true → ⊥
+    asks-nothing id calls =
+        let not_first : id ≡ 0 → ⊥ = λ is.
+              false≢true (
+                sym (ap is_calling (ap (λ id. (p.threads id).doing) is ∙ starts.has_one.1)) ∙ calls) in
+        false≢true (sym (ap is_calling (starts.others id not_first)) ∙ calls)
+
+-- A process with one thread that starts is a start here, too.
+pub one-starts : {file : File} {launch : Launch} (one : OneProcess) → One.Starts file launch one
+    → Starts file launch (with_one_thread one)
+one-starts {file} {launch} one starts = record {
+  first =
+      subst (λ activity. One.Starts file launch (record one { activity = activity })) starts.is_new.0 starts;
+  goes_on = refl;
+  has_one = (refl, refl);
+  others = λ id other. ap (λ is. cond is Doing.running Doing.absent) ((eqb-eq-false_iff id 0).1 other);
+  none_waits = λ _. refl;
+  none_read = λ _. refl;
+  none_asked = (refl, refl);
+}
+
+pub can-start : (file : File) (it : Executable) → executable_of file ≡ some it → (launch : Launch) → FitsLaunch launch
+    → (p : Process) × Starts file launch p
+can-start file it parses launch fits =
+    let (one, starts, _) = can_start file it parses launch fits in
+    (with_one_thread one, one-starts one starts)

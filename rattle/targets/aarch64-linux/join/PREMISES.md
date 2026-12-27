@@ -2,7 +2,7 @@
 
 *By the Rattled project.*
 
-**`ProgramsRun` takes only what is given for a file:** `IsGiven`, which the backend, the linker and the runtime's start have to give. `given-there` in `program/lemmas/Given.antt` has all of it for each start of a file that the plain build made.
+**`ProgramsRun` takes only what is given for a file:** `IsGiven`, which the backend, the linker and the runtime's start have to give. `given-there` in `program/lemmas/Given.antt` has all of it for each start of a file that the plain build made. `HasProgram` is the part that names no kernel, and `has-program` in `program/lemmas/Started.antt` gives it with threads too.
 
 Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **This crate's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. `ProgramsRun` itself (`Whole.antt`) is green in run 52138138119 at `ba9fbd1585`, and all of it in 52139610046 at `abe0b39167`. Those runs have the room of `Stack.antt` before it ended at SP. They also took `IsLow`, a bound of 2^47 that was false. Without it, all of it is green in 52156524967 at `7997401686`, with `linux_start_test` and `linux_serving_test`. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
 
