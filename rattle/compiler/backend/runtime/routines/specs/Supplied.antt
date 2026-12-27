@@ -1,0 +1,61 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the records are new; most of their fields were in `Built.antt`.
+
+-- What the shared proofs about the routines take of a program that is linked with the runtime.
+-- Each target gives it.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, HasCode
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Machine use load
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Layout use locals_size, region_with, settings_address
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
+from RattleFunction.Processor use Processor, Routine
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use is_some
+from RattleTarget.Target use the_target
+from RattleThreads.Build use Build, in_slots
+from RattleThreads.Stubs use HasImage
+from std.Bool use true
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- How large a region is by default, and which two words each name a region that waits for a thread.
+pub record HasRegions (linked : Linked) {processor : Processor} (build : Build processor) : Type 0
+    where
+  pub has_locals : 0 < locals_size linked
+  pub reserve_fits : reserved_stack build.source.program < 2 ^ 31
+  pub least_region_size : 0 < build.least_region_size
+  pub default_size : ℕ
+  pub has_default_size :
+      AllPass
+        (λ address. is_some (build.host.image.bytes address))
+        (range (settings_address linked + 16) 8)
+      × ((bytes : ℕ → ℕ)
+          → HasImage build bytes
+          → load 8 (settings_address linked + 16) bytes ≡ default_size)
+  pub region_size :
+      region_with default_size (locals_size linked + reserved_stack build.source.program + 16)
+      ≡ build.region_size 0
+  pub has_slots :
+      (build.slots ≡ settings_address linked + 112)
+      × (build.slots % 8 ≡ 0)
+      × IsUserAddress (build.slots + 16)
+  pub slots_are_free : (address : ℕ)
+      → in_slots build address ≡ true
+      → build.host.image.bytes address ≡ none
+
+pub record Supplied (chip : Chip) (interface : Interface) (linked : Linked)
+    (build : Build (processor_of chip (abi_for chip interface))) : Type 1 where
+  pub follows : Follows chip
+  pub kernel : HasKernel chip (abi_for chip interface) build.host.kernel build.host.image linked
+  pub is_for_target : build.source.program.declarations.target ≡ the_target
+  pub has_code : HasCode build.host.image linked
+  pub entry : (routine : Routine) {symbol : Symbol}
+      → symbol_in interface routine ≡ some symbol
+      → build.host.image.entry routine ≡ some (linked.address symbol)

@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it was in the theory of the runtime, which needs Linux.
+-- Changed by the Rattled project: it was in the theory of the runtime, which needs Linux; a rule for any size of page.
 
 -- Running a routine's code on the assembler's small machine, up to a system call or a return.
 
@@ -26,7 +26,7 @@ from RattleFunction.Processor use Access, Image, plain
 from RattleLanguage.Bytes use range
 from std.Bool use Bool, cond, false, true
 from std.Option use Option, none, some
-from std.Path use refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 pub data Runs (image : Image) (readable writable : ℕ → Bool) (Then : (pc : ℕ) → Core → Type 0)
     : (pc : ℕ) → Core → Type 0 where
@@ -279,18 +279,35 @@ mod _ {task : Task} {Rest : Fragment} {s : Core} where
       → Performs task (Is (Cmov c r other) ▹ Rest) s
   selects _ known is_word next = straight (λ _. (known, refl)) tt λ _ _. rw is_word next
 
+  shifts_twice : {r : Register} {bits : ℕ} (result : ℕ)
+      → let size = 2 ^ (bits % 64) in
+        wrap (s.register r / size * size) ≡ result
+        → Performs task Rest (compute r result (compute r (s.register r / size) s))
+        → Performs task ((Is (ShiftImm Shr r bits) ▹ Is (ShiftImm Shl r bits)) ▹ Rest) s
+  shifts_twice {r} {bits} result is_result next = record {
+    from = λ code. goes_on task.site.has_code code.first.first tt tt λ _.
+        goes_on task.site.has_code code.first.rest tt tt λ _.
+          let size = 2 ^ (bits % 64) in
+          let shifted = compute r (s.register r / size) s in
+          let has : shifted.register r ≡ s.register r / size = grind_qf only tt in
+          subst⁻¹ (λ word. RunsFrom task code.middle (compute r word shifted))
+            (ap (λ word. wrap (word * size)) has ∙ is_result) (next.from code.rest);
+  }
+
+  -- `size` is two to the number of bits.
+  pub clears_bits : {r : Register} {bits : ℕ} (size result : ℕ)
+      → 2 ^ (bits % 64) ≡ size
+      → wrap (s.register r / size * size) ≡ result
+      → Performs task Rest (compute r result (compute r (s.register r / size) s))
+      → Performs task ((Is (ShiftImm Shr r bits) ▹ Is (ShiftImm Shl r bits)) ▹ Rest) s
+  clears_bits _ result is_size is_result next =
+      shifts_twice result (rw is_size is_result) (rw is_size next)
+
   pub clears_low_bits : {r : Register} (result : ℕ)
       → wrap (s.register r / 4096 * 4096) ≡ result
       → Performs task Rest (compute r result (compute r (s.register r / 4096) s))
       → Performs task ((Is (ShiftImm Shr r 12) ▹ Is (ShiftImm Shl r 12)) ▹ Rest) s
-  clears_low_bits {r} result is_result next = record {
-    from = λ code. goes_on task.site.has_code code.first.first tt tt λ _.
-        goes_on task.site.has_code code.first.rest tt tt λ _.
-          let shifted = compute r (s.register r / 4096) s in
-          let same : wrap (shifted.register r * 4096) ≡ result = grind_qf only is_result in
-          subst⁻¹ (λ word. RunsFrom task code.middle (compute r word shifted)) same
-            (next.from code.rest);
-  }
+  clears_low_bits result = clears_bits 4096 result refl
 
   pub does_nothing : Performs task Rest s → Performs task (Nothing ▹ Rest) s
   does_nothing next = record {

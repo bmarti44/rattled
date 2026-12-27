@@ -1,0 +1,176 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record is new; `Names`, `IsAt` and `survives_call` were in `Linux.antt`.
+
+-- What a target supplies, so that the proofs about the runtime's routines hold there: its calls, and how its
+-- kernel answers them.
+--
+-- Nothing here is trusted. Each target proves the record of its own model.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Fragment, Is, Placement
+from Rattle.assembler.specs.Follows use Chip, HasCode
+from Rattle.assembler.specs.Lemmas.Runs use Runs
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, load, set_register
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use
+    R10, R11, R8, R9, Rax, Rcx, Rdi, Rdx, Rsi, Ud2, instruction-Instruction as Instruction,
+    instruction-Register as Register
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from RattleBehavior.Behavior use exited, overflowed, panicked
+from RattleFunction.Processor use Cpu, Image, Rights
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleTarget.Target use page_size
+from RattleThreads.Kernel use
+    Kernel, Service, Transfer, advises, discards, ends_process, finds_transfer, maps, remaps, unmaps
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## A request
+
+-- The words of a request are x86-64 Linux's number for the call, and then its arguments. On every target the runtime's code
+-- puts the arguments in these registers.
+abbrev pub Names : (words : List ℕ) → (Register → ℕ) → Type 0
+Names words register =
+    take (length words) (map register [ Rax, Rdi, Rsi, Rdx, R10, R8, R9 ]) ≡ words
+
+-- What the routines ask for on every target.
+pub data Wants : (words : List ℕ) → Service → Type 0 where
+  to_map : {size : ℕ} → 0 < size → Wants [ 9, 0, size, 0x3, 0x22, 2 ^ 64 - 1, 0 ] (maps size)
+  to_unmap : {start size : ℕ}
+      → start % page_size ≡ 0
+      → 0 < size
+      → Wants [ 11, start, size ] (unmaps (range start size))
+  to_remap : {start size new_size : ℕ}
+      → 0 < size × size ≤ new_size × new_size + 8192 ≤ 2 ^ 47
+      → Wants [ 25, start, size, new_size, 1 ] (remaps (range start size) new_size)
+  to_advise : {start size advice : ℕ}
+      → (start % page_size ≡ 0) × page_size ≤ start
+      → 0 < size
+      → (advice ≡ 14) ⊎ (advice ≡ 15)
+      → Wants [ 28, start, size, advice ] (advises (range start size))
+  to_discard : {start size : ℕ}
+      → start % page_size ≡ 0
+      → 0 < size
+      → Wants [ 28, start, size, 4 ] (discards (range start size))
+  to_exit : {code : ℕ} {rest : List ℕ}
+      → Wants (231 ∷ code ∷ rest) (ends_process (exited (code % 256)))
+
+-- A panic's report passes a list of one buffer.
+abbrev pub report_words : (list : ℕ) → List ℕ
+report_words list = [ 328, 2, list, 1, 2 ^ 64 - 1, 0, 0 ]
+
+-- What it asks for, if the list has the address and the size of the message.
+abbrev pub report_of : (list text size : ℕ) → Transfer
+report_of list text size = record {
+  name = "report";
+  arguments = [ size ];
+  sent = [ range list 16, range text size ];
+  unshown = 1;
+  filled = [];
+  lent = none;
+}
+
+-- This is the next instruction.
+pub record IsAt (image : Image) (i : Instruction) (pc : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub next : ℕ
+  pub is : Is i at pc next
+
+-- A call may change the others.
+abbrev pub survives_call : Register → Bool
+survives_call Rax = false
+survives_call Rcx = false
+survives_call R11 = false
+survives_call _ = true
+
+-- ## A call that asks for nothing
+
+-- A target may have no such service. Then the code of the call goes on by itself: without its advice, or as if the kernel
+-- had refused to remap.
+pub record IsSkipped (number : ℕ) (before after : Core) : Type 0 where
+  pub keeps : (r : Register) → survives_call r ≡ true → after.register r ≡ before.register r
+  pub same_bytes : after.bytes ≡ before.bytes
+  pub has_failed :
+      number ≡ 25 → (2 ^ 63 ≤ after.register Rax) × (after.register Rax < 2 ^ 64)
+
+-- ## The target
+
+pub record HasKernel (chip : Chip) (abi : Abi chip) (kernel : Kernel (processor_of chip abi))
+    (image : Image) (linked : Linked) : Type 1 where
+  -- The code of each call, by x86-64 Linux's number for it, where the target knows that call. It is the runtime's `Calls`,
+  -- and may say more, such as that the call is one of a list. For a number that a target doesn't support here it may be ⊥.
+  -- That proves nothing about a routine with such a call, since the target can't supply that routine's code then.
+  pub Calls : (number : ℕ) → Fragment
+  -- A request with these words starts at `pc`, and the code goes on at `next`. On Linux it is one instruction, and on macOS
+  -- all the words that call libSystem.
+  pub IsCall : (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) → Type 0
+  -- The service that the words ask for. A target can know more of them than the routines need everywhere.
+  pub Means : (words : List ℕ) → Service → Type 0
+  pub knows : {words : List ℕ} {service : Service} → Wants words service → Means words service
+  -- Targets read a report's list in different ways, so this says only what is found in the one list that the routine
+  -- builds. Of any other list it says nothing.
+  pub reports : (list text size : ℕ)
+      → list + 16 < 2 ^ 64
+      → (0 < size) ⊎ (text ≡ 1)
+      → (find : ((address : ℕ) → ℕ) → Option Transfer)
+        × Means (report_words list) (finds_transfer find)
+        × ((bytes : (address : ℕ) → ℕ)
+            → ((address : ℕ) → list ≤ address → address < list + 16 → bytes address < 256)
+            → (load 8 list bytes ≡ text) × (load 8 (list + 8) bytes ≡ size)
+            → find bytes ≡ some (report_of list text size))
+  -- Whether the code for this number makes a request.
+  pub asks : (number : ℕ) → Bool
+  pub always_asks :
+      (asks 9 ≡ true) × (asks 11 ≡ true) × (asks 231 ≡ true) × (asks 328 ≡ true)
+  -- The code gets to its request. On the way it may put the number in `rax`, and changes nothing else.
+  pub calls :
+      (at : Placement) (scratch : ℕ → Bool) (number from to : ℕ) (words : List ℕ) (s : Core)
+      → HasCode image at.image
+      → Calls number at from to
+      → asks number ≡ true
+      → Names words (set_register Rax number s).register
+      → Runs image scratch scratch
+          (λ pc now.
+            IsCall words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax number s)))
+          from s
+  pub skips : (at : Placement) (scratch : ℕ → Bool) (number from to : ℕ) (s : Core)
+      → HasCode image at.image
+      → Calls number at from to
+      → asks number ≡ false
+      → Runs image scratch scratch (λ pc after. (pc ≡ to) × IsSkipped number s after) from s
+  pub serves :
+      (registers : chip.Registers) (pc next : ℕ) (words : List ℕ) (service : Service)
+      → IsCall words pc next (chip.register registers)
+      → chip.program_counter registers ≡ pc
+      → Means words service
+      → kernel.service_at registers ≡ some service
+  pub resumes :
+      (before after : chip.Registers) (pc next : ℕ) (words : List ℕ) (result : ℤ)
+      → IsCall words pc next (chip.register before)
+      → chip.program_counter before ≡ pc
+      → kernel.Resumes before result after
+      → (chip.program_counter after ≡ next)
+        × (from_bits i64 (chip.register after Rax) ≡ result)
+        × ((r : Register) → survives_call r ≡ true → chip.register after r ≡ chip.register before r)
+  -- A request isn't an ordinary instruction.
+  pub is_not_run : (rights : Rights) (cpu : Cpu chip.Registers)
+      → chip.MayRun image rights cpu
+      → kernel.service_at cpu.registers ≡ none
+  pub panics : (registers : chip.Registers) (pc : ℕ)
+      → IsAt image Ud2 pc
+      → chip.program_counter registers ≡ pc
+      → kernel.service_at registers ≡ some (ends_process panicked)
+  -- Only where the runtime's own routine is, so what else a target knows of that address stays with the target.
+  pub overflows : (registers : chip.Registers)
+      → chip.program_counter registers ≡ linked.address (Symbols.Runtime Runtime.Overflow)
+      → kernel.service_at registers ≡ some (ends_process overflowed)

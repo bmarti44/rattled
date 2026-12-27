@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says how large a page is.
 
 -- What the main thread and a spawned one both do: enter a stack, and call a function.
 
@@ -7,7 +8,7 @@ from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, 
 from Rattle.assembler.specs.Assembler use Fragment, Is, Placement, ◌▹◌
 from Rattle.assembler.specs.Lemmas.Bytes use load-stored
 from Rattle.assembler.specs.Lemmas.Runs use
-    Performs, Task, adds, clears_low_bits, divides, finds, plainly, regroups, selects, subtracts,
+    Performs, Task, adds, clears_bits, divides, finds, plainly, regroups, selects, subtracts,
     symbol_is_low, takes_address, ◌◁◌
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use
@@ -16,11 +17,13 @@ from Rattle.assembler.types use
     R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp,
     instruction-Instruction as Instruction, instruction-Register as Register
 from Rattle.object.types use LocalsAlign, LocalsEnd, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Kernel use page_rest
 from Rattle.runtime.specs.Routines use EntersRegion, FindsRegionSize, FindsStackEnd, LoadsLocalsSize
 from Rattle.runtime_routines.specs.Layout use
     first_local, locals_align, locals_end, locals_size, locals_start, region_with
 from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, saved_registers
 from RattleIntegers.Integer use pos
+from RattleTarget.Target use page_size
 from RattleThreads.Build use aligned_up
 from native.Nat use mod-lt
 from std.List use [], map, ◌∷◌
@@ -116,8 +119,8 @@ finds_region_size {task} {s} reserve size sizes is_size next =
           regroups
           ◁ adds (both + reserve + 16) refl (omega only (sizes, is_small)) λ _.
             regroups
-            ◁ adds (both + reserve + 16 + 4095) refl (omega only (sizes, is_small)) λ _.
-              clears_low_bits size (omega only (is_size, sizes, is_small))
+            ◁ adds (both + reserve + 16 + page_rest) refl (omega only (sizes, is_small)) λ _.
+              clears_bits page_size size refl (omega only (is_size, sizes, is_small))
               ◁ next _ refl (refl, refl, refl)
 
 -- They start at the first aligned address after the stack.

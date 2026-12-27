@@ -1,5 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
+pub mod Kernel
 pub mod Layout
+pub mod Supplied
 pub mod Lemmas
