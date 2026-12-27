@@ -52,6 +52,7 @@ OTHER_TARGETS = (
     "//targets/os/linux/loads/...",
     "//targets/os/linux/loaded/...",
     "//targets/os/macos/macho/reads/...",
+    "//targets/os/macos/threads/...",
     "//targets/aarch64-macos/hosted/...",
     "//targets/aarch64-macos/join/...",
     "//targets/aarch64-macos/loaded/...",
