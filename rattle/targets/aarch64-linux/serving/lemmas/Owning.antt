@@ -1,0 +1,631 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What Linux does at the `svc` of each of the runtime's own calls is what its service says.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use Registers, reg
+from LinuxProcess.Process use
+    Activity, AreItsPages, AsksForPages, AsksToGrow, Own, Probes, Process, Readable, StaysBelowEnd, Step, are_map_flags,
+    in_pages, minus, page_bytes, pages_for, returned, with_number
+from LinuxProcess.Proofs.Stack use Claims, MayClaim, new_pages_are_free, probe_claims, probe_goes_on
+from MacosProcess.Calls use written
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux_kernel.specs.Kernel use call
+from Rattle.linux_kernel.specs.Services use
+    advice_service, argument, futex_service, has_constant, ignore_service, is_probe, least_woken, limit_service, map_service,
+    memory_service, probe_service, remap_service, unmap_service
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, stored-bytes
+from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
+from Rattle.linux_serving.specs.Lemmas.Keeping use
+    holds-discarded, holds-grown, holds-mapped, holds-moved, holds-unmapped, holds-written, in-whole, own-pages,
+    word-outside, written-bytes, written-outside
+from Rattle.linux_serving.specs.Lemmas.Stepping use with_registers
+from Rattle.linux_serving.specs.Serving use Does, Holds, IsInTheWay, Permits, Served, WordsRun, answered
+from RattleBehavior.Behavior use exited
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use only_if
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits, from_bits
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use
+    Service, advises, claims_stack, discards, ends_process, maps, memory_size, reads_size, remaps, sets_up, stack_limit,
+    unmaps, waits, wakes, yields
+from RattleThreads.Machine use code_bytes
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use [], replicate, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Results
+
+pub i64-low : (v : ℕ) → v < 2 ^ 63 → from_bits i64 v ≡ pos v
+i64-low v low =
+    let over : leb (0 + 0) (v + 2 ^ 63) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let under : leb (v + 0) (2 ^ 63 - 1 + 0) ≡ true = (leb-eq-true_iff _ _).1 (omega low) in
+    let fit : fits i64 (pos v) ≡ true = ap (λ b. b && leb (v + 0) (2 ^ 63 - 1 + 0)) over ∙ under in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 64) v) (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v)))) fit
+
+and-false : (b : Bool) → b && false ≡ false
+and-false true = refl
+and-false false = refl
+
+pub i64-high : (v : ℕ) → 2 ^ 63 ≤ v → v < 2 ^ 64 → from_bits i64 v ≡ negsuc (2 ^ 64 - suc v)
+i64-high v high low =
+    let past : leb (v + 0) (2 ^ 63 - 1 + 0) ≡ false = (leb-eq-false_iff _ _).1 (omega high) in
+    let fit : fits i64 (pos v) ≡ false = ap (λ b. leb (0 + 0) (v + 2 ^ 63) && b) past ∙ and-false _ in
+    let below : leb (2 ^ 64) v ≡ false = (leb-eq-false_iff _ _).1 (omega low) in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 64) v) (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v)))) fit
+    ∙ ap (λ b. cond b (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v))) below
+
+pub is-error : (error : ℕ) → 0 < error → error < 4096 → negsuc (error - 1) ≡ from_bits i64 (2 ^ 64 - error)
+is-error error some_error is_small =
+    let same : error - 1 ≡ 2 ^ 64 - suc (2 ^ 64 - error) = omega (some_error, is_small) in
+    ap negsuc same ∙ sym (i64-high (2 ^ 64 - error) (omega is_small) (omega some_error))
+
+-- ## The end
+
+abbrev goes_on : Activity → Type 0
+goes_on Activity.running = Unit {0}
+goes_on (Activity.calling _) = Unit
+goes_on Activity.stuck = Unit
+goes_on _ = ⊥
+
+pub has-ended : {r q : Process} → (goes_on r.activity → ⊥) → Step r q → ⊥
+has-ended over (Step.goes_on active _) = over (subst⁻¹ goes_on active tt)
+has-ended over (Step.is_lost active _) = over (subst⁻¹ goes_on active tt)
+has-ended over (Step.replies _ _ calling _ _) = over (subst⁻¹ goes_on calling tt)
+has-ended over (Step.breaks_pipe _ calling _) = over (subst⁻¹ goes_on calling tt)
+has-ended over (Step.is_killed _ from) = over (elim from [
+  | inl active ↦ subst⁻¹ goes_on active tt
+  | inr other ↦ elim other [
+    | inl calling ↦ subst⁻¹ goes_on calling.1 tt
+    | inr stuck ↦ subst⁻¹ goes_on stuck tt
+  ]
+])
+
+-- ## Bytes that nothing changes
+
+byte-is : (found : Option ℕ) (byte : ℕ) → elim found [ some it ↦ eqb it byte | none ↦ false ] ≡ true → found ≡ some byte
+byte-is (some it) byte same = ap some ((eqb-eq-true_iff it byte).0 same)
+byte-is none byte never = absurd (false≢true never)
+
+-- The code's bytes are the image's.
+among-code : (image : Image) (a byte : ℕ) → code_bytes image a ≡ some byte → image.bytes a ≡ some byte
+among-code image a byte is = cond-split (in_range image.code a)
+    (λ inside. let there : image.bytes a ≡ some byte = rw inside at is in there)
+    (λ outside. absurd (none-ne-some byte (rw outside at is)))
+
+loads-one : {image : Image} {p : Process} (start : ℕ)
+    → Holds image p
+    → has_constant (code_bytes image) start [ 1, 0, 0, 0, 0, 0, 0, 0 ] ≡ true
+    → load 8 start p.bytes ≡ 1
+unfolding load
+loads-one {image} {p} start holds has =
+    let at : (a byte : ℕ) → elim (code_bytes image a) [ some it ↦ eqb it byte | none ↦ false ] ≡ true → p.bytes a ≡ byte =
+        λ a byte same. (holds.has_byte a byte (among-code image a byte (byte-is (code_bytes image a) byte same))).0 in
+    let (b0, r0) = both has in
+    let (b1, r1) = both r0 in
+    let (b2, r2) = both r1 in
+    let (b3, r3) = both r2 in
+    let (b4, r4) = both r3 in
+    let (b5, r5) = both r4 in
+    let (b6, r6) = both r5 in
+    let (b7, _) = both r6 in
+    rw (at _ 1 b0, at _ 0 b1, at _ 0 b2, at _ 0 b3, at _ 0 b4, at _ 0 b5, at _ 0 b6, at _ 0 b7) refl
+
+-- ## At the `svc`
+
+is : {a b : ℕ} → eqb a b ≡ true → a ≡ b
+is {a} {b} = (eqb-eq-true_iff a b).0
+
+isn't : {a b : ℕ} → eqb a b ≡ false → a ≡ b → ⊥
+isn't {a} {b} = (eqb-eq-false_iff a b).0
+
+less : {a b : ℕ} → ltb a b ≡ true → a < b
+less {a} {b} = (ltb-eq-true_iff a b).0
+
+mod _ {image : Image} (words : WordsRun image) (number : ℕ) (p : Process) (now : Registers)
+    (asking : words.IsAsking number p.registers now) (holds : Holds image p) (active : p.activity ≡ Activity.running) where
+  -- The process at its `svc`.
+  abbrev here : Process
+  here = with_registers p now
+
+  -- What it takes to show that ARM64 Linux's call `own` does this service.
+  pub record Answers (own : ℕ) (service : Service) : Type 0 where
+    pub no_report : own ≡ 287 → ⊥
+    pub some_answer : (after : Process) × Own here own after
+    pub each : (after : Process) → Own here own after → (left : ℕ) → left < 2 ^ 64
+        → Served words p (call number) service (with_number after left)
+
+  -- One answer, and what the service did.
+  pub gives : {service : Service} {result : ℤ} {effect : Process} (answer left : ℕ)
+      → answer < 2 ^ 64
+      → left < 2 ^ 64
+      → result ≡ from_bits i64 answer
+      → Does p service result effect
+      → effect.activity ≡ Activity.running
+      → Holds image effect
+      → Served words p (call number) service
+          (record effect { registers = answered now answer left; activity = Activity.running })
+  gives {effect = effect} answer left is_answer is_left same does runs still =
+      Served.returns does
+        (ap (λ a. record effect { registers = answered now answer left; activity = a }) (sym runs))
+        (record {
+          now = now;
+          is_asking = asking;
+          answer = answer;
+          left = left;
+          are_words = (is_answer, is_left);
+          is_result = same;
+          registers = refl;
+        })
+        (record { are_bytes = still.are_bytes; has_byte = still.has_byte; is_code = still.is_code })
+
+  -- `mmap`
+  pub answers-map : AsksForPages here → Answers 222 (maps (reg now 1))
+  answers-map asks = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.refuses_map 12 asks omega omega);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 222 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (maps (reg now 1)) (with_number after left)
+      each _ (Own.maps first _ some_page low free) left is_left =
+          gives (first * page_bytes) left (omega low) is_left (sym (i64-low (first * page_bytes) (omega low)))
+            (Does.maps_pages first some_page low free) active
+            (holds-mapped first (pages_for (reg now 1)) _ holds free)
+      each _ (Own.refuses_map error _ some_error is_small) left is_left =
+          gives (2 ^ 64 - error) left (omega some_error) is_left (is-error error some_error is_small)
+            (Does.refuses_pages (error - 1)) active
+            (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+
+  -- `munmap`
+  pub answers-unmap : AreItsPages here → Answers 215 (unmaps (range (reg now 0) (reg now 1)))
+  answers-unmap pages = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.unmaps pages);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 215 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (unmaps (range (reg now 0) (reg now 1))) (with_number after left)
+      each _ (Own.unmaps _) left is_left =
+          gives 0 left omega is_left refl (Does.removes_pages pages.0) active
+            (holds-unmapped (reg now 0 / page_bytes) (pages_for (reg now 1)) _ holds pages.2)
+      each _ (Own.refuses_unmap error _ some_error is_small) left is_left =
+          gives (2 ^ 64 - error) left (omega some_error) is_left (is-error error some_error is_small)
+            (Does.keeps_pages (error - 1)) active
+            (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+
+  -- `mremap`
+  pub answers-remap : AsksToGrow here
+      → (AreItsPages here × StaysBelowEnd here) ⊎ (reg now 0 % page_bytes ≡ 0 → ⊥)
+      → Answers 216 (remaps (range (reg now 0) (reg now 1)) (reg now 2))
+  answers-remap grows either = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.refuses_remap 12 grows either omega omega);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 216 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (remaps (range (reg now 0) (reg now 1)) (reg now 2)) (with_number after left)
+      each _ (Own.remaps first _ pages _ some_page low free) left is_left =
+          let more : reg now 1 ≤ reg now 2 = grows.0 in
+          gives (first * page_bytes) left (omega low) is_left (sym (i64-low (first * page_bytes) (omega low)))
+            (Does.moves_pages first pages.0 more some_page low free) active
+            (holds-moved (reg now 0) (reg now 0 / page_bytes) (pages_for (reg now 1)) first (pages_for (reg now 2)) _ _
+              holds pages.2 free (omega more))
+      each _ (Own.refuses_remap error _ _ some_error is_small) left is_left =
+          gives (2 ^ 64 - error) left (omega some_error) is_left (is-error error some_error is_small)
+            (Does.refuses_move (error - 1)) active
+            (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+
+  -- `madvise`
+  pub answers-advice : (reg now 2 ≡ 14) ⊎ (reg now 2 ≡ 15) → Answers 233 (advises (range (reg now 0) (reg now 1)))
+  answers-advice kind = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.advises 0 kind omega);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 233 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (advises (range (reg now 0) (reg now 1))) (with_number after left)
+      each _ (Own.advises answer _ is_answer) left is_left =
+          gives answer left is_answer is_left refl (Does.takes_advice _) active
+            (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+      each _ (Own.discards _ _ _ is_four _ _) _ _ =
+          absurd (elim kind [ inl other ↦ omega (is_four, other) | inr other ↦ omega (is_four, other) ])
+
+  pub answers-discard : AreItsPages here → reg now 2 ≡ 4 → Answers 233 (discards (range (reg now 0) (reg now 1)))
+  answers-discard pages is_four = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.discards 0 (λ _. true) pages is_four omega (λ _ _. refl));
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 233 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (discards (range (reg now 0) (reg now 1))) (with_number after left)
+      each _ (Own.advises _ other _) _ _ =
+          absurd (elim other [ inl it ↦ omega (is_four, it) | inr it ↦ omega (is_four, it) ])
+      each _ (Own.discards answer is_discarded _ _ is_answer _) left is_left =
+          gives answer left is_answer is_left refl
+            (Does.discards_bytes _ after are_bytes λ address outside.
+              others address (cond-split (inside (address / page_bytes))
+                (λ is_in. absurd (false≢true (sym outside ∙ in-whole (reg now 0) (reg now 1) address pages.0 is_in)))
+                (λ is_out. is_out)))
+            active
+            (holds-discarded after (reg now 0 / page_bytes) (pages_for (reg now 1)) holds are_bytes pages.2 others)
+        where
+          inside : ℕ → Bool
+          inside page = in_pages (reg now 0 / page_bytes) (pages_for (reg now 1)) page
+
+          after : Bytes
+          after address = cond (inside (address / page_bytes) && is_discarded (address / page_bytes)) 0 (p.bytes address)
+
+          are_bytes : (address : ℕ) → after address < 256
+          are_bytes address = cond-split (inside (address / page_bytes) && is_discarded (address / page_bytes))
+              (λ is_so. rw is_so omega)
+              (λ isn't_so. rw isn't_so (holds.are_bytes address))
+
+          others : (address : ℕ) → inside (address / page_bytes) ≡ false → after address ≡ p.bytes address
+          others address is_out = rw is_out refl
+
+  -- `futex`
+  pub answers-wait : reg now 1 ≡ 128
+      → Permits p (waits (reg now 0) (reg now 2 % 2 ^ 32) (only_if (ltb 0 (reg now 3)) (range (reg now 3) 16)))
+      → Answers 98 (waits (reg now 0) (reg now 2 % 2 ^ 32) (only_if (ltb 0 (reg now 3)) (range (reg now 3) 16)))
+  answers-wait is_wait permits = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.returns_from_wait 0 (omega is_wait) permits.0
+      (cond-split (ltb 0 (reg now 3))
+        (λ some_time. inr (permits.1 (range (reg now 3) 16) (rw some_time refl)))
+        (λ no_time. inl (omega ((ltb-eq-false_iff _ _).0 no_time))))
+      omega);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 98 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number)
+              (waits (reg now 0) (reg now 2 % 2 ^ 32) (only_if (ltb 0 (reg now 3)) (range (reg now 3) 16)))
+              (with_number after left)
+      each _ (Own.waits _ for_ever is_aligned _ has_value) left _ =
+          let no_time : only_if (ltb 0 (reg now 3)) (range (reg now 3) 16) ≡ none = rw for_ever refl in
+          subst⁻¹
+            (λ time. Served words p (call number) (waits (reg now 0) (reg now 2 % 2 ^ 32) time)
+              (with_number (record here { activity = Activity.stuck }) left))
+            no_time (Served.sleeps is_aligned has_value refl)
+      each _ (Own.returns_from_wait answer _ _ _ is_answer) left is_left =
+          gives answer left is_answer is_left refl (Does.stops_waiting _) active holds
+      each _ (Own.wakes _ is_wake _) _ _ = absurd (omega (is_wait, is_wake))
+
+  pub answers-wake : {count : Option ℕ} → reg now 1 ≡ 129 → Answers 98 (wakes (reg now 0) count)
+  answers-wake {count} is_wake = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.wakes 0 (omega is_wake) omega);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 98 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (wakes (reg now 0) count) (with_number after left)
+      each _ (Own.waits is_wait _ _ _ _) _ _ = absurd (omega (is_wait, is_wake))
+      each _ (Own.returns_from_wait _ is_wait _ _ _) _ _ = absurd (omega (is_wait, is_wake))
+      each _ (Own.wakes answer _ is_answer) left is_left =
+          gives answer left is_answer is_left refl (Does.wakes_nobody _) active holds
+
+  -- `sched_yield`
+  pub answers-yield : Answers 124 yields
+  answers-yield = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.yields);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 124 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) yields (with_number after left)
+      each _ Own.yields left is_left = gives 0 left omega is_left refl Does.has_yielded active holds
+
+  -- `exit_group`
+  pub answers-exit : Answers 94 (ends_process (exited (reg now 0 % 256)))
+  answers-exit = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.exits);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 94 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (ends_process (exited (reg now 0 % 256))) (with_number after left)
+      each _ Own.exits left _ = Served.ends refl refl (λ q step. has-ended (λ never. never) step)
+
+  -- `rt_sigaction`
+  pub answers-ignore : reg now 0 ≡ 13
+      → Readable p.pages (range (reg now 1) 32)
+      → load 8 (reg now 1) p.bytes ≡ 1
+      → reg now 2 ≡ 0
+      → reg now 3 ≡ 8
+      → Answers 134 (sets_up (range (reg now 1) 32))
+  answers-ignore is_pipe can_read ignores no_old has_size = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.ignores (omega is_pipe) can_read ignores no_old has_size);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 134 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (sets_up (range (reg now 1) 32)) (with_number after left)
+      each _ (Own.ignores _ _ _ _ _) left is_left =
+          gives 0 left omega is_left refl Does.sets_signals active
+            (record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code })
+
+  -- `getrlimit`
+  pub answers-limit : reg now 0 ≡ 3
+      → Permits p (reads_size stack_limit (reg now 1))
+      → Answers 163 (reads_size stack_limit (reg now 1))
+  answers-limit is_stack can_write = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.gives_limit (omega is_stack) can_write);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 163 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (reads_size stack_limit (reg now 1)) (with_number after left)
+      each _ (Own.gives_limit _ _) left is_left =
+          let place = reg now 1 in
+          let first = stored 8 place p.stack_limit.0 p.bytes in
+          gives 0 left omega is_left refl Does.tells_limit active
+            (holds-written (stored 8 (wrap (place + 8)) p.stack_limit.1 first) (range place 16) holds can_write
+              (λ address. stored-bytes 8 (wrap (place + 8)) p.stack_limit.1 first address
+                (λ a. stored-bytes 8 place p.stack_limit.0 p.bytes a holds.are_bytes))
+              (λ address low never.
+                word-outside place 8 16 (wrap (place + 8)) p.stack_limit.1 first address refl low omega never
+                ∙ word-outside place 0 16 place p.stack_limit.0 p.bytes address omega low omega never))
+
+  -- `sysinfo`
+  pub answers-memory : Permits p (reads_size memory_size (reg now 0)) → Answers 179 (reads_size memory_size (reg now 0))
+  unfolding std.List.all
+  answers-memory can_write = record {
+    no_report = λ never. omega never;
+    some_answer = (_, Own.describes_machine (replicate 112 0) refl refl can_write);
+    each = each;
+  }
+    where
+      each : (after : Process) → Own here 179 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (reads_size memory_size (reg now 0)) (with_number after left)
+      each _ (Own.describes_machine it has_size are_small _) left is_left =
+          let place = reg now 0 in
+          gives 0 left omega is_left refl (Does.tells_memory it has_size are_small) active
+            (holds-written (written it place p.bytes) (range place 112) holds can_write
+              (written-bytes it place p.bytes holds.are_bytes)
+              (λ address _ never.
+                written-outside it place p.bytes address omega (λ i inside. never i (omega (inside, has_size)))))
+
+  -- `rt_sigprocmask`, where it claims the stack.
+  pub answers-claim : Probes here → MayClaim p (reg now 1) → Answers 135 (claims_stack (reg now 1))
+  answers-claim probes may = record {
+    no_report = λ never. omega never;
+    some_answer = probe_goes_on mine probes;
+    each = each;
+  }
+    where
+      -- It speaks of nothing that the piece's words change.
+      mine : MayClaim here (reg now 1)
+      mine = record {
+        floor = may.floor;
+        top = may.top;
+        can = record {
+          has_pages = may.can.has_pages;
+          is_high = may.can.is_high;
+          is_low = may.can.is_low;
+          is_free = may.can.is_free;
+          is_stack = may.can.is_stack;
+        };
+        is_between = may.is_between;
+      }
+
+      answer : {error : ℕ} {effect : Process} (left : ℕ)
+          → left < 2 ^ 64
+          → Claims here (reg now 1) error effect
+          → Served words p (call number) (claims_stack (reg now 1)) (with_number (record effect {
+              registers = (returned here (minus error)).registers;
+              activity = Activity.running;
+            }) left)
+      answer left is_left (Claims.had_it above) =
+          gives (2 ^ 64 - 22) left omega is_left (is-error 22 omega omega) (Does.has_stack above) active holds
+      answer left is_left (Claims.got_it below) =
+          let first = reg now 1 / page_bytes in
+          gives (2 ^ 64 - 22) left omega is_left (is-error 22 omega omega) (Does.grows_stack below) active
+            (holds-grown first (p.stack_start / page_bytes - first) (reg now 1) holds (new_pages_are_free may))
+      answer left is_left Claims.refused_it =
+          gives (2 ^ 64 - 14) left omega is_left (is-error 14 omega omega) Does.refuses_stack active holds
+
+      each : (after : Process) → Own here 135 after → (left : ℕ) → left < 2 ^ 64
+          → Served words p (call number) (claims_stack (reg now 1)) (with_number after left)
+      each after own left is_left =
+          let it = probe_claims mine own refl in
+          subst⁻¹ (λ a. Served words p (call number) (claims_stack (reg now 1)) (with_number a left)) it.is_after
+            (answer left is_left it.claims)
+
+-- ## From the service to the call
+
+mod _ {image : Image} (words : WordsRun image) (p : Process) (now : Registers) (holds : Holds image p)
+    (active : p.activity ≡ Activity.running)
+    (same : (index : ℕ) → index < 6 → reg now index ≡ argument p.registers index) where
+  abbrev s : Registers
+  s = p.registers
+
+  abbrev pub Answered : (number own : ℕ) (service : Service) → Type 0
+  Answered number own service =
+      (asking : words.IsAsking number s now) → Answers words number p now asking holds active own service
+
+  pub find-map : {service : Service} → map_service s ≡ some service → Answered 9 222 service
+  find-map found asking =
+      let (tests, is_it) = only-some _ found in
+      let (t4, no_offset) = both tests in
+      let (t3, no_file) = both t4 in
+      let (t2, flags) = both t3 in
+      let (t1, rights) = both t2 in
+      let (anywhere, some_size) = both t1 in
+      subst (Answers words 9 p now asking holds active 222) (ap maps (same 1 omega) ∙ is_it)
+        (answers-map words 9 p now asking holds active
+          (same 0 omega ∙ is anywhere,
+           omega (same 1 omega, less some_size),
+           same 2 omega ∙ is rights,
+           ap are_map_flags (same 3 omega) ∙ flags,
+           ap (λ a. a % 2 ^ 32) (same 4 omega) ∙ is no_file,
+           same 5 omega ∙ is no_offset))
+
+  part-is : range (reg now 0) (reg now 1) ≡ range (argument s 0) (argument s 1)
+  part-is = λ i. range (same 0 omega i) (same 1 omega i)
+
+  its-pages : argument s 0 % 4096 ≡ 0
+      → 0 < argument s 1
+      → Permits p (unmaps (range (reg now 0) (reg now 1)))
+      → AreItsPages (with_registers p now)
+  its-pages is_start some_size own =
+      let start : reg now 0 % 4096 ≡ 0 = ap (λ a. a % 4096) (same 0 omega) ∙ is_start in
+      (start, omega (same 1 omega, some_size), own-pages {p = p} own start)
+
+  pub find-unmap : {service : Service} → unmap_service s ≡ some service → Permits p service → Answered 11 215 service
+  find-unmap {service} found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (is_start, some_size) = both tests in
+      let whole : unmaps (range (reg now 0) (reg now 1)) ≡ service = ap unmaps part-is ∙ is_it in
+      subst (Answers words 11 p now asking holds active 215) whole
+        (answers-unmap words 11 p now asking holds active
+          (its-pages (is is_start) (less some_size) (subst⁻¹ (Permits p) whole permits)))
+
+  stays : reg now 0 % 4096 ≡ 0
+      → (reg now 0 + reg now 2 ≤ user_end)
+        ⊎ ((address : ℕ) × IsInTheWay p (range (reg now 0) (reg now 1)) (reg now 2) address)
+      → StaysBelowEnd (with_registers p now)
+  stays _ (inl fit) = inl fit
+  stays starts (inr (address, is_there)) =
+      let (inside, above, in_use) = is_there in
+      let (_, high) = both inside in
+      let below : address < reg now 0 + (reg now 2 + 4095) / 4096 * 4096 = less high in
+      let past : reg now 0 + (reg now 1 + 4095) / 4096 * 4096 ≤ address = above in
+      inr (address / page_bytes, omega (past, starts), omega (below, starts), in_use)
+
+  pub find-remap : {service : Service} → remap_service s ≡ some service → Permits p service → Answered 25 216 service
+  find-remap {service} found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (t1, may_move) = both {a = ltb 0 (argument s 1) && leb (argument s 1) (argument s 2)} tests in
+      let (some_size, no_less) = both {a = ltb 0 (argument s 1)} t1 in
+      let is_more : argument s 1 ≤ argument s 2 = (leb-eq-true_iff _ _).0 no_less in
+      let whole : remaps (range (reg now 0) (reg now 1)) (reg now 2) ≡ service =
+        (λ i. remaps (part-is i) (same 2 omega i)) ∙ is_it in
+      let may : Permits p (remaps (range (reg now 0) (reg now 1)) (reg now 2)) = subst⁻¹ (Permits p) whole permits in
+      let more : reg now 1 ≤ reg now 2 = omega (same 1 omega, same 2 omega, is_more) in
+      subst (Answers words 25 p now asking holds active 216) whole
+        (answers-remap words 25 p now asking holds active (more, same 3 omega ∙ is may_move)
+          (cond-split (eqb (reg now 0 % 4096) 0)
+            (λ starts. inl
+              ((is starts, omega (same 1 omega, less some_size), own-pages {p = p} may.0 (is starts)),
+               stays (is starts) may.1))
+            (λ starts_not. inr (isn't starts_not))))
+
+  pub find-advice : {service : Service} → advice_service s ≡ some service → Permits p service → Answered 28 233 service
+  find-advice {service} found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (t1, kinds) = both tests in
+      let (is_start, some_size) = both t1 in
+      let part = range (argument s 0) (argument s 1) in
+      cond-split (eqb (argument s 2) 4)
+        (λ is_four.
+          let whole : discards (range (reg now 0) (reg now 1)) ≡ service =
+            ap discards part-is ∙ sym (ap (λ b. cond b (discards part) (advises part)) is_four) ∙ is_it in
+          subst (Answers words 28 p now asking holds active 233) whole
+            (answers-discard words 28 p now asking holds active
+              (its-pages (is is_start) (less some_size) (subst⁻¹ (Permits p) whole permits))
+              (same 2 omega ∙ is is_four)))
+        (λ not_four.
+          let whole : advises (range (reg now 0) (reg now 1)) ≡ service =
+            ap advises part-is ∙ sym (ap (λ b. cond b (discards part) (advises part)) not_four) ∙ is_it in
+          subst (Answers words 28 p now asking holds active 233) whole
+            (answers-advice words 28 p now asking holds active (cond-split (eqb (argument s 2) 14)
+              (λ is_14. inl (same 2 omega ∙ is is_14))
+              (λ not_14.
+                let last : eqb (argument s 2) 15 ≡ true = rw (not_four, not_14) at kinds in
+                inr (same 2 omega ∙ is last)))))
+
+  pub find-futex : {service : Service} → futex_service s ≡ some service → Permits p service → Answered 202 98 service
+  find-futex {service} found permits asking = cond-split (eqb (argument s 1) 128)
+      (λ is_wait.
+        let is_it : some (waits (argument s 0) (argument s 2 % 2 ^ 32)
+              (only_if (ltb 0 (argument s 3)) (range (argument s 3) 16))) ≡ some service =
+          rw is_wait at found in
+        let whole : waits (reg now 0) (reg now 2 % 2 ^ 32) (only_if (ltb 0 (reg now 3)) (range (reg now 3) 16)) ≡ service =
+          (λ i. waits (same 0 omega i) (same 2 omega i % 2 ^ 32)
+            (only_if (ltb 0 (same 3 omega i)) (range (same 3 omega i) 16)))
+          ∙ some-injective _ _ is_it in
+        subst (Answers words 202 p now asking holds active 98) whole
+          (answers-wait words 202 p now asking holds active (same 1 omega ∙ is is_wait) (subst⁻¹ (Permits p) whole permits)))
+      (λ not_wait.
+        let left : only_if (eqb (argument s 1) 129) (wakes (argument s 0) (least_woken (argument s 2 % 2 ^ 32)))
+              ≡ some service =
+          rw not_wait at found in
+        let (is_wake, is_it) = only-some _ left in
+        subst (Answers words 202 p now asking holds active 98)
+          (ap (λ a. wakes a (least_woken (argument s 2 % 2 ^ 32))) (same 0 omega) ∙ is_it)
+          (answers-wake words 202 p now asking holds active (same 1 omega ∙ is is_wake)))
+
+  pub find-ignore : {service : Service} → ignore_service s (code_bytes image) ≡ some service → Permits p service → Answered 13 134 service
+  find-ignore {service} found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (t3, constant) = both tests in
+      let (t2, has_size) = both t3 in
+      let (t1, no_old) = both t2 in
+      let (is_pipe, _) = both t1 in
+      let whole : sets_up (range (reg now 1) 32) ≡ service = ap (λ a. sets_up (range a 32)) (same 1 omega) ∙ is_it in
+      subst (Answers words 13 p now asking holds active 134) whole
+        (answers-ignore words 13 p now asking holds active (same 0 omega ∙ is is_pipe) (subst⁻¹ (Permits p) whole permits)
+          (ap (λ a. load 8 a p.bytes) (same 1 omega) ∙ loads-one {p = p} (argument s 1) holds constant)
+          (same 2 omega ∙ is no_old) (same 3 omega ∙ is has_size))
+
+  pub find-limit : {service : Service} → limit_service s ≡ some service → Permits p service → Answered 97 163 service
+  find-limit {service} found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (is_stack, _) = both tests in
+      let whole : reads_size stack_limit (reg now 1) ≡ service = ap (reads_size stack_limit) (same 1 omega) ∙ is_it in
+      subst (Answers words 97 p now asking holds active 163) whole
+        (answers-limit words 97 p now asking holds active (same 0 omega ∙ is is_stack) (subst⁻¹ (Permits p) whole permits))
+
+  pub find-memory : {service : Service} → memory_service s ≡ some service → Permits p service → Answered 99 179 service
+  find-memory {service} found permits asking =
+      let (_, is_it) = only-some _ found in
+      let whole : reads_size memory_size (reg now 0) ≡ service = ap (reads_size memory_size) (same 0 omega) ∙ is_it in
+      subst (Answers words 99 p now asking holds active 179) whole
+        (answers-memory words 99 p now asking holds active (subst⁻¹ (Permits p) whole permits))
+
+  pub find-claim : {service : Service} → is_probe s ≡ true → probe_service s ≡ some service → Permits p service
+      → Answered 14 135 service
+  find-claim {service} probing found permits asking =
+      let (tests, is_it) = only-some _ found in
+      let (t2, has_size) = both tests in
+      let (t1, no_set) = both t2 in
+      let (some_address, is_page) = both t1 in
+      let whole : claims_stack (reg now 1) ≡ service = ap claims_stack (same 1 omega) ∙ is_it in
+      let is_three : reg now 0 ≡ 3 = same 0 omega ∙ is probing in
+      let starts : reg now 1 % 4096 ≡ 0 = ap (λ a. a % 4096) (same 1 omega) ∙ is is_page in
+      let above : 0 < reg now 1 / 4096 = omega (starts, same 1 omega, less some_address) in
+      subst (Answers words 14 p now asking holds active 135) whole
+        (answers-claim words 14 p now asking holds active
+          (omega is_three, starts, above, same 2 omega ∙ is no_set, same 3 omega ∙ is has_size)
+          (subst⁻¹ (Permits p) whole permits))
+
+  pub find-yield : {service : Service} → some yields ≡ some service → Answered 24 124 service
+  find-yield found asking =
+      subst (Answers words 24 p now asking holds active 124) (some-injective _ _ found)
+        (answers-yield words 24 p now asking holds active)
+
+  pub find-exit : {service : Service} → some (ends_process (exited (argument s 0 % 256))) ≡ some service
+      → Answered 231 94 service
+  find-exit found asking =
+      subst (Answers words 231 p now asking holds active 94)
+        (ap (λ a. ends_process (exited (a % 256))) (same 0 omega) ∙ some-injective _ _ found)
+        (answers-exit words 231 p now asking holds active)

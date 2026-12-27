@@ -1,0 +1,286 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- No service changes what the process holds of the image: not the bytes, not the rights of their pages, and not that the
+-- program can't give them back.
+
+from Arm64.Execute use Bytes, stored, wrap
+from LinuxProcess.Process use
+    AreFree, Pages, Process, Rights, Writable, has_right, in_pages, map_pages, page_bytes, pages_for, unmap_pages, zeroed
+from MacosProcess.Calls use written
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
+from Rattle.linux_serving.specs.Serving use AreItsOwn, Holds
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use whole_pages
+from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## What has to stay
+
+-- A page that the image is on.
+pub record IsOfImage (p : Process) (page : ℕ) : Type 0 where
+  pub is_used : p.pages page ≡ none → ⊥
+  pub is_kept : p.can_unmap page ≡ false
+
+used : (p : Process) (right : Rights → Bool) (address : ℕ)
+    → has_right right p.pages address ≡ true
+    → p.pages (address / page_bytes) ≡ none
+    → ⊥
+used p right address can free =
+    let cannot : has_right right p.pages address ≡ false = rw free refl in
+    false≢true (sym cannot ∙ can)
+
+pub holds-if : {image : Image} {p q : Process}
+    → Holds image p
+    → ((address : ℕ) → q.bytes address < 256)
+    → ((page : ℕ) → IsOfImage p page → (q.pages page ≡ p.pages page) × (q.can_unmap page ≡ false))
+    → ((address : ℕ) → address < user_end → IsOfImage p (address / page_bytes)
+        → has_right (λ it. it.write) p.pages address ≡ false
+        → q.bytes address ≡ p.bytes address)
+    → Holds image q
+holds-if {image} {p} {q} holds are_bytes same_pages same_bytes = record {
+  are_bytes = are_bytes;
+  has_byte = λ address byte is_there.
+      let (is_byte, reads, writes, kept, low) = holds.has_byte address byte is_there in
+      let mine : IsOfImage p (address / page_bytes) =
+        record { is_used = used p (λ it. it.read) address reads; is_kept = kept } in
+      let (pages, still) = same_pages (address / page_bytes) mine in
+      (same_bytes address low mine writes ∙ is_byte,
+       ap (λ it. elim it [ some it ↦ it.read | none ↦ false ]) pages ∙ reads,
+       ap (λ it. elim it [ some it ↦ it.write | none ↦ false ]) pages ∙ writes,
+       still, low);
+  is_code = λ address inside.
+      let (runs, kept, low) = holds.is_code address inside in
+      let mine : IsOfImage p (address / page_bytes) =
+        record { is_used = used p (λ it. it.execute) address runs; is_kept = kept } in
+      let (pages, still) = same_pages (address / page_bytes) mine in
+      (ap (λ it. elim it [ some it ↦ it.execute | none ↦ false ]) pages ∙ runs, still, low);
+}
+
+small : (b : Bool) {x y : ℕ} → x < 256 → y < 256 → cond b x y < 256
+small true first _ = first
+small false _ second = second
+
+-- ## Pages
+
+-- A page of the image isn't among free ones.
+pub not-free : {p : Process} {first count page : ℕ}
+    → AreFree p first count
+    → (p.pages page ≡ none → ⊥)
+    → in_pages first count page ≡ false
+not-free {first = first} {count} {page} free is_used = cond-split (in_pages first count page)
+    (λ inside. absurd (is_used (free page inside).0))
+    (λ outside. outside)
+
+-- Nor among those that the program may give back.
+pub not-its-own : {p : Process} {first count page : ℕ}
+    → ((page : ℕ) → in_pages first count page ≡ true → p.can_unmap page ≡ true)
+    → p.can_unmap page ≡ false
+    → in_pages first count page ≡ false
+not-its-own {first = first} {count} {page} own is_kept = cond-split (in_pages first count page)
+    (λ inside. absurd (false≢true (sym is_kept ∙ own page inside)))
+    (λ outside. outside)
+
+-- The pages of a part that starts at a page are those that Linux takes it to have.
+pub own-pages : {p : Process} {start size : ℕ}
+    → AreItsOwn p (range start size)
+    → start % 4096 ≡ 0
+    → (page : ℕ) → in_pages (start / page_bytes) (pages_for size) page ≡ true
+    → p.can_unmap page ≡ true
+own-pages {p} {start} {size} own is_start page inside =
+    let (low, high) = (and-eq-true_iff _ _).0 inside in
+    let above : start / 4096 ≤ page = (leb-eq-true_iff _ _).0 low in
+    let below : page < start / 4096 + (size + 4096 - 1) / 4096 = (ltb-eq-true_iff _ _).0 high in
+    let from : leb start (page * 4096) ≡ true = (leb-eq-true_iff _ _).1 (omega (above, is_start)) in
+    let to : ltb (page * 4096) (start + (size + 4095) / 4096 * 4096) ≡ true =
+      (ltb-eq-true_iff _ _).1 (omega (below, is_start)) in
+    let it : p.can_unmap (page * 4096 / 4096) ≡ true = own (page * 4096) ((and-eq-true_iff _ _).1 (from, to)) in
+    let same : page ≡ page * 4096 / 4096 = omega in
+    ap p.can_unmap same ∙ it
+
+-- And an address on one of those pages lies in the whole part.
+pub in-whole : (start size address : ℕ)
+    → start % 4096 ≡ 0
+    → in_pages (start / page_bytes) (pages_for size) (address / page_bytes) ≡ true
+    → in_range (whole_pages (range start size)) address ≡ true
+in-whole start size address is_start inside =
+    let (low, high) = (and-eq-true_iff _ _).0 inside in
+    let above : start / 4096 ≤ address / 4096 = (leb-eq-true_iff _ _).0 low in
+    let below : address / 4096 < start / 4096 + (size + 4096 - 1) / 4096 = (ltb-eq-true_iff _ _).0 high in
+    let from : leb start address ≡ true = (leb-eq-true_iff _ _).1 (omega (above, is_start)) in
+    let to : ltb address (start + (size + 4095) / 4096 * 4096) ≡ true =
+      (ltb-eq-true_iff _ _).1 (omega (below, is_start)) in
+    (and-eq-true_iff _ _).1 (from, to)
+
+-- Fewer pages from the same one on.
+fewer-pages : (first fewer count page : ℕ) → fewer ≤ count → in_pages first count page ≡ false
+    → in_pages first fewer page ≡ false
+fewer-pages first fewer count page less outside = cond-split (in_pages first fewer page)
+    (λ inside.
+      let (low, high) = (and-eq-true_iff _ _).0 inside in
+      let below : page < first + fewer = (ltb-eq-true_iff _ _).0 high in
+      let still : ltb page (first + count) ≡ true = (ltb-eq-true_iff _ _).1 (omega (below, less)) in
+      absurd (false≢true (sym outside ∙ (and-eq-true_iff _ _).1 (low, still))))
+    (λ not_there. not_there)
+
+-- ## The services that change pages
+
+pub holds-mapped : {image : Image} {p : Process} (first count mapped : ℕ)
+    → Holds image p
+    → AreFree p first count
+    → Holds image (record p {
+        bytes = zeroed p.bytes first count;
+        pages = map_pages p.pages first count;
+        can_unmap = λ page. in_pages first count page || p.can_unmap page;
+        mapped = mapped;
+      })
+holds-mapped {p = p} first count mapped holds free = holds-if holds
+    (λ address. small (in_pages first count (address / page_bytes)) omega (holds.are_bytes address))
+    (λ page mine.
+      let old = not-free {p = p} free mine.is_used in
+      (rw old refl, rw (old, mine.is_kept) refl))
+    (λ address _ mine _. rw (not-free {p = p} free mine.is_used) refl)
+
+-- The stack grows down to `start`. What the program may give back stays as it is.
+pub holds-grown : {image : Image} {p : Process} (first count start : ℕ)
+    → Holds image p
+    → AreFree p first count
+    → Holds image (record p {
+        bytes = zeroed p.bytes first count;
+        pages = map_pages p.pages first count;
+        stack_start = start;
+      })
+holds-grown {p = p} first count start holds free = holds-if holds
+    (λ address. small (in_pages first count (address / page_bytes)) omega (holds.are_bytes address))
+    (λ page mine. (rw (not-free {p = p} free mine.is_used) refl, mine.is_kept))
+    (λ address _ mine _. rw (not-free {p = p} free mine.is_used) refl)
+
+pub holds-unmapped : {image : Image} {p : Process} (first count unmappings : ℕ)
+    → Holds image p
+    → ((page : ℕ) → in_pages first count page ≡ true → p.can_unmap page ≡ true)
+    → Holds image (record p {
+        pages = unmap_pages p.pages first count;
+        can_unmap = λ page. p.can_unmap page && not (in_pages first count page);
+        unmappings = unmappings;
+      })
+holds-unmapped {p = p} first count unmappings holds own = holds-if holds holds.are_bytes
+    (λ page mine. (rw (not-its-own {p = p} own mine.is_kept) refl, rw mine.is_kept refl))
+    (λ _ _ _ _. refl)
+
+pub holds-moved : {image : Image} {p : Process} (start old_first old_count first count mapped unmappings : ℕ)
+    → Holds image p
+    → ((page : ℕ) → in_pages old_first old_count page ≡ true → p.can_unmap page ≡ true)
+    → AreFree (record p { pages = unmap_pages p.pages old_first old_count }) first count
+    → old_count ≤ count
+    → Holds image (record p {
+        bytes = λ address.
+            cond (in_pages first old_count (address / page_bytes)) (p.bytes (address - first * page_bytes + start))
+              (zeroed p.bytes first count address);
+        pages = map_pages (unmap_pages p.pages old_first old_count) first count;
+        can_unmap = λ page.
+            in_pages first count page || (p.can_unmap page && not (in_pages old_first old_count page));
+        mapped = mapped;
+        unmappings = unmappings;
+      })
+holds-moved {p = p} start old_first old_count first count mapped unmappings holds own free grows = holds-if holds
+    (λ address.
+      small (in_pages first old_count (address / page_bytes)) (holds.are_bytes _)
+        (small (in_pages first count (address / page_bytes)) omega (holds.are_bytes address)))
+    (λ page mine.
+      let old = not-its-own {p = p} own mine.is_kept in
+      let new = outside page mine in
+      (rw (new, old) refl, rw (new, mine.is_kept) refl))
+    (λ address _ mine _.
+      let new = outside (address / page_bytes) mine in
+      rw (fewer-pages first old_count count (address / page_bytes) grows new, new) refl)
+  where
+    outside : (page : ℕ) → IsOfImage p page → in_pages first count page ≡ false
+    outside page mine =
+        let old = not-its-own {p = p} own mine.is_kept in
+        let still : unmap_pages p.pages old_first old_count page ≡ p.pages page = rw old refl in
+        not-free {p = record p { pages = unmap_pages p.pages old_first old_count }} free
+          (λ is_none. mine.is_used (sym still ∙ is_none))
+
+pub holds-discarded : {image : Image} {p : Process} (bytes : Bytes) (first count : ℕ)
+    → Holds image p
+    → ((address : ℕ) → bytes address < 256)
+    → ((page : ℕ) → in_pages first count page ≡ true → p.can_unmap page ≡ true)
+    → ((address : ℕ) → in_pages first count (address / page_bytes) ≡ false → bytes address ≡ p.bytes address)
+    → Holds image (record p { bytes = bytes })
+holds-discarded {p = p} bytes first count holds are_bytes own others = holds-if holds are_bytes
+    (λ _ mine. (refl, mine.is_kept))
+    (λ address _ mine _. others address (not-its-own {p = p} own mine.is_kept))
+
+-- ## The services that write
+
+-- No byte that may be written is one of the image's.
+pub holds-written : {image : Image} {p : Process} (bytes : Bytes) (place : Range)
+    → Holds image p
+    → Writable p.pages place
+    → ((address : ℕ) → bytes address < 256)
+    → ((address : ℕ) → address < user_end
+        → ((i : ℕ) → i < place.size → wrap (place.start + i) ≡ address → ⊥)
+        → bytes address ≡ p.bytes address)
+    → Holds image (record p { bytes = bytes })
+holds-written {p = p} bytes place holds may are_bytes others = holds-if holds are_bytes
+    (λ _ mine. (refl, mine.is_kept))
+    (λ address low _ not_written. others address low λ i inside here.
+      false≢true (sym not_written ∙ ap (has_right (λ it. it.write) p.pages) (sym here) ∙ may i inside))
+
+pub written-outside : (it : List ℕ) (place : ℕ) (bytes : Bytes) (address : ℕ)
+    → place < 2 ^ 64
+    → ((i : ℕ) → i < length it → wrap (place + i) ≡ address → ⊥)
+    → written it place bytes address ≡ bytes address
+unfolding written
+written-outside [] _ _ _ _ _ = refl
+written-outside (byte ∷ more) place bytes address low never =
+    let isn't_here : place ≡ address → ⊥ = λ here. never 0 omega (omega (here, low)) in
+    let apart : (address < place) ⊎ (place + 1 ≤ address) = cond-split (ltb address place)
+      (λ is. inl ((ltb-eq-true_iff _ _).0 is))
+      (λ is.
+        let from : place ≤ address = (ltb-eq-false_iff _ _).0 is in
+        inr (cond-split (leb (place + 1) address)
+          (λ past. (leb-eq-true_iff _ _).0 past)
+          (λ not_past.
+            let near : address < place + 1 = (leb-eq-false_iff _ _).0 not_past in
+            absurd (isn't_here (omega (from, near)))))) in
+    written-outside more (wrap (place + 1)) (stored 1 place byte bytes) address omega
+      (λ i inside here. never (suc i) (omega inside) (omega here))
+    ∙ stored-outside 1 place byte bytes address apart
+
+pub written-bytes : (it : List ℕ) (place : ℕ) (bytes : Bytes)
+    → ((address : ℕ) → bytes address < 256)
+    → (address : ℕ) → written it place bytes address < 256
+unfolding written
+written-bytes [] _ _ are_bytes = are_bytes
+written-bytes (byte ∷ more) place bytes are_bytes =
+    written-bytes more (wrap (place + 1)) (stored 1 place byte bytes)
+      (λ address. stored-bytes 1 place byte bytes address are_bytes)
+
+-- A word of 8 bytes that a range has room for.
+pub word-outside : (place offset size at word : ℕ) (bytes : Bytes) (address : ℕ)
+    → at ≡ wrap (place + offset)
+    → address < user_end
+    → offset + 8 ≤ size
+    → ((i : ℕ) → i < size → wrap (place + i) ≡ address → ⊥)
+    → stored 8 at word bytes address ≡ bytes address
+word-outside place offset size at word bytes address is_at low fits never =
+    stored-outside 8 at word bytes address (cond-split (ltb address at)
+      (λ is. inl ((ltb-eq-true_iff _ _).0 is))
+      (λ is.
+        let from : at ≤ address = (ltb-eq-false_iff _ _).0 is in
+        inr (cond-split (leb (at + 8) address)
+          (λ past. (leb-eq-true_iff _ _).0 past)
+          (λ not_past.
+            let near : address < at + 8 = (leb-eq-false_iff _ _).0 not_past in
+            let i = offset + (address - at) in
+            let same : wrap (place + i) ≡ address = omega (is_at, from, near, low) in
+            absurd (never i (omega (from, near, fits)) same)))))

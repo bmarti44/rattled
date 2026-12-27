@@ -1,0 +1,172 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Serving` asks of a call's words, from what is proved of them on the processor.
+
+from Arm64.State use Registers, reg
+from LinuxCalls.Table use Form, flags_of
+from LinuxProcess.Process use argument as passed, call_word
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Asking use
+    IsAsking, Served, comes-to-ask, flags-back, is_plain, own_of, passed as asked,
+    words_before
+from Rattle.linux_kernel.specs.Lemmas.Resuming use comes-back
+from Rattle.linux_kernel.specs.Services use argument, value
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Serving use answered, form_of, operands, status_place
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Option use none, some, some-ne-none
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The thread is at the `svc`, and the words around it are the call's.
+pub record AtCall (image : Image) (number : ℕ) (before now : Registers) : Type 0 where
+  pub is_served : Served number
+  pub is_there : IsThere image before.pc (call number)
+  pub fits : before.pc + 128 < 2 ^ 64
+  pub is_asking : IsAsking number before now
+
+-- What holds where it arrives can be weakened.
+weaken : {image : Image} {First Then : Registers → Type 0} {s : Registers}
+    → ((now : Registers) → First now → Then now)
+    → Quietly arm64_chip image First s
+    → Quietly arm64_chip image Then s
+weaken less (settles there) = settles (less _ there)
+weaken less (waits may keeps after) =
+    waits may keeps (λ readable writable bytes left step. weaken less (after readable writable bytes left step))
+
+pub asks : {image : Image} {number : ℕ} {before : Registers}
+    → Served number
+    → IsThere image before.pc (call number)
+    → before.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtCall image number before) before
+asks {before = before} served there fits =
+    weaken (λ now asking. record { is_served = served; is_there = there; fits = fits; is_asking = asking })
+      (comes-to-ask before served there fits)
+
+-- ## The `svc`
+
+call-there : {number : ℕ} → Served number → get_elem? (words_of_call number) (words_before number) ≡ some call_word
+call-there Served.opens = refl
+call-there Served.makes_pipe = refl
+call-there Served.gives_status = refl
+call-there Served.gives_status_of_path = refl
+call-there (Served.plain own words before _ _ _ _) =
+    (λ i. get_elem? (words i) (before i))
+
+pub is-request : {image : Image} {number : ℕ} {before now : Registers}
+    → AtCall image number before now
+    → (now.pc % 4 ≡ 0) × HasWord image now.pc call_word × (reg now 8 % 2 ^ 32 ≡ own_of number)
+is-request {image} {number} at =
+    let asking = at.is_asking in
+    (asking.is_aligned,
+     subst⁻¹ (λ pc. HasWord image pc call_word) asking.is_at
+       (at.is_there.is_word (words_before number) call_word (call-there at.is_served)),
+     omega (asking.has_number))
+
+-- ## The arguments
+
+reads : (now : Registers) (index : ℕ) → index < 6 → reg now index ≡ value now index
+reads now index few =
+    let isn't_31 : eqb index 31 ≡ false = (eqb-eq-false_iff _ _).1 (λ same. omega (same, few)) in
+    rw isn't_31 refl
+
+-- Which calls have no form of their own.
+is-plain-form : (number : ℕ) → is_plain (own_of number) ≡ true → form_of number ≡ Form.plain
+unfolding same
+is-plain-form number plainly =
+    cond-split (eqb number 257) (λ is. never 257 is refl) λ not_257.
+    cond-split (eqb number 293) (λ is. never 293 is refl) λ not_293.
+    cond-split (eqb number 5) (λ is. never 5 is refl) λ not_5.
+    cond-split (eqb number 262) (λ is. never 262 is refl) λ not_262.
+    rw (not_257, not_293, not_5, not_262) refl
+  where
+    never : {P : Type 0} (k : ℕ) → eqb number k ≡ true → is_plain (own_of k) ≡ false → P
+    never k is isn't =
+        absurd (false≢true (sym isn't ∙ subst (λ n. is_plain (own_of n) ≡ true) ((eqb-eq-true_iff number k).0 is) plainly))
+
+-- And none of ARM64's four that Linux gets another argument for.
+kept : (own : ℕ) (s : Registers) (index : ℕ) → is_plain own ≡ true → asked own s index ≡ argument s index
+kept own s index plainly =
+    cond-split (eqb own 56) (λ is. absurd (false≢true (rw is at plainly))) λ not_56.
+    cond-split (eqb own 59) (λ is. absurd (false≢true (rw (not_56, is) at plainly))) λ not_59.
+    cond-split (eqb own 79) (λ is. absurd (false≢true (rw (not_56, not_59, is) at plainly))) λ not_79.
+    cond-split (eqb own 80) (λ is. absurd (false≢true (rw (not_56, not_59, not_79, is) at plainly))) λ not_80.
+    rw (not_56, not_59, not_80, not_79) refl
+
+pub passes : {image : Image} {number : ℕ} {before now : Registers}
+    → AtCall image number before now
+    → (index : ℕ) → index < operands number
+    → passed (form_of number) now index ≡ argument before index
+passes {number = number} {before} {now} at = by at.is_served at.is_asking
+  where
+    at-most-six : (n index : ℕ) → index < operands n → index < 6
+    at-most-six n index few = cond-split (eqb n 5)
+        (λ is.
+          let two : index < 2 = rw is at few in
+          omega two)
+        (λ isn't. cond-split (eqb n 262)
+          (λ is.
+            let four : index < 4 = rw (isn't, is) at few in
+            omega four)
+          (λ other.
+            let six : index < 6 = rw (isn't, other) at few in
+            six))
+
+    by : {n : ℕ} → Served n → IsAsking n before now → (index : ℕ) → index < operands n
+        → passed (form_of n) now index ≡ argument before index
+    by Served.opens asking index few = cond-split (eqb index 2)
+        (λ is.
+          let it = reads now index few ∙ asking.passes index few in
+          let flagged : reg now index ≡ flags_of (argument before index) = rw is at it in
+          rw is (ap flags_of flagged ∙ flags-back (argument before index)))
+        (λ isn't.
+          let it = reads now index few ∙ asking.passes index few in
+          let plainly : reg now index ≡ argument before index = rw isn't at it in
+          rw isn't plainly)
+    by Served.makes_pipe asking index few = cond-split (eqb index 1)
+        (λ is.
+          let it = reads now index few ∙ asking.passes index few in
+          let flagged : reg now index ≡ flags_of (argument before index) = rw is at it in
+          rw is (ap flags_of flagged ∙ flags-back (argument before index)))
+        (λ isn't.
+          let it = reads now index few ∙ asking.passes index few in
+          let plainly : reg now index ≡ argument before index = rw isn't at it in
+          rw isn't plainly)
+    by Served.gives_status asking index few =
+        let early : leb 2 index ≡ false = (leb-eq-false_iff _ _).1 (omega few) in
+        let it = reads now index (omega few) ∙ asking.passes index (omega few) in
+        rw early at it
+    by Served.gives_status_of_path asking index few =
+        let early : leb 4 index ≡ false = (leb-eq-false_iff _ _).1 (omega few) in
+        let it = reads now index (omega few) ∙ asking.passes index (omega few) in
+        rw early at it
+    by {n} (Served.plain own _ _ is_own _ plainly _) asking index few =
+        let its_own : is_plain (own_of n) ≡ true = ap is_plain is_own ∙ plainly in
+        let six : index < 6 = at-most-six n index few in
+        rw (is-plain-form n its_own)
+          (reads now index six ∙ asking.passes index six ∙ kept (own_of n) before index its_own)
+
+-- The words after the `svc`, for a call without a status.
+pub resumes : {image : Image} {number : ℕ} {before now : Registers} {answer left : ℕ}
+    → AtCall image number before now
+    → status_place number before ≡ none
+    → answer < 2 ^ 64
+    → Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) (answered now answer left)
+resumes {number = number} {before} {answer = answer} {left} at no_status is_word =
+    comes-back answer left at.is_served (no-place no_status) at.is_there at.fits at.is_asking is_word
+  where
+    no-place : status_place number before ≡ none → eqb number 5 || eqb number 262 ≡ false
+    no-place nowhere = cond-split (eqb number 5)
+        (λ is. absurd (some-ne-none (argument before 1) (rw is at nowhere)))
+        (λ not_5. cond-split (eqb number 262)
+          (λ is. absurd (some-ne-none (argument before 2) (rw (not_5, is) at nowhere)))
+          (λ not_262. rw (not_5, not_262) refl))

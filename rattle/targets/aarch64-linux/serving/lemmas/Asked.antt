@@ -1,0 +1,394 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call of the world's at its `svc`:** the model of a process finds the row that MIR's reading of the program finds, and
+-- asks the world just what that says.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers
+from LinuxCalls.Table use Form, Row, rows
+from LinuxProcess.Process use
+    All, CanLend as ModelLends, Process, Readable, Writable, argument as passed, asked_by, call_in, has_right,
+    keeps_rules, reading_of
+from MacosProcess.Calls use Reading, nothing_read, typed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_kernel.specs.Shown use Shown, as_transfer, is_path
+from Rattle.linux_kernel.specs.Transfers use
+    allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Lemmas.Finding use both
+from Rattle.linux_serving.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
+from Rattle.linux_serving.specs.Serving use CanLend, Holds, form_of, operands, own_number
+from Rattle.runtime.specs.Kernel use same
+from RattleCallTable.Abi.Sysno use number
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use any, find
+from RattleLinux.Proofs use call_table
+from RattleLinux.SystemCalls use Entry, kinds_named, may_take, meaning
+from RattleLinux.Translation use keeps_apart
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, request_for, sent_from
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, map, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The table of calls
+
+-- x86-64's number for a row.
+abbrev pub x86_of : Row → ℕ
+x86_of r = elim (entry_of r) [ some it ↦ number it.1 | none ↦ 0 ]
+
+abbrev is_known : Row → Bool
+is_known r = elim (entry_of r) [ some _ ↦ true | none ↦ false ]
+
+-- And for ARM64's number, by the first row that has it.
+abbrev theirs : (own : ℕ) → ℕ
+theirs own = elim (find (λ (r : Row). eqb r.number own) rows) [ some r ↦ x86_of r | none ↦ 0 ]
+
+abbrev same_form : Form → Form → Bool
+same_form Form.plain Form.plain = true
+same_form (Form.opens a) (Form.opens b) = eqb a b
+same_form Form.gives_status Form.gives_status = true
+same_form _ _ = false
+
+same-form : (a b : Form) → same_form a b ≡ true → a ≡ b
+same-form Form.plain Form.plain _ = refl
+same-form (Form.opens a) (Form.opens b) is = ap Form.opens ((eqb-eq-true_iff a b).0 is)
+same-form Form.gives_status Form.gives_status _ = refl
+same-form Form.plain (Form.opens _) never = absurd (false≢true never)
+same-form Form.plain Form.gives_status never = absurd (false≢true never)
+same-form (Form.opens _) Form.plain never = absurd (false≢true never)
+same-form (Form.opens _) Form.gives_status never = absurd (false≢true never)
+same-form Form.gives_status Form.plain never = absurd (false≢true never)
+same-form Form.gives_status (Form.opens _) never = absurd (false≢true never)
+
+-- What each row keeps to: the runtime asks by its number and in its form, no other of x86-64's calls has that number, and all
+-- its operands are among those that the runtime passes on.
+abbrev is_fit : Row → Bool
+is_fit r =
+    is_known r && eqb (own_number (x86_of r)) r.number && eqb (theirs r.number) (x86_of r)
+    && same_form (form_of (x86_of r)) r.form && are_near (length (kinds_named r.name)) (kinds_named r.name)
+    && leb (length (kinds_named r.name)) (operands (x86_of r))
+
+all-fit : all rows is_fit ≡ true
+unfolding all are_near same call_table
+all-fit = refl
+
+pub record IsFit (r : Row) : Type 0 where
+  pub is_known : is_known r ≡ true
+  pub is_asked_by : own_number (x86_of r) ≡ r.number
+  pub is_only : theirs r.number ≡ x86_of r
+  pub has_form : form_of (x86_of r) ≡ r.form
+  pub are_near : are_near (length (kinds_named r.name)) (kinds_named r.name) ≡ true
+  pub are_passed : length (kinds_named r.name) ≤ operands (x86_of r)
+
+fit : (r : Row) → is_fit r ≡ true → IsFit r
+fit r is =
+    let (t4, passes) = both is in
+    let (t3, near) = both t4 in
+    let (t2, form) = both t3 in
+    let (t1, only) = both t2 in
+    let (known, asked) = both t1 in
+    record {
+      is_known = known;
+      is_asked_by = (eqb-eq-true_iff _ _).0 asked;
+      is_only = (eqb-eq-true_iff _ _).0 only;
+      has_form = same-form _ _ form;
+      are_near = near;
+      are_passed = (leb-eq-true_iff _ _).0 passes;
+    }
+
+-- A row is for the call that has its number of x86-64's.
+for-its-own : (wanted : ℕ) (r : Row) → is_for wanted r ≡ true → x86_of r ≡ wanted
+for-its-own wanted r = by-entry (entry_of r)
+  where
+    by-entry : (it : Option Entry)
+        → elim it [ some entry ↦ eqb (number entry.1) wanted | none ↦ false ] ≡ true
+        → elim it [ some entry ↦ number entry.1 | none ↦ 0 ] ≡ wanted
+    by-entry (some entry) is = (eqb-eq-true_iff _ _).0 is
+    by-entry none never = absurd (false≢true never)
+
+is-for : (wanted : ℕ) (r : Row) → is_known r ≡ true → x86_of r ≡ wanted → is_for wanted r ≡ true
+is-for wanted r = by-entry (entry_of r)
+  where
+    by-entry : (it : Option Entry)
+        → elim it [ some _ ↦ true | none ↦ false ] ≡ true
+        → elim it [ some entry ↦ number entry.1 | none ↦ 0 ] ≡ wanted
+        → elim it [ some entry ↦ eqb (number entry.1) wanted | none ↦ false ] ≡ true
+    by-entry (some entry) _ same_number = (eqb-eq-true_iff _ _).1 same_number
+    by-entry none never _ = absurd (false≢true never)
+
+-- Some row is for it, so ARM64's number leads back to it.
+leads-back : (wanted : ℕ) (list : List Row) → all list is_fit ≡ true → any (is_for wanted) list ≡ true
+    → theirs (own_number wanted) ≡ wanted
+unfolding all
+leads-back _ [] _ never = absurd (false≢true never)
+leads-back wanted (r ∷ rest) fits has =
+    let (first, others) = both {a = is_fit r} fits in
+    cond-split (is_for wanted r)
+      (λ here.
+        let it = fit r first in
+        let is = for-its-own wanted r here in
+        ap (λ n. theirs (own_number n)) (sym is) ∙ ap theirs it.is_asked_by ∙ it.is_only ∙ is)
+      (λ not_here. leads-back wanted rest others (rw not_here at has))
+
+-- The model and MIR's reading look at the same rows.
+same-rows : (wanted : ℕ) (r : Row) → has_row wanted ≡ true → IsFit r → is_for wanted r ≡ eqb r.number (own_number wanted)
+same-rows wanted r has it = cond-split (is_for wanted r)
+    (λ yes.
+      let own : r.number ≡ own_number wanted = sym it.is_asked_by ∙ ap own_number (for-its-own wanted r yes) in
+      yes ∙ sym ((eqb-eq-true_iff _ _).1 own))
+    (λ no. cond-split (eqb r.number (own_number wanted))
+      (λ yes.
+        let own = (eqb-eq-true_iff _ _).0 yes in
+        let is : x86_of r ≡ wanted = sym it.is_only ∙ ap theirs own ∙ leads-back wanted rows all-fit has in
+        absurd (false≢true (sym no ∙ is-for wanted r it.is_known is)))
+      (λ also_no. no ∙ sym also_no))
+
+-- ## What is found
+
+-- The model's call asks what the transfer says.
+pub record IsCall (form : Form) (bytes : Bytes) (it : Transfer) (found : Option (Row × Reading)) : Type 0 where
+  pub row : Row
+  pub read : Reading
+  pub is_found : found ≡ some (row, read)
+  pub is_request : (asked_by row read).request ≡ request_for it (sent_from bytes it)
+  pub reads : read.reads ≡ it.sent
+  pub fills : read.fills ≡ it.filled
+  pub has_form : row.form ≡ form
+
+abbrev IsPlain : Bytes → Transfer → Type 0
+IsPlain bytes it =
+    (address : ℕ) → in_ranges it.sent address ≡ true → (bytes address % 256 ≡ bytes address) × (address < 2 ^ 64)
+
+mod _ (wanted : ℕ) (before now : Registers) (bytes : Bytes) (has : has_row wanted ≡ true)
+    (passes : (index : ℕ) → index < operands wanted → passed (form_of wanted) now index ≡ argument before index) where
+  abbrev own : ℕ
+  own = own_number wanted
+
+  abbrev mine : Row → (index : ℕ) → ℕ
+  mine r = typed (kinds_named r.name) (argument before)
+
+  abbrev given : Row → (index : ℕ) → ℕ
+  given r = typed (kinds_named r.name) (passed r.form now)
+
+  same-typed : (r : Row) → IsFit r → is_for wanted r ≡ true → (index : ℕ) → index < length (kinds_named r.name)
+      → mine r index ≡ given r index
+  same-typed r it here index early =
+      let is = for-its-own wanted r here in
+      let few : index < operands wanted = subst (λ n. index < operands n) is (omega (early, it.are_passed)) in
+      let form : form_of wanted ≡ r.form = ap form_of (sym is) ∙ it.has_form in
+      ap (λ word. typed (kinds_named r.name) (λ _. word) index)
+        (sym (passes index few) ∙ ap (λ f. passed f now index) form)
+
+  abbrev picks : Row → Option Reading → (others : Option (Row × Reading)) → Option (Row × Reading)
+  picks r reading others = elim reading [ some it ↦ cond (keeps_rules r it) (some (r, it)) others | none ↦ others ]
+
+  abbrev IsSkipped : Row → Option Shown → Type 0
+  IsSkipped r (some shown) = has_its_numbers r shown.arguments ≡ false
+  IsSkipped r none = any is_path (kinds_named r.name) ≡ false
+
+  -- The rules in two parts, as MIR's reading looks at them.
+  rules-are : (r : Row) (it : Reading)
+      → keeps_rules r it
+        ≡ (has_its_numbers r it.arguments
+            && elim (entry_of r) [
+              | some entry ↦ elim (meaning entry) [
+                | some call ↦ call.accepts it.sent
+                | none ↦ false
+              ]
+              | none ↦ false
+            ]
+            && keeps_apart (kinds_named r.name) it.fills)
+  rules-are r it = by-entry (entry_of r)
+    where
+      by-entry : (entry : Option Entry)
+          → elim entry [
+              | some entry ↦
+                  may_take entry it.arguments
+                  && elim (meaning entry) [ some call ↦ call.accepts it.sent | none ↦ false ]
+                  && keeps_apart (kinds_named r.name) it.fills
+              | none ↦ false
+            ]
+            ≡ (elim entry [ some own ↦ may_take own it.arguments | none ↦ false ]
+                && elim entry [
+                  | some entry ↦ elim (meaning entry) [
+                    | some call ↦ call.accepts it.sent
+                    | none ↦ false
+                  ]
+                  | none ↦ false
+                ]
+                && keeps_apart (kinds_named r.name) it.fills)
+      by-entry (some _) = refl
+      by-entry none = refl
+
+  -- A row that MIR's reading passes over, the model passes over too.
+  passes-over : (r : Row) → IsFit r → is_for wanted r ≡ true → (others : Option (Row × Reading))
+      → IsSkipped r (shown_by r before bytes)
+      → picks r (reading_of r now bytes) others ≡ others
+  passes-over r it here others skipped =
+      go (shown_by r before bytes) (reading_of r now bytes)
+        (all_follow (length (kinds_named r.name)) (mine r) (given r) (same-typed r it here) bytes bytes (kinds_named r.name) 0
+          it.are_near omega nothing_read)
+        skipped
+    where
+      go : (shown : Option Shown) (reading : Option Reading)
+          → Follows (any is_path (kinds_named r.name)) nothing_read shown reading
+          → IsSkipped r shown
+          → picks r reading others ≡ others
+      go _ none _ _ = refl
+      go (some shown) (some read) same_numbers is_not =
+          let refused : has_its_numbers r read.arguments ≡ false = ap (has_its_numbers r) same_numbers ∙ is_not in
+          let breaks : keeps_rules r read ≡ false = rules-are r read ∙ rw refused refl in
+          rw breaks refl
+      go none (some _) has_path no_path = absurd (false≢true (sym no_path ∙ has_path))
+
+  -- And a row that decides, decides in the model.
+  decides : (r : Row) → IsFit r → is_for wanted r ≡ true → (others : Option (Row × Reading)) (shown : Shown) (it : Transfer)
+      → shown_by r before bytes ≡ some shown
+      → has_its_numbers r shown.arguments ≡ true
+      → cond (allows r bytes shown) (some (as_transfer r.name shown)) none ≡ some it
+      → IsPlain bytes it
+      → IsCall (form_of wanted) bytes it (picks r (reading_of r now bytes) others)
+  decides r fits here others shown it is_shown numbers found plain =
+      let (allowed, is_it) = by-test (allows r bytes shown) found in
+      let read : Reading = record {
+        arguments = shown.arguments;
+        sent = map (λ (part : Range). bytes_in bytes part.start part.size) shown.sent;
+        reads = shown.sent;
+        fills = shown.filled;
+      } in
+      let is_seen : (address : ℕ) → in_ranges shown.sent address ≡ true
+            → (bytes address % 256 ≡ bytes address) × (address < 2 ^ 64) =
+        λ address is_so. plain address (subst (λ (x : Transfer). in_ranges x.sent address ≡ true) is_it is_so) in
+      let is_read : reading_of r now bytes ≡ some read =
+        all_read (length (kinds_named r.name)) (mine r) (given r) (same-typed r fits here) bytes bytes (kinds_named r.name) 0
+          fits.are_near omega nothing_read shown is_shown is_seen in
+      let keeps : keeps_rules r read ≡ true = rules-are r read ∙ rw (numbers, allowed) refl in
+      record {
+        row = r;
+        read = read;
+        is_found = rw (is_read, keeps) refl;
+        is_request = ap (λ (x : Transfer). request_for x (sent_from bytes x)) is_it;
+        reads = ap (λ (x : Transfer). x.sent) is_it;
+        fills = ap (λ (x : Transfer). x.filled) is_it;
+        has_form = sym fits.has_form ∙ ap form_of (for-its-own wanted r here);
+      }
+    where
+      by-test : (test : Bool)
+          → cond test (some (as_transfer r.name shown)) none ≡ some it
+          → (test ≡ true) × (as_transfer r.name shown ≡ it)
+      by-test true is = (refl, some-injective _ _ is)
+      by-test false never = absurd (none-ne-some it never)
+
+  one-row : (r : Row) → IsFit r → is_for wanted r ≡ true
+      → (later : Option Transfer) (others : Option (Row × Reading)) (it : Transfer)
+      → IsPlain bytes it
+      → (later ≡ some it → IsCall (form_of wanted) bytes it others)
+      → (shown : Option Shown)
+      → shown_by r before bytes ≡ shown
+      → choose r bytes shown later ≡ some it
+      → IsCall (form_of wanted) bytes it (picks r (reading_of r now bytes) others)
+  one-row r fits here later others it plain goes_on (some shown) is_shown chosen =
+      let mine : Option Transfer = cond (allows r bytes shown) (some (as_transfer r.name shown)) none in
+      cond-split (has_its_numbers r shown.arguments)
+        (λ numbers.
+          decides r fits here others shown it is_shown numbers (sym (ap (λ test. cond test mine later) numbers) ∙ chosen) plain)
+        λ other.
+          subst⁻¹ (IsCall (form_of wanted) bytes it)
+            (passes-over r fits here others (subst⁻¹ (IsSkipped r) is_shown other))
+            (goes_on (sym (ap (λ test. cond test mine later) other) ∙ chosen))
+  one-row r fits here later others it plain goes_on none is_shown chosen =
+      cond-split (any is_path (kinds_named r.name))
+        (λ has_path. absurd (none-ne-some it (sym (ap (λ test. cond test none later) has_path) ∙ chosen)))
+        λ no_path.
+          subst⁻¹ (IsCall (form_of wanted) bytes it)
+            (passes-over r fits here others (subst⁻¹ (IsSkipped r) is_shown no_path))
+            (goes_on (sym (ap (λ test. cond test none later) no_path) ∙ chosen))
+
+  is-modelled : (list : List Row) → all list is_fit ≡ true → (it : Transfer)
+      → asks_in list wanted before bytes ≡ some it
+      → IsPlain bytes it
+      → IsCall (form_of wanted) bytes it (call_in list own now bytes)
+  unfolding asks_in call_in all
+  is-modelled [] _ it never _ = absurd (none-ne-some it never)
+  is-modelled (r ∷ rest) all_fit it found plain =
+      let (first, others_fit) = both {a = is_fit r} all_fit in
+      let fits = fit r first in
+      let later = asks_in rest wanted before bytes in
+      let others = call_in rest own now bytes in
+      let goes_on : later ≡ some it → IsCall (form_of wanted) bytes it others =
+        λ found_later. is-modelled rest others_fit it found_later plain in
+      cond-split (is_for wanted r)
+        (λ here.
+          let chosen : choose r bytes (shown_by r before bytes) later ≡ some it =
+            sym (ap (λ test. cond test (choose r bytes (shown_by r before bytes) later) later) here) ∙ found in
+          let numbered : eqb r.number own ≡ true = sym (same-rows wanted r has fits) ∙ here in
+          subst⁻¹ (λ test. IsCall (form_of wanted) bytes it (cond (not test) others (picks r (reading_of r now bytes) others)))
+            numbered
+            (one-row r fits here later others it plain goes_on (shown_by r before bytes) refl chosen))
+        λ not_here.
+          let found_later : later ≡ some it =
+            sym (ap (λ test. cond test (choose r bytes (shown_by r before bytes) later) later) not_here) ∙ found in
+          let not_numbered : eqb r.number own ≡ false = sym (same-rows wanted r has fits) ∙ not_here in
+          subst⁻¹ (λ test. IsCall (form_of wanted) bytes it (cond (not test) others (picks r (reading_of r now bytes) others)))
+            not_numbered (goes_on found_later)
+
+  -- **The model finds the call that MIR's reading finds.**
+  pub finds-call : (it : Transfer)
+      → transfer_asked wanted before bytes ≡ some it
+      → IsPlain bytes it
+      → IsCall (form_of wanted) bytes it (call_in rows own now bytes)
+  finds-call it found plain = is-modelled rows all-fit it found plain
+
+-- ## What it lends
+
+in-the-range : (part : Range) (i : ℕ) → i < part.size → in_range part (part.start + i) ≡ true
+in-the-range part i early =
+    let from : leb part.start (part.start + i) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let to : ltb (part.start + i) (part.start + part.size) ≡ true = (ltb-eq-true_iff _ _).1 (omega early) in
+    rw (from, to) refl
+
+-- Rights by address are rights by range.
+pub part-may : (may : (address : ℕ) → Bool) (part : Range)
+    → ((address : ℕ) → in_range part address ≡ true → (may address ≡ true) × (address < user_end))
+    → (i : ℕ) → i < part.size → may (wrap (part.start + i)) ≡ true
+part-may may part each i early =
+    let (has, low) = each (part.start + i) (in-the-range part i early) in
+    let same_place : wrap (part.start + i) ≡ part.start + i = omega low in
+    ap may same_place ∙ has
+
+all-may : (may : (address : ℕ) → Bool) (ranges : List Range)
+    → ((address : ℕ) → in_ranges ranges address ≡ true → (may address ≡ true) × (address < user_end))
+    → All (λ part. (i : ℕ) → i < part.size → may (wrap (part.start + i)) ≡ true) ranges
+all-may _ [] _ = All.none_left
+all-may may (part ∷ rest) each =
+    All.one_more
+      (part-may may part λ address inside.
+        let here : in_range part address || in_ranges rest address ≡ true = rw inside refl in each address here)
+      (all-may may rest λ address inside. each address (by-second (in_range part address) inside))
+  where
+    by-second : (first : Bool) {second : Bool} → second ≡ true → first || second ≡ true
+    by-second true _ = refl
+    by-second false is = is
+
+pub is-plain : {image : Image} {p : Process} {find : Bytes → Option Transfer}
+    → Holds image p → (lends : CanLend p find) → IsPlain p.bytes lends.transfer
+is-plain holds lends address inside =
+    let (_, low) = lends.sent address inside in
+    let small = holds.are_bytes address in
+    (omega small, omega low)
+
+pub model-lends : {p : Process} {find : Bytes → Option Transfer} (now : Registers) (lends : CanLend p find) (read : Reading)
+    → read.reads ≡ lends.transfer.sent
+    → read.fills ≡ lends.transfer.filled
+    → ModelLends (record p { registers = now }) read
+model-lends {p = p} now lends read reads fills =
+    (subst⁻¹ (All (Readable p.pages)) reads (all-may (has_right (λ it. it.read) p.pages) lends.transfer.sent lends.sent),
+     subst⁻¹ (All (Writable p.pages)) fills (all-may (has_right (λ it. it.write) p.pages) lends.transfer.filled
+       λ address inside. let (writes, _, low) = lends.filled address inside in (writes, low)))

@@ -1,0 +1,163 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From a piece's first word to the end of its service: the runtime's own calls, and the words that end the process.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Activity, IsRequest, Process, Step, shown_as, with_activity
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, call, trap, words_of
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn
+from Rattle.linux_serving.specs.Lemmas.Owning use
+    Answers, find-advice, find-claim, find-exit, find-futex, find-ignore, find-limit, find-map, find-memory, find-remap,
+    find-unmap, find-yield, has-ended
+from Rattle.linux_serving.specs.Lemmas.Rows use own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Stepping use
+    Ends, at-word, ends-step, own-step, quietly-goes, still-holds, then-goes, with_registers
+from Rattle.linux_serving.specs.Serving use Goes, Holds, Leaves, OnlyRegisters, Permits, Served, WordsRun, own_number
+from Rattle.runtime.specs.Kernel use same
+from RattleBehavior.Behavior use Status, overflowed, panicked
+from RattleFunction.Processor use Image
+from RattleThreads.Kernel use Service, ends_process
+from native.List use get_elem?
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## At least one step
+
+pub from-leaves : {Along Then : Process → Type 0} {p : Process} → Along p → Leaves Along Then p → Goes Along Then p
+from-leaves along (may, after) = Goes.goes_on along may after
+
+-- A run and then one that takes a step.
+pub leaves-then : {Along P Q : Process → Type 0} {p : Process}
+    → p.killed ≡ false
+    → Goes Along P p
+    → ((q : Process) → P q → Along q × Leaves Along Q q)
+    → Leaves Along Q p
+leaves-then _ (Goes.arrives here) more = (more _ here).1
+leaves-then alive (Goes.is_killed dead) _ = absurd (false≢true (sym alive ∙ dead))
+leaves-then _ (Goes.goes_on _ may after) more =
+    (may, λ q step. then-goes (after q step) λ r there. from-leaves (more r there).0 (more r there).1)
+
+-- ## The runtime's own calls
+
+mod _ {image : Image} (words : WordsRun image) (p : Process) where
+  own-answers : {number : ℕ} {service : Service} (now : Registers)
+      → IsOwn image p.registers service number
+      → Permits p service
+      → (asking : words.IsAsking number p.registers now) (holds : Holds image p) (active : p.activity ≡ Activity.running)
+      → Answers words number p now asking holds active (own_number number) service
+  unfolding same
+  own-answers now (IsOwn.is_map it) _ asking holds active =
+      find-map words p now holds active (λ i few. words.passes asking i few) it asking
+  own-answers now (IsOwn.is_unmap it) permits asking holds active =
+      find-unmap words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_ignore it) permits asking holds active =
+      find-ignore words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_claim probing it) permits asking holds active =
+      find-claim words p now holds active (λ i few. words.passes asking i few) probing it permits asking
+  own-answers now (IsOwn.is_yield it) _ asking holds active =
+      find-yield words p now holds active (λ i few. words.passes asking i few) it asking
+  own-answers now (IsOwn.is_remap it) permits asking holds active =
+      find-remap words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_advice it) permits asking holds active =
+      find-advice words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_limit it) permits asking holds active =
+      find-limit words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_memory it) permits asking holds active =
+      find-memory words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_futex it) permits asking holds active =
+      find-futex words p now holds active (λ i few. words.passes asking i few) it permits asking
+  own-answers now (IsOwn.is_exit it) _ asking holds active =
+      find-exit words p now holds active (λ i few. words.passes asking i few) it asking
+
+  -- The step at the `svc`.
+  own-served : {number : ℕ} {service : Service} (now : Registers)
+      → IsOwn image p.registers service number
+      → Permits p service
+      → words.IsAsking number p.registers now
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now)
+  own-served {number} {service} now is_own permits asking holds active =
+      let (aligned, has, is_number) = words.is_request asking in
+      let answers = own-answers now is_own permits asking holds active in
+      let here = with_registers p now in
+      let request : IsRequest here (own_number number) = (at-word {p = here} (still-holds now holds) aligned has, is_number) in
+      let (may, each) = own-step {p = here} active request (own-has-no-row answers.some_answer.1)
+        answers.no_report answers.some_answer in
+      (may, λ q step. elim (each q step) [
+        | inl dead ↦ Goes.is_killed dead
+        | inr done ↦ Goes.arrives (subst⁻¹ (Served words p (call number) service) done.is_after
+            (answers.each done.after done.own done.left done.is_word))
+      ])
+
+  -- From the first word to the `svc`, and then any service that takes a step there.
+  pub from-first-word : {number : ℕ} {service : Service}
+      → words.IsServed number
+      → IsThere image p.registers.pc (call number)
+      → p.registers.pc + 128 < 2 ^ 64
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → p.killed ≡ false
+      → ((now : Registers) → words.IsAsking number p.registers now
+          → Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now))
+      → Leaves (OnlyRegisters p) (Served words p (call number) service) p
+  from-first-word {number} {service} served there low holds active alive serves =
+      leaves-then alive (quietly-goes p (words.asks served there low) holds active) λ q arrived.
+        let (same, asking) = arrived in
+        (same, subst⁻¹ (Leaves (OnlyRegisters p) (Served words p (call number) service)) same (serves q.registers asking))
+
+  -- **Each of the runtime's own calls does its service.**
+  pub does-own : {number : ℕ} {service : Service}
+      → words.IsServed number
+      → IsThere image p.registers.pc (call number)
+      → p.registers.pc + 128 < 2 ^ 64
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → p.killed ≡ false
+      → IsOwn image p.registers service number
+      → Permits p service
+      → Leaves (OnlyRegisters p) (Served words p (call number) service) p
+  does-own served there low holds active alive is_own permits =
+      from-first-word served there low holds active alive λ now asking. own-served now is_own permits asking holds active
+
+  -- ## A panic and an overflow
+
+  trap-served : {word signal : ℕ} (status : Status)
+      → Ends word signal
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → IsThere image p.registers.pc (trap status)
+      → get_elem? (words_of (trap status)) 0 ≡ some word
+      → shown_as (with_activity p (Activity.signalled signal)) ≡ status
+      → Leaves (OnlyRegisters p) (Served words p (trap status) (ends_process status)) p
+  trap-served {word} status ends holds active there is_word shows =
+      let first : p.registers.pc + 4 * 0 ≡ p.registers.pc = omega in
+      let has : HasWord image p.registers.pc word =
+        subst (λ at. HasWord image at word) first (there.is_word 0 word is_word) in
+      let (may, each) = ends-step ends active (at-word {p = p} holds there.is_aligned has) in
+      (may, λ q step. elim (each q step) [
+        | inl dead ↦ Goes.is_killed dead
+        | inr same ↦ Goes.arrives (subst⁻¹ (Served words p (trap status) (ends_process status)) same
+            (Served.ends refl shows λ q step. has-ended (λ never. never) step))
+      ])
+
+  -- **The word of a panic, or of an overflow, ends the process, which shows just that.**
+  pub does-trap : (status : Status)
+      → IsThere image p.registers.pc (trap status)
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → p.killed ≡ false
+      → Leaves (OnlyRegisters p) (Served words p (trap status) (ends_process status)) p
+  does-trap panicked there holds active alive =
+      trap-served panicked Ends.panics holds active there refl (rw alive refl)
+  does-trap overflowed there holds active alive =
+      trap-served overflowed Ends.overflows holds active there refl (rw alive refl)
+  does-trap Status.running there _ _ _ = absurd (omega (there.has_words))
+  does-trap (Status.exited _) there _ _ _ = absurd (omega (there.has_words))
+  does-trap Status.crashed there _ _ _ = absurd (omega (there.has_words))
+  does-trap Status.deadlocked there _ _ _ = absurd (omega (there.has_words))

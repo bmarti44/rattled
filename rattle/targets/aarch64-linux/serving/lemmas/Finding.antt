@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which of the runtime's own services a call is, from what `linux_kernel` says of it.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ
+from Rattle.linux_kernel.specs.Kernel use service_of_call
+from Rattle.linux_kernel.specs.Services use
+    advice_service, exit_service, futex_service, ignore_service, is_probe, limit_service, map_service, memory_service,
+    probe_service, remap_service, report_service, unmap_service
+from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
+from RattleFunction.Processor use Image
+from RattleLanguage.Options use only_if
+from RattleThreads.Kernel use Service, finds_transfer, yields
+from RattleThreads.Machine use code_bytes
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+pub both : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both {a} {b} = (and-eq-true_iff a b).0
+
+-- A service that has a condition, and is there.
+pub only-some : {A : Type 0} (condition : Bool) {a b : A} → only_if condition a ≡ some b → (condition ≡ true) × (a ≡ b)
+only-some true is = (refl, some-injective _ _ is)
+only-some false {b = b} is = absurd (none-ne-some b is)
+
+-- The runtime's own calls but for a panic's message, by x86-64 Linux's number.
+pub data IsOwn (image : Image) (s : Registers) (service : Service) : (number : ℕ) → Type 0 where
+  is_map : map_service s ≡ some service → IsOwn image s service 9
+  is_unmap : unmap_service s ≡ some service → IsOwn image s service 11
+  is_ignore : ignore_service s (code_bytes image) ≡ some service → IsOwn image s service 13
+  is_claim : is_probe s ≡ true → probe_service s ≡ some service → IsOwn image s service 14
+  is_yield : some yields ≡ some service → IsOwn image s service 24
+  is_remap : remap_service s ≡ some service → IsOwn image s service 25
+  is_advice : advice_service s ≡ some service → IsOwn image s service 28
+  is_limit : limit_service s ≡ some service → IsOwn image s service 97
+  is_memory : memory_service s ≡ some service → IsOwn image s service 99
+  is_futex : futex_service s ≡ some service → IsOwn image s service 202
+  is_exit : exit_service s ≡ some service → IsOwn image s service 231
+
+-- The others ask the world.
+pub data IsAsked (s : Registers) (service : Service) : (number : ℕ) → Type 0 where
+  is_report : report_service s ≡ some service → IsAsked s service 328
+  is_row : {number : ℕ}
+      → has_row number ≡ true
+      → finds_transfer (transfer_asked number s) ≡ service
+      → IsAsked s service number
+
+-- What is left when the first of the tests is taken.
+abbrev opened : Option (Option Service) → (last : Option Service) → Option Service
+opened found last = elim found [ some service ↦ service | none ↦ last ]
+
+chosen : {P : Type 0} (test : Bool) {here : Option Service} {rest : Option (Option Service)} {last : Option Service}
+    {service : Service}
+    → opened (cond test (some here) rest) last ≡ some service
+    → (test ≡ true → here ≡ some service → P)
+    → (opened rest last ≡ some service → P)
+    → P
+chosen true found this _ = this refl found
+chosen false found _ others = others found
+
+pub which : (image : Image) (s : Registers) (number : ℕ) {service : Service}
+    → service_of_call image number s ≡ some service
+    → IsOwn image s service number ⊎ IsAsked s service number
+which image s number {service} found =
+    chosen (eqb number 9) found (λ is it. own 9 is (IsOwn.is_map it)) λ found.
+    chosen (eqb number 11) found (λ is it. own 11 is (IsOwn.is_unmap it)) λ found.
+    chosen (eqb number 13) found (λ is it. own 13 is (IsOwn.is_ignore it)) λ found.
+    chosen (eqb number 14 && is_probe s) found
+      (λ is it. own 14 (both is).0 (IsOwn.is_claim (both {a = eqb number 14} is).1 it)) λ found.
+    chosen (eqb number 24) found (λ is it. own 24 is (IsOwn.is_yield it)) λ found.
+    chosen (eqb number 25) found (λ is it. own 25 is (IsOwn.is_remap it)) λ found.
+    chosen (eqb number 28) found (λ is it. own 28 is (IsOwn.is_advice it)) λ found.
+    chosen (eqb number 97) found (λ is it. own 97 is (IsOwn.is_limit it)) λ found.
+    chosen (eqb number 99) found (λ is it. own 99 is (IsOwn.is_memory it)) λ found.
+    chosen (eqb number 202) found (λ is it. own 202 is (IsOwn.is_futex it)) λ found.
+    chosen (eqb number 231) found (λ is it. own 231 is (IsOwn.is_exit it)) λ found.
+    chosen (eqb number 328) found
+      (λ is it. inr (subst⁻¹ (IsAsked s service) ((eqb-eq-true_iff number 328).0 is) (IsAsked.is_report it))) λ found.
+    let (has, same) = only-some (has_row number) found in
+    inr (IsAsked.is_row has same)
+  where
+    own : (k : ℕ) → eqb number k ≡ true → IsOwn image s service k → IsOwn image s service number ⊎ IsAsked s service number
+    own k is it = inl (subst⁻¹ (IsOwn image s service) ((eqb-eq-true_iff number k).0 is) it)

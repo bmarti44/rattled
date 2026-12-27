@@ -1,0 +1,391 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `fstat` and `newfstatat`: Linux writes ARM64's status into the call's buffer, and then the runtime's words make x86-64's of it,
+-- which is what the reply shows.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, stored, wrap
+from Arm64.State use Registers
+from Arm64.Traps use aligns
+from LinuxCalls.Table use Form, Row, field, status_of
+from LinuxProcess.Process use
+    Activity, MayAccess, Process, Readable, Writable, Wrote, has_right, has_tag, is_sure, needs_more
+from MacosProcess.Calls use bytes_at, filled_in, received_fit, typed, written
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess as ChipMayAccess, arm64_chip, is_in_build
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use Runs
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_kernel.specs.Shown use Shown, number as shown_number, show_all, then_after
+from Rattle.linux_kernel.specs.Transfers use allows, asks_in, choose, has_its_numbers, shown_by, transfer_asked
+from Rattle.linux_serving.specs.Lemmas.Asked use part-may
+from Rattle.linux_serving.specs.Lemmas.Bridge use
+    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
+from Rattle.linux_serving.specs.Lemmas.Fills use all-same, written-after, written-before, written-is
+from Rattle.linux_serving.specs.Lemmas.Stepping use executed, one-step
+from Rattle.linux_serving.specs.Serving use Goes, Holds, OnlyWrites
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all as all_of
+from RattleLinux.Proofs use call_table
+from RattleLinux.SystemCalls use kinds_named
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Transfer, filled_with, fits_buffers
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, length-take_of_le, replicate, take
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], all, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The buffer that the two calls fill
+
+abbrev for_file : Row
+for_file = record { name = "fstat"; number = 80; form = Form.gives_status }
+
+abbrev for_path : Row
+for_path = record { name = "newfstatat"; number = 79; form = Form.gives_status }
+
+chosen : (r : Row) (bytes : Bytes) (shown : Option Shown) (it : Transfer)
+    → choose r bytes shown none ≡ some it
+    → (own : Shown) × (shown ≡ some own) × (own.filled ≡ it.filled)
+chosen r bytes (some own) it is = (own, refl, by (has_its_numbers r own.arguments) (allows r bytes own) is)
+  where
+    by : (fits allowed : Bool) {asked : Transfer}
+        → cond fits (cond allowed (some asked) none) none ≡ some it
+        → asked.filled ≡ it.filled
+    by true true is = ap (λ (x : Transfer). x.filled) (some-injective _ _ is)
+    by true false never = absurd (none-ne-some it never)
+    by false _ never = absurd (none-ne-some it never)
+chosen r bytes none it is = absurd (never _ is)
+  where
+    never : (test : Bool) {A : Type 0} {own : A} → cond test none none ≡ some own → ⊥
+    never true is = none-ne-some _ is
+    never false is = none-ne-some _ is
+
+pub fills-of-file : (s : Registers) (bytes : Bytes) (it : Transfer)
+    → transfer_asked 5 s bytes ≡ some it
+    → it.filled ≡ [ range (argument s 1) 144 ]
+unfolding asks_in show_all call_table
+fills-of-file s bytes it is =
+    let (own, is_own, same) = chosen for_file bytes (shown_by for_file s bytes) it is in
+    sym same ∙ sym (ap (λ (x : Shown). x.filled) (some-injective _ _ is_own))
+
+-- The path may have no end, and then nothing is asked.
+past-path : (first rest own : Shown) (place : ℕ) (size : Option ℕ)
+    → then_after (some first)
+        (then_after
+          (elim size [ some n ↦ some (record { arguments = []; sent = [ range place n ]; filled = [] }) | none ↦ none ])
+          (some rest))
+      ≡ some own
+    → own.filled ≡ first.filled ++ rest.filled
+past-path _ _ _ _ (some _) is = sym (ap (λ (x : Shown). x.filled) (some-injective _ _ is))
+past-path _ _ own _ none never = absurd (none-ne-some own never)
+
+pub fills-of-path : (s : Registers) (bytes : Bytes) (it : Transfer)
+    → transfer_asked 262 s bytes ≡ some it
+    → it.filled ≡ [ range (argument s 2) 144 ]
+unfolding asks_in show_all call_table
+fills-of-path s bytes it is =
+    let (own, is_own, same) = chosen for_path bytes (shown_by for_path s bytes) it is in
+    let file : Shown = shown_number (typed (kinds_named for_path.name) (argument s) 0) in
+    sym same ∙ past-path file _ own _ _ is_own
+
+-- ## The two statuses
+
+-- Each part of ARM64's has its length.
+append-length : {xs ys : List ℕ} {n m : ℕ} → length xs ≡ n → length ys ≡ m → length (xs ++ ys) ≡ n + m
+append-length {xs} {ys} first rest = omega (length-append xs ys, first, rest)
+
+pub status-length : (it : List ℕ) → length it ≡ 128 → length (status_of it) ≡ 144
+status-length it whole =
+    let l1 = append-length (part 0 16 omega) (part 20 4 omega) in
+    let l2 = append-length l1 (no-more 4) in
+    let l3 = append-length l2 (part 16 4 omega) in
+    let l4 = append-length l3 (part 24 4 omega) in
+    let l5 = append-length l4 (part 28 4 omega) in
+    let l6 = append-length l5 (no-more 4) in
+    let l7 = append-length l6 (part 32 8 omega) in
+    let l8 = append-length l7 (part 48 8 omega) in
+    let l9 = append-length l8 (part 56 4 omega) in
+    let l10 = append-length l9 (no-more 4) in
+    let l11 = append-length l10 (part 64 64 omega) in
+    append-length l11 (no-more 16)
+  where
+    no-more : (n : ℕ) → length (replicate {A = ℕ} n 0) ≡ n
+    no-more n = length-replicate n 0
+
+    part : (start size : ℕ) → start + size ≤ 128 → length (field it start size) ≡ size
+    part start size fits =
+        length-take_of_le size (drop start it) (omega (length-drop start it, whole, fits))
+
+abbrev AreBytes : List ℕ → Type 0
+AreBytes list = all list (λ n. ltb n 256) ≡ true
+
+bytes-append : (xs ys : List ℕ) → AreBytes xs → AreBytes ys → AreBytes (xs ++ ys)
+unfolding all
+bytes-append [] _ _ others = others
+bytes-append (x ∷ xs) ys these others =
+    let (first, rest) = (and-eq-true_iff _ _).0 these in
+    (and-eq-true_iff _ _).1 (first, bytes-append xs ys rest others)
+
+bytes-take : (n : ℕ) (xs : List ℕ) → AreBytes xs → AreBytes (take n xs)
+unfolding all
+bytes-take zero _ _ = refl
+bytes-take (suc _) [] _ = refl
+bytes-take (suc n) (x ∷ xs) these =
+    let (first, rest) = (and-eq-true_iff _ _).0 these in
+    (and-eq-true_iff _ _).1 (first, bytes-take n xs rest)
+
+bytes-drop : (n : ℕ) (xs : List ℕ) → AreBytes xs → AreBytes (drop n xs)
+unfolding all
+bytes-drop zero _ these = these
+bytes-drop (suc _) [] _ = refl
+bytes-drop (suc n) (x ∷ xs) these = bytes-drop n xs ((and-eq-true_iff _ _).0 these).1
+
+zeros : (n : ℕ) → AreBytes (replicate {A = ℕ} n 0)
+unfolding all replicate
+zeros zero = refl
+zeros (suc n) = zeros n
+
+pub status-bytes : (it : List ℕ) → AreBytes it → AreBytes (status_of it)
+status-bytes it these =
+    let b1 = bytes-append _ _ (part 0 16) (part 20 4) in
+    let b2 = bytes-append _ _ b1 (zeros 4) in
+    let b3 = bytes-append _ _ b2 (part 16 4) in
+    let b4 = bytes-append _ _ b3 (part 24 4) in
+    let b5 = bytes-append _ _ b4 (part 28 4) in
+    let b6 = bytes-append _ _ b5 (zeros 4) in
+    let b7 = bytes-append _ _ b6 (part 32 8) in
+    let b8 = bytes-append _ _ b7 (part 48 8) in
+    let b9 = bytes-append _ _ b8 (part 56 4) in
+    let b10 = bytes-append _ _ b9 (zeros 4) in
+    let b11 = bytes-append _ _ b10 (part 64 64) in
+    bytes-append _ _ b11 (zeros 16)
+  where
+    part : (start size : ℕ) → AreBytes (field it start size)
+    part start size = bytes-take size (drop start it) (bytes-drop start it these)
+
+-- What was written is there to read.
+read-back : (it : List ℕ) (place : ℕ) (bytes : Bytes)
+    → place + length it < 2 ^ 64
+    → AreBytes it
+    → bytes_at (length it) place (written it place bytes) ≡ it
+unfolding all bytes_at written stored
+read-back [] _ _ _ _ = refl
+read-back (x ∷ rest) place bytes low these =
+    let (small_test, others) = (and-eq-true_iff _ _).0 these in
+    let small : x < 256 = (ltb-eq-true_iff _ _).0 small_test in
+    let next : wrap (place + 1) ≡ place + 1 = omega low in
+    let here : eqb place place ≡ true = (eqb-eq-true_iff _ _).1 refl in
+    let first : stored 1 place x bytes place ≡ x = rw here (omega small) in
+    let kept : written rest (place + 1) (stored 1 place x bytes) place ≡ x =
+      written-before rest (place + 1) (stored 1 place x bytes) place omega (omega low) ∙ first in
+    let more = read-back rest (place + 1) (stored 1 place x bytes) (omega low) others in
+    let byte : x % 256 ≡ x = omega small in
+    rw (next, kept, more, byte) refl
+
+mod _ (place answer : ℕ) (received wrote : List (List ℕ)) (bytes now : Bytes) (low : place + 144 ≤ user_end) where
+  abbrev buffer : Range
+  buffer = range place 144
+
+  abbrev translated : Bytes
+  translated = cond (eqb answer 0) (written (status_of (bytes_at 128 place now)) place now) now
+
+  -- What Linux wrote, once it is x86-64's, is what the reply shows.
+  pub record IsShown : Type 0 where
+    pub fits : fits_buffers [ buffer ] received ≡ true
+    pub is : (address : ℕ) → translated address ≡ filled_with [ buffer ] received bytes address
+
+  pub is-shown :
+      Wrote Form.gives_status answer received wrote
+      → received_fit [ buffer ] wrote ≡ true
+      → filled_in [ buffer ] wrote bytes ≡ some now
+      → (fits_buffers [ buffer ] wrote ≡ true) × (now ≡ filled_with [ buffer ] wrote bytes)
+      → IsShown
+  unfolding filled_in
+  is-shown (inl (is_zero, it, size, is_received, is_wrote)) fit filled _ =
+      let whole : length it ≡ 128 = size in
+      let fit_it : received_fit [ buffer ] [ it ] ≡ true = rw is_wrote at fit in
+      let these : AreBytes it = ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 fit_it).0).1 in
+      let status_size : length (status_of it) ≡ 144 = status-length it whole in
+      let status_low : place + length (status_of it) ≤ 2 ^ 64 = omega (status_size, low) in
+      let not_long : ltb 144 (length it) ≡ false = (ltb-eq-false_iff _ _).1 (omega whole) in
+      let filled_it : filled_in [ buffer ] [ it ] bytes ≡ some now = rw is_wrote at filled in
+      let there : written it place bytes ≡ now =
+        some-injective _ _ (sym (ap (λ test. cond test none (some (written it place bytes))) not_long) ∙ filled_it) in
+      let same : bytes_at 128 place now ≡ it =
+        ap (bytes_at 128 place) (sym there) ∙ ap (λ n. bytes_at n place (written it place bytes)) (sym whole)
+        ∙ read-back it place bytes (omega (whole, low)) these in
+      let is_translated : translated ≡ written (status_of it) place now =
+        ap (λ n. cond (eqb n 0) (written (status_of (bytes_at 128 place now)) place now) now) is_zero
+        ∙ ap (λ list. written (status_of list) place now) same in
+      record {
+        fits =
+          let short : leb (length (status_of it)) 144 ≡ true = (leb-eq-true_iff _ _).1 (omega status_size) in
+          subst⁻¹ (λ r. fits_buffers [ buffer ] r ≡ true) is_received
+            (ap (λ test. test && all_of (λ n. ltb n 256) (status_of it) && true) short
+              ∙ ap (λ test. test && true) (sym (all-same (status_of it))
+                  ∙ status-bytes it these));
+        is = λ address.
+          let shape = written-is (status_of it) place now status_low (status-bytes it these) in
+          let after : translated address
+                ≡ cond (in_range (range place (length (status_of it))) address)
+                    (get_or (status_of it) (address - place) 0) (now address) =
+            ap (λ (b : Bytes). b address) (is_translated ∙ shape) in
+          after
+          ∙ cond-split (in_range (range place (length (status_of it))) address)
+              (λ inside. rw (is_received, inside) refl)
+              (λ outside.
+                let far : in_range (range place 144) address ≡ false =
+                  ap (λ n. in_range (range place n) address) (sym status_size) ∙ outside in
+                let untouched : now address ≡ bytes address =
+                  ap (λ (b : Bytes). b address) (sym there) ∙ apart it address whole far in
+                rw (is_received, outside) untouched);
+      }
+    where
+      apart : (it : List ℕ) (address : ℕ) → length it ≡ 128 → in_range (range place 144) address ≡ false
+          → written it place bytes address ≡ bytes address
+      apart it address whole far =
+          cond-split (leb place address)
+            (λ above.
+              let past : ltb address (place + 144) ≡ false = rw above at far in
+              let beyond : place + 144 ≤ address = (ltb-eq-false_iff _ _).0 past in
+              written-after it place bytes address (omega (beyond, whole)) (omega (whole, low)))
+            (λ below. written-before it place bytes address ((leb-eq-false_iff _ _).0 below) (omega (whole, low)))
+  is-shown (inr (is_error, is_wrote, _)) _ _ (fits, there) =
+      let not_zero : eqb answer 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ is. omega (is, is_error)) in
+      record {
+        fits = subst (λ r. fits_buffers [ buffer ] r ≡ true) is_wrote fits;
+        is = λ address.
+          ap (λ (test : Bool). cond test (written (status_of (bytes_at 128 place now)) place now) now address) not_zero
+          ∙ ap (λ (b : Bytes). b address) there
+          ∙ ap (λ r. filled_with [ buffer ] r bytes address) is_wrote;
+      }
+
+-- ## Runs that read and write the buffer
+
+abbrev pub with_cpu : Process → Cpu Registers → Process
+with_cpu p cpu = record p { registers = cpu.registers; bytes = cpu.bytes }
+
+-- In a build whose loads are plain, no instruction needs more than the model says of a processor.
+has-no-need : (i : Instr) → ORDERS_LOADS ≡ false → is_in_build i ≡ true → needs_more i ≡ false
+has-no-need (Instr.ldapur _ _ _ _) plainly is = absurd (false≢true (sym plainly ∙ is))
+has-no-need _ _ _ = refl
+
+mod _ {image : Image} (plainly : ORDERS_LOADS ≡ false) (base : Process) (part : Range)
+    (rights : (address : ℕ) → in_range part address ≡ true
+      → (has_right (λ it. it.write) base.pages address ≡ true) × (has_right (λ it. it.read) base.pages address ≡ true)
+        × (address < user_end))
+    (holds : Holds image base) (active : base.activity ≡ Activity.running) where
+  abbrev mine : (address : ℕ) → Bool
+  mine = in_range part
+
+  -- What stays so on the way.
+  pub record Keeps (cpu : Cpu Registers) : Type 0 where
+    pub are_bytes : (address : ℕ) → cpu.bytes address < 256
+    pub keeps_others : (address : ℕ) → mine address ≡ false → cpu.bytes address ≡ base.bytes address
+
+  still-there : (cpu : Cpu Registers) → Keeps cpu → Holds image (with_cpu base cpu)
+  still-there cpu keeps = record {
+    are_bytes = keeps.are_bytes;
+    has_byte = λ address byte there.
+        let (is_byte, reads, no_write, kept, low) = holds.has_byte address byte there in
+        let outside : mine address ≡ false =
+          cond-split (mine address)
+            (λ inside. absurd (false≢true (sym no_write ∙ (rights address inside).0)))
+            (λ out. out) in
+        (keeps.keeps_others address outside ∙ is_byte, reads, no_write, kept, low);
+    is_code = holds.is_code;
+  }
+
+  -- An access that the processor may make, the pages allow.
+  reads-part : (address size : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
+      → Readable base.pages (range address size)
+  reads-part address size each =
+      part-may (has_right (λ it. it.read) base.pages) (range address size) λ at inside.
+        let (above, below) = (and-eq-true_iff _ _).0 inside in
+        let (_, reads, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
+        (reads, low)
+
+  writes-part : (address size : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
+      → Writable base.pages (range address size)
+  writes-part address size each =
+      part-may (has_right (λ it. it.write) base.pages) (range address size) λ at inside.
+        let (above, below) = (and-eq-true_iff _ _).0 inside in
+        let (writes, _, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
+        (writes, low)
+
+  -- What its access has to be for a step.
+  record Suits (i : Instr) (s : Registers) (made : Option Access) : Type 0 where
+    is_aligned : elim made [ some it ↦ aligns i s it && not (has_tag it) | none ↦ true ] ≡ true
+    may : MayAccess base.pages made
+    stays : (address : ℕ) → mine address ≡ false → reaches made address ≡ false
+
+  no-tag : (address size : ℕ) → 0 < size
+      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
+      → leb (2 ^ 56) address ≡ false
+  no-tag address size some_byte each =
+      let (_, _, low) = rights address (each address omega (omega some_byte)) in
+      (leb-eq-false_iff _ _).1 (omega low)
+
+  beyond : (address size at : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
+      → mine at ≡ false
+      → leb address at && ltb at (address + size) ≡ false
+  beyond address size at each out =
+      cond-split (leb address at && ltb at (address + size))
+        (λ inside.
+          let (above, below) = (and-eq-true_iff _ _).0 inside in
+          absurd (false≢true (sym out ∙ each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below))))
+        (λ outside. outside)
+
+  suits : (i : Instr) (s : Registers) (made : Option Access)
+      → has_bytes made
+      → ChipMayAccess (plain mine mine) i s made
+      → Suits i s made
+  suits i s none _ _ = record { is_aligned = refl; may = tt; stays = λ _ _. refl }
+  suits i s (some (Access.reads address size)) some_byte (allowed, fits, _) = record {
+    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
+    may = reads-part address size allowed.each;
+    stays = λ _ _. refl;
+  }
+  suits i s (some (Access.writes address size)) some_byte (allowed, fits, _) = record {
+    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
+    may = writes-part address size allowed.each;
+    stays = λ at out. beyond address size at allowed.each out;
+  }
+  suits i s (some (Access.updates address size)) _ (never, _, _) = absurd never
+
+  -- What the processor does with the buffer alone, the process does.
+  pub carries-on : {Then : Cpu Registers → Type 0} (cpu : Cpu Registers)
+      → Runs arm64_chip image (plain mine mine) Then cpu
+      → Keeps cpu
+      → Goes (OnlyWrites mine base) (λ f. OnlyWrites mine base f × Holds image f × Then (record { registers = f.registers; bytes = f.bytes }))
+          (with_cpu base cpu)
+  carries-on cpu (Runs.arrives there) keeps =
+      Goes.arrives (record { same = refl; keeps_others = keeps.keeps_others }, still-there cpu keeps, there)
+  carries-on {Then} cpu (Runs.advances (i, next, allowed) after) keeps =
+      let now = with_cpu base cpu in
+      let suit = suits i cpu.registers (access_of i cpu.registers) (access-has_bytes i cpu.registers) allowed in
+      let sure : is_sure now i ≡ true =
+        rw (next.is_predictable, has-no-need i plainly next.is_in_build) suit.is_aligned in
+      let (step, only) = one-step {p = now} {i = i} (still-there cpu keeps) active next sure suit.may in
+      let left : Cpu Registers = record { registers = (executed now i).registers; bytes = (executed now i).bytes } in
+      let keeps_on : Keeps left = record {
+        are_bytes = λ at. keeps-bytes i cpu.registers cpu.bytes at keeps.are_bytes;
+        keeps_others = λ at out.
+          set_bytes-outside i cpu.registers cpu.bytes at (suit.stays at out) ∙ keeps.keeps_others at out;
+      } in
+      let rest = carries-on {Then = Then} left (after left (i, next, refl)) keeps_on in
+      Goes.goes_on (record { same = refl; keeps_others = keeps.keeps_others }) (executed now i, step) λ q went.
+        elim (only q went) [
+          | inl dead ↦ Goes.is_killed dead
+          | inr is ↦ subst⁻¹ (Goes (OnlyWrites mine base)
+              (λ f. OnlyWrites mine base f × Holds image f × Then (record { registers = f.registers; bytes = f.bytes }))) is rest
+        ]

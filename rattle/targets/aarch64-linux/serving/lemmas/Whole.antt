@@ -1,0 +1,57 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A piece does its service,** whichever it is.
+
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, call, service_of, trap, words_of
+from Rattle.linux_serving.specs.Lemmas.Calling use does-own, does-trap, from-first-word
+from Rattle.linux_serving.specs.Lemmas.Finding use which
+from Rattle.linux_serving.specs.Lemmas.Transfers use asked-served
+from Rattle.linux_serving.specs.Serving use DoesItsService, Holds, Leaves, OnlyRegisters, Permits, Served, WordsRun
+from RattleFunction.Processor use Image
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+first-word : (list : List ℕ) → 0 < length list → (word : ℕ) × (get_elem? list 0 ≡ some word)
+first-word [] never = absurd (omega never)
+first-word (word ∷ _) _ = (word, refl)
+
+-- The program's code lies where a process has its memory, so a piece can't reach the end of the address space.
+is-low : {image : Image} {p : Process} {piece : Piece}
+    → Holds image p
+    → IsThere image p.registers.pc piece
+    → p.registers.pc + 128 < 2 ^ 64
+is-low {p = p} {piece} holds there =
+    let (word, is_word) = first-word (words_of piece) there.has_words in
+    let has = there.is_word 0 word is_word in
+    let low : p.registers.pc + 4 * 0 + 0 < user_end = (holds.is_code _ (has.is_code 0 omega)).2 in
+    omega low
+
+pub does-its-service : {image : Image} (words : WordsRun image) → DoesItsService words
+does-its-service {image} words pieces p piece service map holds active alive is_piece is_service permits =
+    by piece service is_service permits (map p.registers.pc piece is_piece)
+  where
+    by : (piece : Piece) (service : Service)
+        → service_of image piece p.registers ≡ some service
+        → Permits p service
+        → IsThere image p.registers.pc piece
+        → Leaves (OnlyRegisters p) (Served words p piece service) p
+    by (call number) service is_service permits there =
+        let served = words.is_served {s = p.registers} is_service in
+        let low = is-low holds there in
+        elim (which image p.registers number is_service) [
+          | inl own ↦ does-own words p served there low holds active alive own permits
+          | inr asked ↦ from-first-word words p served there low holds active alive λ now asking.
+              asked-served words p now asked permits asking holds active
+        ]
+    by (trap status) service is_service _ there =
+        subst (λ service. Leaves (OnlyRegisters p) (Served words p (trap status) service) p)
+          (some-injective _ _ is_service)
+          (does-trap words p status there holds active alive)

@@ -1,0 +1,222 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: taken from macOS's `join` (`lemmas/Fills.antt` and `lemmas/Reply.antt`), for ARM64 Linux. An
+-- empty buffer may start anywhere.
+
+-- What a call's reply writes into the program's buffers: the process's `filled_in` is threads' `filled_with`, where the world
+-- sent bytes and no buffer wraps.
+
+from Arm64.Execute use Bytes, stored, wrap
+from LinuxProcess.Process use All
+from MacosProcess.Calls use filled_in, received_fit, written
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all as all_of, any
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use filled_with, fits_buffers, in_ranges
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use and-eq-true_iff, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], all, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- Outside the list's bytes, `written` leaves memory as it was.
+pub written-before : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → a < start → start + length got ≤ 2 ^ 64
+    → written got start b a ≡ b a
+unfolding written stored
+written-before [] start b a below fits = refl
+written-before (x ∷ []) start b a below fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    rw ne refl
+written-before (x ∷ y ∷ ys) start b a below fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    rw (next, written-before (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits), ne) refl
+
+pub written-after : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → start + length got ≤ a → start + length got ≤ 2 ^ 64
+    → written got start b a ≡ b a
+unfolding written stored
+written-after [] start b a above fits = refl
+written-after (x ∷ []) start b a above fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    rw ne refl
+written-after (x ∷ y ∷ ys) start b a above fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    rw (next, written-after (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits), ne) refl
+
+-- Inside, the list's byte.
+pub written-in : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → start ≤ a → a < start + length got
+    → start + length got ≤ 2 ^ 64 → all got (λ n. ltb n 256) ≡ true
+    → written got start b a ≡ get_or got (a - start) 0
+unfolding written stored all
+written-in [] start b a low high fits bytes = absurd omega
+written-in (x ∷ []) start b a low high fits bytes =
+    let (small_b, _) = (and-eq-true_iff _ _).0 bytes in
+    let small : x < 256 = (ltb-eq-true_iff _ _).0 small_b in
+    let is : a ≡ start = omega in
+    let here : eqb a start ≡ true = (eqb-eq-true_iff _ _).1 is in
+    let first : a - start ≡ 0 = omega is in
+    let byte : x % 256 ≡ x = omega small in
+    rw (here, first, byte) refl
+written-in (x ∷ y ∷ ys) start b a low high fits bytes =
+    let (small_b, others) = (and-eq-true_iff _ _).0 bytes in
+    let small : x < 256 = (ltb-eq-true_iff _ _).0 small_b in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    cond-split (eqb a start)
+      (λ here.
+        let is : a ≡ start = (eqb-eq-true_iff _ _).0 here in
+        let first : a - start ≡ 0 = omega is in
+        let kept = written-before (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits) in
+        let byte : x % 256 ≡ x = omega small in
+        rw (next, kept, here, first, byte) refl)
+      (λ elsewhere.
+        let ne : a ≢ start = (eqb-eq-false_iff _ _).0 elsewhere in
+        let step : a - start ≡ suc (a - (start + 1)) = omega in
+        rw (next, step, written-in (y ∷ ys) (start + 1) (stored 1 start x b) a omega omega (omega fits) others) refl)
+
+-- So it is the list over its own extent, as threads' `filled_with` writes a buffer.
+pub written-is : (got : List ℕ) (start : ℕ) (b : Bytes) → start + length got ≤ 2 ^ 64 → all got (λ n. ltb n 256) ≡ true
+    → written got start b ≡ (λ a. cond (in_range (range start (length got)) a) (get_or got (a - start) 0) (b a))
+written-is got start b fits bytes = fun_ext λ a.
+    cond-split (leb start a)
+      (λ low. cond-split (ltb a (start + length got))
+        (λ high. rw (low, high) (written-in got start b a ((leb-eq-true_iff _ _).0 low) ((ltb-eq-true_iff _ _).0 high) fits bytes))
+        (λ above. rw (low, above) (written-after got start b a ((ltb-eq-false_iff _ _).0 above) fits)))
+      (λ below. rw below (written-before got start b a ((leb-eq-false_iff _ _).0 below) fits))
+
+filled-none : (ranges : List Range) (b : Bytes) → filled_in ranges [] b ≡ some b
+unfolding filled_in
+filled-none [] b = refl
+filled-none (_ ∷ rest) b = filled-none rest b
+
+-- It ends in the address space, or it is empty.
+abbrev pub IsLow : Range → Type 0
+IsLow part = (part.size ≡ 0) ⊎ (part.start + part.size ≤ 2 ^ 64)
+
+-- One buffer's bytes.
+one-is : (got : List ℕ) (part : Range) (b : Bytes) → length got ≤ part.size → IsLow part → all got (λ n. ltb n 256) ≡ true
+    → written got part.start b
+      ≡ (λ a. cond (in_range (range part.start (length got)) a) (get_or got (a - part.start) 0) (b a))
+unfolding written
+one-is [] part b _ _ _ = fun_ext λ a.
+    let nowhere : in_range (range part.start 0) a ≡ false =
+      cond-split (leb part.start a)
+        (λ low.
+          let above : ltb a (part.start + 0) ≡ false = (ltb-eq-false_iff _ _).1 (omega ((leb-eq-true_iff _ _).0 low)) in
+          rw (low, above) refl)
+        (λ below. rw below refl) in
+    rw nowhere refl
+one-is (x ∷ rest) part b within (inl empty) _ = absurd (omega (within, empty))
+one-is (x ∷ rest) part b within (inr low) bytes = written-is (x ∷ rest) part.start b (omega (within, low)) bytes
+
+-- The process's memory after a reply is threads' `filled_with` of what it was.
+pub filled-is : (ranges : List Range) (received : List (List ℕ)) (b filled : Bytes)
+    → received_fit ranges received ≡ true
+    → All IsLow ranges
+    → filled_in ranges received b ≡ some filled
+    → filled ≡ filled_with ranges received b
+unfolding filled_in
+filled-is [] [] b filled _ _ is = sym (some-injective _ _ is)
+filled-is [] (_ ∷ _) b filled _ _ is = sym (some-injective _ _ is)
+filled-is (_ ∷ rest) [] b filled _ _ is = sym (some-injective _ _ (sym (filled-none rest b) ∙ is))
+filled-is (part ∷ parts) (got ∷ rest) b filled fit (All.one_more part_low parts_low) is =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (size_ok, bytes_ok) = (and-eq-true_iff _ _).0 front in
+    let within : length got ≤ part.size = (leb-eq-true_iff _ _).0 size_ok in
+    let not_long : ltb part.size (length got) ≡ false = (ltb-eq-false_iff _ _).1 (omega within) in
+    let shape = one-is got part b within part_low bytes_ok in
+    rw shape at (filled-is parts rest (written got part.start b) filled rest_fit parts_low (rw not_long at is))
+
+-- ## What fits
+
+pub all-same : (got : List ℕ) → all got (λ n. ltb n 256) ≡ all_of (λ n. ltb n 256) got
+unfolding all
+all-same [] = refl
+all-same (_ ∷ rest) = rw (all-same rest) refl
+
+-- What the process's world sends is what threads' machine takes.
+pub fits-both : (ranges : List Range) (received : List (List ℕ))
+    → received_fit ranges received ≡ true
+    → fits_buffers ranges received ≡ true
+fits-both [] [] _ = refl
+fits-both (_ ∷ _) [] _ = refl
+fits-both [] (_ ∷ _) never = never
+fits-both (part ∷ parts) (got ∷ rest) fit =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (size_ok, bytes_ok) = (and-eq-true_iff _ _).0 front in
+    rw (size_ok, sym (all-same got) ∙ bytes_ok, fits-both parts rest rest_fit) refl
+
+-- ## What `filled_with` leaves alone
+
+pub filled_with-outside : (parts : List Range) (received : List (List ℕ)) (old : ℕ → ℕ) (a : ℕ)
+    → fits_buffers parts received ≡ true → in_ranges parts a ≡ false → filled_with parts received old a ≡ old a
+filled_with-outside [] received old a fit out = refl
+filled_with-outside (p ∷ ps) [] old a fit out = refl
+filled_with-outside (p ∷ ps) (got ∷ rest) old a fit out =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (size_ok, _) = (and-eq-true_iff _ _).0 front in
+    let within : length got ≤ p.size = (leb-eq-true_iff _ _).0 size_ok in
+    cond-split (in_range p a)
+      (λ inside. absurd (false≢true (sym out ∙ rw inside refl)))
+      (λ not_p. cond-split (any (λ part. in_range part a) ps)
+        (λ inside. absurd (false≢true (sym out ∙ rw (not_p, inside) refl)))
+        (λ not_ps.
+          let here : in_range (range p.start (length got)) a ≡ false = cond-split (in_range (range p.start (length got)) a)
+              (λ yes.
+                let (low, high) = (and-eq-true_iff _ _).0 yes in
+                let high_n : a < p.start + length got = (ltb-eq-true_iff _ _).0 high in
+                let in_p : in_range p a ≡ true = (and-eq-true_iff _ _).1 (low, (ltb-eq-true_iff _ _).1 omega) in
+                absurd (false≢true (sym not_p ∙ in_p)))
+              (λ no. no) in
+          let new : ℕ → ℕ = λ x. cond (in_range (range p.start (length got)) x) (get_or got (x - p.start) 0) (old x) in
+          let back : new a ≡ old a = rw here refl in
+          filled_with-outside ps rest new a rest_fit not_ps ∙ back))
+
+pub get_or-byte : (got : List ℕ) (i : ℕ) → all_of (λ n. ltb n 256) got ≡ true → get_or got i 0 < 256
+get_or-byte [] i bytes = omega
+get_or-byte (x ∷ rest) zero bytes = (ltb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 bytes).0
+get_or-byte (x ∷ rest) (suc i) bytes = get_or-byte rest i ((and-eq-true_iff _ _).0 bytes).1
+
+-- Memory still holds bytes.
+pub filled-bytes : (parts : List Range) (received : List (List ℕ)) (old : ℕ → ℕ)
+    → fits_buffers parts received ≡ true → ((a : ℕ) → old a < 256)
+    → (a : ℕ) → filled_with parts received old a < 256
+filled-bytes [] received old _ small a = small a
+filled-bytes (p ∷ ps) [] old _ small a = small a
+filled-bytes (p ∷ ps) (got ∷ rest) old fit small a =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (_, bytes) = (and-eq-true_iff _ _).0 front in
+    let new : ℕ → ℕ = λ x. cond (in_range (range p.start (length got)) x) (get_or got (x - p.start) 0) (old x) in
+    let new_small : (x : ℕ) → new x < 256 = λ x.
+        cond-split (in_range (range p.start (length got)) x)
+          (λ yes. rw yes (get_or-byte got (x - p.start) bytes))
+          (λ no. rw no (small x)) in
+    filled-bytes ps rest new rest_fit new_small a
+
+-- ## Buffers that the process may lend
+
+low-part : (start size : ℕ)
+    → ((a : ℕ) → in_range (range start size) a ≡ true → a < user_end)
+    → IsLow (range start size)
+low-part start zero _ = inl refl
+low-part start (suc n) low =
+    let from : leb start (start + n) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let to : ltb (start + n) (start + suc n) ≡ true = (ltb-eq-true_iff _ _).1 omega in
+    let last : start + n < user_end = low (start + n) ((and-eq-true_iff _ _).1 (from, to)) in
+    inr (omega last)
+
+pub are-low : (parts : List Range) → ((a : ℕ) → in_ranges parts a ≡ true → a < user_end) → All IsLow parts
+are-low [] _ = All.none_left
+are-low (part ∷ rest) low =
+    All.one_more
+      (low-part part.start part.size λ a inside.
+        let here : in_range part a || in_ranges rest a ≡ true = rw inside refl in low a here)
+      (are-low rest λ a inside.
+        let here : in_range part a || in_ranges rest a ≡ true =
+          cond-split (in_range part a) (λ y. rw y refl) (λ n. rw (n, inside) refl) in
+        low a here)

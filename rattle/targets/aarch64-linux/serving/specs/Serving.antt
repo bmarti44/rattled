@@ -1,0 +1,411 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a process of ARM64 Linux does in the runtime's words that answer a call. `Kernel.antt` says which service a piece of
+-- them is. This says that the process does just that service, gets to the word after the piece, and does nothing else.
+--
+-- **A piece's run has three parts:**
+-- 1. from its first word to the `svc`. Only the thread's registers change.
+-- 2. the `svc`: one step of Linux's, or a request of the world and its reply. Only here can memory, pages, the trace and the
+--    ledger change, and only as `Does` says.
+-- 3. from the `svc` to the word after the piece. Only the thread's registers change, but for `fstat` and `newfstatat`, which
+--    then turn ARM64's status into x86-64's in the call's own buffer.
+--
+-- So all memory stays as it is, but for what a service is there to change: new pages, moved or discarded ones, and the
+-- buffers that it fills.
+--
+-- **For threads (Phase 9):** 1 and 3 speak of the registers of the thread that calls, whatever is in memory, and `Does` of
+-- the rest of the process as it is at the `svc`, not at the piece's start. With one thread the two are the same.
+--
+-- Nothing here is trusted. Who gives each premise stands beside it: **7** what the words do on the processor, **D** the file
+-- in memory, **F** the relation with the machine with threads, whose proof gives what a sound thread keeps to.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use Registers, reg, with_pc, with_reg
+from LinuxCalls.Table use Form, status_of
+from LinuxProcess.Process use
+    Activity, AreFree, Asked, MayReply, Pages, Process, Readable, Step, Writable, argument as passed, asks_world,
+    call_word, has_right, in_pages, map_pages, page_bytes, pages_for, shown_as, unmap_pages, zeroed
+from LinuxProcess.Proofs.Stack use MayClaim
+from MacosProcess.Calls use bytes_at, written
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip
+from Rattle.assembler.specs.Follows use Quietly, Runs
+from Rattle.linux_kernel.specs.Kernel use
+    IsMapOf, IsThere, Piece, Pieces, Resumes, call, service_of, service_of_call
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.runtime.specs.Kernel use calls_by
+from RattleBehavior.Behavior use Status
+from RattleBehavior.Budget use bytes_for
+from RattleDenotation.Platform use Event, Exchange
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits as fits_type, from_bits
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use
+    Service, Transfer, advises, answer_at, claims_stack, discards, ends_process, ends_thread, filled_with, finds_transfer,
+    fits_buffers, in_ranges, maps, memory_size, reads_size, remaps, request_for, sent_from, sets_up, stack_limit,
+    starts_thread, transfers, unmaps, waits, wakes, whole_pages, yields
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## Runs
+
+-- Whatever the process does next, it gets to `Then`, or the world kills it. `Along` holds of each state on the way, so that
+-- nothing shows there that isn't said here.
+pub data Goes (Along Then : Process → Type 0) : Process → Type 0 where
+  arrives : {p : Process} → Then p → Goes Along Then p
+  is_killed : {p : Process} → p.killed ≡ true → Goes Along Then p
+  goes_on : {p : Process}
+      → Along p
+      → (q : Process) × Step p q
+      → ((q : Process) → Step p q → Goes Along Then q)
+      → Goes Along Then p
+
+-- The same, and it takes at least one step.
+abbrev pub Leaves : (Along Then : Process → Type 0) → Process → Type 0
+Leaves Along Then p = ((q : Process) × Step p q) × ((q : Process) → Step p q → Goes Along Then q)
+
+-- Since `p` only the thread's registers have changed.
+abbrev pub OnlyRegisters : (p now : Process) → Type 0
+OnlyRegisters p now = now ≡ record p { registers = now.registers }
+
+-- And bytes at these addresses.
+pub record OnlyWrites (may_write : (address : ℕ) → Bool) (p now : Process) : Type 0 where
+  pub same : now ≡ record p { registers = now.registers; bytes = now.bytes }
+  pub keeps_others : (address : ℕ) → may_write address ≡ false → now.bytes address ≡ p.bytes address
+
+-- ## What has to hold at a piece
+
+-- The process holds the program's code, and nothing that the program may ask of Linux changes it. Every service leaves this as
+-- it is, which is proved here. **D** gives it at the first instruction, and **F** keeps it.
+--
+-- `image` has only the code as its bytes. The runtime's settings and the constants with pointers aren't among them, since the
+-- start fills those in. The structure that `sets_up` names is: it stands among the code.
+pub record Holds (image : Image) (p : Process) : Type 0 where
+  pub are_bytes : (address : ℕ) → p.bytes address < 256
+  pub has_byte : (address byte : ℕ) → image.bytes address ≡ some byte
+      → (p.bytes address ≡ byte)
+        × (has_right (λ it. it.read) p.pages address ≡ true)
+        × (has_right (λ it. it.write) p.pages address ≡ false)
+        × (p.can_unmap (address / page_bytes) ≡ false)
+        × (address < user_end)
+  pub is_code : (address : ℕ) → in_range image.code address ≡ true
+      → (has_right (λ it. it.execute) p.pages address ≡ true)
+        × (p.can_unmap (address / page_bytes) ≡ false)
+        × (address < user_end)
+
+abbrev pub AreItsOwn : Process → Range → Type 0
+AreItsOwn p part =
+    (address : ℕ) → in_range (whole_pages part) address ≡ true → p.can_unmap (address / page_bytes) ≡ true
+
+-- A page in use keeps this range from growing in place.
+abbrev pub IsInTheWay : Process → Range → (size address : ℕ) → Type 0
+IsInTheWay p part size address =
+    (in_range (whole_pages (range part.start size)) address ≡ true) × (end_of (whole_pages part) ≤ address)
+    × ((p.pages (address / page_bytes) ≡ none → ⊥) ⊎ (p.system (address / page_bytes) ≡ true))
+
+pub record CanLend (p : Process) (find : Bytes → Option Transfer) : Type 0 where
+  pub transfer : Transfer
+  pub is_found : find p.bytes ≡ some transfer
+  pub sent : (address : ℕ) → in_ranges transfer.sent address ≡ true
+      → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end)
+  -- The runtime's words read a status back where Linux wrote it.
+  pub filled : (address : ℕ) → in_ranges transfer.filled address ≡ true
+      → (has_right (λ it. it.write) p.pages address ≡ true) × (has_right (λ it. it.read) p.pages address ≡ true)
+        × (address < user_end)
+
+-- What the process has to give for a service, beyond what the registers say. **F** gives all of it, from what the theorem
+-- about threads says of each sound thread. Beside each stands the field of `IsSound`.
+abbrev pub Permits : Process → Service → Type 0
+Permits p (unmaps part) = AreItsOwn p part  -- `unmapping`
+Permits p (discards part) = AreItsOwn p part  -- `discarding`
+Permits p (remaps part size) =  -- `remapping`
+    AreItsOwn p part
+    × ((part.start + size ≤ user_end) ⊎ ((address : ℕ) × IsInTheWay p part size address))
+Permits p (waits address _ timeout) =  -- `futex`, and `pins` for the time
+    (address % 4 ≡ 0 → Readable p.pages (range address 4))
+    × ((place : Range) → timeout ≡ some place → Readable p.pages place)
+Permits p (finds_transfer find) = CanLend p find  -- `is_found`, `pins` and `fills`
+Permits p (sets_up settings) = Readable p.pages settings  -- `pins`
+Permits p (reads_size size place) = Writable p.pages (answer_at size place)  -- `fills`
+Permits _ (maps _) = Unit
+Permits _ (advises _) = Unit
+Permits _ (wakes _ _) = Unit
+Permits _ yields = Unit
+Permits _ (ends_process _) = Unit
+Permits p (claims_stack probe) = MayClaim p probe  -- `claims_once`
+-- With one thread, none starts and none ends. A piece never names a transfer itself.
+Permits _ starts_thread = ⊥
+Permits _ ends_thread = ⊥
+Permits _ (transfers _) = ⊥
+
+-- ## What a service does
+
+-- What becomes of the process at the `svc`, but for the thread's registers. It says in the process's terms what `KernelStep`
+-- in `threads/src/Machine.antt` says of the machine with threads. A call of the world's, a wait for ever and an end aren't
+-- here: `Served` has them.
+pub data Does (p : Process) : Service → (result : ℤ) → Process → Type 0 where
+  maps_pages : {size : ℕ} (first : ℕ)
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree p first (pages_for size)
+      → Does p (maps size) (pos (first * page_bytes)) (record p {
+            bytes = zeroed p.bytes first (pages_for size);
+            pages = map_pages p.pages first (pages_for size);
+            can_unmap = λ page. in_pages first (pages_for size) page || p.can_unmap page;
+            mapped = p.mapped + bytes_for size;
+          })
+  refuses_pages : {size : ℕ} (error : ℕ)
+      → Does p (maps size) (negsuc error) (record p {
+            mapped = p.mapped + bytes_for size;
+            refused = p.refused ++ [ size ];
+          })
+  removes_pages : {part : Range}
+      → part.start % page_bytes ≡ 0
+      → Does p (unmaps part) (pos 0) (record p {
+            pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size);
+            can_unmap = λ page. p.can_unmap page && not (in_pages (part.start / page_bytes) (pages_for part.size) page);
+            unmappings = p.unmappings + 1;
+          })
+  keeps_pages : {part : Range} (error : ℕ)
+      → Does p (unmaps part) (negsuc error) (record p { unmappings = p.unmappings + 1 })
+  moves_pages : {part : Range} {size : ℕ} (first : ℕ)
+      → part.start % page_bytes ≡ 0  -- Linux refuses any other address, though the service doesn't check it
+      → part.size ≤ size
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree (record p { pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size) }) first
+          (pages_for size)
+      → Does p (remaps part size) (pos (first * page_bytes)) (record p {
+            bytes = λ address.
+                cond (in_pages first (pages_for part.size) (address / page_bytes))
+                  (p.bytes (address - first * page_bytes + part.start))
+                  (zeroed p.bytes first (pages_for size) address);
+            pages =
+                map_pages (unmap_pages p.pages (part.start / page_bytes) (pages_for part.size)) first (pages_for size);
+            can_unmap = λ page.
+                in_pages first (pages_for size) page
+                || (p.can_unmap page && not (in_pages (part.start / page_bytes) (pages_for part.size) page));
+            mapped = p.mapped + bytes_for size;
+            unmappings = p.unmappings + 1;
+          })
+  refuses_move : {part : Range} {size : ℕ} (error : ℕ)
+      → Does p (remaps part size) (negsuc error) (record p {
+            mapped = p.mapped + bytes_for size;
+            unmappings = p.unmappings + 1;
+          })
+  takes_advice : {part : Range} (result : ℤ)
+      → Does p (advises part) result (record p { unmappings = p.unmappings + 1 })
+  -- The pages may hold anything now. In the machine with threads they are out of use from here on.
+  discards_bytes : {part : Range} (result : ℤ) (bytes : Bytes)
+      → ((address : ℕ) → bytes address < 256)
+      → ((address : ℕ) → in_range (whole_pages part) address ≡ false → bytes address ≡ p.bytes address)
+      → Does p (discards part) result (record p { bytes = bytes })
+  stops_waiting : {address expected : ℕ} {timeout : Option Range} (result : ℤ)
+      → Does p (waits address expected timeout) result p
+  wakes_nobody : {address : ℕ} {count : Option ℕ} (result : ℤ) → Does p (wakes address count) result p
+  has_yielded : Does p yields (pos 0) p
+  sets_signals : {settings : Range}
+      → Does p (sets_up settings) (pos 0) (record p { ignores_broken_pipes = true })
+  tells_limit : {place : ℕ}
+      → Does p (reads_size stack_limit place) (pos 0) (record p {
+            bytes = stored 8 (wrap (place + 8)) p.stack_limit.1 (stored 8 place p.stack_limit.0 p.bytes);
+          })
+  tells_memory : {place : ℕ} (it : List ℕ)
+      → length it ≡ 112
+      → all it (λ byte. ltb byte 256) ≡ true
+      → Does p (reads_size memory_size place) (pos 0) (record p { bytes = written it place p.bytes })
+  -- A probe always gives an error: 22 where Linux could read at the address, and 14 where it couldn't.
+  has_stack : {probe : ℕ} → p.stack_start ≤ probe → Does p (claims_stack probe) (negsuc 21) p
+  grows_stack : {probe : ℕ}
+      → probe < p.stack_start
+      → Does p (claims_stack probe) (negsuc 21) (record p {
+            bytes = zeroed p.bytes (probe / page_bytes) (p.stack_start / page_bytes - probe / page_bytes);
+            pages = map_pages p.pages (probe / page_bytes) (p.stack_start / page_bytes - probe / page_bytes);
+            stack_start = probe;
+          })
+  refuses_stack : {probe : ℕ} → Does p (claims_stack probe) (negsuc 13) p
+
+-- ## The registers
+
+-- `openat` and `pipe2` pass ARM64's flags for a file, and `fstat` and `newfstatat` give ARM64's status.
+abbrev pub form_of : (number : ℕ) → Form
+form_of number =
+    cond (eqb number 257) (Form.opens 2) (
+    cond (eqb number 293) (Form.opens 1) (
+    cond (eqb number 5 || eqb number 262) Form.gives_status Form.plain))
+
+abbrev pub operands : (number : ℕ) → ℕ
+operands number = cond (eqb number 5) 2 (cond (eqb number 262) 4 6)
+
+abbrev pub own_number : (number : ℕ) → ℕ
+own_number = calls_by (λ own _ _ _. own) 0
+
+-- The buffer for the status, if the call gives one.
+abbrev pub status_place : (number : ℕ) → Registers → Option ℕ
+status_place number s =
+    cond (eqb number 5) (some (argument s 1)) (cond (eqb number 262) (some (argument s 2)) none)
+
+-- The registers after the `svc`, as Linux leaves them: the answer in X0, and anything in X8.
+abbrev pub answered : (now : Registers) (answer left : ℕ) → Registers
+answered now answer left = with_reg 8 left (with_pc (wrap (now.pc + 4)) (with_reg 0 answer now))
+
+-- **7:** what each piece's words do on the processor, whatever is in memory. It is agreed with its author, who proves it in
+-- `kernel/lemmas/Asking.antt`. `IsAsking number before now` says that the thread began the piece with `before`, and is at its
+-- `svc` with `now`.
+pub record WordsRun (image : Image) : Type 1 where
+  pub IsServed : (number : ℕ) → Type 0
+  pub is_served : {number : ℕ} {s : Registers} {service : Service}
+      → service_of_call image number s ≡ some service
+      → IsServed number
+  pub IsAsking : (number : ℕ) (before now : Registers) → Type 0
+  pub asks : {number : ℕ} {before : Registers}
+      → IsServed number
+      → IsThere image before.pc (call number)
+      → before.pc + 128 < 2 ^ 64
+      → Quietly arm64_chip image (IsAsking number before) before
+  pub is_request : {number : ℕ} {before now : Registers}
+      → IsAsking number before now
+      → (now.pc % 4 ≡ 0) × HasWord image now.pc call_word × (reg now 8 % 2 ^ 32 ≡ own_number number)
+  -- As the model reads an argument, it is the program's.
+  pub passes : {number : ℕ} {before now : Registers}
+      → IsAsking number before now
+      → (index : ℕ) → index < operands number
+      → passed (form_of number) now index ≡ argument before index
+  pub resumes : {number : ℕ} {before now : Registers} {answer left : ℕ}
+      → IsAsking number before now
+      → status_place number before ≡ none
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) (answered now answer left)
+  -- The two that give a status write into its buffer, and nowhere else.
+  pub translates : {number : ℕ} {before now : Registers} {answer left place : ℕ} (bytes : Bytes)
+      → IsAsking number before now
+      → status_place number before ≡ some place
+      → place + 144 ≤ user_end
+      → ((address : ℕ) → bytes address < 256)
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → Runs arm64_chip image (plain (in_range (range place 144)) (in_range (range place 144)))
+          (λ after.
+            Resumes (call number) before (from_bits i64 answer) after.registers
+            × (after.bytes
+              ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes))
+          (record { registers = answered now answer left; bytes = bytes })
+
+mod _ {image : Image} (words : WordsRun image) where
+  -- ## Where a piece stands
+
+  -- The thread is right after its `svc`, and the rest of the piece's words will give the program this result.
+  pub record IsBack (number : ℕ) (p : Process) (result : ℤ) (r : Process) : Type 0 where
+    pub now : Registers
+    pub is_asking : words.IsAsking number p.registers now
+    pub answer : ℕ
+    pub left : ℕ
+    pub are_words : (answer < 2 ^ 64) × (left < 2 ^ 64)
+    pub is_result : result ≡ from_bits i64 answer
+    pub registers : r.registers ≡ answered now answer left
+
+  -- It asks the world, just as the transfer says it, and has changed nothing else.
+  pub record Asks (number : ℕ) (p : Process) (it : Transfer) (w : Process) : Type 0 where
+    pub now : Registers
+    pub is_asking : words.IsAsking number p.registers now
+    pub asked : Asked
+    pub is_request : asked.request ≡ request_for it (sent_from p.bytes it)
+    pub fills : asked.fills ≡ it.filled
+    pub has_form : asked.form ≡ form_of number
+    pub is_after : w ≡ asks_world (record p { registers = now }) asked
+
+  -- Where parts 1 and 2 end.
+  pub data Served (p : Process) : Piece → Service → Process → Type 0 where
+    returns : {number : ℕ} {service : Service} {result : ℤ} {effect r : Process}
+        → Does p service result effect
+        → r ≡ record effect { registers = r.registers }
+        → IsBack number p result r
+        → Holds image r
+        → Served p (call number) service r
+    -- Nothing will wake it.
+    sleeps : {piece : Piece} {address expected : ℕ} {r : Process}
+        → address % 4 ≡ 0
+        → load 4 address p.bytes ≡ expected
+        → r ≡ record p { registers = r.registers; activity = Activity.stuck }
+        → Served p piece (waits address expected none) r
+    asks : {number : ℕ} {find : Bytes → Option Transfer} {it : Transfer} {w : Process}
+        → find p.bytes ≡ some it
+        → Asks number p it w
+        → Served p (call number) (finds_transfer find) w
+    -- The process has ended, and shows this.
+    ends : {piece : Piece} {status : Status} {r : Process}
+        → r ≡ record p { registers = r.registers; activity = r.activity }
+        → shown_as r ≡ status
+        → ((q : Process) → Step r q → ⊥)
+        → Served p piece (ends_process status) r
+
+  -- ## The statement
+
+  -- **1. A piece does its service.** `IsMapOf` is **D**'s: the linker put the words there. The rest is **F**'s, whose
+  -- relation has it between any two instructions.
+  abbrev pub DoesItsService : Type 0
+  DoesItsService =
+      (pieces : Pieces) (p : Process) (piece : Piece) (service : Service)
+      → IsMapOf image pieces
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → p.killed ≡ false
+      → pieces p.registers.pc ≡ some piece
+      → service_of image piece p.registers ≡ some service
+      → Permits p service
+      → Leaves (OnlyRegisters p) (Served p piece service) p
+
+  -- **2. Then the program goes on with the result,** and only registers change on the way.
+  abbrev pub GoesOn : Type 0
+  GoesOn =
+      (p r : Process) (number : ℕ) (result : ℤ)
+      → Holds image r
+      → r.activity ≡ Activity.running
+      → status_place number p.registers ≡ none
+      → IsBack number p result r
+      → Goes (OnlyRegisters r)
+          (λ f. OnlyRegisters r f × Holds image f × Resumes (call number) p.registers result f.registers) r
+
+  -- The process has a reply that MIR allows. On its way out of the piece only the call's buffers change, and at the end each
+  -- holds what MIR says that the reply put there.
+  pub record IsReplied (number : ℕ) (p : Process) (it : Transfer) (w q : Process) : Type 0 where
+    pub reply : Exchange
+    pub is_its_reply : reply.request ≡ request_for it (sent_from p.bytes it)
+    pub is_allowed : MayReply reply.request w.trace reply
+    pub result_fits : fits_type i64 reply.result ≡ true
+    pub fits : fits_buffers it.filled reply.received ≡ true
+    pub shows : q ≡ record w {
+      registers = q.registers;
+      bytes = q.bytes;
+      activity = Activity.running;
+      trace = w.trace ++ [ Event.replied 0 reply ];
+    }
+    pub goes_on : Goes (OnlyWrites (in_ranges it.filled) q)
+        (λ f.
+          OnlyWrites (in_ranges it.filled) q f × Holds image f
+          × ((address : ℕ) → f.bytes address ≡ filled_with it.filled reply.received p.bytes address)
+          × Resumes (call number) p.registers reply.result f.registers)
+        q
+
+  -- **3. While it waits for the world,** nothing else can happen: the world kills it, it has a reply, or it died of a write to a
+  -- closed pipe, which can only be if it doesn't ignore SIGPIPE.
+  abbrev pub TakesTheReply : Type 0
+  TakesTheReply =
+      (p w q : Process) (number : ℕ) (find : Bytes → Option Transfer)
+      → Holds image p
+      → IsThere image p.registers.pc (call number)
+      → service_of image (call number) p.registers ≡ some (finds_transfer find)
+      → (lends : CanLend p find)
+      → Asks number p lends.transfer w
+      → Step w q
+      → (q.killed ≡ true)
+        ⊎ (p.ignores_broken_pipes ≡ false)
+        ⊎ IsReplied number p lends.transfer w q

@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the words of a call do on the processor (`linux_kernel`), as the statement about a process takes it.
+
+from Arm64.Decode use decode
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use status_of
+from MacosProcess.Calls use bytes_at, written
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.assembler.specs.Follows use AllPass, Runs
+from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
+from Rattle.linux_kernel.specs.Lemmas.Rewriting use GivesStatus, comes-back-with-status, gives-status
+from Rattle.linux_kernel.specs.Lemmas.Rows use serves-row
+from Rattle.linux_kernel.specs.Services use argument, value
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, which
+from Rattle.linux_serving.specs.Lemmas.Words use AtCall, asks, is-request, passes, resumes
+from Rattle.linux_serving.specs.Serving use WordsRun, answered, status_place
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service
+from native.Bool use eqb, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use and-eq-true_iff, cond, false, true, ◌||◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Each of the runtime's own calls is one whose words are known.
+own-served : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number → Served number
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer same
+own-served (IsOwn.is_map _) = as_plain 222 refl refl refl refl refl omega
+own-served (IsOwn.is_unmap _) = as_plain 215 refl refl refl refl refl omega
+own-served (IsOwn.is_ignore _) = as_plain 134 refl refl refl refl refl omega
+own-served (IsOwn.is_claim _ _) = as_plain 135 refl refl refl refl refl omega
+own-served (IsOwn.is_yield _) = as_plain 124 refl refl refl refl refl omega
+own-served (IsOwn.is_remap _) = as_plain 216 refl refl refl refl refl omega
+own-served (IsOwn.is_advice _) = as_plain 233 refl refl refl refl refl omega
+own-served (IsOwn.is_limit _) = as_plain 163 refl refl refl refl refl omega
+own-served (IsOwn.is_memory _) = as_plain 179 refl refl refl refl refl omega
+own-served (IsOwn.is_futex _) = as_plain 98 refl refl refl refl refl omega
+own-served (IsOwn.is_exit _) = as_plain 94 refl refl refl refl refl omega
+
+asked-served : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → Served number
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer same
+asked-served (IsAsked.is_report _) = as_plain 287 refl refl refl refl refl omega
+asked-served (IsAsked.is_row {number} has _) = serves-row number has
+
+served : {image : Image} {number : ℕ} {s : Registers} {service : Service}
+    → service_of_call image number s ≡ some service
+    → Served number
+served {image} {number} {s} found = elim (which image s number found) [
+  | inl own ↦ own-served own
+  | inr asked ↦ asked-served asked
+]
+
+-- ## The status
+
+gives-one : (number : ℕ) (s : Registers) (place : ℕ) → status_place number s ≡ some place
+    → eqb number 5 || eqb number 262 ≡ true
+gives-one number s place is_place =
+    cond-split (eqb number 5) (λ is. rw is refl) λ not_5.
+    cond-split (eqb number 262) (λ is. rw (not_5, is) refl) λ not_262.
+    absurd (none-ne-some place (rw (not_5, not_262) at is_place))
+
+-- X2 has its place, for either call.
+is-at-place : {image : Image} {number : ℕ} {before now : Registers} {place : ℕ}
+    → GivesStatus number
+    → AtCall image number before now
+    → status_place number before ≡ some place
+    → value now 2 ≡ place
+unfolding same
+is-at-place GivesStatus.of_file at is_place = at.is_asking.passes 2 omega ∙ some-injective _ _ is_place
+is-at-place GivesStatus.of_path at is_place = at.is_asking.passes 2 omega ∙ some-injective _ _ is_place
+
+translates : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
+    → ((address : ℕ) → address ≤ user_end → IsUserAddress address)
+    → (bytes : Bytes)
+    → AtCall image number before now
+    → status_place number before ≡ some place
+    → place + 144 ≤ user_end
+    → ((address : ℕ) → bytes address < 256)
+    → answer < 2 ^ 64
+    → Runs arm64_chip image (plain (in_range (range place 144)) (in_range (range place 144)))
+        (λ after.
+          Resumes (call number) before (from_bits i64 answer) after.registers
+          × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes))
+        (record { registers = answered now answer left; bytes = bytes })
+translates {image} {number} {before} {now} {answer} {left} {place} is_user bytes at is_place low small is_word =
+    let gives = gives-status number (gives-one number before place is_place) in
+    let same_place : value now 2 ≡ place = is-at-place gives at is_place in
+    let part : Range = range place 144 in
+    let all_mine : AllPass (in_range part) part = record {
+      each = λ address above below. (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below);
+      is_low = is_user (place + 144) low;
+    } in
+    let there : AllPass (in_range part) (range (value now 2) 144) =
+      subst (λ a. AllPass (in_range part) (range a 144)) (sym same_place) all_mine in
+    subst (λ a. Runs arm64_chip image (plain (in_range part) (in_range part))
+        (λ after.
+          Resumes (call number) before (from_bits i64 answer) after.registers
+          × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 a bytes)) a bytes) bytes))
+        (record { registers = answered now answer left; bytes = bytes })) same_place
+      (comes-back-with-status {readable = in_range part} {writable = in_range part} answer left bytes gives at.is_there at.fits
+        at.is_asking is_word small (λ _. (there, there)))
+
+-- **The words of each call,** as a process runs them. The premise goes once `AllPass.is_low` takes an end
+-- of `user_end` itself: until then the proofs about the processor know only addresses below 2^47, and Linux puts a program
+-- above that too.
+pub words-run : {image : Image} → ((address : ℕ) → address ≤ user_end → IsUserAddress address) → WordsRun image
+words-run {image} is_user = record {
+  IsServed = Served;
+  is_served = λ {number} {s} {service} found. served {image = image} {number = number} {s = s} {service = service} found;
+  IsAsking = AtCall image;
+  asks = asks;
+  is_request = is-request;
+  passes = passes;
+  resumes = λ at no_status is_word _. resumes at no_status is_word;
+  translates = λ bytes at is_place low small is_word _. translates is_user bytes at is_place low small is_word;
+}

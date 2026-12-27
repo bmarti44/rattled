@@ -1,0 +1,327 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- At the `svc` of a call of the world's, and of a panic's message, the process asks what the service says, and nothing else can
+-- happen.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+from LinuxCalls.Table use Form, Row, rows
+from LinuxProcess.Process use
+    Activity, All, Asked, CanLend as ModelLends, IsRequest, Next, Own, Process, Readable, Reports, Step, asked_by,
+    asks_world, call_in, has_right, report_kinds, text_at
+from MacosProcess.Calls use Reading, bytes_at, nothing_read, read_all
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.linux_kernel.specs.Kernel use call
+from Rattle.linux_kernel.specs.Services use argument, find_report, report_service
+from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
+from Rattle.linux_serving.specs.Lemmas.Asked use finds-call, is-plain, model-lends, part-may
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, both, only-some
+from Rattle.linux_serving.specs.Lemmas.Matching use bytes-seen
+from Rattle.linux_serving.specs.Lemmas.Rows use no-row, own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Stepping use
+    at-word, overflow-unknown, panic-unknown, call-unknown, same-word, step-next, still-holds, unlike, with_registers
+from Rattle.linux_serving.specs.Serving use
+    CanLend, Goes, Holds, Leaves, OnlyRegisters, Permits, Served, WordsRun, form_of, own_number
+from Rattle.runtime.specs.Kernel use same
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLinux.Translation use may_lend
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service, Transfer, bytes_in, finds_transfer, in_ranges, request_for, sent_from
+from RattleThreads.Machine use long_at
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.Nat use add_assoc
+from std.Bool use and-eq-true_iff, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The step
+
+-- Which of the runtime's own calls there are, by ARM64's number, but for the message's.
+no-own-message : {p after : Process} {number : ℕ} → Own p number after → number ≡ 287 → ⊥
+no-own-message (Own.maps _ _ _ _ _) is = omega only is
+no-own-message (Own.refuses_map _ _ _ _) is = omega only is
+no-own-message (Own.unmaps _) is = omega only is
+no-own-message (Own.refuses_unmap _ _ _ _) is = omega only is
+no-own-message (Own.remaps _ _ _ _ _ _ _) is = omega only is
+no-own-message (Own.refuses_remap _ _ _ _ _) is = omega only is
+no-own-message (Own.advises _ _ _) is = omega only is
+no-own-message (Own.discards _ _ _ _ _ _) is = omega only is
+no-own-message (Own.waits _ _ _ _ _) is = omega only is
+no-own-message (Own.returns_from_wait _ _ _ _ _) is = omega only is
+no-own-message (Own.wakes _ _ _) is = omega only is
+no-own-message Own.yields is = omega only is
+no-own-message Own.exits is = omega only is
+no-own-message (Own.ignores _ _ _ _ _) is = omega only is
+no-own-message (Own.gives_limit _ _) is = omega only is
+no-own-message (Own.describes_machine _ _ _ _) is = omega only is
+no-own-message (Own.probes _ _) is = omega only is
+no-own-message (Own.grows _ _ _) is = omega only is
+no-own-message (Own.refuses_to_grow _ _ _) is = omega only is
+
+same-number : {p : Process} {a b : ℕ} → IsRequest p a → IsRequest p b → a ≡ b
+same-number one two = sym one.1 ∙ two.1
+
+-- The two ways to ask the world.
+data AsksFor (p : Process) (asked : Asked) : Type 0 where
+  by_row : {number : ℕ} {row : Row} {it : Reading}
+      → IsRequest p number
+      → call_in rows number p.registers p.bytes ≡ some (row, it)
+      → ModelLends p it
+      → asked_by row it ≡ asked
+      → AsksFor p asked
+  by_message : {text : Reading}
+      → IsRequest p 287
+      → Reports p text
+      → record {
+          request = record { name = "report"; arguments = text.arguments; sent = text.sent };
+          fills = [];
+          form = Form.plain;
+        } ≡ asked
+      → AsksFor p asked
+
+is-request : {p : Process} {asked : Asked} → AsksFor p asked → (number : ℕ) × IsRequest p number
+is-request (AsksFor.by_row {number} request _ _ _) = (number, request)
+is-request (AsksFor.by_message request _ _) = (287, request)
+
+may-ask : {p : Process} {asked : Asked} → AsksFor p asked → Next p (asks_world p asked)
+may-ask {p} (AsksFor.by_row {number} {row} {it} request found lends same_asked) =
+    subst (λ asked. Next p (asks_world p asked)) same_asked (Next.asks number row it request found lends)
+may-ask {p} (AsksFor.by_message {text} request reports same_asked) =
+    subst (λ asked. Next p (asks_world p asked)) same_asked (Next.reports text request reports)
+
+only-asks : {p q : Process} {asked : Asked} → AsksFor p asked → Next p q → q ≡ asks_world p asked
+only-asks {p} asks (Next.runs i word there means _ _) =
+    absurd (unlike {p = p} there means (is-request asks).1.0 call-unknown)
+only-asks {p} asks (Next.panics there) = absurd (omega only (same-word {p = p} there (is-request asks).1.0))
+only-asks {p} asks (Next.overflows there) = absurd (omega only (same-word {p = p} there (is-request asks).1.0))
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ same_asked) (Next.asks other row' it' there found' _) =
+    let same_call : (row', it') ≡ (row, it) =
+      some-injective _ _
+        (sym found' ∙ ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found) in
+    ap (λ (pair : Row × Reading). asks_world p (asked_by pair.0 pair.1)) same_call ∙ ap (asks_world p) same_asked
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _) (Next.asks_for_itself other left there own _) =
+    absurd (own-has-no-row own (row, it)
+      (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _) (Next.reports _ there _) =
+    absurd (no-row rows 287 p refl (row, it)
+      (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
+only-asks {p} (AsksFor.by_message request _ _) (Next.asks other row it there found _) =
+    absurd (no-row rows 287 p refl (row, it)
+      (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} request there) ∙ found))
+only-asks {p} (AsksFor.by_message request _ _) (Next.asks_for_itself other left there own _) =
+    absurd (no-own-message own (same-number {p = p} there request))
+only-asks {p} (AsksFor.by_message {text} _ reports same_asked) (Next.reports other _ also) =
+    let same_text : other ≡ text = some-injective _ _ (sym also.is_text ∙ reports.is_text) in
+    ap (λ (it : Reading). asks_world p (record {
+      request = record { name = "report"; arguments = it.arguments; sent = it.sent };
+      fills = [];
+      form = Form.plain;
+    })) same_text ∙ ap (asks_world p) same_asked
+
+asks-step : {p : Process} {asked : Asked}
+    → p.activity ≡ Activity.running
+    → AsksFor p asked
+    → ((q : Process) × Step p q) × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ (q ≡ asks_world p asked))
+asks-step {p} {asked} active asks =
+    let next = may-ask asks in
+    ((asks_world p asked, Step.goes_on active next), λ q step.
+      elim (step-next active (asks_world p asked, next) step) [
+        | inl dead ↦ inl dead
+        | inr went ↦ inr (only-asks asks went)
+      ])
+
+-- ## A panic's message
+
+equals : {a b : ℕ} → eqb a b ≡ true → a ≡ b
+equals {a} {b} = (eqb-eq-true_iff a b).0
+
+load-long : (bytes : Bytes) (a : ℕ) → ((x : ℕ) → bytes x < 256) → load 8 a bytes ≡ long_at bytes a
+unfolding load
+load-long bytes a are = simp add_assoc (
+    omega only (are a, are (a + 1), are (a + 2), are (a + 3), are (a + 4), are (a + 5), are (a + 6), are (a + 7)))
+
+message-read : (f : (index : ℕ) → ℕ) (bytes : Bytes) (text size : ℕ)
+    → f 0 ≡ text → f 1 ≡ size
+    → may_lend (Extent.items 1 1) text size ≡ true
+    → bytes_at size text bytes ≡ bytes_in bytes text size
+    → read_all 0 report_kinds f bytes nothing_read
+      ≡ some (record {
+          arguments = [ size ]; sent = [ bytes_in bytes text size ]; reads = [ range text size ]; fills = [];
+        })
+unfolding read_all
+message-read f bytes text size first second lent seen =
+    let one : size * 1 ≡ size = omega in
+    rw (first, second, one, lent, seen) refl
+
+mod _ {image : Image} (words : WordsRun image) (p : Process) where
+  -- What stands at the `svc` once it has asked.
+  has-asked : {number : ℕ} {find : Bytes → Option Transfer} {it : Transfer} {asked : Asked} (now : Registers)
+      → words.IsAsking number p.registers now
+      → p.activity ≡ Activity.running
+      → find p.bytes ≡ some it
+      → AsksFor (with_registers p now) asked
+      → asked.request ≡ request_for it (sent_from p.bytes it)
+      → asked.fills ≡ it.filled
+      → asked.form ≡ form_of number
+      → Leaves (OnlyRegisters p) (Served words p (call number) (finds_transfer find)) (with_registers p now)
+  has-asked {asked = asked} now asking active found asks request fills form =
+      let (may, each) = asks-step {p = with_registers p now} active asks in
+      (may, λ q step. elim (each q step) [
+        | inl dead ↦ Goes.is_killed dead
+        | inr is_after ↦ Goes.arrives (Served.asks found (record {
+            now = now;
+            is_asking = asking;
+            asked = asked;
+            is_request = request;
+            fills = fills;
+            has_form = form;
+            is_after = is_after;
+          }))
+      ])
+
+  request-of : {number : ℕ} {now : Registers} → words.IsAsking number p.registers now → Holds image p
+      → IsRequest (with_registers p now) (own_number number)
+  request-of {now = now} asking holds =
+      let (aligned, has, is_number) = words.is_request asking in
+      (at-word {p = with_registers p now} (still-holds now holds) aligned has, is_number)
+
+  row-served : {number : ℕ} (now : Registers)
+      → has_row number ≡ true
+      → CanLend p (transfer_asked number p.registers)
+      → words.IsAsking number p.registers now
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → Leaves (OnlyRegisters p) (Served words p (call number) (finds_transfer (transfer_asked number p.registers)))
+          (with_registers p now)
+  row-served {number} now has lends asking holds active =
+      let it = lends.transfer in
+      let found = finds-call number p.registers now p.bytes has (λ i few. words.passes asking i few) it lends.is_found
+        (is-plain holds lends) in
+      has-asked now asking active lends.is_found
+        (AsksFor.by_row (request-of asking holds) found.is_found (model-lends now lends found.read found.reads found.fills) refl)
+        found.is_request found.fills found.has_form
+
+  mod _ (now : Registers) (asking : words.IsAsking 328 p.registers now) (holds : Holds image p) where
+    abbrev text : ℕ
+    text = long_at p.bytes (argument p.registers 1)
+
+    abbrev size : ℕ
+    size = long_at p.bytes (argument p.registers 1 + 8)
+
+    abbrev message : Transfer
+    message = record {
+      name = "report";
+      arguments = [ size ];
+      sent = [ range (argument p.registers 1) 16, range text size ];
+      unshown = 1;
+      filled = [];
+      lent = none;
+    }
+
+    -- Its reading, as the model makes it of the list's two words.
+    abbrev reading : Reading
+    reading = record {
+      arguments = [ size ]; sent = [ bytes_in p.bytes text size ]; reads = [ range text size ]; fills = [];
+    }
+
+    abbrev as_asked : Asked
+    as_asked = record {
+      request = record { name = "report"; arguments = [ size ]; sent = [ bytes_in p.bytes text size ] };
+      fills = [];
+      form = Form.plain;
+    }
+
+    asks-message :
+        eqb (argument p.registers 0) 2 && eqb (argument p.registers 2) 1 && eqb (argument p.registers 3) (2 ^ 64 - 1)
+          && eqb (argument p.registers 4) 0 && eqb (argument p.registers 5) 0 ≡ true
+        → may_lend (Extent.items 1 1) text size ≡ true
+        → ((address : ℕ) → in_ranges message.sent address ≡ true
+            → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end))
+        → AsksFor (with_registers p now) as_asked
+    unfolding same
+    asks-message tests lent sent =
+        let (t4, no_r9) = both tests in
+        let (t3, no_r8) = both t4 in
+        let (t2, no_place) = both t3 in
+        let (to_errors, one_part) = both t2 in
+        let passes : (index : ℕ) → index < 6 → reg now index ≡ argument p.registers index =
+          λ index few. words.passes asking index few in
+        let at : ℕ = argument p.registers 1 in
+        let first_part : (address : ℕ) → in_range (range at 16) address ≡ true
+              → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end) =
+          λ address inside.
+            let here : in_range (range at 16) address || in_ranges [ range text size ] address ≡ true = rw inside refl in
+            sent address here in
+        let second_part : (address : ℕ) → in_range (range text size) address ≡ true
+              → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end) =
+          λ address inside.
+            let there : in_range (range at 16) address || (in_range (range text size) address || false) ≡ true =
+              cond-split (in_range (range at 16) address) (λ y. rw y refl) (λ n. rw (n, inside) refl) in
+            sent address there in
+        let last_inside : in_range (range at 16) (at + 15) ≡ true =
+          in-part at 16 (at + 15) omega omega in
+        let low : at + 15 < user_end = (first_part (at + 15) last_inside).1 in
+        let second = passes 1 omega in
+        let is_first : wrap (reg now 1 + 8 * 0) ≡ at = omega (second, low) in
+        let is_second : wrap (reg now 1 + 8 * 1) ≡ at + 8 = omega (second, low) in
+        let first_word : text_at (with_registers p now) 0 ≡ text =
+          ap (λ a. load 8 a p.bytes) is_first ∙ load-long p.bytes at holds.are_bytes in
+        let second_word : text_at (with_registers p now) 1 ≡ size =
+          ap (λ a. load 8 a p.bytes) is_second ∙ load-long p.bytes (at + 8) holds.are_bytes in
+        let seen : bytes_at size text p.bytes ≡ bytes_in p.bytes text size =
+          bytes-seen 0 (λ _. 0) (λ _. 0) (λ _ _. refl) p.bytes p.bytes size text λ address above below.
+            let inside : in_range (range text size) address ≡ true =
+              (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below) in
+            let far : address < user_end = (second_part address inside).1 in
+            let small = holds.are_bytes address in
+            (omega small, omega far) in
+        let r9 = passes 5 omega in
+        let to = passes 0 omega in
+        let may_read = part-may (has_right (λ it. it.read) p.pages) in
+        AsksFor.by_message {text = reading} (request-of asking holds) (record {
+          to_errors =
+            (ap (λ v. v % 2 ^ 32) (to ∙ equals to_errors), passes 2 omega ∙ equals one_part, passes 3 omega ∙ equals no_place,
+             passes 4 omega ∙ equals no_r8, ap (λ v. v % 2 ^ 32) (r9 ∙ equals no_r9));
+          list = subst⁻¹ (λ a. Readable p.pages (range a 16)) second (may_read (range at 16) first_part);
+          is_text = message-read (text_at (with_registers p now)) p.bytes text size first_word second_word lent seen;
+          can_lend = (All.one_more (may_read (range text size) second_part) All.none_left, All.none_left);
+        }) refl
+
+    message-served : {service : Service}
+        → report_service p.registers ≡ some service
+        → Permits p service
+        → p.activity ≡ Activity.running
+        → Leaves (OnlyRegisters p) (Served words p (call 328) service) (with_registers p now)
+    message-served {service} is_report permits active =
+        let (tests, is_it) = only-some _ is_report in
+        let lends : CanLend p (find_report (argument p.registers 1)) = subst⁻¹ (Permits p) is_it permits in
+        let (lent, is_message) = only-some _ lends.is_found in
+        let asks = asks-message tests lent
+          (subst⁻¹ (λ (x : Transfer).
+              (address : ℕ) → in_ranges x.sent address ≡ true
+              → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end))
+            is_message lends.sent) in
+        subst (λ service. Leaves (OnlyRegisters p) (Served words p (call 328) service) (with_registers p now)) is_it
+          (has-asked now asking active lends.is_found asks
+            (ap (λ (x : Transfer). request_for x (sent_from p.bytes x)) is_message)
+            (ap (λ (x : Transfer). x.filled) is_message) refl)
+
+  -- **What asks the world does what its service says.**
+  pub asked-served : {number : ℕ} {service : Service} (now : Registers)
+      → IsAsked p.registers service number
+      → Permits p service
+      → words.IsAsking number p.registers now
+      → Holds image p
+      → p.activity ≡ Activity.running
+      → Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now)
+  asked-served now (IsAsked.is_report it) permits asking holds active =
+      message-served now asking holds it permits active
+  asked-served {number} now (IsAsked.is_row has is_it) permits asking holds active =
+      subst (λ service. Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now)) is_it
+        (row-served now has (subst⁻¹ (Permits p) is_it permits) asking holds active)

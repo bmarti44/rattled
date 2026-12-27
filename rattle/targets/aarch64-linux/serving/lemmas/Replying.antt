@@ -1,0 +1,319 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From the `svc` to the word after the piece: with the result of one of the runtime's own calls, or with a reply of the world's.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use Form
+from LinuxProcess.Process use Activity, Asked, IsAnswered, MayReply, Process, Step, Wrote, asks_world, has_right
+from MacosProcess.Calls use filled_in, received_fit
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_kernel.specs.Transfers use transfer_asked
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.linux_serving.specs.Lemmas.Fills use are-low, filled-bytes, filled-is, filled_with-outside, fits-both
+from Rattle.linux_serving.specs.Lemmas.Status use carries-on, fills-of-file, fills-of-path, is-shown
+from Rattle.linux_serving.specs.Lemmas.Stepping use not-running, quietly-goes, still-holds, weaken-goes, with_registers
+from Rattle.linux_serving.specs.Serving use
+    CanLend, Goes, GoesOn, Holds, IsReplied, OnlyRegisters, OnlyWrites, TakesTheReply, WordsRun, answered, form_of,
+    status_place
+from RattleCallTable.Abi.Sysno use number
+from RattleDenotation.Platform use Event, Exchange
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Proofs.Value use fits-from_bits
+from RattleLanguage.Value use fits, from_bits
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use
+    Service, Transfer, filled_with, finds_transfer, fits_buffers, in_ranges, request_for, sent_from
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- **The program goes on with the result.**
+pub goes-on : {image : Image} (words : WordsRun image) → GoesOn words
+goes-on {image} words p r number result holds active no_status back =
+    let (is_word, is_left) = back.are_words in
+    let runs = quietly-goes r (words.resumes {answer = back.answer} {left = back.left} back.is_asking no_status is_word is_left)
+      holds active in
+    let from_here : Goes (OnlyRegisters r)
+          (λ q. OnlyRegisters r q × Resumes (call number) p.registers (from_bits i64 back.answer) q.registers) r =
+      subst⁻¹ (λ s. Goes (OnlyRegisters r)
+          (λ q. OnlyRegisters r q × Resumes (call number) p.registers (from_bits i64 back.answer) q.registers)
+          (with_registers r s)) back.registers runs in
+    weaken-goes (λ _ along. along) (λ f there.
+      let (same_rest, resumes) = there in
+      (same_rest, subst⁻¹ (Holds image) same_rest (still-holds f.registers holds),
+       subst⁻¹ (λ n. Resumes (call number) p.registers n f.registers) back.is_result resumes)) from_here
+
+-- ## Which calls give a status
+
+no-place : (number : ℕ) (s : Registers) → eqb number 5 || eqb number 262 ≡ false → status_place number s ≡ none
+no-place number s no_status =
+    cond-split (eqb number 5)
+      (λ is. absurd (false≢true (sym no_status ∙ rw is refl)))
+      (λ not_5. cond-split (eqb number 262)
+        (λ is. absurd (false≢true (sym no_status ∙ rw (not_5, is) refl)))
+        (λ not_262. rw (not_5, not_262) refl))
+
+-- Those that give none get each buffer as Linux wrote it.
+wrote-same : (number answer : ℕ) (received wrote : List (List ℕ))
+    → eqb number 5 || eqb number 262 ≡ false
+    → Wrote (form_of number) answer received wrote
+    → wrote ≡ received
+wrote-same number answer received wrote no_status it =
+    cond-split (eqb number 257)
+      (λ is. let same_lists : wrote ≡ received = rw is at it in same_lists)
+      (λ not_257. cond-split (eqb number 293)
+        (λ is. let same_lists : wrote ≡ received = rw (not_257, is) at it in same_lists)
+        (λ not_293. let same_lists : wrote ≡ received = rw (not_257, not_293, no_status) at it in same_lists))
+
+-- What the service finds is what the call's row asks.
+abbrev finds_in : Service → Bytes → Option Transfer
+finds_in (finds_transfer find) = find
+finds_in _ = λ _. none
+
+-- Where the status goes, and that it is all that the call fills.
+record IsStatus (number : ℕ) (s : Registers) (it : Transfer) : Type 0 where
+  place : ℕ
+  is_place : status_place number s ≡ some place
+  fills : it.filled ≡ [ range place 144 ]
+  has_form : form_of number ≡ Form.gives_status
+
+is-status : {image : Image} (number : ℕ) (s : Registers) (bytes : Bytes) {find : Bytes → Option Transfer} {it : Transfer}
+    → service_of image (call number) s ≡ some (finds_transfer find)
+    → find bytes ≡ some it
+    → eqb number 5 || eqb number 262 ≡ true
+    → IsStatus number s it
+unfolding number RattleCallTable.Abi.Sysno.numbers
+is-status {image} number s bytes {find} {it} is_service found gives_one =
+    cond-split (eqb number 5)
+      (λ is. subst⁻¹ (λ n. service_of image (call n) s ≡ some (finds_transfer find) → IsStatus n s it)
+        ((eqb-eq-true_iff number 5).0 is) of-file is_service)
+      (λ not_5.
+        let is : eqb number 262 ≡ true = rw not_5 at gives_one in
+        subst⁻¹ (λ n. service_of image (call n) s ≡ some (finds_transfer find) → IsStatus n s it)
+          ((eqb-eq-true_iff number 262).0 is) of-path is_service)
+  where
+    asked : (n : ℕ) → some (finds_transfer (transfer_asked n s)) ≡ some (finds_transfer find)
+        → transfer_asked n s bytes ≡ some it
+    asked n is = ap (λ service. finds_in service bytes) (some-injective _ _ is) ∙ found
+
+    of-file : service_of image (call 5) s ≡ some (finds_transfer find) → IsStatus 5 s it
+    of-file is = record {
+      place = argument s 1;
+      is_place = refl;
+      fills = fills-of-file s bytes it (asked 5 is);
+      has_form = refl;
+    }
+
+    of-path : service_of image (call 262) s ≡ some (finds_transfer find) → IsStatus 262 s it
+    of-path is = record {
+      place = argument s 2;
+      is_place = refl;
+      fills = fills-of-path s bytes it (asked 262 is);
+      has_form = refl;
+    }
+
+-- ## A reply
+
+-- Where only registers change, no byte does.
+only-writes : {may_write : (address : ℕ) → Bool} {p f : Process} → OnlyRegisters p f → OnlyWrites may_write p f
+only-writes {p = p} {f} along =
+    let same_bytes : f.bytes ≡ p.bytes = ap (λ (x : Process). x.bytes) along in
+    record {
+      same = along ∙ ap (λ (b : Bytes). record p { registers = f.registers; bytes = b }) (sym same_bytes);
+      keeps_others = λ address _. ap (λ (b : Bytes). b address) same_bytes;
+    }
+
+-- What a process holds of the image isn't in a buffer that it lends.
+holds-filled : {image : Image} {p : Process} (parts : List Range) (received : List (List ℕ))
+    → Holds image p
+    → fits_buffers parts received ≡ true
+    → ((address : ℕ) → in_ranges parts address ≡ true → has_right (λ it. it.write) p.pages address ≡ true)
+    → Holds image (record p { bytes = filled_with parts received p.bytes })
+holds-filled {p = p} parts received holds fit may_write = record {
+  are_bytes = filled-bytes parts received p.bytes fit holds.are_bytes;
+  has_byte = λ address byte there.
+      let (is_byte, reads, no_write, kept, low) = holds.has_byte address byte there in
+      let outside : in_ranges parts address ≡ false =
+        cond-split (in_ranges parts address)
+          (λ inside. absurd (false≢true (sym no_write ∙ may_write address inside)))
+          (λ out. out) in
+      (filled_with-outside parts received p.bytes address fit outside ∙ is_byte, reads, no_write, kept, low);
+  is_code = holds.is_code;
+}
+
+mod _ {image : Image} (words : WordsRun image) (plainly : ORDERS_LOADS ≡ false) {p : Process} {number : ℕ}
+    {find : Bytes → Option Transfer} (now : Registers) (asked : Asked) (reply : Exchange)
+    (asking : words.IsAsking number p.registers now) (holds : Holds image p) (lends : CanLend p find)
+    (is_request : asked.request ≡ request_for lends.transfer (sent_from p.bytes lends.transfer))
+    (fills : asked.fills ≡ lends.transfer.filled) (form : asked.form ≡ form_of number) where
+  -- The process while it waits.
+  abbrev waiting : Process
+  waiting = asks_world (with_registers p now) asked
+
+  -- And with the reply.
+  abbrev replied : (answer left : ℕ) → Bytes → Process
+  replied answer left bytes = record waiting {
+    registers = answered now answer left;
+    bytes = bytes;
+    activity = Activity.running;
+    trace = waiting.trace ++ [ Event.replied 0 reply ];
+  }
+
+  mod _ {q : Process} (reaches : IsAnswered waiting asked reply q)
+      (may : MayReply asked.request waiting.trace reply) where
+    abbrev there : Process
+    there = replied reaches.answer reaches.number reaches.bytes
+
+    fits_wrote : received_fit lends.transfer.filled reaches.wrote ≡ true
+    fits_wrote = subst (λ parts. received_fit parts reaches.wrote ≡ true) fills reaches.fits
+
+    now_filled : reaches.bytes ≡ filled_with lends.transfer.filled reaches.wrote p.bytes
+    now_filled =
+        filled-is lends.transfer.filled reaches.wrote p.bytes reaches.bytes fits_wrote
+          (are-low lends.transfer.filled λ address inside. (lends.filled address inside).2)
+          (subst (λ parts. filled_in parts reaches.wrote p.bytes ≡ some reaches.bytes) fills reaches.fills)
+
+    still : Holds image there
+    still =
+        let filled = holds-filled lends.transfer.filled reaches.wrote holds
+          (fits-both lends.transfer.filled reaches.wrote fits_wrote)
+          (λ address inside. (lends.filled address inside).0) in
+        let with_bytes : Holds image (record p { bytes = reaches.bytes }) =
+          subst⁻¹ (λ b. Holds image (record p { bytes = b })) now_filled filled in
+        record { are_bytes = with_bytes.are_bytes; has_byte = with_bytes.has_byte; is_code = with_bytes.is_code }
+
+    abbrev Arrives : Process → Process → Type 0
+    Arrives from_here f =
+        OnlyWrites (in_ranges lends.transfer.filled) from_here f × Holds image f
+        × ((address : ℕ) → f.bytes address ≡ filled_with lends.transfer.filled reply.received p.bytes address)
+        × Resumes (call number) p.registers reply.result f.registers
+
+    as-replied :
+        fits_buffers lends.transfer.filled reply.received ≡ true
+        → Goes (OnlyWrites (in_ranges lends.transfer.filled) there) (Arrives there) there
+        → IsReplied words number p lends.transfer waiting q
+    as-replied fits_them goes =
+        subst⁻¹ (IsReplied words number p lends.transfer waiting) reaches.is_after (record {
+          reply = reply;
+          is_its_reply = reaches.is_its_reply ∙ is_request;
+          is_allowed = subst⁻¹ (λ request. MayReply request waiting.trace reply) reaches.is_its_reply may;
+          result_fits = subst⁻¹ (λ n. fits i64 n ≡ true) reaches.result (fits-from_bits i64 reaches.answer reaches.is_word);
+          fits = fits_them;
+          shows = refl;
+          goes_on = goes;
+        })
+
+    -- Without a status the words after the `svc` leave memory alone.
+    plain-reply : eqb number 5 || eqb number 262 ≡ false → IsReplied words number p lends.transfer waiting q
+    plain-reply no_status =
+        let same_lists : reaches.wrote ≡ reply.received =
+          wrote-same number reaches.answer reply.received reaches.wrote no_status
+            (subst (λ f. Wrote f reaches.answer reply.received reaches.wrote) form reaches.is_written) in
+        let fits_them = fits-both lends.transfer.filled reply.received
+          (subst (λ list. received_fit lends.transfer.filled list ≡ true) same_lists fits_wrote) in
+        let runs = quietly-goes there
+          (words.resumes {answer = reaches.answer} {left = reaches.number} asking (no-place number p.registers no_status)
+            reaches.is_word reaches.is_number) still refl in
+        as-replied fits_them (weaken-goes
+          (λ (f : Process) (along : OnlyRegisters there f). only-writes along)
+          (λ f arrived.
+            let (along, resumes) = arrived in
+            (only-writes along,
+             subst⁻¹ (Holds image) along (still-holds f.registers still),
+             λ address.
+               ap (λ (x : Process). x.bytes address) along ∙ ap (λ (b : Bytes). b address) now_filled
+               ∙ ap (λ list. filled_with lends.transfer.filled list p.bytes address) same_lists,
+             subst⁻¹ (λ n. Resumes (call number) p.registers n f.registers) reaches.result resumes))
+          runs)
+
+    -- With one they turn it into x86-64's.
+    status-reply : IsStatus number p.registers lends.transfer → IsReplied words number p lends.transfer waiting q
+    status-reply status =
+        let buffer : Range = range status.place 144 in
+        let in_buffer : (address : ℕ) → in_range buffer address ≡ true → in_ranges lends.transfer.filled address ≡ true =
+          λ address inside.
+            subst⁻¹ (λ parts. in_ranges parts address ≡ true) status.fills
+              (let one : in_range buffer address || false ≡ true = rw inside refl in one) in
+        let rights = λ (address : ℕ) (inside : in_range buffer address ≡ true). lends.filled address (in_buffer address inside) in
+        let last : in_range buffer (status.place + 143) ≡ true =
+          in-part status.place 144 (status.place + 143) omega omega in
+        let low : status.place + 144 ≤ user_end = omega ((rights (status.place + 143) last).2) in
+        let shown = is-shown status.place reaches.answer reply.received reaches.wrote p.bytes reaches.bytes low
+          (subst (λ f. Wrote f reaches.answer reply.received reaches.wrote) (form ∙ status.has_form) reaches.is_written)
+          (subst (λ parts. received_fit parts reaches.wrote ≡ true) status.fills fits_wrote)
+          (subst (λ parts. filled_in parts reaches.wrote p.bytes ≡ some reaches.bytes) (fills ∙ status.fills) reaches.fills)
+          (subst (λ parts. fits_buffers parts reaches.wrote ≡ true) status.fills
+             (fits-both lends.transfer.filled reaches.wrote fits_wrote),
+           subst (λ parts. reaches.bytes ≡ filled_with parts reaches.wrote p.bytes) status.fills now_filled) in
+        let runs = words.translates {answer = reaches.answer} {left = reaches.number} reaches.bytes asking status.is_place low
+          still.are_bytes reaches.is_word reaches.is_number in
+        let goes = carries-on plainly there buffer rights still refl
+          (record { registers = answered now reaches.answer reaches.number; bytes = reaches.bytes }) runs
+          (record { are_bytes = still.are_bytes; keeps_others = λ _ _. refl }) in
+        let others : (address : ℕ) → in_ranges lends.transfer.filled address ≡ false → in_range buffer address ≡ false =
+          λ address outside.
+            cond-split (in_range buffer address)
+              (λ inside. absurd (false≢true (sym outside ∙ in_buffer address inside)))
+              (λ out. out) in
+        as-replied (subst⁻¹ (λ parts. fits_buffers parts reply.received ≡ true) status.fills shown.fits) (weaken-goes
+          (λ f along. record {
+            same = along.same; keeps_others = λ address outside. along.keeps_others address (others address outside);
+          })
+          (λ f arrived.
+            let (along, holds_on, both_say) = arrived in
+            let (resumes, bytes_are) = both_say in
+            (record {
+               same = along.same; keeps_others = λ address outside. along.keeps_others address (others address outside);
+             },
+             holds_on,
+             λ address.
+               ap (λ (b : Bytes). b address) bytes_are ∙ shown.is address
+               ∙ sym (ap (λ parts. filled_with parts reply.received p.bytes address) status.fills),
+             subst⁻¹ (λ n. Resumes (call number) p.registers n f.registers) reaches.result resumes))
+          goes)
+
+    pub with-reply : service_of image (call number) p.registers ≡ some (finds_transfer find)
+        → IsReplied words number p lends.transfer waiting q
+    with-reply is_service =
+        cond-split (eqb number 5 || eqb number 262)
+          (λ gives_one. status-reply (is-status {image = image} number p.registers p.bytes is_service lends.is_found gives_one))
+          plain-reply
+
+-- What the process waits for.
+abbrev asked_in : Activity → Option Asked
+asked_in (Activity.calling asked) = some asked
+asked_in _ = none
+
+-- **The process has a reply that MIR allows,** and gets to the word after the piece with it.
+pub takes-the-reply : {image : Image} (words : WordsRun image) → ORDERS_LOADS ≡ false → TakesTheReply words
+takes-the-reply {image} words plainly p w q number find holds _ is_service lends asks step = by-step step
+  where
+    calling : w.activity ≡ Activity.calling asks.asked
+    calling = ap (λ (x : Process). x.activity) asks.is_after
+
+    by-step : {q : Process} → Step w q
+        → (q.killed ≡ true) ⊎ (p.ignores_broken_pipes ≡ false) ⊎ IsReplied words number p lends.transfer w q
+    by-step (Step.goes_on active _) = absurd (not-running (sym calling ∙ active))
+    by-step (Step.is_lost active _) = absurd (not-running (sym calling ∙ active))
+    by-step {q} (Step.replies asked reply calls may answers) =
+        let same_asked : asked ≡ asks.asked = some-injective _ _ (ap asked_in (sym calls ∙ calling)) in
+        inr (inr (subst⁻¹
+          (λ w. MayReply asks.asked.request w.trace reply → IsAnswered w asks.asked reply q
+            → IsReplied words number p lends.transfer w q) asks.is_after
+          (λ may answers. with-reply words plainly asks.now asks.asked reply asks.is_asking holds lends asks.is_request
+            asks.fills asks.has_form answers may is_service)
+          (subst (λ (a : Asked). MayReply a.request w.trace reply) same_asked may)
+          (subst (λ a. IsAnswered w a reply q) same_asked answers)))
+    by-step (Step.breaks_pipe _ _ not_ignored) =
+        inr (inl (sym (ap (λ (x : Process). x.ignores_broken_pipes) asks.is_after) ∙ not_ignored))
+    by-step (Step.is_killed _ _) = inl refl

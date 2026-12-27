@@ -1,0 +1,298 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The processor's runs over an image are the process's steps, where the process holds the image. And what a step can be where
+-- the thread is at an `svc`, or at a word that ends the process.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Bytes, access_of, execute, is_predictable, load, wrap
+from Arm64.State use Registers, reg
+from Arm64.Traps use aligns
+from LinuxCalls.Table use Row, rows
+from LinuxProcess.Process use
+    Activity, IsAtWord, IsRequest, MayAccess, Next, Own, Process, SIGILL, SIGTRAP, Step, call_in, call_word, has_right,
+    has_tag, is_sure, machine_of, needs_more, overflow_word, panic_word, with_activity, with_number
+from MacosProcess.Calls use Reading
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess as ChipMayAccess, arm64_chip
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.linux_serving.specs.Lemmas.Bridge use access-has_bytes, has_bytes
+from Rattle.linux_serving.specs.Serving use Goes, Holds, OnlyRegisters
+from RattleFunction.Processor use Cpu, Image, plain
+from native.Bool use leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective, some-ne-none
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Words that the processor's model doesn't know
+
+pub panic-unknown : decode panic_word ≡ none
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+panic-unknown = refl
+
+pub overflow-unknown : decode overflow_word ≡ none
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+overflow-unknown = refl
+
+pub call-unknown : decode call_word ≡ none
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+call-unknown = refl
+
+-- ## The word at PC
+
+-- The image's word is what the thread fetches.
+pub at-word : {image : Image} {p : Process} {word : ℕ}
+    → Holds image p
+    → p.registers.pc % 4 ≡ 0
+    → HasWord image p.registers.pc word
+    → IsAtWord p word
+unfolding load
+at-word {image} {p} {word} holds aligned has =
+    let pc = p.registers.pc in
+    let at : (k a : ℕ) → a ≡ pc + k → k < 4 → p.bytes a % 256 ≡ word / 256 ^ k % 256 =
+        λ k a same early.
+          let byte = (holds.has_byte (pc + k) _ (has.byte k early)).0 in
+          ap (λ x. p.bytes x % 256) same ∙ ap (λ x. x % 256) byte ∙ omega in
+    let b0 = at 0 pc omega omega in
+    let b1 = at 1 (pc + 1) refl omega in
+    let b2 = at 2 (pc + 1 + 1) omega omega in
+    let b3 = at 3 (pc + 1 + 1 + 1) omega omega in
+    (aligned,
+     λ k early.
+       let (runs, _, low) = holds.is_code (pc + k) (has.is_code k early) in
+       let same : wrap (pc + k) ≡ pc + k = omega low in
+       ap (λ a. has_right (λ it. it.execute) p.pages a) same ∙ runs,
+     omega (b0, b1, b2, b3, has.is_word))
+
+pub same-word : {p : Process} {a b : ℕ} → IsAtWord p a → IsAtWord p b → a ≡ b
+same-word one two = sym one.2 ∙ two.2
+
+pub unlike : {p : Process} {word other : ℕ} {i : Instr} → IsAtWord p word → decode word ≡ some i → IsAtWord p other
+    → decode other ≡ none → ⊥
+unlike {p} {i = i} at means there unknown =
+    some-ne-none i (sym means ∙ ap decode (same-word {p = p} at there) ∙ unknown)
+
+-- ## Steps
+
+-- Only `running` is running.
+abbrev runs_now : Activity → Type 0
+runs_now Activity.running = Unit {0}
+runs_now _ = ⊥
+
+pub not-running : {a : Activity} → a ≡ Activity.running → runs_now a
+not-running same = subst runs_now (sym same) tt
+
+-- Where some step is described, only those can follow, or the world kills the process.
+pub step-next : {p q : Process}
+    → p.activity ≡ Activity.running
+    → (after : Process) × Next p after
+    → Step p q
+    → (q.killed ≡ true) ⊎ Next p q
+step-next _ _ (Step.goes_on _ next) = inr next
+step-next _ (after, next) (Step.is_lost _ nothing) = absurd (nothing after next)
+step-next active _ (Step.replies _ _ calling _ _) = absurd (not-running (sym calling ∙ active))
+step-next active _ (Step.breaks_pipe _ calling _) = absurd (not-running (sym calling ∙ active))
+step-next _ _ (Step.is_killed _ _) = inl refl
+
+-- The process after one instruction.
+abbrev pub executed : Process → Instr → Process
+executed p i = record p {
+  registers = (execute i (machine_of p)).registers;
+  bytes = (execute i (machine_of p)).bytes;
+}
+
+only-runs : {p q : Process} {word : ℕ} {i : Instr} → IsAtWord p word → decode word ≡ some i → Next p q → q ≡ executed p i
+only-runs {p} {i = i} at means (Next.runs j other there decoded _ _) =
+    let same : j ≡ i = some-injective _ _ (sym decoded ∙ ap decode (same-word {p = p} there at) ∙ means) in
+    ap (executed p) same
+only-runs {p} at means (Next.panics there) = absurd (unlike {p = p} at means there panic-unknown)
+only-runs {p} at means (Next.overflows there) = absurd (unlike {p = p} at means there overflow-unknown)
+only-runs {p} at means (Next.asks _ _ _ there _ _) = absurd (unlike {p = p} at means there.0 call-unknown)
+only-runs {p} at means (Next.asks_for_itself _ _ there _ _) = absurd (unlike {p = p} at means there.0 call-unknown)
+only-runs {p} at means (Next.reports _ there _) = absurd (unlike {p = p} at means there.0 call-unknown)
+
+-- At an instruction that the model is sure of, and whose access the pages allow, the process does what it says.
+pub one-step : {image : Image} {p : Process} {i : Instr}
+    → Holds image p
+    → p.activity ≡ Activity.running
+    → IsNext image p.registers i
+    → is_sure p i ≡ true
+    → MayAccess p.pages (access_of i p.registers)
+    → Step p (executed p i) × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ (q ≡ executed p i))
+one-step {p = p} {i = i} holds active next sure may =
+    let at = at-word holds next.is_aligned next.has_word in
+    let runs : Next p (executed p i) = Next.runs i next.word at next.means sure may in
+    (Step.goes_on active runs, λ q step.
+      elim (step-next active (executed p i, runs) step) [
+        | inl dead ↦ inl dead
+        | inr went ↦ inr (only-runs {p = p} at next.means went)
+      ])
+
+-- ## Runs one after another
+
+pub then-goes : {Along P Q : Process → Type 0} {p : Process} → Goes Along P p → ((q : Process) → P q → Goes Along Q q)
+    → Goes Along Q p
+then-goes (Goes.arrives here) more = more _ here
+then-goes (Goes.is_killed dead) more = Goes.is_killed dead
+then-goes (Goes.goes_on along may after) more = Goes.goes_on along may (λ q step. then-goes (after q step) more)
+
+-- What holds on the way, and where it arrives, may be less.
+pub weaken-goes : {Along Beside P Q : Process → Type 0} {p : Process}
+    → ((q : Process) → Along q → Beside q) → ((q : Process) → P q → Q q)
+    → Goes Along P p
+    → Goes Beside Q p
+weaken-goes on_the_way at_the_end (Goes.arrives here) = Goes.arrives (at_the_end _ here)
+weaken-goes on_the_way at_the_end (Goes.is_killed dead) = Goes.is_killed dead
+weaken-goes on_the_way at_the_end (Goes.goes_on along may after) =
+    Goes.goes_on (on_the_way _ along) may (λ q step. weaken-goes on_the_way at_the_end (after q step))
+
+-- ## Runs that leave memory alone
+
+abbrev pub with_registers : Process → Registers → Process
+with_registers p s = record p { registers = s }
+
+-- What a process holds doesn't depend on its registers, or on what it is doing.
+pub still-holds : {image : Image} {p : Process} (s : Registers) → Holds image p → Holds image (with_registers p s)
+still-holds s holds = record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code }
+
+-- An instruction that the processor runs without any rights has no access.
+no-access : (i : Instr) (s : Registers) (made : Option Arm64.Execute.Access)
+    → has_bytes made
+    → ChipMayAccess (plain (λ _. false) (λ _. false)) i s made
+    → made ≡ none
+no-access i s none _ _ = refl
+no-access i s (some (Arm64.Execute.Access.reads address size)) one may =
+    absurd (false≢true (may.0.each address omega (omega one)))
+no-access i s (some (Arm64.Execute.Access.writes address size)) one may =
+    absurd (false≢true (may.0.each address omega (omega one)))
+no-access i s (some (Arm64.Execute.Access.updates address size)) one may = absurd may.0
+
+no-need : (i : Instr) (s : Registers) → access_of i s ≡ none → needs_more i ≡ false
+no-need (Instr.ldapur size t n imm9) s never = absurd (some-ne-none _ never)
+no-need _ s _ = refl
+
+-- What the processor does without looking at memory, the thread does, and nothing but its registers changes.
+pub quietly-goes : {image : Image} {Then : Registers → Type 0} (p : Process) {s : Registers}
+    → Quietly arm64_chip image Then s
+    → Holds image p
+    → p.activity ≡ Activity.running
+    → Goes (OnlyRegisters p) (λ q. OnlyRegisters p q × Then q.registers) (with_registers p s)
+quietly-goes p (settles there) holds active = Goes.arrives (refl, there)
+quietly-goes {image} {Then} p {s} (waits may keeps after) holds active =
+    let nothing : ℕ → Bool = λ _. false in
+    let now = with_registers p s in
+    let (i, next, allowed) = may nothing nothing p.bytes in
+    let made : access_of i s ≡ none = no-access i s (access_of i s) (access-has_bytes i s) allowed in
+    let sure : is_sure now i ≡ true = rw (next.is_predictable, no-need i s made, made) refl in
+    let reaches : MayAccess p.pages (access_of i s) = subst⁻¹ (MayAccess p.pages) made tt in
+    let (step, only) = one-step {p = now} {i = i} (still-holds s holds) active next sure reaches in
+    let left : Cpu Registers = record { registers = (executed now i).registers; bytes = (executed now i).bytes } in
+    let same_bytes : (executed now i).bytes ≡ p.bytes = keeps nothing nothing p.bytes left (i, next, refl) in
+    let there : executed now i ≡ with_registers p (executed now i).registers =
+        ap (λ b. record p { registers = (executed now i).registers; bytes = b }) same_bytes in
+    let rest = quietly-goes {image = image} {Then = Then} p (after nothing nothing p.bytes left (i, next, refl)) holds active in
+    Goes.goes_on refl (executed now i, step) (λ q went.
+      elim (only q went) [
+        | inl dead ↦ Goes.is_killed dead
+        | inr is ↦
+            subst⁻¹ (Goes (OnlyRegisters p) (λ x. OnlyRegisters p x × Then x.registers)) (is ∙ there) rest
+      ])
+
+-- ## At an `svc`
+
+same-number : {p : Process} {a b : ℕ} → IsRequest p a → IsRequest p b → a ≡ b
+same-number one two = sym one.1 ∙ two.1
+
+-- What one of the runtime's own calls leaves.
+pub record HasDone (p : Process) (number : ℕ) (q : Process) : Type 0 where
+  pub after : Process
+  pub left : ℕ
+  pub own : Own p number after
+  pub is_word : left < 2 ^ 64
+  pub is_after : q ≡ with_number after left
+
+own-next : {p q : Process} {number : ℕ}
+    → IsRequest p number
+    → ((found : Row × Reading) → call_in rows number p.registers p.bytes ≡ some found → ⊥)
+    → (number ≡ 287 → ⊥)
+    → Next p q
+    → HasDone p number q
+own-next {p} asks no_row no_report (Next.runs i word there means _ _) =
+    absurd (unlike {p = p} there means asks.0 call-unknown)
+own-next {p} asks _ _ (Next.panics there) =
+    absurd (omega only (same-word {p = p} there asks.0))
+own-next {p} asks _ _ (Next.overflows there) =
+    absurd (omega only (same-word {p = p} there asks.0))
+own-next {p} asks no_row _ (Next.asks number row it there found _) =
+    absurd (no_row (row, it)
+      (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} asks there) ∙ found))
+own-next {p} asks _ _ (Next.asks_for_itself number left {after} there own is_word) =
+    record {
+      after = after;
+      left = left;
+      own = subst (λ n. Own p n after) (same-number {p = p} there asks) own;
+      is_word = is_word;
+      is_after = refl;
+    }
+own-next {p} asks _ no_report (Next.reports _ there _) = absurd (no_report (same-number {p = p} asks there))
+
+-- **One of the runtime's own calls:** if the model describes some result of it, the process has one of those.
+pub own-step : {p : Process} {number : ℕ}
+    → p.activity ≡ Activity.running
+    → IsRequest p number
+    → ((found : Row × Reading) → call_in rows number p.registers p.bytes ≡ some found → ⊥)
+    → (number ≡ 287 → ⊥)
+    → (after : Process) × Own p number after
+    → ((q : Process) × Step p q) × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ HasDone p number q)
+own-step {p} {number} active asks no_row no_report (after, own) =
+    let next : Next p (with_number after 0) = Next.asks_for_itself number 0 asks own omega in
+    ((with_number after 0, Step.goes_on active next), λ q step.
+      elim (step-next active (with_number after 0, next) step) [
+        | inl dead ↦ inl dead
+        | inr went ↦ inr (own-next asks no_row no_report went)
+      ])
+
+-- ## At a word that ends the process
+
+panics-next : {p q : Process} → IsAtWord p panic_word → Next p q → q ≡ with_activity p (Activity.signalled SIGILL)
+panics-next {p} at (Next.runs i word there means _ _) = absurd (unlike {p = p} there means at panic-unknown)
+panics-next at (Next.panics _) = refl
+panics-next {p} at (Next.overflows there) = absurd (omega only (same-word {p = p} there at))
+panics-next {p} at (Next.asks _ _ _ there _ _) = absurd (omega only (same-word {p = p} there.0 at))
+panics-next {p} at (Next.asks_for_itself _ _ there _ _) = absurd (omega only (same-word {p = p} there.0 at))
+panics-next {p} at (Next.reports _ there _) = absurd (omega only (same-word {p = p} there.0 at))
+
+overflows-next : {p q : Process} → IsAtWord p overflow_word → Next p q → q ≡ with_activity p (Activity.signalled SIGTRAP)
+overflows-next {p} at (Next.runs i word there means _ _) = absurd (unlike {p = p} there means at overflow-unknown)
+overflows-next {p} at (Next.panics there) = absurd (omega only (same-word {p = p} there at))
+overflows-next at (Next.overflows _) = refl
+overflows-next {p} at (Next.asks _ _ _ there _ _) = absurd (omega only (same-word {p = p} there.0 at))
+overflows-next {p} at (Next.asks_for_itself _ _ there _ _) = absurd (omega only (same-word {p = p} there.0 at))
+overflows-next {p} at (Next.reports _ there _) = absurd (omega only (same-word {p = p} there.0 at))
+
+-- The word, and the signal that it ends the process with.
+pub data Ends : (word signal : ℕ) → Type 0 where
+  panics : Ends panic_word SIGILL
+  overflows : Ends overflow_word SIGTRAP
+
+pub ends-step : {p : Process} {word signal : ℕ}
+    → Ends word signal
+    → p.activity ≡ Activity.running
+    → IsAtWord p word
+    → ((q : Process) × Step p q)
+      × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ (q ≡ with_activity p (Activity.signalled signal)))
+ends-step {p} Ends.panics active at =
+    let dead = with_activity p (Activity.signalled SIGILL) in
+    let next : Next p dead = Next.panics at in
+    ((dead, Step.goes_on active next), λ q step. elim (step-next active (dead, next) step) [
+      | inl killed ↦ inl killed
+      | inr went ↦ inr (panics-next at went)
+    ])
+ends-step {p} Ends.overflows active at =
+    let dead = with_activity p (Activity.signalled SIGTRAP) in
+    let next : Next p dead = Next.overflows at in
+    ((dead, Step.goes_on active next), λ q step. elim (step-next active (dead, next) step) [
+      | inl killed ↦ inl killed
+      | inr went ↦ inr (overflows-next at went)
+    ])
