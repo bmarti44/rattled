@@ -1,0 +1,39 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The file of an executable, for the target's own loader. macOS starts Mach-O files, so this makes one of what the
+//! linker writes.
+
+#![targets("64-bit")]
+#![total]
+#![never_panics]
+
+ghost { from Rattle.arm64_macho.specs use texts };
+ghost { from Rattle.arm64_macho.specs.Linked use IsMadeOf };
+ghost { from Rattle.runtime.specs.Calls use imports };
+ghost { from RattleLemmas.Text use codes };
+ghost { from RattleOwnership.References use RefValue };
+ghost { from std.List use map };
+
+use object::Rope;
+
+/// Whether a later link may change the last one's file in its place. This one has a signature of all its pages.
+pub const CAN_BE_PATCHED: bool = false;
+
+/// The file to write in place of the linker's, if the target needs another. `path` is where it goes. The last part
+/// of that names the signature. The file names the functions that the runtime's specs do, in the order of their slots.
+pub fn for_target(path: &str, linked: &Rope) -> Result<Option<Rope>, String>
+    ensures {
+        (file : List ℕ) → result ≡ Ok (Some file)
+        → (names : List (RefValue (List ℕ))) × (name : ℕ)
+          × (texts names ≡ map codes imports) × IsMadeOf linked.now names name file
+    }
+{
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match arm64_macho::from_linked(&linked.to_vec(), runtime::IMPORTS, name) {
+        Some(file) => Ok(Some(Rope::from_vec(file))),
+        None => Err(format!(
+            "error: {path} can't be a program for macOS: it takes more than 1.75 GiB, or has an item whose alignment is more than 16 KiB"
+        )),
+    }
+}

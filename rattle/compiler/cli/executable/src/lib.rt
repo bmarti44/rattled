@@ -1,0 +1,18 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The file of an executable, for the target's own loader. Linux starts what the linker writes.
+
+#![targets("64-bit")]
+#![total]
+#![never_panics]
+
+use object::Rope;
+
+/// Whether a later link may change the last one's file in its place.
+pub const CAN_BE_PATCHED: bool = true;
+
+/// The file to write in place of the linker's, if the target needs another. `path` is where it goes.
+pub fn for_target(_path: &str, _linked: &Rope) -> Result<Option<Rope>, String> {
+    Ok(None)
+}

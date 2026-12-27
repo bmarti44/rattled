@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: only some targets' files can be patched.
 
 //! The executable of an incremental build, which each link patches if it can.
 
@@ -7,6 +8,7 @@ use super::stamp::Stamp;
 use cli::arguments::Arguments;
 use cli::{disk, steps};
 use codegen::{Program, Seen};
+use executable_file::CAN_BE_PATCHED;
 use link::{Patch, Update};
 use object::Object;
 use pool::Pool;
@@ -68,7 +70,7 @@ impl Executable {
             Err(error) => return Err(steps::link_error(arguments, &error)),
         }
 
-        if let Some(stamp) = Stamp::of(fs::symlink_metadata(&self.path)) {
+        if CAN_BE_PATCHED && let Some(stamp) = Stamp::of(fs::symlink_metadata(&self.path)) {
             self.last = Some((program, stamp));
         }
         Ok(())

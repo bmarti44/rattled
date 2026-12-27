@@ -1,0 +1,25 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:instead.bzl", "on_macos")
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "executable_file",
+    macos = "//targets/aarch64-macos/executable",
+    proves_on_build = False,
+    logic = "//compiler:front_logic",
+    deps = [
+        "//compiler/backend/object",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//library/std",
+    ] + on_macos(["//compiler/backend/runtime", "//targets/os/macos/macho:arm64_macho"]),
+)
+
+theorem_test(
+    name = "executable_file_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":executable_file",
+)

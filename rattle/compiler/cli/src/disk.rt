@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `is_same_file` and `left_out_beside`.
+// Changed by the Rattled project: `is_same_file` and `left_out_beside`, and the target may need another file
+// than the linker's.
 
 //! Reading inputs and writing outputs.
 
@@ -10,6 +11,7 @@ use crate::header::{self, Kind};
 use crate::messages;
 use base::Name;
 use encoding::Encode;
+use executable_file::for_target;
 use files::{Disk, Files};
 use limits::{CompilationConfig, FILES_KEPT_OPEN};
 use link_versions::Versions;
@@ -378,7 +380,9 @@ pub fn left_out_beside(executable: &str) -> String {
 }
 
 #[unconfined]
-pub fn write_executable(path: &str, bytes: &Rope) -> Result<(), String> {
+pub fn write_executable(path: &str, linked: &Rope) -> Result<(), String> {
+    let other = for_target(path, linked)?;
+    let bytes = other.as_ref().unwrap_or(linked);
     let (mut file, partial) = begin_executable(path)?;
     let outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
     end_executable(path, file, &partial, outcome)

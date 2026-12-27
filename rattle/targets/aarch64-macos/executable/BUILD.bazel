@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# What the compiler makes of the linker's file for macOS.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/cli/executable:executable_file")

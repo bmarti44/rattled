@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_macho.specs.Linked use IsMadeOf
+from Rattle.executable_file.crate.contracts use crate-runtime-calls-IMPORTS-value
+from Rattle.executable_file.crate.needs use for_target-returns-goal
+from native.List use length
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.goal_lemmas.specs.Bridge use usual as default_tactic
+
+-- The names of the file are the runtime's, which its specs list too.
+pub for_target-returns : for_target-returns-goal {𝓁}
+for_target-returns known file found = elim known.match-from_linked.branch [
+  | inl way ↦
+      let names = (crate-runtime-calls-IMPORTS-value {𝓁}).now in
+      let name = length known.unwrap_or-name.result.now in
+      let given = known.from_linked.ensures.value way.in-Some.field-0 way.in-Some.is in
+      let read = known.deref.ensures.value ∙ known.to_vec.ensures.value in
+      let same : way.in-Some.field-0 ≡ file = grind_qf only (way.value-is, way.from_vec.ensures.value, found) in
+      (names, name, refl,
+       subst (λ made. IsMadeOf known.args.linked.now names name made) same
+         (subst (λ linked. IsMadeOf linked names name way.in-Some.field-0) read given))
+  | inr way ↦ absurd (cc only (way.value-is, found))
+]
