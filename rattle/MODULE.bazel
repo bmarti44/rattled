@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: Rust's flags for a Mac.
 
 """The Rattle toolchain."""
 
@@ -16,17 +17,22 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 
 # The compiler that antt's rust-toolchain.toml names.
+LINUX = [
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+]
+
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
-    # Bazel may pick gold, which the toolchain warns against.
-    extra_exec_rustc_flags = ["-Clink-arg=-fuse-ld=bfd"],
+    # Bazel may pick gold, which the toolchain warns against. A Mac has only Apple's linker.
+    extra_exec_rustc_flags_triples = {triple: ["-Clink-arg=-fuse-ld=bfd"] for triple in LINUX},
     # antt overflows its stack if it isn't optimized, and its cache tells builds apart by their ids.
-    extra_rustc_flags = [
+    extra_rustc_flags_triples = {triple: [
         "-Copt-level=3",
         "-Clink-arg=-fuse-ld=bfd",
         "-Clink-arg=-Wl,--build-id=sha1",
-    ],
+    ] for triple in LINUX} | {"aarch64-apple-darwin": ["-Copt-level=3"]},
     rustfmt_version = "nightly/2026-08-15",
     sha256s = {
         "2026-08-15/cargo-nightly-aarch64-unknown-linux-gnu.tar.gz": "645290692749fd9b09ea5c6be3075a30cca5bf3d215d5a970b7296437b1fd429",

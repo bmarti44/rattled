@@ -24,6 +24,7 @@ defaults:
     shell: bash
 
 env:
+  HELLO: targets/aarch64-linux/tests/hello
   CHECK: rattle/targets/os/macos/macho/tests/check.py
   LIST: rattle/targets/aarch64-macos/tests/programs.txt
 
@@ -129,12 +130,15 @@ jobs:
       - name: Build a program here too
         working-directory: rattle
         run: |
-          bazelisk build --noshow_progress --define=target=aarch64-macos --define=library=macos --output_groups=+verdict //tests/programs/hello:hello
-          cp -L bazel-bin/tests/programs/hello/hello build/whole/hello
+          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos --define=library=macos "//$HELLO:hello" "//$HELLO:hello.baseline"
+          mkdir build/hello
+          cp -L "bazel-bin/$HELLO"/hello{,.baseline} build/hello
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: whole
-          path: rattle/build/whole
+          path: |
+            rattle/build/hello
+            rattle/build/whole
 
   # Its library, which takes half an hour. Then the compiler can work on a Mac.
   library:
@@ -148,7 +152,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: whole
-          path: rattle/build/whole
+          path: rattle/build
       - name: Show the machine
         run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
       - name: Build the library
@@ -159,6 +163,7 @@ jobs:
           path: |
             rattle/build/rattle
             rattle/build/rattle.dylib
+            rattle/build/hello
             rattle/build/whole
 
   itself:
@@ -175,18 +180,22 @@ jobs:
           path: rattle/build
       - name: Start it
         run: chmod +x rattle/build/rattle && rattle/build/rattle --version
-      - name: Build a program with its proofs, which has to give the same file as on Linux
+      - name: Build and run a program, which has to be the same file as on Linux
         working-directory: rattle
         run: |
-          time bazelisk test --noshow_progress --output_groups=+verdict //tests/programs/hello:hello //tests/programs/hello:hello_test
-          cmp bazel-bin/tests/programs/hello/hello build/whole/hello
+          time bazelisk test --noshow_progress --norun_validations "//$HELLO:all"
+          for file in hello hello.baseline; do cmp "bazel-bin/$HELLO/$file" "build/hello/$file"; done
+      # The theorems of `core` and `std` need more than this machine's 7 GB, and Linux checks them.
+      - name: Prove a program's own crate
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: time bazelisk test --noshow_progress --norun_validations //targets/aarch64-macos/tests:hello_theorem_test
       - name: Have it build itself, which has to give the same files
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: |
           mv build/whole build/first
           time targets/aarch64-macos/tests/whole.sh build
-          rm build/first/hello
           shasum -a 256 build/first/* build/rattle.dylib
           diff -r build/first build/whole
 

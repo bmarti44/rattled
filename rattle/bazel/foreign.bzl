@@ -1,13 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: C is compiled with stack probes.
+# Changed by the Rattled project: C is compiled with stack probes, and on a Mac a program's foreign code is a library.
 
 """The image of a program that calls foreign code, which has all of that code and libc."""
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_common", "rust_library", "rust_library_group", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_common", "rust_library", "rust_library_group", "rust_shared_library", "rust_static_library")
 load(":proofs.bzl", "crate_name")
 load(":rust.bzl", "RUSTC_FLAGS")
 
@@ -97,6 +97,18 @@ def link_image(name, crate, imports):
         srcs = [name + "_root"],
         compile_data = [imports],
         rustc_flags = ["-Lnative=$(BINDIR)/%s/%s" % (workspace, native.package_name())],
+        deps = [name + "_root"],
+        **_GENERATED
+    )
+
+def link_library(name, crate, imports):
+    """The same on a Mac, as a library beside the program. There the imports are arguments for the linker."""
+    _image_root(name = name + "_root", crate = crate, tags = ["manual"])
+    rust_shared_library(
+        name = name,
+        srcs = [name + "_root"],
+        compile_data = [imports],
+        rustc_flags = ["-Clink-arg=@$(execpath %s)" % imports],
         deps = [name + "_root"],
         **_GENERATED
     )

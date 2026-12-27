@@ -11,7 +11,7 @@ test --test_timeout=600,1800,10800,14400
 
 # On a Mac, all that is built runs there. Its `sha256sum` is in /sbin.
 common --enable_platform_specific_config
-build:macos --define=target=aarch64-macos --define=library=macos
+build:macos --define=target=aarch64-macos --define=library=macos --macos_minimum_os=15.0
 build:macos --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 try-import %workspace%/user.bazelrc
