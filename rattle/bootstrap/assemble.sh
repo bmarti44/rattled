@@ -35,7 +35,8 @@ for ((round = 1000; ; round++)); do
   count=$(wc -l < new)
   echo "survey: $count items" >&2
   sort -o seen seen new
-  # Loading the program takes a process longer than surveying 1,000 items, and 2,000 fill most of 4 GiB.
+  # Loading the program takes a process longer than surveying 1,000 items, and 2,000 fill most of 4 GiB. More would only
+  # take longer: a process over the limit is run again, with fewer beside it.
   lines=$(((count + JOBS - 1) / JOBS))
   split --lines=$((lines < 1000 ? 1000 : lines > 2000 ? 2000 : lines)) new "_${round}_"
   printf '%s\n' "_${round}_"* | each survey_batch

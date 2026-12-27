@@ -19,7 +19,7 @@ reference/stage0/stage0.sh --unproved crates ./app
 
 Each line of `crates` has a crate's name, its root file relative to that list, and the earlier crates that it uses. The first is `core`. The last has `main`, which returns a `u8` or an `ExitCode`.
 
-`core` alone takes a few minutes, and the compiler about two hours on 12 cores. A machine with 16 GB of memory is enough for the compiler: all of the bootstrap's processes together took 8.1 GiB there.
+`core` alone takes a few minutes. The compiler took 67 minutes on a GitHub runner with 4 cores of an Intel Xeon 6975P-C, and 80 on one with an AMD EPYC 9V74. Both have 16 GB of memory, of which at most 8.5 GiB were in use.
 
 | Variable | Meaning | Default |
 |---|---|---|

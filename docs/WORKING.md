@@ -54,7 +54,7 @@ This is what the main steps took on GitHub's free machines, which have 4 process
 
 | Step | Minutes | Memory, GiB | Disk, GiB |
 |---|---|---|---|
-| [Build the compiler from AnTT's source](https://github.com/bmarti44/rattled/actions/runs/51175732670) | 283 | 8.1 | 7.4 |
+| [Build the compiler from AnTT's source](https://github.com/bmarti44/rattled/actions/runs/52071277197), in two jobs | 147 | 9.2 | 5.3 |
 | [Build it with the last one](https://github.com/bmarti44/rattled/actions/runs/51252871146), twice at O3 to compare | 11 | 1.9 | 1.8 |
 | [The same if AnTT has changed](https://github.com/bmarti44/rattled/actions/runs/51243075719) | 30 | 7.3 | 3.7 |
 | [Build an edited compiler for tests](https://github.com/bmarti44/rattled/actions/runs/51252871146), up to that run's stage 3 | 1.3 | 1.4 | 1.1 |
@@ -122,7 +122,7 @@ The main session re-verifies each issue before fixing it. A phase closes when it
 
 A release is made from one commit of `main`. Once the workflow Compiler has published that commit's compiler, about 30 minutes after the merge, steps 1 to 4 start side by side. A run that starts earlier builds a quicker compiler of its own, which doesn't count. From step 6 on, each step leads to the next only if it passed. These are the commands for version 0.1.0:
 
-1. **The compiler comes from source.** `gh workflow run compiler.yml --repo bmarti44/rattled --ref main --raw-field ref=COMMIT --raw-field start=source` builds it from AnTT's source in about five hours. Its SHA-256 has to be that of the published compiler with the same inputs.
+1. **The compiler comes from source.** `gh workflow run compiler.yml --repo bmarti44/rattled --ref main --raw-field ref=COMMIT --raw-field start=source` builds it from AnTT's source in about two and a half hours. Its SHA-256 has to be that of the published compiler with the same inputs.
 2. **Everything is tested.** `./dev test` passes on that commit, or on one that differs only in documents, and a whole night of random programs finds nothing new. `tools/ci/get-compiler` ends with the compiler's SHA-256 in each of these runs, and that has to be the one of step 1.
 3. **Other people's programs still work.** `gh workflow run projects.yml --repo bmarti44/rattled --ref main` builds [the public projects of a list](../tools/ci/projects.json) with upstream's compiler and with ours, which has to have the SHA-256 of step 1 there too. Each difference is fixed, or is a change that we want and that [CHANGES.md](CHANGES.md) explains.
 4. **The files.** `gh workflow run release.yml --repo bmarti44/rattled --ref main --raw-field version=0.1.0 --raw-field machine=LABEL` packs them on two machines, which have to get the same bytes. It installs them, proves and runs programs without a network, reads each AnTT library of the x86-64 release twice and does upstream's recheck with both kernels. The recheck's second half waits for a machine of our own with 16 processors and 64 GB: once the job `prove` has passed, [`tools/ci/own-machine`](../tools/ci/own-machine) sets one up for that one job. `LABEL` is new and random each time.

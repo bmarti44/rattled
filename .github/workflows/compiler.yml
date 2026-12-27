@@ -1,7 +1,7 @@
 # Builds the compiler and publishes it as a file of the prerelease "toolchain".
 #
-# "source" starts from AnTT's source and trusts no earlier compiler. It takes 5 to 7 hours, in two jobs, since GitHub
-# ends a job after 6. "last compiler" starts from the newest published one and takes about 10 minutes, or 35 if AnTT
+# "source" starts from AnTT's source and trusts no earlier compiler. It took two and a half hours, in two jobs of at
+# most 6 hours each. "last compiler" starts from the newest published one and takes about 10 minutes, or 35 if AnTT
 # changed. Both end with two builds that have to be equal, byte for byte.
 #
 # Adapted from .github/workflows/toolchain-image.yml in https://github.com/sujayakar/rattle (Apache-2.0).
