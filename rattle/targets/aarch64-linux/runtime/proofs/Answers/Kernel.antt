@@ -17,14 +17,15 @@ from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Bytes use little_endian-4
 from Rattle.runtime.crate.contracts use calls-CALLS-value, kernel-NAMES-value
 use Rattle.runtime.crate.needs {𝓁} as goal
+from Rattle.runtime.specs.Calls use answered, has_text, is_answered
 from Rattle.runtime.specs.Kernel use calls_by, number_in, same
 from RattleLanguage.Options use all, any
 from RattleOwnership.References use RefValue
 from native.List use length
 from std.Bool use Bool, false, true, ◌&&◌
-from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 one_word : (word : ℕ) → code_bytes [ word ] ≡ little_endian 4 word
 unfolding code_bytes
@@ -79,8 +80,9 @@ pub kernel-call_by_name-returns-clause-appends :
 kernel-call_by_name-returns-clause-appends known = elim known.if-has_call.branch [
   | inl way ↦ weaken way.call.ensures.appends λ _ _ _ asks. inl asks
   | inr way ↦
+      let is_not : is_answered known.args.name.now ≡ false = grind_qf in
       weaken (way.raw.ensures.appends ▸ weaken way.append.ensures.appends λ _ _ _ _. tt)
-        λ _ _ _ refuses. inr refuses
+        λ _ _ _ refuses. inr (is_not, refuses)
 ]
 
 pub kernel-same_number-loop-call-init : goal.kernel-same_number-loop-call-init-goal
@@ -95,13 +97,23 @@ kernel-same_number-loop-call-preserved known =
     let seen = rw steps at known.loop-call.invariant in
     grind (usual, seen)
 
+same_names : map (λ it. it.now) (kernel-NAMES-value {𝓁}).now ≡ answered
+unfolding answered
+same_names = refl
+
+pub kernel-has_call-loop-known-init : goal.kernel-has_call-loop-known-init-goal
+kernel-has_call-loop-known-init known =
+    let all_of_them : known.into_iter.result ≡ (kernel-NAMES-value {𝓁}).now = grind_qf in
+    ap (λ list. has_text (map (λ it. it.now) list) known.args.name.now) all_of_them
+    ∙ ap (λ list. has_text list known.args.name.now) same_names
+
 pub kernel-has_call-loop-known-preserved : goal.kernel-has_call-loop-known-preserved-goal
 kernel-has_call-loop-known-preserved known =
-    let known-loop = known.loop-known.invariant in
     let known-steps : known.loop-known.known-iterator ≡ known.in-Some.field-0.now
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
-    loops.counted_step known-loop known-steps grind_qf
+    let seen = rw known-steps at known.loop-known.invariant in
+    grind (usual, seen)
 
 -- A call that a program may name has a number for which there is an answer, and doesn't end at a `brk`.
 abbrev has_answer : RefValue (List ℕ) → Bool

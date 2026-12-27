@@ -11,7 +11,7 @@ from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.object.specs.Code use Code
 from native.Bool use eqb
 from native.List use length
-from std.Bool use cond
+from std.Bool use Bool, cond, false
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -144,9 +144,10 @@ Calls number = calls_by Asks Stops number
 abbrev pub Refuses : Fragment
 Refuses = Words [ 0xD503_201F ] ▹ λ _ _ _. Unit
 
--- A name says more than a number: `fcntl` has one number, and only some of its commands have a routine that asks.
-abbrev pub CallsNamed : (number : ℕ) → Fragment
-CallsNamed number at from to = Calls number at from to ⊎ Refuses at from to
+-- A name says more than a number: `fcntl` has one number, and only some of its commands have a routine that asks. Only a
+-- call that isn't answered may be refused.
+abbrev pub CallsNamed : (is_answered : Bool) (number : ℕ) → Fragment
+CallsNamed is_answered number at from to = Calls number at from to ⊎ ((is_answered ≡ false) × Refuses at from to)
 
 abbrev pub StartsThread : Fragment
 StartsThread = Calls 56

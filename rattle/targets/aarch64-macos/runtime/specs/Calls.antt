@@ -6,7 +6,9 @@
 
 from Prim.Native.Nat use suc, ℕ
 from Prim.Native.String use String
+from Rattle.assembler.specs.Assembler use Fragment
 from Rattle.base.specs.Text use Text
+from Rattle.runtime.specs.Vdso use CallCode
 from RattleCallTable.Linux.External.Signature use Result
 from RattleLemmas.Text use codes
 from RattleLinux.Translation use Kind
@@ -88,3 +90,7 @@ form_of row = cond (same_name row.name "recvmsg") 5 (cond (same_name row.name "e
 
 abbrev pub routine_for : Entry → Text × ℕ × ℕ
 routine_for row = (codes row.name, slot_in imports row.symbol, form_of row)
+
+-- The code that a target has for one of them.
+abbrev pub RoutineCode : Text × ℕ × ℕ → Fragment
+RoutineCode call = CallCode call.1 call.2

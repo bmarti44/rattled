@@ -22,7 +22,7 @@ ghost {
     allowed, breakpoint, call_named as call_named_, ignore_action, routine_for, wanted_by, wants_clock
 };
 ghost { from Rattle.runtime.specs.Routines use AreFew, FillsTables };
-ghost { from Rattle.runtime.specs.Vdso use CallCode };
+ghost { from Rattle.runtime.specs.Calls use RoutineCode };
 ghost { use RattleBehavior.Budget as budget };
 ghost { from RattleTarget.Target use page_size };
 ghost { from std.List use map };
@@ -307,7 +307,7 @@ fn system_calls(calls: &[(&str, u16, u8)], wanted: &Calls) -> Vec<Definition>
 }
 
 fn system_call(name: &str, number: u16, narrow: u8) -> Definition
-    ensures { IsRoutineOf (call_named_ name.now) (CallCode number narrow) result }
+    ensures { IsRoutineOf (call_named_ name.now) (RoutineCode (name.now, number, narrow)) result }
 {
     let symbol = Runtime::SystemCall(ItemId::root(name));
     routine(symbol, &format!("_{name}"), calls::code(name, number, narrow))

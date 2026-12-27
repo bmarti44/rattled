@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that a program may make, and what a routine has for each of them. The logic's table has more calls than ARM64
+-- Linux answers, and the routine of any other may refuse.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.base.specs.Text use Text
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.runtime.specs.Vdso use CallCode
+from RattleLemmas.Text use codes
+from RattleLinux.Row use routine_of
+pub from RattleLinux.SystemCalls use Entry, allowed
+from std.Bool use Bool, false, ◌||◌
+from std.List use List, [], map, ◌∷◌
+
+-- The call's name and number, and which of its arguments are `u32`s.
+abbrev pub routine_for : Entry → Text × ℕ × ℕ
+routine_for it = (codes it.0, (routine_of it).1, (routine_of it).2)
+
+-- `NAMES` of `src/kernel.rt`, which says how they were chosen.
+unfoldable pub answered : List Text
+answered = map codes [
+  "read", "write", "close", "close_range_cloexec", "lseek", "readv", "writev", "preadv", "pwritev", "preadv2",
+  "pwritev2", "pread64", "pwrite64", "copy_file_range", "statx", "readlinkat", "getcwd", "getdents64", "mkdirat",
+  "unlinkat", "linkat", "symlinkat", "renameat2", "ftruncate", "fchmod", "fchmodat", "fchown", "fchownat",
+  "utimensat", "fsync", "fdatasync", "chdir", "flock", "getxattrat", "setxattrat", "fcntl_dupfd_cloexec",
+  "ioctl_tcgets", "ioctl_fionread", "ioctl_fionbio", "ioctl_tiocoutq", "rt_sigprocmask_block", "signalfd4", "socket",
+  "socketpair", "bind", "listen", "connect", "accept", "accept4", "accept4_no_address", "getsockname", "getpeername",
+  "sendto", "recvfrom", "recvfrom_no_address", "recvmsg", "sendmsg", "shutdown", "setsockopt_reuseaddr",
+  "setsockopt_broadcast", "setsockopt_keepalive", "setsockopt_rcvtimeo", "setsockopt_sndtimeo", "setsockopt_nodelay",
+  "setsockopt_sndbuf", "setsockopt_rcvbuf", "setsockopt_reuseport", "setsockopt_keepidle", "setsockopt_keepintvl",
+  "setsockopt_keepcnt", "setsockopt_quickack", "setsockopt_user_timeout", "setsockopt_rto_max_ms",
+  "setsockopt_rto_min_us", "setsockopt_ip_ttl", "setsockopt_ip_multicast_ttl", "setsockopt_ip_multicast_loop",
+  "setsockopt_ip_add_membership", "setsockopt_ip_drop_membership", "setsockopt_ipv6_unicast_hops",
+  "setsockopt_ipv6_multicast_hops", "setsockopt_ipv6_multicast_loop", "setsockopt_ipv6_add_membership",
+  "setsockopt_ipv6_drop_membership", "setsockopt_ipv6_v6only", "setsockopt_linger", "getsockopt_reuseaddr",
+  "getsockopt_type", "getsockopt_error", "getsockopt_broadcast", "getsockopt_keepalive", "getsockopt_peercred",
+  "getsockopt_rcvtimeo", "getsockopt_sndtimeo", "getsockopt_nodelay", "getsockopt_sndbuf", "getsockopt_rcvbuf",
+  "getsockopt_linger", "getsockopt_reuseport", "getsockopt_keepidle", "getsockopt_keepintvl", "getsockopt_keepcnt",
+  "getsockopt_tcp_info", "getsockopt_quickack", "getsockopt_user_timeout", "getsockopt_rto_max_ms",
+  "getsockopt_rto_min_us", "getsockopt_ip_ttl", "getsockopt_ip_multicast_ttl", "getsockopt_ip_multicast_loop",
+  "getsockopt_ipv6_unicast_hops", "getsockopt_ipv6_multicast_hops", "getsockopt_ipv6_multicast_loop",
+  "getsockopt_ipv6_v6only", "ppoll", "getrandom", "clock_gettime", "nanosleep", "clock_nanosleep", "getuid", "getpid",
+  "gettid", "prctl_get_name", "prctl_set_name", "sched_getattr", "sched_getaffinity", "exit_group", "waitid",
+  "pidfd_open", "pidfd_send_signal_kill", "pidfd_send_signal_term", "dup2", "open", "openat", "pipe2", "fstat",
+  "newfstatat", "lstat", "readlink", "mkdir", "chmod", "chown", "lchown", "rmdir", "symlink", "poll"
+]
+
+abbrev pub has_text : List Text → Text → Bool
+has_text [] _ = false
+has_text (first ∷ rest) text = text_eq first text || has_text rest text
+
+abbrev pub is_answered : (name : Text) → Bool
+is_answered = has_text answered
+
+-- The code that a target has for one of them.
+abbrev pub RoutineCode : Text × ℕ × ℕ → Fragment
+RoutineCode call = CallCode (is_answered call.0) call.1 call.2

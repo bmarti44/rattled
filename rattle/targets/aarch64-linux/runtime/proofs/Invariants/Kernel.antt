@@ -6,7 +6,9 @@ mod Kernel {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.assembler.specs.Encoding use code_bytes
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.runtime.crate.given {𝓁} as goal
+from Rattle.runtime.specs.Calls use has_text, is_answered
 from Rattle.runtime.specs.Kernel use number_in, same
+from std.List use map
 from std.Path use ◌≡◌
 
 abbrev pub kernel-bytes_of : goal.kernel-bytes_of-given {0}
@@ -17,7 +19,7 @@ kernel-bytes_of = record {
 
 abbrev pub kernel-has_call : goal.kernel-has_call-given {0}
 kernel-has_call = record {
-  loop-known = λ now. loops.Counted now.known-iterator-initial now.known-iterator λ known-index. Unit;
+  loop-known = λ now. has_text (map (λ it. it.now) now.known-iterator) now.name.now ≡ is_answered now.name.now;
 }
 
 abbrev pub kernel-same_number : goal.kernel-same_number-given {0}

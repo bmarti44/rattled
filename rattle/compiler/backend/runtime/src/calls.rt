@@ -8,8 +8,8 @@
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { from Rattle.runtime.specs.Calls use RoutineCode };
 ghost { from Rattle.runtime.specs.Routines use ClearsIfOdd };
-ghost { from Rattle.runtime.specs.Vdso use CallCode };
 
 use crate::{kernel, linux, vdso};
 use assembler::Instruction::{Mov, Ret, ZeroExtend};
@@ -329,7 +329,7 @@ pub const CALLS: &[(&str, u16, u8)] = &[
 
 /// The routine for one of them.
 pub fn code(name: &str, number: u16, narrow: u8) -> Code
-    ensures { Meets result (CallCode number narrow) }
+    ensures { Meets result (RoutineCode (name.now, number, narrow)) }
 {
     let mut asm = Assembler::new();
 

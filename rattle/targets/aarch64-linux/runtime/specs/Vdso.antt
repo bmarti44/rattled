@@ -9,12 +9,13 @@ from Rattle.assembler.types use Mov, R10, R8, R9, Rcx, Rdi, Rdx, Reg, Ret, Rsi
 from Rattle.runtime.specs.Kernel use CallsNamed
 from Rattle.runtime.specs.Routines use ClearsIfOdd
 from native.Bool use eqb
+from std.Bool use Bool
 
 abbrev pub TriesClock : Fragment
 TriesClock = Nothing
 
-abbrev pub CallCode : (number narrow : ℕ) → Fragment
-CallCode number narrow =
+abbrev pub CallCode : (is_answered : Bool) (number narrow : ℕ) → Fragment
+CallCode is_answered number narrow =
     When (eqb number 228) TriesClock
     ▹ ClearsIfOdd narrow Rdi
     ▹ ClearsIfOdd (narrow / 2) Rsi
@@ -23,7 +24,7 @@ CallCode number narrow =
     ▹ ClearsIfOdd (narrow / 16) R8
     ▹ ClearsIfOdd (narrow / 32) R9
     ▹ Is (Mov R10 (Reg Rcx))
-    ▹ CallsNamed number
+    ▹ CallsNamed is_answered number
     ▹ Is Ret
 
 abbrev pub RecordsClock : Fragment

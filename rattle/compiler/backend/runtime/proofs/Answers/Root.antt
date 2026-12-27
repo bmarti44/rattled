@@ -12,10 +12,10 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.object.specs.Object use Definition
 use Rattle.runtime.crate.needs {𝓁} as goal
+from Rattle.runtime.specs.Calls use RoutineCode
 from Rattle.runtime.specs.Lemmas.Lists use all_alike
 from Rattle.runtime.specs.Object use HasIfWanted, allowed, routine_for, wanted_by
 from Rattle.runtime.specs.Process use StartProcessCode
-from Rattle.runtime.specs.Vdso use CallCode
 from RattleIntegers.Integer use pos
 from RattleLemmas.Proofs.Rules use bounds as rules, elements
 from RattleLemmas.Widths use to_ℤ, w32
@@ -59,7 +59,7 @@ routine-returns known = λ _ meets. record {
 pub system_call-returns : goal.system_call-returns-goal
 system_call-returns known =
     rw known.root.ensures.value at
-      (known.routine.ensures.value (CallCode known.args.number known.args.narrow) known.code.ensures.value)
+      (known.routine.ensures.value (RoutineCode (known.args.name.now, known.args.number, known.args.narrow)) known.code.ensures.value)
 
 pub process_if_wanted-returns : goal.process_if_wanted-returns-goal
 process_if_wanted-returns known = λ _. rw known.vec!from_array.ensures.value (0,

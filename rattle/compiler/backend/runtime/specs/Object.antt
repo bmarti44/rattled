@@ -17,7 +17,7 @@ from Rattle.object.types use
     IgnoreAction, MapPages, Overflow, Panic, RemapPages, Settings, Spawn, Start, SystemCall,
     UnmapPages, Wait, Wake, contents-Contents as Kinds, symbol-Runtime as Runtime,
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
-pub from Rattle.runtime.specs.Calls use allowed, routine_for
+pub from Rattle.runtime.specs.Calls use RoutineCode, allowed, routine_for
 from Rattle.runtime.specs.Inputs use IsInputBounds
 pub from Rattle.runtime.specs.Kernel use breakpoint
 from Rattle.runtime.specs.Launch use StartCode
@@ -25,7 +25,6 @@ from Rattle.runtime.specs.Futex use WaitCode, WakeCode
 from Rattle.runtime.specs.Process use StartProcessCode
 from Rattle.runtime.specs.Routines use
     FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode
-from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime.types use wanted-Calls as Calls
 from RattleBehavior.Budget use RuntimeConfig
 from RattleIntegers.Integer use pos
@@ -51,7 +50,7 @@ abbrev pub Provides : Object → Runtime → Fragment → Type 0
 Provides object name fragment = Any (IsRoutineOf name fragment) object.definitions
 
 abbrev pub IsCall : Text × ℕ × ℕ → Definition → Type 0
-IsCall call = IsRoutineOf (call_named call.0) (CallCode call.1 call.2)
+IsCall call = IsRoutineOf (call_named call.0) (RoutineCode call)
 
 abbrev pub every_call : (id : ℕ) → Bool
 every_call _ = true

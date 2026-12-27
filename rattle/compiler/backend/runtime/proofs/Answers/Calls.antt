@@ -9,7 +9,8 @@ from Prim.Native.Nat use ◌-◌
 from Rattle.assembler.specs.Assembler use Appends, When
 from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Vdso use CallCode, TriesClock
+from Rattle.runtime.specs.Calls use RoutineCode
+from Rattle.runtime.specs.Vdso use TriesClock
 from RattleLinux.Proofs use call_table
 from native.Bool use eqb
 from std.Bool use false, true
@@ -30,7 +31,7 @@ calls-clear_if_odd-returns-clause-appends known = elim known.if-bits-eq1.branch 
 
 pub calls-code-returns : goal.calls-code-returns-goal
 calls-code-returns known =
-    let Code = CallCode known.args.number known.args.narrow in
+    let Code = RoutineCode (known.args.name.now, known.args.number, known.args.narrow) in
     let is_clock = eqb known.args.number 228 in
     let tries : Appends known.new-asm.result known.if-number-eq228.asm (When is_clock TriesClock) =
       elim known.if-number-eq228.branch [
