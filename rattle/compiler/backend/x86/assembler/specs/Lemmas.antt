@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: Empty is new.
+-- Changed by the Rattled project: Empty and Runs are new.
 
 -- For proofs about what code does.
 pub mod Labels
@@ -14,3 +14,4 @@ pub mod Lengths
 pub mod Detours
 pub mod Empty
 pub mod Running
+pub mod Runs
