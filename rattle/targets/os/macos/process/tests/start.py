@@ -272,7 +272,7 @@ def check_stack(file, it, slide):
     top, bottom = stack.GetRegionEnd(), stack.GetRegionBase()
     check(sp % 16 == 0, "SP is a multiple of 16")
     check(stack.IsReadable() and stack.IsWritable(), f"the stack, {bottom:#x} to {top:#x}, may be read and written")
-    check(top % PAGE == bottom % PAGE == 0 and bottom < sp < top <= 2**47, "it is whole pages below 2^47, and SP is in it")
+    check(top % PAGE == bottom % PAGE == 0 and bottom < sp < top < 2**47, "it is whole pages below 2^47, and SP is in it")
     check(bottom + 65536 <= sp, f"it has 65536 bytes below SP (`stack_deep`): {sp - bottom}")
     check(not it.region(bottom - 1).IsReadable(), "nothing readable is just below it")
     check(end <= bottom or top <= start, "it is apart from the image")

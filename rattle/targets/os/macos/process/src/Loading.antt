@@ -509,10 +509,11 @@ pub record Starts (file : File) (launch : Launch) (frame_room : ℕ) (p : Proces
   pub stack_room : Writable p.pages (range (p.registers.sp - first_stack_room) first_stack_room)
   pub stack_readable : Readable p.pages (range (p.registers.sp - first_stack_room) first_stack_room)
   -- dyld's stack is one region, which the thread may read and write, from `stack_bytes` below its end to its end.
-  -- SP is in it. Tested by `../tests/start.py`, which measured the soft RLIMIT_STACK as its size.
+  -- SP is in it. Tested by `../tests/start.py`, which measured the soft RLIMIT_STACK as its size. That it ends at least
+  -- a page below 2^47 is **assumed**. By Apple's `mach/arm/vm_param.h`, a process's addresses end 32 MiB below that.
   pub dyld_stack : (p.stack_top % page_bytes ≡ 0) × (p.stack_bytes % page_bytes ≡ 0)
       × (p.stack_bytes ≤ p.stack_top) × (p.registers.sp < p.stack_top) × (p.stack_top - p.stack_bytes < p.registers.sp)
-      × (p.stack_top ≤ 2 ^ 47)
+      × (p.stack_top < 2 ^ 47)
   -- dyld's stack reaches the first stack's room below SP, where the pieces work before the start claims the program's.
   pub stack_deep : p.stack_top - p.stack_bytes + first_stack_room ≤ p.registers.sp
   pub stack_writable : Writable p.pages (range (p.stack_top - p.stack_bytes) p.stack_bytes)
