@@ -1,0 +1,255 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The runtime turns ARM64's status of a file into x86-64's with eight stores. The table says which bytes that status has, and
+-- the stores write just those.
+
+from Arm64.Execute use Bytes, load, stored
+from LinuxCalls.Table use field, status_of
+from MacosProcess.Calls use bytes_at, written
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux_kernel.specs.Lemmas.Written use
+    bytes-append, bytes-little, field-bytes, length-bytes, little-zeros, load-small, stored-outside, written-append,
+    written-little, written-same, written-zeros
+from native.List use length, length-replicate, replicate
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Part after part
+
+-- Once the first part is written, the rest is left.
+then_part : (size : ℕ) (part others : List ℕ) (address next : ℕ) {before after last : Bytes}
+    → length part ≡ size → address + size ≡ next → next < 2 ^ 64
+    → written part address before ≡ after
+    → written others next after ≡ last
+    → written (part ++ others) address before ≡ last
+then_part size part others address next {before} is_size is_next fits writes rest =
+    let at_next : address + length part ≡ next = omega (is_size, is_next) in
+    written-append part others address before (omega (at_next, fits))
+    ∙ ap (λ at. written others at (written part address before)) at_next
+    ∙ ap (written others next) writes
+    ∙ rest
+
+-- The same for two parts that one store writes.
+then_parts : (size : ℕ) (one two others : List ℕ) (address next : ℕ) {before after last : Bytes}
+    → length one + length two ≡ size → address + size ≡ next → next < 2 ^ 64
+    → written (one ++ two) address before ≡ after
+    → written others next after ≡ last
+    → written (one ++ (two ++ others)) address before ≡ last
+then_parts size one two others address next {before} {after} is_size is_next fits writes rest =
+    let middle = address + length one in
+    let at_next : middle + length two ≡ next = omega (is_size, is_next) in
+    let now = written one address before in
+    let both : written two middle now ≡ after =
+        sym (written-append one two address before (omega (at_next, fits))) ∙ writes in
+    written-append one (two ++ others) address before (omega (at_next, fits))
+    ∙ written-append two others middle now (omega (at_next, fits))
+    ∙ ap (λ at. written others at (written two middle now)) at_next
+    ∙ ap (written others next) both
+    ∙ rest
+
+-- The table's list is grouped from the left, and the proof goes on from the right.
+abbrev from_left : List ℕ → List (List ℕ) → List ℕ
+from_left first [] = first
+from_left first (next ∷ parts) = from_left (first ++ next) parts
+
+abbrev from_right : List ℕ → List (List ℕ) → List ℕ
+from_right first [] = first
+from_right first (next ∷ parts) = first ++ from_right next parts
+
+takes-out : (first next : List ℕ) (parts : List (List ℕ)) → from_left (first ++ next) parts ≡ first ++ from_left next parts
+takes-out _ _ [] = refl
+takes-out first next (part ∷ parts) =
+    ap (λ list. from_left list parts) (append_assoc first next part) ∙ takes-out first (next ++ part) parts
+
+regroups : (first : List ℕ) (parts : List (List ℕ)) → from_left first parts ≡ from_right first parts
+regroups _ [] = refl
+regroups first (next ∷ parts) = takes-out first next parts ∙ ap (first ++◌) (regroups next parts)
+
+-- ## What the stores leave, in their order
+
+abbrev with_link_count : (place : ℕ) → Bytes → Bytes
+with_link_count place bytes = stored 8 (place + 16) (load 4 (place + 20) bytes) bytes
+
+abbrev with_mode : (place : ℕ) → Bytes → Bytes
+with_mode place bytes = stored 4 (place + 24) (load 4 (place + 16) bytes) (with_link_count place bytes)
+
+abbrev with_owners : (place : ℕ) → Bytes → Bytes
+with_owners place bytes = stored 8 (place + 28) (load 8 (place + 24) bytes) (with_mode place bytes)
+
+abbrev with_padding : (place : ℕ) → Bytes → Bytes
+with_padding place bytes = stored 4 (place + 36) 0 (with_owners place bytes)
+
+abbrev with_device : (place : ℕ) → Bytes → Bytes
+with_device place bytes = stored 8 (place + 40) (load 8 (place + 32) bytes) (with_padding place bytes)
+
+abbrev with_block_size : (place : ℕ) → Bytes → Bytes
+with_block_size place bytes = stored 4 (place + 60) 0 (with_device place bytes)
+
+abbrev pub rewritten : (place : ℕ) → Bytes → Bytes
+rewritten place bytes = stored 8 (place + 136) 0 (stored 8 (place + 128) 0 (with_block_size place bytes))
+
+from-48 : (place : ℕ) (bytes : Bytes) (at : ℕ) → place + 48 ≤ at → with_device place bytes at ≡ bytes at
+from-48 place bytes at past =
+    stored-outside 8 (place + 40) _ (with_padding place bytes) at (inr (omega past))
+    ∙ stored-outside 4 (place + 36) _ (with_owners place bytes) at (inr (omega past))
+    ∙ stored-outside 8 (place + 28) _ (with_mode place bytes) at (inr (omega past))
+    ∙ stored-outside 4 (place + 24) _ (with_link_count place bytes) at (inr (omega past))
+    ∙ stored-outside 8 (place + 16) _ bytes at (inr (omega past))
+
+from-64 : (place : ℕ) (bytes : Bytes) (at : ℕ) → place + 64 ≤ at → with_block_size place bytes at ≡ bytes at
+from-64 place bytes at past =
+    stored-outside 4 (place + 60) _ (with_device place bytes) at (inr (omega past)) ∙ from-48 place bytes at (omega past)
+
+eight-and-eight : replicate {A = ℕ} 16 0 ≡ replicate 8 0 ++ replicate 8 0
+unfolding replicate
+eight-and-eight = refl
+
+-- ## The status
+
+mod _ (place : ℕ) (bytes : Bytes) (fits : place + 144 < 2 ^ 64) (small : (at : ℕ) → bytes at < 256) where
+  abbrev its : List ℕ
+  its = bytes_at 128 place bytes
+
+  -- What of it comes after each part.
+  abbrev after_64 : List ℕ
+  after_64 = replicate 16 0
+
+  abbrev after_60 : List ℕ
+  after_60 = field its 64 64 ++ after_64
+
+  abbrev after_56 : List ℕ
+  after_56 = replicate 4 0 ++ after_60
+
+  abbrev after_48 : List ℕ
+  after_48 = field its 56 4 ++ after_56
+
+  abbrev after_40 : List ℕ
+  after_40 = field its 48 8 ++ after_48
+
+  abbrev after_36 : List ℕ
+  after_36 = field its 32 8 ++ after_40
+
+  abbrev after_28 : List ℕ
+  after_28 = replicate 4 0 ++ after_36
+
+  abbrev after_24 : List ℕ
+  after_24 = field its 24 4 ++ (field its 28 4 ++ after_28)
+
+  abbrev after_16 : List ℕ
+  after_16 = field its 16 4 ++ after_24
+
+  length-field : (count from : ℕ) → field its from count ≡ bytes_at count (place + from) bytes
+      → length (field its from count) ≡ count
+  length-field count from same = ap length same ∙ length-bytes count (place + from) bytes
+
+  -- A part that stays where it was.
+  stays_there : (count from : ℕ) {now : Bytes} → from + count ≤ 128
+      → field its from count ≡ bytes_at count (place + from) bytes
+      → ((at : ℕ) → place + from ≤ at → now at ≡ bytes at)
+      → written (field its from count) (place + from) now ≡ now
+  stays_there count from {now} inside same agrees =
+      ap (λ list. written list (place + from) now) same
+      ∙ written-same count (place + from) bytes now (omega (inside, fits)) small (λ at above _. agrees at above)
+
+  -- A part that comes from elsewhere.
+  moves_there : (count from to : ℕ) {now : Bytes} → from + count ≤ 128 → to + count ≤ 128
+      → field its from count ≡ bytes_at count (place + from) bytes
+      → written (field its from count) (place + to) now
+        ≡ stored count (place + to) (load count (place + from) bytes) now
+  moves_there count from to {now} inside inside_too same =
+      ap (λ list. written list (place + to) now)
+        (same ∙ bytes-little count (place + from) bytes (omega (inside, fits)))
+      ∙ written-little count (place + to) (load count (place + from) bytes) now (omega (inside_too, fits))
+
+  field-0 : field its 0 16 ≡ bytes_at 16 (place + 0) bytes
+  field-0 = field-bytes 0 16 112 place bytes (omega fits)
+
+  field-16 : field its 16 4 ≡ bytes_at 4 (place + 16) bytes
+  field-16 = field-bytes 16 4 108 place bytes (omega fits)
+
+  field-20 : field its 20 4 ≡ bytes_at 4 (place + 20) bytes
+  field-20 = field-bytes 20 4 104 place bytes (omega fits)
+
+  field-24 : field its 24 4 ≡ bytes_at 4 (place + 24) bytes
+  field-24 = field-bytes 24 4 100 place bytes (omega fits)
+
+  field-28 : field its 28 4 ≡ bytes_at 4 (place + 28) bytes
+  field-28 = field-bytes 28 4 96 place bytes (omega fits)
+
+  field-32 : field its 32 8 ≡ bytes_at 8 (place + 32) bytes
+  field-32 = field-bytes 32 8 88 place bytes (omega fits)
+
+  field-48 : field its 48 8 ≡ bytes_at 8 (place + 48) bytes
+  field-48 = field-bytes 48 8 72 place bytes (omega fits)
+
+  field-56 : field its 56 4 ≡ bytes_at 4 (place + 56) bytes
+  field-56 = field-bytes 56 4 68 place bytes (omega fits)
+
+  field-64 : field its 64 64 ≡ bytes_at 64 (place + 64) bytes
+  field-64 = field-bytes 64 64 0 place bytes (omega fits)
+
+  links : written (field its 20 4 ++ replicate 4 0) (place + 16) bytes ≡ with_link_count place bytes
+  links =
+      let count = load 4 (place + 20) bytes in
+      ap (λ list. written (list ++ replicate 4 0) (place + 16) bytes)
+        (field-20 ∙ bytes-little 4 (place + 20) bytes (omega fits))
+      ∙ ap (λ list. written list (place + 16) bytes) (little-zeros 4 4 count (load-small 4 (place + 20) bytes))
+      ∙ written-little 8 (place + 16) count bytes (omega fits)
+
+  owners : written (field its 24 4 ++ field its 28 4) (place + 28) (with_mode place bytes) ≡ with_owners place bytes
+  owners =
+      let now = with_mode place bytes in
+      let second : place + 28 ≡ place + 24 + 4 = omega in
+      ap (λ list. written (list ++ field its 28 4) (place + 28) now) field-24
+      ∙ ap (λ list. written (bytes_at 4 (place + 24) bytes ++ list) (place + 28) now)
+          (field-28 ∙ ap (λ at. bytes_at 4 at bytes) second)
+      ∙ ap (λ list. written list (place + 28) now)
+          (bytes-append 4 4 (place + 24) bytes (omega fits) ∙ bytes-little 8 (place + 24) bytes (omega fits))
+      ∙ written-little 8 (place + 28) (load 8 (place + 24) bytes) now (omega fits)
+
+  sixteen : written after_64 (place + 128) (with_block_size place bytes) ≡ rewritten place bytes
+  sixteen =
+      let now = with_block_size place bytes in
+      ap (λ list. written list (place + 128) now) eight-and-eight
+      ∙ then_part 8 (replicate 8 0) (replicate 8 0) (place + 128) (place + 136) (length-replicate {A = ℕ} 8 0) omega (omega fits)
+          (written-zeros 8 (place + 128) now (omega fits))
+          (written-zeros 8 (place + 136) (stored 8 (place + 128) 0 now) (omega fits))
+
+  in_order : status_of its ≡ field its 0 16 ++ (field its 20 4 ++ (replicate 4 0 ++ after_16))
+  in_order = regroups (field its 0 16) [
+    field its 20 4, replicate 4 0, field its 16 4, field its 24 4, field its 28 4, replicate 4 0, field its 32 8,
+    field its 48 8, field its 56 4, replicate 4 0, field its 64 64, replicate 16 0
+  ]
+
+  -- The stores leave the status that the table names.
+  pub status-written : written (status_of (bytes_at 128 place bytes)) place bytes ≡ rewritten place bytes
+  status-written =
+      let start : place ≡ place + 0 = omega in
+      ap (λ at. written (status_of its) at bytes) start
+      ∙ ap (λ list. written list (place + 0) bytes) in_order
+      ∙ then_part 16 (field its 0 16) (field its 20 4 ++ (replicate 4 0 ++ after_16)) (place + 0) (place + 16)
+          (length-field 16 0 field-0) omega (omega fits) (stays_there 16 0 omega field-0 (λ _ _. refl)) (
+        then_parts 8 (field its 20 4) (replicate 4 0) after_16 (place + 16) (place + 24)
+          (omega (length-field 4 20 field-20, length-replicate {A = ℕ} 4 0)) omega (omega fits) links (
+        then_part 4 (field its 16 4) after_24 (place + 24) (place + 28)
+          (length-field 4 16 field-16) omega (omega fits) (moves_there 4 16 24 omega omega field-16) (
+        then_parts 8 (field its 24 4) (field its 28 4) after_28 (place + 28) (place + 36)
+          (omega (length-field 4 24 field-24, length-field 4 28 field-28)) omega (omega fits) owners (
+        then_part 4 (replicate 4 0) after_36 (place + 36) (place + 40)
+          (length-replicate {A = ℕ} 4 0) omega (omega fits)
+          (written-zeros 4 (place + 36) (with_owners place bytes) (omega fits)) (
+        then_part 8 (field its 32 8) after_40 (place + 40) (place + 48)
+          (length-field 8 32 field-32) omega (omega fits) (moves_there 8 32 40 omega omega field-32) (
+        then_part 8 (field its 48 8) after_48 (place + 48) (place + 56)
+          (length-field 8 48 field-48) omega (omega fits) (stays_there 8 48 omega field-48 (from-48 place bytes)) (
+        then_part 4 (field its 56 4) after_56 (place + 56) (place + 60)
+          (length-field 4 56 field-56) omega (omega fits)
+          (stays_there 4 56 omega field-56 (λ at past. from-48 place bytes at (omega past))) (
+        then_part 4 (replicate 4 0) after_60 (place + 60) (place + 64)
+          (length-replicate {A = ℕ} 4 0) omega (omega fits)
+          (written-zeros 4 (place + 60) (with_device place bytes) (omega fits)) (
+        then_part 64 (field its 64 64) after_64 (place + 64) (place + 128)
+          (length-field 64 64 field-64) omega (omega fits) (stays_there 64 64 omega field-64 (from-64 place bytes))
+          sixteen)))))))))

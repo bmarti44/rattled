@@ -1,0 +1,198 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Lists of bytes in memory: how a store writes a number's, what a part of a list that was read is, and that writing back what
+-- is there changes nothing.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from LinuxCalls.Table use field
+from MacosProcess.Calls use bytes_at, written
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop, length, replicate, take
+from native.Nat use pow-succ'
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, ◌⊎◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+by_test : {P : Type 0} (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+by_test true passes _ = passes refl
+by_test false _ fails = fails refl
+
+-- ## A number's bytes
+
+unfoldable pub little : (count word : ℕ) → List ℕ
+little zero _ = []
+little (suc count) word = word % 256 ∷ little count (word / 256)
+
+pub load-small : (count address : ℕ) (bytes : Bytes) → load count address bytes < 256 ^ count
+unfolding load
+load-small zero _ _ = omega
+load-small (suc count) address bytes =
+    let more : load count (address + 1) bytes < 256 ^ count = load-small count (address + 1) bytes in
+    let power : 256 ^ suc count ≡ 256 * 256 ^ count = pow-succ' 256 count in
+    omega (more, power)
+
+pub bytes-little : (count address : ℕ) (bytes : Bytes) → address + count < 2 ^ 64
+    → bytes_at count address bytes ≡ little count (load count address bytes)
+unfolding bytes_at little load
+bytes-little zero _ _ _ = refl
+bytes-little (suc count) address bytes fits =
+    let one = bytes address % 256 in
+    let more = load count (address + 1) bytes in
+    let next : wrap (address + 1) ≡ address + 1 = omega fits in
+    let first : (one + 256 * more) % 256 ≡ one = omega in
+    let others : (one + 256 * more) / 256 ≡ more = omega in
+    ap (λ at. one ∷ bytes_at count at bytes) next
+    ∙ ap (λ list. one ∷ list) (bytes-little count (address + 1) bytes (omega fits))
+    ∙ sym (ap (λ low. low ∷ little count ((one + 256 * more) / 256)) first ∙ ap (λ word. one ∷ little count word) others)
+
+zeros-little : (count : ℕ) → replicate count 0 ≡ little count 0
+unfolding little replicate
+zeros-little zero = refl
+zeros-little (suc count) = ap (λ list. 0 ∷ list) (zeros-little count)
+
+-- Zeros after a number's bytes are its own, when it is given more of them.
+pub little-zeros : (count more word : ℕ) → word < 256 ^ count
+    → little count word ++ replicate more 0 ≡ little (count + more) word
+unfolding little
+little-zeros zero more word small =
+    let none : 0 ≡ word = omega small in
+    let same_size : more ≡ 0 + more = omega in
+    zeros-little more ∙ ap (little more) none ∙ ap (λ size. little size word) same_size
+little-zeros (suc count) more word small =
+    let power : 256 ^ suc count ≡ 256 * 256 ^ count = pow-succ' 256 count in
+    let less : word / 256 < 256 ^ count = omega (small, power) in
+    let same_size : suc (count + more) ≡ suc count + more = omega in
+    ap (λ list. word % 256 ∷ list) (little-zeros count more (word / 256) less) ∙ ap (λ size. little size word) same_size
+
+-- ## A part of what is in memory
+
+take-bytes : (count rest address : ℕ) (bytes : Bytes)
+    → take count (bytes_at (count + rest) address bytes) ≡ bytes_at count address bytes
+unfolding bytes_at
+take-bytes zero _ _ _ = refl
+take-bytes (suc count) rest address bytes =
+    let same_size : suc count + rest ≡ suc (count + rest) = omega in
+    ap (λ size. take (suc count) (bytes_at size address bytes)) same_size
+    ∙ ap (λ list. bytes address % 256 ∷ list) (take-bytes count rest (wrap (address + 1)) bytes)
+
+drop-bytes : (from more address : ℕ) (bytes : Bytes) → address + from < 2 ^ 64
+    → drop from (bytes_at (from + more) address bytes) ≡ bytes_at more (address + from) bytes
+unfolding bytes_at
+drop-bytes zero more address bytes _ =
+    let same : address ≡ address + 0 = omega in
+    let same_size : 0 + more ≡ more = omega in
+    ap (λ size. bytes_at size address bytes) same_size ∙ ap (λ at. bytes_at more at bytes) same
+drop-bytes (suc from) more address bytes fits =
+    let next : wrap (address + 1) + from ≡ address + suc from = omega fits in
+    let same_size : suc from + more ≡ suc (from + more) = omega in
+    ap (λ size. drop (suc from) (bytes_at size address bytes)) same_size
+    ∙ drop-bytes from more (wrap (address + 1)) bytes (omega (fits, next))
+    ∙ ap (λ at. bytes_at more at bytes) next
+
+pub field-bytes : (from count rest place : ℕ) (bytes : Bytes) → place + from < 2 ^ 64
+    → field (bytes_at (from + (count + rest)) place bytes) from count ≡ bytes_at count (place + from) bytes
+field-bytes from count rest place bytes fits =
+    ap (take count) (drop-bytes from (count + rest) place bytes fits) ∙ take-bytes count rest (place + from) bytes
+
+pub bytes-append : (count more address : ℕ) (bytes : Bytes) → address + count < 2 ^ 64
+    → bytes_at count address bytes ++ bytes_at more (address + count) bytes ≡ bytes_at (count + more) address bytes
+unfolding bytes_at
+bytes-append zero more address bytes _ =
+    let same : address + 0 ≡ address = omega in
+    let same_size : more ≡ 0 + more = omega in
+    ap (λ at. bytes_at more at bytes) same ∙ ap (λ size. bytes_at size address bytes) same_size
+bytes-append (suc count) more address bytes fits =
+    let next : address + suc count ≡ wrap (address + 1) + count = omega fits in
+    let same_size : suc (count + more) ≡ suc count + more = omega in
+    let head = bytes address % 256 in
+    ap (λ at. head ∷ (bytes_at count (wrap (address + 1)) bytes ++ bytes_at more at bytes)) next
+    ∙ ap (λ list. head ∷ list) (bytes-append count more (wrap (address + 1)) bytes (omega (fits, next)))
+    ∙ ap (λ size. bytes_at size address bytes) same_size
+
+pub length-bytes : (count address : ℕ) (bytes : Bytes) → length (bytes_at count address bytes) ≡ count
+unfolding bytes_at
+length-bytes zero _ _ = refl
+length-bytes (suc count) address bytes = ap suc (length-bytes count (wrap (address + 1)) bytes)
+
+-- ## Writing a list
+
+-- A store leaves the bytes outside it.
+pub stored-outside : (count address word : ℕ) (bytes : Bytes) (at : ℕ) → (at < address) ⊎ (address + count ≤ at)
+    → stored count address word bytes at ≡ bytes at
+unfolding stored
+stored-outside zero _ _ _ _ _ = refl
+stored-outside (suc count) address word bytes at outside =
+    let other : eqb at address ≡ false = (eqb-eq-false_iff _ _).1 (omega outside) in
+    ap (λ here. cond here (word % 256) (stored count (address + 1) (word / 256) bytes at)) other
+    ∙ stored-outside count (address + 1) (word / 256) bytes at (omega outside)
+
+-- What a store leaves at an address depends only on what was there.
+stored-same : (count address word : ℕ) (one other : Bytes) (at : ℕ) → one at ≡ other at
+    → stored count address word one at ≡ stored count address word other at
+unfolding stored
+stored-same zero _ _ _ _ _ same = same
+stored-same (suc count) address word one other at same =
+    ap (cond (eqb at address) (word % 256)) (stored-same count (address + 1) (word / 256) one other at same)
+
+pub written-append : (first others : List ℕ) (address : ℕ) (bytes : Bytes) → address + length first < 2 ^ 64
+    → written (first ++ others) address bytes ≡ written others (address + length first) (written first address bytes)
+unfolding written
+written-append [] others address bytes _ =
+    let same : address ≡ address + 0 = omega in
+    ap (λ at. written others at bytes) same
+written-append (byte ∷ first) others address bytes fits =
+    let next : wrap (address + 1) + length first ≡ address + suc (length first) = omega fits in
+    let now = stored 1 address byte bytes in
+    written-append first others (wrap (address + 1)) now (omega (fits, next))
+    ∙ ap (λ at. written others at (written first (wrap (address + 1)) now)) next
+
+pub written-little : (count address word : ℕ) (bytes : Bytes) → address + count < 2 ^ 64
+    → written (little count word) address bytes ≡ stored count address word bytes
+unfolding little stored written
+written-little zero _ _ _ _ = refl
+written-little (suc count) address word bytes fits =
+    let next : wrap (address + 1) ≡ address + 1 = omega fits in
+    let now = stored 1 address (word % 256) bytes in
+    let twice : word % 256 % 256 ≡ word % 256 = omega in
+    ap (λ at. written (little count (word / 256)) at now) next
+    ∙ written-little count (address + 1) (word / 256) now (omega fits)
+    ∙ fun_ext λ at. by_test (eqb at address)
+        (λ here.
+          let same : at ≡ address = (eqb-eq-true_iff _ _).0 here in
+          stored-outside count (address + 1) (word / 256) now at (inl (omega same))
+          ∙ ap (λ is. cond is (word % 256 % 256) (bytes at)) here
+          ∙ twice
+          ∙ sym (ap (λ is. cond is (word % 256) (stored count (address + 1) (word / 256) bytes at)) here))
+        (λ other.
+          stored-same count (address + 1) (word / 256) now bytes at
+            (ap (λ is. cond is (word % 256 % 256) (bytes at)) other)
+          ∙ sym (ap (λ is. cond is (word % 256) (stored count (address + 1) (word / 256) bytes at)) other))
+
+pub written-zeros : (count address : ℕ) (bytes : Bytes) → address + count < 2 ^ 64
+    → written (replicate count 0) address bytes ≡ stored count address 0 bytes
+written-zeros count address bytes fits =
+    ap (λ list. written list address bytes) (zeros-little count) ∙ written-little count address 0 bytes fits
+
+-- Bytes that are there already.
+pub written-same : (count address : ℕ) (old now : Bytes) → address + count < 2 ^ 64
+    → ((at : ℕ) → old at < 256)
+    → ((at : ℕ) → address ≤ at → at < address + count → now at ≡ old at)
+    → written (bytes_at count address old) address now ≡ now
+unfolding bytes_at stored written
+written-same zero _ _ _ _ _ _ = refl
+written-same (suc count) address old now fits small agrees =
+    let next : wrap (address + 1) ≡ address + 1 = omega fits in
+    let here_too : now address ≡ old address = agrees address omega omega in
+    let its_byte : old address % 256 % 256 ≡ now address = omega (small address, here_too) in
+    let unchanged : stored 1 address (old address % 256) now ≡ now =
+        fun_ext λ at. by_test (eqb at address)
+          (λ here.
+            let same : address ≡ at = sym ((eqb-eq-true_iff _ _).0 here) in
+            ap (λ is. cond is (old address % 256 % 256) (now at)) here ∙ its_byte ∙ ap now same)
+          (λ other. ap (λ is. cond is (old address % 256 % 256) (now at)) other) in
+    ap (written (bytes_at count (wrap (address + 1)) old) (wrap (address + 1))) unchanged
+    ∙ written-same count (wrap (address + 1)) old now (omega (fits, next)) small
+        (λ at above below. agrees at (omega (above, next)) (omega (below, next)))

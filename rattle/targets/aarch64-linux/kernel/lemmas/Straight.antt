@@ -23,11 +23,11 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
 
-abbrev cpu_at : Registers → Bytes → Cpu Registers
+abbrev pub cpu_at : Registers → Bytes → Cpu Registers
 cpu_at s bytes = record { registers = s; bytes = bytes }
 
 -- What an instruction leaves.
-abbrev left : Instr → Cpu Registers → Cpu Registers
+abbrev pub left : Instr → Cpu Registers → Cpu Registers
 left i now = cpu_of (execute i (machine_of now))
 
 -- ## What each kind of word leaves

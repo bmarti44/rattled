@@ -5,3 +5,6 @@ pub mod Straight
 pub mod Asking
 pub mod Rows
 pub mod Resuming
+pub mod Written
+pub mod Status
+pub mod Rewriting
