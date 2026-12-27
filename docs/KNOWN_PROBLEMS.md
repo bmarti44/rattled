@@ -41,7 +41,7 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | The guarantees are hard to find | [Summary and review guide](../rattle/docs/THREAT_MODEL.md), with a statement for each verdict | `M11` | 4 |
 | Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
 | Upstream has no maintenance plan | Rattled has fixes, [private reporting](../SECURITY.md) and signed releases. A record of maintenance is still ahead | `M1`–`M5`, `M7`, `P9` | 1, 4, 11 |
-| It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | `M12`, `V18`–`V20` | 4, 5 |
+| It ties users to Anthropic | It is Apache-2.0 and never calls home. Proofs are still hard to write without an AI, but any assistant can read [the guides](../skills/rattle/SKILL.md) | `M12`, `V18`–`V20` | - |
 | **Use** | | | |
 | It takes hours to build | [A release](../README.md#install) installs in minutes, and only building the compiler yourself takes hours | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
