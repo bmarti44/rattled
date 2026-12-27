@@ -7,9 +7,20 @@ What it costs to order every load instead stands in [LOADS.md](LOADS.md).
 
 An experiment, outside every build. `src/Statement.antt` says: if no run of a program on the machine with store buffers (`src/Ordered.antt`, over the buffers of `threads`, though a store that lands early leaves no empty one behind) has a data race, then every run that `src/Weak.antt` allows ends as some run on that machine does. Plain loads and stores would then need no barrier on ARM.
 
+## Where it stands
+
+**Stopped on 2026-12-27, unproved.** ARM64 Linux orders its loads instead (row F in [LOADS.md](LOADS.md)). On Apple's processors that costs too much, so someone may take this up for macOS.
+
+- **AnTT accepts all that is written:** 148 declarations in 2,305 lines, with no hole (run 52071275098, with what earlier runs had checked taken from the cache).
+- **`Statement.antt`'s claim is not proved.** `Race.antt` shows that no load is early if the replay never misses a write that it needs (`NeverMisses`), and `Sweep.antt` takes one step of that replay.
+- **What is missing,** by estimate: the replay's induction over time and threads, which gives `NeverMisses` (90 to 110 lines), and the end, where no load is early, the registers agree and the buffers are empty (100 to 120 lines).
+- **The search found no counterexample** with the rules as they are now: `search.py`, three seeds, compared 626,473 small programs without a data race, 215,234 of them with an update, and none ends on `Weak` as it can't on the ordered machine. It gave up on 243,358 more, which have too many runs.
+- **`herd7` agrees** (commit `42ebda15f16d`, Arm's `aarch64.cat`, run 52071275036). Of 4,000 programs made at random, with and without data races, 3,580 were done in 50 minutes. `Weak` allows each of their 10,165 results, and here no other. Without one of its rules it allows 536 to 2,167 more, so the programs do tell such rules apart. Four known cases come out as they should: a message from one thread to another, where the reader can miss what was sent unless the writer has `STLR` and the reader `LDAPR`.
+- **After `STLR`, a failed `CASAL` and a load, Arm's model forbids that both threads miss the other's store,** with a `DMB ISH` ahead of the `CASAL` or without.
+
 ## Why `Weak` allows at least what ARM does
 
-Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved, and `search.py` compares it with `herd7`. **Not confirmed by `herd7` yet.** Below, "comes after n" means later in that line than write n.
+Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved, and `search.py` compares it with `herd7`. **`herd7` confirms it for small programs** (below). Below, "comes after n" means later in that line than write n.
 
 | `Weak` asks | Arm has |
 |---|---|
@@ -30,6 +41,7 @@ A load of a store that the same thread makes later isn't refused by its own step
 - A new step in both machines. In the ordered one it needs an empty buffer.
 - A clash counts one as a write only if it would succeed. Otherwise a failed one beside a plain load would be a race, and the library does that.
 - `casal` reads after each earlier `stlr` of its thread has landed (`[Exp & W & L]; po; [Exp & R & A]` in `bob`). Without that rule, one that fails is no fence, and the search finds a store buffer's result that x86 doesn't have.
+- One that fails still reads with acquire, so what follows it comes after those `stlr` too. Arm's manual, C6.2.50, as changed by entry D23772 of [102105 L.b-02](https://documentation-service.arm.com/static/6894bc07e7f7ce6150e88fca?token=): "If the destination register is not one of WZR or XZR, CASA and CASAL load from memory with acquire semantics." It asks nothing of the comparison.
 - After one that succeeds, all later accesses come after its write, and no other write to the place comes between its read and its write.
 
 `Weak` leaves out what else Arm orders (addresses of loads, `LDAR` after `STLR`, barriers, updates), so it allows more. It has no accesses of several bytes, no updates and no endless runs. Those come after the experiment.
