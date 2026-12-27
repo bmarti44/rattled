@@ -4,6 +4,7 @@
 pub mod Memory
 pub mod Stubbed
 pub mod Started
+pub mod Together
 pub mod Given
 pub mod Theorem
 pub mod Verified

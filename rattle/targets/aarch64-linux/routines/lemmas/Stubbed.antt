@@ -68,12 +68,12 @@ mod _ {interface : Interface} {linked : Linked}
       (may_spawn : Bool)
       (asks_only_served : CallOnly is_named may_spawn build.source.program.functions)
       (has_wanted : CallOnly (is_wanted wanted) true build.source.program.functions) where
-    entry : (routine : Routine) {symbol : Symbols}
+    abbrev pub entry : (routine : Routine) {symbol : Symbols}
         → symbol_in interface routine ≡ some symbol
         → build.host.image.entry routine ≡ some (linked.address symbol)
     entry routine {symbol} = is_entry routine symbol
 
-    pub built-by : IsBuilt interface linked build
+    unfoldable pub built-by : IsBuilt interface linked build
     built-by = record {
       pieces = pieces;
       is_for_target = is_for_target;

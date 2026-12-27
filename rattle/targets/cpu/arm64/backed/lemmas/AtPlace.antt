@@ -14,6 +14,7 @@ from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstImage use image_has_bytes
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
 from Rattle.runtime_routines.specs.Layout use region_size_for
 from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use has_align, locals_bounds
@@ -26,7 +27,7 @@ use RattleBehavior.Behavior
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Range, in_range
 from RattleThreads.Build use Build
-from std.Option use Option
+from std.Option use Option, some
 from std.Path use ap, refl, ◌≡◌
 
 mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked system source mapped)
@@ -51,6 +52,11 @@ mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : I
       let in_image = code-image-has mapped table (symbols backed table stack_limit room) address n found in
       grind_qf only (in_image, ap (λ (bytes : (address : ℕ) → Option ℕ). bytes address) same.bytes,
         ap (λ (part : Range). in_range part address) (backed.same_range place.0 place.1.is_space))
+
+  pub has-bytes : (address n : ℕ) → image.bytes address ≡ some n → n < 256
+  has-bytes address n found =
+      image_has_bytes mapped place.0 (symbols backed table stack_limit room) address n
+        ((backed.is_part place.0 place.1.is_space).bytes address n found)
 
   abbrev pub supplied :
       HasKernel arm64_program (abi_for arm64_program interface_at) build.host.kernel image linked

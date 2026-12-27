@@ -1,0 +1,85 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process with threads that Linux started of a built file has all that the theorem about threads takes of the program**
+-- (`IsGiven` of `linux_threads`). It starts with one thread, so nearly all of it is `Started`'s. What is new is that the routine
+-- which starts a thread does what MIR asks of it, too.
+
+from LinuxProcess.Loading use File, Launch
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Process, view
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use has-bytes, has-code, interface_at, regions-are, starts-are
+from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at
+from Rattle.arm64_backed.specs.Lemmas.Given use is-placed, is_runtime, main, runtime
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_by, is-linux-together, linux_by, program_there, source_there
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use mapped_of
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded
+from Rattle.arm64_linux_routines.specs.Lemmas.Routines use runtime_has_stubs
+from Rattle.arm64_linux_routines.specs.Lemmas.Stubbed use built-by
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.linked.specs.Calls use is_served
+from Rattle.linux_kernel.specs.Images use together
+from Rattle.linux_kernel.specs.Lemmas.Answering use threads-serve, with-threads
+from Rattle.linux_kernel.specs.Lemmas.Images use serves-together
+use Rattle.linux_program.specs.Lemmas.Started
+from Rattle.linux_threads.specs.Started use IsGiven
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use linked_of
+use RattleBehavior.Behavior
+from RattleDenotation.Program use no_foreign_code
+from RattleInstances.Behavior use IsSafe, Source
+from RattleInstances.Calls use CallOnly
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use Range
+from RattleThreads.Start use no_pages
+from RattleThreads.Stubs use Stubs
+from std.Bool use Bool
+from std.List use List
+from std.Logic use inr
+from std.Path use refl, ◌≡◌
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    {spawning : Bool} (asks : CallOnly is_served spawning given.program.functions)
+    (has_no_foreign : given.program.foreign ≡ no_foreign_code)
+    {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
+    (loaded : IsLoaded it.objects (view p 0) starts.first.base starts.first.end) where
+  mod _ (stack_limit : ℕ) (room : Range) where
+    abbrev backs : IsBacked (linux_by together) (source_there it starts.first loaded) (mapped_of (program_there it starts.first loaded))
+    backs = backed_by it starts.first loaded together
+
+    pub stubs-there : (place : Place backs no_pages stack_limit room) → Stubs (build_at backs no_pages stack_limit room place)
+    unfolding built-by
+    stubs-there place =
+        let is_linux = is-linux-together backs stack_limit room place in
+        let is_small = (is_runtime it).reserve_fits in
+        runtime_has_stubs
+          (built-by {interface = interface_at backs no_pages stack_limit room place}
+            {linked = linked_of (mapped_of (program_there it starts.first loaded))}
+            {build = build_at backs no_pages stack_limit room place} {runtime = runtime it} {wanted = it.program.wanted}
+            {main = main it} {config = given.config}
+            (is-placed it (mapped_of (program_there it starts.first loaded)) refl)
+            (has-code backs no_pages stack_limit room place)
+            (λ routine _ has. backs.has_entry place.0 place.1.is_space routine has)
+            (regions-are backs no_pages stack_limit room place is_small)
+            (with-threads is_linux)
+            backs.is_for_target backs.has_calls backs.names_calls (is_runtime it) has_no_foreign spawning asks
+            it.program.names_calls)
+          (inr (record {
+            serves = threads-serve is_linux;
+            has_bytes = has-bytes backs no_pages stack_limit room place;
+            starts = starts-are backs no_pages stack_limit room place (λ _ _ _. refl) is_small;
+          }))
+
+  abbrev pub whole_source : Source
+  whole_source = Started.whole_source serves-together it starts.first loaded
+
+  pub given-there : IsSafe (declaring (source_there it starts.first loaded) instances) → IsGiven starts whole_source
+  given-there safe = record {
+    abi = Started.abi serves-together it starts.first loaded;
+    host = Started.host serves-together it starts.first loaded;
+    is_linux = record { kernel = refl; calls = refl };
+    program =
+        Started.has-program serves-together it starts.first loaded
+          (stubs-there (view p 0).stack_limit.0 (Started.free serves-together it starts.first loaded)) safe;
+  }
