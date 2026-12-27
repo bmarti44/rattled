@@ -1,0 +1,134 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process has the linker's image if it has the file's three segments, whichever system loaded it: what can only be read,
+-- the code, and what can be written, with zeros up to its end.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Internal.Elf use Bounds, MapsImage, body_of, bounds_of, rights_in
+from Rattle.link.specs.Internal.Layout use address_in
+from Rattle.link.specs.Internal.Sections use in_pages, size_in, start_of
+from Rattle.link.specs.Lemmas.Program use can_write
+from Rattle.link.specs.Lemmas.Sections use start_of-first
+from Rattle.link.specs.Loading use Rights, executable, read_only, writable
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.link.types use
+    Bss, Data, Pointers, Rodata, Tables, Text, ThreadLocals, section-Section as Section
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use Runtime, Start
+from RattleLemmas.Lists use get_or_zero
+from RattleTarget.Target use page_size
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or-eq_default, length
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The file's bytes up to where the zeros start, and then zeros.
+abbrev pub loaded : (file : Bytes) (limit at : ℕ) → ℕ
+loaded file limit at = cond (ltb at limit) (get_or_zero file at) 0
+
+-- `has` holds of each part of the image that lies from `start` up to `end`.
+abbrev pub HasRange : (has : ℕ → Rights → Bytes → Type 0) (image : ℕ → ℕ) (base start end : ℕ) → Rights → Type 0
+HasRange has image base start end rights =
+    (at : ℕ) (part : Bytes)
+    → start ≤ at
+    → at + length part ≤ end
+    → ((i : ℕ) → i < length part → image (at + i) ≡ get_or_zero part i)
+    → has (base + at) rights part
+
+-- The three segments, each at its place from `base` on.
+pub record HasRanges (has : ℕ → Rights → Bytes → Type 0) (file : Bytes) (bounds : Bounds) (base : ℕ) : Type 0 where
+  pub constants : HasRange has (loaded file bounds.zeros) base 0 bounds.text read_only
+  pub code : HasRange has (loaded file bounds.zeros) base bounds.text bounds.variables executable
+  pub variables : HasRange has (loaded file bounds.zeros) base bounds.variables bounds.end writable
+
+-- What holds if a test passes and if it fails.
+pub either_way : {P : Type 0} (test : Bool) → (test ≡ true → P) → (test ≡ false → P) → P
+either_way true passes _ = passes refl
+either_way false _ fails = fails refl
+
+pub loaded-before : (file : Bytes) (limit at : ℕ) → at < limit → loaded file limit at ≡ get_or_zero file at
+loaded-before file limit at before =
+    ap (λ test. cond test (get_or_zero file at) 0) ((ltb-eq-true_iff _ _).1 before)
+
+pub loaded-after : (file : Bytes) (limit at : ℕ) → limit ≤ at → loaded file limit at ≡ 0
+loaded-after file limit at after =
+    ap (λ test. cond test (get_or_zero file at) 0) ((ltb-eq-false_iff _ _).1 after)
+
+mod _ {objects : List Object} {file : Bytes} (laid : LaidOut objects file) where
+  abbrev body : Bytes
+  body = body_of laid.layout.sizes laid.pointers laid.rodata laid.text laid.variables
+
+  abbrev bounds : Bounds
+  bounds = bounds_of laid.layout.sizes
+
+  -- The body follows the page of headers, and then come the zeros.
+  body_ends : page_size + length body ≡ bounds.zeros
+  body_ends =
+      (can_write objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables).size
+
+  pub is_long : bounds.zeros ≤ length file
+  is_long = omega only (laid.has_body.fits, body_ends)
+
+  pub body_is_loaded : (at : ℕ) → page_size ≤ at
+      → loaded file bounds.zeros at ≡ get_or_zero body (at - page_size)
+  body_is_loaded at after =
+      let k = at - page_size in
+      let there : page_size + k ≡ at = omega only after in
+      either_way (ltb at bounds.zeros)
+        (λ is.
+          let before : at < bounds.zeros = (ltb-eq-true_iff _ _).0 is in
+          loaded-before file bounds.zeros at before
+          ∙ ap (get_or_zero file) (sym there)
+          ∙ laid.has_body.byte k (omega only (before, there, body_ends)))
+        (λ is_not.
+          let past : bounds.zeros ≤ at = (ltb-eq-false_iff _ _).0 is_not in
+          loaded-after file bounds.zeros at past
+          ∙ sym (get_or-eq_default body 0 {n = k} (omega only (past, there, body_ends))))
+
+  mod _ {has : ℕ → Rights → Bytes → Type 0} {base : ℕ} (ranges : HasRanges has file bounds base) where
+    has_part : (section : Section) (start : ℕ) (part : Bytes)
+        → start_of laid.layout.sizes section ≤ start
+        → start + length part ≤ start_of laid.layout.sizes section + in_pages (size_in laid.layout.sizes section)
+        → ((i : ℕ) → i < length part → loaded file bounds.zeros (start + i) ≡ get_or_zero part i)
+        → has (base + start) (rights_in section) part
+    has_part Pointers start part after before = ranges.constants start part omega (omega only before)
+    has_part Rodata start part after before = ranges.constants start part omega (omega only before)
+    has_part Text start part after before = ranges.code start part (omega only after) (omega only before)
+    has_part Data start part after before = ranges.variables start part (omega only after) (omega only before)
+    has_part Bss start part after before = ranges.variables start part (omega only after) (omega only before)
+    has_part Tables start part after before = ranges.variables start part (omega only after) (omega only before)
+    has_part ThreadLocals start part after before =
+        ranges.variables start part (omega only after) (omega only before)
+
+    pub maps_segments : {starts_at : ℕ → Type 0}
+        → (base % page_size ≡ 0) × (base % laid.layout.sizes.align ≡ 0)
+        → page_size ≤ base
+        → base + bounds.end + page_size ≤ 2 ^ 47
+        → starts_at (base + address_in laid.layout (Runtime Start))
+        → MapsImage has starts_at laid.layout.sizes (address_in laid.layout (Runtime Start)) body
+    maps_segments is_aligned is_above_null in_user_space starts = record {
+      base = base;
+      is_aligned = is_aligned;
+      is_above_null = is_above_null;
+      in_user_space = in_user_space;
+      has_part = λ section start part after before same.
+          let past : page_size ≤ start = omega only (after, start_of-first laid.layout.sizes section) in
+          has_part section start part after before λ i inside.
+            let there : start + i - page_size ≡ start - page_size + i = omega only past in
+            body_is_loaded (start + i) (omega only past)
+            ∙ ap (get_or_zero body) there
+            ∙ same i inside;
+      starts = starts;
+    }
+
+    pub maps_segments-base : {starts_at : ℕ → Type 0}
+        (is_aligned : (base % page_size ≡ 0) × (base % laid.layout.sizes.align ≡ 0))
+        (is_above_null : page_size ≤ base)
+        (in_user_space : base + bounds.end + page_size ≤ 2 ^ 47)
+        (starts : starts_at (base + address_in laid.layout (Runtime Start)))
+        → (maps_segments {starts_at = starts_at} is_aligned is_above_null in_user_space starts).base ≡ base
+    unfolding maps_segments
+    maps_segments-base _ _ _ _ = refl

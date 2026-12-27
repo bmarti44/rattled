@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: Code is new.
+-- Changed by the Rattled project: Code, Segments and Start are new.
 
 pub mod Stubs
 pub mod Loadable
@@ -20,4 +20,6 @@ pub mod Program
 pub mod Recent
 pub mod References
 pub mod Sections
+pub mod Segments
+pub mod Start
 pub mod Table

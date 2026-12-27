@@ -1,0 +1,156 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where the program starts: at the first of `Runtime::Start`'s code, which is all there among the program's code.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Code use has_whole_words
+from Rattle.link.specs.Internal.Layout use IsLayoutOf, address_in
+from Rattle.link.specs.Internal.Sections use end_of, section_of, start_of
+from Rattle.link.specs.Lemmas.Addresses use item_is_in_section, item_starts_a_slot
+from Rattle.link.specs.Link use CanLink, IsPlaceable, definitions_of, is_code, suits
+from Rattle.link.specs.Loading use Rights, executable
+from Rattle.link.specs.Memory use HasImage, HasItemIn, bytes_at, rights_of
+from Rattle.link.specs.Placement use end_of_item, start_of_item
+from Rattle.link.specs.Types.Layout use Layout
+from Rattle.link.types use Data, Text
+from Rattle.object.specs.Code use Code, relocate
+from Rattle.object.specs.Contents use size_of
+from Rattle.object.specs.Object use Definition, Object, symbol_of
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use
+    Runtime, Start, contents-Contents as Kind, symbol-Symbol as Symbol
+from RattleLemmas.Quantifiers use Contains
+from RattleLemmas.Tests use IsTrue, MatchBool
+from native.List use length
+from std.Bool use true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+code_of : (contents : Contents) → is_code contents ≡ true → (code : Code) × (contents ≡ Kind.Code code)
+code_of (Kind.Code code) _ = (code, refl)
+code_of _ never = absurd cc
+
+-- The item that the program starts with. Whether its code is whole words is the target's to say.
+pub record StartItem (objects : List Object) : Type 0 where
+  pub it : Definition
+  pub is_there : Contains (definitions_of objects) it
+  pub is_start : symbol_of it ≡ Runtime Start
+  pub code : Code
+  pub is_code : it.contents ≡ Kind.Code code
+  pub are_words : IsTrue (has_whole_words (Runtime Start) (Kind.Code code))
+
+pub start_item : (objects : List Object) → CanLink objects → StartItem objects
+start_item objects can =
+    let (k, it, below, same, is_start) = can.has_start in
+    let placeable : IsPlaceable it = subst IsPlaceable same (can.can_lay_out.are_placeable k it below) in
+    let found = code_of it.contents (subst (λ s. suits s it.contents ≡ true) is_start placeable.0.0) in
+    record {
+      it = it;
+      is_there = (k, below, same);
+      is_start = is_start;
+      code = found.0;
+      is_code = found.1;
+      are_words =
+          subst (λ c. IsTrue (has_whole_words (Runtime Start) c)) found.1
+            (subst (λ s. IsTrue (has_whole_words s it.contents)) is_start placeable.2);
+    }
+
+-- Only a thread local may start elsewhere than at a multiple of 16.
+is_whole : (offset : ℕ) (symbol : Symbol)
+    → symbol ≡ Runtime Start
+    → ((id : ℕ) × (symbol ≡ Symbol.ThreadLocal id)) ⊎ (offset % 16 ≡ 0)
+    → offset % 16 ≡ 0
+is_whole _ _ is_start (inl (_, is_local)) = absurd cc
+is_whole _ _ _ (inr whole) = whole
+
+-- In the file.
+pub start_is_in_text : {layout : Layout} (objects : List Object)
+    → IsLayoutOf layout (definitions_of objects)
+    → CanLink objects
+    → let entry = address_in layout (Runtime Start) in
+      (start_of layout.sizes Text ≤ entry) × (entry < start_of layout.sizes Data) × (entry % 16 ≡ 0)
+start_is_in_text {layout} objects is_layout can =
+    let start = start_item objects can in
+    let it = start.it in
+    let (k, below, same) = start.is_there in
+    let offset = address_in layout in
+    let entry = offset (Runtime Start) in
+    let held : (start_of layout.sizes (section_of it.contents) ≤ offset (symbol_of it))
+          × (offset (symbol_of it) + size_of it.contents ≤ end_of layout.sizes (section_of it.contents)) =
+        subst
+          (λ i. (start_of layout.sizes (section_of i.contents) ≤ start_of_item offset i)
+            × (end_of_item offset i ≤ end_of layout.sizes (section_of i.contents)))
+          same (item_is_in_section is_layout k it below) in
+    let within : (start_of layout.sizes Text ≤ entry) × (entry + length start.code.bytes ≤ end_of layout.sizes Text) =
+        subst
+          (λ c. (start_of layout.sizes (section_of c) ≤ entry)
+            × (entry + size_of c ≤ end_of layout.sizes (section_of c)))
+          start.is_code
+          (subst
+            (λ s. (start_of layout.sizes (section_of it.contents) ≤ offset s)
+              × (offset s + size_of it.contents ≤ end_of layout.sizes (section_of it.contents)))
+            start.is_start held) in
+    let slot : entry % 16 ≡ 0 =
+        subst (λ s. offset s % 16 ≡ 0) start.is_start
+          (is_whole (offset (symbol_of it)) (symbol_of it) start.is_start
+            (subst
+              (λ i. ((id : ℕ) × (symbol_of i ≡ Symbol.ThreadLocal id)) ⊎ (offset (symbol_of i) % 16 ≡ 0))
+              same (item_starts_a_slot is_layout k it below))) in
+    (within.0, omega only within.1, slot)
+
+-- In memory, wherever the file was loaded.
+pub record StartsWithCode (has : ℕ → Rights → Bytes → Type 0) {starts_at : ℕ → Type 0} {objects : List Object}
+    (image : HasImage has starts_at objects) (code : Code) : Type 0 where
+  pub has_bytes :
+      has (image.base + image.offset (Runtime Start)) executable
+        (relocate image.offset (image.offset (Runtime Start)) code.relocations code.bytes)
+  pub has_size :
+      length (relocate image.offset (image.offset (Runtime Start)) code.relocations code.bytes) ≡ length code.bytes
+  pub is_inside :
+      (image.has_text.start ≤ image.offset (Runtime Start))
+      × (image.offset (Runtime Start) + length code.bytes ≤ image.has_text.end)
+  pub is_aligned : image.offset (Runtime Start) % 16 ≡ 0
+
+pub starts_with_code : {has : ℕ → Rights → Bytes → Type 0} {starts_at : ℕ → Type 0} {objects : List Object}
+    (image : HasImage has starts_at objects) (start : StartItem objects)
+    → StartsWithCode has image start.code
+starts_with_code {has} image start =
+    let it = start.it in
+    let (k, below, same) = start.is_there in
+    let offset = image.offset in
+    let entry = offset (Runtime Start) in
+    let text = image.has_text in
+    let item : HasItemIn offset has image.base it =
+        subst (HasItemIn offset has image.base) same (image.has_items k it below) in
+    record {
+      has_bytes =
+          subst (λ c. has (image.base + entry) (rights_of c) (bytes_at offset entry c)) start.is_code
+            (subst (λ s. has (image.base + offset s) (rights_of it.contents) (bytes_at offset (offset s) it.contents))
+              start.is_start item.has_bytes);
+      has_size =
+          subst (λ c. length (bytes_at offset entry c) ≡ size_of c) start.is_code
+            (subst (λ s. length (bytes_at offset (offset s) it.contents) ≡ size_of it.contents) start.is_start
+              item.has_size);
+      is_inside =
+          subst
+            (λ c. MatchBool (is_code c)
+              ((text.start ≤ entry) × (entry + size_of c ≤ text.end))
+              ((entry + size_of c ≤ text.start) ⊎ (text.end ≤ entry)))
+            start.is_code
+            (subst
+              (λ s. MatchBool (is_code it.contents)
+                ((text.start ≤ offset s) × (offset s + size_of it.contents ≤ text.end))
+                ((offset s + size_of it.contents ≤ text.start) ⊎ (text.end ≤ offset s)))
+              start.is_start
+              (subst
+                (λ i. MatchBool (is_code i.contents)
+                  ((text.start ≤ start_of_item offset i) × (end_of_item offset i ≤ text.end))
+                  ((end_of_item offset i ≤ text.start) ⊎ (text.end ≤ start_of_item offset i)))
+                same (text.separates k it below)));
+      is_aligned =
+          subst (λ s. offset s % 16 ≡ 0) start.is_start
+            (is_whole (offset (symbol_of it)) (symbol_of it) start.is_start item.starts_a_slot);
+    }
