@@ -15,12 +15,12 @@ from Rattle.runtime.specs.Process use LeavesChild, StartProcessCode
 from Rattle.runtime_theory.specs.Built use IsBuilt
 from Rattle.runtime_theory.specs.Lemmas.Asking use asks, on_result
 from Rattle.runtime_theory.specs.Lemmas.Bridge use At, shows_itself
+from Rattle.runtime_theory.specs.Lemmas.Kernel use kernel_of
 from Rattle.runtime_theory.specs.Lemmas.Requests use
-    Goal, HasFrame, IsBack, IsRequest, Returning, in_frame, requests_with, resume, returns,
-    same_word, task_of
+    Goal, HasFrame, IsBack, IsRequest, Returning, gets_to_call, in_frame, requests_with, resume,
+    returns, same_word, site_of, task_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use Performs, Site, falls_through, labeled, plainly
 from Rattle.runtime_theory.specs.Lemmas.SystemCalls use AreHeld
-from Rattle.runtime_theory.specs.Lemmas.Threads use site_of
 from Rattle.runtime_theory.specs.Linux use to_start_process
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Platform use Footprint
@@ -63,7 +63,7 @@ mod _ (site : Site) {scratch : ℕ → Bool} {start : Core} (frame : HasFrame sc
         (task_of site scratch (IsRequest site.image scratch (start_words start) AfterStart))
         StartProcessCode start
   runs_start = labeled λ child.
-      requests_with refl λ result other _ same _ _ code is_parent.
+      requests_with gets_to_call refl λ result other _ same _ _ code is_parent.
         let answers : Performs
             (task_of site scratch (IsBack start λ it. it ≡ result))
             (LeavesChild child)
@@ -147,10 +147,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             inr (refl, sent, filled, none, λ _ never. cc only never, [], λ _. 0,
               λ _ never. absurd (cc only never), λ _. some (start_of first),
               λ _ _ _ _ _. has_transfer,
-              asks built _ runs to_start_process
+              asks built.follows (kernel_of built) _ runs to_start_process
                 (λ _ waiting. (λ _ never. cc only never, tt,
                   λ result may.
-                    on_result built result _ waiting λ word pc s is_small is_result next.
+                    on_result built.follows build (kernel_of built) result _ waiting
+                        λ word pc s is_small is_result next.
                       gives result word pc s may.0 is_small is_result
                         (next λ is_zero.
                           never_zero result may (sym is_result ∙ ap (from_bits i64) is_zero))))

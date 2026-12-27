@@ -1,0 +1,184 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the instance is new; the calls and the report were in other files here.
+
+-- x86-64 Linux supplies what the shared proofs about the routines ask of a target.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Follows use Chip, HasCode
+from Rattle.assembler.specs.Lemmas.Runs use goes_on, stops
+from Rattle.assembler.specs.Loaded use HasText, Linked
+from Rattle.assembler.specs.Machine use load
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use Syscall, instruction-Register as Register
+from Rattle.linux.specs.Lemmas.Listed use find_vectored, word_from
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Object use breakpoint
+from Rattle.runtime.specs.Routines use Calls
+from Rattle.runtime_routines.specs.Kernel use HasKernel, IsAt, Names, Wants, report_of, report_words
+use Rattle.runtime_routines.specs.Kernel as Shared
+from Rattle.runtime_routines.specs.Lemmas.Requests use CallsKernel, GetsToCall, Goal
+use Rattle.runtime_routines.specs.Lemmas.Requests as Requests
+from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_theory.specs.Built use IsBuilt
+from Rattle.runtime_theory.specs.Linux use
+    IsLinux, Means, to_advise, to_discard, to_exit, to_map, to_remap, to_unmap, to_use_list
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use Image
+from RattleLemmas.Digits use of_digits
+from RattleLinux.Proofs use by_list
+from RattleLinux.Vectored use with_flags
+from RattleThreads.Build use Build
+from RattleThreads.Kernel use Kernel, Service, Transfer, bytes_in, finds_transfer
+from native.Bool use leb, ltb
+from native.List use get_or
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `syscall` is one instruction, which the number and the arguments are ready for.
+pub record IsSystemCall (image : Image) (words : List ℕ) (pc next : ℕ) (register : Register → ℕ)
+    : Type 0 where
+  pub call : IsAt image Syscall pc
+  pub ends : call.next ≡ next
+  pub names : Names words register
+
+abbrev pub IsRequest :
+    Image → (scratch : ℕ → Bool) (words : List ℕ) (Then : (result : ℕ) → Goal) → Goal
+IsRequest image = Requests.IsRequest (IsSystemCall image)
+
+abbrev pub CallsLinux :
+    Image → (scratch : ℕ → Bool) (words : List ℕ) (Then : (result : ℕ) → Goal) → Goal
+CallsLinux image = CallsKernel image (IsSystemCall image)
+
+pub gets_to_call :
+    {image : Image} {number : ℕ} → GetsToCall image (IsSystemCall image) number (Calls number)
+gets_to_call at _ _ _ _ _ has_code code names =
+    goes_on has_code code.first tt tt λ _. stops (
+      record {
+        call = record { at = at; has_code = has_code; next = _; is = code.rest };
+        ends = refl;
+        names = names;
+      },
+      inr refl)
+
+pub knows_wanted : {words : List ℕ} {service : Service} → Wants words service → Means words service
+knows_wanted (Shared.to_map some_bytes) = to_map some_bytes
+knows_wanted (Shared.to_unmap aligned some_bytes) = to_unmap aligned some_bytes
+knows_wanted (Shared.to_remap grows) = to_remap grows
+knows_wanted (Shared.to_advise aligned some_bytes (inl is)) =
+    to_advise aligned some_bytes (rw is refl)
+knows_wanted (Shared.to_advise aligned some_bytes (inr is)) =
+    to_advise aligned some_bytes (rw is refl)
+knows_wanted (Shared.to_discard aligned some_bytes) = to_discard aligned some_bytes
+knows_wanted Shared.to_exit = to_exit
+
+-- ## A report
+
+is_word : (count start : ℕ) (bytes : ℕ → ℕ)
+    → ((address : ℕ) → start ≤ address → address < start + count → bytes address < 256)
+    → of_digits 256 (bytes_in bytes start count) ≡ load count start bytes
+unfolding load
+is_word zero _ _ _ = refl
+is_word (suc count) start bytes are_bytes =
+    let is_next : suc start ≡ start + 1 = omega in
+    let rest : of_digits 256 (bytes_in bytes (suc start) count) ≡ load count (start + 1) bytes =
+      is_word count (suc start) bytes
+          (λ address above below. are_bytes address (omega only above) (omega only below))
+        ∙ ap (λ address. load count address bytes) is_next in
+    omega only (are_bytes start omega omega, rest)
+
+spells : (start : ℕ) (bytes : ℕ → ℕ)
+    → ((address : ℕ) → start ≤ address → address < start + 8 → bytes address < 256)
+    → word_from bytes start ≡ load 8 start bytes
+unfolding word_from
+spells = is_word 8
+
+abbrev find_report : (list : ℕ) (bytes : ℕ → ℕ) → Option Transfer
+find_report list = find_vectored (false, with_flags) λ i. get_or [ 2, list, 1, 2 ^ 64 - 1, 0 ] i 0
+
+pub means_report : (list : ℕ) → Means (report_words list) (finds_transfer (find_report list))
+means_report _ = to_use_list (by_list (false, with_flags)) refl
+
+may_list : (text size : ℕ) → (0 < size) ⊎ (text ≡ 1) → ltb 0 size || leb text 1 ≡ true
+may_list _ _ (inl some_bytes) = grind_qf only some_bytes
+may_list _ _ (inr is_one) = grind_qf only is_one
+
+pub finds_report : (list text size : ℕ) (bytes : ℕ → ℕ)
+    → (0 < size) ⊎ (text ≡ 1)
+    → ((address : ℕ) → list ≤ address → address < list + 16 → bytes address < 256)
+    → (load 8 list bytes ≡ text) × (load 8 (list + 8) bytes ≡ size)
+    → find_report list bytes ≡ some (report_of list text size)
+finds_report list text size bytes may are_bytes has =
+    let has_text = spells list bytes λ address above below.
+      are_bytes address above (omega only below) in
+    let has_size = spells (list + 8) bytes λ address above below.
+      are_bytes address (omega only above) (omega only below) in
+    rw (has_text ∙ has.0, has_size ∙ has.1, may_list text size may)
+
+abbrev pub linux_has_kernel :
+    {chip : Chip} {abi : Abi chip} {kernel : Kernel (processor_of chip abi)} {image : Image}
+    {linked : Linked}
+    → IsLinux chip abi kernel image
+    → HasCode image linked
+    → HasText linked.text (linked.address (Symbols.Runtime Runtime.Overflow)) breakpoint.bytes
+    → HasKernel chip abi kernel image linked
+linux_has_kernel {image} {linked} linux has_code overflow = record {
+  Calls = Calls;
+  IsCall = IsSystemCall image;
+  Means = Means;
+  knows = knows_wanted;
+  reports = λ list text size _ may.
+      (find_report list, means_report list, λ bytes. finds_report list text size bytes may);
+  asks = λ _. true;
+  always_asks = (refl, refl, refl, refl);
+  calls = λ at scratch _ from to words s has_code code _ names.
+      gets_to_call at scratch from to words s has_code code names;
+  skips = λ _ _ _ _ _ _ _ _ never. absurd (false≢true (sym never));
+  serves = λ registers pc _ words service it is_at means.
+      linux.serves registers pc words service it.call is_at it.names means;
+  resumes = λ before after pc _ _ result it is_at resumes.
+      let (is_next, has_result, keeps) = linux.resumes before after pc result it.call is_at resumes in
+      (is_next ∙ it.ends, has_result, keeps);
+  is_not_run = linux.is_not_run;
+  panics = linux.panics;
+  overflows = λ registers is_at. linux.overflows registers _ linked has_code overflow is_at;
+}
+
+abbrev pub kernel_of :
+    {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    → IsBuilt chip interface linked build
+    → HasKernel chip (abi_for chip interface) build.host.kernel build.host.image linked
+kernel_of built = linux_has_kernel built.is_linux built.has_code built.routines.overflow
+
+abbrev pub regions_by :
+    {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    → IsBuilt chip interface linked build
+    → HasRegions linked build
+regions_by built = record {
+  has_locals = built.has_locals.1;
+  reserve_fits = built.reserve_fits;
+  least_region_size = omega only built.least_region_size;
+  default_size = built.default_size;
+  has_default_size = built.has_default_size;
+  region_size = sym (built.region_size 0);
+  has_slots = built.has_slots;
+  slots_are_free = built.slots_are_free;
+}
+
+abbrev pub supplied_by :
+    {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    → IsBuilt chip interface linked build
+    → Supplied chip interface linked build
+supplied_by built = record {
+  follows = built.follows;
+  kernel = kernel_of built;
+  is_for_target = built.is_for_x86;
+  has_code = built.has_code;
+  entry = built.entry;
+}

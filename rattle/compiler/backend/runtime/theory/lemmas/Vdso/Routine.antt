@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a target says how its code makes a request.
 
 -- The routine for `clock_gettime` calls the address in the settings, unless that is zero.
 
@@ -22,13 +23,12 @@ from Rattle.runtime_theory.specs.Lemmas.Bridge use
     AreBytes, At, Implies, load_is_long, shows_itself, stored_byte
 from Rattle.runtime_theory.specs.Lemmas.Requests use
     HasFrame, IsBack, IsRequest, Returning, in_frame, other_word, returns_last, same_word,
-    saved_registers, task_of
+    saved_registers, site_of, task_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use
     Performs, Runs, Site, Task, branches_to, does_nothing, finds, goes_on, here, labeled_first,
     later, loads, looking_ahead, plainly, regroups, stops, stops_reading, takes_address, within,
     ◌◀◌, ◌◁◌
 from Rattle.runtime_theory.specs.Lemmas.Simple use passed_words, runs_system_call
-from Rattle.runtime_theory.specs.Lemmas.Threads use site_of
 from Rattle.x64_refinement.specs.Convention use callee_saved
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleFunction.Processor use Cpu
@@ -208,7 +208,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let site = site_of build.host.image built.has_code routine in
       let code = routine.meets.first.code in
       let readable = λ (address : ℕ). is_some (build.host.image.bytes address) in
-      gets_reading built readable scratch (λ _. false) _
+      gets_reading built.follows readable scratch (λ _. false) _
         (IsAtClock site frame readable built.clock_address code.middle) _ first
         (λ _ wanted. grind_qf only wanted)
         (λ has_image.

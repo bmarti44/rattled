@@ -44,13 +44,13 @@ from RattleLanguage.Value use Callee, Value, to_function
 from RattleLinux.Proofs use Row, all_rows
 from RattleLinux.Row use narrow_bits
 from RattleLinux.SystemCalls use linux_calls
-from RattleThreads.Build use Build, Region, setting_of, source_in
+from RattleThreads.Build use Build, Region, in_slots, setting_of, source_in
 from RattleThreads.Stubs use HasImage, IsPublicIn, Knowledge
 from X86.Std.List use ◌∈◌
 from native.Bool use eqb
 from std.Bool use Bool, true, ◌&&◌, ◌||◌
 from std.List use List
-from std.Option use some
+from std.Option use none, some
 from std.Path use ◌≡◌
 
 -- Each routine is at its symbol's address.
@@ -192,3 +192,6 @@ mod _ (chip : Chip) (interface : Interface) (linked : Linked)
         (build.slots ≡ settings_address linked + 112)
         × (build.slots % 8 ≡ 0)
         × IsUserAddress (build.slots + 16)
+    pub slots_are_free : (address : ℕ)
+        → in_slots build address ≡ true
+        → build.host.image.bytes address ≡ none

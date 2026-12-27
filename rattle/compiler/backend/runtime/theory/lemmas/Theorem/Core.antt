@@ -46,6 +46,8 @@ from Rattle.runtime_theory.specs.Lemmas.Environment use
     bounds_of, has_strings, lists_start, ram_has_bytes, ram_of, strings_start
 from Rattle.runtime_theory.specs.Lemmas.Linux use
     linux_kernel, model_has_clock, model_is_linux, same_resuming, same_services_in, stack_pointer
+from Rattle.runtime_theory.specs.Lemmas.Kernel use gets_to_call
+from Rattle.runtime_theory.specs.Lemmas.MainThread use calls_main
 from Rattle.runtime_theory.specs.Lemmas.Memory.File use
     clock_of, code_stays, first_has_code, first_is_constant, first_is_in_memory, first_is_part,
     has_no_writable_code, image_has_bytes, image_has_code, is_loaded_as, is_only_given, loading_of
@@ -72,7 +74,7 @@ from Rattle.runtime_theory.specs.Lemmas.Prepare use
     CanFinish, CanStart, IsClaimed, IsFinal, main_region, main_stack, prepares, region_is_allowed
 from Rattle.runtime_theory.specs.Lemmas.Routines use runtime_has_stubs
 from Rattle.runtime_theory.specs.Lemmas.Runs use Site, symbol_is_low
-from Rattle.runtime_theory.specs.Lemmas.Start use Entry, Space, calls_main, filled_in, load_address
+from Rattle.runtime_theory.specs.Lemmas.Start use Entry, Space, filled_in, load_address
 from Rattle.runtime_theory.specs.Lemmas.SystemCalls use provides_calls
 from Rattle.runtime_theory.specs.Lemmas.Theorem.Backend use
     HasStatics, IsBacked, IsServed, no_space, with_cache
@@ -313,6 +315,10 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           thread_pointer_offset = refl;
           has_slots = (refl, omega only (is_space.has_tables, tables_fit mapped space is_space),
               omega only (is_space.has_tables, tables_fit mapped space is_space));
+          slots_are_free = λ address inside.
+              let laid_out =
+                is_laid_out mapped space symbol_for build_in.host.kernel source is_space in
+              (laid_out.slots_are_loaded address inside).1;
         }
 
   abbrev abi : Chip.Abi
@@ -545,7 +551,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
                     (omega only (claimed.has_stack, is_space.is_inside,
                       room_ends_at_pointer mapped.is_valid, pointer_is_aligned mapped.is_valid))
                     λ readable writable may_write. rw is_ours at (
-                      calls_main site main code readable writable (core_of (x86_chip host) cpu)
+                      calls_main site main gets_to_call code readable writable
+                        (core_of (x86_chip host) cpu)
                         (main_stack linked reserve space) (rw is_ours on_stack) may_write))));
         }
 

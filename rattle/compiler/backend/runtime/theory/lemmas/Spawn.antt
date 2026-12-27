@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a target says how its code makes a request.
 
 -- Starting a thread, and how that thread ends.
 
@@ -18,20 +19,22 @@ from Rattle.runtime.specs.Routines use
     Calls, ClearsLocals, Clones, EndsChild, FindsRegion, FindsStackEnd, MakesRoom, MapsStack,
     OffersTo, RunsChild, SpawnCode, SplitsThreads, UnmapsRegion, offset_from
 from Rattle.runtime_theory.specs.Built use locals_size, region_with, settings_address
+from Rattle.runtime_routines.specs.Lemmas.Pages use requests_pages_with
 from Rattle.runtime_theory.specs.Lemmas.Regions use
     HasLocalsOnTop, IsFirstCall, IsStack, Stack, enters, finds_locals_size, finds_region_size,
     finds_stack_end, is_first_call
 from Rattle.runtime_theory.specs.Lemmas.Requests use
-    CallsLinux, Goal, HasFrame, IsBack, IsIntact, IsRequest, Returning, SameOn, checks, in_frame,
-    mmap_words, other_word, requests_with, returns, same_word, saved_registers, task_of
+    CallsLinux, Goal, HasFrame, IsBack, IsIntact, IsRequest, Returning, SameOn, checks,
+    gets_to_call, in_frame, mmap_words, other_word, requests_with, returns, same_word,
+    saved_registers, task_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use
-    Has, Performs, Runs, RunsFrom, Site, Task, adds, branches, falls_through, goes_on, here, jumps,
-    labeled, labeled_first, later, loads, looking_ahead, passes, plainly, regroups, selects, stops,
+    Has, Performs, Runs, Site, Task, adds, branches, falls_through, goes_on, here, jumps, labeled,
+    labeled_first, later, loads, looking_ahead, passes, plainly, regroups, selects, stops,
     stops_reading, stores, subtracts, symbol_is_low, takes_address, within, ◌◁◌
-from Rattle.runtime_theory.specs.Lemmas.Simple use requests_pages_with
+from Rattle.runtime_routines.specs.Lemmas.Releasing use
+    Defaults, HasDefault, IsSwap, Reading, finds_default_size, makes_room, reading_task, takes
 from Rattle.runtime_theory.specs.Lemmas.Slots use
-    Clearing, Defaults, HasDefault, IsClearing, IsExchange, IsSwap, Reading, Releasing,
-    clears_locals, finds_default_size, makes_room, reading_task, takes
+    Clearing, IsClearing, IsExchange, Releasing, clears_locals
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Bytes use range
@@ -190,7 +193,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {reserve : ℕ}
         ◁ adds end refl (omega only (has, is_stack, is_small)) λ _.
           regroups
           ◁ subtracts (end - stack.base) refl (omega only (has, is_stack, is_small)) λ _.
-            requests_with (ap (λ base. [ 11, base, end - stack.base ]) has.0)
+            requests_with gets_to_call (ap (λ base. [ 11, base, end - stack.base ]) has.0)
               λ _ _ _. next _ (refl, refl)
 
   abbrev child_task :
@@ -376,7 +379,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {reserve : ℕ}
         → GivesFalse child site.at from to
         → GivesUp site.image site.at.image defaults scratch start from s
     gives_up intact =
-        makes_room site has_locals frame defaults intact
+        makes_room site has_locals Calls gets_to_call frame defaults intact
           λ _ still. plainly ◁ returns frame still refl
 
     after_clone : (base top locals : ℕ) (child clone_failed map_failed : Label) {from to : ℕ}
@@ -515,7 +518,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {reserve : ℕ}
                 ◁ finds_stack_end end has_locals (omega only (is_end, in_rsi)) is_stack.1
                     λ ready has_end (same_bytes, most, still).
                       let kept = λ (i : ℕ). ap (λ words. get_or words i 0) most in
-                      requests_with (λ i. [ 56, kept 1 i, has_end i ])
+                      requests_with gets_to_call (λ i. [ 56, kept 1 i, has_end i ])
                         λ result other is_word unchanged _ _ rest.
                           after_clone (s.register Rax) end locals child clone_failed map_failed rest
                             is_stack on_top _ is_word (kept 4 ∙ saved.0.0, still ∙ saved.0.1,
@@ -547,7 +550,8 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {reserve : ℕ}
               s
       maps size found {s} saved has_size =
           regroups
-          ◁ requests_pages_with has_size λ after fits (same_stack, in_rsi) keeps same from _ code.
+          ◁ requests_pages_with Calls gets_to_call has_size
+              λ after fits (same_stack, in_rsi) keeps same from _ code.
             let still = still_saved s after saved (same_stack, keeps) same in
             record {
               succeeded = λ end locals is_end is_stack on_top.

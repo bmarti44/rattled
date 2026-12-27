@@ -31,12 +31,11 @@ from Rattle.runtime_theory.specs.Lemmas.Claiming use
     finds_top, picks_most, picks_sizes, probe_for, probes, retries, top_above, usual_size
 from Rattle.runtime_theory.specs.Lemmas.Environment use HasStrings
 from Rattle.runtime_theory.specs.Lemmas.Regions use IsOnStack, Stack
-from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, resume
+from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, resume, site_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, Site
 from Rattle.runtime_theory.specs.Lemmas.Start use
     Entry, HasEntries, HasRecorded, IsReady, Space, filled_in, gets_ready, ignore_words,
     load_address, runs_start, told_bytes, with_settings
-from Rattle.runtime_theory.specs.Lemmas.Threads use site_of
 from Rattle.runtime_theory.specs.Lemmas.Vdso.Lookup use HasLookedUp, may_record
 from Rattle.runtime_theory.specs.Lemmas.Vdso.Page use CanLookUp
 from Rattle.runtime_theory.specs.Lemmas.Words use sign_of

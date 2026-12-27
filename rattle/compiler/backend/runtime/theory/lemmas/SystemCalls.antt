@@ -16,7 +16,7 @@ from Rattle.object.specs.Object use Object
 from Rattle.runtime.specs.Lemmas.Lists use all_alike
 from Rattle.runtime.specs.Object use HasAllowedCalls, HasIfWanted
 pub from Rattle.runtime_routines.specs.Lemmas.Operands use
-    IsHeldAs, at_front, one_more_shared, same_front
+    AreHeld, HoldsFirst, IsHeldAs, one_more_shared
 from Rattle.runtime_theory.specs.Lemmas.Runs use passes
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleDenotation.Platform use Buffer, Footprint
@@ -460,14 +460,8 @@ mod _ (operands : List Value) where
       {ty : IntTy} {n : ℕ} (index : ℕ) → HasAt index (int ty (pos n)) → number_at operands index ≡ n
   is_number_at _ found = rw found
 
-  abbrev pub HoldsFirst : (most : ℕ) → Memory → (word : ℕ → ℕ) → Type 0
-  HoldsFirst most memory word =
-      (k : ℕ) (value : Value) → k < most → HasAt k value → IsHeldAs memory (word k) value
-
-  abbrev pub AreHeld : Memory → (word : ℕ → ℕ) → Type 0
-  AreHeld = HoldsFirst 6
-
-  mod _ (most : ℕ) (memory : Memory) (word : ℕ → ℕ) (holds : HoldsFirst most memory word) where
+  mod _ (most : ℕ) (memory : Memory) (word : ℕ → ℕ)
+      (holds : HoldsFirst operands most memory word) where
     holds_count : {i s : ℕ} {kinds : List Kind} {it : Footprint}
         → Gives i s kinds it
         → (k j : ℕ) → i + k ≡ j
@@ -522,7 +516,7 @@ mod _ (operands : List Value) where
 
     still_held : {s : ℕ} {kinds : List Kind} {it : Footprint}
         → Gives 0 s kinds it
-        → HoldsFirst most memory (counts_in kinds word)
+        → HoldsFirst operands most memory (counts_in kinds word)
     still_held {kinds} gives k value is_low found = by_kind (get_or kinds k Kind.unknown) refl
       where
         by_kind : (kind : Kind)
@@ -547,7 +541,8 @@ mod _ (operands : List Value) where
         holds_count gives j j omega (grind_qf only passed) (grind_qf only passed)
     holds_counts _ _ _ = refl
 
-  mod _ (most : ℕ) (memory : Memory) (word bytes : ℕ → ℕ) (holds : HoldsFirst most memory word)
+  mod _ (most : ℕ) (memory : Memory) (word bytes : ℕ → ℕ)
+      (holds : HoldsFirst operands most memory word)
       (kinds : List Kind) (counts : HoldsCounts most memory word holds kinds) where
     record Agree (params : List Kind) (held : List (Operand ℕ)) (it : Footprint) : Type 0 where
       arguments : arguments_of itself held ≡ it.arguments
@@ -727,10 +722,10 @@ mod _ (operands : List Value) where
   -- What a routine needs to know of a call that has a footprint.
   pub record IsTransfer (most : ℕ) (row : Row) (footprint : Footprint) : Type 0 where
     pub stays_held : (memory : Memory) (word : ℕ → ℕ)
-        → HoldsFirst most memory word
-        → HoldsFirst most memory (counts_in (kinds_of row) word)
+        → HoldsFirst operands most memory word
+        → HoldsFirst operands most memory (counts_in (kinds_of row) word)
     pub is_named : (memory : Memory) (word : ℕ → ℕ)
-        → HoldsFirst most memory word
+        → HoldsFirst operands most memory word
         → (may_ask row word ≡ true)
           × (AllShared memory footprint.sent × AllShared memory footprint.filled)
           × ((bytes : ℕ → ℕ)

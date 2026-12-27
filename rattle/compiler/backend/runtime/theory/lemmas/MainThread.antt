@@ -1,0 +1,7 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- This is now in `runtime_routines`, for all targets. The files here still find it under this name.
+
+pub from Rattle.runtime_routines.specs.Lemmas.MainThread use
+    Described, IsUsable, MainEnds, calls_main, is_start, main_begins, may_push, same_call, stack_of

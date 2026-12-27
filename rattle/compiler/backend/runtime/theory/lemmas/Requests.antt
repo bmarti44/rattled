@@ -1,73 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `runtime_routines` has what isn't only for Linux.
+-- Changed by the Rattled project: what it had is in `runtime_routines`, for all targets.
 
--- What the routines have in common: calling Linux.
+-- The files here still find it under this name.
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
-from Rattle.assembler.specs.Assembler use Fragment, ◌▹◌
-from Rattle.assembler.specs.Machine use Core, set_register
-from Rattle.assembler.types use Rax, Syscall
-from Rattle.runtime.specs.Routines use Calls
 pub from Rattle.runtime_routines.specs.Lemmas.Requests use
     Goal, HasFrame, IsBack, IsIntact, Returning, SameOn, checks, in_frame, mmap_words, other_word,
-    resume, returns, returns_last, same_word, saved_registers, task_of
-from Rattle.runtime_theory.specs.Lemmas.Runs use
-    Performs, Runs, Site, plainly, regroups, stops, ◌◁◌
-from Rattle.runtime_theory.specs.Linux use IsAt, Names
-from RattleFunction.Processor use Image
-from std.Bool use Bool
-from std.List use List
-
--- The next instruction makes this system call, and the goal holds of whatever it returns.
-pub record IsRequest (image : Image) (scratch : ℕ → Bool) (words : List ℕ)
-    (Then : (result : ℕ) → Goal) (pc : ℕ) (s : Core) : Type 0 where
-  pub call : IsAt image Syscall pc
-  pub names : Names words s.register
-  pub after : (result : ℕ) (other : Core)
-      → result < 2 ^ 64
-      → SameOn scratch s.bytes other.bytes
-      → Then result call.next (resume result other s)
-
-abbrev pub CallsLinux :
-    Image → (scratch : ℕ → Bool) (words : List ℕ) (Then : (result : ℕ) → Goal) → Goal
-CallsLinux image scratch words Then =
-    Runs image scratch scratch (IsRequest image scratch words Then)
-
-mod _ {site : Site} {scratch : ℕ → Bool} {s : Core} where
-  pub requests_with : {number : ℕ} {Rest : Fragment} {words : List ℕ} {Then : (result : ℕ) → Goal}
-      → Names words (set_register Rax number s).register
-      → ((result : ℕ) (other : Core)
-          → result < 2 ^ 64
-          → SameOn scratch s.bytes other.bytes
-          → (from to : ℕ) → Rest site.at from to
-          → Then result from (resume result other (set_register Rax number s)))
-      → Performs
-          (task_of site scratch (IsRequest site.image scratch words Then))
-          (Calls number ▹ Rest)
-          s
-  requests_with names next = regroups ◁ plainly ◁ record {
-    from = λ code. stops (record {
-      call = record { at = site.at; has_code = site.has_code; next = code.middle; is = code.first };
-      names = names;
-      after = λ result other fits same. next result other fits same _ _ code.rest;
-    });
-  }
-
-  pub requests : {number : ℕ} {Rest : Fragment} {words : List ℕ} {Next : (result : ℕ) → Goal}
-      → Names words (set_register Rax number s).register
-      → ((result : ℕ) (other : Core)
-          → result < 2 ^ 64
-          → SameOn scratch s.bytes other.bytes
-          → Performs
-              (task_of site scratch (Next result))
-              Rest
-              (resume result other (set_register Rax number s)))
-      → Performs
-          (task_of site scratch (
-            IsRequest site.image scratch words
-              λ result. Runs site.image scratch scratch (Next result)))
-          (Calls number ▹ Rest)
-          s
-  requests names next =
-      requests_with names λ result other fits same _ _ code. (next result other fits same).from code
+    requests, requests_with, resume, returns, returns_last, same_word, saved_registers, site_of,
+    task_of
+pub from Rattle.runtime_theory.specs.Lemmas.Kernel use CallsLinux, IsRequest, gets_to_call
