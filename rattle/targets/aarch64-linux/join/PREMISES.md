@@ -7,7 +7,7 @@
 - `IsLow` is false for every program. It says `user_end + 4096 ≤ 2 ^ 47`, and `user_end` is 2^48. It goes with piece 6.
 - `IsGiven` is what the backend, the linker and the runtime's start have to give. Nothing gives all of it for a file yet.
 
-Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **F's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. They take the premises below, and `IsLow` is false. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
+Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **F's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. `ProgramsRun` itself (`Whole.antt`) is green in run 52138138119 at `ba9fbd1585`, and all of it in 52139610046 at `abe0b39167`. Those runs have the room of `Stack.antt` before it ended at SP. They take the premises below, and `IsLow` is false. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
 
 Authors: **7, 3, 4, `stubs`** aaf6b9dee27e97acf · **D, D2, `IsBacked`** aab02014b19f830fd · **E, `Machine.antt`** ad83673ced4806532 · **H, 8, 9, `prepares`, F** a64533a10e1555fc8 · **K** a4e43e9077dd539e4 · **G** (inputs, regions, refusals, `mapped_of`) a341fd639e6de4fde · **6** the change of every `2 ^ 47` · **shared** `runtime_routines`, and what macOS's `join` proves without naming macOS
 
@@ -16,8 +16,8 @@ Authors: **7, 3, 4, `stubs`** aaf6b9dee27e97acf · **D, D2, `IsBacked`** aab0201
 | Premise | What is missing | State |
 |---|---|---|
 | `IsLow`, in `ProgramsRun`, `OwesPieces`, `MachineDoes` | It is false: `user_end` is 2^48 | Piece 6 removes it. `KernelStep.grants_pages`, `moves_pages` and `MayRemap.stays_low` have to say `user_end` |
-| `stubs` for ARM64 Linux, as macOS's `program/lemmas/Stubbed.antt` | Written as one lemma, `has-stubs` in `targets/aarch64-linux/routines/lemmas/Stubbed.antt`. From reading, `IsBacked`, the host, `same-kernel` and G's `has_regions` give all that it takes but three things about the build: no foreign code, and the two `CallOnly`. Each call that a program may name has a routine that asks Linux, since the runtime's contract refuses only what its list lacks | aaf6b9dee27e97acf; `IsBacked` aab02014b19f830fd |
-| `IsBacked` for ARM64 Linux | `HasCodeOf` is every ARM64 target's (`cpu/arm64/loading`). macOS's `loaded/{OfArm64,Backend}` and `join/Backed` make `IsBacked` of it, and name macOS in few places | aab02014b19f830fd, with D2. It waits for macOS's `join` on `main` |
+| `stubs` for ARM64 Linux | Nothing but the assembly with `IsBacked`. `has-stubs` in `targets/aarch64-linux/routines/lemmas/Stubbed.antt` is proved by run 52137792926 at `82328b1171`, by its author's report. It takes `is_placed`, that each routine's code is at its symbol, and `is_entry`, that the image has each routine there | aaf6b9dee27e97acf |
+| `IsBacked` for ARM64 Linux | Written for any system in `targets/cpu/arm64/backed`, and for Linux in `targets/aarch64-linux/backed`. **No run has proved it yet** | aab02014b19f830fd |
 | `IsCompiledFrom` for a file, from `ProgramsRun` | macOS's `program/lemmas/{Theorem,Verified}.antt` | a4e43e9077dd539e4, after macOS's recheck |
 
 ## The theorem: `IsGiven` and `ProgramsRun`
@@ -29,7 +29,7 @@ Authors: **7, 3, 4, `stubs`** aaf6b9dee27e97acf · **D, D2, `IsBacked`** aab0201
 | `is_linux.calls` | F | `linux_host`, by `refl` | same, with `macos_calls` |
 | `has_limit` | F | `Starts.has_limit`, by the host's definition | same |
 | `most`, `is_most` | 8 | `max_stack` is below `largest_stack` | no |
-| `has_room` | H, 8 | The host is defined so. 8 has to show that the runtime's lowest probe isn't below `lowest_probe` | no |
+| `has_room` | H, 8 | The host is defined so. The room ends at SP whatever the limit is, also where the lowest probe lies above SP | no |
 | `holds` | D, D2 | D's `cannot_change` gives the rights. D2 has the bytes from `IsLoaded.image` and `text_is_held`. D2 is in work | `first-holds` |
 | `image_is_loaded` | D2 | By the definition of `loaded_first` | same |
 | `is_readable`, `is_writable` | D, F | The file: `HasSegments`, and `Starts.fits` for the end. The stack: `Starts.is_stack`, `has_stack` | same but for the bound |
@@ -61,19 +61,18 @@ Authors: **7, 3, 4, `stubs`** aaf6b9dee27e97acf · **D, D2, `IsBacked`** aab0201
 | `placement`, `statics`, `is_initial` | G, shared | `has_first_memory` over the process's own `mapped_of`, as x86-64 has it. macOS invents an image, and needs a bound on the strings for it. Here the strings stay where Linux put them | no |
 | `prepares` | 9, 8, G, `prepares` | The strings: `keeps_first_stack` and `finds_strings`, with G's `has_strings`. The claim: 8. The pointers and tables: x86-64's and macOS's `Prepared` | same frame |
 
-Two things `prepares` has to show besides: that a claim that succeeded leaves 16 bytes between the file and SP (`Mapped.also_written` has size 0 otherwise), and that the machine runs the two first words, which `keeps_first_stack` says of `arm64_program`.
-
 ### `prepares`, field by field
 
-`Prepare.antt` of x86-64's `runtime_theory` proved `Prepares` for any chip, but for how a call looks. Its shared part is written as `Preparing.antt` of `linux_routines`, with that as a parameter. **No run has proved it.** Of ARM64's part, `../start` has the two first words and what the start's calls ask for. The real case is always the first program that the tests start: "hello" on ARM64 Linux, with an 8 MB limit.
+It is written whole, and **no run has proved it.** It isn't on this branch yet, but on `trial/arm64-linux-prepares`, since it needs D2 and G's newest lemmas. x86-64's `Prepare.antt` proved `Prepares` for any chip, but for how a call looks: that is now `Preparing.antt` of `linux_routines`, with the calls as a parameter. From the claimed stack to `main` it is `Prepared.antt` of `targets/cpu/arm64/backed`, for any system. `../start` has ARM64 Linux's own part: the two first words, what the start's calls ask for, and `prepares` in `Prepared.antt`.
 
-What the shared proof takes (`CanStart`):
+It takes the build's contract (`HasCodeOf`), `Starts`, `IsLoaded`, that the source is safe, and `IsStackLowEnough`. The last is false on an ordinary kernel until piece 6. The real case is always the first program that the tests start: "hello" on ARM64 Linux, with an 8 MB limit.
+
+What the shared proof takes (`CanPrepare`):
 
 | Field | By | From what | A real case that meets it |
 |---|---|---|---|
 | `follows` | theory | `arm64_follows` | any program |
-| what a call asks for: 99, 97, 14, 13 | 3, `prepares` | `linux_has_kernel` for the record. The four services aren't in its `Wants`, so `MeansHere` of each is still to prove | the start makes all four |
-| `overflows` | 3 | `linux_has_kernel.overflows` | a limit of 16 KB, where the start gives up |
+| `answers`: 99, 97, 14, 13 | `answers-start` | `linux_has_kernel` gives the record, and `MeansHere` of each of the four is proved beside it | the start makes all four |
 | `has_code`, `holds_image`, `image_is_fixed` | D2 | `IsBacked`, `IsGiven.holds`, `image_is_loaded` | the text and constants that Linux mapped |
 | `start` | 3 | The runtime's contract, as `arm64_linux_routines` takes the routines from it. Its two first words by `keeps_first_stack` | `_start` in our file |
 | `is_at` | 9, D | `Starts.pc` is the file's entry, and `keeps_first_stack` leaves the processor 8 bytes on | the same |
@@ -81,23 +80,21 @@ What the shared proof takes (`CanStart`):
 | `has_settings`, `has_bounds` | D | `HasSegments`: both lie in the writable segment | the 112 and 48 bytes there |
 | `has_sizes` | shared | `can_link` | |
 | `end`, `has_strings` | G | `path_end`, `has_strings`, green in run 52135101191 at `f4ef5d522c`, over `finds_strings`, which that run proves too | `./hello` with one argument |
-| `has_room` | H | `tops`, with `most` = `max_stack`: the runtime's lowest probe is `lowest_probe` itself. The bound on SP is 2^47 until piece 6 | 8 MB below the seen top |
-| `can_look_up`, `if_no_clock` | none | ARM64 Linux reads its clock by a call, so `has_clock` is false. They are x86-64's, and become a parameter | |
+| `has_room` | H | `tops` and `claims_from`, with `most` = `max_stack`. That is less than `largest_stack`, the most that the model of Linux allows. The room ends at SP. The bound on SP is 2^47 until piece 6 | 8 MB below the seen top |
+| `has_clock`, `looks_up` | `looks-for-none` | `has_clock` is `wants_clock wanted`. ARM64 Linux reads a clock by a call, so `RecordsClock` is no code there, and the start does nothing either way | a program that reads the clock, and one that doesn't |
 
 What it asks back once the claim has succeeded (`CanFinish`, `IsFinal`), and what `Then` = `IsPreparedIn host layouts` needs:
 
 | Field | By | From what | A real case that meets it |
 |---|---|---|---|
-| the place, `IsClaimed` | `prepares` | As macOS's `is-claimed`. The size is at most what the source's configuration says | 8 MB asked and granted |
-| the 16 bytes: `gap_below end sp ≡ 16` | `prepares` | The claimed pages are free up to SP and hold at least 16 bytes, and the file's last byte is loaded. So the file ends 16 bytes below SP or further | a file far below the stack. The other case is a file right under SP, where the claim fails |
+| the place, `IsClaimed` | `prepares` | `is-claimed`. The size is at most what the source's configuration says, by `usual-fits` | 8 MB asked and granted |
+| the byte above the stack | G, D2 | `main`'s stack ends at SP, since Linux's start never moves it. `also_written` is the byte at SP, the first of `argc`, which is loaded from the start. So nothing comes with the claim but the stack (`System.above` is 0) | every program |
 | `entries`, `listed` | shared | `all_entries`, `has_entries_for` | |
 | `fills` | shared | `makes_tables`, as macOS's `fills-tables` | a program with a static |
 | `holds_image` after the tables | shared | `makes_tables` keeps it | |
 | `placement`, `statics`, `is_initial`, `is_first` | shared | `has_first_memory`, `statics_are_held` | |
 | `loaded` | shared | `is_loaded` | |
 | `begins` | shared, 3 | `main_begins`, `calls_main` over `linux_has_kernel` | `main` starts with its stack |
-
-Two of these can't be written before others are done: everything from `IsBacked` (D2), and the bound on SP (piece 6). The shared proof needs neither.
 
 ## The relation: `Matches` and `Agrees`
 
