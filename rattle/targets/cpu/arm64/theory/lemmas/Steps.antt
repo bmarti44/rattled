@@ -3,13 +3,14 @@
 
 -- Running a sequence of words, and what is known between two of them.
 
-from Arm64.Decode use Instr, decode
+from Arm64.Decode use Instr, decode, richer
 from Arm64.Execute use access_of, execute, holds, is_predictable
+from Arm64.Richer use load_acquire
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Arm64.Traps use base_of, has_stack, names, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, IsOrdered, MayAccess, arm64_program, cpu_of, is_ordered, machine_of
+    HasWord, IsNext, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, cpu_of, is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
 from Rattle.assembler.specs.Encoding use code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
@@ -23,10 +24,12 @@ from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights, atomic, plain
+from RattleLanguage.Bytes use Range
 from native.Bool use eqb
 from native.List use get_or, length, length-append
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -104,19 +107,28 @@ pub is_divided_at : (i : Instr) (registers : Registers) {address size : ℕ}
 is_divided_at i registers has_base divides = rw (has_base.0, has_base.1, divides) refl
 
 -- An access that is ordered well enough for what it is.
-pub ordered_by : (rights : Rights) {made : Processor.Access} (i : Instr)
+pub ordered_by : (image : Image) (rights : Rights) {made : Processor.Access} (registers : Registers) (i : Instr)
     → Allows rights (some made)
     → is_ordered made i ≡ true
-    → IsOrdered rights i
-ordered_by (plain _ _) _ _ _ = tt
-ordered_by (atomic only) i allowed is_ordered_so = subst (λ it. is_ordered it i ≡ true) allowed.0 is_ordered_so
+    → IsInOrder image rights registers i made
+ordered_by image (plain _ _) {made} registers i _ is_ordered_so = by_access made is_ordered_so
+  where
+    also_acquires : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → acquires i ≡ true
+    also_acquires (richer (load_acquire _ _ _)) so = so
+    also_acquires _ never = absurd (cc only never)
+
+    by_access : (made : Processor.Access) → is_ordered made i ≡ true → KeepsOrder image registers i made
+    by_access (Processor.reads place) so = inr (inl (also_acquires i {place = place} so))
+    by_access (Processor.writes _) _ = tt
+    by_access (Processor.updates _) _ = tt
+ordered_by _ (atomic only) _ i allowed is_ordered_so = subst (λ it. is_ordered it i ≡ true) allowed.0 is_ordered_so
 
 -- An instruction with no access has nothing to ask for.
-pub no_access : (readable writable : (address : ℕ) → Bool) (i : Instr) (registers : Registers)
+pub no_access : (image : Image) (readable writable : (address : ℕ) → Bool) (i : Instr) (registers : Registers)
     → access_of i registers ≡ none
-    → MayAccess (plain readable writable) i registers (access_of i registers)
-no_access readable writable i registers has_none =
-    subst⁻¹ (λ made. MayAccess (plain readable writable) i registers made) has_none tt
+    → MayAccessInOrder image (plain readable writable) i registers (access_of i registers)
+no_access image readable writable i registers has_none =
+    subst⁻¹ (λ made. MayAccessInOrder image (plain readable writable) i registers made) has_none tt
 
 abbrev pub sp_of : Cpu Registers → ℕ
 sp_of now = now.registers.sp
@@ -173,14 +185,14 @@ mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word 
 
   pub may_run :
       (execute i (machine_of now)).registers.sp ≡ now.registers.sp
-      → MayAccess rights i now.registers (access_of i now.registers)
+      → MayAccessInOrder image rights i now.registers (access_of i now.registers)
       → arm64_program.MayRun image rights now
   may_run keeps_sp allowed = (i, is_next, keeps_sp, allowed)
 
   -- The first step of a few.
   pub first_step : {Then : Cpu Registers → Type 0}
       → (execute i (machine_of now)).registers.sp ≡ now.registers.sp
-      → MayAccess rights i now.registers (access_of i now.registers)
+      → MayAccessInOrder image rights i now.registers (access_of i now.registers)
       → Runs arm64_program image rights Then (cpu_of (execute i (machine_of now)))
       → Goes image rights Then now
   first_step {Then} keeps_sp allowed rest = (may_run keeps_sp allowed, λ after went.

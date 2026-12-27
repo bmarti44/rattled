@@ -10,10 +10,10 @@ from Arm64.Richer use decode_richer, load_acquire, logical_constant, repeated, s
 use Arm64.RicherRuns
 from Arm64.State use Registers, reg
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_program
+from Rattle.arm64_theory.specs.Chip use HasWord, MayAccessInOrder, arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
-from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce, at_once, finished, fitting
-from Rattle.arm64_theory.specs.Lemmas.Operands use run_address
+from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce, at_once, finished
+from Rattle.arm64_theory.specs.Lemmas.Operands use fitting, run_address
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, sets
 from Rattle.arm64_theory.specs.Lemmas.Steps use
     HasWords, Stands, is_divided_at, is_no_hole, isn't_x18, no_hole, on, ordered_by, reads_register,
@@ -167,10 +167,10 @@ pub loads_ordered : {image : Image} {rights : Rights} (r : Register) (w : Width)
     → Stands no_hole s pc now
     → now.registers.x 16 % 2 ^ 64 ≡ effective a s
     → DoesAtOnce image rights (LoadAcquire r w a) to s now
-loads_ordered {rights = rights} r w a {to = to} {s} {now} has_word sizes divides allowed stands address =
+loads_ordered {image = image} {rights} r w a {to = to} {s} {now} has_word sizes divides allowed stands address =
     at_once {i = LoadAcquire r w a} {to = to} {s = s} (word_at stands.is_at has_word)
       (omega only (stands.is_at, sizes)) (is_load_acquire w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl
-      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by rights i may (is_not_zero r))
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may (is_not_zero r))
       (finished (LoadAcquire r w a) to s _ tt refl
         (sets {now = now} r word _ sizes.0 sizes.2
           (ap (◌% 2 ^ 64) loaded ∙ fitting w (effective a s) s.bytes) stands))
@@ -202,10 +202,10 @@ pub stores_ordered : {image : Image} {rights : Rights} (w : Width) (a : Address)
     → Stands no_hole s pc now
     → now.registers.x 16 % 2 ^ 64 ≡ effective a s
     → DoesAtOnce image rights (StoreRelease w a r) to s now
-stores_ordered {rights = rights} w a r {to = to} {s} {now} has_word sizes divides allowed stands address =
+stores_ordered {image = image} {rights} w a r {to = to} {s} {now} has_word sizes divides allowed stands address =
     at_once {i = StoreRelease w a r} {to = to} {s = s} (word_at stands.is_at has_word)
       (omega only (stands.is_at, sizes)) (is_store_release w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl
-      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by rights i may refl)
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may refl)
       (finished (StoreRelease w a r) to s _ tt refl (record {
         is_at = omega only (stands.is_at, sizes);
         register = stands.register;

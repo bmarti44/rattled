@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Entry` is new.
+-- Changed by the Rattled project: `Entry` is new, `AddChecked` and `Example` were in the processor's theory.
 
+pub mod AddChecked
+pub mod Example
 pub mod Listing
 pub mod Routines
 pub mod Layout

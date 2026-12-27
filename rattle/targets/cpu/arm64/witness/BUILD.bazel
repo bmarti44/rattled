@@ -4,12 +4,19 @@
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
-# It holds only for a compiler for ARM64, with `--define=target=aarch64-linux` or `aarch64-macos`.
+# It holds only for a compiler for ARM64, with `--define=target=aarch64-linux` or `aarch64-macos`. Its functions are
+# written down word by word, with loads as they are in a program with one thread.
+_IS_PLAIN = select({
+    "//targets:orders_loads": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 rattle_library(
     name = "arm64_witness",
     proves_on_build = False,
     const_eval = True,
     logic = "//compiler:backend_logic",
+    target_compatible_with = _IS_PLAIN,
     threads = 8,
     deps = [
         "//compiler/backend/abi/layout",
@@ -37,4 +44,5 @@ theorem_test(
     tags = ["manual"],
     size = "small",
     crate = ":arm64_witness",
+    target_compatible_with = _IS_PLAIN,
 )

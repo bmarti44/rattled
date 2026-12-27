@@ -122,7 +122,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc [ code ] → Does i to s now
       by_words (Steps.then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes)) means plainly.0 (ap sp_of does)
-            (no_access readable writable j now.registers plainly.1)
+            (no_access image readable writable j now.registers plainly.1)
             (subst⁻¹ (Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s)) does
               (done i to s (value % 2 ^ 64) gives goes refl (record {
                 is_at = omega only (site.stands.is_at, is_end, site.sizes);
@@ -224,7 +224,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Goes image (plain readable writable) Then now
   goes_flags {Then} {now = now} {j = j} n z c v means plainly does sizes (Steps.then first more) stands goes =
       first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means plainly.0 (ap sp_of does)
-        (no_access readable writable j now.registers plainly.1)
+        (no_access image readable writable j now.registers plainly.1)
         (subst⁻¹ (Runs arm64_program image (plain readable writable) Then) does
           (goes more (record {
             is_at = omega only (stands.is_at, sizes);

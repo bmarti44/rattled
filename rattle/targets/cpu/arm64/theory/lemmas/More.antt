@@ -283,7 +283,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
         sizes (Steps.then first _) stands =
       let there = becomes _ (sets r word value sizes.1 sizes.2 same stands) in
       first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means plainly.0 (ap sp_of does)
-        (no_access readable writable j now.registers plainly.1)
+        (no_access image readable writable j now.registers plainly.1)
         (subst⁻¹ (Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s)) does
           (Runs.arrives (result, gives,
             subst⁻¹ (λ at. Follows.Shows arm64_program (after_write r value now).registers at
@@ -308,7 +308,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Goes image (plain readable writable) Then now
   goes_aside {Then} {now = now} {pc} {j = j} d value is_high means plainly does sizes (Steps.then first more) stands goes =
       first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means plainly.0 (ap sp_of does)
-        (no_access readable writable j now.registers plainly.1)
+        (no_access image readable writable j now.registers plainly.1)
         (subst⁻¹ (Runs arm64_program image (plain readable writable) Then) does
           (goes more (moves_on d value (scratch_isn't_ours is_high) (omega only sizes) stands)))
 
@@ -436,7 +436,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Goes image (plain readable writable) Then now
   goes_setting {Then} {now = now} {pc} {j = j} r word value means plainly does same sizes (Steps.then first more) stands goes =
       first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means plainly.0 (ap sp_of does)
-        (no_access readable writable j now.registers plainly.1)
+        (no_access image readable writable j now.registers plainly.1)
         (subst⁻¹ (Runs arm64_program image (plain readable writable) Then) does
           (goes more (sets r word value refl sizes.1 same stands)))
 

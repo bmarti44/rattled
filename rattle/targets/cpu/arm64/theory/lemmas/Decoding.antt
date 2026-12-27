@@ -4,19 +4,18 @@
 -- The words that the assembler writes mean what they should.
 
 from Arm64.Decode use
-    addv_8b, branch_nonzero, ccmp, cnt_8b, sub, sub_immediate, udiv,
-    arithmetic, fadd, fcmp, fcvt, fcvtzs, fdiv, fmadd, fmul, frintm, frintn, frintp, frintz, fsqrt, fsub, mrs_nzcv,
-    msr_nzcv, scvtf, single,
-    Instr, Logic, ShiftBy, Size, Sum, adcs, add, adds, adr, ands, asrv, bfm, bits16, bits32, bits64,
-    bits8, br, branch, branch_if, casal, cfinv, clz, cmeq_2d, csel, csinc, decode, decode_more, dup_2d, eor,
-    extr, fmov_from_d, fmov_from_s, fmov_to_d, hint, ldaddal, ldr, ldrsw_literal, ldur_q, logic, lslv, lsrv,
-    madd, movk, movz, msub, orr, post, pre, rbit, rorv, sbcs, sbfm, sdiv, shift_by, str, stur_q, subs,
-    sum, swpal, ubfm, umov_d, umulh, unscaled
+    addv_8b, branch_nonzero, ccmp, cnt_8b, sub, sub_immediate, udiv, arithmetic, fadd, fcmp, fcvt, fcvtzs, fdiv,
+    fmadd, fmul, frintm, frintn, frintp, frintz, fsqrt, fsub, mrs_nzcv, msr_nzcv, scvtf, single, Instr, Logic,
+    ShiftBy, Size, Sum, adcs, add, adds, adr, ands, asrv, bfm, bits16, bits32, bits64, bits8, br, branch, branch_if,
+    casal, cfinv, clz, cmeq_2d, csel, csinc, decode, decode_more, dmb_ish, dmb_ishld, dup_2d, eor, extr,
+    fmov_from_d, fmov_from_s, fmov_to_d, hint, ldaddal, ldapur, ldr, ldrsw_literal, ldur_q, logic, lslv, lsrv, madd,
+    movk, movz, msub, orr, post, pre, rbit, rorv, sbcs, sbfm, sdiv, shift_by, str, stur_q, subs, sum, swpal, ubfm,
+    umov_d, umulh, unscaled
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Machine use format_of
 from RattleIeee.Float use binary32, binary64
 from Rattle.assembler.specs.Encoding use
-    place_word, wide_place, double_bit, float_words, limit_word,
+    after_all, after_loads, offset_word, place_word, remainder_word, wide_place, double_bit, float_words, limit_word,
     atomic_word,    condition_code, extension_word, inverted_code, jump_word, last_bit, load_word, low_bits,
     memory_word, move_word, next_word, number, part_word, pop_word, push_word, shift_opcode,
     size_code, store_word, three_registers, wide_word
@@ -84,7 +83,7 @@ mod _ where
           → decode (0xF2800000 + part * 2 ^ 21 + bits * 2 ^ 5 + d) ≡ some (movk d bits part)
       moves bits are_few = grind_qf only (is_number, is_part, are_few)
 
-  loads : (width : Width) (t n imm9 : ℕ)
+  pub loads : (width : Width) (t n imm9 : ℕ)
       → (t < 32) × (n < 32) × (imm9 < 512)
       → decode (0x38400000 + size_code width * 2 ^ 30 + imm9 * 2 ^ 12 + n * 2 ^ 5 + t)
         ≡ some (ldr (size_for width) unscaled t n imm9)
@@ -156,6 +155,9 @@ mod _ where
 
   pub is_pop : decode pop_word ≡ some (ldr bits64 post 16 4 8)
   is_pop = refl
+
+  pub is_eight : decode 0xD2800111 ≡ some (movz 17 8 0)
+  is_eight = refl
 
   pub is_br : (n : ℕ) → n < 32 → decode (0xD61F0000 + n * 2 ^ 5) ≡ some (br n)
   is_br n is_number = grind_qf only is_number
@@ -435,6 +437,41 @@ mod _ where
 
   pub is_count_by_byte : (decode 0x0E205A52 ≡ some (cnt_8b 18 18)) × (decode 0x0E31BA52 ≡ some (addv_8b 18 18))
   is_count_by_byte = (refl, refl)
+
+-- ## Loads that stay in order
+
+-- The highest of the bits that are 0 in the address of so much, but for a byte.
+abbrev pub low_end : Width → ℕ
+low_end Bits8 = 0
+low_end Bits16 = 0
+low_end Bits32 = 1
+low_end Bits64 = 2
+
+mod _ where
+  unfolding decode decode_more
+
+  pub is_remainder : (w : Width) (n : ℕ) → n < 32 → decode (remainder_word w n) ≡ some (ubfm 17 n (low_end w))
+  is_remainder Bits8 n is_number = grind_qf only is_number
+  is_remainder Bits16 n is_number = grind_qf only is_number
+  is_remainder Bits32 n is_number = grind_qf only is_number
+  is_remainder Bits64 n is_number = grind_qf only is_number
+
+  pub is_acquiring_load : (w : Width) (t n imm9 : ℕ)
+      → (t < 32) × (n < 32) × (imm9 < 512)
+      → decode (offset_word 0x19400000 w t n imm9) ≡ some (ldapur (size_for w) t n imm9)
+  is_acquiring_load Bits8 t n imm9 are_numbers = grind_qf only are_numbers
+  is_acquiring_load Bits16 t n imm9 are_numbers = grind_qf only are_numbers
+  is_acquiring_load Bits32 t n imm9 are_numbers = grind_qf only are_numbers
+  is_acquiring_load Bits64 t n imm9 are_numbers = grind_qf only are_numbers
+
+  -- `CBNZ X17` over two words, `B` over two, and the barrier.
+  pub is_ordered_load : (decode 0xB5000071 ≡ some (branch_nonzero 17 3))
+      × (decode 0x14000003 ≡ some (branch 3))
+      × (decode after_loads ≡ some dmb_ishld)
+  is_ordered_load = (refl, refl, refl)
+
+  pub is_full_barrier : decode after_all ≡ some dmb_ish
+  is_full_barrier = refl
 
 -- ## The address in X16
 

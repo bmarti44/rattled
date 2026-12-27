@@ -1,18 +1,18 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
--- it is atomic, no instruction uses X18, and `arm64_program` is new.
+-- it is atomic or other threads may see it, no instruction uses X18, and `arm64_program` is new.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
 -- X0 to X15 are `rax` to `r15`, and V0 to V7 have `xmm0` to `xmm7`. V16 and V17 stand for `ymm15`.
 
-from Arm64.Decode use Instr, casal, decode, ldaddal, richer, swpal
+from Arm64.Decode use Instr, casal, decode, ldaddal, ldapur, ldrsw_literal, richer, swpal
 from Arm64.Execute use Access, Machine, access_of, execute, holds, is_predictable, reads, updates, writes
 from Arm64.Richer use load_acquire, store_release
 from Arm64.State use Registers
 from Arm64.Traps use aligns, names
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.assembler.specs.Encoding use condition_code, number, xmm_number
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, Chip
 from Rattle.assembler.specs.Machine use Flags, is_known, test
 from Rattle.assembler.types use instruction-Condition as Condition
@@ -21,6 +21,7 @@ from RattleFunction.Processor use Cpu, Image, Rights
 from RattleLanguage.Bytes use in_range, range
 from native.Bool use eqb
 from std.Bool use Bool, false, not, true
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -41,11 +42,14 @@ pub record IsNext (image : Image) (registers : Registers) (i : Instr) : Type 0 w
   -- Nothing needs it on Linux either, so every ARM64 system has the same promise.
   pub leaves_x18 : names 18 i ≡ false
 
+abbrev pub made_by : Access → Processor.Access
+made_by (reads address size) = Processor.reads (range address size)
+made_by (writes address size) = Processor.writes (range address size)
+made_by (updates address size) = Processor.updates (range address size)
+
 abbrev pub wanted : Option Access → Option Processor.Access
 wanted none = none
-wanted (some (reads address size)) = some (Processor.reads (range address size))
-wanted (some (writes address size)) = some (Processor.writes (range address size))
-wanted (some (updates address size)) = some (Processor.updates (range address size))
+wanted (some access) = some (made_by access)
 
 -- ## What orders an access
 
@@ -58,10 +62,31 @@ is_ordered (Processor.updates _) (ldaddal _ _ t _) = not (eqb t 31)
 is_ordered (Processor.updates _) (casal _ own _ _) = not (eqb own 31)
 is_ordered _ _ = false
 
--- Nothing here orders plain accesses. The theorem for a program with threads will need more, since x86-64 orders them.
+-- For the runtime's own words, whose plain accesses have no order. Before their proof goes from one thread to many, it
+-- has to say what each of those meets.
 abbrev pub IsOrdered : Rights → Instr → Type 0
 IsOrdered (Processor.plain _ _) _ = Unit
 IsOrdered (Processor.atomic access) i = is_ordered access i ≡ true
+
+-- Whether nothing after a load comes before it, by the load itself. `LDAPUR` and `LDAR` acquire. The assembler's only
+-- literal lies in the code, which no thread changes. That it lies there isn't asked for here.
+abbrev pub acquires : Instr → Bool
+acquires (ldapur _ t _ _) = not (eqb t 31)
+acquires (richer (load_acquire _ t _)) = not (eqb t 31)
+acquires (ldrsw_literal _ _) = true
+acquires _ = false
+
+-- What a program's load must be if other threads see it: it acquires, or `DMB ISHLD` is the next word, which then runs
+-- next. x86-64's loads are so by themselves. Of a plain store this asks nothing, since the machine that the proof about
+-- threads has lets one pass older ones to other addresses, as ARM64 does. x86-64 itself doesn't.
+abbrev pub KeepsOrder : Image → Registers → Instr → Processor.Access → Type 0
+KeepsOrder image registers i (Processor.reads _) =
+    (ORDERS_LOADS ≡ false) ⊎ ((acquires i ≡ true) ⊎ HasWord image (registers.pc + 4) after_loads)
+KeepsOrder _ _ _ _ = Unit
+
+abbrev pub IsInOrder : Image → Rights → Registers → Instr → Processor.Access → Type 0
+IsInOrder image (Processor.plain _ _) registers i made = KeepsOrder image registers i made
+IsInOrder _ (Processor.atomic access) _ i _ = is_ordered access i ≡ true
 
 -- What an instruction with this access may do. One without any has nothing to align or to order.
 -- On Linux and macOS the processor ignores the top byte of a data address, and the model doesn't. `Allows` has every
@@ -69,7 +94,14 @@ IsOrdered (Processor.atomic access) i = is_ordered access i ≡ true
 abbrev pub MayAccess : Rights → Instr → Registers → Option Access → Type 0
 MayAccess rights _ _ none = Allows rights none
 MayAccess rights i registers (some access) =
-    Allows rights (wanted (some access)) × (aligns i registers access ≡ true) × IsOrdered rights i
+    Allows rights (some (made_by access)) × (aligns i registers access ≡ true) × IsOrdered rights i
+
+-- The same for a program's own code, whose loads may have to keep their order.
+abbrev pub MayAccessInOrder : Image → Rights → Instr → Registers → Option Access → Type 0
+MayAccessInOrder _ rights _ _ none = Allows rights none
+MayAccessInOrder image rights i registers (some access) =
+    Allows rights (some (made_by access)) × (aligns i registers access ≡ true)
+    × IsInOrder image rights registers i (made_by access)
 
 -- ## The chips
 
@@ -97,11 +129,12 @@ arm64_chip = record {
 }
 
 -- The processor as a program's code may use it: every instruction leaves the stack pointer as it was, so that what the
--- system keeps there is out of the program's way. The program's own stack pointer is X4.
+-- system keeps there is out of the program's way. The program's own stack pointer is X4. In a build with ordered loads,
+-- its loads keep their order.
 abbrev pub arm64_program : Chip
 arm64_program = record arm64_chip {
   MayRun = λ image rights cpu.
       (i : Instr) × IsNext image cpu.registers i
       × ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp)
-      × MayAccess rights i cpu.registers (access_of i cpu.registers);
+      × MayAccessInOrder image rights i cpu.registers (access_of i cpu.registers);
 }

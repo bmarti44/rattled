@@ -5,25 +5,27 @@
 
 from Arm64.Decode use Instr, adr, bits64, br, branch, branch_if, decode, ldr, ldrsw_literal, post, pre, str
 use Arm64.Execute
-from Arm64.Execute use execute, holds, signed, wrap
+from Arm64.Execute use execute, holds, signed, total, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
-    is_add, is_br, is_branch_if, is_call_load, is_distance_load, is_next_word, is_orr, is_pop, is_push,
+    is_add, is_br, is_branch_if, is_call_load, is_distance_load, is_eight, is_next_word, is_orr, is_pop, is_push,
     is_skip, number-lt
 from Rattle.arm64_theory.specs.Lemmas.Memory use finished
-from Rattle.arm64_theory.specs.Lemmas.Operands use moves_on, same_load, same_store, scratch_isn't_ours
+from Rattle.arm64_theory.specs.Lemmas.Operands use
+    HasLoaded, closes, goes_to, moves_on, ordered, same_load, same_store, scratch_isn't_ours
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, is_done, sets
 from Rattle.arm64_theory.specs.Lemmas.Steps use
     Goes, HasWords, Stands, ends, fills, first_step, is_no_hole, isn't_x18, no_hole, on, opens,
     reads_register, register-lt, then, word_at, writes_aside
 from Rattle.assembler.specs.Encoding use
-    condition_code, distance_words, inverted_code, jump_word, next_word, number, push_word, relative_words,
+    ORDERS_LOADS, condition_code, distance_words, inverted_code, jump_word, next_word, number,
+    pop_words, push_word, relative_words,
     three_registers, words_of
 from Rattle.assembler.specs.Follows use AllPass, Allows, HasExecuted, HasImage, ReadsImage, Runs
 from Rattle.assembler.specs.Instructions use
-    Call, CallIndirect, Condition, Equal, Instruction, Jump, JumpIf, JumpIndirect, LoadAddress, Register,
+    Bits64, Call, CallIndirect, Condition, Equal, Instruction, Jump, JumpIf, JumpIndirect, LoadAddress, Register,
     Relative, RelativeOp, Ret, Rsp
 from Rattle.assembler.specs.Lemmas.Bytes use load-lt
 from Rattle.assembler.specs.Loaded use displace, sign_extend
@@ -36,6 +38,7 @@ from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -93,21 +96,6 @@ mod _ {image : Image} (readable writable : (address : ℕ) → Bool) where
     is_low = is_low;
   }
 
--- Only the program counter changes.
-pub goes_to : {s : Core} {pc : ℕ} {now : Cpu Registers} (to target : ℕ)
-    → target ≡ to
-    → Stands no_hole s pc now
-    → Stands no_hole s to
-        (record { registers = with_pc target now.registers; bytes = now.bytes })
-goes_to to target is_there old = record {
-  is_at = is_there;
-  register = old.register;
-  xmm = old.xmm;
-  wide = old.wide;
-  flags = old.flags;
-  bytes = old.bytes;
-}
-
 mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   abbrev Does : (i : Instruction) (to : ℕ) (s : Core) → Cpu Registers → Type 0
   Does = DoesIn image readable writable
@@ -148,7 +136,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       first_step (word_at here first) (omega only (here, sizes)) is_adr refl refl tt (on (
         first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_load refl refl
           (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 4)))) place
-            (may_read_word readable writable reads_image (omega only sizes) last), refl, tt)
+            (may_read_word readable writable reads_image (omega only sizes) last), refl, inr (inl refl))
           (rest _ two near (ap (signed 32) word) more)))
 
   -- The common end of a jump: five words, the last of which is the distance from their end.
@@ -323,7 +311,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   pub does_return : (pc to : ℕ) (s : Core) (now : Cpu Registers)
       → Site image readable writable Ret pc to s now
       → Goings Ret to s now
-  does_return pc to s now site = by_words site.words
+  does_return pc to s now site = by_order ORDERS_LOADS refl site.words site.ends
     where
       here : now.registers.pc ≡ pc
       here = site.stands.is_at
@@ -339,24 +327,69 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           rw (stack, site.stands.bytes, same_load 8 (s.register Rsp) s.bytes)
             (omega only (load-lt 8 (s.register Rsp) s.bytes))
 
-      by_words : HasWords image pc (words_of Ret) → Goings Ret to s now
-      by_words (then first (then second _)) =
-          let popped : Stands no_hole (set_register Rsp (s.register Rsp + 8) s) (pc + 4)
+      popped : Registers
+      popped = with_reg 16 target (with_reg 4 (wrap (now.registers.x 4 % 2 ^ 64 + signed 9 8)) now.registers)
+
+      loaded : pc + 4 < 2 ^ 47
+          → Stands no_hole (set_register Rsp (s.register Rsp + 8) s) (pc + 4)
+              (record { registers = with_pc (wrap (now.registers.pc + 4)) popped; bytes = now.bytes })
+      loaded is_low =
+          let moved : Stands no_hole (set_register Rsp (s.register Rsp + 8) s) (pc + 4)
                 (record {
                   registers = with_pc (wrap (now.registers.pc + 4))
                     (with_reg 4 (wrap (now.registers.x 4 % 2 ^ 64 + signed 9 8)) now.registers);
                   bytes = now.bytes;
                 }) =
-            sets Rsp (s.register Rsp + 8) (wrap (now.registers.x 4 % 2 ^ 64 + signed 9 8)) refl
-              (omega only (site.ends, site.sizes))
+            sets Rsp (s.register Rsp + 8) (wrap (now.registers.x 4 % 2 ^ 64 + signed 9 8)) refl is_low
               (rw stack (grind_qf only site.allowed.is_low)) site.stands in
-          let loaded = writes_aside 16 target (wrap (now.registers.pc + 4)) (scratch_isn't_ours (omega only)) popped in
-          let next : wrap (now.registers.pc + 4) ≡ pc + 4 = omega only (here, site.ends, site.sizes) in
+          goes_to (pc + 4) _ (omega only (here, is_low))
+            (writes_aside 16 target (wrap (now.registers.pc + 4)) (scratch_isn't_ours (omega only)) moved)
+
+      -- The jump, once the address is in X16.
+      jumps_back : (at : ℕ) {after : Cpu Registers}
+          → (at % 4 ≡ 0) × (at + 4 < 2 ^ 64)
+          → HasWords image at [ jump_word ]
+          → Stands no_hole (set_register Rsp (s.register Rsp + 8) s) at after
+          → after.registers.x 16 % 2 ^ 64 ≡ Small.load 8 (s.register Rsp) s.bytes
+          → Goings Ret to s after
+      jumps_back at {after} sizes (then first _) stands is_there =
+          first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) (is_br 16 (omega only)) refl refl tt
+            (arrives_at Ret to s tt refl (
+              goes_to (Small.load 8 (s.register Rsp) s.bytes) (after.registers.x 16 % 2 ^ 64) is_there stands))
+
+      by_order : (orders : Bool)
+          → ORDERS_LOADS ≡ orders
+          → HasWords image pc (pop_words orders ++ [ jump_word ])
+          → to ≡ pc + 4 * length (pop_words orders ++ [ jump_word ])
+          → Goings Ret to s now
+      by_order false is_alone (then first rest) is_end =
           first_step (word_at here first) (omega only (here, site.sizes)) is_pop refl refl
-            (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 8)))) stack site.allowed, refl, tt)
-            (on (first_step (word_at next second) (omega only (next, site.sizes)) (is_br 16 (omega only)) refl refl tt
-              (arrives_at Ret to s tt refl (
-                goes_to (Small.load 8 (s.register Rsp) s.bytes) (target % 2 ^ 64) is_target loaded))))
+            (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 8)))) stack site.allowed, refl,
+              inl is_alone)
+            (on (jumps_back (pc + 4) (omega only (is_end, site.sizes)) rest (loaded (omega only (is_end, site.sizes)))
+              is_target))
+      by_order true _ words is_end =
+          ordered {more = [ 0xD2800111, 0x8B110084, jump_word ]} Bits64 16 4 0 pc (s.register Rsp) (omega only) refl
+            (omega only (is_end, site.sizes)) site.allowed words site.stands (omega only stack)
+            λ last is_last after got more. moves_up last (omega only is_last) after got more
+        where
+          moves_up : (last : ℕ)
+              → last ≡ pc + 24
+              → (after : Cpu Registers)
+              → HasLoaded s Bits64 16 (s.register Rsp) last after
+              → HasWords image last [ 0xD2800111, 0x8B110084, jump_word ]
+              → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program Ret to s) after
+          moves_up last is_last after got (then eight (then sum rest)) =
+              let old : Stands no_hole s last after = closes (omega only) got.stands in
+              let ready = moves_on 17 (8 * 2 ^ (16 * 0)) (scratch_isn't_ours (omega only))
+                (omega only (is_last, is_end, site.sizes)) old in
+              let up = wrap (total (after.registers.x 4 % 2 ^ 64) (8 * 2 ^ (16 * 0) % 2 ^ 64) 0) in
+              let moved = sets Rsp (s.register Rsp + 8) up refl (omega only (is_last, is_end, site.sizes))
+                (rw (old.register Rsp refl) (grind_qf only site.allowed.is_low)) ready in
+              on (first_step (word_at old.is_at eight) (omega only (old.is_at, is_last, site.sizes)) is_eight refl refl tt
+                (on (first_step (word_at ready.is_at sum) (omega only (ready.is_at, is_last, site.sizes))
+                  (is_add 4 4 17 (omega only)) refl refl tt
+                  (on (jumps_back (last + 4 + 4) (omega only (is_last, is_end, site.sizes)) rest moved got.has_word)))))
 
   pub does_call : (distance pc to : ℕ) (s : Core) (now : Cpu Registers)
       → HasImage image s.bytes × ReadsImage image (plain readable writable)

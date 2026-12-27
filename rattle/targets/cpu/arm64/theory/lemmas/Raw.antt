@@ -4,15 +4,16 @@
 -- The processor itself, for the runtime's own words, and how a program's runs are runs of it that keep the stack pointer.
 
 from Arm64.Decode use Instr, decode
-from Arm64.Execute use access_of, execute, is_predictable
+from Arm64.Execute use Access, access_of, execute, is_predictable
 from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌
-from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess, arm64_chip, arm64_program, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use
+    HasWord, IsNext, MayAccess, MayAccessInOrder, arm64_chip, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Steps use can_use, goes_one_way, is_next
 from Rattle.assembler.specs.Follows use Runs, advances, arrives
-from RattleFunction.Processor use Cpu, Image, Rights
+from RattleFunction.Processor use Cpu, Image, Rights, atomic, plain
 from std.Bool use true
-from std.Option use some
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
 
 -- It runs, and takes at least one step.
@@ -45,12 +46,20 @@ next_one {rights = rights} {now} {after} {i} next went =
     let is_usable : can_use i ≡ true = rw (next.is_predictable, next.leaves_x18) refl in
     goes_one_way {rights = rights} {now = now} next.has_word next.is_aligned next.means is_usable after went
 
+-- Code whose loads keep their order asks for more than the processor does.
+without_order : (image : Image) (rights : Rights) (i : Instr) (registers : Registers) (made : Option Access)
+    → MayAccessInOrder image rights i registers made
+    → MayAccess rights i registers made
+without_order _ _ _ _ none allowed = allowed
+without_order _ (plain _ _) _ _ (some _) allowed = (allowed.0, allowed.1, tt)
+without_order _ (atomic _) _ _ (some _) allowed = allowed
+
 pub keeps_sp : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers} (sp : ℕ)
     → Runs arm64_program image rights Then now
     → now.registers.sp ≡ sp
     → Runs arm64_chip image rights (λ after. Then after × (after.registers.sp ≡ sp)) now
 keeps_sp sp (arrives there) same = arrives (there, same)
-keeps_sp {rights = rights} {now = now} sp (advances (i, next, keeps, allowed) rest) same =
-    advances (i, next, allowed) λ after went.
+keeps_sp {image} {rights} {now = now} sp (advances (i, next, keeps, allowed) rest) same =
+    advances (i, next, without_order image rights i now.registers _ allowed) λ after went.
       keeps_sp sp (rest after went)
         (ap (λ (cpu : Cpu Registers). cpu.registers.sp) (next_one {rights = rights} {now = now} next went) ∙ keeps ∙ same)

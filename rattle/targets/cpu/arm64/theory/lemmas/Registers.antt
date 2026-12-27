@@ -153,7 +153,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc [ code ] → Does i to s now
       by_words (then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes))
-            means plainly.0 (ap sp_of does) (no_access readable writable j now.registers plainly.1)
+            means plainly.0 (ap sp_of does) (no_access image readable writable j now.registers plainly.1)
             (subst⁻¹ (Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s)) does
               (is_done i to s gives goes.0
                 (subst⁻¹ (λ core. Stands no_hole core to (after_write r value now)) goes.1

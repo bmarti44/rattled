@@ -14,5 +14,13 @@ It changes bits of the words too, since a model that reads a word which a proces
 
 It doesn't test in which order other threads see an access: each case is one instruction of one thread. What `Decode.antt` says
 of that beside loads, stores and barriers is from Arm's description of each instruction and from its
-[model of memory](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat) (`bob`). No rule or proof uses it
-yet. Nor does it test what Arm leaves open, which `is_predictable` keeps out of the proofs.
+[model of memory](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat) (`bob`). Only `KeepsOrder` in
+[the theory](../theory/specs/Chip.antt) uses it, to say which loads a program with threads may have. Nor does it test what Arm
+leaves open, which `is_predictable` keeps out of the proofs.
+
+For the code of a compiler with ordered loads, one trial compared 3,114 small random programs of two or three threads with Arm's
+model of memory, by the tool `herd7`. None had a result that the machine of the proof about threads can't give. In that machine a plain
+store may pass older ones to other addresses. In x86-64 it can't, and 186 of the programs had a result that x86-64 can't give. The trial
+says little of `DMB ISH`: without it, only 1 program of 551 had a result that the machine can't give, so for that barrier the argument is
+Arm's definition, and not the trial. `herd7` knows neither `LDAPUR` nor an access that isn't aligned, so each load was `LDAPR`, and none
+had `DMB ISHLD` behind it.
