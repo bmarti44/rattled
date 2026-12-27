@@ -13,6 +13,7 @@ from Rattle.codegen.specs.Program use IsBuiltFrom, program_of
 from Rattle.link.specs.Link use CanLink
 from Rattle.link.specs.Loading use IsStaticPie, WhenLoaded, file_of
 from Rattle.link.specs.Memory use HasProgram
+from Rattle.link.specs.Shape use LaidOut
 from Rattle.link.specs.Stubs use as_linked
 from Rattle.linked.specs.Program use HoldsProgram
 from Rattle.linux.specs.Executable use IsCompiledFrom
@@ -37,8 +38,10 @@ pub objects_run :
     → CanLink (as_linked objects)
     → IsStaticPie bytes
     → WhenLoaded bytes (HasProgram (as_linked objects))
+    → LaidOut (as_linked objects) bytes
     → RunsAs source holds.choices.tables.copies bytes
-objects_run = objects_run_with_copies
+objects_run source objects bytes holds can_link is_static loads _ =
+    objects_run_with_copies source objects bytes holds can_link is_static loads
 
 mod _ {config : RuntimeConfig} (limits : CompilationConfig) (crates : List CrateCode) (main : ℕ)
     (bytes : List ℕ)

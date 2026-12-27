@@ -57,7 +57,7 @@ linked-executable_beside-returns known = elim known.match-outcome.branch [
         (rw (known.as_slice-ids.ensures.value, known.thread_locals-locals.ensures.value,
             known.as_slice-4.ensures.value)
           at (rw known.in_ok-check_both.is at known.check_both.ensures.value))
-        (linked.succeeds.0 (search rules)) linked.format linked.loads
+        (linked.succeeds.0 (search rules)) linked.format linked.loads linked.shape
   | inr way ↦ grind_qf
 ]
 

@@ -18,6 +18,7 @@ from Rattle.link.specs.Lemmas.Code use linked_as_they_are
 from Rattle.link.specs.Link use CanLink
 from Rattle.link.specs.Loading use IsStaticPie, WhenLoaded
 from Rattle.link.specs.Memory use HasProgram
+from Rattle.link.specs.Shape use LaidOut
 from Rattle.link.specs.Stubs use as_linked
 from Rattle.linked.specs.Program use HoldsProgram
 from Rattle.object.specs.Object use Object
@@ -38,8 +39,9 @@ pub objects_run :
     → CanLink (as_linked objects)
     → IsStaticPie bytes
     → WhenLoaded bytes (HasProgram (as_linked objects))
+    → LaidOut (as_linked objects) bytes
     → RunsAs source holds.choices.tables.copies bytes
-objects_run source objects bytes holds can_link _ loads =
+objects_run source objects bytes holds can_link _ loads shape =
     let same = linked_as_they_are objects in
     let (object, listed, runtime) = holds.has_runtime in
     let (index, settings, inside, is_there, is_settings) = runtime.settings in
@@ -59,11 +61,11 @@ objects_run source objects bytes holds can_link _ loads =
     let is_in_file = subst (λ all. WhenLoaded bytes (HasProgram all)) same loads in
     record {
       objects = objects;
-      choices = holds.choices;
-      holds = holds.code;
+      program = holds;
       fits = fits;
       has_copies = refl;
       can_start = can;
+      is_laid_out = subst (λ all. LaidOut all bytes) same shape;
       is_in_file = is_in_file;
       has_started_image = has_started_image can is_in_file;
       implements = λ region.

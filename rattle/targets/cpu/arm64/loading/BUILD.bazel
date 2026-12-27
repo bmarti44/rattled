@@ -13,6 +13,7 @@ rattle_library(
     threads = 8,
     deps = [
         "//compiler/backend/codegen/baseline/refinement:x64_refinement",
+        "//compiler/backend/codegen/common/linked",
         "//compiler/backend/link",
         "//compiler/backend/object",
         "//compiler/backend/x86/assembler",

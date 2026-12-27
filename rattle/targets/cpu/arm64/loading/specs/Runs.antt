@@ -38,6 +38,8 @@ from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Link use definitions_of
 from Rattle.link.specs.Loading use WhenLoaded
 from Rattle.link.specs.Memory use HasProgram
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.linked.specs.Program use HoldsProgram
 from Rattle.object.specs.Object use Object
 from Rattle.x64_refinement.specs.Linking use abi_of
 use RattleBehavior.Behavior
@@ -64,12 +66,15 @@ mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
 
 pub record HasCodeOf (source : Behavior.Source) (instances : Instances) (bytes : Bytes) : Type 1 where
   pub objects : List Object
-  pub choices : Choices
-  pub holds : HoldsCode source.program choices (definitions_of objects)
+  -- Their code is the source's, and the runtime among them was made for its `main` and for the system calls that it names.
+  pub program : HoldsProgram source objects
   pub fits : FitsBackend source
-  pub has_copies : choices.tables.copies ≡ instances
+  pub has_copies : program.choices.tables.copies ≡ instances
   pub can_start : CanStart objects
-  -- The file has these objects.
+  -- Where the file has them, headers included. This is about the file's own bytes, and not `IsLaidOut`, which says how a
+  -- system loads them into memory.
+  pub is_laid_out : LaidOut objects bytes
+  -- Memory has them wherever the file's bytes are copied to.
   pub is_in_file : WhenLoaded bytes (HasProgram objects)
   -- There is something for the next field to speak of: for each pair of addresses that `Inputs` allows, there is an image
   -- and memory that satisfy `Started`. It is the image of the file's own memory: `image_from` in `lemmas/Loaded.antt`
@@ -79,4 +84,4 @@ pub record HasCodeOf (source : Behavior.Source) (instances : Instances) (bytes :
         × Started can_start image ram
   pub implements :
       (region : Region) (image : Image objects)
-      → AllImplement source choices holds fits can_start region image
+      → AllImplement source program.choices program.code fits can_start region image

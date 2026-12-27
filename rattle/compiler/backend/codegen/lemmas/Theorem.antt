@@ -38,6 +38,7 @@ from Rattle.codegen.types use unit-Named as Named
 from Rattle.link.specs.Link use CanLink, definitions_of, local_ids
 from Rattle.link.specs.Loading use IsStaticPie, WhenLoaded
 from Rattle.link.specs.Memory use HasProgram
+from Rattle.link.specs.Shape use LaidOut
 from Rattle.link.specs.Stubs use as_linked
 from Rattle.linked.specs.Foreign use HoldsForeign
 from Rattle.linked.specs.Lemmas.Foreign use holds_among_more, holds_no_foreign
@@ -113,7 +114,8 @@ mod _ (limits : CompilationConfig) (config : RuntimeConfig) (sides : Sides)
       (local_ids (definitions_of objects))
       holders)
     (can_link : CanLink (as_linked objects)) (is_static : IsStaticPie bytes)
-    (loads : WhenLoaded bytes (HasProgram (as_linked objects))) (foreign : Foreign)
+    (loads : WhenLoaded bytes (HasProgram (as_linked objects)))
+    (shape : LaidOut (as_linked objects) bytes) (foreign : Foreign)
     (has_foreign : HoldsForeign config.uses_avx512 foreign (definitions_of objects)) where
   abbrev the_program : Program
   the_program = with_foreign (program_of limits (map code_of sides.crates.now)) foreign
@@ -205,7 +207,7 @@ mod _ (limits : CompilationConfig) (config : RuntimeConfig) (sides : Sides)
                 rw (has_ids, has_holes)
                   (holds_fills holders objects _ _ locals.has_holders (rw same_ids linked.fills));
           })
-          can_link is_static loads)
+          can_link is_static loads shape)
 
   runs :
       [] ≡ first
@@ -254,6 +256,7 @@ pub is_linked :
     → CanLink (as_linked objects)
     → IsStaticPie bytes
     → WhenLoaded bytes (HasProgram (as_linked objects))
+    → LaidOut (as_linked objects) bytes
     → IsLinked config (record {
       limits = limits;
       main = main;
@@ -263,7 +266,7 @@ pub is_linked :
       bytes = bytes;
     })
 is_linked limits config _ _ own objects bytes adds use_none wanted suits {holders} linked can_link
-      is_static loads =
+      is_static loads shape =
     record {
       for_any = λ crates main same_main covers has_all_code locals.
           let sides = covers.sides in
@@ -281,7 +284,7 @@ is_linked limits config _ _ own objects bytes adds use_none wanted suits {holder
               (subst
                 (λ all. OwnsData (declarations_of all) (local_ids (definitions_of objects)) holders)
                 (sym these.1) locals)
-              can_link is_static loads no_foreign_code (holds_no_foreign _) refl
+              can_link is_static loads shape no_foreign_code (holds_no_foreign _) refl
               (subst (Every UsesNone) (sym these.0) use_none) refl in
           let built =
             is_built limits (map code_of sides.crates.now) sides.main bytes has_signature runs in
@@ -322,12 +325,13 @@ pub is_built_with :
     → CanLink (as_linked objects)
     → IsStaticPie bytes
     → WhenLoaded bytes (HasProgram (as_linked objects))
+    → LaidOut (as_linked objects) bytes
     → (foreign : Foreign) → HoldsForeign config.uses_avx512 foreign more
     → IsBuiltBeside foreign limits config crates copies main bytes
 is_built_with {limits} {config} {main} {copies = copies} {own = own} {more = more}
       {objects = objects} {bytes = bytes} {first = first} {holders = holders} covers has_all_code
-      adds usable starts is_first wanted suits linked locals can_link is_static loads foreign
-      has_foreign =
+      adds usable starts is_first wanted suits linked locals can_link is_static loads shape
+      foreign has_foreign =
     let sides = covers.sides in
     let (has_own, has_more) = part_of_prefix own more _ linked.has_own in
     let (by_thunk, compiled, has_declared, is_entry, enters) = entered starts has_own in
@@ -359,7 +363,7 @@ is_built_with {limits} {config} {main} {copies = copies} {own = own} {more = mor
               (subst
                 (λ all. OwnsData (declarations_of all) (local_ids (definitions_of objects)) holders)
                 (sym covers.are_these.1) locals)
-              can_link is_static loads foreign
+              can_link is_static loads shape foreign
               (holds_among_more (λ it. in_part it has_more) has_foreign) closed startup copies
               are_checked
               (record {
