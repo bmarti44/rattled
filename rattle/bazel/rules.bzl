@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
-# before 2021 is taken, a rattle_test takes data, and a crate can have other files for ARM64.
+# before 2021 is taken, a rattle_test takes data, a crate can have other files for ARM64, and
+# a program for another target than x86-64 needs a compiler for that one.
 
 """Rules for the crates that this compiler builds.
 
@@ -63,6 +64,23 @@ _DEFAULT_FUEL = -1
 
 # Every unproved program waits for the library's code at O3.
 _LIBRARY_THREADS = 8
+
+# Its files are those that other targets replace.
+_SHARED_FILES_TARGET = "x86_64-linux"
+
+# Only a finished program is checked, since our compiler for x86-64 has to compile and prove the crates of a compiler for
+# another target. So a library alone builds without a word, with that target's files and x86-64's code.
+_FOR_TARGET = """
+said=$("$3" --version) || exit
+case $said in
+  *" for $4,"*) ;;
+  *)
+    echo "error: the crates have the files for $4, and the compiler is another target's. It says: $said" >&2
+    echo "  Build with --define=target=NAME, and the NAME that the compiler says" >&2
+    exit 1
+    ;;
+esac
+"""
 
 def _mode(ctx):
     """How a program is compiled, or a crate for its own sake. What is proved needs no checks."""
@@ -240,13 +258,20 @@ def _verdict(ctx, options, bodies, listed):
 
 def _publish(ctx, linked):
     executable = ctx.actions.declare_file(ctx.label.name)
+
+    # A symbolic link would lead to the next build's file before that one is proved.
+    command, tools = 'cp "$1" "$2"', []
+    target = ctx.attr._target[config_common.FeatureFlagInfo].value
+    if target != _SHARED_FILES_TARGET and not ctx.attr.is_compiler:
+        # Otherwise a compiler that writes for another target would get this one's files without a word.
+        command, tools = _FOR_TARGET + command, [ctx.executable._rattle]
     ctx.actions.run_shell(
-        # A symbolic link would lead to the next build's file before that one is proved.
-        command = 'cp "$1" "$2"',
-        arguments = [linked.path, executable.path],
+        command = command,
+        arguments = [linked.path, executable.path] + [it for tool in tools for it in [tool.path, target]],
         inputs = [linked],
         outputs = [executable],
         mnemonic = "RattlePublish",
+        **({"tools": tools} if tools else {})
     )
     return executable
 
@@ -342,12 +367,14 @@ def _conditional_binary_impl(ctx):
     return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]))]
 
 _STEP_ATTRIBUTES = LIMIT_ATTRIBUTES | {
+    "is_compiler": attr.bool(doc = "Whether it is a compiler for the chosen target. Then one for another target may build it."),
     "large": attr.bool(doc = "Its proving steps reserve more memory. Outside the library and the compiler, its theorem also has fewer threads."),
     "proof_megabytes": attr.int(doc = "The memory that each step of proving reserves, or only the theorem of a large crate, if that needs more than most."),
     "threads": attr.int(doc = "Threads for each step, though proving uses at least 12. Raise it for a large crate.", default = 1),
     "unchecked": attr.bool(doc = "Whether an unproved crate or program leaves out the checks that replace its proof."),
     # With cfg = "exec", Bazel would build and prove the compiler a second time.
     "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
+    "_target": attr.label(default = "//targets:target"),
 }
 
 _FUEL = {

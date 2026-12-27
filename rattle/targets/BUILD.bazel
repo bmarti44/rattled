@@ -3,18 +3,24 @@
 
 # A compiler has one target, chosen when it is built: `--define=target=NAME`. Each target is a folder here, whose
 # `src/Target.antt` says what the shared proofs have to know of it. The link `chosen` leads to the first one, for an
-# antt that runs without Bazel. A new target adds its folder, its name to `values`, and a line to `select`.
+# antt that runs without Bazel. A new target adds its folder, its name to `values`, and a line to `chosen`.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
 
+# The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
+# machine takes no other, as we have no compiler that runs there and writes for x86-64.
+# If the compiler in build/rattle runs on x86-64 and writes for another target, always give the option: without it the
+# files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
+    only_on = {"aarch64": "aarch64-linux"},
     values = [
         "x86_64-linux",
         "aarch64-linux",
         "aarch64-macos",
     ],
+    visibility = ["//visibility:public"],
 )
 
 # `target` is what the compiler being built makes programs for. `library` is the system that the code being built now

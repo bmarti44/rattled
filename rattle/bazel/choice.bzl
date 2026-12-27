@@ -1,14 +1,15 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-
-# Changed by the Rattled project: a value can need one of another choice.
+# Changed by the Rattled project: some machines take only one value, and a value can need one of another choice.
 
 """A `--define` that takes only the listed values, so that a misspelled one doesn't build the default."""
 
 def _choice_impl(ctx):
-    value = ctx.var.get(ctx.label.name, ctx.attr.values[0])
-    if value not in ctx.attr.values:
-        fail("--define=%s=%s is unknown. The values are: %s" % (ctx.label.name, value, ", ".join(ctx.attr.values)))
+    only = ctx.attr.only_on.get(ctx.var["TARGET_CPU"])
+    values = [only] if only else ctx.attr.values
+    value = ctx.var.get(ctx.label.name, values[0])
+    if value not in values:
+        fail("--define=%s=%s is unknown. The values are: %s" % (ctx.label.name, value, ", ".join(values)))
     needed = ctx.attr.needs.get(value)
     if needed:
         name, _, other = needed.partition("=")
@@ -21,6 +22,7 @@ choice = rule(
     implementation = _choice_impl,
     attrs = {
         "needs": attr.string_dict(doc = "The `NAME=VALUE` of another `--define` that a value can't do without."),
+        "only_on": attr.string_dict(doc = "The one value that a machine takes, by Bazel's name for its processor."),
         "values": attr.string_list(mandatory = True, allow_empty = False),
     },
 )

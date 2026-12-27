@@ -9,6 +9,7 @@ rattle_binary(
     name = "compiler",
     srcs = ["//compiler/cli/bootstrap:src/main.rt"],
     const_eval = True,
+    is_compiler = True,
     logic = "//compiler:backend_logic",
     proved = False,
     root = "//compiler/cli/bootstrap:src/main.rt",
