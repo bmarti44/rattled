@@ -4,13 +4,15 @@
 
 -- What macOS's loader finds in a file that `arm64_macho` writes.
 
-from MacosProcess.Loading use Bind, Executable, File, Segment, executable_of
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from MacosProcess.Loading use Bind, BindsAll, Executable, File, Launch, Segment, Starts, executable_of
+from MacosProcess.Process use Process, Rights, page_bytes
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.arm64_macho.specs use
     Sizes, Writes, code_name, code_place, constants_name, constants_place, file_fixups, link_after, link_name, named,
     page_zero_name, sizes_of, table_name, table_place, text_name, variables_name, variables_place
 from Rattle.arm64_macho.types use Placed
 from native.List use get_or, length
+from std.Bool use false, true
 from std.List use List, [], ◌∷◌
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -70,3 +72,42 @@ ReadsAsMeant =
     → let s = sizes_of (length constants) constants_size (length code) code_size (length variables) variables_size in
       (executable_of file ≡ some (meant s entry imports name))
       × Holds file (constants_place s) constants × Holds file (code_place s) code × Holds file (variables_place s) variables
+
+-- ## The process
+
+abbrev pub read_only : Rights
+read_only = record { read = true; write = false; execute = false }
+
+abbrev pub code_only : Rights
+code_only = record { read = true; write = false; execute = true }
+
+abbrev pub data_only : Rights
+data_only = record { read = true; write = true; execute = false }
+
+-- The `size` bytes of memory from `at` are these bytes and then zeros, on pages with these rights.
+abbrev pub Shows : Process → (at size : ℕ) → Rights → List ℕ → Type 0
+Shows p at size rights bytes =
+    (i : ℕ) → i < size
+    → (p.bytes (at + i) % 256 ≡ get_or bytes i 0 % 256) × (p.pages ((at + i) / page_bytes) ≡ some rights)
+
+-- **What it proves of the process,** as `starts-as-meant` in `../lemmas/Memory.antt`: once macOS has started such a file,
+-- each of the image's segments is in memory with its bytes and its rights, each slot of the table holds the address of
+-- its import's function on a page that can only be read, and the program is at its entry. All of it has moved by dyld's
+-- slide.
+--
+-- It rests on `Starts`, which says what we trust macOS to do. It says nothing of the headers' page.
+abbrev pub StartsAsMeant : Type 0
+StartsAsMeant =
+    (constants code variables : List ℕ) (constants_size code_size variables_size entry name : ℕ)
+    (imports : List (List ℕ)) (file : List ℕ) (launch : Launch) (frame_room : ℕ) (p : Process)
+    → Writes constants constants_size code code_size variables variables_size entry imports [] none name file
+    → (st : Starts file launch frame_room p)
+    → let s = sizes_of (length constants) constants_size (length code) code_size (length variables) variables_size in
+      let base = 2 ^ 32 + st.slide in
+      let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+      Shows p (base + C.address) C.size read_only constants
+      × Shows p (base + K.address) K.size code_only code
+      × Shows p (base + V.address) V.size data_only variables
+      × BindsAll p (2 ^ 32) st.slide (slots T.address 0 imports)
+      × ((i : ℕ) → i < T.size → p.pages ((base + T.address + i) / page_bytes) ≡ some read_only)
+      × (p.registers.pc ≡ base + 16384 + entry)
