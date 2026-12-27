@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What ARM64's build gives to whoever joins it to a system: the interface that its code has, and for each place where the
+-- tables and the stack may be, its cache, its image, and that each function does what its MIR does.
+--
+-- The start picks that place, so before the start there is no cache yet. The interface itself has one that never changes and
+-- says nothing.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from Prim.Native.String use String
+use Rattle.arm64_linking.specs.Lemmas.Items as Own
+from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for
+from Rattle.arm64_linking.specs.Lemmas.Tables use image_in, linking_for, symbols_in
+from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_implements
+use Rattle.arm64_linking.specs.Mapped as Layout
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsForeign, system_call_id
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.base.specs.Item use item_id
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage, arm64_mapped, entry_is_there, same_address
+from Rattle.object.types use FirstLocal, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime_routines.specs.Layout use first_local
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, items, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
+from Rattle.x64_refinement.specs.Linking use Linking, cache_of, ways_in
+use RattleBehavior.Behavior
+from RattleFunction.Cache use Cache
+from RattleFunction.Function use Implements
+use RattleFunction.Processor as Processors
+from RattleFunction.Processor use Routine
+from RattleLanguage.Syntax use FunctionId
+from RattleLemmas.Text use codes
+from RattleTables.Stored use Tables
+from RattleThreads.Build use Region
+from native.List use get_elem?
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, subst, ◌≡◌
+
+abbrev no_cache : Cache Tables
+no_cache = record {
+  empty = record {
+    view = record { word = λ _. none; table_at = λ _. none };
+    used = 0;
+    announced = 0;
+    mark = λ _. none;
+    block_at = λ _. none;
+  };
+  bytes = λ _ _. 0;
+  Update = λ _ _ _. ⊥;
+  is_fixed = λ _ _. false;
+  Describes = λ _ _. ⊥;
+  stays_fixed = λ _ _ _ _ never. absurd never;
+  stays_described = λ _ _ _ _ never. absurd never;
+}
+
+mod _ {mapped : Mapped} {image : Image mapped.objects} {can : CanStart mapped.objects}
+    (same : IsSameImage mapped image can) (source : Behavior.Source) (choices : Choices)
+    (code : HoldsCode source.program choices (items mapped)) (fits : FitsBackend source) where
+  -- It is `interface_of` the linking at any place, but for the cache.
+  abbrev pub interface : Interface
+  interface = record {
+    Tables = Tables;
+    cache = no_cache;
+    view = λ tables _. tables.view;
+    declared = choices.declared;
+    returns_by_size = true;
+    way_in = ways_in choices.tables.has_thunk λ callee choice.
+        get_elem? (callee.id ∷ choices.tables.copies callee) choice;
+    system_call_id = system_call_id;
+  }
+
+  -- Compiled code names its system calls as the runtime does.
+  pub names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ]
+  names_calls _ = refl
+
+  mod _ {space : Space} (is_space : IsSpace mapped space) where
+    abbrev own : Layout.Mapped
+    own = arm64_mapped same is_space choices.tables.copies
+
+    -- It is the one that `arm64_host` has.
+    abbrev pub linking_at : Linking
+    linking_at = linking_for source choices own (growth_for source choices own fits code refl)
+
+    abbrev pub cache_at : Cache Tables
+    cache_at = cache_of linking_at
+
+    abbrev pub image_at : Processors.Image
+    image_at = image_in choices own
+
+    pub has_entry : (routine : Routine) {symbol : Symbol}
+        → symbol_in interface routine ≡ some symbol
+        → image_at.entry routine ≡ some ((linked_of mapped).address symbol)
+    has_entry = entry_is_there same is_space choices.tables.copies (symbols_in choices own)
+
+    -- This is of every function in the program, even one that nothing calls.
+    pub implements : {uses_avx512 : Bool}
+        → HoldsForeign uses_avx512 source.program.foreign (items mapped)
+        → (region : Region) (f : FunctionId)
+        → Implements
+            (processor_of arm64_program (abi_for arm64_program (record interface { cache = cache_at })))
+            (record {
+              program = source.program;
+              image = image_at;
+              stack = region.stack;
+              thread_pointer = region.first_local + (2 ^ 64 - first_local (linked_of mapped));
+            })
+            f
+    implements foreign region f =
+        subst
+          (λ (pointer : ℕ).
+            Implements
+              (processor_of arm64_program (abi_for arm64_program (record interface { cache = cache_at })))
+              (record {
+                program = source.program;
+                image = image_at;
+                stack = region.stack;
+                thread_pointer = region.first_local + (2 ^ 64 - pointer);
+              })
+              f)
+          (same_address same (Symbols.Marker FirstLocal))
+          (arm64_implements source choices own code fits refl region foreign f)

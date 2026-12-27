@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A loaded image in other words. A system may say more of a piece of memory than that it holds some bytes, and the image
+-- only needs what is said of pieces below its end.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.link.specs.Link use definitions_of
+from Rattle.link.specs.Loading use Rights
+from Rattle.link.specs.Memory use HasImage, HasItemIn
+from Rattle.link.specs.Placement use IsInRange
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use LocalsEnd, Marker, PointersEnd, contents-Contents as Kinds
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use length-replicate
+from native.List use get_or, length
+from std.List use List
+from std.Path use refl
+
+mod _ {old new : (address : ℕ) → Rights → (bytes : List ℕ) → Type 0} {starts_at : ℕ → Type 0}
+    {objects : List Object} (image : HasImage old starts_at objects)
+    (carries : (address : ℕ) (rights : Rights) (bytes : List ℕ)
+        → address + length bytes ≤ image.base + image.offset (Marker LocalsEnd)
+        → old address rights bytes
+        → new address rights bytes) where
+  pub ends_inside : (start end : ℕ) (contents : Contents)
+      → IsInRange image.offset start end contents
+      → end ≤ image.offset (Marker LocalsEnd)
+  ends_inside _ _ (Kinds.ThreadLocal _ _) inside = omega only inside
+  ends_inside _ _ _ inside = omega only (inside, image.has_bounds.has_locals)
+
+  pub item_in : (it : Definition)
+      → HasItemIn image.offset old image.base it
+      → HasItemIn image.offset new image.base it
+  item_in it had = record {
+    has_bytes =
+        carries _ _ _ (omega only (had.has_size, ends_inside _ _ it.contents had.is_in_range)) had.has_bytes;
+    has_size = had.has_size;
+    is_aligned = had.is_aligned;
+    starts_a_slot = had.starts_a_slot;
+    base_is_aligned = had.base_is_aligned;
+    fits_each_copy = had.fits_each_copy;
+    is_in_range = had.is_in_range;
+    reaches = had.reaches;
+  }
+
+  -- It is the same image, at the same place.
+  abbrev pub with_has : HasImage new starts_at objects
+  with_has = record {
+    base = image.base;
+    offset = image.offset;
+    has_bounds = image.has_bounds;
+    has_items = λ k d inside. item_in (get_or (definitions_of objects) k d) (image.has_items k d inside);
+    are_disjoint = image.are_disjoint;
+    has_labels = image.has_labels;
+    has_text = image.has_text;
+    has_cache = image.has_cache;
+    cache_is_zeros =
+        carries _ _ _
+          (rw length-replicate (omega only (image.has_cache.is_in_range, image.has_bounds.has_locals)))
+          image.cache_is_zeros;
+    locals_are_zeros =
+        carries _ _ _ (rw length-replicate (omega only image.has_bounds.has_locals)) image.locals_are_zeros;
+    locals_are_tight = image.locals_are_tight;
+    is_small = image.is_small;
+    has_pointers =
+        (carries _ _ _ (omega only (image.has_pointers.1, image.has_bounds.last (Marker PointersEnd) refl))
+            image.has_pointers.0,
+          image.has_pointers.1);
+    starts = image.starts;
+  }

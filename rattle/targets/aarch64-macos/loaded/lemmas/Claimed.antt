@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The stack that the start claims for a program of ours on macOS: from a page above the start of dyld's stack to 16 bytes below
+-- the page that the start protects. It shares nothing with what is loaded, and has the room that the start compared.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
+from Rattle.macos_hosted.specs.Start use stack_start
+from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, mapped_of, stack_is_beyond
+from Rattle.object.types use LocalsEnd, Marker
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use image_end, slots_range
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use file_is_below
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace
+from RattleLanguage.Bytes use end_of, in_range, range
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+-- The page after the image has the table of macOS's functions. It ends below dyld's stack.
+pub table_is_low : (own : MacosProgram)
+    → (image_end (mapped_of own) + 16384 ≤ stack_start own.first)
+      × (image_end (mapped_of own) + 16384 + 4096 < 2 ^ 47)
+table_is_low own =
+    let image = own.loaded.image in
+    let is_end : image_end (mapped_of own) ≡ image.base + image.offset (Marker LocalsEnd) = refl in
+    omega only (is_end, stack_is_beyond own, copy_is_placed own, own.copied.has_room)
+
+mod _ (own : MacosProgram) (stack_size : ℕ) (told on_stack : (address : ℕ) → ℕ) where
+  abbrev pub claimed_start : ℕ
+  claimed_start = stack_start own.first + 16384
+
+  -- The machine with threads lets any bytes be on a new stack.
+  abbrev pub claimed_space : Space
+  claimed_space = record {
+    start = end_of (slots_range (mapped_of own));
+    table_size = own.can_start.tables;
+    stack_size = stack_size;
+    stack = range claimed_start (claimed_top own.copied.list - 16 - claimed_start);
+    on_stack = on_stack;
+    told = told;
+  }
+
+  -- `leaves` is what the start compares before it claims, and it cuts the size that it was told.
+  mod _ (reserve : ℕ) (leaves : stack_start own.first + reserve + 16416 ≤ claimed_top own.copied.list)
+      (is_cut : stack_size ≤ 2 ^ 46)
+      (are_bytes : (address : ℕ)
+        → in_range claimed_space.stack address ≡ true
+        → on_stack address < 256) where
+    pub is_space : IsSpace (mapped_of own) claimed_space
+    is_space =
+        let mapped = mapped_of own in
+        let image = own.loaded.image in
+        let placed = copy_is_placed own in
+        let beyond = stack_is_beyond own in
+        let is_end : image_end mapped ≡ image.base + image.offset (Marker LocalsEnd) = refl in
+        record {
+          has_tables = (refl, refl, omega only own.can_start.has_room);
+          has_size = is_cut;
+          is_inside = omega only (leaves, placed, own.copied.are_texts);
+          is_apart = λ address inside.
+              grind_qf only
+                (inside, leaves, placed, beyond, is_end, file_is_below mapped address,
+                  image.has_text.is_in_range, image.has_bounds.has_locals);
+          has_bytes = are_bytes;
+        }
+
+    pub has_room :
+        (reserve + 16 ≤ claimed_space.stack.size)
+        × (in_range (mapped_of own).also_written (end_of claimed_space.stack) ≡ true)
+    has_room = (omega only leaves, grind_qf only leaves)

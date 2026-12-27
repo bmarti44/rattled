@@ -1,0 +1,74 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `Mapped.antt`'s program as ARM64's loading takes it: the same image, whose memory is as macOS first left it.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.link.specs.Memory use initial_bytes
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage
+from Rattle.macos_loaded.specs.Lemmas.Mapped use
+    MacosProgram, copy_is_placed, mapped_of, stack_is_beyond, still_holds
+from Rattle.object.specs.Object use Definition
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Owns, has_item, place_of
+from native.List use length
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (own : MacosProgram) where
+  pub inputs_are_low :
+      (4096 ≤ own.copied.texts) × (own.copied.texts < 2 ^ 47) × (4096 ≤ own.copied.list) × (own.copied.list < 2 ^ 47)
+  inputs_are_low =
+      omega only (copy_is_placed own, stack_is_beyond own, own.copied.has_room, own.loaded.image.has_bounds.is_above_null)
+
+  abbrev pub image_from : Image (mapped_of own).objects
+  image_from =
+      let image = own.loaded.image in
+      record {
+        base = image.base;
+        offset = image.offset;
+        ram = own.first.bytes;
+        are_bytes = own.starts.holds_bytes;
+        has_bounds = image.has_bounds;
+        has_items = λ k default inside.
+            let it = image.has_items k default inside in
+            record {
+              has_size = it.has_size;
+              has_bytes = λ i within. (it.has_bytes i (omega only (within, it.has_size))).0;
+              is_aligned = it.is_aligned;
+              base_is_aligned = it.base_is_aligned;
+              starts_a_slot = it.starts_a_slot;
+              is_in_range = it.is_in_range;
+              reaches = it.reaches;
+            };
+        are_disjoint = image.are_disjoint;
+        has_labels = image.has_labels;
+        has_text = image.has_text;
+        has_cache = image.has_cache;
+        inputs = record { strings = own.copied.texts; lists = own.copied.list; are_low = inputs_are_low };
+      }
+
+  -- An item's bytes are there before and after the start copies the arguments, so nothing changed them.
+  same_bytes : (it : Definition) (address : ℕ)
+      → Owns (mapped_of own) it address
+      → own.first.bytes address ≡ own.process.bytes address
+  same_bytes it address owns =
+      let mapped = mapped_of own in
+      let start = (place_of mapped it).start in
+      let i = address - start in
+      let here : address ≡ start + i = omega only owns.is_inside in
+      let had = (has_item mapped owns.is_item).has_bytes in
+      let inside : i < length (initial_bytes mapped.program.offset it) =
+        omega only (owns.is_inside, (has_item mapped owns.is_item).has_size) in
+      ap own.first.bytes here ∙ (had.1 i inside).0
+      ∙ sym (still_holds own had i inside) ∙ ap own.process.bytes (sym here)
+
+  pub is_same_image : IsSameImage (mapped_of own) image_from own.can_start
+  is_same_image = record {
+    same_base = refl;
+    same_offset = λ _ is_linked. rw is_linked refl;
+    same_inputs = (refl, refl);
+    same_text = (refl, refl);
+    same_cache = (refl, refl);
+    same_ram = same_bytes;
+    same_tables = refl;
+  }

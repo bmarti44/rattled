@@ -1,0 +1,161 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program of ours on macOS, as the proofs that know of no system take it: the image from `IsLoaded`, and the arguments and
+-- the environment from the runtime's copy, which `HasCopied` has.
+--
+-- `main`'s stack is what the runtime's start claims below that copy. It ends 16 bytes below the page that the start
+-- protects, and those 16 bytes are `also_written`. The table of macOS's functions and the arguments' first copy aren't in
+-- it, since no compiled function may use them.
+
+from Arm64.Execute use wrap
+from MacosProcess.Loading use Launch, Starts, end_of
+from MacosProcess.Process use Process, can_write
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.arm64_macho_reads.specs.Image use MacHas
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.link.specs.Link use definitions_of
+from Rattle.link.specs.Loading use Rights
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
+from Rattle.macos_hosted.specs.Start use HasCopied, stack_start
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
+from Rattle.macos_loaded.specs.Lemmas.Has use with_has
+from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, lists_are_held, strings_are_held
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use LocalsEnd, Marker
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
+from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use Spans
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use range
+from RattleLinuxInputs.Inputs use Inputs, terminated
+from native.List use length
+from std.Bool use false, false≢true, true
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub record MacosProgram : Type 0 where
+  pub objects : List Object
+  pub file : List ℕ
+  pub launch : Launch
+  pub frame_room : ℕ
+  pub first : Process
+  pub starts : Starts file launch frame_room first
+  pub loaded :
+      IsLoaded objects first (2 ^ 32 + starts.slide) (end_of starts.executable.segments + starts.slide)
+  -- The process once the runtime has copied the arguments and the environment.
+  pub process : Process
+  pub copied : HasCopied launch.arguments launch.environment first process
+  pub can_start : CanStart objects
+  pub input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it
+  pub instances : Instances
+
+-- The bytes with their pages' rights, all of it below dyld's stack. So the copy of the arguments leaves them.
+abbrev pub HasBelow : Process → (address : ℕ) → Rights → (bytes : List ℕ) → Type 0
+HasBelow p address rights bytes = (address + length bytes ≤ stack_start p) × MacHas p address rights bytes
+
+mod _ (own : MacosProgram) where
+  -- The stack isn't below the header, where no page has any rights.
+  pub stack_is_beyond :
+      own.loaded.image.base + own.loaded.image.offset (Marker LocalsEnd) + 16384 ≤ stack_start own.first
+  stack_is_beyond = elim own.loaded.stack_apart [
+    | inl above ↦ above
+    | inr below ↦
+        let p = own.first in
+        let starts = own.starts in
+        let at = stack_start p in
+        let low : wrap (at + 0) ≡ at = omega only starts.dyld_stack in
+        let none_may : can_write p.pages at ≡ false =
+          ap (λ found. elim found [ some it ↦ it.write | none ↦ false ])
+            (starts.zero_page (at / 16384)
+              (omega only (below, starts.dyld_stack, starts.slides_by_pages))) in
+        let may : can_write p.pages at ≡ true =
+          ap (can_write p.pages) (sym low) ∙ starts.stack_writable 0 (omega only starts.dyld_stack) in
+        absurd (false≢true (sym none_may ∙ may))
+  ]
+
+  pub still_holds : {address : ℕ} {rights : Rights} {bytes : List ℕ}
+      → HasBelow own.first address rights bytes
+      → Spans own.process.bytes address bytes
+  still_holds {address} (is_below, has) i inside =
+      let (same, page) = has i inside in
+      own.copied.keeps (address + i) (omega only (is_below, inside, own.starts.dyld_stack))
+        (ap (λ found. elim found [ some it ↦ it.read | none ↦ false ]) page)
+        (inl (omega only (is_below, inside)))
+      ∙ same
+
+  -- The copy's place, and `main`'s first byte past its stack.
+  pub copy_is_placed :
+      let list = own.copied.list in
+      let ends =
+        own.copied.texts + length (terminated own.launch.arguments)
+        + length (terminated own.launch.environment) in
+      (list % 8 ≡ 0) × (own.copied.texts ≤ ends) × (list ≤ own.copied.texts) × (ends + 4096 ≤ 2 ^ 47)
+      × (stack_start own.first ≤ claimed_top list - 16) × (claimed_top list - 16 + 16 ≤ list)
+  copy_is_placed =
+      let stack = own.starts.dyld_stack in
+      omega only (own.copied.is_aligned, own.copied.are_texts, own.copied.ends, own.copied.has_room, stack)
+
+  abbrev pub mapped_of : Mapped
+  mapped_of =
+      let image = own.loaded.image in
+      let copied = own.copied in
+      let inputs : Inputs = record { arguments = own.launch.arguments; environment = own.launch.environment } in
+      let moved =
+        with_strings_at own.can_start.can_link
+          (with_has {new = HasBelow own.first} image λ _ _ _ inside has.
+            (omega only (inside, stack_is_beyond), has))
+          (copied.texts - image.base) (copied.list - image.base) in
+      let ends = moved.4 (Marker LocalsEnd) refl in
+      let places = bounds_are_placed copied.texts copied.list inputs.arguments inputs.environment in
+      let text = image.has_text in
+      record {
+        objects = own.objects;
+        ram = own.process.bytes;
+        are_bytes = copied.holds_bytes;
+        has = HasBelow own.first;
+        starts_at = λ address. own.first.registers.pc ≡ address;
+        program = moved.0;
+        holds = still_holds;
+        inputs = inputs;
+        first_stack =
+            range copied.list
+              (copied.texts + length (terminated inputs.arguments) + length (terminated inputs.environment)
+                - copied.list);
+        lists_at = copied.list;
+        strings_at = copied.texts;
+        has_strings = omega only (moved.1, moved.2);
+        has_lists = omega only (moved.1, moved.3);
+        stack_is_above = omega only (moved.1, ends, stack_is_beyond, copied.has_room);
+        stack_is_low = omega only copy_is_placed;
+        inputs_fit = omega only (copy_is_placed, places, copied.are_texts);
+        holds_strings =
+            strings_are_held own.process.bytes copied.holds_bytes copied.has_arguments copied.has_environment;
+        holds_lists =
+            lists_are_held own.process.bytes copied.holds_bytes copied.has_arguments copied.has_environment;
+        also_written = range (claimed_top copied.list - 16) 16;
+        written_is_above = omega only (moved.1, ends, stack_is_beyond, copy_is_placed);
+        written_is_below = omega only copy_is_placed;
+        -- All of the code's range, with what pads its functions.
+        other = range (image.base + text.start) (text.end - text.start);
+        other_is_low = λ _ inside.
+            grind_qf only
+              (inside, text.is_in_range, image.has_bounds.has_locals, image.has_bounds.in_user_space,
+                image.has_bounds.is_above_null);
+        can_link = own.can_start.can_link;
+        pointers_fit = λ k d is_item i pointer is_pointer.
+            omega only
+              ((own.can_start.can_link.can_lay_out.are_placeable k d is_item).0.1 i pointer is_pointer);
+        tables = own.can_start.tables;
+        settings = own.can_start.settings;
+        has_settings =
+            (listed own.can_start.settings (definitions_of own.objects) own.can_start.has_settings.0,
+              (own.can_start.has_settings.1, own.can_start.has_settings.2));
+        input_bounds = own.input_bounds;
+        instances = own.instances;
+      }

@@ -1,0 +1,104 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each static of MIR holds its value in ARM64's build, once the start has filled in the tables. `has_first_memory` takes it
+-- from here, and so gives MIR's first memory.
+
+from Prim.Native.Nat use ℕ
+use Rattle.arm64_linking.specs.Lemmas.Items as Own
+from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables
+from Rattle.arm64_linking.specs.Lemmas.Statics use has_descriptor
+from Rattle.arm64_linking.specs.Lemmas.Tables use image_in, linking_for, symbols_in
+use Rattle.arm64_linking.specs.Mapped as Layout
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.linked.specs.Statics use HoldsStatics
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage, arm64_mapped, same_address
+from Rattle.object.types use symbol-Symbol as Symbols
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space
+from Rattle.runtime_routines.specs.Lemmas.Memory.Holes use HoleFits, entry_for
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, items
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace
+from Rattle.runtime_routines.specs.Lemmas.Memory.Statics use AreDistinct, Each, HasStatics
+from Rattle.static_linking.specs.Lemmas.Holes use holes_fit
+use Rattle.static_linking.specs.Lemmas.Values as Shared
+from Rattle.x64_refinement.specs.Internal.Startup use IsStartup
+from Rattle.x64_refinement.specs.Linking use Growth, Linking, cache_of
+use RattleBehavior.Behavior
+from RattleFunction.Cache use Updates
+from RattleLanguage.Options use only_if
+from RattleTables.Prepared use IsStarted
+from RattleTables.Stored use Tables
+from RattleTables.Table use IsIn, globals, startup_item
+from std.Bool use true
+from std.List use List, [], map
+from std.Logic use inr
+from std.Path use ap, refl
+
+mod _ {mapped : Mapped} {image : Image mapped.objects} {can : CanStart mapped.objects}
+    (same : IsSameImage mapped image can) {space : Space} (is_space : IsSpace mapped space)
+    (source : Behavior.Source) (choices : Choices)
+    (code : HoldsCode source.program choices (items mapped)) (fits : FitsBackend source)
+    (statics : HoldsStatics source.program (items mapped)) {ids : List ℕ}
+    (fills : HoldsFills source.program choices.tables.needs choices.tables.has_globals statics.compiled
+      ids (holes_of (items mapped))) where
+  abbrev pub own : Layout.Mapped
+  own = arm64_mapped same is_space choices.tables.copies
+
+  abbrev pub growth : Growth
+  growth = growth_for source choices own fits code refl
+
+  -- It is the one that `arm64_host` has.
+  abbrev pub linking : Linking
+  linking = linking_for source choices own growth
+
+  pub statics_are_held : (tables : Tables)
+      → Updates (cache_of linking) (λ _. true) growth.first tables
+      → ((id : ℕ)
+          → IsIn id ids
+          → IsStarted linking.executable tables.view (Own.address_of own (Symbols.Shortcut id))
+              (globals (startup_item id)))
+      → HasStatics mapped source.program ((cache_of linking).Describes tables)
+          (map (entry_for mapped (growth.bytes tables)) (holes_of (items mapped))) Unit
+  statics_are_held tables is_reachable started =
+      let serves = serves_tables source choices own fits code refl in
+      let are_tables = serves.are_tables tables is_reachable in
+      Shared.loads_statics source choices mapped (Own.linked_of own) (same_address same) code
+        fits.is_for_x86 statics fills space linking (image_in choices own) tables (growth.bytes tables)
+        (λ _. refl) refl are_tables (serves.are_unique tables is_reachable)
+        (λ address n lies is_filled.
+          (serves.has_words tables (growth.bytes tables) address n are_tables (λ _ _. refl)
+            (lies.0, inr (omega only (lies, same.same_base, same.same_cache))) is_filled).1)
+        (λ id exists.
+          (has_descriptor own (symbols_in choices own) id (code.descriptor id exists),
+            (refl, refl, exists)))
+        started
+
+  -- What holds before there are tables. A start that gives up needs a first memory too.
+  pub statics_are_typed : HasStatics mapped source.program (λ _. ⊥) [] ⊥
+  statics_are_typed =
+      Shared.statics_are_typed source choices mapped (Own.linked_of own) (same_address same) code
+        fits.is_for_x86 statics
+
+  pub are_distinct : AreDistinct source.program.statics
+  are_distinct = Shared.all_distinct source.program.statics statics.ids_differ
+
+  -- What the start may start and fill in.
+  pub can_start_items : (id : ℕ) → IsIn id ids → IsStartup linking.executable (Own.linked_of own) id
+  can_start_items id listed =
+      let it = fills.can_start id listed in
+      record {
+        needs = it.own;
+        has_needs = it.has_needs;
+        fills = it.fills;
+        has_recipe =
+            ap (λ found. only_if found (Own.address_of own (Symbols.Recipe id)))
+              (code.tables.globals _ it.is_global);
+        has_globals =
+            ap (λ found. only_if found (Own.address_of own (Symbols.Shortcut id))) it.is_global;
+      }
+
+  pub holes_have_room : Each (HoleFits mapped) (holes_of (items mapped))
+  holes_have_room = holes_fit source choices mapped space code statics fills

@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that a program of ours in a macOS process is one that the shared proofs about a loaded program take. It
+//! joins what macOS's loader does, from `../../os/macos/macho/reads`, to the runtime's copy of the arguments, from
+//! `../hosted`. There is no Rattle code, and only a compiler for macOS needs it.
+
+#![total]
