@@ -1,0 +1,140 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- No instruction of the program's stands where one of the runtime's pieces starts. So the machine with threads never has
+-- to choose whether to run a word or to take it for a request, as `requests_are_not_run` asks.
+--
+-- The first word of a block, a row, `exits` and the claim moves SP, which no instruction of the program's does. A trap's
+-- word is no instruction at all.
+
+from Arm64.Decode use Index, Instr, Size, decode
+from Arm64.Execute use execute
+from Arm64.State use Registers
+from MacosProcess.Process use overflow_word, panic_word
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Label, Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces, macos_kernel, service_of
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, words-words
+from Rattle.macos_hosted.specs.Lemmas.Steps use overflow-unknown, panic-unknown
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.runtime.specs.Kernel use CallsHost, save
+from Rattle.runtime.specs.Launch use ClaimsStack
+from Rattle.runtime.specs.Vdso use CallCode, enter
+from Rattle.runtime.types use kernel-Answer as Answer
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Cpu, Image, Rights
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Options use bind
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Each piece's first word
+
+pub data StartsWith : Piece → (word : ℕ) → Type 0 where
+  block : (it : Block) → StartsWith (Piece.block it) 0xF818_0FE2  -- `str x2, [sp, #-128]!`
+  row : {symbol : String} {form : ℕ} → StartsWith (Piece.row symbol form) 0xF81A_0FF0  -- `str x16, [sp, #-96]!`
+  exits : StartsWith Piece.exits 0xF81A_0FF0
+  claim : (it : Claim) → StartsWith (Piece.claim it) 0xF81F_0FF0  -- `str x16, [sp, #-16]!`
+  panics : StartsWith (Piece.trap Status.panicked) panic_word
+  overflows : StartsWith (Piece.trap Status.overflowed) overflow_word
+
+-- ## None may run
+
+-- The image has one word at an address.
+pub one-word : {image : Image} {address a b : ℕ} → HasWord image address a → HasWord image address b → a ≡ b
+one-word {image} {address} {a} {b} one other =
+    let at = λ (i : ℕ) (small : i < 4). some-injective _ _ (sym (one.byte i small) ∙ other.byte i small) in
+    let b0 : a / 256 ^ 0 % 256 ≡ b / 256 ^ 0 % 256 = at 0 omega in
+    let b1 : a / 256 ^ 1 % 256 ≡ b / 256 ^ 1 % 256 = at 1 omega in
+    let b2 : a / 256 ^ 2 % 256 ≡ b / 256 ^ 2 % 256 = at 2 omega in
+    let b3 : a / 256 ^ 3 % 256 ≡ b / 256 ^ 3 % 256 = at 3 omega in
+    omega (b0, b1, b2, b3, one.is_word, other.is_word)
+
+block-word : decode 0xF818_0FE2 ≡ some (Instr.str Size.bits64 Index.pre 2 31 384)
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+block-word = refl
+
+row-word : decode 0xF81A_0FF0 ≡ some (Instr.str Size.bits64 Index.pre 16 31 416)
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+row-word = refl
+
+claim-word : decode 0xF81F_0FF0 ≡ some (Instr.str Size.bits64 Index.pre 16 31 496)
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+claim-word = refl
+
+mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
+  moves-sp : {word : ℕ} (i : Instr)
+      → decode word ≡ some i
+      → ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp → ⊥)
+      → HasWord image cpu.registers.pc word
+      → arm64_program.MayRun image rights cpu
+      → ⊥
+  moves-sp {word} i means moves has may =
+      let (j, next, keeps, _) = may in
+      let same : j ≡ i = some-injective _ _ (sym next.means ∙ ap decode (one-word next.has_word has) ∙ means) in
+      moves (subst (λ (k : Instr). (execute k (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same keeps)
+
+  is-none : {word : ℕ} → decode word ≡ none
+      → HasWord image cpu.registers.pc word
+      → arm64_program.MayRun image rights cpu
+      → ⊥
+  is-none unknown has may =
+      let (j, next, _, _) = may in
+      none-ne-some j (sym unknown ∙ ap decode (one-word has next.has_word) ∙ next.means)
+
+  pub may-not-run : {piece : Piece} {word : ℕ}
+      → StartsWith piece word
+      → HasWord image cpu.registers.pc word
+      → arm64_program.MayRun image rights cpu
+      → ⊥
+  may-not-run (StartsWith.block _) =
+      moves-sp (Instr.str Size.bits64 Index.pre 2 31 384) block-word (λ same. omega same)
+  may-not-run StartsWith.row = moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ same. omega same)
+  may-not-run StartsWith.exits = moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ same. omega same)
+  may-not-run (StartsWith.claim _) =
+      moves-sp (Instr.str Size.bits64 Index.pre 16 31 496) claim-word (λ same. omega same)
+  may-not-run StartsWith.panics = is-none panic-unknown
+  may-not-run StartsWith.overflows = is-none overflow-unknown
+
+-- **As the machine with threads asks for it at its start.** The image has each piece's first word where the piece is.
+pub requests-are-not-run : {abi : Abi arm64_program} {image : Image} (pieces : Pieces)
+    → ((address : ℕ) (piece : Piece) → pieces address ≡ some piece
+        → (word : ℕ) × StartsWith piece word × HasWord image address word)
+    → (rights : Rights) (cpu : Cpu Registers)
+    → arm64_program.MayRun image rights cpu
+    → (macos_kernel {abi = abi} pieces).service_at cpu.registers ≡ none
+requests-are-not-run {image = image} pieces laid rights cpu may =
+    ap (λ found. bind found (λ piece. service_of piece cpu.registers)) (no-piece (pieces cpu.registers.pc) refl)
+  where
+    no-piece : (found : Option Piece) → pieces cpu.registers.pc ≡ found → pieces cpu.registers.pc ≡ none
+    no-piece none is = is
+    no-piece (some piece) is =
+        let (word, starts, has) = laid cpu.registers.pc piece is in
+        absurd (may-not-run {image = image} {rights = rights} {cpu = cpu} starts has may)
+
+-- ## The runtime's code starts so
+
+first-of : {image : Image} {from word : ℕ} {rest : List ℕ} → HasWords image from (word ∷ rest) → HasWord image from word
+first-of (HasWords.then one _) = one
+
+mod _ {image : Image} {at : Placement} (code : HasCode image at.image) {from to : ℕ} where
+  pub block-starts : {slot : ℕ} {changes : List ℕ} {answer : Answer}
+      → CallsHost slot changes answer at from to
+      → HasWord image from 0xF818_0FE2
+  block-starts fragment = first-of (words-words {at = at} code (are-words save refl) fragment.first).0
+
+  -- `exit` is one of the rows here.
+  pub row-starts : {slot form : ℕ} → CallCode slot form at from to → HasWord image from 0xF81A_0FF0
+  row-starts fragment = first-of (words-words {at = at} code (are-words enter refl) fragment.first).0
+
+  pub claim-starts : {reserve : ℤ} {failed : Label}
+      → ClaimsStack reserve failed at from to
+      → HasWord image from 0xF81F_0FF0
+  claim-starts fragment =
+      first-of (words-words {at = at} code (are-words [ 0xF81F_0FF0, 0xF841_07F0 ] refl) fragment.first).0
