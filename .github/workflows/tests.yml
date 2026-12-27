@@ -252,6 +252,9 @@ jobs:
         run: |
           targets=(//targets/cpu/arm64/... //targets/aarch64-linux:proofs)
           tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=aarch64-linux "${targets[@]}"
+          # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
+          tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=aarch64-linux --define=loads=ordered \
+            //targets/aarch64-linux:ordered_proofs
           macos=(//targets/aarch64-macos:proofs //targets/os/macos/macho/reads/... //targets/aarch64-macos/hosted/...
             //targets/cpu/arm64/linking:arm64_linking_test //targets/cpu/arm64/loading:arm64_loading_test
             //targets/cpu/arm64/witness:arm64_witness_test)
@@ -265,6 +268,7 @@ jobs:
           path: |
             results-*.json
             arm64.json
+            arm64-ordered.json
             arm64-macos.json
             profile-*.gz
 
