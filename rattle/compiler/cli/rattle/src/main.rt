@@ -74,7 +74,12 @@ fn run() -> Result<(), String>
         return print(&format!("{USAGE}\n"));
     }
     if asks_for(&words, "--version") {
-        return print(&version());
+        print(&version())?;
+        if ::hosted::READS_IMAGE {
+            return Ok(());
+        }
+        // On a Mac antt is in a library beside the compiler, so either may come from another build.
+        return print(&format!("its prover: {}\n", antt::build().join("")));
     }
 
     let mut arguments = Arguments::parse(&words)?;
