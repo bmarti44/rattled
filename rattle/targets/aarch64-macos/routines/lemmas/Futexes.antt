@@ -1,0 +1,214 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **macOS's wait and wake** do what threads' machine asks of them.
+--
+-- For more than one thread these stay as they are. What a wait beside other threads does is for the process's side to say:
+-- there a wait without a time that finds its value never ends now.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Lemmas.Runs use branches, here, labeled, later, plainly, ◌◁◌
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use R10, Rdi, Rdx, Rsi, instruction-Register as Register
+from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
+from Rattle.macos_hosted.specs.Services use Block, r10, rdi, rdx, rsi, service_of_block
+from Rattle.macos_join.specs.Lemmas.Routines use BlockThere
+from Rattle.macos_join.specs.Lemmas.Sleeping use WaitBy, WakeBy
+from Rattle.macos_routines.specs.Lemmas.Pieces use asks-last, asks-then, requests-only
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.types use Any
+from Rattle.runtime_routines.specs.Lemmas.Operands use is_shared
+from Rattle.runtime_routines.specs.Lemmas.Words use read_bool
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Convention use in_word
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Operations use wake_count
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use Pointer, bool, int, ptr, unit
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Kernel use IsEnough, waits, wakes, yields
+from RattleThreads.Stubs use DoesWait, Knowledge, RequestsOnly
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## What the blocks ask for
+
+wait-serves : (s : Registers) {address expected : ℕ}
+    → rdx s ≡ 4 → r10 s ≡ 0 → rdi s ≡ address → rsi s % 2 ^ 32 ≡ expected
+    → service_of_block Block.wait s ≡ some (waits address expected none)
+wait-serves s in_rdx in_r10 in_rdi in_rsi =
+    let four : eqb (rdx s) 4 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    let no_flags : eqb (r10 s) 0 ≡ true = (eqb-eq-true_iff _ _).1 in_r10 in
+    rw (four, no_flags) (λ i. some (waits (in_rdi i) (in_rsi i) none))
+
+wait-at-most-serves : (s : Registers) → rdx s ≡ 4 → r10 s ≡ 0 → service_of_block Block.wait_at_most s ≡ some yields
+wait-at-most-serves s in_rdx in_r10 =
+    let four : eqb (rdx s) 4 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    let no_flags : eqb (r10 s) 0 ≡ true = (eqb-eq-true_iff _ _).1 in_r10 in
+    rw (four, no_flags) refl
+
+wake-one-serves : (s : Registers) {address : ℕ} → rsi s ≡ 4 → rdx s ≡ 0 → rdi s ≡ address
+    → service_of_block Block.wake_one s ≡ some (wakes address (some 1))
+wake-one-serves s in_rsi in_rdx in_rdi =
+    let four : eqb (rsi s) 4 ≡ true = (eqb-eq-true_iff _ _).1 in_rsi in
+    let no_flags : eqb (rdx s) 0 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    rw (four, no_flags) (ap (λ address. some (wakes address (some 1))) in_rdi)
+
+wake-all-serves : (s : Registers) {address : ℕ} → rsi s ≡ 4 → rdx s ≡ 0 → rdi s ≡ address
+    → service_of_block Block.wake_all s ≡ some (wakes address none)
+wake-all-serves s in_rsi in_rdx in_rdi =
+    let four : eqb (rsi s) 4 ≡ true = (eqb-eq-true_iff _ _).1 in_rsi in
+    let no_flags : eqb (rdx s) 0 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    rw (four, no_flags) (ap (λ address. some (wakes address none)) in_rdi)
+
+one-is-enough : (count : Option ℕ) → wake_count count ≡ 1 → IsEnough count (some 1)
+one-is-enough (some _) is_one = omega only is_one
+one-is-enough none never = absurd (omega only never)
+
+by-number : {A : Type 0} (n one : ℕ) → (n ≡ one → A) → (¬ (n ≡ one) → A) → A
+by-number {A} n one same other = go (eqb n one) refl
+  where
+    go : (test : Bool) → eqb n one ≡ test → A
+    go true is = same ((eqb-eq-true_iff _ _).0 is)
+    go false is = other λ equal. absurd (false≢true (sym is ∙ (eqb-eq-true_iff _ _).1 equal))
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    (supplied : Supplied arm64_program interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
+    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, IsCalledAs, first, has_frame, has_pointer, has_u32, has_u64, starts
+
+  -- ## The wait
+
+  abbrev wait_symbol : Symbols
+  wait_symbol = Symbols.Runtime Runtime.Wait
+
+  -- A wait without a time sleeps until something wakes it. With one, it is as good as a yield: the time may be over at once.
+  pub wait-does : (p : Pointer) (expected : ℕ) (has_timeout : Bool) (nanoseconds : ℕ)
+      → build.host.image.entry Routine.wait ≡ some (linked.address wait_symbol)
+      → HasFragment linked (linked.address wait_symbol) (WaitBy (BlockThere pieces))
+      → let arguments = [ ptr p, int u32 (pos expected), bool has_timeout, int u64 (pos nanoseconds) ] in
+        IsCalledAs Routine.wait arguments
+        → DoesWait build region known Routine.wait arguments start p expected has_timeout
+  wait-does p expected false _ entry has (is_at, passed) =
+      let (has_word, is_public) = has_pointer Rdi passed.has_arguments.0 in
+      let has_expected = has_u32 Rsi passed.has_arguments.1.0 in
+      let has_flag : first.register Rdx % 256 ≡ 0 =
+        read_bool (Described known) known.memory _ supplied.is_for_target false (first.register Rdx)
+          passed.has_arguments.1.1.0 in
+      (is_shared (Described known) known.memory p is_public,
+        inl (none, refl, λ _ never. absurd (false≢true never),
+          requests-only supplied region known start is_region has_kernel [ in_word, in_word, in_word, in_word ]
+            (has_frame passed refl)
+            (starts has (sym entry ∙ is_at)
+              (labeled λ _. labeled λ _.
+                plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ branches (later (later (later (later (later (later here)))))) refl
+                    (λ _. asks-then supplied region known start is_region has_kernel Block.wait (λ _ _ _ resumed. resumed.answers.0)
+                      (λ now same.
+                        let at : (r : Register) → arm64_program.register now r ≡ _ =
+                          λ r. ap (λ (register : Register → ℕ). register r) same in
+                        wait-serves now (at Rdx) (at R10) (at Rdi ∙ has_word) (omega (at Rsi, has_expected)))
+                      (refl, refl, refl))
+                    λ has_time. absurd (grind_qf only (has_time, has_flag))))))
+  wait-does p expected true _ entry has (is_at, passed) =
+      let (_, is_public) = has_pointer Rdi passed.has_arguments.0 in
+      let has_flag : first.register Rdx % 256 ≡ 1 =
+        read_bool (Described known) known.memory _ supplied.is_for_target true (first.register Rdx)
+          passed.has_arguments.1.1.0 in
+      (is_shared (Described known) known.memory p is_public,
+        inr (refl,
+          requests-only supplied region known start is_region has_kernel [ in_word, in_word, in_word, in_word ]
+            (has_frame passed refl)
+            (starts has (sym entry ∙ is_at)
+              (labeled λ _. labeled λ _.
+                plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ branches (later (later (later (later (later (later here)))))) refl
+                    (λ no_time. absurd (grind_qf only (no_time, has_flag)))
+                    λ _.
+                      plainly
+                      ◁ branches (later (later (later (later (later (later (later here))))))) refl
+                          (λ _. asks-last supplied region known start is_region has_kernel (Block.yield Any)
+                            (λ _ _ _ resumed. resumed.answers.0) (λ _ _. refl) (refl, refl, refl))
+                          λ _.
+                            plainly
+                            ◁ plainly
+                            ◁ asks-then supplied region known start is_region has_kernel Block.wait_at_most
+                                (λ _ _ _ resumed. resumed.answers.0)
+                                (λ now same.
+                                  wait-at-most-serves now (ap (λ (register : Register → ℕ). register Rdx) same)
+                                    (ap (λ (register : Register → ℕ). register R10) same))
+                                (refl, refl, refl)))))
+
+  -- ## The wake
+
+  abbrev wake_symbol : Symbols
+  wake_symbol = Symbols.Runtime Runtime.Wake
+
+  -- macOS wakes one thread or all of them. So any count but one wakes all, and a count of zero too.
+  pub wake-does : (address : ℕ) (count : Option ℕ)
+      → build.host.image.entry Routine.wake ≡ some (linked.address wake_symbol)
+      → HasFragment linked (linked.address wake_symbol) (WakeBy (BlockThere pieces))
+      → let arguments = [ int u64 (pos address), int u32 (pos (wake_count count)) ] in
+        IsCalledAs Routine.wake arguments
+        → (asked : Option ℕ) × IsEnough count asked
+          × RequestsOnly build region known Routine.wake arguments start (wakes address asked) unit start
+  wake-does address count entry has (is_at, passed) =
+      let frame = has_frame passed refl in
+      let has_address = has_u64 Rdi passed.has_arguments.0 in
+      let has_count = has_u32 Rsi passed.has_arguments.1.0 in
+      by-number (wake_count count) 1
+        (λ is_one. (some 1, one-is-enough count is_one,
+          requests-only supplied region known start is_region has_kernel [ in_word, in_word ] frame
+            (starts has (sym entry ∙ is_at)
+              (labeled λ _.
+                plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ branches (later (later here)) refl
+                    (λ _. asks-last supplied region known start is_region has_kernel Block.wake_one
+                      (λ _ _ _ resumed. resumed.answers.0)
+                      (λ now same.
+                        wake-one-serves now (ap (λ (register : Register → ℕ). register Rsi) same)
+                          (ap (λ (register : Register → ℕ). register Rdx) same)
+                          (ap (λ (register : Register → ℕ). register Rdi) same ∙ has_address))
+                      (refl, refl, refl))
+                    λ another. absurd (grind_qf only (another, has_count, is_one))))))
+        λ another. (none, tt,
+          requests-only supplied region known start is_region has_kernel [ in_word, in_word ] frame
+            (starts has (sym entry ∙ is_at)
+              (labeled λ _.
+                plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ plainly
+                ◁ branches (later (later here)) refl
+                    (λ is_one. absurd (grind_qf only (another, has_count, is_one)))
+                    λ _. asks-then supplied region known start is_region has_kernel Block.wake_all
+                      (λ _ _ _ resumed. resumed.answers.0)
+                      (λ now same.
+                        wake-all-serves now (ap (λ (register : Register → ℕ). register Rsi) same)
+                          (ap (λ (register : Register → ℕ). register Rdx) same)
+                          (ap (λ (register : Register → ℕ). register Rdi) same ∙ has_address))
+                      (refl, refl, refl))))

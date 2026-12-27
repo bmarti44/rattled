@@ -1,0 +1,65 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call without a routine is one that the program can't reach,** which is the way out that `Stubs` has for it.
+--
+-- The premise of the join refuses a program that names `start_process`, a call with a list of buffers, or one for messages.
+-- And of the others the linker puts in what the program names.
+
+from Prim.Native.String use String
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.base.specs.Item use item_id
+from Rattle.macos_join.specs.Lemmas.Naming use AsksOnlyServed, is_served, reaches-served
+from Rattle.macos_join.specs.Lemmas.Routines use wants
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Operations use Builtin
+from RattleDenotation.Program use no_foreign_code
+from RattleInstances.Behavior use MayReach, Source
+from RattleInstances.Calls use CallOnly
+from RattleInstances.Proofs.Calls use reaches_only
+from RattleInstances.Proofs.Calls.Trees use ForeignKeeps, no_foreign_keeps
+from RattleLanguage.Value use Value
+from RattleLemmas.Text use codes
+from RattleThreads.Build use Build, source_in
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+by-bool : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
+by-bool true yes_so _ = yes_so refl
+by-bool false _ not_so = not_so refl
+
+-- **The linker put in each call that the program can reach.** Nothing in it is about a system.
+pub is-linked : {source : Source} {name : String} {operands : List Value} (wanted : ℕ → Bool)
+    → CallOnly (λ name. wanted (item_id [ codes name ])) true source.program.functions
+    → source.program.foreign ≡ no_foreign_code
+    → MayReach source (Builtin.system_call name operands)
+    → wants wanted name
+is-linked wanted names_calls foreign reached =
+    let has_call = λ (name : String). wanted (item_id [ codes name ]) in
+    reaches_only has_call true names_calls
+      (subst⁻¹ (ForeignKeeps has_call true) foreign (no_foreign_keeps has_call true))
+      reached
+
+mod _ {interface : Interface} (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
+    (wanted : ℕ → Bool)
+    (names : AsksOnlyServed build.source.program.functions)
+    (has_no_foreign : build.source.program.foreign ≡ no_foreign_code)
+    -- What the linker put in, as every build says it.
+    (names_calls : CallOnly (λ name. wanted (item_id [ codes name ])) true build.source.program.functions) where
+  pub if-served : {A : Type 0} (name : String) (operands : List Value)
+      → (is_served name ≡ true → wants wanted name → A)
+      → A ⊎ ¬ MayReach (source_in build) (Builtin.system_call name operands)
+  if-served name operands does =
+      by-bool (is_served name)
+        (λ served.
+          by-bool (wanted (item_id [ codes name ]))
+            (λ has. inl (does served has))
+            λ lacks. inr λ reached.
+              absurd (false≢true (
+                sym lacks ∙ is-linked {source = source_in build} wanted names_calls has_no_foreign reached)))
+        λ not_served. inr λ reached.
+          absurd (false≢true (sym not_served ∙ reaches-served {source = source_in build} names has_no_foreign reached))

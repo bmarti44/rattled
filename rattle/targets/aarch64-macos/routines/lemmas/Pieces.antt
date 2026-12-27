@@ -1,0 +1,239 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the routines have in common that ask with a piece of the map: how the request is found, and how the routine returns
+-- after it.
+--
+-- `HasKernel` doesn't say it. A row keeps fewer registers than the shared proofs want of a call, and a block whose answer
+-- is `Any` promises nothing about `rax`. So a proof here goes on from the registers as macOS leaves them.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Assembler use Fragment, Is, ◌▹◌
+from Rattle.assembler.specs.Follows use core_of
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Runs, Site, stops
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use
+    R12, R13, R14, R15, Rbp, Rbx, Ret, Rsp, instruction-Register as Register
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, macos_kernel, service_of, size_of
+from Rattle.macos_hosted.specs.Services use Block, service_of_block
+from Rattle.macos_join.specs.Lemmas.Placing use block-ends
+from Rattle.macos_join.specs.Lemmas.Routines use BlockThere
+from Rattle.runtime_routines.specs.Kernel use IsAt
+from Rattle.runtime_routines.specs.Lemmas.Asking use gets
+from Rattle.runtime_routines.specs.Lemmas.Bridge use shows_itself
+from Rattle.runtime_routines.specs.Lemmas.Requests use HasFrame, IsIntact, in_frame, same_word, task_of
+from Rattle.runtime_routines.specs.Lemmas.Words use write_unit
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Convention use HasReturned, Holds, Passing, callee_saved, in_word, word_bytes
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use Cpu, Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Value, unit
+from RattleThreads.Build use Build, IsRegion, Region, setting_of
+from RattleThreads.Kernel use Service
+use RattleThreads.Stubs
+from RattleThreads.Stubs use
+    IsPublicIn, Knowledge, OnResult, Requests, RunsWithin, encoding_in, has_run, provenance_of
+from std.Bool use Bool, false, true
+from std.List use List, map
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A piece leaves the registers that C's convention keeps.
+abbrev pub KeepsSaved : Piece → Type 0
+KeepsSaved piece =
+    (keeps piece 3 ≡ true) × (keeps piece 4 ≡ true) × (keeps piece 5 ≡ true) × (keeps piece 12 ≡ true)
+    × (keeps piece 13 ≡ true) × (keeps piece 14 ≡ true) × (keeps piece 15 ≡ true)
+
+same-saved : (a b : Register → ℕ)
+    → (a Rbx ≡ b Rbx) × (a Rbp ≡ b Rbp) × (a R12 ≡ b R12) × (a R13 ≡ b R13) × (a R14 ≡ b R14) × (a R15 ≡ b R15)
+    → map a callee_saved ≡ map b callee_saved
+same-saved _ _ (rbx, rbp, r12, r13, r14, r15) = rw (rbx, rbp, r12, r13, r14, r15) refl
+
+-- Threads' machine finds the piece's service. The statement says of the build only what its kernel does, so a caller names it.
+pub finds-service : {interface : Interface}
+    (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
+    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) (s : Registers) (piece : Piece)
+    → pieces s.pc ≡ some piece
+    → build.host.kernel.service_at s ≡ service_of piece s
+finds-service _ has_kernel s piece is =
+    ap (λ kernel. kernel.service_at s) has_kernel ∙ ap (λ found. bind found (λ piece. service_of piece s)) is
+
+pub has-resumed : {interface : Interface}
+    (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
+    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) (before after : Registers) (result : ℤ)
+    (piece : Piece)
+    → pieces before.pc ≡ some piece
+    → build.host.kernel.Resumes before result after
+    → Resumes piece before result after
+has-resumed _ has_kernel before after result piece is resumed =
+    subst (λ (found : Option Piece). elim found [
+        | some piece ↦ Resumes piece before result after
+        | none ↦ ⊥
+      ]) is (subst (λ kernel. kernel.Resumes before result after) has_kernel resumed)
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    (supplied : Supplied arm64_program interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
+    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, first, returns_at, scratch
+
+  abbrev pub HasGiven : (parameters : List Passing) → Value → Stubs.Condition build
+  HasGiven parameters value last =
+      (after : Knowledge build)
+      → IsPublicIn build after (provenance_of value)
+      → HasReturned (setting_of build region) (record { parameters = parameters; result = in_word })
+          first (encoding_in build after) value last.registers.pc
+          (core_of arm64_program last)
+
+  abbrev pub IsResult : Value → (word : ℕ) → Type 0
+  IsResult value word =
+      (after : Knowledge build)
+      → IsPublicIn build after (provenance_of value)
+      → Holds build.source.program.declarations (encoding_in build after) value (word_bytes word)
+
+  -- **After a piece, the routine returns.**
+  pub returns-after :
+      {area : ℕ → Bool} {value : Value} (parameters : List Passing) (piece : Piece)
+      (before after : Cpu Registers) (result : ℤ)
+      → pieces before.registers.pc ≡ some piece
+      → KeepsSaved piece
+      → IsAt build.host.image Ret (before.registers.pc + size_of piece)
+      → HasFrame area first
+      → IsIntact first (core_of arm64_program before)
+      → build.host.kernel.Resumes before.registers result after.registers
+      → ((address : ℕ) → area address ≡ true → after.bytes address ≡ before.bytes address)
+      → (Resumes piece before.registers result after.registers
+          → (after.registers.pc ≡ before.registers.pc + size_of piece)
+            × IsResult value (after.registers.x 0 % 2 ^ 64))
+      → RunsWithin build area (λ _. false) (HasGiven parameters value) after
+  returns-after {area} {value} parameters piece before after result is_there saved at_return frame intact resumes
+      same_bytes gives =
+      let resumed =
+        has-resumed {interface = interface} build {pieces = pieces} has_kernel before.registers after.registers result piece
+          is_there resumes in
+      let (ends_at, is_result) = gives resumed in
+      let (k3, k4, k5, k12, k13, k14, k15) = saved in
+      let same = λ (n : ℕ) (small : n < 16) (is_kept : keeps piece n ≡ true). resumed.keeps_others n small is_kept in
+      let (same_top, same_registers, same_word_there) = intact in
+      let top : after.registers.x 4 % 2 ^ 64 ≡ first.register Rsp = same 4 omega k4 ∙ same_top in
+      returns_at {area = area} {value = value} parameters after
+        (subst (λ pc. IsAt build.host.image Ret pc) (sym ends_at) at_return)
+        frame
+        (top,
+          same-saved (core_of arm64_program after).register (core_of arm64_program before).register
+            (same 3 omega k3, same 5 omega k5, same 12 omega k12, same 13 omega k13, same 14 omega k14,
+              same 15 omega k15)
+          ∙ same_registers,
+          same_word before.bytes after.bytes same_bytes (in_frame frame (first.register Rsp) (omega frame.is_low))
+          ∙ same_word_there)
+        is_result
+
+  -- ## A routine whose answer nobody reads
+
+  -- The routine is at the first word of a block that asks for this service, and returns after it.
+  pub record AtRequest (image : Image) (service : Service) (pc : ℕ) (s : Core) : Type 0 where
+    pub block : Block
+    pub is_there : pieces pc ≡ some (Piece.block block)
+    pub goes_on : {before after : Registers} {result : ℤ}
+        → Resumes (Piece.block block) before result after
+        → after.pc ≡ before.pc + size_of (Piece.block block)
+    pub at_return : IsAt image Ret (pc + size_of (Piece.block block))
+    pub serves : (now : Registers)
+        → arm64_program.register now ≡ s.register
+        → service_of_block block now ≡ some service
+    pub intact : IsIntact first s
+
+  abbrev GoesOn : Block → Type 0
+  GoesOn it =
+      (before after : Registers) (result : ℤ)
+      → Resumes (Piece.block it) before result after
+      → after.pc ≡ before.pc + size_of (Piece.block it)
+
+  abbrev Serves : Block → Service → Core → Type 0
+  Serves it service s =
+      (now : Registers) → arm64_program.register now ≡ s.register → service_of_block it now ≡ some service
+
+  pub asks-last : {site : Site} {service : Service} {s : Core} (it : Block)
+      → GoesOn it
+      → Serves it service s
+      → IsIntact first s
+      → Performs (task_of site scratch (AtRequest site.image service)) (BlockThere pieces it ▹ Is Ret) s
+  asks-last {site} it goes_on serves intact = record {
+    from = λ code. stops (record {
+      block = it;
+      is_there = code.first.1;
+      goes_on = λ {before} {after} {result}. goes_on before after result;
+      at_return =
+          subst (λ pc. IsAt site.image Ret pc) (block-ends {image = site.image} {at = site.at} it site.has_code code.first.0)
+            (record { at = site.at; has_code = site.has_code; next = _; is = code.rest });
+      serves = serves;
+      intact = intact;
+    });
+  }
+
+  pub asks-then : {site : Site} {service : Service} {s : Core} {Rest : Fragment} (it : Block)
+      → GoesOn it
+      → Serves it service s
+      → IsIntact first s
+      → Performs (task_of site scratch (AtRequest site.image service)) (BlockThere pieces it ▹ Is Ret ▹ Rest) s
+  asks-then {site} it goes_on serves intact = record {
+    from = λ code. stops (record {
+      block = it;
+      is_there = code.first.1;
+      goes_on = λ {before} {after} {result}. goes_on before after result;
+      at_return =
+          subst (λ pc. IsAt site.image Ret pc) (block-ends {image = site.image} {at = site.at} it site.has_code code.first.0)
+            (record { at = site.at; has_code = site.has_code; next = _; is = code.rest.first });
+      serves = serves;
+      intact = intact;
+    });
+  }
+
+  -- **`RequestsOnly`** of the routine that gets there.
+  pub requests-only : {service : Service} (parameters : List Passing)
+      → HasFrame scratch first
+      → Runs build.host.image scratch scratch (AtRequest build.host.image service) start.registers.pc first
+      → Requests build scratch service
+          (λ cpu.
+            (result : ℤ)
+            → OnResult build scratch result (RunsWithin build scratch (λ _. false) (HasGiven parameters unit)) cpu)
+          start
+  requests-only {service} parameters frame runs =
+      gets supplied.follows _ runs
+        (λ end last it registers shows.
+          let at_pc : pieces registers.pc ≡ some (Piece.block it.block) = ap pieces shows.is_at ∙ it.is_there in
+          let same : (r : Register) → arm64_program.register registers r ≡ last.register r =
+            λ r. ap (λ (register : Register → ℕ). register r) shows.register in
+          let (same_top, same_registers, same_word_there) = it.intact in
+          (finds-service {interface = interface} build {pieces = pieces} has_kernel registers (Piece.block it.block) at_pc
+            ∙ it.serves registers shows.register,
+            λ result after resumes same_bytes.
+              returns-after parameters (Piece.block it.block) (record { registers = registers; bytes = last.bytes }) after
+                result at_pc (refl, refl, refl, refl, refl, refl, refl)
+                (subst (λ pc. IsAt build.host.image Ret (pc + size_of (Piece.block it.block))) (sym shows.is_at) it.at_return)
+                frame
+                (same Rsp ∙ same_top,
+                  same-saved (arm64_program.register registers) last.register
+                    (same Rbx, same Rbp, same R12, same R13, same R14, same R15)
+                  ∙ same_registers,
+                  same_word_there)
+                resumes same_bytes
+                λ resumed. (it.goes_on resumed,
+                  λ later _. write_unit (Described later) later.memory _ supplied.is_for_target _)))
+        start.registers (shows_itself supplied.follows start)
+
+  -- ## A routine that is a piece from its first word on
+
+  pub asks-at-once : {area : ℕ → Bool} {service : Service} (Done : Stubs.Condition build)
+      → build.host.kernel.service_at start.registers ≡ some service
+      → Done start
+      → Requests build area service Done start
+  asks-at-once Done serves done = λ _ _ _ _. has_run (λ _ _. refl, (serves, done))

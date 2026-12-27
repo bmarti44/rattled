@@ -1,0 +1,93 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A program's `exit`** ends the process with the status that MIR says. The whole routine is a piece of the map, so the
+-- request is its first word.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use Rdi
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel
+from Rattle.macos_join.specs.Lemmas.Routines use call_address
+from Rattle.macos_routines.specs.Lemmas.Pieces use asks-at-once, finds-service
+from Rattle.runtime_routines.specs.Lemmas.Words use read_u8
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleBehavior.Behavior use exited
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Value use Value, int
+from RattleLinux.SystemCalls use exit_group, exit_operands
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Stubs use DoesCall, DoesExit, Knowledge
+from native.List use take
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+data IsExit : (operands : List Value) → Footprint → Type 0 where
+  is_exit : (code : ℕ) → IsExit [ int u8 (pos code) ] (record { arguments = [ code ]; sent = []; filled = [] })
+
+which-exit : (operands : List Value) (footprint : Footprint)
+    → exit_operands operands ≡ some footprint
+    → IsExit operands footprint
+which-exit [ int u8 (pos code) ] _ found = subst (IsExit _) (cc only found) (IsExit.is_exit code)
+which-exit _ _ found = cc only found
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    (supplied : Supplied arm64_program interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
+    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, IsCalledAs, first
+
+  abbrev exits : Routine
+  exits = Routine.system_call "exit"
+
+  same-values : (operands values : List Value) (code : ℕ)
+      → operands ≡ [ int u8 (pos code) ]
+      → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+      → values ≡ [ int u8 (pos code) ]
+  same-values _ _ _ is (inl same) = sym same ∙ is
+  same-values _ _ _ is (inr same) = sym same ∙ ap (take 6) is
+
+  ends : (values : List Value) {operands : List Value} {footprint : Footprint}
+      → IsExit operands footprint
+      → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+      → build.host.image.entry exits ≡ some (call_address linked "exit")
+      → pieces (call_address linked "exit") ≡ some Piece.exits
+      → IsCalledAs exits values
+      → DoesExit build region known exits values start exit_group footprint
+  ends values (IsExit.is_exit code) same entry is_there called =
+      let own = subst (λ own. IsCalledAs exits own) (same-values _ values code refl same) called in
+      let here : call_address linked "exit" ≡ start.registers.pc = some-injective _ _ (sym entry ∙ own.0) in
+      let is_code : first.register Rdi % 256 ≡ code % 256 = omega only (
+          read_u8 (Described known) known.memory _ supplied.is_for_target code (first.register Rdi) own.1.has_arguments.0) in
+      (refl, code, refl,
+        asks-at-once supplied region known start is_region has_kernel (λ _. Unit)
+          (finds-service {interface = interface} build {pieces = pieces} has_kernel start.registers Piece.exits
+              (ap pieces (sym here) ∙ is_there)
+            ∙ ap (λ status. some (ends_process (exited status))) is_code)
+          tt)
+
+  -- What the routine is called with is what MIR passes, or its first six.
+  pub exit-does : (operands values : List Value)
+      → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+      → build.host.image.entry exits ≡ some (call_address linked "exit")
+      → pieces (call_address linked "exit") ≡ some Piece.exits
+      → IsCalledAs exits values
+      → DoesCall build region known exits values start "exit" operands exit_group
+  exit-does operands values same entry is_there called =
+      (λ _ never. cc only never,
+        λ _ _ _. (λ _ never. cc only never,
+          λ _ footprint _ found.
+            inl (refl, ends values (which-exit operands footprint found) same entry is_there called)))

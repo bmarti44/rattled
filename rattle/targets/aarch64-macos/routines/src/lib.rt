@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that macOS's routines for calls, for waits and for wakes do what MIR asks of them: their part of `Stubs`, as
+//! threads' machine takes it. There is no Rattle code, and only a compiler for macOS needs it.
+
+#![total]
