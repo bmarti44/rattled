@@ -361,10 +361,13 @@ esac
     def test_the_libraries_that_we_ship(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            for place, mounts in {"a/upper": {"it": "../../b/lower"}, "a/tests/one": {}, "b/lower": {}}.items():
+            places = {"a/upper": {"it": "../../b/lower"}, "a/tests/one": {}, "a/macos": {}, "b/lower": {}}
+            for place, mounts in places.items():
                 (root / place).mkdir(parents=True)
                 said = {"name": Path(place).name, "mounts": mounts}
                 (root / place / "antt-project.json").write_text(json.dumps(said))
+            (root / "a/upper/BUILD.bazel").write_text('deps = ["//targets/x86_64-linux:target"]')
+            (root / "a/macos/BUILD.bazel").write_text('deps = ["//targets/aarch64-macos:target"]')
             own, ordered = second_reading.libraries(root, ["a"])
             forgotten = [second_reading.read_by_none(root, groups) for groups in ({"one": ["a"]}, {"one": ["a"], "two": ["b"]})]
         self.assertEqual([it.name for it in own], ["upper"])

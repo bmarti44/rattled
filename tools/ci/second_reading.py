@@ -16,6 +16,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,8 @@ GROUPS = {
     "reference": ["rattle/reference"],
 }
 NOT_SHIPPED = {"tests", "example", "examples", "universes"}
+# Each target's library is mounted as `targets/chosen`, which is x86-64's here. So one that names another isn't read.
+ANOTHERS = re.compile(r'"//targets/(?!x86_64-linux:)[\w-]+:target"')
 LIMITS = {"RattleMiniProof": ["--step-limit", "400000000000", "--memory-limit", "256GiB"]}  # as in reference/check.sh
 
 Library = collections.namedtuple("Library", "folder name source below")
@@ -44,13 +47,18 @@ def library(folder):
     return Library(folder, said["name"], said.get("src", "src"), below)
 
 
+def is_anothers(folder):
+    build = folder / "BUILD.bazel"
+    return build.exists() and bool(ANOTHERS.search(build.read_text(encoding="utf-8")))
+
+
 def libraries(root, tops):
     """The libraries in these folders, and in a list of its own with all that they mount, lower ones first."""
     own = [
         file.parent.resolve()
         for top in tops
         for file in sorted((root / top).rglob("antt-project.json"))
-        if "antt.lib" not in file.parts and not NOT_SHIPPED & set(file.relative_to(root).parts)
+        if "antt.lib" not in file.parts and not NOT_SHIPPED & set(file.relative_to(root).parts) and not is_anothers(file.parent)
     ]
     found, ordered = {}, []
 
@@ -143,6 +151,9 @@ def main(antt, out):
     (ROOT / "x86-model/antt.lib").unlink(missing_ok=True)
     (ROOT / "x86-model/antt.lib").symlink_to(ROOT / "antt/lib")
     subprocess.run(["rattle/bootstrap/mounts/generate.sh"], cwd=ROOT, check=True)
+    tops = [ROOT / top for some in GROUPS.values() for top in some]
+    others = {it.parent for top in tops for it in top.rglob("antt-project.json") if is_anothers(it.parent)}
+    print("Not read, since they are for another target:", *sorted(it.relative_to(ROOT) for it in others), sep="\n  ")
     if forgotten := read_by_none(ROOT, GROUPS):
         print("These are loaded, and in no group that is read twice:", *forgotten, sep="\n  ")
         return 2
