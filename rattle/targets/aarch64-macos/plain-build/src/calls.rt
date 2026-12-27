@@ -1,0 +1,118 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which system calls a proved program may name on macOS, and whether it may start a thread. The model of a macOS process
+//! has no threads yet, and none of the calls whose buffers are in a list.
+
+ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
+ghost { from Rattle.mir.specs.Meaning use name_of };
+ghost { from RattleLemmas.Tests use IsTrue };
+
+/// The proof looks each of them up in the logic's table.
+const SERVED: &[&str] = &[
+    "report",
+    "exit",
+    "read",
+    "write",
+    "pread",
+    "pwrite",
+    "openat",
+    "close",
+    "lseek",
+    "fstat",
+    "fstatat",
+    "fsync",
+    "ftruncate",
+    "flock",
+    "fchmod",
+    "fchmodat",
+    "fchown",
+    "fchownat",
+    "futimens",
+    "utimensat",
+    "mkdirat",
+    "unlinkat",
+    "renameat",
+    "renameatx_np",
+    "linkat",
+    "symlinkat",
+    "readlinkat",
+    "fchdir",
+    "chdir",
+    "getattrlistbulk",
+    "fcntl_getfd",
+    "fcntl_setfd",
+    "fcntl_getfl",
+    "fcntl_getpath",
+    "fcntl_fullfsync",
+    "fcntl_dupfd_cloexec",
+    "ioctl_tiocgeta",
+    "ioctl_fionbio",
+    "pipe",
+    "poll",
+    "kqueue",
+    "kevent",
+    "kevent_change",
+    "socket",
+    "socketpair",
+    "bind",
+    "connect",
+    "listen",
+    "accept",
+    "getsockname",
+    "getpeername",
+    "shutdown",
+    "recvfrom",
+    "sendto",
+    "getsockopt_error",
+    "getsockopt_broadcast",
+    "getsockopt_rcvtimeo",
+    "getsockopt_sndtimeo",
+    "getsockopt_nodelay",
+    "getsockopt_ip_ttl",
+    "getsockopt_ip_multicast_ttl",
+    "getsockopt_ip_multicast_loop",
+    "getsockopt_ipv6_multicast_loop",
+    "setsockopt_reuseaddr",
+    "setsockopt_broadcast",
+    "setsockopt_nosigpipe",
+    "setsockopt_rcvtimeo",
+    "setsockopt_sndtimeo",
+    "setsockopt_nodelay",
+    "setsockopt_ip_ttl",
+    "setsockopt_ip_multicast_ttl",
+    "setsockopt_ip_multicast_loop",
+    "setsockopt_ip_add_membership",
+    "setsockopt_ip_drop_membership",
+    "setsockopt_ipv6_v6only",
+    "setsockopt_ipv6_multicast_loop",
+    "setsockopt_ipv6_add_membership",
+    "setsockopt_ipv6_drop_membership",
+    "getentropy",
+    "clock_gettime",
+    "nanosleep",
+    "getpid",
+    "getuid",
+    "sysconf",
+    "proc_pidpath",
+    "waitpid",
+    "kill_sigkill",
+    "sigprocmask_block",
+];
+
+pub(crate) fn is_served(name: &[u8]) -> bool
+    ensures { IsTrue result → serves (name_of name.now) ≡ true }
+{
+    for served in SERVED {
+        if served.as_bytes() == name {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn may_spawn() -> bool
+    ensures { result ≡ starts_threads }
+{
+    false
+}

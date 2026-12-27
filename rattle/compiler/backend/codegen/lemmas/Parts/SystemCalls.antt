@@ -1,13 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the condition on its calls also says that it may start threads.
+-- Changed by the Rattled project: the condition on its calls also says that it may start threads, and is for any names.
 
 -- Collecting the system calls that some MIR names.
 
+from Prim.Native.String use String
 from Rattle.codegen.specs.Files use Origin
 from Rattle.codegen.specs.Internal.Index use Every
 from Rattle.codegen.specs.Internal.SystemCalls use
-    Gains, HasCalls, IsWithin, SuitsBody, SuitsOrigin, Wanted, by_name, suits_statement
+    Gains, HasCalls, IsWithin, SuitsOrigin, Wanted, own_calls_only
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Items use enter, function_of, written_function_of
 from Rattle.mir.specs.Types.Items.ItemEntry use Entry
@@ -22,7 +23,7 @@ from RattleLanguage.Options use all
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use Arms, Body, Statement, skip, ◌⨾◌
 from RattleLemmas.Quantifiers use AllZip
-from std.Bool use true, ◌&&◌
+from std.Bool use Bool, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
@@ -43,18 +44,18 @@ gains_both first second both = record {
         (second.adds last within);
 }
 
-mod _ (wanted : Wanted) where
+mod _ (may_call : (name : String) → Bool) (may_spawn : Bool) where
   mutual
     pub suits_all : (body : Body) (after : List Statement)
-        → all (suits_statement wanted) (all_in_body body after)
-          ≡ (calls_only (by_name wanted) true body && all (suits_statement wanted) after)
+        → all (own_calls_only may_call may_spawn) (all_in_body body after)
+          ≡ (calls_only may_call may_spawn body && all (own_calls_only may_call may_spawn) after)
     suits_all skip _ = refl
     suits_all (first ⨾ rest) after =
         grind_qf only (in_statement first (all_in_body rest after), suits_all rest after)
 
     in_statement : (it : Statement) (after : List Statement)
-        → all (suits_statement wanted) (it ∷ all_in_statement it after)
-          ≡ (statement_calls_only (by_name wanted) true it && all (suits_statement wanted) after)
+        → all (own_calls_only may_call may_spawn) (it ∷ all_in_statement it after)
+          ≡ (statement_calls_only may_call may_spawn it && all (own_calls_only may_call may_spawn) after)
     in_statement (Mir.with_storage _ _ body) after = suits_all body after
     in_statement (Mir.with_witness _ _ _ _ body) after = suits_all body after
     in_statement (Statement.cond _ on_true on_false) after =
@@ -65,21 +66,22 @@ mod _ (wanted : Wanted) where
     in_statement _ _ = refl
 
     in_arms : (arms : Arms) (after : List Statement)
-        → all (suits_statement wanted) (all_in_arms arms after)
-          ≡ (arms_call_only (by_name wanted) true arms && all (suits_statement wanted) after)
+        → all (own_calls_only may_call may_spawn) (all_in_arms arms after)
+          ≡ (arms_call_only may_call may_spawn arms && all (own_calls_only may_call may_spawn) after)
     in_arms (Mir.arm _ body rest) after =
         grind_qf only (suits_all body (all_in_arms rest after), in_arms rest after)
     in_arms (Mir.otherwise body) after = suits_all body after
 
   suits_entered : (entry : Entry) (f : Mir.Function)
-      → SuitsBody f.body wanted
-      → SuitsBody (enter entry f).body wanted
+      → calls_only may_call may_spawn f.body ≡ true
+      → calls_only may_call may_spawn (enter entry f).body ≡ true
   suits_entered Entry-variants.Start _ suits = suits
   suits_entered (Entry-variants.Resume _ _ count) f suits =
-      grind_qf only (entries_call_only (by_name wanted) true f.body count suits)
+      grind_qf only (entries_call_only may_call may_spawn f.body count suits)
 
   pub suits_function :
-      (it : Function) → SuitsBody (body_of it.body) wanted → SuitsBody (function_of it).body wanted
+      (it : Function) → calls_only may_call may_spawn (body_of it.body) ≡ true
+      → calls_only may_call may_spawn (function_of it).body ≡ true
   suits_function it = suits_entered it.entry (written_function_of it)
 
 pub all_suit : (last : Wanted) (origins : List Origin) (found : List Calls)

@@ -1,12 +1,25 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What the calls of the system do that programs are compiled for, which is macOS.
+-- The system that programs are compiled for, which is macOS: what its calls do, and which programs the proof of a build
+-- takes. The model of a macOS process has no threads yet, and not every call.
 
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall
-from RattleMacos.SystemCalls use macos_calls
+from RattleLanguage.Options use any
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use macos_calls, same_name
+from std.Bool use Bool, false, ◌||◌
 from std.Option use Option
 
 abbrev pub the_calls : (name : String) → Option SystemCall
 the_calls = macos_calls
+
+-- Whether a program may name this call: a row of the table, a panic's message, or the exit.
+abbrev pub is_served : (name : String) → Bool
+is_served name =
+    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) rows
+
+-- Whether a program may start a thread.
+abbrev pub may_spawn : Bool
+may_spawn = false

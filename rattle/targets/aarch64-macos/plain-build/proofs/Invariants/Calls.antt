@@ -1,0 +1,12 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.plain_build.crate.given {𝓁} as goal
+
+abbrev pub calls-is_served : goal.calls-is_served-given {0}
+calls-is_served = record {
+  loop-served = λ now. loops.Counted now.served-iterator-initial now.served-iterator λ _. Unit;
+}

@@ -1,0 +1,38 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Served {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Internal.Index use Every
+from Rattle.codegen.specs.Internal.SystemCalls use own_calls_only
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.mir.specs.Left use all_left
+use Rattle.plain_build.crate.given {𝓁} as goal
+from Rattle.plain_build.specs.Internal use AsksOnlyServed
+from RattleLanguage.Options use all
+from native.List use take
+from std.Bool use true
+from std.Path use ◌≡◌
+
+abbrev pub served-check : goal.served-check-given {0}
+served-check = record {
+  loop-unit = λ now.
+      loops.Counted now.unit-iterator-initial now.unit-iterator λ unit-index.
+        Every (λ (it : Crate). Every AsksOnlyServed it.functions) (take unit-index now.units.now);
+}
+
+abbrev pub served-check_functions : goal.served-check_functions-given {0}
+served-check_functions = record {
+  loop-function = λ now.
+      loops.Counted now.function-iterator-initial now.function-iterator λ function-index.
+        Every AsksOnlyServed (take function-index now.functions.now);
+}
+
+abbrev pub served-check_function : goal.served-check_function-given {0}
+served-check_function = record {
+  loop-statement = λ now.
+      all (own_calls_only is_served may_spawn) (all_left now.statement-iterator) ≡ true
+      → AsksOnlyServed now.function.now;
+}

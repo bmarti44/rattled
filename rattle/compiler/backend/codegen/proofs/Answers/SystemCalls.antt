@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `suits_all` is for any names.
 
 from RattleGenerated.Prelude use ThisTarget
 mod SystemCalls {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌
 use Rattle.codegen.crate.needs {𝓁} as goal
 from Rattle.codegen.specs.Internal.Index use Every
-from Rattle.codegen.specs.Internal.SystemCalls use HasCalls, IsWithin
+from Rattle.codegen.specs.Internal.SystemCalls use HasCalls, IsWithin, by_name
 from Rattle.codegen.specs.Lemmas.Joining use every_last
 from Rattle.codegen.specs.Lemmas.Lists use seen_next
 from Rattle.codegen.specs.Lemmas.Parts.SystemCalls use
@@ -27,7 +28,7 @@ from std.Path use refl, subst, ◌≡◌
 
 pub system_calls-add_body-loop-statement-init : goal.system_calls-add_body-loop-statement-init-goal
 system_calls-add_body-loop-statement-init known = gains_nothing λ last each.
-    grind_qf only (each, suits_all last (body_of known.args.body) [], known.new.ensures.value)
+    grind_qf only (each, suits_all (by_name last) true (body_of known.args.body) [], known.new.ensures.value)
 
 pub system_calls-add_functions-loop-function-preserved :
     goal.system_calls-add_functions-loop-function-preserved-goal

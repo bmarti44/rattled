@@ -1,0 +1,55 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.linked.specs.Calls use is_served
+from Rattle.mir.specs.Meaning use name_of
+use Rattle.plain_build.crate.needs {𝓁} as goal
+from Rattle.plain_build.crate.contracts use calls-SERVED-value
+from RattleLanguage.Options use all
+from RattleOwnership.References use RefValue
+from native.List use get_or, length
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev is_known : RefValue (List ℕ) → Bool
+is_known text = is_served (name_of text.now)
+
+at_index : {A : Type 0} (test : A → Bool) (items : List A) (index : ℕ) (other : A)
+    → all test items ≡ true
+    → index < length items
+    → test (get_or items index other) ≡ true
+at_index _ [] _ _ _ inside = absurd omega
+at_index _ (_ ∷ _) zero _ each _ = grind_qf only each
+at_index test (_ ∷ rest) (suc index) other each inside =
+    at_index test rest index other (grind_qf only each) omega
+
+-- The logic's table has each of them.
+all_known : all is_known (calls-SERVED-value {𝓁}).now ≡ true
+all_known = refl
+
+pub calls-is_served-returns-then-eq : goal.calls-is_served-returns-then-eq-goal
+calls-is_served-returns-then-eq known = λ _.
+    let same : known.into_iter.result ≡ (calls-SERVED-value {𝓁}).now = grind_qf in
+    let loop = known.loop-served.invariant in
+    let steps : known.loop-served.served-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let served = known.in-Some.field-0.now in
+    let item = loops.counted_item loop same steps served in
+    let is : is_known served ≡ true =
+      subst (λ text. is_known text ≡ true) (sym item)
+        (at_index is_known (calls-SERVED-value {𝓁}).now loop.index served all_known (loops.counted_inside loop same steps)) in
+    let equal : known.as_bytes.result.now ≡ known.args.name.now =
+      (same_bytes known.as_bytes.result.now known.args.name.now).0 (sym known.eq.ensures.value ∙ known.if-eq.is) in
+    subst (λ bytes. is_served (name_of bytes) ≡ true) (sym known.as_bytes.ensures.same ∙ equal) is
+
+pub calls-is_served-loop-served-preserved : goal.calls-is_served-loop-served-preserved-goal
+calls-is_served-loop-served-preserved known =
+    let steps : known.loop-served.served-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step known.loop-served.invariant steps tt

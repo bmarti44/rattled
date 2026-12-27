@@ -1,0 +1,67 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Tests that a program makes only the system calls that the target's file lists, and starts a thread only if that
+//! allows it.
+
+ghost { from Rattle.codegen.specs.Crate use Crate };
+ghost { from Rattle.codegen.specs.Internal.Index use Every };
+ghost { from Rattle.codegen.specs.Internal.SystemCalls use own_calls_only };
+ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
+ghost { from Rattle.mir.specs.Bodies use statement_of };
+ghost { from Rattle.plain_build.specs.Internal use AsksOnlyServed };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from RattleLemmas.Tests use IsTrue };
+
+use crate::{Refused, calls};
+use codegen::{Named, Unit};
+use mir::{AllStatements, Intrinsic, PackedFunction, Rvalue, Statement};
+
+/// Fails at the first function that does.
+pub(crate) fn check(units: &[Unit]) -> Result<(), Refused>
+    ensures { IfOk result λ _. Every (λ (it : Crate). Every AsksOnlyServed it.functions) units.now }
+{
+    for unit in units {
+        check_functions(unit.functions())?;
+    }
+    Ok(())
+}
+
+fn check_functions(functions: &[Named<PackedFunction>]) -> Result<(), Refused>
+    ensures { IfOk result λ _. Every AsksOnlyServed functions.now }
+{
+    for function in functions {
+        check_function(function)?;
+    }
+    Ok(())
+}
+
+fn check_function(function: &Named<PackedFunction>) -> Result<(), Refused>
+    ensures { IfOk result λ _. AsksOnlyServed function.now }
+{
+    for statement in AllStatements::new(function.item().get().body) {
+        if !is_covered(&statement) {
+            return Err(refused(function, &statement));
+        }
+    }
+    Ok(())
+}
+
+fn is_covered(statement: &Statement<'_>) -> bool
+    ensures { IsTrue result → own_calls_only serves starts_threads (statement_of statement.now) ≡ true }
+{
+    match statement {
+        Statement::Assign(_, Rvalue::Intrinsic(Intrinsic::SystemCall(call), _)) => calls::is_served(call.name()),
+        Statement::Assign(_, Rvalue::Intrinsic(Intrinsic::Spawn, _)) => calls::may_spawn(),
+        _ => true,
+    }
+}
+
+fn refused(function: &Named<PackedFunction>, statement: &Statement<'_>) -> Refused {
+    let name = function.name().clone();
+    if let Statement::Assign(_, Rvalue::Intrinsic(Intrinsic::SystemCall(call), _)) = statement {
+        let text = std::str::from_utf8(call.name()).unwrap_or("?");
+        return Refused::Call(name, String::from(text));
+    }
+    Refused::Thread(name)
+}

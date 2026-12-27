@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contracts inside the crate say.
+
+from Rattle.codegen.types use unit-Named as Named
+from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from RattleInstances.Calls use calls_only
+from std.Bool use true
+from std.Path use ◌≡◌
+
+abbrev pub AsksOnlyServed : Named Function → Type 0
+AsksOnlyServed it = calls_only is_served may_spawn (body_of it.item.body) ≡ true

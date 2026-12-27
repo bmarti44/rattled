@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The one file of `plain_build` that differs for macOS: which system calls a proved program may name.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/backend/build/plain:plain_build")

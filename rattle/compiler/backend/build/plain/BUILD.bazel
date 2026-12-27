@@ -1,0 +1,40 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: modelled on the crate `backend` above it, with pruning as its only pass.
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# `..` is the build for x86-64 Linux, and its proof stands on Linux's process. This one is for a target whose proof can't
+# use that: ARM64, on Linux and on macOS. So nothing here may lead to `refinement/linux`, or to the crates whose theorems
+# are about Linux's process: `passes/prune/linux`, and the `executable` crates of `passes/atomics`, `passes/recursion`,
+# `passes/statics`, `passes/common` and `passes/quick-specialize`. That leaves out every pass but pruning.
+rattle_library(
+    name = "plain_build",
+    macos = "//targets/aarch64-macos/plain-build",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:logic",
+    threads = 8,
+    deps = [
+        "//compiler/backend/build/lanes",
+        "//compiler/backend/codegen",
+        "//compiler/backend/codegen/common/linked",
+        "//compiler/backend/passes/prune/executable:pruned",
+        "//compiler/backend/passes/prune/pass:pruning",
+        "//compiler/backend/runtime",
+        "//compiler/base",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/limits",
+        "//compiler/mir",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "plain_build_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":plain_build",
+)

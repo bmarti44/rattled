@@ -1,0 +1,50 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Root {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
+from Prim use search
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+use Rattle.plain_build.crate.needs {𝓁} as goal
+from Rattle.plain_build.specs.Builds use AreBytes
+from Rattle.plain_build.specs.Lemmas.Served use program_asks_only_served
+from Rattle.pruned.specs.Lemmas.Crates use are_pruned
+from RattleLemmas.Proofs.Rules use bounds as rules
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+all_bytes : (bytes : List ℕ)
+    → ((index byte : ℕ) → get_elem? bytes index ≡ bridge.some byte → byte < 256)
+    → AreBytes bytes
+all_bytes [] _ _ = omega
+all_bytes (first ∷ _) each zero = each 0 first refl
+all_bytes (_ ∷ rest) each (suc index) = all_bytes rest (λ index. each (suc index)) index
+
+pub build-returns : goal.build-returns-goal
+build-returns known = elim known.match-link.branch [
+  | inl way ↦
+      let prunes = rw known.in-Ok.is at known.prune.ensures.prunes in
+      let served = rw known.in_ok-check.is at known.check.ensures.value in
+      let built = rw way.in-Ok-link.is at known.link.ensures.value in
+      let same = known.as_slice-units.ensures.value in
+      rw way.value-is (record {
+        new = _;
+        is_pruned = are_pruned known.args.limits known.args.crates.now _ known.args.main (rw (← same) at prunes);
+        asks_only_served = program_asks_only_served known.args.limits _ served;
+        is_built = built.1;
+        are_bytes = built.0;
+      })
+  | inr way ↦ grind_qf
+]
+
+pub link-returns : goal.link-returns-goal
+link-returns known =
+    let copied : known.to_vec.result ≡ known.in_ok-bytes.field-0.now = search rules in
+    (all_bytes known.to_vec.result known.to_vec.range-facts.1,
+     rw copied (
+       (rw known.in_ok-bytes.is at known.executable_for-bytes.ensures.value) _ (
+         (rw known.in_ok-linked.is at known.link_pieces-linked.ensures.value)
+           (rw known.in_ok-pieces.is at known.whole_program-pieces.ensures.value))))

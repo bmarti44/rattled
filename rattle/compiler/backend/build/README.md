@@ -1,5 +1,7 @@
 # Building an executable
 
+<!-- Changed by the Rattled project: the table names `plain/`. -->
+
 `build` takes proved crates to an executable that `IsBuiltFrom` them. A `Config` picks its stages, and the theorem (`specs/Build.antt`) holds for every choice. Dev, the default, and O3 are presets. With no verdict, only `rattle build -O3` calls it. The other builds compile objects (`objects`), which no theorem covers.
 
 | Stage | Dev | O3 |
@@ -32,6 +34,7 @@ O3 can also run a crate at a time (`src/steps.rt`). Each crate is rewritten, fol
 | `../passes/common/evidence/`, `lanes/` | Carry a fact out of a thread, and compile on several threads, which take the largest parts first |
 | `specializing/` | A dev build's stage, which specializes and compiles each function at once |
 | `objects/` | Compiles a crate at a time, with no theorem |
+| `plain/` | The build of a proved program for a target that isn't Linux: it only prunes, and takes the baseline generator |
 | `src/` | `Config` and `build` |
 | `tests/executables/` | Bounds on how much is changed and on the code's size, and runs |
 

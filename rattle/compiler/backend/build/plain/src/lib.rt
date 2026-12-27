@@ -1,0 +1,81 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The build of a proved program for a target that isn't Linux. It drops what `main` can't reach, tests which system
+//! calls are left, compiles the rest without optimizing, links it, and compares the result with the program. It names no
+//! system: the target's files say what its calls are. No theorem says yet what such an executable does as a process.
+
+#![targets("64-bit")]
+#![total(derives)]
+#![never_panics]
+
+ghost { from Rattle.codegen.specs.Program use IsBuiltFrom, code_of };
+ghost { from Rattle.plain_build.specs.Builds use AreBytes, Builds };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from std.List use map };
+
+mod calls;
+mod served;
+
+use base::{ItemId, Name};
+use codegen::{BuildError, NoBackend, Unit};
+use lanes::context;
+use limits::CompilationConfig;
+use pool::Pool;
+use runtime::RuntimeConfig;
+
+/// Why there is no such build.
+#[derive(Drop)]
+pub enum Refused {
+    Build(BuildError),
+    /// This function makes this system call, which the target's file doesn't list.
+    Call(Name, String),
+    /// This function starts a thread, which the target's file doesn't allow.
+    Thread(Name),
+}
+
+/// Links an executable of the program. It has no code but the crates' own.
+pub fn build<level l>(
+    crates: &[Unit],
+    main: ItemId,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Vec<u8>, Refused>
+where
+    l >= 1,
+    logic l
+    ensures { IfOk result (Builds limits config (map code_of crates.now) main) }
+{
+    let kept = match pruning::prune(crates, main, pool) {
+        Ok(kept) => kept,
+        Err(same) => return Err(Refused::Build(BuildError::SameId(same.0))),
+    };
+    let units = kept.as_slice();
+    served::check(units)?;
+    match link(units, main, limits, config, pool) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => Err(Refused::Build(error)),
+    }
+}
+
+fn link<level l>(
+    units: &[Unit],
+    main: ItemId,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Vec<u8>, BuildError>
+where
+    l >= 1,
+    logic l
+    ensures { IfOk result λ it. AreBytes it × IsBuiltFrom limits config (map code_of units.now) main it }
+{
+    let parts = lanes::parts_of(units);
+    let context = context::of_units(units, limits, pool);
+    let mut backends: Vec<NoBackend> = Vec::new();
+    let pieces = lanes::whole_program(&parts, &[], &context, &mut backends, pool)?;
+    let linked = codegen::link_pieces(pieces, main, limits, config, pool)?;
+    let bytes = codegen::executable_for(units, main, limits, &linked)?;
+    Ok(bytes.to_vec())
+}

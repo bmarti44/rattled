@@ -1,0 +1,7 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+mod invariants {𝓁} where
+pub mod Served
+pub from Rattle.plain_build.crate.invariants.Served {𝓁} use
+    served-check, served-check_function, served-check_functions

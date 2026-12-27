@@ -34,9 +34,12 @@ pub record Gains (old new : Calls) (Then : Wanted → Type 0) : Type 0 where
   pub adds : (last : Wanted) → IsWithin (wanted_by new) last → Then last
 
 -- This ignores the bodies inside it.
+abbrev pub own_calls_only : (may_call : (name : String) → Bool) (may_spawn : Bool) → Statement → Bool
+own_calls_only may_call may_spawn (assign _ rvalue) = rvalue_calls_only may_call may_spawn rvalue
+own_calls_only _ _ _ = true
+
 abbrev pub suits_statement : Wanted → Statement → Bool
-suits_statement wanted (assign _ rvalue) = rvalue_calls_only (by_name wanted) true rvalue
-suits_statement _ _ = true
+suits_statement wanted = own_calls_only (by_name wanted) true
 
 abbrev pub SuitsBody : Body → Wanted → Type 0
 SuitsBody body wanted = calls_only (by_name wanted) true body ≡ true

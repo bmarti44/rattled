@@ -152,7 +152,7 @@ mod _ (limits : CompilationConfig) (config : RuntimeConfig) (sides : Sides)
         (suits.each cover.origin cover.fits.is_listed).each cover.compiled.own
           cover.compiled.is_listed in
       subst (λ (entry : ℕ × Mir.Function). SuitsBody (entry.1).body wanted) (sym same)
-        (suits_function wanted it.item
+        (suits_function (by_name wanted) true it.item
           (as_same (λ _ item. SuitsBody (body_of item.body) wanted) cover.compiled own))
 
   runs_with :

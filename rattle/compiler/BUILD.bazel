@@ -11,6 +11,12 @@ _MACOS = select({
     "//conditions:default": {},
 })
 
+# The chip's model. x86-64's is in every logic of the backend.
+_ARM64 = select({
+    "//targets:arm64": {"//targets/cpu/arm64/model": "Arm64"},
+    "//conditions:default": {},
+})
+
 rattle_logic(
     name = "front_logic",
     tags = ["manual"],
@@ -59,10 +65,7 @@ rattle_logic(
     name = "backend_logic",
     tags = ["manual"],
     # In the order that the logic of //targets/cpu/arm64/theory has, whose files the generator's proofs use.
-    libraries = _BACKEND | _MACOS | select({
-        "//targets:arm64": {"//targets/cpu/arm64/model": "Arm64"},
-        "//conditions:default": {},
-    }),
+    libraries = _BACKEND | _MACOS | _ARM64,
     visibility = ["//visibility:public"],
 )
 
@@ -99,7 +102,7 @@ rattle_logic(
         "//compiler/backend/refinement/model/execution": "RattleX86Execution",
         "//compiler/backend/refinement/model/instructions": "RattleX86Instructions",
         "//compiler/backend/refinement/model/process": "RattleX86Process",
-    } | _MACOS,
+    } | _MACOS | _ARM64,
     visibility = ["//visibility:public"],
 )
 
@@ -166,6 +169,7 @@ test_suite(
         "//compiler/backend/build/lanes/tests:lanes_tests_test",
         "//compiler/backend/build/lanes:lanes_test",
         "//compiler/backend/build/objects:objects_test",
+        "//compiler/backend/build/plain:plain_build_test",
         "//compiler/backend/build/specializing:specializing_test",
         "//compiler/backend/build/theory/tests:rewrite_tests_test",
         "//compiler/backend/build/theory:rewrite_theory_test",
@@ -560,6 +564,7 @@ sh_test(
         "//compiler/backend/build/lanes:lanes_files",
         "//compiler/backend/build/lanes/tests:lanes_tests_files",
         "//compiler/backend/build/objects:objects_files",
+        "//compiler/backend/build/plain:plain_build_files",
         "//compiler/backend/build/specializing:specializing_files",
         "//compiler/backend/build/specializing/tests:specializing_tests_files",
         "//compiler/backend/build/theory:rewrite_theory_files",

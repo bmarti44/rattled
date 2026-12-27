@@ -1,12 +1,22 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What the calls of the system do that programs are compiled for. macOS has a file of its own.
+-- The system that programs are compiled for: what its calls do, and which programs the proof of an ARM64 build takes. macOS
+-- has a file of its own.
 
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall
 from RattleLinux.SystemCalls use linux_calls
+from std.Bool use Bool, true
 from std.Option use Option
 
 abbrev pub the_calls : (name : String) → Option SystemCall
 the_calls = linux_calls
+
+-- Whether a program may name this call. `backend/build/plain` refuses one that names another.
+abbrev pub is_served : (name : String) → Bool
+is_served _ = true
+
+-- Whether a program may start a thread.
+abbrev pub may_spawn : Bool
+may_spawn = true
