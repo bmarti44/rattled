@@ -13,6 +13,7 @@ from Rattle.arm64_backed.specs.Lemmas.Backed use
 from Rattle.arm64_backed.specs.Lemmas.ByArm64 use backed
 from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runtime, needed, room-fits
 from Rattle.arm64_linking.specs.Objects use FitsBackend
+from Rattle.arm64_linux_backed.specs.Lemmas.Regions use regions-fit
 from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
 from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
@@ -24,6 +25,7 @@ from Rattle.linux_kernel.specs.Kernel use linux_kernel
 from Rattle.linux_kernel.specs.Lemmas.Finding use same-kernel
 from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_routines.specs.Lemmas.Refusals use rows_ignore_trace
+from Rattle.runtime_routines.specs.Layout use region_size_for
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
 from Rattle.x64_refinement.specs.Interface use abi_for
 use RattleBehavior.Behavior
@@ -33,7 +35,7 @@ from RattleLanguage.Bytes use Range
 from RattleLinux.SystemCalls use linux_calls
 from RattleThreads.Start use no_pages
 from std.List use List
-from std.Path use ap, sym, ◌≡◌
+from std.Path use ap, refl, sym, ◌≡◌
 
 -- Linux finds a service by the words that are at the instruction, so its kernel depends on the image.
 abbrev pub linux_by : KernelFor → System
@@ -42,6 +44,9 @@ linux_by kernel = record {
   kernel = kernel;
   ignores_trace = rows_ignore_trace;
   above = 0;
+  region_size_for = region_size_for;
+  regions_fit = regions-fit;
+  has_default = λ _ _. refl;
 }
 
 -- With one thread.

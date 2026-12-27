@@ -59,7 +59,7 @@ mod _ (mapped : Mapped) (space : Space) (is_space : IsSpace mapped space) (symbo
       none_there (host.image.bytes address) λ found.
         false≢true (sym has_none ∙ has_byte_too is_part address found)
 
-  pub has_regions : reserved_stack source.program < 2 ^ 31
+  unfoldable pub has_regions : reserved_stack source.program < 2 ^ 31
       → region_with space.stack_size (locals_size (linked_of mapped) + reserved_stack source.program + 16)
         ≡ region_size 0
       → HasRegions (linked_of mapped) (build_of mapped host region_size source)

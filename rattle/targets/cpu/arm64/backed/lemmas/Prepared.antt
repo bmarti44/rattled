@@ -11,7 +11,6 @@ from Rattle.arm64_backed.specs.Lemmas.Backed use
 from Rattle.arm64_backed.specs.Lemmas.MakingTables use makes_tables
 use Rattle.arm64_backed.specs.Lemmas.OfArm64 as OfArm64
 from Rattle.arm64_backed.specs.Lemmas.OfArm64 use IsSameImage
-from Rattle.arm64_backed.specs.Lemmas.Regions use region_size_for
 use Rattle.arm64_backed.specs.Lemmas.Statics as Statics
 from Rattle.arm64_linking.specs.Lemmas.Tables use image_in, setting_at, symbols_in
 use Rattle.arm64_linking.specs.Mapped as Layout
@@ -208,7 +207,7 @@ mod _ {system : System} {mapped : Mapped} {loading : Loading.Image mapped.object
     own_arm64 = arm64 space is_space
 
     abbrev region_size : (asked : ℕ) → ℕ
-    region_size = region_size_for space.stack_size (least_size source mapped)
+    region_size = system.region_size_for space.stack_size (least_size source mapped)
 
     -- The stack that `main` gets.
     abbrev pub own_stack : Stack

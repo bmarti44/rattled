@@ -8,6 +8,7 @@ from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, Hol
 from Rattle.arm64_loading.specs.Image use Image
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, System
+from Rattle.arm64_backed.specs.Lemmas.Descriptors use has-descriptors
 from Rattle.arm64_backed.specs.Lemmas.OfArm64 use
     IsSameImage, arm64_mapped, code_is_same, has_settings_too, is_part, text_is_same
 from Rattle.arm64_backed.specs.Lemmas.Backend use
@@ -49,5 +50,6 @@ mod _ (system : System) {mapped : Mapped} {image : Image mapped.objects} {can : 
         names_calls = names_calls same source choices code fits;
         is_for_target = fits.is_for_x86;
         has_calls = has_calls;
+        has_descriptors = λ _ is_space. has-descriptors same source choices code fits is_space;
         implements = λ _ is_space. implements same source choices code fits is_space foreign;
       }
