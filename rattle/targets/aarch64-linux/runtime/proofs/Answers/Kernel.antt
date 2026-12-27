@@ -9,15 +9,20 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.assembler.specs.Encoding use code_bytes
 from Rattle.assembler.specs.Lemmas.Appends use code_bytes-append, length-code_bytes, weaken, ◌▸◌
 from Rattle.assembler.specs.Lemmas.Words use length-words
+from Rattle.core.specs.Traits.Cmp use text_eq
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Bytes use little_endian-4
+from Rattle.runtime.crate.contracts use calls-CALLS-value, kernel-NAMES-value
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Kernel use number_in, same
+from Rattle.runtime.specs.Kernel use calls_by, number_in, same
+from RattleLanguage.Options use all, any
+from RattleOwnership.References use RefValue
 from native.List use length
-from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
 
@@ -97,3 +102,12 @@ kernel-has_call-loop-known-preserved known =
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step known-loop known-steps grind_qf
+
+-- A call that a program may name has a number for which there is an answer, and doesn't end at a `brk`.
+abbrev has_answer : RefValue (List ℕ) → Bool
+has_answer name =
+    any (λ call. text_eq call.0.now name.now && calls_by (λ _ _ _ _. true) false call.1) (calls-CALLS-value {𝓁}).now
+
+pub each_name_has_an_answer : all has_answer (kernel-NAMES-value {𝓁}).now ≡ true
+unfolding same
+each_name_has_an_answer = refl

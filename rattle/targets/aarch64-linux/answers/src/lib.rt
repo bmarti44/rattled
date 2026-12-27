@@ -1,0 +1,6 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the processor makes of the words by which the runtime answers a call on ARM64 Linux.
+
+#![total]

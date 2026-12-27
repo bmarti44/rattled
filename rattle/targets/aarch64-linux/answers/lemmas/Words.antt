@@ -1,0 +1,64 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The processor's model knows each word by which the runtime answers a call. A word that it doesn't know has no meaning, so
+-- nothing could be proved of a program that reaches it.
+
+from Arm64.Decode use decode, decode_more
+from Arm64.Richer use decode_richer, logical_constant, repeated
+from Prim.Native.Nat use ℕ
+from Rattle.runtime.specs.Kernel use asking, calls_by, enter, in_order, leave, number_in, same
+from RattleLanguage.Options use all
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- `svc` is for the system to answer, so the processor's model has no meaning for it.
+abbrev is_known : (word : ℕ) → Bool
+is_known word = eqb word 0xD400_0001 || elim (decode word) [ some _ ↦ true | none ↦ false ]
+
+abbrev are_known : (own : ℕ) (first more after : List ℕ) → Bool
+are_known own first more after = all (all is_known) [ enter, first, more, asking own, after, leave ]
+
+either : (test : Bool) {a b : Bool} → a ≡ true → b ≡ true → cond test a b ≡ true
+either true if_so _ = if_so
+either false _ if_not = if_not
+
+in_rows : (test : ℕ → Bool) (rows : List (ℕ × ℕ)) (number : ℕ)
+    → test 0 ≡ true
+    → all (λ call. test call.1) rows ≡ true
+    → test (number_in rows number) ≡ true
+in_rows _ [] _ absent _ = absent
+in_rows test (call ∷ rest) number absent each =
+    elim (eqb call.0 number) as (λ found. test (cond found call.1 (number_in rest number)) ≡ true) [
+      | true ↦ grind_qf only each
+      | false ↦ in_rows test rest number absent (grind_qf only each)
+    ]
+
+abbrev is_known_row : (own : ℕ) → Bool
+is_known_row own = cond (eqb own 0) true (are_known own in_order [] [])
+
+-- For any number, also one without an answer.
+pub each_word_is_known : (number : ℕ) → calls_by are_known true number ≡ true
+unfolding decode decode_more decode_richer logical_constant repeated same
+each_word_is_known number =
+    either (eqb number 56) refl (
+    either (eqb number 57) refl (
+    either (eqb number 2) refl (
+    either (eqb number 257) refl (
+    either (eqb number 293) refl (
+    either (eqb number 5) refl (
+    either (eqb number 262) refl (
+    either (eqb number 6) refl (
+    either (eqb number 33) refl (
+    either (eqb number 89) refl (
+    either (eqb number 83) refl (
+    either (eqb number 90) refl (
+    either (eqb number 92) refl (
+    either (eqb number 94) refl (
+    either (eqb number 84) refl (
+    either (eqb number 88) refl (
+    either (eqb number 7) refl (
+    in_rows is_known_row same number refl refl)))))))))))))))))

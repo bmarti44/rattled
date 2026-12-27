@@ -10,7 +10,10 @@ rattle_logic(
     tags = ["manual"],
     base = "//compiler:front_logic",
     libraries = {"//targets/cpu/arm64/model": "Arm64"},
-    visibility = ["//targets/cpu/arm64:__subpackages__"],
+    visibility = [
+        "//targets/aarch64-linux:__subpackages__",
+        "//targets/cpu/arm64:__subpackages__",
+    ],
 )
 
 # It holds only for a compiler with `--define=target=aarch64-linux`.

@@ -116,8 +116,8 @@ const SAME: &[(u16, u16)] = &[
 ];
 
 /// What a program may name. A number says less: ARM64 has every command of `fcntl` and `ioctl` under one, and only
-/// those were compared whose names are here. **The number of each has to have an answer, in `call` or in `SAME`.** No
-/// proof says so, and a call without one ends the program like an overflow, with no message.
+/// those were compared whose names are here. The number of each has an answer, in `call` or in `SAME`
+/// (`each_name_has_an_answer`), and the processor's model knows each word of the answers (../../answers).
 const NAMES: &[&str] = &[
     "read",
     "write",
@@ -354,12 +354,13 @@ const NO_FLAGS: &[u32] = &[0xD280_0002];
 /// and so does `fcntl(old, F_GETFD)` with what follows it. Linux keeps X7.
 const SAME_DESCRIPTOR: &[u32] = &[
     0x9100_5810, // add x16, x0, #22
-    0xB500_00F0, // cbnz x16, the end
+    0xB500_0110, // cbnz x16, the end
     0xAA07_03E0, // mov x0, x7
     0xD280_0021, // mov x1, #1                  F_GETFD
     0xD280_0328, // mov x8, #25                 fcntl
     CALL_LINUX,
-    0xB7F8_0040, // tbnz x0, #63, the end
+    0xD37F_FC10, // lsr x16, x0, #63
+    0xB500_0050, // cbnz x16, the end
     0x2A07_03E0, // mov w0, w7
 ];
 
@@ -377,16 +378,16 @@ const REMOVE_DIRECTORY: &[u32] = &[0x9280_0C60, 0xAA07_03E1, 0xD280_4002];
 /// `mov x0, x7`, `mov x1, #-100`, `mov x2, x6`.
 const LINK_FROM_HERE: &[u32] = &[0xAA07_03E0, 0x9280_0C61, 0xAA06_03E2];
 
-/// `lstat(path, status)` as `newfstatat(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW)`, whose third
-/// argument is kept: `mov x24, x6`, `mov x0, #-100`, `mov x1, x7`, `mov x2, x6`, `mov x3, #0x100`.
-const STATUS_FROM_HERE: &[u32] =
-    &[0xAA06_03F8, 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003];
+/// `fstat(file, status)`: `mov x0, x7`, `mov x1, x6`, and `mov x2, x6` for `STATUS`.
+const STATUS_OF_FILE: &[u32] = &[0xAA07_03E0, 0xAA06_03E1, 0xAA06_03E2];
 
-/// `mov x24, x6`, for `fstat`'s second argument.
-const KEEP_SECOND: &[u32] = &[0xAA06_03F8];
+/// `newfstatat(folder, path, status, flags)`, whose third argument is in place:
+/// `mov x0, x7`, `mov x1, x6`, `mov x3, x10`.
+const STATUS_OF_PATH: &[u32] = &[0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3];
 
-/// `mov x24, x2`, for `newfstatat`'s third argument.
-const KEEP_THIRD: &[u32] = &[0xAA02_03F8];
+/// `lstat(path, status)` as `newfstatat(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW)`:
+/// `mov x0, #-100`, `mov x1, x7`, `mov x2, x6`, `mov x3, #0x100`.
+const STATUS_FROM_HERE: &[u32] = &[0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003];
 
 /// A file's flags in X2. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY`
 /// and `O_NOFOLLOW` in bits 16 and 17. For ARM64 the two pairs change places. All others are the same.
@@ -397,20 +398,23 @@ const FLAGS_IN_THIRD: &[u32] = &[0xD34E_3C50, 0xD350_4451, 0xB372_0622, 0xB370_0
 const FLAGS_IN_SECOND: &[u32] = &[0xD34E_3C30, 0xD350_4431, 0xB372_0621, 0xB370_0601];
 
 /// Makes x86-64's `struct stat`, of 144 bytes, from ARM64's, of 128. Both begin with `st_dev` and
-/// `st_ino`, and agree from `st_size` on, but for the width of `st_blksize`. After an error, nothing is
-/// touched. X24 has the address.
+/// `st_ino`, and agree from `st_size` on, but for the width of `st_blksize`. That has no sign, although ARM64's
+/// header gives it one: Linux takes it from an unsigned 32-bit number. After an error, nothing is touched. X2 has the
+/// address, and Linux keeps it.
 const STATUS: &[u32] = &[
-    0xB500_0160, // cbnz x0, the end
-    0x2942_4710, // ldp w16, w17, [x24, #16]    st_mode, st_nlink
-    0x2943_6B19, // ldp w25, w26, [x24, #24]    st_uid, st_gid
-    0xF940_131B, // ldr x27, [x24, #32]         st_rdev
-    0xF900_0B11, // str x17, [x24, #16]         st_nlink
-    0x2903_6710, // stp w16, w25, [x24, #24]    st_mode, st_uid
-    0x2904_7F1A, // stp w26, wzr, [x24, #32]    st_gid
-    0xF900_171B, // str x27, [x24, #40]         st_rdev
-    0xB980_3B10, // ldrsw x16, [x24, #56]       st_blksize
-    0xF900_1F10, // str x16, [x24, #56]
-    0xA908_7F1F, // stp xzr, xzr, [x24, #128]   the last two words, which are always 0
+    0xB500_01A0, // cbnz x0, the end
+    0xB940_1050, // ldr w16, [x2, #16]          st_mode
+    0xB940_1451, // ldr w17, [x2, #20]          st_nlink
+    0xF940_0C59, // ldr x25, [x2, #24]          st_uid, st_gid
+    0xF940_105B, // ldr x27, [x2, #32]          st_rdev
+    0xF900_0851, // str x17, [x2, #16]          st_nlink
+    0xB900_1850, // str w16, [x2, #24]          st_mode
+    0xF801_C059, // stur x25, [x2, #28]         st_uid, st_gid
+    0xB900_245F, // str wzr, [x2, #36]
+    0xF900_145B, // str x27, [x2, #40]          st_rdev
+    0xB900_3C5F, // str wzr, [x2, #60]          the upper half of st_blksize
+    0xF900_405F, // str xzr, [x2, #128]         the last two words, which are always 0
+    0xF900_445F, // str xzr, [x2, #136]
 ];
 
 /// `poll(files, count, milliseconds)` as `ppoll` with no signal mask. A negative time is none, which is
@@ -421,7 +425,8 @@ const TIMEOUT: &[u32] = &[
     0xAA06_03E1, // mov x1, x6
     0x9340_7C50, // sxtw x16, w2
     0xD280_0002, // mov x2, #0
-    0xB7F8_0130, // tbnz x16, #63, the last one
+    0xD37F_FE11, // lsr x17, x16, #63
+    0xB500_0151, // cbnz x17, the last one
     0xD280_7D11, // mov x17, #1000
     0x9AD1_0A18, // udiv x24, x16, x17
     0x9B11_C319, // msub x25, x24, x17, x16
@@ -429,7 +434,8 @@ const TIMEOUT: &[u32] = &[
     0x72A0_01F1, // movk w17, #0xf, lsl #16     1_000_000
     0x9B11_7F39, // mul x25, x25, x17
     0xD100_4082, // sub x2, x4, #16
-    0xA900_6458, // stp x24, x25, [x2]
+    0xF900_0058, // str x24, [x2]
+    0xF900_0459, // str x25, [x2, #8]
     0xD280_0003, // mov x3, #0
 ];
 
@@ -471,8 +477,8 @@ pub fn call(asm: &mut Assembler, number: u16)
         SYS_OPEN => ask(asm, OPENAT, FROM_HERE, FLAGS_IN_THIRD, &[]),
         257 => ask(asm, OPENAT, IN_ORDER, FLAGS_IN_THIRD, &[]), // openat
         293 => ask(asm, PIPE2, IN_ORDER, FLAGS_IN_SECOND, &[]), // pipe2
-        5 => ask(asm, FSTAT, IN_ORDER, KEEP_SECOND, STATUS), // fstat
-        262 => ask(asm, NEWFSTATAT, IN_ORDER, KEEP_THIRD, STATUS), // newfstatat
+        5 => ask(asm, FSTAT, STATUS_OF_FILE, &[], STATUS), // fstat
+        262 => ask(asm, NEWFSTATAT, STATUS_OF_PATH, &[], STATUS), // newfstatat
         6 => ask(asm, NEWFSTATAT, STATUS_FROM_HERE, &[], STATUS), // lstat
         33 => ask(asm, DUP3, IN_ORDER, NO_FLAGS, SAME_DESCRIPTOR), // dup2
         89 => ask(asm, READLINKAT, FROM_HERE, &[], &[]), // readlink

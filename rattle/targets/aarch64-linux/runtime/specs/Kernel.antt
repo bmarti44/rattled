@@ -42,16 +42,23 @@ flags_in_second = [ 0xD34E_3C30, 0xD350_4431, 0xB372_0621, 0xB370_0601 ]
 
 abbrev pub status : List ℕ
 status = [
-  0xB500_0160, 0x2942_4710, 0x2943_6B19, 0xF940_131B, 0xF900_0B11, 0x2903_6710, 0x2904_7F1A, 0xF900_171B,
-  0xB980_3B10, 0xF900_1F10, 0xA908_7F1F
+  0xB500_01A0, 0xB940_1050, 0xB940_1451, 0xF940_0C59, 0xF940_105B, 0xF900_0851, 0xB900_1850, 0xF801_C059,
+  0xB900_245F, 0xF900_145B, 0xB900_3C5F, 0xF900_405F, 0xF900_445F
 ]
 
+abbrev pub status_of_file : List ℕ
+status_of_file = [ 0xAA07_03E0, 0xAA06_03E1, 0xAA06_03E2 ]
+
+abbrev pub status_of_path : List ℕ
+status_of_path = [ 0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3 ]
+
 abbrev pub status_from_here : List ℕ
-status_from_here = [ 0xAA06_03F8, 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003 ]
+status_from_here = [ 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003 ]
 
 abbrev pub same_descriptor : List ℕ
 same_descriptor = [
-  0x9100_5810, 0xB500_00F0, 0xAA07_03E0, 0xD280_0021, 0xD280_0328, 0xD400_0001, 0xB7F8_0040, 0x2A07_03E0
+  0x9100_5810, 0xB500_0110, 0xAA07_03E0, 0xD280_0021, 0xD280_0328, 0xD400_0001, 0xD37F_FC10, 0xB500_0050,
+  0x2A07_03E0
 ]
 
 abbrev pub remove_directory : List ℕ
@@ -62,17 +69,20 @@ link_from_here = [ 0xAA07_03E0, 0x9280_0C61, 0xAA06_03E2 ]
 
 abbrev pub timeout : List ℕ
 timeout = [
-  0xAA07_03E0, 0xAA06_03E1, 0x9340_7C50, 0xD280_0002, 0xB7F8_0130, 0xD280_7D11, 0x9AD1_0A18, 0x9B11_C319,
-  0x5288_4811, 0x72A0_01F1, 0x9B11_7F39, 0xD100_4082, 0xA900_6458, 0xD280_0003
+  0xAA07_03E0, 0xAA06_03E1, 0x9340_7C50, 0xD280_0002, 0xD37F_FE11, 0xB500_0151, 0xD280_7D11, 0x9AD1_0A18,
+  0x9B11_C319, 0x5288_4811, 0x72A0_01F1, 0x9B11_7F39, 0xD100_4082, 0xF900_0058, 0xF900_0459, 0xD280_0003
 ]
 
 abbrev pub copy_process : List ℕ
 copy_process = [ 0xD280_0220, 0xD280_0001, 0xD280_0002, 0xD280_0003, 0xD280_0004 ]
 
+abbrev pub asking : (own : ℕ) → List ℕ
+asking own = [ 0xD280_0008 + own * 32, 0xD400_0001 ]
+
 -- Asks Linux by ARM64's number. The first word moves SP, which no instruction of a program does.
 abbrev pub Asks : (own : ℕ) (first more after : List ℕ) → Fragment
 Asks own first more after =
-    Words enter ▹ Words first ▹ Words more ▹ Words [ 0xD280_0008 + own * 32, 0xD400_0001 ] ▹ Words after ▹ Words leave
+    Words enter ▹ Words first ▹ Words more ▹ Words (asking own) ▹ Words after ▹ Words leave
 
 -- x86-64's number and ARM64's, for calls that differ in nothing else.
 unfoldable pub same : List (ℕ × ℕ)
@@ -94,30 +104,41 @@ abbrev pub number_in : List (ℕ × ℕ) → (number : ℕ) → ℕ
 number_in [] _ = 0
 number_in (call ∷ rest) number = cond (eqb call.0 number) call.1 (number_in rest number)
 
-abbrev pub CallsSame : (own : ℕ) → Fragment
-CallsSame own = cond (eqb own 0) (Words [ 0xD420_0000 ]) (Asks own in_order [] [])
+-- What answers a call that has ARM64's number `own`, or none if that is 0. `asks` takes the number, and the words before
+-- the request and after it.
+abbrev pub same_by {𝓁} : {A : Type 𝓁} (asks : (own : ℕ) (first more after : List ℕ) → A) (stops : A) (own : ℕ) → A
+same_by asks stops own = cond (eqb own 0) stops (asks own in_order [] [])
 
--- By the number of x86-64 Linux's call.
+-- The same by the number of x86-64 Linux's call.
+abbrev pub calls_by {𝓁} : {A : Type 𝓁} (asks : (own : ℕ) (first more after : List ℕ) → A) (stops : A) (number : ℕ) → A
+calls_by asks stops number =
+    cond (eqb number 56) (asks 220 in_order [ 0xD100_4021 ] []) (
+    cond (eqb number 57) (asks 220 copy_process [] []) (
+    cond (eqb number 2) (asks 56 from_here flags_in_third []) (
+    cond (eqb number 257) (asks 56 in_order flags_in_third []) (
+    cond (eqb number 293) (asks 59 in_order flags_in_second []) (
+    cond (eqb number 5) (asks 80 status_of_file [] status) (
+    cond (eqb number 262) (asks 79 status_of_path [] status) (
+    cond (eqb number 6) (asks 79 status_from_here [] status) (
+    cond (eqb number 33) (asks 24 in_order [ 0xD280_0002 ] same_descriptor) (
+    cond (eqb number 89) (asks 78 from_here [] []) (
+    cond (eqb number 83) (asks 34 from_here [] []) (
+    cond (eqb number 90) (asks 53 from_here [] []) (
+    cond (eqb number 92) (asks 54 from_here [ 0xD280_0004 ] []) (
+    cond (eqb number 94) (asks 54 from_here [ 0xD280_2004 ] []) (
+    cond (eqb number 84) (asks 35 remove_directory [] []) (
+    cond (eqb number 88) (asks 36 link_from_here [] []) (
+    cond (eqb number 7) (asks 73 timeout [] []) (
+    same_by asks stops (number_in same number))))))))))))))))))
+
+abbrev pub Stops : Fragment
+Stops = Words [ 0xD420_0000 ]
+
+abbrev pub CallsSame : (own : ℕ) → Fragment
+CallsSame own = same_by Asks Stops own
+
 abbrev pub Calls : (number : ℕ) → Fragment
-Calls number =
-    cond (eqb number 56) (Asks 220 in_order [ 0xD100_4021 ] []) (
-    cond (eqb number 57) (Asks 220 copy_process [] []) (
-    cond (eqb number 2) (Asks 56 from_here flags_in_third []) (
-    cond (eqb number 257) (Asks 56 in_order flags_in_third []) (
-    cond (eqb number 293) (Asks 59 in_order flags_in_second []) (
-    cond (eqb number 5) (Asks 80 in_order [ 0xAA06_03F8 ] status) (
-    cond (eqb number 262) (Asks 79 in_order [ 0xAA02_03F8 ] status) (
-    cond (eqb number 6) (Asks 79 status_from_here [] status) (
-    cond (eqb number 33) (Asks 24 in_order [ 0xD280_0002 ] same_descriptor) (
-    cond (eqb number 89) (Asks 78 from_here [] []) (
-    cond (eqb number 83) (Asks 34 from_here [] []) (
-    cond (eqb number 90) (Asks 53 from_here [] []) (
-    cond (eqb number 92) (Asks 54 from_here [ 0xD280_0004 ] []) (
-    cond (eqb number 94) (Asks 54 from_here [ 0xD280_2004 ] []) (
-    cond (eqb number 84) (Asks 35 remove_directory [] []) (
-    cond (eqb number 88) (Asks 36 link_from_here [] []) (
-    cond (eqb number 7) (Asks 73 timeout [] []) (
-    CallsSame (number_in same number))))))))))))))))))
+Calls number = calls_by Asks Stops number
 
 -- A routine that prints that ARM64 has no such call yet, and stops. No call begins with its first word, a `nop`.
 abbrev pub Refuses : Fragment
