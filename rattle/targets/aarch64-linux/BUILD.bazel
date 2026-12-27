@@ -27,6 +27,7 @@ test_suite(
         "//compiler/backend/codegen/quick/stages:flat_stages_test",
         "//compiler/backend/codegen:codegen_test",
         "//compiler/backend/link:link_test",
+        "//compiler/backend/runtime/routines:runtime_routines_test",
         "//compiler/backend/runtime:runtime_test",
         "//compiler/backend/x86/assembler:assembler_test",
         "//compiler/proving/prover:prover_test",

@@ -19,6 +19,7 @@ test_suite(
         "//compiler/backend/link:link_test",
         "//compiler/backend/passes/prune/executable:pruned_test",
         "//compiler/backend/passes/prune/pass:pruning_test",
+        "//compiler/backend/runtime/routines:runtime_routines_test",
         "//compiler/backend/runtime:runtime_test",
         "//compiler/cli/executable:executable_file_test",
         "//compiler/cli/plain:plain_executable_test",
