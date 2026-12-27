@@ -251,4 +251,5 @@ write-returns known file found =
          rw (texts-length known.args.image.now.foreign.now)
            ((eqb-eq-true_iff _ _).0 (sym known.is_empty-else-all.ensures.value ∙ empty)),
      names.1, names.2,
-     readable known.args.image.now.library known.unwrap_or.result _ known.unwrap_or.ensures.chooses clean)
+     readable known.args.image.now.library known.unwrap_or.result _ known.unwrap_or.ensures.chooses clean,
+     wc.3)

@@ -356,3 +356,5 @@ Writes constants constants_size code code_size variables variables_size entry im
     × (names_fit 1 imports ≡ true)
     × (names_fit (1 + length (import_names imports)) foreign ≡ true)
     × ((path : List ℕ) → library ≡ some path → name_bytes path ≡ true)
+    -- The headers hold the entry, which is a page past the image's.
+    × (16384 + entry < 2 ^ 64)

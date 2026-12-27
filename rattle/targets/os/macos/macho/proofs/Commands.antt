@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it says less of the numbers' size.
+-- Changed by the Rattled project: it says less of the numbers' size, but that the entry fits.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Commands {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -34,8 +34,8 @@ write_commands-returns known _ =
         (rw known.in_ok-end.is at known.checked_add-end.ensures.value).1 ∙ ap (λ n. n + 72) known.len.ensures.value in
     let symbols : known.borrow-fill.new ≡ known.borrow-put-5.new ++ zeros 72 =
         rw (known.fill.ensures.value, end) (padded known.borrow-put-5.new 72) in
-    let entry : known.in_ok-checked_add.field-0 ≡ 16384 + known.args.image.now.entry =
-        (rw known.in_ok-checked_add.is at known.checked_add.ensures.value).1 in
+    let sum = rw known.in_ok-checked_add.is at known.checked_add.ensures.value in
+    let entry : known.in_ok-checked_add.field-0 ≡ 16384 + known.args.image.now.entry = sum.1 in
     let head :
           known.borrow-put_name-3.new
           ≡ segments_of known.args.constants known.args.code known.args.variables known.args.table known.args.link
@@ -89,4 +89,5 @@ write_commands-returns known _ =
     (id, known.uuid.range-length,
      rw (appended known.extend_from_slice-2.ensures.value, known.deref.ensures.value, known.put-12.ensures.value,
          library.1, size, all)
-       (append_assoc known.args.out.old _ _))
+       (append_assoc known.args.out.old _ _),
+     sum.0)

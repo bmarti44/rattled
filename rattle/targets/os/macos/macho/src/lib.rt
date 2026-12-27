@@ -98,6 +98,7 @@ pub struct Image<'a> {
 /// - a function's name has a zero byte, or 4,095 bytes or more,
 /// - the library's path has a zero byte, or is so long that the commands take more than their page,
 /// - a segment has more pages of its own bytes than pages in memory,
+/// - the entry is so far that 64 bits don't hold it with the page of headers,
 /// - or the program would reach past `ROOM`.
 #[total]
 pub fn write(image: &Image<'_>) -> Option<Vec<u8>>
@@ -319,6 +320,7 @@ fn write_commands(
               ++ specs.headers_of constants code variables table link fixups signature
                 (specs.signature_bytes signature (length image.now.name.now)) image.now.entry
                 (specs.text_of image.now.library) id)
+          × (16384 + image.now.entry < 2 ^ 64)
     }
 {
     let mut all = Vec::new();
