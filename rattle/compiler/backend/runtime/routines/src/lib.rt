@@ -1,0 +1,4 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the runtime's routines do, on any target. A target supplies the record in `specs/Kernel.antt`.

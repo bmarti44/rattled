@@ -1,0 +1,10 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the routines do, on the assembler's small machine.
+
+pub mod Requests
+pub mod Bridge
+pub mod Regions
+pub mod Words
+pub mod Operands

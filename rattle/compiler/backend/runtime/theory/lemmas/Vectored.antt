@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Operands.antt` has what holds for any target.
 
 -- The processor's memory has the list of buffers that `readv` and `writev` load.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.linux.specs.Lemmas.Listed use
     extras_of, find_vectored, has_known_flags, listed, may_be_listed, reports, word_from
+pub from Rattle.runtime_routines.specs.Lemmas.Operands use bind_found, is_shared
 from Rattle.runtime_theory.specs.Lemmas.SystemCalls use AreHeld, one_more_shared
 from RattleDenotation.Platform use Buffer, Footprint
 from RattleFunction.Agreement use Encodes, IsPublic
@@ -13,11 +15,11 @@ from RattleFunction.Operations use IsShared
 from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use
     Bytes, Range, byte_number, byte_provenance, from_offset, range, read_digits, read_provenance
-from RattleLanguage.Options use all, bind
+from RattleLanguage.Options use all
 from RattleLanguage.Proofs.Options use only_if_found
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use
-    Byte, Pointer, Provenance, Value, byte, int, no_provenance, ptr, to_block, uninit
+    Byte, Pointer, Provenance, Value, byte, int, no_provenance, ptr, uninit
 from RattleLemmas.Digits use of_digits
 from RattleLinux.Proofs use by_list, vectored_row
 from RattleLinux.Translation use no_load
@@ -31,20 +33,8 @@ from RattleThreads.Stubs use AllShared, IsStored, transfer_of, with_loads
 from native.Bool use leb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], append-nil, map, ◌∷◌
-from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Option use none-ne-some, some, some-injective
 from std.Path use ap, ap₂, refl, subst, ◌∙◌, ◌≡◌
-
-pub is_shared : (Describes : Provenance → Type 0) (memory : Memory) (p : Pointer)
-    → IsPublic Describes memory p.provenance
-    → IsShared memory p
-is_shared _ _ (record { provenance = to_block _; .. }) is_public _ same = cc
-is_shared _ _ _ _ _ same = cc only same
-
-pub bind_found : {A B : Type 0} (option : Option A) (next : A → Option B) {last : B}
-    → bind option next ≡ some last
-    → (it : A) × (option ≡ some it) × (next it ≡ some last)
-bind_found none _ {last} never = absurd (none-ne-some last never)
-bind_found (some it) _ found = (it, refl, found)
 
 mod _ (Describes : Provenance → Type 0) (memory : Memory) (actual : ℕ → ℕ) where
   abbrev pub LiesAt : Bytes → (start size : ℕ) → Type 0

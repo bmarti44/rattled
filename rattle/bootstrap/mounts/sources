@@ -1,4 +1,4 @@
-# Changed by the Rattled project: the constants of the assembler are new.
+# Changed by the Rattled project: the constants of the assembler and runtime_routines are new.
 assembler folder compiler/backend/x86/assembler
 assembler types src/instruction.rt .*
 assembler constants src/fields.rt
@@ -32,6 +32,7 @@ parts folder compiler/backend/x86/encode/parts
 parts types src/lib.rt .*
 runtime folder compiler/backend/runtime
 runtime types src/wanted.rt Calls
+runtime_routines folder compiler/backend/runtime/routines
 runtime_theory folder compiler/backend/runtime/theory
 std folder library/std
 std_lemmas folder compiler/lemmas/std

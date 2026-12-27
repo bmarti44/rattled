@@ -1,0 +1,61 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: these were in two files of `runtime_theory`.
+
+-- What the registers hold of a call's operands.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌
+from RattleDenotation.Platform use Buffer
+from RattleFunction.Agreement use IsPublic
+from RattleFunction.Operations use IsShared
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use Pointer, Provenance, Value, int, ptr, to_block
+from RattleMemory.Memory use Memory
+from RattleThreads.Stubs use AllShared
+from native.Bool use ltb
+from native.List use get_elem?, take
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, ◌≡◌
+
+pub is_shared : (Describes : Provenance → Type 0) (memory : Memory) (p : Pointer)
+    → IsPublic Describes memory p.provenance
+    → IsShared memory p
+is_shared _ _ (record { provenance = to_block _; .. }) is_public _ same = cc
+is_shared _ _ _ _ _ same = cc only same
+
+-- A register holds the operand. The upper half of a `u32`'s may be anything.
+abbrev pub IsHeldAs : Memory → (word : ℕ) → Value → Type 0
+IsHeldAs _ word (int u32 (pos n)) = word % 2 ^ 32 ≡ n
+IsHeldAs _ word (int u64 (pos n)) = word ≡ n
+IsHeldAs memory word (ptr p) = (word ≡ p.address) × IsShared memory p
+IsHeldAs _ _ _ = Unit
+
+pub one_more_shared : (memory : Memory) (first : Buffer) (rest : List Buffer)
+    → IsShared memory first.start
+    → AllShared memory rest
+    → AllShared memory (first ∷ rest)
+one_more_shared memory first _ is_shared _ zero it found =
+    subst (λ (own : Buffer). IsShared memory own.start) (some-injective first it found) is_shared
+one_more_shared _ _ _ _ are_shared (suc i) it found = are_shared i it found
+
+pub bind_found : {A B : Type 0} (option : Option A) (next : A → Option B) {last : B}
+    → bind option next ≡ some last
+    → (it : A) × (option ≡ some it) × (next it ≡ some last)
+bind_found none _ {last} never = absurd (none-ne-some last never)
+bind_found (some it) _ found = (it, refl, found)
+
+pub at_front : (count : ℕ) (values : List Value) (k : ℕ)
+    → get_elem? (take count values) k ≡ cond (ltb k count) (get_elem? values k) none
+at_front zero _ _ = grind_qf
+at_front (suc _) [] _ = grind_qf
+at_front (suc _) (_ ∷ _) zero = grind_qf
+at_front (suc count) (_ ∷ rest) (suc k) = grind_qf only (at_front count rest k)
+
+pub same_front :
+    (count : ℕ) (values : List Value) → take count (take count values) ≡ take count values
+same_front (suc count) (first ∷ rest) = ap (first ∷◌) (same_front count rest)
+same_front _ _ = refl

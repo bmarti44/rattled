@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Operands.antt` has what holds for any target.
 
 -- A system call's registers name the transfer that its operands stand for.
 
@@ -14,6 +15,8 @@ from Rattle.linux.specs.Lemmas.Operands use
 from Rattle.object.specs.Object use Object
 from Rattle.runtime.specs.Lemmas.Lists use all_alike
 from Rattle.runtime.specs.Object use HasAllowedCalls, HasIfWanted
+pub from Rattle.runtime_routines.specs.Lemmas.Operands use
+    IsHeldAs, at_front, one_more_shared, same_front
 from Rattle.runtime_theory.specs.Lemmas.Runs use passes
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleDenotation.Platform use Buffer, Footprint
@@ -105,13 +108,6 @@ pub which_exit : (operands : List Value) (footprint : Footprint)
 which_exit [ int u8 (pos code) ] _ found = subst (IsExit _) (cc only found) (is_exit code)
 which_exit _ _ found = cc only found
 
--- A register holds the operand. The upper half of a `u32`'s may be anything.
-abbrev pub IsHeldAs : Memory → (word : ℕ) → Value → Type 0
-IsHeldAs _ word (int u32 (pos n)) = word % 2 ^ 32 ≡ n
-IsHeldAs _ word (int u64 (pos n)) = word ≡ n
-IsHeldAs memory word (ptr p) = (word ≡ p.address) × IsShared memory p
-IsHeldAs _ _ _ = Unit
-
 abbrev no_footprint : Footprint
 no_footprint = record { arguments = []; sent = []; filled = [] }
 
@@ -129,32 +125,12 @@ joins_nothing it i = record {
   filled = append-nil it.filled i;
 }
 
-pub one_more_shared : (memory : Memory) (first : Buffer) (rest : List Buffer)
-    → IsShared memory first.start
-    → AllShared memory rest
-    → AllShared memory (first ∷ rest)
-one_more_shared memory first _ is_shared _ zero it found =
-    subst (λ (own : Buffer). IsShared memory own.start) (some-injective first it found) is_shared
-one_more_shared _ _ _ _ are_shared (suc i) it found = are_shared i it found
-
 was_checked : (test : Footprint → Bool) (it : Footprint) (found : Option Footprint)
     → bind found (λ own. only_if (test own) own) ≡ some it
     → (found ≡ some it) × (test it ≡ true)
 was_checked _ it none never = absurd (none-ne-some it never)
 was_checked test it (some own) same =
     let (passes, is_it) = only_if_found (test own) own same in (ap some is_it, rw is_it at passes)
-
-pub at_front : (count : ℕ) (values : List Value) (k : ℕ)
-    → get_elem? (take count values) k ≡ cond (ltb k count) (get_elem? values k) none
-at_front zero _ _ = grind_qf
-at_front (suc _) [] _ = grind_qf
-at_front (suc _) (_ ∷ _) zero = grind_qf
-at_front (suc count) (_ ∷ rest) (suc k) = grind_qf only (at_front count rest k)
-
-pub same_front :
-    (count : ℕ) (values : List Value) → take count (take count values) ≡ take count values
-same_front (suc count) (first ∷ rest) = ap (first ∷◌) (same_front count rest)
-same_front _ _ = refl
 
 pub still_exits :
     {operands : List Value} {it : Footprint} → IsExit operands it → IsExit (take 6 operands) it

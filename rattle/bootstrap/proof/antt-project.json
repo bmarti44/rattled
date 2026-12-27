@@ -9,6 +9,7 @@
     "Rattle.linux": "../../build/mounts/linux",
     "Rattle.object": "../../build/mounts/object",
     "Rattle.runtime": "../../build/mounts/runtime",
+    "Rattle.runtime_routines": "../../build/mounts/runtime_routines",
     "Rattle.runtime_theory": "../../build/mounts/runtime_theory",
     "Rattle.x64_refinement": "../../build/mounts/x64_refinement",
     "Rattle.x86_processor": "../../build/mounts/x86_processor",
