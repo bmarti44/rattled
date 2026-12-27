@@ -25,6 +25,7 @@
 -- - The stack has 64 KiB below SP at the start (`first_stack_room`). With a limit (`ulimit -s`) of 64 KiB or less, or with
 --   arguments that take most of the stack, it hasn't, and then nothing is claimed.
 -- - dyld puts the image where all of it is below 2^47 (`fits`).
+-- - The arguments and the environment take at most 1 MiB (`most_strings`).
 -- - A function of libSystem uses at most `frame_room_bound` of the stack (`Theorem`), and leaves the arguments that it
 --   gets on the stack as they are (`Calls`).
 -- - Of the memory that isn't the process's own, only `errno` is described. libSystem keeps its own data there.
@@ -417,6 +418,16 @@ pub data HoldsStrings (bytes : Bytes) (pages : Pages) : (at : ℕ) → List (Lis
       → HoldsStrings bytes pages (at + 8) rest
       → HoldsStrings bytes pages at (string ∷ rest)
 
+-- What the strings of a list take: their bytes, the zero that ends each, and 8 bytes for each one's address.
+unfoldable pub strings_size : List (List ℕ) → ℕ
+strings_size [] = 0
+strings_size (string ∷ rest) = length string + 1 + 8 + strings_size rest
+
+-- macOS starts no process whose arguments and environment take more. **Assumed**: it is macOS's `kern.argmax`, which counts
+-- the null after each list too. `../tests/start.py` finds the most that macOS takes, in lists of several shapes.
+abbrev pub most_strings : ℕ
+most_strings = 2 ^ 20
+
 -- The rights of a segment once dyld has bound its pointers.
 abbrev pub rights_of : Segment → Rights
 rights_of it = record {
@@ -506,6 +517,7 @@ pub record Starts (file : File) (launch : Launch) (frame_room : ℕ) (p : Proces
   pub counts : p.registers.x 0 % 2 ^ 32 ≡ length launch.arguments
   pub arguments : HoldsStrings p.bytes p.pages (p.registers.x 1 % 2 ^ 64) launch.arguments
   pub environment : HoldsStrings p.bytes p.pages (p.registers.x 2 % 2 ^ 64) launch.environment
+  pub strings_fit : strings_size launch.arguments + strings_size launch.environment ≤ most_strings
   pub returns_to_dyld : (p.system ((p.registers.x 30 % 2 ^ 64) / page_bytes) ≡ true) × (p.bound (p.registers.x 30 % 2 ^ 64) ≡ none)
   pub errno_apart : p.system (p.errno_at / page_bytes) ≡ true
   -- errno is a C `int`: 4-aligned, so its four bytes are on that page, and an address of the thread's.

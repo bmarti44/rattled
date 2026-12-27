@@ -75,7 +75,8 @@ MayShow source seen = ∥ (
     × Explains source run time seen) ∥₁
 
 pub record RunsAs (source : Source) (may_hang : HangingCalls) (start : Process) : Type 0 where
-  -- No run does anything that the model doesn't describe.
+  -- No run does anything that the model doesn't describe. So a program has no theorem yet if it can reach a call that
+  -- the model doesn't describe, or not with these arguments, such as one that starts a thread.
   pub is_defined : Defined start
   -- On any run, even one that is killed.
   pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)

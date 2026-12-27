@@ -9,9 +9,12 @@ It reads the file by the same rules as `executable_of` there, written again here
 200 KB, so only a reader can compare the two. What this checks is macOS: the slide, each segment's place and rights, that
 nothing is mapped below the image, that each slot holds the address of the function that its name binds, the arguments, the
 environment, the stack and SP. It runs with addresses chosen at random, as programs do.
+
+Without lldb, it also finds the longest arguments and environment with which macOS starts the program.
 """
 
 import ctypes
+import errno
 import os
 import re
 import resource
@@ -26,6 +29,7 @@ import lldb
 PAGE = 16384
 BASE = 2**32
 IMAGE_LIMIT = 0x1_7000_0000
+MOST_STRINGS = 2**20
 # The segments after `__PAGEZERO`: name, rights, flags.
 KINDS = [
     ("__TEXT", 5, 0),
@@ -278,9 +282,48 @@ def check_stack(file, it, slide):
     check(not start <= lr < end and it.module(lr) != "", f"X30 leads back to {it.module(lr)}")
 
 
+def strings_size(strings):
+    return sum(len(it) + 1 + 8 for it in strings)
+
+
+def starts_with(path, arguments, environment):
+    """Whether macOS starts the program with these. What it does then doesn't matter."""
+    try:
+        subprocess.run(arguments, executable=path, env=environment, capture_output=True, timeout=60)
+    except OSError as error:
+        assert error.errno == errno.E2BIG, error
+        return False
+    return True
+
+
+def check_most_strings(path):
+    """`strings_fit`: macOS takes lists up to about the bound, and none above it."""
+    shapes = {
+        "one long argument": lambda n: (["p", "x" * n], {}),
+        "arguments of one byte": lambda n: (["p"] + ["x"] * (n // 10), {}),
+        "empty arguments": lambda n: ([""] * (n // 9 + 1), {}),
+        "one long variable": lambda n: (["p"], {"A": "x" * n}),
+        "short variables": lambda n: (["p"], {f"{i:06}": "" for i in range(n // 16)}),
+        "both": lambda n: (["p"] + ["x" * 91] * (n // 200), {f"{i:06}": "x" * 84 for i in range(n // 200)}),
+    }
+    for shape, lists in shapes.items():
+        taken, refused = 0, 2 * MOST_STRINGS
+        check(starts_with(path, *lists(taken)) and not starts_with(path, *lists(refused)), f"{shape}: there is a limit")
+        while refused - taken > 1:
+            middle = (taken + refused) // 2
+            if starts_with(path, *lists(middle)):
+                taken = middle
+            else:
+                refused = middle
+        arguments, environment = lists(taken)
+        most = strings_size(arguments) + strings_size(f"{name}={value}" for name, value in environment.items())
+        check(MOST_STRINGS - PAGE < most <= MOST_STRINGS, f"{shape}: macOS takes at most {most} bytes, of {MOST_STRINGS}")
+
+
 def main():
     path = Path(sys.argv[1]).resolve()
     check_names()
+    check_most_strings(path)
     file = Executable(path)
     file.name = path.name
     arguments = [str(path), "one", "two words", ""]
