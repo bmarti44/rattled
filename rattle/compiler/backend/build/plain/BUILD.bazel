@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: modelled on the crate `backend` above it, with pruning as its only pass.
+# Changed by the Rattled project: modelled on the crate `backend` above it, with only the passes in `passes/prune` that need no process.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -8,7 +8,8 @@ load("//tests:defs.bzl", "theorem_test")
 # `..` is the build for x86-64 Linux, and its proof stands on Linux's process. This one is for a target whose proof can't
 # use that: ARM64, on Linux and on macOS. So nothing here may lead to `refinement/linux`, or to the crates whose theorems
 # are about Linux's process: `passes/prune/linux`, and the `executable` crates of `passes/atomics`, `passes/recursion`,
-# `passes/statics`, `passes/common` and `passes/quick-specialize`. That leaves out every pass but pruning.
+# `passes/statics`, `passes/common` and `passes/quick-specialize`. That leaves only pruning, and emptying the methods that
+# no code selects.
 rattle_library(
     name = "plain_build",
     arm64 = "//targets/aarch64-linux/plain-build",

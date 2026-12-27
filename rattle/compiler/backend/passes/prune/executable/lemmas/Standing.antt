@@ -1,0 +1,82 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Both passes, the one that empties methods and the one that drops items, give crates that stand in for the old ones.
+
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Program use code_of, program_of
+from Rattle.pruned.specs.Hollowed use Hollows
+use Rattle.pruned.specs.Lemmas.Closed
+from Rattle.pruned.specs.Lemmas.Closed use KeepsRoots, from_main, has_same_rest, is_still_closed, keeps_main
+from Rattle.pruned.specs.Lemmas.Crates use are_pruned
+use Rattle.pruned.specs.Lemmas.Hollowed
+from Rattle.pruned.specs.Pruned use Prunes
+from Rattle.pruned.specs.Standing use Replaces, StandsIn
+from RattleBehavior.Proofs.Locals use HasNoMoreLocals
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleGuarantees.Crates use CrateCode
+from RattleInstances.Program use no_instances
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use scalar
+from RattleMirOptimizer.Foreign use no_code_is_tame
+from RattlePruning.Hollowed use IsHollowed
+from RattlePruning.Proofs.Theorem use hollowing_composes, pruning_composes
+from RattlePruning.Pruned use items_of
+from RattlePruning.Reaching use is_main
+from std.List use List, map
+from std.Option use none-ne-some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub and_then : {limits : CompilationConfig} {old middle new : List CrateCode} {main : ℕ}
+    → StandsIn limits old middle main
+    → StandsIn limits middle new main
+    → StandsIn limits old new main
+and_then first second = record {
+  replaces = λ config safe.
+      let (middle_safe, middle_shows) = first.replaces config safe in
+      let (new_safe, new_shows) = second.replaces config middle_safe in
+      (new_safe, λ may_hang behavior shown. middle_shows may_hang behavior (new_shows may_hang behavior shown));
+  same_main = second.same_main ∙ first.same_main;
+  stays_closed = λ closed. second.stays_closed (first.stays_closed closed);
+  no_more_locals = λ size needed. first.no_more_locals size (second.no_more_locals size needed);
+}
+
+pub pruned_stands : (limits : CompilationConfig) (old new : List Crate) (main : ℕ)
+    → Prunes old main new
+    → StandsIn limits (map code_of old) (map code_of new) main
+pruned_stands limits old new main it =
+    let before = program_of limits (map code_of old) in
+    let after = program_of limits (map code_of new) in
+    let kept : KeepsRoots limits (map code_of old) (map code_of new) main =
+      from_main limits _ _ main (are_pruned limits old new main it) in
+    let keeps = keeps_main limits _ _ main kept in
+    record {
+      replaces =
+          subst (λ (p : Program). Replaces p before main) (sym (has_same_rest limits _ _ main kept))
+            λ config. pruning_composes config before main (items_of after) (scalar (Ty.int u8)) keeps;
+      same_main = (keeps.keeps main is_main).function;
+      stays_closed = is_still_closed limits _ _ main kept;
+      no_more_locals = Closed.adds_no_locals limits _ _ main kept;
+    }
+
+pub hollowed_stands : (limits : CompilationConfig) (old new : List Crate) (main : ℕ) (others : List ℕ)
+    → Hollows old main others new
+    → StandsIn limits (map code_of old) (map code_of new) main
+hollowed_stands limits old new main others it =
+    let before = program_of limits (map code_of old) in
+    let after = program_of limits (map code_of new) in
+    let hollowed : IsHollowed before no_instances main after.functions =
+      Hollowed.is_hollowed no_foreign_code limits it no_instances (λ _ id never. absurd (none-ne-some id never.1))
+        no_code_is_tame in
+    let same = Hollowed.same_rest no_foreign_code limits it in
+    record {
+      replaces =
+          subst (λ (p : Program). Replaces p before main) (sym same)
+            λ config. hollowing_composes config before main after.functions (scalar (Ty.int u8)) hollowed;
+      same_main = hollowed.keeps main hollowed.covers.has_main;
+      stays_closed = Hollowed.stays_closed no_foreign_code limits it;
+      no_more_locals =
+          subst (λ (p : Program). HasNoMoreLocals p.declarations before.declarations) (sym same) λ _ needed. needed;
+    }

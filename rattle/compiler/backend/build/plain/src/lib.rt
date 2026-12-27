@@ -12,6 +12,7 @@
 
 ghost { from Rattle.codegen.specs.Program use IsBuiltFrom, code_of };
 ghost { from Rattle.plain_build.specs.Builds use AreBytes, Builds };
+ghost { from Rattle.plain_build.specs.Internal use MayStandFor };
 ghost { from RattleLemmas.Results use IfOk };
 ghost { from std.List use map };
 
@@ -48,15 +49,36 @@ where
     logic l
     ensures { IfOk result (Builds limits config (map code_of crates.now) main) }
 {
-    let kept = match pruning::prune(crates, main, pool) {
+    let kept = match reached(crates, main, pool) {
         Ok(kept) => kept,
-        Err(same) => return Err(Refused::Build(BuildError::SameId(same.0))),
+        Err(error) => return Err(Refused::Build(error)),
     };
     let units = kept.as_slice();
     served::check(units)?;
     match link(units, main, limits, config, pool) {
         Ok(bytes) => Ok(bytes),
         Err(error) => Err(Refused::Build(error)),
+    }
+}
+
+/// Drops what `main` can't reach. A method that no code selects loses its code first, or an impl would keep what only
+/// such methods call: a program that reads lines would keep the call `readv`.
+fn reached(crates: &[Unit], main: ItemId, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (MayStandFor (map code_of crates.now) main) }
+{
+    let Some(hollowed) = pruning::hollow(crates, main, &[], pool) else {
+        return pruned(crates, main, pool);
+    };
+    let kept = pruned(hollowed.as_slice(), main, pool)?;
+    Ok(kept)
+}
+
+fn pruned(crates: &[Unit], main: ItemId, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (MayStandFor (map code_of crates.now) main) }
+{
+    match pruning::prune(crates, main, pool) {
+        Ok(kept) => Ok(kept),
+        Err(same) => Err(BuildError::SameId(same.0)),
     }
 }
 

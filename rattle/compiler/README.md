@@ -26,7 +26,7 @@ Step 10 depends on the build:
 | dev, unproved | `backend/build/objects/` | `backend/passes/quick-specialize/` | `backend/codegen/quick/` |
 | O3 (`rattle build -O3`), and every proved program, but for macOS | `backend/build/` | [By preset](backend/build/README.md) | [By preset](backend/build/README.md) |
 | `rattle build --baseline` | `driver/src/back.rt` | None | `backend/codegen/baseline/` |
-| A program for macOS whose build asks for a verdict | `backend/build/plain/` | It only prunes | `backend/codegen/baseline/` |
+| A program for macOS whose build asks for a verdict | `backend/build/plain/` | It empties unused methods, and prunes | `backend/codegen/baseline/` |
 
 A proof takes the results of steps 1 to 8 to `proving/prover/`, in [four steps](proving/prover/src/lib.rt): contracts, theorem, typing and verdict. For the theorem, `borrowck/` gives its solution to `proving/derivation/`, `proving/proof-terms/` turns that into goals and a proof, and AnTT checks it. The verdict's executable then comes from `backend/build/`.
 

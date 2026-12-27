@@ -14,5 +14,7 @@ allowances = [
   ("build", unrestricted),
   ("calls", no_more),
   ("link", unrestricted),
+  ("pruned", unrestricted),
+  ("reached", unrestricted),
   ("served", allocations),
 ]

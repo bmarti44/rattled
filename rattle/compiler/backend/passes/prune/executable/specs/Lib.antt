@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Standing` says for every target what both passes give.
 
 -- What a build from pruned MIR needs.
 
 pub mod Hollowed
 pub mod Pruned
+pub mod Standing
 pub mod Vacated
 pub mod Lemmas

@@ -6,3 +6,5 @@
 
 pub mod Crates
 pub mod Closed
+pub mod Hollowed
+pub mod Standing

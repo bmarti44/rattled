@@ -1,0 +1,32 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When macOS's theorem about one list of crates also holds of another. x86-64 Linux's needs more: `NeedsNoMore`, since its
+-- host may lack AVX-512.
+
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Program use program_of
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Proofs.Locals use HasNoMoreLocals
+from RattleDenotation.Program use Program
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use scalar
+from RattlePruning.Pruned use MayReplace, starting_at
+from std.List use List
+from std.Path use ◌≡◌
+
+-- One program is safe if the other is, and then shows nothing that the other doesn't.
+abbrev pub Replaces : (new old : Program) (main : ℕ) → Type 0
+Replaces new old main =
+    (config : RuntimeConfig)
+    → MayReplace (starting_at config new main (scalar (Ty.int u8))) (starting_at config old main (scalar (Ty.int u8)))
+
+-- The new crates may be built in place of the old ones. It names no system, and holds of several passes in a row.
+pub record StandsIn (limits : CompilationConfig) (old new : List CrateCode) (main : ℕ) : Type 0 where
+  pub replaces : Replaces (program_of limits new) (program_of limits old) main
+  pub same_main : (program_of limits new).functions main ≡ (program_of limits old).functions main
+  pub stays_closed : IsClosed (program_of limits old) → IsClosed (program_of limits new)
+  pub no_more_locals : HasNoMoreLocals (program_of limits new).declarations (program_of limits old).declarations

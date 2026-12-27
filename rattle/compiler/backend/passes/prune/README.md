@@ -24,10 +24,13 @@ An executable built from a pruned copy of some MIR is `IsBuiltFrom` the original
 | `pruning_composes` | `theory/src/Proofs/Theorem.antt` | On any target, if the original is safe then so is the copy, and the original allows all that the copy does |
 | `pruned_build` | `linux/lemmas/Theorem.antt` | `ArePruned` carries `IsBuiltFrom` back to the original |
 | `hollowing_composes`, `hollowing_builds` | `theory/src/Proofs/Theorem.antt`, `linux/lemmas/Hollowed.antt` | The same two, for a copy with emptied functions |
+| `hollowed_stands`, `pruned_stands`, `and_then` | `executable/lemmas/Standing.antt` | On any target, the copy `StandsIn` for the original after either pass, and after one and then the other |
 | `hollow` | `pass/src/emptying.rt` | It doesn't panic, and what it gives meets `Hollows` |
 | `vacating_composes`, `vacating_builds` | `theory/src/Proofs/Theorem.antt`, `linux/lemmas/Vacated.antt` | The same two, for a copy with emptied statics |
 | `vacate` | `pass/src/vacating.rt` | What it gives meets `Vacates` |
 | `prune` | `pass/src/walk.rt` | It doesn't panic, and gives crates that meet `Prunes`, unless an id is used twice |
+
+`StandsIn` is in `executable/specs/Standing.antt`. It has all that macOS's theorem about a process needs of the two programs, so `../../build/plain` ensures it. x86-64 Linux's takes `NeedsNoMore` besides, since its host may lack AVX-512.
 
 `Prunes` is in `executable/specs/Pruned.antt`, and `pruning_builds`, in `linux/lemmas/Theorem.antt`, carries `IsBuiltFrom` back through it.
 

@@ -3,13 +3,23 @@
 
 -- What the contracts inside the crate say.
 
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Program use code_of
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.linked.specs.Calls use is_served, may_spawn
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from Rattle.pruned.specs.Standing use StandsIn
+from RattleGuarantees.Crates use CrateCode
 from RattleInstances.Calls use calls_only
+from RattleLanguage.Limits use CompilationConfig
 from std.Bool use true
+from std.List use List, map
 from std.Path use ◌≡◌
 
 abbrev pub AsksOnlyServed : Named Function → Type 0
 AsksOnlyServed it = calls_only is_served may_spawn (body_of it.item.body) ≡ true
+
+abbrev pub MayStandFor : (old : List CrateCode) (main : ℕ) (new : List Crate) → Type 0
+MayStandFor old main new = (limits : CompilationConfig) → StandsIn limits old (map code_of new) main

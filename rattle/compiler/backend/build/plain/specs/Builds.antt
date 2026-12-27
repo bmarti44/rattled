@@ -6,7 +6,7 @@
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.codegen.specs.Program use IsBuiltFrom, program_of
 from Rattle.linked.specs.Calls use is_served, may_spawn
-from Rattle.pruned.specs.Pruned use ArePruned
+from Rattle.pruned.specs.Standing use StandsIn
 from RattleBehavior.Budget use RuntimeConfig
 from RattleGuarantees.Crates use CrateCode
 from RattleInstances.Calls use CallOnly
@@ -17,12 +17,12 @@ from std.List use List
 abbrev pub AreBytes : List ℕ → Type 0
 AreBytes bytes = (i : ℕ) → get_or bytes i 0 < 256
 
--- The executable is of another program, the one without what `main` can't reach. What that means for the old one
--- is for a theorem about a process to say, and no target that has this build has one yet.
+-- The executable is of other crates, without the code that `main` can't reach. They stand in for the old ones, so a
+-- target's theorem about their process is also one about the old program.
 pub record Builds (limits : CompilationConfig) (config : RuntimeConfig) (old : List CrateCode) (main : ℕ)
     (bytes : List ℕ) : Type 1 where
   pub new : List CrateCode
-  pub is_pruned : ArePruned limits old new main
+  pub stands : StandsIn limits old new main
   -- It makes only the system calls that the target's file lists, and starts a thread only if that allows it.
   pub asks_only_served : CallOnly is_served may_spawn (program_of limits new).functions
   pub is_built : IsBuiltFrom limits config new main bytes

@@ -34,7 +34,7 @@ O3 can also run a crate at a time (`src/steps.rt`). Each crate is rewritten, fol
 | `../passes/common/evidence/`, `lanes/` | Carry a fact out of a thread, and compile on several threads, which take the largest parts first |
 | `specializing/` | A dev build's stage, which specializes and compiles each function at once |
 | `objects/` | Compiles a crate at a time, with no theorem |
-| `plain/` | The build of a proved program for a target other than x86-64 Linux: it only prunes, and takes the baseline generator |
+| `plain/` | The build of a proved program for a target other than x86-64 Linux: it empties unused methods, prunes, and takes the baseline generator |
 | `src/` | `Config` and `build` |
 | `tests/executables/` | Bounds on how much is changed and on the code's size, and runs |
 

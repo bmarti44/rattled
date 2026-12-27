@@ -30,7 +30,7 @@ from Rattle.pruned.specs.Hollowed use Hollows
 from Rattle.pruned.specs.Lemmas.Closed use
     KeepsRoots, adds_no_locals, has_same_rest, is_still_closed, same_if_kept
 from Rattle.pruned.specs.Lemmas.Crates use code_kept
-use Rattle.pruned_on_linux.specs.Lemmas.Hollowed
+use Rattle.pruned.specs.Lemmas.Hollowed
 from Rattle.pruned_on_linux.specs.Lemmas.Theorem use replaced_executable
 from Rattle.pruning.specs.Roots use PrunesFrom
 use Rattle.recurred.specs.Lemmas.Closed as Recurred

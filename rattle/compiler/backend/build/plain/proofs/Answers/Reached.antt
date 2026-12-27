@@ -1,0 +1,25 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reached {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.plain_build.crate.needs {𝓁} as goal
+from Rattle.pruned.specs.Lemmas.Standing use and_then, hollowed_stands, pruned_stands
+from std.Logic use inl, inr
+
+pub pruned-returns : goal.pruned-returns-goal
+pruned-returns known = elim known.match-prune.branch [
+  | inl way ↦
+      let prunes = rw way.in-Ok.is at known.prune.ensures.prunes in
+      rw way.value-is λ limits. pruned_stands limits _ _ _ prunes
+  | inr way ↦ grind_qf
+]
+
+pub reached-returns-else-hollow : goal.reached-returns-else-hollow-goal
+reached-returns-else-hollow known = known.pruned.ensures.value
+
+pub reached-returns : goal.reached-returns-goal
+reached-returns known =
+    let hollows = rw known.in-Some.is at known.hollow-hollowed.ensures.value in
+    let stands = rw (known.in_ok-kept.is, known.as_slice.ensures.value) at known.pruned-kept.ensures.value in
+    λ limits. and_then (hollowed_stands limits _ _ _ _ hollows) (stands limits)
