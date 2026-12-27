@@ -99,8 +99,12 @@ runs-first host Then (Runs.advances may_run next) rest =
 
 -- ## Sizes
 
+-- The runtime claims what the claim about a program allows, no more and no less.
+same-largest : max_stack ≡ largest_stack
+same-largest = refl
+
 pub is-most : max_stack ≤ largest_stack
-is-most = omega
+is-most = omega only same-largest
 
 -- The runtime takes at most the size that the program's configuration has.
 usual-fits : (launch : Launch) (default : ℕ) → usual_size launch.stack_limit.0 default ≤ stack_size_at launch default

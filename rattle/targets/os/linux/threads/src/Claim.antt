@@ -9,10 +9,6 @@
 --
 -- **What is claimed of fair runs assumes that no thread is starved** (`Runs`): `has_cause` and `ends`. All else holds of
 -- any run.
---
--- Here it matters how large a thread's stack is by default, which `stack_size_at` takes from the launch. The runtime's own
--- limit (`max_stack`) is a little lower than `largest_stack`. Between the two it takes the program's default instead, or
--- that limit, and so asks for less than MIR may.
 
 from LinuxProcess.Loading use Executable, Launch, executable_of
 from LinuxProcess.Theorem use MayShow, inputs_of, launched
