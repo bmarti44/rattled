@@ -1,0 +1,5 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that the linked objects' statics hold what MIR gives them, once the runtime has filled in their pointers and
+//! tables. It has no Rattle code, and holds on every target.

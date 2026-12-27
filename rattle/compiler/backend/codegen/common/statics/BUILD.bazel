@@ -1,0 +1,33 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "static_linking",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:backend_logic",
+    threads = 8,
+    deps = [
+        "//compiler/backend/abi/tables",
+        "//compiler/backend/abi/tables/linking:table_linking",
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
+        "//compiler/backend/codegen/common/linked",
+        "//compiler/backend/link",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/backend/runtime/routines:runtime_routines",
+        "//compiler/backend/x86/assembler",
+        "//compiler/base",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "static_linking_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":static_linking",
+)
