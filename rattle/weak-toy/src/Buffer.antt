@@ -7,7 +7,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from RattleLanguage.Options use any, is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store, patched, through
-from RattleThreads.Proofs.Landing.Facts use eqb_differs, eqb_same, patched_at, patched_off, same_or_not
+from RattleThreads.Proofs.Landing.Facts use
+    eqb_differs, eqb_same, never_both, patched_at, patched_off, same_or_not, true_or_false
 from WeakToy.Code use Code
 from WeakToy.Order use Grows, Sane, grows, handed_or_stored, starts_sane, stays_sane, stored
 from WeakToy.Ordered use only_at
@@ -85,8 +86,20 @@ mod _ (writes : Writes) (id : ThreadId) (trace : Trace writes id) (code : Code)
         | inr same ↦ subst⁻¹ (λ x. Grows writes id (at i) (at x)) same (no_growth (at i))
       ]
 
-  pub none_made : (n : ℕ) → (trace.at 0).made n ≡ true → ⊥
+  none_made : (n : ℕ) → (trace.at 0).made n ≡ true → ⊥
   none_made n made = false≢true (sym (ap (λ (it : Local). it.made n) begins_at) ∙ made)
+
+  -- Which step made a write.
+  pub made_when : (n j : ℕ) → j ≤ trace.len
+      → (trace.at j).made n ≡ true
+      → (i : ℕ) × (i < j) × ((trace.at (suc i)).made n ≡ true) × ¬ ((trace.at i).made n ≡ true)
+  made_when n zero _ made = absurd (none_made n made)
+  made_when n (suc j) below made = elim (true_or_false ((trace.at j).made n)) [
+    | inl was ↦
+        let (i, early, now_made, is_new) = made_when n j (omega below) was in
+        (i, omega early, now_made, is_new)
+    | inr not_yet ↦ (j, omega, made, λ was. never_both was not_yet)
+  ]
 
   mod _ (limit : ℕ) where
     -- A thread's buffer after some of its steps.

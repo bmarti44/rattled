@@ -10,7 +10,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned
 from RattleThreads.Proofs.Landing.Facts use
     assigned_at, assigned_off, eqb_differs, eqb_same, never_both, same_or_not, true_or_false
-from WeakToy.Buffer use grown, is_waiting, none_made, sane_at
+from WeakToy.Buffer use grown, is_waiting, made_when, sane_at
 from WeakToy.Code use Code, value_of
 from WeakToy.Order use
     Grows, Sane, loaded, read_is_known, stored, storing, value_agrees
@@ -97,18 +97,6 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
     is_other id n others some_write same =
         never_both
           (ap (λ x. not x && eqb (writes.numbered n).writer id) (eqb_differs some_write) ∙ eqb_same same) others
-
-    -- Which step made a write.
-    made_when : (id : ThreadId) (n j : ℕ) → j ≤ (traces id).len
-        → (at id j).made n ≡ true
-        → (i : ℕ) × (i < j) × ((at id (suc i)).made n ≡ true) × ¬ ((at id i).made n ≡ true)
-    made_when id n zero _ made = absurd (none_made writes id (traces id) (codes id) (begin id) n made)
-    made_when id n (suc j) below made = elim (true_or_false ((at id j).made n)) [
-      | inl was ↦
-          let (i, early, now_made, is_new) = made_when id n j (omega below) was in
-          (i, omega early, now_made, is_new)
-      | inr not_yet ↦ (j, omega, made, λ was. never_both was not_yet)
-    ]
 
     -- One thread stops at `stop`, and the others may run on.
     mod _ (held : ThreadId) (stop : ℕ) (stop_low : stop ≤ (traces held).len) where
@@ -317,7 +305,8 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
         let apart : writer ≢ id = is_other id n not_own some_write in
         let is_number : IsNumber writes n =
           elim (read_is_known writes id does) [ inl is_zero ↦ absurd (some_write is_zero) | inr known ↦ known.0 ] in
-        let (k, early, now_made, is_new) = made_when writer n (traces writer).len omega (all_made n is_number) in
+        let (k, early, now_made, is_new) = 
+          made_when writes writer (traces writer) (codes writer) (begin writer) n (traces writer).len omega (all_made n is_number) in
         let by = stored writes writer ((traces writer).does k early) n now_made is_new in
         let passed = stage.done writer k (omega (early, cap_other id i (omega below) writer apart))
           (omega (by.same_acquired, by.above_acquired, is_read)) (omega (by.chosen, is_read)) in

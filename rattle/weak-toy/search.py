@@ -264,8 +264,9 @@ def weak(program, drop=frozenset(), with_memory=False):
                 for n, own, value in look(t, place, max(acquired, known[place], released)):
                     after = put(registers, into, value)
                     if value != expected:
-                        bound = max(acquired, place_bound, handed[place] if own else n)
-                        run(t, rest, after, put(bounds, into, bound), max(acquired, 0 if own else n),
+                        # It writes nothing, but still acquires: what follows comes after its read, so after those too.
+                        bound = max(acquired, released, place_bound, handed[place] if own else n)
+                        run(t, rest, after, put(bounds, into, bound), max(acquired, released, 0 if own else n),
                             max(chosen_next, bound), max(latest, bound), put(known, place, max(known[place], n)), handed,
                             max(loaded, bound), released)
                         continue
@@ -703,9 +704,10 @@ def search(args):
 NAMES = "xyzw"
 
 
-def litmus(program, name, rng, kinds):
+def litmus(program, name, rng, kinds, as_emitted=False):
     """The program as an AArch64 test. A value that only depends on a register comes from `eor`, `csel` or `csinc`.
-    `kinds` gets the kinds of dependency that it has."""
+    `kinds` gets the kinds of dependency that it has. `as_emitted` puts `DMB ISH` before each compare-exchange and takes
+    LDAPUR for LDAPR, as the encoding for programs with threads does."""
     columns = []
     for code in program:
         lines, labels = [], [0]
@@ -757,13 +759,15 @@ def litmus(program, name, rng, kinds):
                 write(code[3])
             elif code[0] == "L":
                 at = address(code[3], "address of a load")
-                lines.append("%s W%d,[%s]" % ("LDAPR" if code[1] else "LDR", code[2], at))
+                lines.append("%s W%d,[%s]" % (("LDAPUR" if as_emitted else "LDAPR") if code[1] else "LDR", code[2], at))
                 write(code[4])
             elif code[0] == "U":
                 kinds.add("casal")
                 at = address(code[2], "address of an update")
                 lines.append("MOV W%d,#%d" % (code[1], code[3][0]))
                 lines.append("MOV W25,#%d" % code[3][1])
+                if as_emitted:
+                    lines.append("DMB ISH")
                 lines.append("CASAL W%d,W25,[%s]" % (code[1], at))
                 write(code[4])
             else:
@@ -808,6 +812,14 @@ def known_cases():
     return cases
 
 
+def failed_update():
+    """Two threads that each store with STLR, fail to update another place, and load what the other one stored. The
+    longer search found it when `Weak` forgot that what follows a failed update comes after earlier STLRs too."""
+    one, two, three = number(0), number(1), number(2)
+    return (("S", True, one, number(1), ("U", 0, two, (3, 1), None)),
+            ("S", True, two, number(1), ("U", 0, three, (3, 1), ("L", True, 1, one, None))))
+
+
 def check_known(found):
     """Whether herd7's results for the known cases are the ones that everybody knows."""
     for name, (_, is_weak) in known_cases().items():
@@ -824,9 +836,10 @@ def write_tests(args):
     rng = random.Random(args.seed)
     os.makedirs(args.litmus, exist_ok=True)
     programs = {}
-    for name, (program, _) in known_cases().items():
+    for name, program in [(name, it[0]) for name, it in known_cases().items()] + [
+            ("FAILED", failed_update()), ("EMITTED", failed_update())]:
         with open(os.path.join(args.litmus, name + ".litmus"), "w") as out:
-            out.write(litmus(program, name, rng, set()))
+            out.write(litmus(program, name, rng, set(), name == "EMITTED"))
         programs[name] = (program, [])
     while len(programs) < args.count:
         program = any_program(rng, args.most)
@@ -882,6 +895,12 @@ def compare(args):
                                 + (tuple(int(values[n]) for n in NAMES[:PLACES]),))
     if not check_known(found):
         sys.exit("herd7 doesn't read these programs as we do, so its other results say nothing")
+    if not args.drop:
+        for case, what in (("FAILED", "a failed CASAL"), ("EMITTED", "DMB ISH, a failed CASAL")):
+            had = found.get(case)
+            both = any(state[0][0] == state[1][1] == 0 for state in had or ())
+            print("STLR, %s, then a load, in two threads: Arm's model %s that both miss the other's store" % (
+                what, "ALLOWS" if both else "forbids" if had else "SAYS NOTHING on whether it allows"))
     drop = frozenset([args.drop] if args.drop else [])
     jobs = [(name, programs[name], states, drop) for name, states in found.items() if states]
     with multiprocessing.Pool(args.jobs) as pool:

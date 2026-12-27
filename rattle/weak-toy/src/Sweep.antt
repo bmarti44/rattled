@@ -1,0 +1,144 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The ordered machine follows the threads up to any time, also with one of them held back.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Proofs.Landing.Facts use both_true, eqb_same, never_both, same_or_not, true_or_false
+from WeakToy.Basics use assigned_all
+from WeakToy.Buffer use grown, made_when
+from WeakToy.Code use Code
+from WeakToy.Order use loaded, read_is_known, stored
+from WeakToy.Ordered use Ordered, Reaches, begins, further
+from WeakToy.Race use IsCalm, NeverMisses, Stage
+from WeakToy.Replay use is_kept, kept_by, moves_on
+from WeakToy.Trace use Trace
+from WeakToy.Weak use IsNumber, Local, Writes, begins_alone, is_own
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) → Trace writes id)
+    (begin : (id : ThreadId) → (traces id).first ≡ begins_alone (codes id))
+    (all_made : (n : ℕ) → IsNumber writes n
+        → ((traces (writes.numbered n).writer).at (traces (writes.numbered n).writer).len).made n ≡ true) where
+  abbrev at : ThreadId → ℕ → Local
+  at id i = (traces id).at i
+
+  -- A thread doesn't read a write of its own that it has yet to make.
+  own_is_made : (id : ThreadId) (i : ℕ) → (below : i < (traces id).len)
+      → is_own writes id ((traces id).read i) ≡ true
+      → (at id i).made ((traces id).read i) ≡ true
+  own_is_made id i below own =
+      let n = (traces id).read i in
+      let did = (traces id).does i below in
+      let (some_write, is_writer) = both_true (not (eqb n 0)) (eqb (writes.numbered n).writer id) own in
+      let mine = (eqb-eq-true_iff (writes.numbered n).writer id).0 is_writer in
+      elim (read_is_known writes id did) [
+        | inl is_zero ↦ absurd (never_both some_write (ap (λ x. not x) (eqb_same is_zero)))
+        | inr (is_number, known) ↦
+            let at_end = subst (λ x. (at x (traces x).len).made n ≡ true) mine (all_made n is_number) in
+            let (j, early, now_made, is_new) =
+              made_when writes id (traces id) (codes id) (begin id) n (traces id).len omega at_end in
+            let cases : (suc j ≤ i) ⊎ (i ≤ j) = omega in
+            elim cases [
+              | inl before ↦
+                  (grown writes id (traces id) (codes id) (begin id) (suc j) i before (omega below)).made n now_made
+              | inr after ↦ elim (same_or_not j i) [
+                | inl same ↦
+                    (loaded writes id did λ is_zero. omega (is_zero, is_number.0)).makes_nothing n
+                      (subst (λ x. (at id (suc x)).made n ≡ true) same now_made)
+                | inr differs ↦
+                    let to = grown writes id (traces id) (codes id) (begin id) (suc i) j (omega (after, differs))
+                      (omega early) in
+                    let by = stored writes id ((traces id).does j early) n now_made is_new in
+                    absurd (omega (known, to.known (writes.numbered n).place, by.above_known))
+              ]
+            ]
+      ]
+
+  mod _ (cap : ThreadId → ℕ) (cap_low : (id : ThreadId) → cap id ≤ (traces id).len) (limit : ℕ)
+      (calm : IsCalm writes codes traces begin limit)
+      (never_misses : NeverMisses writes codes traces begin cap cap_low limit) where
+    -- One thread takes a step, and all that a stage says still holds.
+    record Next (time : ℕ) (reached : ThreadId → ℕ) (id : ThreadId) : Type 0 where
+      now : Ordered
+      reaches : Reaches (begins writes.start codes) now
+      stage : Stage writes codes traces begin cap cap_low limit time time (assigned reached id (suc (reached id))) now
+
+    steps : {time : ℕ} {reached : ThreadId → ℕ} {now : Ordered}
+        → time < limit
+        → Reaches (begins writes.start codes) now
+        → Stage writes codes traces begin cap cap_low limit time time reached now
+        → (id : ThreadId) → reached id < cap id
+        → (at id (suc (reached id))).acquired ≡ time
+        → (at id (suc (reached id))).chosen < limit
+        → Next time reached id
+    steps {time} {reached} {now} soon reaches stage id early is_time chosen =
+        let i = reached id in
+        let n = (traces id).read i in
+        let below : i < (traces id).len = omega (early, cap_low id) in
+        let hears : n ≤ time → (n ≡ 0) ⊎ (is_kept writes codes traces begin cap cap_low limit n ≡ true) = λ landed.
+          elim (same_or_not n 0) [
+            | inl is_zero ↦ inl is_zero
+            | inr some_write ↦ inr (elim (true_or_false (is_own writes id n)) [
+                | inl own ↦
+                    (kept_by writes codes traces begin cap cap_low limit id i n (omega early)
+                        (own_is_made id i below own)).1
+                | inr others ↦
+                    elim (true_or_false (is_kept writes codes traces begin cap cap_low limit n)) [
+                      | inl it ↦ it
+                      | inr out ↦
+                          absurd (never_misses time reached now soon reaches stage id early (omega is_time) chosen
+                              others landed some_write out)
+                    ]
+              ])
+          ] in
+        let calmly : is_own writes id n ≡ false → n ≤ time ⊎ limit ≤ n = λ others.
+          elim (calm id i below (omega (is_time, soon)) chosen others) [
+            | inl it ↦ inl (omega (it, is_time))
+            | inr it ↦ inr it
+          ] in
+        let (next, step, world) =
+          moves_on writes codes traces begin cap cap_low limit stage.world id below soon is_time chosen (record {
+              own = own_is_made id i below;
+              others = calmly;
+              is_kept = hears;
+            }) in
+        let more : i ≤ suc i = omega in
+        let upward = assigned_all (λ x (r : ℕ). reached x ≤ r) reached id more λ _ _. omega in
+        record {
+          now = next;
+          reaches = further reaches step;
+          stage = record {
+            world = world;
+            low = assigned_all (λ x (r : ℕ). r ≤ cap x) reached id (omega early) λ x _. stage.low x;
+            done = λ x j one two three. omega (stage.done x j one two three, upward x);
+            heard =
+                assigned_all
+                  (λ x (r : ℕ).
+                    (j : ℕ) → j < r → is_own writes x ((traces x).read j) ≡ false → (traces x).read j < limit
+                    → ¬ ((traces x).read j ≡ 0)
+                    → is_kept writes codes traces begin cap cap_low limit ((traces x).read j) ≡ true)
+                  reached id
+                  (λ j under others low some_write. elim (same_or_not j i) [
+                      | inl same ↦
+                          let again = ap (traces id).read same in
+                          let landed : n ≤ time =
+                            elim (calmly (subst (λ x. is_own writes id x ≡ false) again others)) [
+                              | inl it ↦ it
+                              | inr late ↦ absurd (omega (late, low, again))
+                            ] in
+                          subst⁻¹ (λ x. is_kept writes codes traces begin cap cap_low limit x ≡ true) again
+                            (elim (hears landed) [
+                                | inl is_zero ↦ absurd (some_write (again ∙ is_zero))
+                                | inr it ↦ it
+                              ])
+                      | inr differs ↦ stage.heard id j (omega (under, differs)) others low some_write
+                    ])
+                  λ x _. stage.heard x;
+          };
+        }

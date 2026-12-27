@@ -9,7 +9,7 @@ An experiment, outside every build. `src/Statement.antt` says: if no run of a pr
 
 ## Why `Weak` allows at least what ARM does
 
-Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved, and `search.py` compares it with `herd7`. Below, "comes after n" means later in that line than write n.
+Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved, and `search.py` compares it with `herd7`. **Not confirmed by `herd7` yet.** Below, "comes after n" means later in that line than write n.
 
 | `Weak` asks | Arm has |
 |---|---|

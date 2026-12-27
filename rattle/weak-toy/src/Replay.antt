@@ -10,9 +10,9 @@ from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store, assigned, patched, seen_by
 from RattleThreads.Proofs.Landing.Facts use
-    assigned_at, assigned_off, both_true, eqb_differs, eqb_same, is_false, never_both, patched_at, patched_off,
+    assigned_again, assigned_at, both_true, eqb_differs, eqb_same, is_false, never_both, patched_at, patched_off,
     same_or_not, true_or_false
-from WeakToy.Basics use assigned_all, assigned_both, assigned_three, larger-is, larger-left, larger-right
+from WeakToy.Basics use assigned_all, assigned_three, larger-is, larger-left, larger-right
 from WeakToy.Buffer use
     Waits, adds, finds, grown, in_buffer, in_memory, lands, nothing, passes, sane_at, touches, waits_on
 from WeakToy.Code use Code, Term, value_of
@@ -21,9 +21,10 @@ from WeakToy.Ordered use
     Ordered, Reaches, Step, Thread, after_choice, after_load, after_store, begins, chooses_now, flushes, flushes_early,
     further, loads_now, only_at, stores_now, with_memory
 from WeakToy.Trace use Does, Trace, makes, picks, reads
-from WeakToy.Weak use Gives, IsNumber, Local, Write, Writes, begins_alone, bound_of, is_own, larger, load_bound
+from WeakToy.Weak use
+    Gives, IsNumber, Local, Write, Writes, begins_alone, bound_of, is_own, larger, load_bound
 from native.Bool use eqb, eqb-eq-true_iff
-from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.Bool use Bool, and-false, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
@@ -88,6 +89,13 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
   kept_is_number n kept =
       let id = (writes.numbered n).writer in
       (sane_at writes id (traces id) (codes id) (begin id) (cap id) (cap_low id)).is_number n kept
+
+  pub kept_by : (id : ThreadId) (i n : ℕ) → i ≤ cap id → (at id i).made n ≡ true
+      → ((writes.numbered n).writer ≡ id) × (is_kept n ≡ true)
+  kept_by id i n low made =
+      let later = (grown writes id (traces id) (codes id) (begin id) i (cap id) low (cap_low id)).made n made in
+      let mine = (sane_at writes id (traces id) (codes id) (begin id) (cap id) (cap_low id)).is_mine n later in
+      (mine, subst⁻¹ (λ x. (at x (cap x)).made n ≡ true) mine later)
 
   -- One thread after some of its steps. A register whose bound isn't below the limit may have any value.
   pub record Fits (time : ℕ) (id : ThreadId) (i : ℕ) (thread : Thread) (buffer : List Store) : Type 0 where
@@ -205,3 +213,227 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
         part : (test : Bool) (n : ℕ) → cond test n 0 ≤ n
         part true _ = omega
         part false _ = omega
+
+    data Keeps (next : Local) : List Store → Type 0 where
+      as_it_is : ((m : ℕ) → next.made m ≡ true → old.made m ≡ true) → Keeps next (now.memory.buffers id)
+      with_one : (n value : ℕ)
+          → time < n
+          → next.made n ≡ true
+          → ¬ (old.made n ≡ true)
+          → (next.handed (writes.numbered n).place < limit → value ≡ (writes.numbered n).value)
+          → (may_pass : Bool)
+          → (may_pass ≡ true) ⊎ ((m : ℕ) → old.made m ≡ true → m < n)
+          → Keeps next
+              (now.memory.buffers id
+                ++ [ record { patch = only_at (writes.numbered n).place value; is_unordered = may_pass } ])
+
+    still_waits : {buffer : List Store}
+        → Keeps (at id (suc i)) buffer
+        → Waits writes id (traces id) (codes id) (begin id) limit time (suc i) buffer
+    still_waits (as_it_is quiet) = passes (world.fits id).waits λ n it. inl (quiet n it)
+    still_waits (with_one n value late made is_new is_right may_pass order) =
+        adds (world.fits id).waits n value late made is_new is_right may_pass order
+
+    record Took (next : Local) : Type 0 where
+      after : Ordered
+      step : Step now after
+      ram : (place : ℕ) → after.memory.ram place ≡ now.memory.ram place
+      thread : Thread
+      threads : (other : ThreadId) → after.threads other ≡ assigned now.threads id thread other
+      buffer : List Store
+      buffers : (other : ThreadId) → after.memory.buffers other ≡ assigned now.memory.buffers id buffer other
+      code : thread.code ≡ next.code
+      registers : (r : ℕ) → next.bounds r < limit → thread.registers r ≡ next.registers r
+      keeps : Keeps next buffer
+
+    takes : {read : ℕ} {next : Local}
+        → Does writes id old read next
+        → next.acquired ≡ time
+        → next.chosen < limit
+        → MayHear time id old read
+        → Took next
+    takes (reads acquires into place rest n value is_code may) is_time chosen hears =
+        let its = bound_of place old.bounds in
+        let bound = load_bound writes id old place n in
+        let base = larger old.acquired its in
+        let low : its < limit =
+          omega (chosen, larger-right old.chosen (cond acquires bound its),
+            address_is_chosen acquires bound its
+              (omega
+                (larger-left base (cond (is_own writes id n) (old.handed (value_of place old.registers)) n),
+                  larger-right old.acquired its))) in
+        let seen = seen_by now.memory id (value_of place (now.threads id).registers) in
+        record {
+          after = after_load now id into place rest;
+          step = loads_now id acquires into place rest ((world.fits id).code ∙ is_code);
+          ram = λ _. refl;
+          thread = record { code = rest; registers = assigned (now.threads id).registers into seen };
+          threads = λ _. refl;
+          buffer = now.memory.buffers id;
+          buffers = assigned_again now.memory.buffers id;
+          code = refl;
+          registers =
+              assigned_three (λ (_ : ℕ) (its one two : ℕ). its < limit → one ≡ two) old.bounds
+                (now.threads id).registers old.registers into
+                (λ below_limit.
+                  ap (seen_by now.memory id) (sees_place place low)
+                  ∙ sees_value acquires place n value 0 may.gives may.is_newest is_time hears below_limit)
+                λ r _. (world.fits id).registers r;
+          keeps = as_it_is λ _ it. it;
+        }
+    takes (makes releases place value rest n is_code may) is_time chosen _ =
+        let is_place : (writes.numbered n).place ≡ value_of place old.registers =
+          ap (λ (it : Write). it.place) may.is_write in
+        let same = sees_place place (omega (chosen, larger-right old.chosen (bound_of place old.bounds))) in
+        let sane = sane_at writes id (traces id) (codes id) (begin id) i (omega below) in
+        let its = value_of value (now.threads id).registers in
+        let store : ℕ → Store = λ at_place.
+          record { patch = only_at at_place its; is_unordered = not releases } in
+        record {
+          after = after_store now id releases place value rest;
+          step = stores_now id releases place value rest ((world.fits id).code ∙ is_code);
+          ram = λ _. refl;
+          thread = record { code = rest; registers = (now.threads id).registers };
+          threads = λ _. refl;
+          buffer = now.memory.buffers id ++ [ store (writes.numbered n).place ];
+          buffers = λ other.
+              ap (λ (x : ℕ). assigned now.memory.buffers id (now.memory.buffers id ++ [ store x ]) other)
+                (same ∙ sym is_place);
+          code = refl;
+          registers = (world.fits id).registers;
+          keeps =
+              with_one n its (omega (may.after_acquired, is_time))
+                (ap (λ test. cond test true (old.made n)) (eqb_same refl))
+                (λ was.
+                  omega (subst (λ x. n ≤ old.known x) is_place (sane.is_known n was), may.after_known))
+                (λ low.
+                  value_agrees value old.bounds _ _ (world.fits id).registers
+                    (omega
+                      (subst (λ x. x < limit) (assigned_at old.handed _ is_place) low,
+                        larger-right (bound_of place old.bounds) (bound_of value old.bounds)))
+                  ∙ sym (ap (λ (it : Write). it.value) may.is_write))
+                (not releases)
+                (elim (true_or_false releases) [
+                  | inl is ↦ inr λ m was. omega (sane.is_met m was, may.after_latest is)
+                  | inr is ↦ inl (ap (λ x. not x) is)
+                ]);
+        }
+    takes (picks test if_zero otherwise is_code) _ chosen _ =
+        let same = sees_place test (omega (chosen, larger-right old.chosen (bound_of test old.bounds))) in
+        record {
+          after = after_choice now id test if_zero otherwise;
+          step = chooses_now id test if_zero otherwise ((world.fits id).code ∙ is_code);
+          ram = λ _. refl;
+          thread = record {
+            code = cond (eqb (value_of test (now.threads id).registers) 0) if_zero otherwise;
+            registers = (now.threads id).registers;
+          };
+          threads = λ _. refl;
+          buffer = now.memory.buffers id;
+          buffers = assigned_again now.memory.buffers id;
+          code = ap (λ x. cond (eqb x 0) if_zero otherwise) same;
+          registers = (world.fits id).registers;
+          keeps = as_it_is λ _ it. it;
+        }
+
+    pub moves_on : (at id (suc i)).acquired ≡ time
+        → (at id (suc i)).chosen < limit
+        → MayHear time id old ((traces id).read i)
+        → MovesOn time reached now id
+    moves_on is_time chosen hears =
+        let it = takes ((traces id).does i below) is_time chosen hears in
+        let there = assigned reached id (suc i) in
+        (it.after, it.step, record {
+            ram = λ place. it.ram place ∙ world.ram place;
+            fits = λ other.
+                subst⁻¹ (λ (x : Thread). Fits time other (there other) x (it.after.memory.buffers other))
+                  (it.threads other)
+                  (subst⁻¹
+                    (λ (x : List Store). Fits time other (there other) (assigned now.threads id it.thread other) x)
+                    (it.buffers other)
+                    (assigned_three (Fits time) reached now.threads now.memory.buffers id
+                      (record { code = it.code; registers = it.registers; waits = still_waits it.keeps })
+                      (λ x _. world.fits x) other));
+          })
+
+  -- ## The next write lands
+
+  pub time_goes_on : {time : ℕ} {reached : ThreadId → ℕ} {now : Ordered}
+      → World time reached now
+      → ((id : ThreadId) → reached id ≤ cap id)
+      → (is_kept (suc time) ≡ true
+          → (at (writes.numbered (suc time)).writer (reached (writes.numbered (suc time)).writer)).made (suc time)
+            ≡ true)
+      → suc time < limit
+      → (next : Ordered) × ((start : Ordered) → Reaches start now → Reaches start next)
+        × World (suc time) reached next
+  time_goes_on {time} {reached} {now} world low has_made soon =
+      let there = (writes.numbered (suc time)).place in
+      let here = (writes.numbered (suc time)).value in
+      let writer = (writes.numbered (suc time)).writer in
+      let fine : (id : ThreadId) → reached id ≤ (traces id).len = λ id. omega (low id, cap_low id) in
+      let later : (id : ThreadId) (list : List Store)
+          → Waits writes id (traces id) (codes id) (begin id) limit (suc time) (reached id) list
+          → Fits (suc time) id (reached id) (now.threads id) list = λ id _ waits.
+        record { code = (world.fits id).code; registers = (world.fits id).registers; waits = waits } in
+      elim (true_or_false (is_kept (suc time))) [
+        | inr out ↦ (now, λ _ it. it, record {
+            ram = λ place.
+                world.ram place
+                ∙ sym (ap (λ x. cond (x && eqb place there) here (ram_at time place)) out);
+            fits = λ id.
+                later id (now.memory.buffers id)
+                  (waits_on writes id (traces id) (codes id) (begin id) limit (world.fits id).waits (fine id)
+                    λ made. never_both (kept_by id (reached id) (suc time) (low id) made).1 out);
+          })
+        | inl is_in ↦
+            let it =
+              lands writes writer (traces writer) (codes writer) (begin writer) limit (world.fits writer).waits
+                (fine writer) (has_made is_in) soon in
+            let patch = only_at there it.value in
+            let ram = patched patch now.memory.ram in
+            let store : Bool → Store = λ may. record { patch = patch; is_unordered = may } in
+            let step : Step now (with_memory now writer ram (it.older ++ it.newer)) =
+              elim it.how [
+                | inl (may, apart) ↦
+                    flushes_early writer it.older patch it.newer
+                      (it.is_buffer ∙ ap (λ (x : Bool). it.older ++ store x ∷ it.newer) may)
+                      λ address has. elim (same_or_not address there) [
+                        | inl same ↦
+                            subst⁻¹ (λ x. not (touches x it.older) ≡ true) same (ap (λ x. not x) apart)
+                        | inr differs ↦
+                            absurd (never_both has
+                                (ap (λ test. is_some (cond test (some it.value) none)) (eqb_differs differs)))
+                      ]
+                | inr empty ↦
+                    subst (λ (x : List Store). Step now (with_memory now writer ram x))
+                      (sym (ap (λ (x : List Store). x ++ it.newer) empty))
+                      (flushes writer (store it.may_pass) it.newer
+                        (it.is_buffer ∙ ap (λ (x : List Store). x ++ store it.may_pass ∷ it.newer) empty))
+              ] in
+            (with_memory now writer ram (it.older ++ it.newer), λ _ reaches. further reaches step, record {
+                ram = λ place. elim (same_or_not place there) [
+                  | inl same ↦
+                      patched_at patch now.memory.ram place
+                        (ap (λ test. cond test (some it.value) none) (eqb_same same))
+                      ∙ it.is_right
+                      ∙ sym
+                          (ap (λ x. cond x here (ram_at time place))
+                            (ap (λ x. x && eqb place there) is_in ∙ eqb_same same))
+                  | inr differs ↦
+                      patched_off patch now.memory.ram place
+                        (ap (λ test. cond test (some it.value) none) (eqb_differs differs))
+                      ∙ world.ram place
+                      ∙ sym
+                          (ap (λ x. cond x here (ram_at time place))
+                            (ap (λ x. is_kept (suc time) && x) (eqb_differs differs) ∙ and-false _))
+                ];
+                fits =
+                    assigned_all (λ id (list : List Store). Fits (suc time) id (reached id) (now.threads id) list)
+                      now.memory.buffers writer (later writer (it.older ++ it.newer) it.after)
+                      λ id differs.
+                        later id (now.memory.buffers id)
+                          (waits_on writes id (traces id) (codes id) (begin id) limit (world.fits id).waits (fine id)
+                            λ made. differs (sym (kept_by id (reached id) (suc time) (low id) made).0));
+              })
+      ]
