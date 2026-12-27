@@ -2,13 +2,19 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# rattle-run [--unproved] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one crate and runs it, without
-# Bazel and without a network.
+# rattle-run [--unproved] [-O3] [--output FILE] PROGRAM [ARGUMENT...]: proves a program of one crate and runs it,
+# without Bazel and without a network.
+# rattle-run --only PREFIX [--explain] PROGRAM: only tries to prove the functions whose names start so, and those that they call.
 #
-# PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/.
+# PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/. The
+# file or the folder gives the crate its name.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
-# doesn't run. Like every build, this is a development build: only verdict.sh gives a verdict that counts.
+# doesn't run. With -O3 it is optimized, which takes longer. Like every build, this is a development build: only verdict.sh
+# gives a verdict that counts.
+#
+# --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
+# call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
@@ -22,14 +28,22 @@ for it in 0 1 2; do [ -e "/proc/self/fd/$it" ] || eval "exec $it<> /dev/null"; d
 
 build=$(dirname "$(realpath "$0")")/build
 usage() {
-  echo "usage: rattle-run [--unproved] [--output FILE] PROGRAM [ARGUMENT...]" >&2
+  echo "usage: rattle-run [--unproved] [-O3] [--output FILE] PROGRAM [ARGUMENT...]
+       rattle-run --only PREFIX [--explain] PROGRAM" >&2
   exit 2
 }
 
-proved=1 output=
-while [[ ${1:-} == --* ]]; do
+proved=1 output='' level=() only=() explain=()
+while [[ ${1:-} == --* || ${1:-} == -O* ]]; do
   case $1 in
     --unproved) proved= ;;
+    -O3) level=(-O3) ;;
+    --explain) explain=(--explain) ;;
+    --only)
+      [ -n "${2:-}" ] || usage
+      only+=(--only "$2")
+      shift
+      ;;
     --output)
       [ -n "${2:-}" ] || usage
       output=$2
@@ -42,6 +56,15 @@ done
 [ $# != 0 ] || usage
 program=$1
 shift
+if [ ${#only[@]} != 0 ]; then
+  if [ -z "$proved" ] || [ -n "$output" ] || [ ${#level[@]} != 0 ] || [ $# != 0 ]; then
+    echo "error: --only makes no program, so of the other options it takes only --explain" >&2
+    exit 2
+  fi
+elif [ ${#explain[@]} != 0 ]; then
+  echo "error: --explain needs --only" >&2
+  exit 2
+fi
 
 root=$program
 if [ -d "$program" ]; then
@@ -64,7 +87,7 @@ trap 'rm -rf "$work"' EXIT
 if [ -z "$proved" ]; then
   crates=()
   for it in "${library[@]}"; do crates+=("$it=$of_library/$it.rti"); done
-  "$build/rattle" build --unproved --crate-name "$name" --output "$work/$name" \
+  "$build/rattle" build --unproved "${level[@]}" --crate-name "$name" --output "$work/$name" \
     --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "$name=$root,core,std"
 else
   # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl).
@@ -86,9 +109,32 @@ else
     theorems+=("$of_library/$it.theorem")
     bodies+=(--bodies "$of_library/$it.rtb")
   done
-  "$build/rattle" theorem --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" "${files[@]}" "$root"
-  "$build/rattle" verdict --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" "${theorems[@]}" \
-    "$work/$name.theorem"
+
+  # prove OPTION...: does the step for the theorem. If it fails, that may be because the crate has another name here.
+  prove() {
+    local others
+    "$build/rattle" theorem "$@" --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" \
+      "${files[@]}" "$root" && return
+    [ ${#files[@]} = 0 ] || others=$(printf '%s\n' "${files[@]}" | sed -n 's/^[^=]*=//p' | tr '\n' '\0' |
+      xargs -0 grep -hoE '\bRattle\.[A-Za-z0-9_]+' | sort -u |
+      grep -vxF "$(printf 'Rattle.%s\n' "$name" "${library[@]}")" | paste -sd' ' || true)
+    [ -z "${others:-}" ] ||
+      echo "rattle-run: this crate's name is $name, after its folder, but its files name $others" >&2
+    return 1
+  }
+  if [ ${#only[@]} != 0 ]; then
+    prove --trial "${only[@]}" "${explain[@]}"
+    if [ ${#explain[@]} != 0 ]; then
+      cat "$work/$name.theorem"
+    else
+      echo "rattle-run: $name passes its trial, given ${only[*]}. Only a run without --only checks the rest." >&2
+    fi
+    exit
+  fi
+  prove
+  "$build/rattle" verdict "${level[@]}" --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
+    "${theorems[@]}" "$work/$name.theorem"
+  echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
 if [ -n "$output" ]; then
   mv -T -- "$work/$name" "$output"

@@ -68,22 +68,25 @@ runs 132 "$both" "" bash -c "rattle-run --unproved midpoint 2>&1"
 # 2. Its safety is proved.
 refuses runs.txt
 takes safe.rt src/main.rt
-in_guide "3
+proved="rattle-run: proved that each function of midpoint is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts."
+in_guide "$proved
+3
 150"
 runs 0 "3
-150" "" rattle-run midpoint
+150" "$proved" rattle-run midpoint
 
 # 3. It does what its contract says.
 takes promises.rt src/main.rt
 refuses promises.txt
 takes keeps.rt src/main.rt
-in_guide "4
+in_guide "$proved
+4
 150"
 runs 0 "4
-150" "" rattle-run midpoint
+150" "$proved" rattle-run midpoint
 sed -i 's/^fn midpoint/#[total]\n&/' midpoint/src/main.rt
 runs 0 "4
-150" "" rattle-run midpoint
+150" "$proved" rattle-run midpoint
 takes keeps.rt src/main.rt
 sed -i 's/midpoint(3, 5)/midpoint(5, 3)/' midpoint/src/main.rt
 refuses swapped.txt

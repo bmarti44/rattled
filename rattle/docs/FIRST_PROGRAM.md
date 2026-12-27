@@ -69,6 +69,7 @@ fn midpoint(low: u8, high: u8) -> u8 {
 
 ```
 $ rattle-run midpoint
+rattle-run: proved that each function of midpoint is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts.
 3
 150
 ```
@@ -111,6 +112,7 @@ fn midpoint(low: u8, high: u8) -> u8
 
 ```
 $ rattle-run midpoint
+rattle-run: proved that each function of midpoint is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts.
 4
 150
 ```

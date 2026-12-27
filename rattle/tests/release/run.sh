@@ -40,21 +40,26 @@ refuses() {
   fi
 }
 
+# proved NAME: what it says of a program that it proved.
+proved() {
+  echo "rattle-run: proved that each function of $1 is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts."
+}
+
 cat > hello.rt << 'END'
 #[unconfined]
 fn main() {
     println!("hello");
 }
 END
-runs 0 hello "" rattle-run hello.rt
+runs 0 hello "$(proved hello)" rattle-run hello.rt
 note="note: this build checks no proof, so no theorem covers it"
 runs 0 hello "$note" rattle-run --unproved hello.rt
 
 # It gives the program that Bazel's rules give, with specs/ and proofs/.
 rattle-run --output copy programs/cat
 cmp copy "$top/tests/programs/cat/cat" || failed=1
-runs 0 "two words" "" rattle-run programs/cat <<< "two words"
-runs 0 "" "" rattle-run programs/cat <&-
+runs 0 "two words" "$(proved cat)" rattle-run programs/cat <<< "two words"
+runs 0 "" "$(proved cat)" rattle-run programs/cat <&-
 
 cat > double.rt << 'END'
 fn main() -> u8 {
@@ -80,14 +85,65 @@ fn descend(above: &u8) -> u8 {
 }
 fn main() -> u8 { descend(&0) }
 END
-runs 133 "" "rattle-run: deep ended with status 133, as a proved program does if it runs out of stack or memory" rattle-run deep.rt
+runs 133 "" "$(proved deep)
+rattle-run: deep ended with status 133, as a proved program does if it runs out of stack or memory" rattle-run deep.rt
 
 # The shell adds no line of its own to the message.
 echo 'fn main() { panic!("on purpose") }' > panics.rs
 status=0
 rattle-run panics.rs > out 2> err || status=$?
-if [ "$status $(wc -l < err) $(head -1 err | cut -c 1-12) $(tail -1 err)" != "132 2 panicked at  on purpose" ]; then
+if [ "$status $(wc -l < err) $(sed -n 2p err | cut -c 1-12) $(tail -1 err)" != "132 3 panicked at  on purpose" ]; then
   fails "panics.rs: status $status"
+fi
+
+# An optimized program does the same, with and without a proof.
+runs 0 "two words" "$(proved cat)" rattle-run -O3 programs/cat <<< "two words"
+runs 0 hello "$note" rattle-run --unproved -O3 hello.rt
+
+# It can try some of the functions, and says what their clauses mean.
+mkdir -p halves/{src,specs,proofs}
+cat > halves/src/main.rt << 'END'
+mod parts;
+fn main() { parts::half(3); }
+END
+cat > halves/src/parts.rt << 'END'
+pub fn half(n: u8) -> u8
+    ensures { result ≡ specs.halved n }
+{
+    n / 2
+}
+pub fn wrong(n: u8) -> u8 { n + 1 }
+END
+cat > halves/specs/Lib.antt << 'END'
+from RattleGenerated.Prelude use ℕ, ◌/◌
+abbrev pub halved : ℕ → ℕ
+halved n = n / 2
+END
+cat > halves/proofs/Lib.antt << 'END'
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.halves.specs use halved
+END
+passes="halves passes its trial, given --only parts-half. Only a run without --only checks the rest."
+runs 0 "" "rattle-run: $passes" rattle-run --only parts-half halves
+refuses "goal overflow_add-result, line 6" rattle-run --only parts-half --only parts-wrong halves
+refuses "goal overflow_add-result, line 6" rattle-run halves
+refuses "no function's name starts with" rattle-run --only none halves
+if ! rattle-run --only parts-half --explain halves > out 2> err || ! grep -q halved out || [ -s err ]; then
+  fails "--explain: it should print the clause"
+fi
+refuses "--explain needs --only" rattle-run --explain halves
+for it in --unproved -O3 "--output half"; do
+  # shellcheck disable=SC2086 # the option and its value
+  refuses "--only makes no program" rattle-run --only parts-half $it halves
+done
+refuses "--only makes no program" rattle-run --only parts-half halves argument
+
+# The folder's name is the crate's, so a copy under another name can't find its own modules.
+cp -R halves copied
+refuses "this crate's name is copied, after its folder, but its files name Rattle.halves" rattle-run copied
+if rattle-run --only parts-wrong halves 2> err > out || grep -q "after its folder" err; then
+  fails "halves: its name isn't what is wrong"
 fi
 
 refuses "there is no file none.rt" rattle-run none.rt
@@ -107,5 +163,7 @@ refuses "usage: rattle-run" rattle-run
 refuses "usage: rattle-run" rattle-run --output
 refuses "usage: rattle-run" rattle-run --output "" hello.rt
 refuses "usage: rattle-run" rattle-run --other hello.rt
+refuses "usage: rattle-run" rattle-run --only
+refuses "usage: rattle-run" rattle-run -O2 hello.rt
 [ -z "$failed" ]
 echo passed
