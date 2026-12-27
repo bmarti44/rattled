@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a thread sees of memory and of its own waiting stores, address by address. It names no processor.
+
+from LinuxThreads.Order use waits_at
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.linux_threads.specs.Relation use AreBytes
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, Store, assigned, no_patch, patched, through
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## One patch
+
+abbrev pub IsBytes : Patch → Type 0
+IsBytes patch = (address n : ℕ) → patch address ≡ some n → n < 256
+
+pub is-none : {A : Type 0} (it : Option A) → is_some it ≡ false → it ≡ none
+is-none none _ = refl
+is-none (some _) never = absurd (false≢true (sym never))
+
+pub patched-same : (patch : Patch) (one other : ℕ → ℕ) (a : ℕ) → one a ≡ other a → patched patch one a ≡ patched patch other a
+patched-same patch one other a same = by_value (patch a)
+  where
+    by_value : (it : Option ℕ) → elim it [ some n ↦ n | none ↦ one a ] ≡ elim it [ some n ↦ n | none ↦ other a ]
+    by_value none = same
+    by_value (some _) = refl
+
+pub patched-none : (patch : Patch) (old : ℕ → ℕ) (a : ℕ) → is_some (patch a) ≡ false → patched patch old a ≡ old a
+patched-none patch old a outside = ap (λ (it : Option ℕ). elim it [ some n ↦ n | none ↦ old a ]) (is-none (patch a) outside)
+
+pub patched-bytes : (patch : Patch) (old : ℕ → ℕ) (a : ℕ) → IsBytes patch → old a < 256 → patched patch old a < 256
+patched-bytes patch old a are is = by_value (patch a) refl
+  where
+    by_value : (it : Option ℕ) → patch a ≡ it → elim it [ some n ↦ n | none ↦ old a ] < 256
+    by_value none _ = is
+    by_value (some n) there = are a n there
+
+-- ## A list of stores
+
+-- What is seen at an address depends only on what memory has there.
+pub through-at : (stores : List Store) (one other : ℕ → ℕ) (a : ℕ) → one a ≡ other a → through stores one a ≡ through stores other a
+through-at [] _ _ _ same = same
+through-at (it ∷ rest) one other a same =
+    through-at rest (patched it.patch one) (patched it.patch other) a (patched-same it.patch one other a same)
+
+pub through-bytes : (stores : List Store) (ram : ℕ → ℕ) (a : ℕ) → AreBytes stores → ram a < 256 → through stores ram a < 256
+through-bytes [] _ _ _ is = is
+through-bytes (it ∷ rest) ram a (first, others) is =
+    through-bytes rest (patched it.patch ram) a others (patched-bytes it.patch ram a first is)
+
+pub both-false : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+both-false true _ never = absurd (false≢true (sym never))
+both-false false _ is = (refl, is)
+
+-- Stores to other addresses leave this one.
+pub through-skips : (stores : List Store) (ram : ℕ → ℕ) (a : ℕ) → waits_at stores a ≡ false → through stores ram a ≡ ram a
+through-skips [] _ _ _ = refl
+through-skips (it ∷ rest) ram a none_waits =
+    let (first, others) = both-false _ _ none_waits in
+    through-skips rest (patched it.patch ram) a others ∙ patched-none it.patch ram a first
+
+pub through-append : (one other : List Store) (ram : ℕ → ℕ) → through (one ++ other) ram ≡ through other (through one ram)
+through-append [] _ _ = refl
+through-append (it ∷ rest) other ram = through-append rest other (patched it.patch ram)
+
+-- ## One that passes the older ones
+
+-- A plain store, which may.
+abbrev pub loose : Patch → Store
+loose patch = record { patch = patch; is_unordered = true }
+
+pub waits-between : (older : List Store) (patch : Patch) (newer : List Store) (a : ℕ) → is_some (patch a) ≡ true
+    → waits_at (older ++ loose patch ∷ newer) a ≡ true
+waits-between [] patch newer a there = ap (λ b. b || waits_at newer a) there
+waits-between (it ∷ rest) patch newer a there = by_first (is_some (it.patch a)) (waits-between rest patch newer a there)
+  where
+    by_first : (b : Bool) {other : Bool} → other ≡ true → b || other ≡ true
+    by_first true _ = refl
+    by_first false is = is
+
+pub bytes-between : (older : List Store) (patch : Patch) (newer : List Store) → AreBytes (older ++ loose patch ∷ newer)
+    → IsBytes patch × AreBytes (older ++ loose no_patch ∷ newer)
+bytes-between [] patch newer (first, others) = (first, (λ _ _ never. absurd (false≢true (ap is_some never)), others))
+bytes-between (it ∷ rest) patch newer (first, others) =
+    let (own, more) = bytes-between rest patch newer others in (own, (first, more))
+
+-- Its thread sees the same as before, since it passes no store to its own bytes.
+pub passes-unseen : (older : List Store) (patch : Patch) (newer : List Store) (ram : ℕ → ℕ) (a : ℕ)
+    → (is_some (patch a) ≡ true → waits_at older a ≡ false)
+    → through (older ++ loose no_patch ∷ newer) (patched patch ram) a ≡ through (older ++ loose patch ∷ newer) ram a
+passes-unseen older patch newer ram a apart =
+    ap (λ (f : ℕ → ℕ). f a) (through-append older (loose no_patch ∷ newer) (patched patch ram))
+    ∙ through-at newer (patched no_patch (through older (patched patch ram))) (patched patch (through older ram)) a
+        (by_value (patch a) refl)
+    ∙ ap (λ (f : ℕ → ℕ). f a) (sym (through-append older (loose patch ∷ newer) ram))
+  where
+    by_value : (it : Option ℕ) → patch a ≡ it
+        → through older (patched patch ram) a ≡ elim it [ some n ↦ n | none ↦ through older ram a ]
+    by_value none there = through-at older (patched patch ram) ram a (patched-none patch ram a (ap is_some there))
+    by_value (some n) there =
+        through-skips older (patched patch ram) a (apart (ap is_some there))
+        ∙ ap (λ (it : Option ℕ). elim it [ some n ↦ n | none ↦ ram a ]) there
+
+-- ## Tables by thread
+
+pub assigned-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) → assigned table id new id ≡ new
+assigned-own table id new = ap (λ b. cond b new (table id)) ((eqb-eq-true_iff id id).1 refl)
+
+pub assigned-other : {A : Type 0} (table : ThreadId → A) (own : ThreadId) (new : A) (id : ThreadId) → (id ≡ own → ⊥)
+    → assigned table own new id ≡ table id
+assigned-other table own new id other = ap (λ b. cond b new (table id)) ((eqb-eq-false_iff id own).1 other)
+
+-- What holds of the new entry at `own`, and of the old ones elsewhere, holds of all.
+pub assigned-all : {A : Type 0} (P : ThreadId → A → Type 0) (table : ThreadId → A) (own : ThreadId) (new : A)
+    → P own new
+    → ((id : ThreadId) → (id ≡ own → ⊥) → P id (table id))
+    → (id : ThreadId) → P id (assigned table own new id)
+assigned-all P table own new here others id = by_test (eqb id own) refl
+  where
+    by_test : (b : Bool) → eqb id own ≡ b → P id (cond b new (table id))
+    by_test true same = subst (λ id. P id new) (sym ((eqb-eq-true_iff id own).0 same)) here
+    by_test false differs = others id ((eqb-eq-false_iff id own).0 differs)

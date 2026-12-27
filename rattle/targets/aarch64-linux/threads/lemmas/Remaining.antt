@@ -1,0 +1,118 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the two still agree on after a step that changed only where threads are and what's in memory: no pages, no trace and no
+-- count. Each instruction of the program's is such a step, and each store that lands.
+
+from LinuxThreads.Process use Doing, Process, Thread
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Pages use neither
+from Rattle.linux_join.specs.Relation use is_known
+from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, is_calling
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, seen_by, through
+from RattleThreads.Machine use Host, Process as Middle, Task
+from RattleThreads.Runs use MayWrite
+from std.Bool use Bool, false≢true, true
+from std.List use []
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) where
+  abbrev pub machine_with : (ThreadId → Task (processor_of arm64_program abi)) → Buffered → (ThreadId → ℕ → Bool)
+      → Middle (processor_of arm64_program abi)
+  machine_with tasks memory stable = record now { tasks = tasks; memory = memory; stable = stable }
+
+  abbrev pub process_with : (ThreadId → Thread) → Buffered → Process
+  process_with threads memory = record p { threads = threads; memory = memory }
+
+  -- The image lies where no program may write.
+  pub not-image : {id : ThreadId} {a : ℕ} → MayWrite host now id a → is_some (host.image.bytes a) ≡ true → ⊥
+  not-image {a = a} may there =
+      let (loaded, unwritable) = it.image_is_loaded a there in
+      false≢true (sym (neither (host.is_loaded_writable a) (now.mapped a) unwritable (it.loaded_stays a loaded).0) ∙ may.is_mapped)
+
+  -- What a thread shows doesn't depend on memory.
+  pub same-face : {id : ThreadId} {task : Task (processor_of arm64_program abi)} (memory : Buffered) → Faces task p id
+      → Faces task (process_with p.threads memory) id
+  same-face _ face = record {
+    is_absent = face.is_absent;
+    sleeps = face.sleeps;
+    waits = face.waits;
+    fills = face.fills;
+    reads = face.reads;
+    rests = face.rests;
+  }
+
+  pub agrees-after : (tasks : ThreadId → Task (processor_of arm64_program abi)) (memory : Buffered) (stable : ThreadId → ℕ → Bool)
+      (threads : ThreadId → Thread) (fresh : Buffered)
+      → ((id : ThreadId) → Faces (tasks id) (process_with threads fresh) id)
+      → ((id : ThreadId) → p.count ≤ id → ((threads id).doing ≡ Doing.absent) × (fresh.buffers id ≡ []))
+      → ((id : ThreadId) → is_calling (threads id).doing ≡ true → now.is_set_up ≡ true)
+      → ((id : ThreadId) → memory.buffers id ≡ fresh.buffers id)
+      → ((id : ThreadId) → AreBytes (fresh.buffers id))
+      → ((a : ℕ) → is_known host now a ≡ true → memory.ram a ≡ fresh.ram a)
+      → ((id : ThreadId) (a : ℕ) → seen_by fresh id a < 256)
+      → ((id : ThreadId) (a : ℕ) → is_some (host.image.bytes a) ≡ true → seen_by fresh id a ≡ seen_by p.memory id a)
+      → Agrees host (machine_with tasks memory stable) (process_with threads fresh)
+  agrees-after tasks memory stable threads fresh faces unused calls stores waiting bytes seen image = record {
+    count = it.count;
+    unused = unused;
+    faces = faces;
+    stores = stores;
+    are_bytes = waiting;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    bytes = bytes;
+    readable = it.readable;
+    writable = it.writable;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    loaded_stays = it.loaded_stays;
+    can_unmap = it.can_unmap;
+    leaving = it.leaving;
+    off_stack = it.off_stack;
+    holds = λ id. record {
+      are_bytes = seen id;
+      has_byte = λ a byte is.
+          let (same, reads, no_write, stays, low) = (it.holds id).has_byte a byte is in
+          (image id a (ap is_some is) ∙ same, reads, no_write, stays, low);
+      is_code = (it.holds id).is_code;
+    };
+    image_is_loaded = it.image_is_loaded;
+    unclaimed = λ before.
+        let own = it.unclaimed before in
+        record {
+          floor = own.floor;
+          top = own.top;
+          sp = own.sp;
+          can = record {
+            has_pages = own.can.has_pages;
+            is_high = own.can.is_high;
+            is_low = own.can.is_low;
+            is_free = own.can.is_free;
+            is_stack = own.can.is_stack;
+          };
+          is_room = own.is_room;
+          is_in_stack = own.is_in_stack;
+          nothing_yet = own.nothing_yet;
+          is_elsewhere = own.is_elsewhere;
+        };
+    ignores_pipes = it.ignores_pipes;
+    calls = calls;
+    limit = it.limit;
+  }
+
+  -- What memory itself has is a byte, by the view of an id that no thread has yet.
+  pub ram-bytes : (a : ℕ) → p.memory.ram a < 256
+  ram-bytes a =
+      subst (λ stores. through stores p.memory.ram a < 256) (it.unused p.count omega).1 ((it.holds p.count).are_bytes a)
