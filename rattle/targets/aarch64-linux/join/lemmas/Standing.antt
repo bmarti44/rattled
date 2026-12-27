@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Two that match stand beside each other: `MatchesStands`. It is macOS's, but for what it imports of the process.
+
+from LinuxProcess.Process use Activity
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Relation use MatchesStands
+from RattleThreads.Machine use Host
+from std.Bool use Bool, false, false≢true, true
+from std.Path use ap, sym, ◌∙◌
+
+abbrev is_undefined : Activity → Bool
+is_undefined = elim [ Activity.undefined ↦ true | _ ↦ false ]
+
+pub matches-stands : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) → MatchesStands host
+matches-stands host now p it =
+    let agrees = it.agrees in
+    record {
+      looks = record {
+        status = rw it.is_running agrees.goes_on;
+        trace = agrees.trace;
+        asked = agrees.ledger.asked;
+        refused_maps = agrees.ledger.refused_maps;
+        refused_threads = agrees.ledger.refused_threads;
+      };
+      is_defined = λ never. false≢true (sym (ap is_undefined it.is_running) ∙ ap is_undefined never);
+      is_alive = agrees.is_alive;
+      alone = agrees.alone;
+      drained = agrees.drained;
+      waits = λ _ waits. absurd (rw it.is_running at waits);
+    }

@@ -1,0 +1,75 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The world may kill the process at any time. Whoever looks sees it as it was then, and it takes no more steps. It says what
+-- macOS's `join/lemmas/Killed.antt` says, of Linux's steps.
+
+from LinuxProcess.Process use Activity, Asked, Next, Own, Process, Step
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub killed_by : Process → (signal : ℕ) → Process
+killed_by p signal = record p { activity = Activity.signalled signal; killed = true }
+
+-- What it was doing if it takes a step.
+abbrev pub IsAwake : Process → Type 0
+IsAwake p =
+    (p.activity ≡ Activity.running)
+    ⊎ ((asked : Asked) × (p.activity ≡ Activity.calling asked))
+    ⊎ (p.activity ≡ Activity.stuck)
+
+own-keeps-killed : {p q : Process} {number : ℕ} → Own p number q → q.killed ≡ p.killed
+own-keeps-killed (Own.maps _ _ _ _ _) = refl
+own-keeps-killed (Own.refuses_map _ _ _ _) = refl
+own-keeps-killed (Own.unmaps _) = refl
+own-keeps-killed (Own.refuses_unmap _ _ _ _) = refl
+own-keeps-killed (Own.remaps _ _ _ _ _ _ _) = refl
+own-keeps-killed (Own.refuses_remap _ _ _ _ _) = refl
+own-keeps-killed (Own.advises _ _ _) = refl
+own-keeps-killed (Own.discards _ _ _ _ _ _) = refl
+own-keeps-killed (Own.waits _ _ _ _ _) = refl
+own-keeps-killed (Own.returns_from_wait _ _ _ _ _) = refl
+own-keeps-killed (Own.wakes _ _ _) = refl
+own-keeps-killed Own.yields = refl
+own-keeps-killed Own.exits = refl
+own-keeps-killed (Own.ignores _ _ _ _ _) = refl
+own-keeps-killed (Own.gives_limit _ _) = refl
+own-keeps-killed (Own.describes_machine _ _ _ _) = refl
+own-keeps-killed (Own.probes _ _) = refl
+own-keeps-killed (Own.grows _ _ _) = refl
+own-keeps-killed (Own.refuses_to_grow _ _ _) = refl
+
+next-keeps-killed : {p q : Process} → Next p q → q.killed ≡ p.killed
+next-keeps-killed (Next.runs _ _ _ _ _ _) = refl
+next-keeps-killed (Next.panics _) = refl
+next-keeps-killed (Next.overflows _) = refl
+next-keeps-killed (Next.asks _ _ _ _ _ _) = refl
+next-keeps-killed (Next.asks_for_itself _ _ _ own _) = own-keeps-killed own
+next-keeps-killed (Next.reports _ _ _) = refl
+
+-- Only one step kills it.
+pub kills : {p q : Process} → Step p q
+    → (q.killed ≡ p.killed) ⊎ ((signal : ℕ) × (q ≡ killed_by p signal) × IsAwake p)
+kills (Step.goes_on _ next) = inl (next-keeps-killed next)
+kills (Step.is_lost _ _) = inl refl
+kills (Step.replies _ _ _ _ answered) = inl (ap (λ (it : Process). it.killed) answered.is_after)
+kills (Step.breaks_pipe _ _ _) = inl refl
+kills (Step.is_killed signal awake) = inr (signal, refl, awake)
+
+abbrev pub can_step : Activity → Bool
+can_step Activity.running = true
+can_step (Activity.calling _) = true
+can_step Activity.stuck = true
+can_step _ = false
+
+-- So a process that has ended takes none.
+pub step-awake : {p q : Process} → Step p q → can_step p.activity ≡ true
+step-awake (Step.goes_on is _) = ap can_step is
+step-awake (Step.is_lost is _) = ap can_step is
+step-awake (Step.replies _ _ is _ _) = ap can_step is
+step-awake (Step.breaks_pipe _ is _) = ap can_step is
+step-awake (Step.is_killed _ (inl is)) = ap can_step is
+step-awake (Step.is_killed _ (inr (inl (_, is)))) = ap can_step is
+step-awake (Step.is_killed _ (inr (inr is))) = ap can_step is

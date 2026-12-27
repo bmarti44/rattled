@@ -1,0 +1,339 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **An instruction of the program's own:** `OwesInstructions`. The process has no other step, but for the world's kill, and
+-- threads' machine begins it, retires it with its one action, and flushes what it stored.
+--
+-- It goes as macOS's `join/lemmas/Ordinary.antt`. `reads-allowed`, `writes-allowed`, `begun`, `retired`, `settled` and `settles`
+-- are its own, name no system, and could be shared.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, set_bytes
+from Arm64.State use Registers
+from Arm64.Traps use aligns
+from LinuxProcess.Process use MayAccess, Process, has_tag, is_sure, needs_more
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsNext, MayAccessInOrder, arm64_program, is_in_build, wanted
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use Allows
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Beside
+from Rattle.linux_join.specs.Lemmas.Frame use in-reads, of-reads, reads_at
+from Rattle.linux_join.specs.Lemmas.Known use readable-part, writable-known, writable-part
+from Rattle.linux_join.specs.Lemmas.Pages use isn't-so, neither
+from Rattle.linux_join.specs.Lemmas.Retire use
+    action_of, allows-of, may-retire, read-of, read_patch, write_patch, written-of
+from Rattle.linux_join.specs.Pieces use InstructionsFollow, OwesInstructions
+from Rattle.linux_join.specs.Relation use Agrees, Matches, is_known, is_known_writable
+from Rattle.linux_serving.specs.Lemmas.Bridge use
+    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
+from Rattle.linux_serving.specs.Lemmas.Stepping use executed, one-step
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleFunction.Processor use Processor, Rights, atomic, plain
+from RattleInstances.Behavior use Source
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use is_some
+from RattleThreads.Buffers use Action, CanAct, assigned, lets_read, lets_write, patched, written_by
+from RattleThreads.Machine use
+    Host, Label, Process as Middle, ProcessStep, Task, UserStep, with_action, with_task
+from RattleThreads.Runs use FollowsSource, IsSound, ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from std.Bool use false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub steps-append : {processor : Processor} {host : Host processor} {a b c : Middle processor} {one other : List Label}
+    → ProcessSteps host a one b
+    → ProcessSteps host b other c
+    → ProcessSteps host a (one ++ other) c
+steps-append ProcessSteps.stays rest = rest
+steps-append (ProcessSteps.then_steps id running step more) rest =
+    ProcessSteps.then_steps id running step (steps-append more rest)
+
+-- ## Its access
+
+-- What an instruction may read, its rights let it read, and likewise for what it writes.
+reads-allowed : (rights : Rights) (made : Option Access) (a : ℕ)
+    → Allows rights (wanted made)
+    → reads_at made a ≡ true
+    → lets_read rights a ≡ true
+reads-allowed (plain _ _) (some (Access.reads start size)) a pass inside =
+    let (above, below) = in-reads start size a inside in pass.each a above below
+reads-allowed (plain _ _) (some (Access.updates _ _)) _ never _ = absurd never
+reads-allowed (plain _ _) (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+reads-allowed (plain _ _) none _ _ never = absurd (false≢true never)
+reads-allowed (atomic _) none _ never _ = absurd never
+reads-allowed (atomic only) (some (Access.reads _ _)) a allowed inside =
+    subst (λ it. lets_read (atomic it) a ≡ true) allowed.0 inside
+reads-allowed (atomic only) (some (Access.updates _ _)) a allowed inside =
+    subst (λ it. lets_read (atomic it) a ≡ true) allowed.0 inside
+reads-allowed (atomic _) (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+
+writes-allowed : (rights : Rights) (made : Option Access) (a : ℕ)
+    → Allows rights (wanted made)
+    → reaches made a ≡ true
+    → lets_write rights a ≡ true
+writes-allowed (plain _ _) (some (Access.writes start size)) a pass inside =
+    let (above, below) = in-reads start size a inside in pass.each a above below
+writes-allowed (plain _ _) (some (Access.updates _ _)) _ never _ = absurd never
+writes-allowed (plain _ _) (some (Access.reads _ _)) _ _ never = absurd (false≢true never)
+writes-allowed (plain _ _) none _ _ never = absurd (false≢true never)
+writes-allowed (atomic _) none _ never _ = absurd never
+writes-allowed (atomic only) (some (Access.writes _ _)) a allowed inside =
+    subst (λ it. lets_write (atomic it) a ≡ true) allowed.0 inside
+writes-allowed (atomic only) (some (Access.updates _ _)) a allowed inside =
+    subst (λ it. lets_write (atomic it) a ≡ true) allowed.0 inside
+writes-allowed (atomic _) (some (Access.reads _ _)) _ _ never = absurd (false≢true never)
+
+-- Without ordered loads, no instruction needs more than Linux promises of the processor.
+no-more : (i : Instr) → is_in_build i ≡ true → ORDERS_LOADS ≡ false → needs_more i ≡ false
+no-more (Instr.ldapur _ _ _ _) ordered unordered = absurd (false≢true (sym unordered ∙ ordered))
+no-more _ _ _ = refl
+
+mod _ {abi : Abi arm64_program} where
+  -- ## Threads' machine runs it
+
+  -- Its one thread has begun the instruction at these registers.
+  abbrev begun : Middle (processor_of arm64_program abi) → Registers → Middle (processor_of arm64_program abi)
+  begun now start = record (with_task now 0 (Task.executing start [])) { stable = assigned now.stable 0 now.mapped }
+
+  -- It has retired it, with this action.
+  abbrev retired : Middle (processor_of arm64_program abi) → (start : Registers) → Action → (after : Registers)
+      → Middle (processor_of arm64_program abi)
+  retired now start act after = with_task (with_action (begun now start) 0 act) 0 (Task.ready after)
+
+  -- What it stored has reached memory.
+  abbrev settled : Middle (processor_of arm64_program abi) → (start : Registers) → Action → (after : Registers)
+      → Middle (processor_of arm64_program abi)
+  settled now start act after = record (with_task (begun now start) 0 (Task.ready after)) {
+    memory = record { ram = patched (written_by act) now.memory.ram; buffers = now.memory.buffers };
+  }
+
+  settles : (host : Host (processor_of arm64_program abi)) (now : Middle (processor_of arm64_program abi)) (start : Registers)
+      (act : Action) (after : Registers)
+      → now.memory.buffers 0 ≡ []
+      → now.ended ≡ none
+      → (labels : List Label) × ProcessSteps host (retired now start act after) labels (settled now start act after)
+  settles _ _ _ (Action.loads _) _ _ _ = ([], ProcessSteps.stays)
+  settles _ _ _ (Action.locks _ _) _ _ _ = ([], ProcessSteps.stays)
+  settles host now start (Action.stores it) after drained goes_on =
+      let full = retired now start (Action.stores it) after in
+      let queued : full.memory.buffers 0 ≡ it ∷ [] = rw drained refl in
+      let empty : assigned full.memory.buffers 0 [] ≡ now.memory.buffers = fun_ext λ id. cond-split (eqb id 0)
+        (λ own. rw (own, (eqb-eq-true_iff _ _).0 own, drained) refl)
+        λ other. rw other refl in
+      ([ Label.landing 0 ], ProcessSteps.then_steps 0 goes_on (ProcessStep.flushes it [] queued)
+        (subst
+          (λ buffers. ProcessSteps host
+            (record full { memory = record { ram = patched it.patch full.memory.ram; buffers = buffers } })
+            [] (settled now start (Action.stores it) after))
+          (sym empty) ProcessSteps.stays))
+
+  -- What soundness says of an instruction that the thread has begun.
+  record Runnable (host : Host (processor_of arm64_program abi)) (now : Middle (processor_of arm64_program abi)) (p : Process)
+      : Type 0 where
+    pub i : Instr
+    pub next : IsNext host.image p.registers i
+    pub rights : Rights
+    pub may : MayAccessInOrder host.image rights i p.registers (access_of i p.registers)
+    pub reads : (a : ℕ) → lets_read rights a ≡ true → is_known host now a ≡ true
+    pub writes : (a : ℕ) → lets_write rights a ≡ true → is_known_writable host now a ≡ true
+
+  runnable : {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)} {p : Process}
+      → IsSound host (begun now p.registers) 0
+      → Runnable host now p
+  runnable {host} {now} {p} sound =
+      let (rights, bytes, alone, _, _, _, _) = sound.instruction p.registers [] refl in
+      let (i, next, _, may) = alone.may_run in
+      record { i = i; next = next; rights = rights; may = may; reads = alone.can_read; writes = alone.can_write }
+
+  mod _ {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)} {p : Process}
+      (it : Agrees host now p) (run : Runnable host now p) where
+    abbrev made : Option Access
+    made = access_of run.i p.registers
+
+    allows : Allows run.rights (wanted made)
+    allows = allows-of host.image run.rights run.i p.registers made run.may
+
+    reads-known : (a : ℕ) → reads_at made a ≡ true → is_known host now a ≡ true
+    reads-known a inside = run.reads a (reads-allowed run.rights made a allows inside)
+
+    writes-known : (a : ℕ) → reaches made a ≡ true → is_known_writable host now a ≡ true
+    writes-known a inside = run.writes a (writes-allowed run.rights made a allows inside)
+
+    -- The pages allow it, since all that the thread knows is on them.
+    may-access : (made : Option Access)
+        → ((a : ℕ) → reads_at made a ≡ true → is_known host now a ≡ true)
+        → ((a : ℕ) → reaches made a ≡ true → is_known_writable host now a ≡ true)
+        → MayAccess p.pages made
+    may-access none _ _ = tt
+    may-access (some (Access.reads start size)) reads _ = readable-part it (range start size) reads
+    may-access (some (Access.writes start size)) _ writes = writable-part it (range start size) writes
+    may-access (some (Access.updates start size)) reads writes =
+        (readable-part it (range start size) reads, writable-part it (range start size) writes)
+
+    -- And it has no tag, since each known address is low.
+    untagged : (start : ℕ) → is_known host now start ≡ true → leb (2 ^ 56) start ≡ false
+    untagged start known = isn't-so _ λ tagged.
+        absurd (omega ((leb-eq-true_iff (2 ^ 56) start).0 tagged, it.low start known))
+
+    no-tag : (made : Option Access)
+        → has_bytes made
+        → ((a : ℕ) → reads_at made a ≡ true → is_known host now a ≡ true)
+        → ((a : ℕ) → reaches made a ≡ true → is_known_writable host now a ≡ true)
+        → elim made [ some access ↦ has_tag access | none ↦ false ] ≡ false
+    no-tag none _ _ _ = refl
+    no-tag (some (Access.reads start size)) one reads _ =
+        untagged start (reads start (of-reads start size start (omega only tt) (omega one)))
+    no-tag (some (Access.writes start size)) one _ writes =
+        untagged start (writable-known it start (writes start (of-reads start size start (omega only tt) (omega one))))
+    no-tag (some (Access.updates start size)) one reads _ =
+        untagged start (reads start (of-reads start size start (omega only tt) (omega one)))
+
+    sure-by : (made : Option Access)
+        → MayAccessInOrder host.image run.rights run.i p.registers made
+        → elim made [ some access ↦ has_tag access | none ↦ false ] ≡ false
+        → elim made [ some access ↦ aligns run.i p.registers access && not (has_tag access) | none ↦ true ] ≡ true
+    sure-by none _ _ = refl
+    sure-by (some _) may plain_address = rw (may.1, plain_address) refl
+
+    sure : ORDERS_LOADS ≡ false → is_sure p run.i ≡ true
+    sure unordered =
+        let tagless = no-tag made (access-has_bytes run.i p.registers) reads-known writes-known in
+        rw (run.next.is_predictable, no-more run.i run.next.is_in_build unordered, sure-by made run.may tagless) refl
+
+    -- ## They still match
+
+    abbrev act : Action
+    act = action_of run.i p.registers p.bytes
+
+    abbrev left : Process
+    left = executed p run.i
+
+    can-act : CanAct now.memory 0 act
+    can-act = record {
+      finds = λ a n has.
+          let shown = sym (read-of made p.bytes (write_patch run.i p.registers p.bytes) a) ∙ has in
+          cond-split (reads_at made a)
+            (λ inside.
+              let value : p.bytes a ≡ n = some-injective _ _ (rw inside at shown) in
+              rw (it.drained 0) (it.bytes a (reads-known a inside) ∙ value))
+            λ outside. absurd (none-ne-some _ (rw outside at shown));
+      writes_bytes = λ a n has.
+          let shown = sym (written-of made (read_patch made p.bytes) (set_bytes run.i p.registers p.bytes) a) ∙ has in
+          cond-split (reaches made a)
+            (λ inside.
+              let value : set_bytes run.i p.registers p.bytes a ≡ n = some-injective _ _ (rw inside at shown) in
+              subst (λ byte. byte < 256) value (keeps-bytes run.i p.registers p.bytes a it.holds.are_bytes))
+            λ outside. absurd (none-ne-some _ (rw outside at shown));
+      is_drained = λ _. it.drained 0;
+    }
+
+    same-ram : (a : ℕ) → is_known host now a ≡ true → patched (written_by act) now.memory.ram a ≡ left.bytes a
+    same-ram a known =
+        rw (written-of made (read_patch made p.bytes) (set_bytes run.i p.registers p.bytes) a) (cond-split (reaches made a)
+          (λ inside. rw inside refl)
+          λ outside. rw outside (it.bytes a known ∙ sym (set_bytes-outside run.i p.registers p.bytes a outside)))
+
+    -- What the thread may not write stays, and so does the image.
+    fixed : (a : ℕ) → is_known_writable host now a ≡ false → left.bytes a ≡ p.bytes a
+    fixed a unwritable = set_bytes-outside run.i p.registers p.bytes a
+        (isn't-so _ λ inside. false≢true (sym unwritable ∙ writes-known a inside))
+
+    image-fixed : (a : ℕ) → is_some (host.image.bytes a) ≡ true → left.bytes a ≡ p.bytes a
+    image-fixed a there =
+        let (loaded, unwritable) = it.image_is_loaded a there in
+        fixed a (neither (host.is_loaded_writable a) (now.mapped a) unwritable (it.loaded_stays a loaded).0)
+
+    still-holds : Holds host.image left
+    still-holds = record {
+      are_bytes = λ a. keeps-bytes run.i p.registers p.bytes a it.holds.are_bytes;
+      has_byte = λ a byte is.
+          let (same, reads, no_write, stays, low) = it.holds.has_byte a byte is in
+          (image-fixed a (ap is_some is) ∙ same, reads, no_write, stays, low);
+      is_code = it.holds.is_code;
+    }
+
+    still-agrees : Agrees host (settled now p.registers act left.registers) left
+    still-agrees = record {
+      alone = λ n. rw ((eqb-eq-false_iff (suc n) 0).1 omega) (it.alone n);
+      drained = it.drained;
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = it.trace;
+      ledger = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      bytes = same-ram;
+      readable = it.readable;
+      writable = it.writable;
+      writable_loaded = it.writable_loaded;
+      low = it.low;
+      loaded_stays = it.loaded_stays;
+      can_unmap = it.can_unmap;
+      leaving = it.leaving;
+      holds = still-holds;
+      image_is_loaded = it.image_is_loaded;
+      unclaimed = λ before.
+          let own = it.unclaimed before in
+          record {
+            floor = own.floor;
+            top = own.top;
+            sp = own.sp;
+            can = record {
+              has_pages = own.can.has_pages;
+              is_high = own.can.is_high;
+              is_low = own.can.is_low;
+              is_free = own.can.is_free;
+              is_stack = own.can.is_stack;
+            };
+            is_room = own.is_room;
+            is_in_stack = own.is_in_stack;
+            nothing_yet = own.nothing_yet;
+            is_elsewhere = own.is_elsewhere;
+          };
+      ignores_pipes = it.ignores_pipes;
+      limit = it.limit;
+    }
+
+  -- ## The whole step
+
+  instructions-follow : {host : Host (processor_of arm64_program abi)} {first : Middle (processor_of arm64_program abi)}
+      {source : Source}
+      → FollowsSource host source first
+      → ORDERS_LOADS ≡ false
+      → InstructionsFollow host first
+  instructions-follow {host} {first} follows unordered labels now p q before matched quiet step alive =
+      let it = matched.agrees in
+      let begins : ProcessStep host now 0 Label.other_step (begun now p.registers) =
+        ProcessStep.by_user matched.ready (UserStep.begins quiet) in
+      let sound = follows.is_sound _ (begun now p.registers)
+        (steps-append before (ProcessSteps.then_steps 0 it.goes_on begins ProcessSteps.stays)) it.goes_on 0 in
+      let run = runnable sound in
+      let after = (left it run).registers in
+      let retires : ProcessStep host (begun now p.registers) 0 (Label.advancing 0) (retired now p.registers (act it run) after) =
+        ProcessStep.by_user refl
+          (UserStep.retires (act it run) after (can-act it run)
+            (may-retire host now.mapped run.i p.registers p.bytes run.next)) in
+      let (more, settling) = settles host now p.registers (act it run) after (it.drained 0) it.goes_on in
+      let (_, only) = one-step it.holds matched.is_running run.next (sure it run unordered)
+        (may-access it run (made it run) (reads-known it run) (writes-known it run)) in
+      let is : q ≡ left it run = elim (only q step) [
+        | inl dead ↦ absurd (false≢true (sym alive ∙ dead))
+        | inr same ↦ same
+      ] in
+      let matches : Matches host (settled now p.registers (act it run) after) (left it run) =
+        record { ready = refl; is_running = matched.is_running; agrees = still-agrees it run } in
+      (settled now p.registers (act it run) after, Label.other_step ∷ Label.advancing 0 ∷ more,
+        ProcessSteps.then_steps 0 it.goes_on begins (ProcessSteps.then_steps 0 it.goes_on retires settling),
+        subst (Beside host (Matches host) (settled now p.registers (act it run) after)) (sym is) (Beside.matched matches),
+        refl)
+
+pub owes-instructions : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (first : Middle (processor_of arm64_program abi)) (source : Source)
+    → OwesInstructions host first source
+owes-instructions _ _ _ _ follows _ unordered = instructions-follow follows unordered
