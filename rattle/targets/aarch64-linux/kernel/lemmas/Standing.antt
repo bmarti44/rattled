@@ -1,0 +1,155 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether the image has a word, or a list of them, at an address: a test, and what it says.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, ends, then
+from Rattle.linux_kernel.specs.Services use Code
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use all
+from RattleThreads.Machine use code_bytes
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub by_test : {P : Type 0} (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+by_test true passes _ = passes refl
+by_test false _ fails = fails refl
+
+pub both : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both = (and-eq-true_iff _ _).0
+
+pub join : {a b : Bool} → a ≡ true → b ≡ true → a && b ≡ true
+join one two = (and-eq-true_iff _ _).1 (one, two)
+
+-- ## One word
+
+abbrev pub is_byte : Option ℕ → ℕ → Bool
+is_byte (some x) y = eqb x y
+is_byte none _ = false
+
+is-byte : (found : Option ℕ) (y : ℕ) → is_byte found y ≡ true → found ≡ some y
+is-byte (some x) y is = ap some ((eqb-eq-true_iff _ _).0 is)
+is-byte none _ never = absurd (false≢true never)
+
+-- A byte of the image's code, and that it is there.
+in-code : (inside : Bool) (found : Option ℕ) (y : ℕ) → is_byte (cond inside found none) y ≡ true
+    → (found ≡ some y) × (inside ≡ true)
+in-code true found y is = (is-byte found y is, refl)
+in-code false _ _ never = absurd (false≢true never)
+
+mod _ (code : Code) where
+  abbrev pub has_byte : (a word i : ℕ) → Bool
+  has_byte a word i = is_byte (code (a + i)) (word / 256 ^ i % 256)
+
+  -- The word is at `a`, on a place for an instruction.
+  abbrev pub has_word : (a word : ℕ) → Bool
+  has_word a word =
+      (has_byte a word 0 && has_byte a word 1) && (has_byte a word 2 && has_byte a word 3) && eqb (a % 4) 0
+
+  abbrev pub has_all : (a : ℕ) → List ℕ → Bool
+  has_all _ [] = true
+  has_all a (word ∷ rest) = has_word a word && has_all (a + 4) rest
+
+abbrev pub are_words : List ℕ → Bool
+are_words = all (λ word. ltb word (2 ^ 32))
+
+mod _ {image : Image} where
+  pub word-found : (a word : ℕ) → word < 2 ^ 32 → has_word (code_bytes image) a word ≡ true
+      → HasWord image a word × (a % 4 ≡ 0)
+  word-found a word small test =
+      let (bytes, aligned) = both {b = eqb (a % 4) 0} test in
+      let (low, high) = both {b = has_byte (code_bytes image) a word 2 && has_byte (code_bytes image) a word 3} bytes in
+      let (b0, b1) = both {b = has_byte (code_bytes image) a word 1} low in
+      let (b2, b3) = both {b = has_byte (code_bytes image) a word 3} high in
+      let each : (i : ℕ) → i < 4 → has_byte (code_bytes image) a word i ≡ true = by-place b0 b1 b2 b3 in
+      let split = λ (i : ℕ) (inside : i < 4).
+        in-code (in_range image.code (a + i)) (image.bytes (a + i)) (word / 256 ^ i % 256) (each i inside) in
+      (record {
+        is_word = small;
+        byte = λ i inside. (split i inside).0;
+        is_code = λ i inside. (split i inside).1;
+      }, (eqb-eq-true_iff _ _).0 aligned)
+    where
+      by-place : has_byte (code_bytes image) a word 0 ≡ true → has_byte (code_bytes image) a word 1 ≡ true
+          → has_byte (code_bytes image) a word 2 ≡ true → has_byte (code_bytes image) a word 3 ≡ true
+          → (i : ℕ) → i < 4 → has_byte (code_bytes image) a word i ≡ true
+      by-place b0 _ _ _ zero _ = b0
+      by-place _ b1 _ _ (suc zero) _ = b1
+      by-place _ _ b2 _ (suc (suc zero)) _ = b2
+      by-place _ _ _ b3 (suc (suc (suc zero))) _ = b3
+      by-place _ _ _ _ (suc (suc (suc (suc _)))) never = absurd (omega never)
+
+  pub finds-word : (a word : ℕ) → HasWord image a word → a % 4 ≡ 0 → has_word (code_bytes image) a word ≡ true
+  finds-word a word has aligned =
+      join (join (join (at 0 omega) (at 1 omega)) (join (at 2 omega) (at 3 omega))) ((eqb-eq-true_iff _ _).1 aligned)
+    where
+      at : (i : ℕ) → i < 4 → has_byte (code_bytes image) a word i ≡ true
+      at i inside =
+          ap (λ test. is_byte (cond test (image.bytes (a + i)) none) (word / 256 ^ i % 256)) (has.is_code i inside)
+          ∙ ap (λ found. is_byte found (word / 256 ^ i % 256)) (has.byte i inside)
+          ∙ (eqb-eq-true_iff _ _).1 refl
+
+  -- The image has one word at an address.
+  pub one-word : {a one other : ℕ} → HasWord image a one → HasWord image a other → one ≡ other
+  one-word {a} {one} {other} here there =
+      let at = λ (i : ℕ) (inside : i < 4). some-injective _ _ (sym (here.byte i inside) ∙ there.byte i inside) in
+      let b0 : one / 256 ^ 0 % 256 ≡ other / 256 ^ 0 % 256 = at 0 omega in
+      let b1 : one / 256 ^ 1 % 256 ≡ other / 256 ^ 1 % 256 = at 1 omega in
+      let b2 : one / 256 ^ 2 % 256 ≡ other / 256 ^ 2 % 256 = at 2 omega in
+      let b3 : one / 256 ^ 3 % 256 ≡ other / 256 ^ 3 % 256 = at 3 omega in
+      omega (b0, b1, b2, b3, here.is_word, there.is_word)
+
+  -- No other word is where this one is.
+  pub not-there : {a word : ℕ} (other : ℕ) → HasWord image a word → eqb other word ≡ false → other < 2 ^ 32
+      → has_word (code_bytes image) a other ≡ false
+  not-there {a} {word} other has differs small =
+      by_test (has_word (code_bytes image) a other)
+        (λ here.
+          let same_word : other ≡ word = one-word (word-found a other small here).0 has in
+          absurd (false≢true (sym differs ∙ (eqb-eq-true_iff _ _).1 same_word)))
+        (λ is. is)
+
+  -- ## Words one after another
+
+  pub all-found : (a : ℕ) (words : List ℕ) → are_words words ≡ true
+      → has_all (code_bytes image) a words ≡ true
+      → HasWords image a words
+  all-found _ [] _ _ = ends
+  all-found a (word ∷ rest) small test =
+      let (first, others) = both {b = has_all (code_bytes image) (a + 4) rest} test in
+      let (is_small, are_small) = both {b = are_words rest} small in
+      then (word-found a word ((ltb-eq-true_iff _ _).0 is_small) first).0 (all-found (a + 4) rest are_small others)
+
+  pub finds-all : (a : ℕ) (words : List ℕ) → HasWords image a words → a % 4 ≡ 0 → has_all (code_bytes image) a words ≡ true
+  finds-all _ [] _ _ = refl
+  finds-all a (word ∷ rest) (then first others) aligned =
+      join (finds-word a word first aligned) (finds-all (a + 4) rest others (omega aligned))
+
+  -- One of them, by its index.
+  pub word-of : (index : ℕ) (words : List ℕ) {a : ℕ} → HasWords image a words → index < length words
+      → HasWord image (a + 4 * index) (get_or words index 0)
+  word-of _ [] _ never = absurd (omega never)
+  word-of zero (word ∷ _) {a} (then first _) _ =
+      let same_place : a ≡ a + 4 * 0 = omega in
+      subst (λ at. HasWord image at word) same_place first
+  word-of (suc index) (_ ∷ rest) {a} (then _ others) inside =
+      let same_place : a + 4 + 4 * index ≡ a + 4 * suc index = omega in
+      subst (λ at. HasWord image at (get_or rest index 0)) same_place (word-of index rest others (omega inside))
+
+  pub word-at-index : (words : List ℕ) {a : ℕ} → HasWords image a words
+      → (index word : ℕ) → get_elem? words index ≡ some word → HasWord image (a + 4 * index) word
+  word-at-index [] _ _ word never = absurd (none-ne-some word never)
+  word-at-index (first_word ∷ _) {a} (then first _) zero word is =
+      let same_place : a ≡ a + 4 * 0 = omega in
+      let same_word : first_word ≡ word = some-injective _ _ is in
+      subst (λ at. HasWord image at word) same_place (subst (HasWord image a) same_word first)
+  word-at-index (_ ∷ rest) {a} (then _ others) (suc index) word is =
+      let same_place : a + 4 + 4 * index ≡ a + 4 * suc index = omega in
+      subst (λ at. HasWord image at word) same_place (word-at-index rest others index word is)

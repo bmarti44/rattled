@@ -1,0 +1,116 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- No instruction of the program's stands where one of the runtime's pieces starts, so the machine with threads never has to
+-- choose whether to run a word or to take it for a request. The first word of a call moves SP, which no instruction of the
+-- program's does, and a trap's word is no instruction at all.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Execute use execute
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, machine_of
+from Rattle.assembler.specs.Running use Abi
+from Rattle.linux_kernel.specs.Kernel use IsMapOf, IsThere, Piece, Pieces, call, linux_kernel, service_of, trap, words_of
+from Rattle.linux_kernel.specs.Lemmas.Standing use one-word
+from Rattle.runtime.specs.Kernel use number_in, same
+from RattleBehavior.Behavior use Status, overflowed, panicked
+from RattleFunction.Processor use Cpu, Image, Rights
+from RattleLanguage.Options use bind
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+lowers-stack : decode 0xD100_43FF ≡ some (Instr.sub_sp 16)
+unfolding decode decode_more decode_richer
+lowers-stack = refl
+
+panic-unknown : decode 0 ≡ none
+unfolding decode decode_more decode_richer
+panic-unknown = refl
+
+overflow-unknown : decode 0xD420_0000 ≡ none
+unfolding decode decode_more decode_richer
+overflow-unknown = refl
+
+-- ## The first words
+
+-- Such a word isn't for a program.
+data IsForNone : (word : ℕ) → Type 0 where
+  moves : IsForNone 0xD100_43FF
+  is_unknown : {word : ℕ} → decode word ≡ none → IsForNone word
+
+abbrev BeginsSo : List ℕ → Type 0
+BeginsSo [] = Unit
+BeginsSo (word ∷ _) = IsForNone word
+
+one-or-other : (test : Bool) {a b : List ℕ} → BeginsSo a → BeginsSo b → BeginsSo (cond test a b)
+one-or-other true if_so _ = if_so
+one-or-other false _ if_not = if_not
+
+begins-so : (it : Piece) → BeginsSo (words_of it)
+begins-so (call number) =
+    one-or-other (eqb number 56) moves (
+    one-or-other (eqb number 57) moves (
+    one-or-other (eqb number 2) moves (
+    one-or-other (eqb number 257) moves (
+    one-or-other (eqb number 293) moves (
+    one-or-other (eqb number 5) moves (
+    one-or-other (eqb number 262) moves (
+    one-or-other (eqb number 6) moves (
+    one-or-other (eqb number 33) moves (
+    one-or-other (eqb number 89) moves (
+    one-or-other (eqb number 83) moves (
+    one-or-other (eqb number 90) moves (
+    one-or-other (eqb number 92) moves (
+    one-or-other (eqb number 94) moves (
+    one-or-other (eqb number 84) moves (
+    one-or-other (eqb number 88) moves (
+    one-or-other (eqb number 7) moves (
+    one-or-other (eqb (number_in same number) 0) tt moves)))))))))))))))))
+begins-so (trap panicked) = is_unknown panic-unknown
+begins-so (trap overflowed) = is_unknown overflow-unknown
+begins-so (trap Status.running) = tt
+begins-so (trap Status.deadlocked) = tt
+begins-so (trap (Status.exited _)) = tt
+begins-so (trap Status.crashed) = tt
+
+first-word : {image : Image} {a : ℕ} (words : List ℕ) → 0 < length words → BeginsSo words
+    → ((index word : ℕ) → get_elem? words index ≡ some word → HasWord image (a + 4 * index) word)
+    → (word : ℕ) × IsForNone word × HasWord image a word
+first-word [] never _ _ = absurd (omega never)
+first-word {image} {a} (word ∷ _) _ so each =
+    let same_place : a + 4 * 0 ≡ a = omega in
+    (word, so, subst (λ at. HasWord image at word) same_place (each 0 word refl))
+
+-- ## None may run
+
+mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
+  may-not-run : {word : ℕ} → IsForNone word → HasWord image cpu.registers.pc word → arm64_program.MayRun image rights cpu → ⊥
+  may-not-run moves has (i, next, keeps, _) =
+      let same : i ≡ Instr.sub_sp 16 =
+          some-injective _ _ (sym next.means ∙ ap decode (one-word next.has_word has) ∙ lowers-stack) in
+      let kept : (execute (Instr.sub_sp 16) (machine_of cpu)).registers.sp ≡ cpu.registers.sp =
+          subst (λ (it : Instr). (execute it (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same keeps in
+      absurd (omega kept)
+  may-not-run (is_unknown unknown) has (i, next, _, _) =
+      none-ne-some i (sym unknown ∙ ap decode (one-word has next.has_word) ∙ next.means)
+
+-- **As the machine with threads asks for it at its start.**
+pub requests-are-not-run : {abi : Abi arm64_program} {image : Image} (pieces : Pieces) → IsMapOf image pieces
+    → (rights : Rights) (cpu : Cpu Registers)
+    → arm64_program.MayRun image rights cpu
+    → (linux_kernel {abi = abi} image pieces).service_at cpu.registers ≡ none
+requests-are-not-run {image = image} pieces is_map rights cpu may =
+    ap (λ found. bind found (λ piece. service_of image piece cpu.registers)) (no-piece (pieces cpu.registers.pc) refl)
+  where
+    no-piece : (found : Option Piece) → pieces cpu.registers.pc ≡ found → pieces cpu.registers.pc ≡ none
+    no-piece none is = is
+    no-piece (some it) is =
+        let there : IsThere image cpu.registers.pc it = is_map cpu.registers.pc it is in
+        let (_, so, has) = first-word (words_of it) there.has_words (begins-so it) there.is_word in
+        absurd (may-not-run {image = image} {rights = rights} {cpu = cpu} so has may)

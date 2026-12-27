@@ -1,0 +1,271 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Which piece starts at an address: the words there say it.** So the map needs no list of the runtime's routines, and
+-- nobody has to say where they are. `pieces_in` looks for a trap's word first, and then for all the words of a call.
+--
+-- No two calls have the same words. They already differ in the ninth or the twelfth, which `mark` has.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Running use Abi
+from Rattle.linux_kernel.specs.Kernel use
+    IsMapOf, IsThere, Piece, Pieces, ResumesFrom, call, linux_kernel, service_by, service_of, trap, words_of, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Rows use is_listed
+from Rattle.linux_kernel.specs.Lemmas.Standing use
+    all-found, are_words, both, by_test, finds-all, finds-word, has_all, has_word, not-there, one-word, word-at-index,
+    word-found, word-of
+from Rattle.linux_kernel.specs.Services use Code
+from Rattle.runtime.specs.Kernel use same
+from RattleBehavior.Behavior use overflowed, panicked
+from RattleFunction.Processor use Image
+from RattleLanguage.Options use all, any, bind
+from RattleThreads.Machine use code_bytes
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The calls
+
+-- Each call of x86-64 Linux's that has a service here.
+abbrev pub mapped : List ℕ
+mapped = 257 ∷ 293 ∷ 5 ∷ 262 ∷ map (λ (it : ℕ × ℕ). it.0) same
+
+abbrev pub is_among : (wanted : ℕ) → List ℕ → Bool
+is_among _ [] = false
+is_among wanted (number ∷ rest) = eqb number wanted || is_among wanted rest
+
+among-same : (wanted : ℕ) (list : List (ℕ × ℕ))
+    → is_among wanted (map (λ (it : ℕ × ℕ). it.0) list) ≡ any (λ (it : ℕ × ℕ). eqb it.0 wanted) list
+among-same _ [] = refl
+among-same wanted (it ∷ rest) = ap (λ later. eqb it.0 wanted || later) (among-same wanted rest)
+
+-- `is-listed` in `Rows` has it for the call of every row.
+pub listed-among : (wanted : ℕ) → is_listed wanted ≡ true → is_among wanted mapped ≡ true
+listed-among wanted is =
+    ap (λ later. eqb 257 wanted || (eqb 293 wanted || (eqb 5 wanted || (eqb 262 wanted || later)))) (among-same wanted same)
+    ∙ is
+
+-- ## Their words tell them apart
+
+abbrev mark : (number : ℕ) → ℕ
+mark number = let words = words_of_call number in get_or words 8 0 + 2 ^ 32 * get_or words 11 0
+
+abbrev pub is_whole : (number : ℕ) → Bool
+is_whole number = let words = words_of_call number in are_words words && ltb 11 (length words)
+
+each-whole : all is_whole mapped ≡ true
+unfolding same
+each-whole = refl
+
+abbrev are_distinct : List ℕ → Bool
+are_distinct [] = true
+are_distinct (first ∷ rest) = not (is_among first rest) && are_distinct rest
+
+marks-distinct : are_distinct (map mark mapped) ≡ true
+unfolding same
+marks-distinct = refl
+
+-- Without the first, it is one of the others.
+later : {first others : Bool} → first ≡ false → first || others ≡ true → others ≡ true
+later {others = others} other is = sym (ap (λ test. test || others) other) ∙ is
+
+at-first : {first : Bool} (others : Bool) → first ≡ true → first || others ≡ true
+at-first others here = ap (λ test. test || others) here
+
+among-marks : (wanted : ℕ) (numbers : List ℕ) → is_among wanted numbers ≡ true
+    → is_among (mark wanted) (map mark numbers) ≡ true
+among-marks _ [] never = absurd (false≢true never)
+among-marks wanted (number ∷ rest) is =
+    let others = is_among (mark wanted) (map mark rest) in
+    by_test (eqb number wanted)
+      (λ here. at-first others ((eqb-eq-true_iff _ _).1 (ap mark ((eqb-eq-true_iff _ _).0 here))))
+      (λ other.
+        by_test (eqb (mark number) (mark wanted)) (at-first others)
+          (λ differs. ap (λ test. test || others) differs ∙ among-marks wanted rest (later other is)))
+
+pub is-whole : (wanted : ℕ) → is_among wanted mapped ≡ true → is_whole wanted ≡ true
+is-whole wanted = by-list mapped each-whole
+  where
+    by-list : (numbers : List ℕ) → all is_whole numbers ≡ true → is_among wanted numbers ≡ true → is_whole wanted ≡ true
+    by-list [] _ never = absurd (false≢true never)
+    by-list (number ∷ rest) whole is =
+        let (first, others) = both {b = all is_whole rest} whole in
+        by_test (eqb number wanted)
+          (λ here. subst (λ n. is_whole n ≡ true) ((eqb-eq-true_iff _ _).0 here) first)
+          (λ other. by-list rest others (later other is))
+
+-- ## The map
+
+abbrev first_call : Code → (a : ℕ) → List ℕ → Option Piece
+first_call _ _ [] = none
+first_call code a (number ∷ rest) =
+    cond (has_all code a (words_of_call number)) (some (call number)) (first_call code a rest)
+
+abbrev overflow_or_call : Code → Pieces
+overflow_or_call code a = cond (has_word code a 0xD420_0000) (some (trap overflowed)) (first_call code a mapped)
+
+-- `0` is `udf #0`, and the other is `brk #0`.
+abbrev pub pieces_among : Code → Pieces
+pieces_among code a = cond (has_word code a 0) (some (trap panicked)) (overflow_or_call code a)
+
+abbrev pub pieces_in : Image → Pieces
+pieces_in image = pieces_among (code_bytes image)
+
+-- What a test finds.
+if_so : {test : Bool} {first it : Piece} (others : Option Piece) → test ≡ true
+    → cond test (some first) others ≡ some it → first ≡ it
+if_so {first = first} others here found =
+    some-injective _ _ (sym (ap (λ test. cond test (some first) others) here) ∙ found)
+
+if_not : {test : Bool} (first : Piece) {it : Piece} {others : Option Piece} → test ≡ false
+    → cond test (some first) others ≡ some it → others ≡ some it
+if_not first {others = others} elsewhere found = sym (ap (λ test. cond test (some first) others) elsewhere) ∙ found
+
+mod _ {image : Image} where
+  starts-aligned : (words : List ℕ) {a : ℕ} → 0 < length words → are_words words ≡ true
+      → has_all (code_bytes image) a words ≡ true
+      → a % 4 ≡ 0
+  starts-aligned [] never _ _ = absurd (omega never)
+  starts-aligned (word ∷ rest) {a} _ small test =
+      (word-found {image = image} a word ((ltb-eq-true_iff _ _).0 (both {b = are_words rest} small).0)
+        (both {b = has_all (code_bytes image) (a + 4) rest} test).0).1
+
+  piece-there : (a : ℕ) (it : Piece) → 0 < length (words_of it) → are_words (words_of it) ≡ true
+      → has_all (code_bytes image) a (words_of it) ≡ true
+      → IsThere image a it
+  piece-there a it some_words small test = record {
+    is_aligned = starts-aligned (words_of it) some_words small test;
+    has_words = some_words;
+    is_word = word-at-index (words_of it) (all-found a (words_of it) small test);
+  }
+
+  call-there : (a : ℕ) (it : Piece) (numbers : List ℕ) → all is_whole numbers ≡ true
+      → first_call (code_bytes image) a numbers ≡ some it
+      → IsThere image a it
+  call-there _ it [] _ never = absurd (none-ne-some it never)
+  call-there a it (number ∷ rest) whole found =
+      let (first, others) = both {b = all is_whole rest} whole in
+      by_test (has_all (code_bytes image) a (words_of_call number))
+        (λ here.
+          let (small, long) = both {a = are_words (words_of_call number)} first in
+          let some_words : 11 < length (words_of_call number) = (ltb-eq-true_iff _ _).0 long in
+          subst (IsThere image a) (if_so (first_call (code_bytes image) a rest) here found)
+            (piece-there a (call number) (omega some_words) small here))
+        (λ elsewhere. call-there a it rest others (if_not (call number) elsewhere found))
+
+  trap-word : {a word : ℕ} → has_word (code_bytes image) a word ≡ true → has_all (code_bytes image) a (word ∷ []) ≡ true
+  trap-word here = ap (λ test. test && true) here
+
+  -- **What the map finds is there.**
+  pub is-map : IsMapOf image (pieces_in image)
+  is-map a it found =
+      by_test (has_word (code_bytes image) a 0)
+        (λ here.
+          subst (IsThere image a) (if_so (overflow_or_call (code_bytes image) a) here found)
+            (piece-there a (trap panicked) omega refl (trap-word {word = 0} here)))
+        (λ no_panic.
+          let rest_found : overflow_or_call (code_bytes image) a ≡ some it = if_not (trap panicked) no_panic found in
+          by_test (has_word (code_bytes image) a 0xD420_0000)
+            (λ here.
+              subst (IsThere image a) (if_so (first_call (code_bytes image) a mapped) here rest_found)
+                (piece-there a (trap overflowed) omega refl (trap-word {word = 0xD420_0000} here)))
+            (λ no_overflow. call-there a it mapped each-whole (if_not (trap overflowed) no_overflow rest_found)))
+
+  -- ## What is there is found
+
+  pub finds-panic : (a : ℕ) → HasWord image a 0 → a % 4 ≡ 0 → pieces_in image a ≡ some (trap panicked)
+  finds-panic a has aligned =
+      ap (λ test. cond test (some (trap panicked)) (overflow_or_call (code_bytes image) a)) (finds-word a 0 has aligned)
+
+  after-panics : {a word : ℕ} → HasWord image a word → eqb 0 word ≡ false
+      → pieces_in image a ≡ overflow_or_call (code_bytes image) a
+  after-panics {a} has differs =
+      ap (λ test. cond test (some (trap panicked)) (overflow_or_call (code_bytes image) a)) (not-there 0 has differs omega)
+
+  pub finds-overflow : (a : ℕ) → HasWord image a 0xD420_0000 → a % 4 ≡ 0 → pieces_in image a ≡ some (trap overflowed)
+  finds-overflow a has aligned =
+      after-panics has refl
+      ∙ ap (λ test. cond test (some (trap overflowed)) (first_call (code_bytes image) a mapped))
+          (finds-word a 0xD420_0000 has aligned)
+
+  same-mark : (one other : ℕ) {a : ℕ} → is_whole one ≡ true → is_whole other ≡ true
+      → HasWords image a (words_of_call one) → HasWords image a (words_of_call other)
+      → mark one ≡ mark other
+  same-mark one other whole other_whole here there =
+      let long : 11 < length (words_of_call one) =
+          (ltb-eq-true_iff _ _).0 (both {a = are_words (words_of_call one)} whole).1 in
+      let other_long : 11 < length (words_of_call other) =
+          (ltb-eq-true_iff _ _).0 (both {a = are_words (words_of_call other)} other_whole).1 in
+      let ninth : get_or (words_of_call one) 8 0 ≡ get_or (words_of_call other) 8 0 =
+          one-word (word-of 8 (words_of_call one) here (omega long))
+            (word-of 8 (words_of_call other) there (omega other_long)) in
+      let twelfth : get_or (words_of_call one) 11 0 ≡ get_or (words_of_call other) 11 0 =
+          one-word (word-of 11 (words_of_call one) here long) (word-of 11 (words_of_call other) there other_long) in
+      ap (λ word. word + 2 ^ 32 * get_or (words_of_call one) 11 0) ninth
+      ∙ ap (λ word. get_or (words_of_call other) 8 0 + 2 ^ 32 * word) twelfth
+
+  finds-first : (a wanted : ℕ) (numbers : List ℕ)
+      → all is_whole numbers ≡ true → are_distinct (map mark numbers) ≡ true
+      → is_whole wanted ≡ true → HasWords image a (words_of_call wanted) → a % 4 ≡ 0
+      → is_among wanted numbers ≡ true
+      → first_call (code_bytes image) a numbers ≡ some (call wanted)
+  finds-first _ _ [] _ _ _ _ _ never = absurd (false≢true never)
+  finds-first a wanted (number ∷ rest) whole distinct its_whole there aligned is =
+      let (first, others) = both {b = all is_whole rest} whole in
+      let (is_new, distinct_rest) = both {b = are_distinct (map mark rest)} distinct in
+      by_test (has_all (code_bytes image) a (words_of_call number))
+        (λ here.
+          ap (λ test. cond test (some (call number)) (first_call (code_bytes image) a rest)) here
+          ∙ by_test (eqb number wanted)
+              (λ is_it. ap (λ n. some (call n)) ((eqb-eq-true_iff _ _).0 is_it))
+              (λ other.
+                let words : HasWords image a (words_of_call number) =
+                    all-found a (words_of_call number) (both {a = are_words (words_of_call number)} first).0 here in
+                let marked : mark wanted ≡ mark number = same-mark wanted number its_whole first there words in
+                let again : is_among (mark number) (map mark rest) ≡ true =
+                    subst (λ m. is_among m (map mark rest) ≡ true) marked (among-marks wanted rest (later other is)) in
+                absurd (false≢true (sym (ap not again) ∙ is_new))))
+        (λ elsewhere.
+          ap (λ test. cond test (some (call number)) (first_call (code_bytes image) a rest)) elsewhere
+          ∙ by_test (eqb number wanted)
+              (λ is_it.
+                let same_number : wanted ≡ number = sym ((eqb-eq-true_iff _ _).0 is_it) in
+                let has : has_all (code_bytes image) a (words_of_call number) ≡ true =
+                    subst (λ n. has_all (code_bytes image) a (words_of_call n) ≡ true) same_number
+                      (finds-all a (words_of_call wanted) there aligned) in
+                absurd (false≢true (sym elsewhere ∙ has)))
+              (λ other. finds-first a wanted rest others distinct_rest its_whole there aligned (later other is)))
+
+  -- **A call that has a service is found where its words are.** The first of them is `sub sp, sp, #16`.
+  pub finds-call : (a wanted : ℕ) → is_among wanted mapped ≡ true
+      → HasWords image a (words_of_call wanted) → HasWord image a 0xD100_43FF → a % 4 ≡ 0
+      → pieces_in image a ≡ some (call wanted)
+  finds-call a wanted is there starts aligned =
+      after-panics starts refl
+      ∙ ap (λ test. cond test (some (trap overflowed)) (first_call (code_bytes image) a mapped))
+          (not-there 0xD420_0000 starts refl omega)
+      ∙ finds-first a wanted mapped each-whole marks-distinct (is-whole wanted is) there aligned is
+
+-- ## The code decides the kernel
+
+mod _ {old new : Image} (same_code : code_bytes new ≡ code_bytes old) where
+  same-service : (piece : Piece) (s : Registers) → service_of new piece s ≡ service_of old piece s
+  same-service (call number) s = ap (λ code. service_by code number s) same_code
+  same-service (trap _) _ = refl
+
+  -- **Images with the same code have the same kernel**, whatever else is in them.
+  pub same-kernel : {abi : Abi arm64_program}
+      → linux_kernel {abi = abi} new (pieces_in new) ≡ linux_kernel {abi = abi} old (pieces_in old)
+  same-kernel {abi} = λ i.
+      let pieces = pieces_among (same_code i) in
+      record {
+        service_at = λ s. bind (pieces s.pc) λ piece. same-service piece s i;
+        Resumes = λ before. ResumesFrom (pieces before.pc) before;
+        Forks = λ _ _. ⊥;
+      }

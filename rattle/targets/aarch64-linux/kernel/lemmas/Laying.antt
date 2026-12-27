@@ -1,0 +1,203 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where the runtime's code of a call lies, the map has that call.** `Calls` in the runtime's specification says what the
+-- code is, as fragments one after another, and the map goes by the words.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Steps use AreWords, HasWords, and_word, ends, has_words, no_words, then
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.linux_kernel.specs.Kernel use call, size_of, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Finding use finds-call, is-whole, is_among, mapped, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Standing use are_words, both, by_test, word-of
+from Rattle.object.specs.Code use little_endian
+from Rattle.object.specs.Lemmas.Relocate use length-little_endian
+from Rattle.runtime.specs.Kernel use
+    Asks, Calls, Words, asking, enter, flags_in_second, flags_in_third, in_order, leave, same, status, status_of_file,
+    status_of_path
+from RattleFunction.Processor use Image
+from native.Bool use eqb, eqb-eq-true_iff, ltb-eq-true_iff
+from native.List use length, length-append
+from std.Bool use false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## One list of words after another
+
+code-length : (words : List ℕ) → length (code_bytes words) ≡ 4 * length words
+unfolding code_bytes
+code-length [] = refl
+code-length (word ∷ rest) =
+    omega (code-length rest, length-append (little_endian 4 word) (code_bytes rest), length-little_endian 4 word)
+
+all-small : (words : List ℕ) → are_words words ≡ true → AreWords words
+all-small [] _ = no_words
+all-small (word ∷ rest) small =
+    let (first, others) = both {b = are_words rest} small in
+    and_word ((ltb-eq-true_iff _ _).0 first) (all-small rest others)
+
+small-parts : (first others : List ℕ) → are_words (first ++ others) ≡ true
+    → (are_words first ≡ true) × (are_words others ≡ true)
+small-parts [] _ small = (refl, small)
+small-parts (word ∷ first) others small =
+    let (is_small, rest) = both {b = are_words (first ++ others)} small in
+    let (first_small, others_small) = small-parts first others rest in
+    (ap (λ test. test && are_words first) is_small ∙ first_small, others_small)
+
+one-after : {image : Image} (first : List ℕ) {others : List ℕ} {a : ℕ}
+    → HasWords image a first → HasWords image (a + 4 * length first) others
+    → HasWords image a (first ++ others)
+one-after {image} [] {others} {a} _ there =
+    let same_place : a + 4 * 0 ≡ a = omega in
+    subst (λ at. HasWords image at others) same_place there
+one-after {image} (word ∷ first) {others} {a} (then has more) there =
+    let same_place : a + 4 * length (word ∷ first) ≡ a + 4 + 4 * length first = omega in
+    then has (one-after first more (subst (λ at. HasWords image at others) same_place there))
+
+-- The words are there, and the code ends after them.
+abbrev Lies : Image → List ℕ → (from to : ℕ) → Type 0
+Lies image words from to = HasWords image from words × (to ≡ from + 4 * length words)
+
+mod _ {image : Image} {at : Placement} (has_code : HasCode image at.image) where
+  words-lie : (words : List ℕ) {from to : ℕ} → are_words words ≡ true → Words words at from to → Lies image words from to
+  unfolding code_bytes
+  words-lie words {from} small (loaded, ends_at) =
+      (has_words image at.image words from has_code loaded.has_text (all-small words small),
+       ends_at ∙ ap (λ size. from + size) (code-length words))
+
+  and-more : (first others : List ℕ) {Rest : Fragment} {from to : ℕ}
+      → are_words (first ++ others) ≡ true
+      → ((middle : ℕ) → are_words others ≡ true → Rest at middle to → Lies image others middle to)
+      → (Words first ▹ Rest) at from to
+      → Lies image (first ++ others) from to
+  and-more first others {from = from} small rest code =
+      let (first_small, others_small) = small-parts first others small in
+      let (here, middle_is) = words-lie first first_small code.first in
+      let (there, ends_at) = rest code.middle others_small code.rest in
+      (one-after first here (subst (λ a. HasWords image a others) middle_is there),
+       omega (ends_at, middle_is, length-append first others))
+
+  asks-lie : (own : ℕ) (first more after : List ℕ) {from to : ℕ}
+      → are_words (enter ++ (first ++ (more ++ (asking own ++ (after ++ leave))))) ≡ true
+      → Asks own first more after at from to
+      → Lies image (enter ++ (first ++ (more ++ (asking own ++ (after ++ leave))))) from to
+  asks-lie own first more after small =
+      and-more enter (first ++ (more ++ (asking own ++ (after ++ leave)))) small λ _ small.
+        and-more first (more ++ (asking own ++ (after ++ leave))) small λ _ small.
+          and-more more (asking own ++ (after ++ leave)) small λ _ small.
+            and-more (asking own) (after ++ leave) small λ _ small.
+              and-more after leave small λ _ small. words-lie leave small
+
+-- ## Each call
+
+-- The code of this number is such a list of fragments, and its words are the same.
+record LaidAs (number : ℕ) : Type 0 where
+  own : ℕ
+  first : List ℕ
+  more : List ℕ
+  after : List ℕ
+  code : (at : Placement) (from to : ℕ) → Calls number at from to → Asks own first more after at from to
+  words : words_of_call number ≡ enter ++ (first ++ (more ++ (asking own ++ (after ++ leave))))
+
+as_is : {F : Fragment} (at : Placement) (from to : ℕ) → F at from to → F at from to
+as_is _ _ _ code = code
+
+abbrev IsPlainly : (row : ℕ × ℕ) → Type 0
+IsPlainly row =
+    ((at : Placement) (from to : ℕ) → Calls row.0 at from to → Asks row.1 in_order [] [] at from to)
+    × (words_of_call row.0 ≡ enter ++ (in_order ++ ([] ++ (asking row.1 ++ ([] ++ leave)))))
+
+abbrev EachPlainly : List (ℕ × ℕ) → Type 0
+EachPlainly [] = Unit
+EachPlainly (row ∷ rest) = IsPlainly row × EachPlainly rest
+
+each-plainly : EachPlainly same
+unfolding same
+each-plainly =
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl), ((as_is, refl),
+    tt)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+plainly : (row : ℕ × ℕ) → IsPlainly row → LaidAs row.0
+plainly row (code, words) =
+    record { own = row.1; first = in_order; more = []; after = []; code = code; words = words }
+
+abbrev numbers_of : List (ℕ × ℕ) → List ℕ
+numbers_of = map λ it. it.0
+
+in-same : (number : ℕ) (rows : List (ℕ × ℕ)) → EachPlainly rows
+    → is_among number (numbers_of rows) ≡ true → LaidAs number
+in-same _ [] _ never = absurd (false≢true never)
+in-same number (row ∷ rest) (here, others) is =
+    by_test (eqb row.0 number)
+      (λ this. subst LaidAs ((eqb-eq-true_iff _ _).0 this) (plainly row here))
+      (λ other.
+        in-same number rest others
+          (sym (ap (λ test. test || is_among number (numbers_of rest)) other) ∙ is))
+
+-- The first of the list, or one of the others.
+else_among : (first number : ℕ) (rest : List ℕ) → LaidAs first → (is_among number rest ≡ true → LaidAs number)
+    → is_among number (first ∷ rest) ≡ true → LaidAs number
+else_among first number rest here others is =
+    by_test (eqb first number)
+      (λ this. subst LaidAs ((eqb-eq-true_iff _ _).0 this) here)
+      (λ other. others (sym (ap (λ test. test || is_among number rest) other) ∙ is))
+
+laid-as : (number : ℕ) → is_among number mapped ≡ true → LaidAs number
+laid-as number =
+    else_among 257 number (293 ∷ 5 ∷ 262 ∷ numbers_of same)
+      (record { own = 56; first = in_order; more = flags_in_third; after = []; code = as_is; words = refl }) (
+    else_among 293 number (5 ∷ 262 ∷ numbers_of same)
+      (record { own = 59; first = in_order; more = flags_in_second; after = []; code = as_is; words = refl }) (
+    else_among 5 number (262 ∷ numbers_of same)
+      (record { own = 80; first = status_of_file; more = []; after = status; code = as_is; words = refl }) (
+    else_among 262 number (numbers_of same)
+      (record { own = 79; first = status_of_path; more = []; after = status; code = as_is; words = refl }) (
+    in-same number same each-plainly))))
+
+-- ## On the map
+
+pub record IsOnMap (image : Image) (number from to : ℕ) : Type 0 where
+  pub is_found : pieces_in image from ≡ some (call number)
+  pub ends_at : to ≡ from + size_of (call number)
+  pub words : HasWords image from (words_of_call number)
+  pub is_aligned : from % 4 ≡ 0
+
+pub on-map : {image : Image} {at : Placement} {from to : ℕ} (number : ℕ)
+    → is_among number mapped ≡ true
+    → HasCode image at.image
+    → Calls number at from to
+    → IsOnMap image number from to
+on-map {image} {at} {from} {to} number is has_code code =
+    let it = laid-as number is in
+    let asks : Asks it.own it.first it.more it.after at from to = it.code at from to code in
+    let all_words = enter ++ (it.first ++ (it.more ++ (asking it.own ++ (it.after ++ leave)))) in
+    let small : are_words (words_of_call number) ≡ true = (both (is-whole number is)).0 in
+    let (words, ends_at) =
+        asks-lie {at = at} has_code it.own it.first it.more it.after
+          (subst (λ list. are_words list ≡ true) it.words small) asks in
+    let its_words : HasWords image from (words_of_call number) = subst⁻¹ (HasWords image from) it.words words in
+    let same_place : from + 4 * 0 ≡ from = omega in
+    let starts : HasWord image from 0xD100_43FF =
+        subst (λ a. HasWord image a 0xD100_43FF) same_place (word-of 0 all_words words omega) in
+    let aligned : from % 4 ≡ 0 = asks.first.0.is_aligned.0 in
+    record {
+      is_found = finds-call from number is its_words starts aligned;
+      ends_at = ends_at ∙ ap (λ list. from + 4 * length list) (sym it.words);
+      words = its_words;
+      is_aligned = aligned;
+    }
