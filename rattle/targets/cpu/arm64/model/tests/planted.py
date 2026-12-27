@@ -24,6 +24,8 @@ PLANTED = [
     ("a register that gets zero in place of SP", "Execute", "with_reg d (s.sp % 2 ^ 64) s", "with_reg d 0 s", "fromsp"),
     ("an acquiring load that gives one too much", "Execute", "(load (byte_count size) (access_address unscaled n imm9 s) bytes)",
      "(load (byte_count size) (access_address unscaled n imm9 s) bytes + 1)", "acquire"),
+    ("SP lowered by one too many", "Execute", "(total (s.sp % 2 ^ 64) (invert imm12) 1)",
+     "(total (s.sp % 2 ^ 64) (invert imm12) 0)", "movesp"),
     ("the upper half of a vector register kept", "Execute", "(binary_result op f (lane f (s.q n)) (lane f (s.q m)))",
      "(binary_result op f (lane f (s.q n)) (lane f (s.q m)) + vector s d / 2 ^ 64 * 2 ^ 64)", "f2"),
     ("a word that no processor reads", "Richer", "fits_width amount = ltb amount (cond wide 64 32)", "fits_width amount = true",

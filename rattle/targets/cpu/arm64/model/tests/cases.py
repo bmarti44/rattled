@@ -42,7 +42,7 @@ MASK = 2**64 - 1
 # How many words of each kind stand beside each other says how often it is drawn.
 SIMPLE = """logic sum shift madd csel movz movk ubfm sbfm memory memory memory literal adr branch if if br cfinv adc ror div
     msub umulh csinc extr clz rbit bfm hint q q atomic atomic atomic nonzero subi ccmp cnt addv cmeq dup umov fmov f2 f2 f2 f1
-    fma fma fcmp scvtf fcvtzs fcvtzs fcvt nzcv fromsp acquire acquire""".split()  # noqa: SIM905
+    fma fma fcmp scvtf fcvtzs fcvtzs fcvt nzcv fromsp movesp acquire acquire""".split()  # noqa: SIM905
 RICHER = """bitwise bitwise constant constant sums sums half sumi sumi carry movw field field field extract shifts divs madds long
     high turn turn select ccmpi rmif adrp call jump cbz move move move move move move order order prfm fccmp i2f f2i fmovw lanes
     lanes lanes lanes lanes shl shl mix mix addp tbl ext whole whole alone alone pairs cut cut longs grow shifti shifti dup1 ins
@@ -208,6 +208,11 @@ class Case:
 
     def make_fromsp(self):
         return 0x910003E0 | self.some()
+
+    def make_movesp(self):
+        if bits(1):
+            self.sp = value()
+        return random.choice([0x910003FF, 0xD10003FF]) | random.choice([16 * bits(8), bits(12), 0, 4095]) << 10
 
     def make_cfinv(self):
         return 0xD500401F

@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a register can be set from the stack pointer, and `LDAPUR` and two barriers
--- have a meaning.
+-- Changed by the Rattled project: the stack pointer can be read, raised and lowered, and `LDAPUR` and two
+-- barriers have a meaning.
 
 -- What a word of code means. Any other word has no meaning here, though a processor may give it one.
 
@@ -61,6 +61,7 @@ pub data Instr : Type 0 where
   branch_nonzero : (t imm19 : ℕ) → Instr
   sub_immediate : (d n imm12 : ℕ) → Instr
   from_sp : (d : ℕ) → Instr  -- `mov` from the stack pointer
+  add_sp sub_sp : (imm12 : ℕ) → Instr  -- from the stack pointer to the stack pointer
   ccmp : (n m condition nzcv : ℕ) → Instr
   cfinv : Instr
   -- Atomic, with acquire and release semantics. The base has no offset.
@@ -154,6 +155,8 @@ decode_more w =
       (eqb (bits_from w 22 10) 0b1101000100 && not (eqb d 31) && not (eqb n 31),
         sub_immediate d n (bits_from w 10 12)),
       (eqb (bits_from w 5 27) 0b100100010000000000000011111 && not (eqb d 31), from_sp d),
+      (eqb (bits_from w 22 10) 0b1001000100 && eqb (bits_from w 0 10) 0b1111111111, add_sp (bits_from w 10 12)),
+      (eqb (bits_from w 22 10) 0b1101000100 && eqb (bits_from w 0 10) 0b1111111111, sub_sp (bits_from w 10 12)),
       (top 0b11111010010 && mode 0 && eqb (bits_from w 4 1) 0,
         ccmp n m (bits_from w 12 4) (bits_from w 0 4)),
       (all 0b0000111000100000010110, cnt_8b d n),
