@@ -48,6 +48,7 @@ fn main() {
     env::set_current_dir(&folder).unwrap();
 
     paths();
+    paths_in_a_folder();
     opening();
     statuses();
     descriptors();
@@ -95,6 +96,31 @@ fn paths() {
     say("rmdir of a link", linux::rmdir(b"link\0"));
     say("rmdir", linux::rmdir(b"folder/inner\0"));
     say("rmdir again", linux::rmdir(b"folder/inner\0"));
+}
+
+/// The same calls in their general form, which has a folder first.
+fn paths_in_a_folder() {
+    let folder = linux::openat(HERE, b"folder\0", NO_TERMINAL | DIRECTORY, 0) as u32;
+    say("symlinkat", linux::symlinkat(b"nowhere\0", folder, b"inside\0"));
+    say("symlinkat again", linux::symlinkat(b"folder\0", folder, b"inside\0"));
+
+    let mut text = [UNTOUCHED; 12];
+    say("readlinkat", linux::readlinkat(folder, b"inside\0", &mut text, 12));
+    println!("  {text:?}");
+    let mut text = [UNTOUCHED; 4];
+    say("readlinkat of a part", linux::readlinkat(folder, b"inside\0", &mut text, 4));
+    println!("  {text:?}");
+    say("readlinkat of none", linux::readlinkat(HERE, b"inside\0", &mut text, 4));
+
+    say("fchmodat", linux::fchmodat(HERE, b"folder\0", 0o1700));
+    say("fchmodat through a link to none", linux::fchmodat(folder, b"inside\0", 0o700));
+
+    say("fchownat of a link itself", linux::fchownat(folder, b"inside\0", UNCHANGED, UNCHANGED, LINK_ITSELF));
+    say("fchownat through a link to none", linux::fchownat(folder, b"inside\0", UNCHANGED, UNCHANGED, 0));
+    say("fchownat with a wrong flag", linux::fchownat(folder, b"inside\0", UNCHANGED, UNCHANGED, 1));
+
+    say("unlinkat", linux::unlinkat(folder, b"inside\0", 0));
+    unsafe { linux::close(folder) };
 }
 
 /// Each descriptor is closed, since its number is no answer to print.
@@ -274,6 +300,13 @@ fn pipes() {
     wait("poll of a byte with no limit", reader, -1_i32 as u32);
     wait("poll of a closed file", 200, 0);
     say("poll of too many", linux::poll(&mut [0; 8], 0x7fff_ffff, 0));
+
+    wait_in_nanos("ppoll of a byte", reader, Some((5, 0)));
+    wait_in_nanos("ppoll of a byte with no limit", reader, None);
+    say("read", linux::read(reader as u32, &mut [0; 1]));
+    wait_in_nanos("ppoll of nothing", reader, Some((0, 0)));
+    wait_in_nanos("ppoll of nothing for 1030 ms", reader, Some((1, 30_000_000)));
+    wait_in_nanos("ppoll with a wrong time", reader, Some((0, 1_000_000_000)));
 }
 
 fn wait(what: &str, file: u8, millis: u32) {
@@ -284,6 +317,22 @@ fn wait(what: &str, file: u8, millis: u32) {
     let least = if answer == 0 { millis as u128 } else { 0 };
     let is_right = took >= least && took < least + 900;
     println!("{what}: {answer}, with {:?}, in time: {is_right}", &entry[4..]);
+}
+
+/// The limit is in seconds and nanoseconds. Linux writes over it what is left.
+fn wait_in_nanos(what: &str, file: u8, limit: Option<(u32, u32)>) {
+    let mut entry = [file, 0, 0, 0, POLL_IN, 0, 0, 0];
+    let (seconds, nanos) = limit.unwrap_or((0, 0));
+    let mut time = [0; 16];
+    time[..4].copy_from_slice(&seconds.to_le_bytes());
+    time[8..12].copy_from_slice(&nanos.to_le_bytes());
+
+    let start = Instant::now();
+    let answer = linux::ppoll(&mut entry, 1, if limit.is_some() { Some(&mut time) } else { None }, 0);
+    let took = start.elapsed().as_millis();
+    let least = if answer == 0 { seconds as u128 * 1000 + nanos as u128 / 1_000_000 } else { 0 };
+    let is_right = took >= least && took < least + 900;
+    println!("{what}: {answer}, with {:?}, in time: {is_right}, whole seconds left: {}", &entry[4..], time[0]);
 }
 
 /// This program starts no other, so these two have no child to name.

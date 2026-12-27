@@ -27,6 +27,19 @@ rmdir of a full folder: -39
 rmdir of a link: -20
 rmdir: 0
 rmdir again: -2
+symlinkat: 0
+symlinkat again: -17
+readlinkat: 7
+  [110, 111, 119, 104, 101, 114, 101, 238, 238, 238, 238, 238]
+readlinkat of a part: 4
+  [110, 111, 119, 104]
+readlinkat of none: -2
+fchmodat: 0
+fchmodat through a link to none: -2
+fchownat of a link itself: 0
+fchownat through a link to none: -2
+fchownat with a wrong flag: -22
+unlinkat: 0
 write: 5
 openat of a new file: opened, closed with 0
 openat of an old file as new: -17
@@ -109,6 +122,12 @@ poll of a byte for 5000 ms: 1, with [1, 0, 1, 0], in time: true
 poll of a byte with no limit: 1, with [1, 0, 1, 0], in time: true
 poll of a closed file: 1, with [1, 0, 32, 0], in time: true
 poll of too many: -22
+ppoll of a byte: 1, with [1, 0, 1, 0], in time: true, whole seconds left: 4
+ppoll of a byte with no limit: 1, with [1, 0, 1, 0], in time: true, whole seconds left: 0
+read: 1
+ppoll of nothing: 0, with [1, 0, 0, 0], in time: true, whole seconds left: 0
+ppoll of nothing for 1030 ms: 0, with [1, 0, 0, 0], in time: true, whole seconds left: 0
+ppoll with a wrong time: -22, with [1, 0, 0, 0], in time: true, whole seconds left: 0
 waitid of another's child: -10
   [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 238, 238, 238, 238, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 pidfd_send_signal of a closed file: -9
