@@ -1,0 +1,49 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:instead.bzl", "files_instead")
+load("//bazel:rules.bzl", "rattle_binary")
+load("//tests:defs.bzl", "verdict_test")
+
+# `//compiler/cli/verified` for a compiler that makes programs for ARM64 Linux. It runs on x86-64 Linux, so upstream's recheck
+# makes it. Then it makes the executables of the recheck for ARM64 Linux.
+files_instead(crate = "//compiler/cli/verified")
+
+# Its claim is in the words of ARM64 Linux's theorem. It holds only with `--define=target=aarch64-linux`.
+rattle_binary(
+    name = "verified",
+    proves_on_build = False,
+    const_eval = True,
+    is_compiler = True,
+    logic = "//targets/aarch64-linux/program:logic",
+    proof_megabytes = 17000,
+    proofs = [":proofs"],
+    root = ":root",
+    specs = [":specs"],
+    srcs = [":src"],
+    tags = ["manual"],
+    deps = [
+        "//compiler/backend/bodies:mir_library",
+        "//compiler/backend/build/plain:plain_build",
+        "//compiler/backend/codegen",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/base",
+        "//compiler/cli",
+        "//compiler/driver",
+        "//compiler/driver/files",
+        "//compiler/encoding",
+        "//compiler/engine",
+        "//compiler/limits",
+        "//compiler/pool",
+        "//compiler/resolve",
+        "//library/std",
+        "//targets/aarch64-linux/program:linux_program",
+    ],
+)
+
+verdict_test(
+    name = "verified_verdict_test",
+    tags = ["manual"],
+    program = ":verified",
+)

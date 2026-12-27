@@ -1,0 +1,52 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it makes a program for ARM64 Linux, by the crates whose proofs cover one.
+
+//! From a file of MIR to an executable for ARM64 Linux. The baseline generator compiles it, and nothing is optimized.
+
+ghost { from Rattle.verified.specs.Compiling use Compiles, IsUsual };
+ghost { from Rattle.verified.specs.Results use IfOk };
+
+use crate::front;
+use cli::mir_file::MirFile;
+use plain_build::Refused;
+use pool::Pool;
+use runtime::RuntimeConfig;
+
+/// There is nothing to choose, so the first argument says nothing.
+pub fn run<level l>(_config: (), input: &[u8], pool: &Pool) -> Result<Vec<u8>, String>
+where
+    l >= 1,
+    logic l
+    ensures { IfOk result (Compiles {l} input.now) }
+{
+    let Ok(file) = encoding::from_bytes::<MirFile>(input) else {
+        return Err(String::from("error: the input isn't a file of MIR"));
+    };
+    let ((limits, main), (crates, _hints)) = file;
+    match plain_build::build(crates.as_slice(), main, limits, usual(), pool) {
+        Ok(bytes) => Ok(bytes),
+        Err(refused) => Err(explained(&refused)),
+    }
+}
+
+fn usual<level l>() -> RuntimeConfig
+    logic l
+    ensures { IsUsual {l} result }
+{
+    codegen::runtime_config().with_stack_size(limits::DEFAULT_STACK_BYTES)
+}
+
+fn explained(refused: &Refused) -> String {
+    match refused {
+        Refused::Build(error) => front::build_error(error),
+        Refused::Call(function, call) => format!(
+            "error: `{}` makes the system call `{call}`, which the proof for ARM64 Linux doesn't cover",
+            function.as_str()
+        ),
+        Refused::Thread(function) => format!(
+            "error: `{}` starts a thread, which the proof for ARM64 Linux doesn't cover",
+            function.as_str()
+        ),
+    }
+}

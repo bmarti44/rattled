@@ -20,10 +20,12 @@ libraries=$(find -L "$root"/{logic,compiler,targets/chosen,targets/cpu,targets/o
     printf '"%s": "%s",\n' "$(grep -om1 '"name": *"[^"]*' "$file" | sed 's/.*"//')" "${file%/*}"
   done)
 
+names=$(cut -d'"' -f2 <<< "$libraries" | sort -u | paste -sd'|')
+
 # library NAME SOURCES: it mounts the crates before it, and the libraries that its files name.
 library() {
   local named
-  named=$(grep -RhoE '\b(Rattle[A-Za-z0-9]+|Arm64|LinuxProcess|MacosProcess|X86|X86User|std|native|text|reals|mathlib|seplogic)\.[A-Z]' "$2" | sed 's/..$//' | sort -u || :)
+  named=$(grep -RhoE "\b($names)\.[A-Z]" "$2" | sed 's/..$//' | sort -u || :)
   mkdir -p "$out/$1"
   printf '{"name": "%s", "src": "%s", "mounts": {\n%s%s}, "native-extensions": ["nat", "char", "string"]}\n' "$1" "$2" \
     "$(for it in $named; do grep "^\"$it\"" <<< "$libraries" || :; done)" "$below" > "$out/$1/antt-project.json"

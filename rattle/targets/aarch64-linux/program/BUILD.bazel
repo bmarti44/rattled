@@ -16,6 +16,7 @@ rattle_logic(
         "//targets/os/macos/process": "MacosProcess",
         "//targets/os/linux/process": "LinuxProcess",
     },
+    visibility = ["//targets/aarch64-linux/verified:__pkg__"],
 )
 
 # It holds only for a compiler with `--define=target=aarch64-linux`.

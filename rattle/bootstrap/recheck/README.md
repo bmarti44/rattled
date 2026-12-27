@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: programs for macOS, what verdict.sh does already, how each release is rechecked, and what that takes. -->
+<!-- Changed by the Rattled project: programs for ARM64, what verdict.sh does already, how each release is rechecked, and what that takes. -->
 # Rechecking a verdict
 
 An ordinary [`verdict.sh`](../../verdict.sh) verdict has passed the compiler's own check and both kernels. The kernels check the terms and show the statement. We still trust the compiler to choose the intended statement and compile the same MIR. `recheck.sh` compares the proof with a separately supplied claim and checks the MIR. With `-` as its output argument it stops there. Otherwise the small backend assembles a new executable. The recheck's executable guarantee applies only to that new file. [The two checks of `cat`](../../docs/THREAT_MODEL.md#one-program-through-both-paths) show the distinction.
@@ -42,12 +42,12 @@ So `verified`'s source is proved, with all three backends, and `build/verified` 
 
 Step 3 takes as long as stage 1. With `KERNEL=both`, the last step takes 25 minutes on 16 processors, and 29 GB. All of steps 3 to 5 take 2 hours there, with AnTT's own build. A machine with 4 processors and 16 GB can do the last step too, in 2 hours: with `JOBS=4` it takes the same 29 GB, swap included. AnTT doesn't count swap, so set `PROCESS_MEMORY=60GiB` there.
 
-## Programs for macOS
+## Programs for macOS and ARM64 Linux
 
-The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler) takes a proved compiler between. It is `verified` with macOS's parts, runs on x86-64 Linux and writes for macOS. The scripts take the target as an argument, and only macOS has what they need so far.
+The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler) takes a proved compiler between. It is `verified` with the target's parts, runs on x86-64 Linux and writes for that target. The scripts take the target as an argument, `aarch64-macos` or `aarch64-linux`.
 
-1. `by-compiler/compiler.sh aarch64-macos` makes it, once for each commit, from the caches of its proof. In one session AnTT shows that its claim is proved of its MIR. In another it shows that what the small backend makes of that MIR meets every claim that is proved of it. The two have different libraries `RattleTarget`, so they can't be one. [`Joint.antt`](Joint.antt) is the statement that passes between them, and it has to have the same content hashes in both, with all that it mentions.
-2. `by-compiler/recheck.sh aarch64-macos` checks a program's proof as `recheck.sh` does. Then it runs that compiler on the file `cut.mir`, whose MIR was checked, and prints the SHA-256 of what it made. That has to be, byte for byte, the executable that `rattle` made with the verdict, which `SAME_AS` names. [`by-compiler/aarch64-macos.antt`](by-compiler/aarch64-macos.antt) says why that file meets the claim. It stops if the compiler was proved for another meaning of its own claim.
+1. `by-compiler/compiler.sh TARGET` makes it, once for each commit, from the caches of its proof. In one session AnTT shows that its claim is proved of its MIR. In another it shows that what the small backend makes of that MIR meets every claim that is proved of it. The two have different libraries `RattleTarget`, so they can't be one. [`Joint.antt`](Joint.antt) is the statement that passes between them, and it has to have the same content hashes in both, with all that it mentions.
+2. `by-compiler/recheck.sh TARGET` checks a program's proof as `recheck.sh` does. Then it runs that compiler on the file `cut.mir`, whose MIR was checked, and prints the SHA-256 of what it made. That has to be, byte for byte, the executable that `rattle` made with the verdict, which `SAME_AS` names. `by-compiler/TARGET.antt`, such as [`aarch64-macos.antt`](by-compiler/aarch64-macos.antt), says why that file meets the claim. It stops if the compiler was proved for another meaning of its own claim.
 
 **The order between kinds isn't part of the proof.** A proof is about one list for each kind of item in a crate: types, impls, functions, statics and thread locals. [`code_of`](../../compiler/backend/codegen/specs/Merged.antt) takes these lists out of a crate as the compiler reads it. A crate has its types, impls, statics and thread locals in one list, and `code_of` drops how they were mixed. The small compiler's claim is about every crate that gives the proof's lists (`are_these` in `by-compiler/TARGET.antt`), so the theorem holds for every mixture. But the backend writes its records in the order of that one list, so two mixtures give two files. For the comparison with `rattle`'s, `listing` therefore leaves them as they are in the whole MIR. The order within one kind is part of the proof. If it were another in `cut.mir`, the lists made from that wouldn't be those of the verdict's theorem, and the kernels would refuse `Final.theorem` (`prove_claim` in `session.sh`).
 
@@ -76,7 +76,7 @@ It has one constant, a hash of the compiler's sources and of their names. Bazel 
 - `Result.antt`, `Meets` in the proof's `Index`, and [what the backend's theorem trusts](../BACKEND.md#what-is-trusted), but for the reference.
 - These scripts, with `../assemble.sh`, `../modules.sh`, `../steps.sh` and `../mounts/generate.sh`. `quote.awk` counts only with a file of MIR.
 
-For [another target](#programs-for-macos) also:
+For [another target](#programs-for-macos-and-arm64-linux) also:
 
 - The one run of the small compiler, on the machine that rechecks. If it went wrong, the file could do anything, and only the comparison with `rattle`'s would tell.
 - The folder that `compiler.sh` left, from then on. The hash in it finds damage, not an exchange.

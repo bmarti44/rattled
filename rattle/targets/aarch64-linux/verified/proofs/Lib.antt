@@ -1,0 +1,52 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the build is ARM64 Linux's, by the theorem of `linux_program`.
+
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+mod proofs {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
+pub mod Calls
+mod Guarantee
+pub mod Main
+pub mod Streams
+from Prim.Native.Nat use ℕ
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Merged use code_of
+from Rattle.encoding.specs.File use read_file
+from Rattle.linux_program.specs.Lemmas.Theorem use is-compiled
+from Rattle.plain_build.specs.Builds use Builds
+use Rattle.verified.crate.needs {𝓁} as goal
+from Rattle.verified.specs.Compiling {𝓁} use Compiles, IsUsual, mir_file
+from RattleBehavior.Budget use RuntimeConfig
+from RattleLanguage.Limits use CompilationConfig
+from std.List use List, map
+from std.Option use some
+from std.Path use refl, sym, ◌≡◌
+
+-- The loader of ARM64 Linux takes the linker's file as it is.
+compiles : {input output hints : List ℕ} {limits : CompilationConfig} {main : ℕ} {crates : List Crate}
+    {config : RuntimeConfig}
+    → read_file mir_file input ≡ some ((limits, main), (crates, hints))
+    → IsUsual config
+    → Builds limits config (map code_of crates) main output
+    → Compiles input output
+compiles {hints} {limits} {main} {crates} {config} is_mir is_usual built = record {
+  limits = limits;
+  main = main;
+  crates = crates;
+  hints = hints;
+  is_mir = is_mir;
+  config = config;
+  is_usual = is_usual;
+  is_compiled = λ closed has_main. is-compiled built closed refl has_main;
+}
+
+pub back-run-returns : goal.back-run-returns-goal
+back-run-returns known =
+    let is_mir = sym (rw known.in-Ok.is at known.from_bytes-file.ensures.value) in
+    elim known.match-build.branch [
+      | inl way ↦ rw way.value-is (
+          compiles is_mir known.usual.ensures.value
+            (rw known.as_slice.ensures.value at (rw way.in-Ok-build.is at known.build.ensures.value)))
+      | inr way ↦ rw way.value-is tt
+    ]

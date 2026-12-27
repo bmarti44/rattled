@@ -1,0 +1,13 @@
+verified targets/aarch64-linux/verified
+codegen compiler/backend/codegen
+linked compiler/backend/codegen/common/linked
+tables compiler/backend/abi/tables
+x64_refinement compiler/backend/codegen/baseline/refinement
+mir compiler/mir
+object compiler/backend/object
+encoding compiler/encoding
+limits compiler/limits
+base compiler/base
+std_lemmas compiler/lemmas/std
+std library/std
+core library/core

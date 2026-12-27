@@ -19,7 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RECHECK = "bootstrap/recheck"
-SMALL_COMPILER = {"x86_64-linux": "compiler/cli/verified", "aarch64-macos": "targets/aarch64-macos/verified"}
+SMALL_COMPILER = {
+    "x86_64-linux": "compiler/cli/verified",
+    "aarch64-linux": "targets/aarch64-linux/verified",
+    "aarch64-macos": "targets/aarch64-macos/verified",
+}
 PROGRAMS = ["tests/programs/cat", "tests/programs/inputs/variable"]
 PARTS = ["src", "specs", "lemmas", "proofs"]
 # The sources that a rule makes, with where a recheck that is given a file of MIR has them from. This can't compare them, so

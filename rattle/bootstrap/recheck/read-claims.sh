@@ -31,6 +31,8 @@ mapfile -t programs < <(basename -s .antt "$here"/claims/*.antt)
 read_claims x86_64-linux "$here/../.." "${programs[@]}"
 
 # The small compiler runs on x86-64 Linux whatever it writes for, so its tree is another than the other programs'.
+"$here/for-target.sh" aarch64-linux linux "$work/linux"
+read_claims aarch64-linux "$work/linux/rattle" "${programs[@]}"
 "$here/for-target.sh" aarch64-macos linux "$work/verified"
 read_claims aarch64-macos "$work/verified/rattle" verified
 "$here/for-target.sh" aarch64-macos macos "$work/others"

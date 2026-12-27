@@ -2,10 +2,10 @@
 # would, since that checks proofs too: everything on 21 machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model, the check of the reference and the reference's tests run too, the proofs of ARM64's
-# crates, of macOS's std and of the small compiler for macOS, and AnTT's own gate if the commit's AnTT
-# isn't main's, or on main or a tag. The last job passes if all of that has, and runs the tests that a
-# part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a change touches
-# one of upstream's folders, or what this runs through.
+# crates, of macOS's std and of the small compilers for ARM64 Linux and macOS, and AnTT's own gate if
+# the commit's AnTT isn't main's, or on main or a tag. The last job passes if all of that has, and runs
+# the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a
+# change touches one of upstream's folders, or what this runs through.
 #
 # With `machine`, the same runs side by side on one large machine of our own, but for the proofs of ARM64
 # and macOS. It has a runner with that label for each of the other nine jobs. tools/ci/own-machine sets it
@@ -336,11 +336,19 @@ jobs:
             arm64-macos.json
             profile-*.gz
 
-  # Proves the small compiler that writes for macOS. A recheck makes its executables for that system with it. As in the
-  # parts, a whole compiler gets a machine to itself.
+  # Proves the small compilers that write for ARM64 Linux and for macOS. A recheck makes its executables for these systems
+  # with them. As in the parts, a whole compiler gets a machine to itself.
   small-compiler:
     if: ${{ !inputs.targets }}
     needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux
+            crates: //targets/aarch64-linux/verified/...
+          - target: aarch64-macos
+            crates: //targets/aarch64-macos/verified/...
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 350
     steps:
@@ -360,13 +368,13 @@ jobs:
       - name: Prove
         run: |
           chmod +x rattle/build/rattle # an artifact doesn't keep that
-          tools/ci/measure.py small-compiler tools/ci/tests.py 1 1 --define=target=aarch64-macos //targets/aarch64-macos/verified/...
+          tools/ci/measure.py small-compiler tools/ci/tests.py 1 1 --define=target=${{ matrix.target }} ${{ matrix.crates }}
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: small-compiler # not a part, since the crates below are also in one, for x86-64
+          name: small-compiler-${{ matrix.target }} # not a part, since the crates below are also in one, for x86-64
           path: |
             results-*.json
             small-compiler.json
