@@ -1,0 +1,335 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A load that reads another thread's write before anything orders the two is in a race, also on the ordered machine.
+--
+-- The replay itself is a premise here, `sweep`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Proofs.Landing.Facts use
+    assigned_at, assigned_off, eqb_differs, eqb_same, never_both, same_or_not, true_or_false
+from WeakToy.Buffer use grown, is_waiting, none_made, sane_at
+from WeakToy.Code use Code, value_of
+from WeakToy.Order use
+    IsSorted, loaded, read_is_known, starts_sorted, stays_sorted, stored, storing, value_agrees
+from WeakToy.Ordered use Ordered, Reaches, Touches, begins, next_load, next_store, waiting
+from WeakToy.Replay use World, is_kept
+from WeakToy.Statement use HasNoRace
+from WeakToy.Trace use Trace
+from WeakToy.Weak use IsNumber, Local, Writes, begins_alone, is_own
+from native.Bool use eqb
+from std.Bool use Bool, and-false, false, not, or-true, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) → Trace writes id)
+    (begin : (id : ThreadId) → (traces id).first ≡ begins_alone (codes id)) where
+  abbrev at : ThreadId → ℕ → Local
+  at id i = (traces id).at i
+
+  -- With this limit, each step reads its own thread's write, or one that it has acquired, or one past the limit.
+  abbrev pub IsCalm : (limit : ℕ) → Type 0
+  IsCalm limit =
+      (id : ThreadId) (i : ℕ) → i < (traces id).len
+      → ((traces id).at (suc i)).acquired < limit
+      → ((traces id).at (suc i)).chosen < limit
+      → is_own writes id ((traces id).read i) ≡ false
+      → (traces id).read i ≤ ((traces id).at (suc i)).acquired ⊎ limit ≤ (traces id).read i
+
+  mod _ (cap : ThreadId → ℕ) (cap_low : (id : ThreadId) → cap id ≤ (traces id).len) (limit : ℕ) where
+    -- Each thread has done at least what needs only writes before `sure`.
+    pub record Stage (time sure : ℕ) (reached : ThreadId → ℕ) (now : Ordered) : Type 0 where
+      pub world : World writes codes traces begin cap cap_low limit time reached now
+      pub low : (id : ThreadId) → reached id ≤ cap id
+      pub done : (id : ThreadId) (i : ℕ) → i < cap id
+          → ((traces id).at (suc i)).acquired < sure
+          → ((traces id).at (suc i)).chosen < limit
+          → i < reached id
+      pub heard : (id : ThreadId) (i : ℕ) → i < reached id
+          → is_own writes id ((traces id).read i) ≡ false
+          → (traces id).read i < limit
+          → ¬ ((traces id).read i ≡ 0)
+          → is_kept writes codes traces begin cap cap_low limit ((traces id).read i) ≡ true
+
+    -- No thread gets to a load of a write that is left out.
+    abbrev pub NeverMisses : Type 0
+    NeverMisses =
+        (time : ℕ) (reached : ThreadId → ℕ) (now : Ordered)
+        → time < limit
+        → Reaches (begins writes.start codes) now
+        → Stage time time reached now
+        → (id : ThreadId) → reached id < cap id
+        → ((traces id).at (suc (reached id))).acquired ≤ time
+        → ((traces id).at (suc (reached id))).chosen < limit
+        → is_own writes id ((traces id).read (reached id)) ≡ false
+        → (traces id).read (reached id) ≤ time
+        → ¬ ((traces id).read (reached id) ≡ 0)
+        → is_kept writes codes traces begin cap cap_low limit ((traces id).read (reached id)) ≡ false
+        → ⊥
+
+    abbrev pub Sweeps : Type 0
+    Sweeps =
+        IsCalm limit → NeverMisses → (time : ℕ) → time < limit
+        → (reached : ThreadId → ℕ) × (now : Ordered) × Reaches (begins writes.start codes) now
+          × Stage time (suc time) reached now
+
+  mod _ (all_made : (n : ℕ) → IsNumber writes n
+          → ((traces (writes.numbered n).writer).at (traces (writes.numbered n).writer).len).made n ≡ true)
+      (no_race : HasNoRace writes.start codes)
+      (sweep : (cap : ThreadId → ℕ) (cap_low : (id : ThreadId) → cap id ≤ (traces id).len) (limit : ℕ)
+          → Sweeps cap cap_low limit) where
+    grows_to = λ (id : ThreadId). grown writes id (traces id) (codes id) (begin id)
+    sane_to = λ (id : ThreadId). sane_at writes id (traces id) (codes id) (begin id)
+
+    is_other : (id : ThreadId) (n : ℕ)
+        → is_own writes id n ≡ false
+        → ¬ (n ≡ 0)
+        → (writes.numbered n).writer ≢ id
+    is_other id n others some_write same =
+        never_both
+          (ap (λ x. not x && eqb (writes.numbered n).writer id) (eqb_differs some_write) ∙ eqb_same same) others
+
+    -- Which step made a write.
+    made_when : (id : ThreadId) (n j : ℕ) → j ≤ (traces id).len
+        → (at id j).made n ≡ true
+        → (i : ℕ) × (i < j) × ((at id (suc i)).made n ≡ true) × ¬ ((at id i).made n ≡ true)
+    made_when id n zero _ made = absurd (none_made writes id (traces id) (codes id) (begin id) n made)
+    made_when id n (suc j) below made = elim (true_or_false ((at id j).made n)) [
+      | inl was ↦
+          let (i, early, now_made, is_new) = made_when id n j (omega below) was in
+          (i, omega early, now_made, is_new)
+      | inr not_yet ↦ (j, omega, made, λ was. never_both was not_yet)
+    ]
+
+    -- One thread stops at `stop`, and the others may run on.
+    mod _ (held : ThreadId) (stop : ℕ) (stop_low : stop ≤ (traces held).len) where
+      cap : ThreadId → ℕ
+      cap = assigned (λ id. (traces id).len) held stop
+
+      cap_held : cap held ≡ stop
+      unfolding cap
+      cap_held = assigned_at (λ id. (traces id).len) stop refl
+
+      cap_other : (id : ThreadId) → id ≢ held → cap id ≡ (traces id).len
+      unfolding cap
+      cap_other id differs = assigned_off (λ id. (traces id).len) stop differs
+
+      cap_low : (id : ThreadId) → cap id ≤ (traces id).len
+      cap_low id = elim (same_or_not id held) [
+        | inl same ↦ subst⁻¹ (λ x. cap x ≤ (traces x).len) same (omega (cap_held, stop_low))
+        | inr differs ↦ omega (cap_other id differs)
+      ]
+
+      abbrev kept : ℕ → Bool
+      kept n = (at (writes.numbered n).writer (cap (writes.numbered n).writer)).made n
+
+      kept_of : (n : ℕ) (id : ThreadId) → (writes.numbered n).writer ≡ id → kept n ≡ (at id (cap id)).made n
+      kept_of n id = ap λ x. (at x (cap x)).made n
+
+      -- What is left out was to come from the held thread, from its stop on.
+      left_out : (n : ℕ) → IsNumber writes n → kept n ≡ false
+          → ((writes.numbered n).writer ≡ held)
+            × ((at held (traces held).len).made n ≡ true)
+            × ¬ ((at held stop).made n ≡ true)
+      left_out n is_number out =
+          let id = (writes.numbered n).writer in
+          elim (same_or_not id held) [
+            | inl same ↦ (same, subst (λ x. (at x (traces x).len).made n ≡ true) same (all_made n is_number),
+                λ made. never_both (kept_of n held same ∙ ap (λ x. (at held x).made n) cap_held ∙ made) out)
+            | inr differs ↦
+                absurd (never_both (ap (λ x. (at id x).made n) (cap_other id differs) ∙ all_made n is_number) out)
+          ]
+
+      -- The held thread is at its stop as soon as all that it needs has landed.
+      stops : (limit time sure : ℕ) (reached : ThreadId → ℕ) (now : Ordered)
+          → Stage cap cap_low limit time sure reached now
+          → (at held stop).acquired < sure
+          → (at held stop).chosen < limit
+          → reached held ≡ stop
+      stops _ _ _ reached _ stage acquired chosen =
+          let low = stage.low held in
+          let cases : (reached held ≡ stop) ⊎ (reached held < stop) = omega (low, cap_held) in
+          elim cases [
+            | inl same ↦ same
+            | inr early ↦
+                let to = grows_to held (suc (reached held)) stop (omega early) stop_low in
+                absurd (omega (stage.done held (reached held) (omega (early, cap_held))
+                      (omega (to.acquired, acquired)) (omega (to.chosen, chosen))))
+          ]
+
+      -- A thread that is about to load the write's place.
+      loads_there : (limit time sure : ℕ) (reached : ThreadId → ℕ) (now : Ordered)
+          → Stage cap cap_low limit time sure reached now
+          → (id : ThreadId) (i : ℕ) → reached id ≡ i → (below : i < (traces id).len)
+          → (at id (suc i)).chosen < limit
+          → (some_write : ¬ ((traces id).read i ≡ 0))
+          → Touches now id (writes.numbered ((traces id).read i)).place false
+              (not (loaded writes id ((traces id).does i below) some_write).acquires)
+      loads_there limit _ _ reached now stage id i is_there below chosen some_write =
+          let it = loaded writes id ((traces id).does i below) some_write in
+          let fits = stage.world.fits id in
+          next_load it.acquires it.into it.place it.rest
+            (fits.code ∙ ap (λ x. (at id x).code) is_there ∙ it.is_code)
+            (value_agrees it.place (at id i).bounds _ _
+                (λ r low.
+                  fits.registers r (subst⁻¹ (λ x. (at id x).bounds r < limit) is_there low)
+                  ∙ ap (λ x. (at id x).registers r) is_there)
+                (omega (it.place_is_chosen, chosen))
+              ∙ it.is_place)
+
+    -- Nobody reads what a thread writes after `stop`, if it releases nothing from there on before the limit.
+    unread : (limit : ℕ) → IsCalm limit
+        → (held : ThreadId) (left stop : ℕ) → stop + left ≡ (traces held).len
+        → limit ≤ (at held stop).latest
+        → (id : ThreadId) (i : ℕ) → id ≢ held → i < (traces id).len
+        → (at id (suc i)).acquired < limit
+        → (at id (suc i)).chosen < limit
+        → (traces id).read i < limit
+        → (at held (traces held).len).made ((traces id).read i) ≡ true
+        → ¬ ((at held stop).made ((traces id).read i) ≡ true)
+        → ⊥
+    unread _ _ held zero stop is_end _ _ _ _ _ _ _ _ made is_new =
+        is_new (subst (λ x. (at held x).made _ ≡ true) (sym (omega is_end : stop ≡ (traces held).len)) made)
+    unread (suc last) calm held (suc left) stop is_end no_release id i differs below acquired chosen low made is_new =
+        let limit = suc last in
+        let stops_early : stop < (traces held).len = omega is_end in
+        let does = (traces held).does stop stops_early in
+        let further = unread limit calm held left (suc stop) (omega is_end)
+          (omega (no_release, (grows_to held stop (suc stop) omega stops_early).latest)) in
+        let caps = cap held stop (omega stops_early) in
+        let caps_low = cap_low held stop (omega stops_early) in
+        let never_misses : NeverMisses caps caps_low limit =
+          λ time reached now soon reaches stage other early got picks_it others is_in some_write out.
+            let j = reached other in
+            let n = (traces other).read j in
+            let there : j < (traces other).len = omega (early, caps_low other) in
+            let is_number : IsNumber writes n =
+              elim (read_is_known writes other ((traces other).does j there)) [
+                | inl is_zero ↦ absurd (some_write is_zero)
+                | inr it ↦ it.0
+              ] in
+            let (is_theirs, is_made, is_late) = left_out held stop (omega stops_early) n is_number out in
+            let apart : other ≢ held = λ same. is_other other n others some_write (is_theirs ∙ sym same) in
+            elim (true_or_false ((at held (suc stop)).made n)) [
+              | inr later ↦
+                  further other j apart there (omega (got, soon)) picks_it (omega (is_in, soon)) is_made
+                    λ was. never_both was later
+              | inl now_made ↦
+                  let it = stored writes held does n now_made is_late in
+                  let by = storing writes held does n now_made is_late in
+                  let grew = grows_to held stop (suc stop) omega stops_early in
+                  let is_there = stops held stop (omega stops_early) limit time time reached now stage
+                    (omega (it.above_acquired, is_in)) (omega (grew.chosen, it.chosen, is_in, soon)) in
+                  let fits = stage.world.fits held in
+                  let is_plain : by.releases ≡ false =
+                    elim (true_or_false by.releases) [
+                      | inl releases ↦ absurd (omega (by.is_released releases, no_release, is_in, soon))
+                      | inr plain ↦ plain
+                    ] in
+                  no_race now reaches (record {
+                      one = other;
+                      other = held;
+                      are_two = apart;
+                      place = (writes.numbered n).place;
+                      writes = false;
+                      one_is_plain = _;
+                      other_is_plain = _;
+                      first = loads_there held stop (omega stops_early) limit time time reached now stage other j refl
+                          there picks_it some_write;
+                      second = next_store by.releases by.place by.value by.rest
+                          (fits.code ∙ ap (λ x. (at held x).code) is_there ∙ by.is_code)
+                          (value_agrees by.place (at held stop).bounds _ _
+                              (λ r small.
+                                fits.registers r (subst⁻¹ (λ x. (at held x).bounds r < limit) is_there small)
+                                ∙ ap (λ x. (at held x).registers r) is_there)
+                              (omega (by.place_is_chosen, it.chosen, is_in, soon))
+                            ∙ by.is_place);
+                      is_plain = ap (λ x. _ || not x) is_plain ∙ or-true _;
+                    })
+            ] in
+        let (reached, now, _, stage) = sweep caps caps_low limit calm never_misses last omega in
+        let n = (traces id).read i in
+        let is_theirs = (sane_to held (traces held).len omega).is_mine n made in
+        let some_write : ¬ (n ≡ 0) = λ is_zero.
+          absurd (omega (is_zero, ((sane_to held (traces held).len omega).is_number n made).0)) in
+        let others : is_own writes id n ≡ false =
+          ap (λ x. not (eqb n 0) && x) (eqb_differs λ same. differs (sym same ∙ is_theirs)) ∙ and-false _ in
+        let has = stage.done id i (omega (below, cap_other held stop (omega stops_early) id differs)) acquired chosen in
+        is_new
+          (sym (kept_of held stop (omega stops_early) n held is_theirs
+                ∙ ap (λ x. (at held x).made n) (cap_held held stop (omega stops_early)))
+            ∙ stage.heard id i has others low some_write)
+
+    -- An early load races with the write that it reads.
+    abbrev pub HasNoEarly : (n : ℕ) → Type 0
+    HasNoEarly n =
+        (id : ThreadId) (i : ℕ) → i < (traces id).len
+        → (traces id).read i ≡ n
+        → ((traces id).at (suc i)).acquired < n
+        → ((traces id).at (suc i)).chosen < n
+        → is_own writes id n ≡ false
+        → ⊥
+
+    pub never_early : (n : ℕ) → IsCalm n → HasNoEarly n
+    never_early zero _ _ _ _ _ never _ _ = absurd (omega never)
+    never_early (suc last) calm id i below is_read acquired chosen others =
+        let limit = suc last in
+        let does = (traces id).does i below in
+        let some_write : ¬ ((traces id).read i ≡ 0) = λ is_zero. omega (is_zero, is_read) in
+        let not_own : is_own writes id ((traces id).read i) ≡ false =
+          subst⁻¹ (λ x. is_own writes id x ≡ false) is_read others in
+        let it = loaded writes id does some_write in
+        let caps = cap id i (omega below) in
+        let caps_low = cap_low id i (omega below) in
+        let grew = grows_to id i (suc i) omega below in
+        let never_misses : NeverMisses caps caps_low limit =
+          λ time reached now soon reaches stage other early got picks_it theirs is_in some out.
+            let j = reached other in
+            let n = (traces other).read j in
+            let there : j < (traces other).len = omega (early, caps_low other) in
+            let is_number : IsNumber writes n =
+              elim (read_is_known writes other ((traces other).does j there)) [
+                | inl is_zero ↦ absurd (some is_zero)
+                | inr known ↦ known.0
+              ] in
+            let (is_mine, is_made, is_late) = left_out id i (omega below) n is_number out in
+            unread limit calm id ((traces id).len - suc i) (suc i) (omega below)
+              (omega (it.is_met not_own, is_read))
+              other j (λ same. is_other other n theirs some (is_mine ∙ sym same)) there (omega (got, soon)) picks_it
+              (omega (is_in, soon)) is_made λ was. is_late (it.makes_nothing n was) in
+        let (reached, now, reaches, stage) = sweep caps caps_low limit calm never_misses last omega in
+        let n = (traces id).read i in
+        let is_there = stops id i (omega below) limit last limit reached now stage
+          (omega (grew.acquired, acquired)) (omega (grew.chosen, chosen)) in
+        let writer = (writes.numbered n).writer in
+        let apart : writer ≢ id = is_other id n not_own some_write in
+        let is_number : IsNumber writes n =
+          elim (read_is_known writes id does) [ inl is_zero ↦ absurd (some_write is_zero) | inr known ↦ known.0 ] in
+        let (k, early, now_made, is_new) = made_when writer n (traces writer).len omega (all_made n is_number) in
+        let by = stored writes writer ((traces writer).does k early) n now_made is_new in
+        let passed = stage.done writer k (omega (early, cap_other id i (omega below) writer apart))
+          (omega (by.same_acquired, by.above_acquired, is_read)) (omega (by.chosen, is_read)) in
+        let end : reached writer ≤ (traces writer).len = omega (stage.low writer, caps_low writer) in
+        let (older, store, newer, is_buffer, has) =
+          is_waiting writes writer (traces writer) (codes writer) (begin writer) limit (stage.world.fits writer).waits
+            end n ((grows_to writer (suc k) (reached writer) (omega passed) end).made n now_made) (omega is_read) in
+        let is_plain : it.acquires ≡ false =
+          elim (true_or_false it.acquires) [
+            | inl acquires ↦ absurd (omega (it.is_acquired acquires not_own, acquired, is_read))
+            | inr plain ↦ plain
+          ] in
+        no_race now reaches (record {
+            one = id;
+            other = writer;
+            are_two = λ same. apart (sym same);
+            place = (writes.numbered n).place;
+            writes = false;
+            one_is_plain = _;
+            other_is_plain = _;
+            first = loads_there id i (omega below) limit last limit reached now stage id i is_there below chosen
+                some_write;
+            second = waiting older store newer is_buffer has;
+            is_plain = ap (λ x. not x || store.is_unordered) is_plain;
+          })

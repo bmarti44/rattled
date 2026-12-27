@@ -8,7 +8,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned
 from RattleThreads.Proofs.Landing.Facts use assigned_at, assigned_off, either_true, same_or_not, true_or_false
 from WeakToy.Basics use assigned_all, larger-is, larger-left, larger-right, larger-splits, larger-within
-from WeakToy.Code use Code, Term, combines, number, register, value_of
+from WeakToy.Code use Code, Term, combines, loads, number, register, stores, value_of
 from WeakToy.Trace use Does, makes, picks, reads
 from WeakToy.Weak use IsNumber, Local, Write, Writes, begins_alone, bound_of, is_own, larger, load_bound, store_bound
 from native.Bool use eqb, eqb-eq-true_iff
@@ -268,6 +268,82 @@ mod _ (writes : Writes) (id : ThreadId) where
   ]
   read_is_known (makes _ _ _ _ _ _ _) = inl refl
   read_is_known (picks _ _ _ _) = inl refl
+
+  -- The load that reads a write.
+  pub record IsLoad (now next : Local) (n : ℕ) : Type 0 where
+    pub acquires : Bool
+    pub into : ℕ
+    pub place : Term
+    pub rest : Code
+    pub is_code : now.code ≡ loads acquires into place rest
+    pub is_place : value_of place now.registers ≡ place_of n
+    pub place_is_chosen : bound_of place now.bounds ≤ next.chosen
+    pub is_met : is_own writes id n ≡ false → n ≤ next.latest
+    pub is_acquired : acquires ≡ true → is_own writes id n ≡ false → n ≤ next.acquired
+    pub makes_nothing : (m : ℕ) → next.made m ≡ true → now.made m ≡ true
+
+  pub loaded : {now next : Local} {read : ℕ} → Does writes id now read next → ¬ (read ≡ 0) → IsLoad now next read
+  loaded (makes _ _ _ _ _ _ _) some_write = absurd (some_write refl)
+  loaded (picks _ _ _ _) some_write = absurd (some_write refl)
+  loaded {now} (reads acquires into place rest n _ is_code may) some_write =
+      let bound = load_bound writes id now place n in
+      let base = larger now.acquired (bound_of place now.bounds) in
+      record {
+        acquires = acquires;
+        into = into;
+        place = place;
+        rest = rest;
+        is_code = is_code;
+        is_place = elim may.gives [ inl start ↦ absurd (some_write start.0) | inr it ↦ sym it.1 ];
+        place_is_chosen =
+            omega (larger-right now.chosen (cond acquires bound (bound_of place now.bounds)),
+              address_is_chosen acquires bound (bound_of place now.bounds)
+                (omega
+                  (larger-left base (cond (is_own writes id n) (now.handed (value_of place now.registers)) n),
+                    larger-right now.acquired (bound_of place now.bounds))));
+        is_met = λ others.
+            omega (larger-right now.latest bound,
+              subst (λ x. cond x (now.handed (value_of place now.registers)) n ≤ bound) others (larger-right base _));
+        is_acquired = λ is_acquire others.
+            subst (λ x. cond x n 0 ≤ larger now.acquired (cond (acquires && not (is_own writes id n)) n 0))
+              (ap (λ x. x && not (is_own writes id n)) is_acquire ∙ ap (λ x. not x) others) (larger-right now.acquired _);
+        makes_nothing = λ _ it. it;
+      }
+
+  -- The store that makes a write.
+  pub record IsStore (now next : Local) (n : ℕ) : Type 0 where
+    pub releases : Bool
+    pub place : Term
+    pub value : Term
+    pub rest : Code
+    pub is_code : now.code ≡ stores releases place value rest
+    pub is_place : value_of place now.registers ≡ place_of n
+    pub place_is_chosen : bound_of place now.bounds ≤ next.chosen
+    pub is_released : releases ≡ true → now.latest < n
+
+  pub storing : {now next : Local} {read : ℕ}
+      → Does writes id now read next
+      → (n : ℕ) → next.made n ≡ true
+      → ¬ (now.made n ≡ true)
+      → IsStore now next n
+  storing (reads _ _ _ _ _ _ _ _) _ it is_new = absurd (is_new it)
+  storing (picks _ _ _ _) _ it is_new = absurd (is_new it)
+  storing {now} {next} (makes releases place value rest n is_code may) m it is_new =
+      let same : m ≡ n =
+        elim (added_parts (eqb m n) (now.made m) it) [
+          | inl same ↦ (eqb-eq-true_iff m n).0 same
+          | inr is_old ↦ absurd (is_new is_old)
+        ] in
+      subst⁻¹ (IsStore now next) same (record {
+          releases = releases;
+          place = place;
+          value = value;
+          rest = rest;
+          is_code = is_code;
+          is_place = sym (ap (λ (it : Write). it.place) may.is_write);
+          place_is_chosen = larger-right now.chosen (bound_of place now.bounds);
+          is_released = may.after_latest;
+        })
 
   -- Either the step leaves what the thread's last store to the place depends on, or it makes one there.
   pub handed_or_stored : {now next : Local} {read : ℕ}
