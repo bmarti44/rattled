@@ -1,0 +1,4 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the runtime does only on Linux, on the assembler's small machine.

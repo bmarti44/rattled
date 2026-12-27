@@ -1,0 +1,29 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# It holds for each processor. macOS starts a program, sleeps and exits in other ways, so this isn't in `../routines`.
+rattle_library(
+    name = "linux_routines",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:backend_logic",
+    threads = 8,
+    deps = [
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/backend/runtime/routines:runtime_routines",
+        "//compiler/backend/x86/assembler",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "linux_routines_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":linux_routines",
+)

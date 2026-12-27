@@ -7,6 +7,7 @@
     "Rattle.limits": "../../build/mounts/limits",
     "Rattle.link": "../../build/mounts/link",
     "Rattle.linux": "../../build/mounts/linux",
+    "Rattle.linux_routines": "../../build/mounts/linux_routines",
     "Rattle.object": "../../build/mounts/object",
     "Rattle.runtime": "../../build/mounts/runtime",
     "Rattle.runtime_routines": "../../build/mounts/runtime_routines",
