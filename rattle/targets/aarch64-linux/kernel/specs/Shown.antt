@@ -1,0 +1,98 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What MIR shows of a call's operands, read of a program's registers and memory as MIR reads them.
+--
+-- It is word for word what `aarch64-macos/hosted/specs/Transfers.antt` has, whose crate holds only for macOS. Once both are
+-- on `main`, one place will do.
+
+from Arm64.Execute use Bytes
+from MacosProcess.Calls use buffer_at
+from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.String use String
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLanguage.Bytes use Range, range
+from RattleLinux.Translation use Kind, input, may_be_null, narrow, output, path, updated, wide
+from RattleThreads.Kernel use Transfer
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- What MIR sees of a call, with each buffer as a range.
+pub record Shown : Type 0 where
+  pub arguments : List ℕ
+  pub sent : List Range
+  pub filled : List Range
+
+abbrev pub both : Shown → Shown → Shown
+both a b = record {
+  arguments = a.arguments ++ b.arguments;
+  sent = a.sent ++ b.sent;
+  filled = a.filled ++ b.filled;
+}
+
+abbrev pub number : ℕ → Shown
+number word = record { arguments = [ word ]; sent = []; filled = [] }
+
+-- The bytes up to the first zero and with it, if there are at most `room`.
+unfoldable pub length_of_path : (room address : ℕ) → Bytes → Option ℕ
+length_of_path zero _ _ = none
+length_of_path (suc room) address bytes =
+    cond (eqb (bytes address) 0) (some 1)
+      (elim (length_of_path room (suc address) bytes) [ some size ↦ some (suc size) | none ↦ none ])
+
+-- A pointer that may be null shows as 0 if it is, and as 1 before its buffer if not.
+abbrev pub show_buffer :
+    Kind → Extent → (word : ℕ) (argument : ℕ → ℕ) → (add : List ℕ → Range → Shown) → Option Shown
+show_buffer kind extent word argument add =
+    cond (may_be_null kind && eqb word 0) (some (number 0)) (
+      elim (buffer_at extent word argument) [
+        | some own ↦ some (add (cond (may_be_null kind) [ 1 ] []) own)
+        | none ↦ none
+      ])
+
+abbrev pub show_one : Kind → (word : ℕ) (argument : ℕ → ℕ) → Bytes → Option Shown
+show_one narrow word _ _ = some (number word)
+show_one wide word _ _ = some (number word)
+show_one path word _ bytes = elim (length_of_path 4096 word bytes) [
+  | some size ↦ some (record { arguments = []; sent = [ range word size ]; filled = [] })
+  | none ↦ none
+]
+show_one (input extent is_counted) word argument _ =
+    show_buffer (input extent is_counted) extent word argument
+      λ shown own. record { arguments = shown; sent = [ own ]; filled = [] }
+show_one (output extent is_counted) word argument _ =
+    show_buffer (output extent is_counted) extent word argument
+      λ shown own. record { arguments = shown; sent = []; filled = [ own ] }
+show_one (updated extent form) word argument _ =
+    show_buffer (updated extent form) extent word argument
+      λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }
+show_one Kind.unknown _ _ _ = none
+
+abbrev pub after : Shown → Option Shown → Option Shown
+after first (some rest) = some (both first rest)
+after _ none = none
+
+abbrev pub then_after : Option Shown → Option Shown → Option Shown
+then_after (some first) rest = after first rest
+then_after none _ = none
+
+unfoldable pub show_all : (index : ℕ) → List Kind → (argument : ℕ → ℕ) → Bytes → Option Shown
+show_all _ [] _ _ = some (record { arguments = []; sent = []; filled = [] })
+show_all index (kind ∷ kinds) argument bytes =
+    then_after (show_one kind (argument index) argument bytes) (show_all (suc index) kinds argument bytes)
+
+abbrev pub as_transfer : String → Shown → Transfer
+as_transfer name it = record {
+  name = name;
+  arguments = it.arguments;
+  sent = it.sent;
+  unshown = 0;
+  filled = it.filled;
+  lent = none;
+}
+
+abbrev pub is_path : Kind → Bool
+is_path path = true
+is_path _ = false

@@ -1,0 +1,161 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has ARM64's registers, and no service that starts a thread or a process.
+
+-- Which service each call of the runtime's own is, as `compiler/backend/refinement/linux/specs/Lemmas/Services.antt` says it
+-- of x86-64 Linux.
+--
+-- A call goes by x86-64 Linux's number and has its arguments where x86-64 has them: in `rdi`, `rsi`, `rdx`, `r10`, `r8` and
+-- `r9`, which are X7, X6, X2, X10, X8 and X9 here. `aarch64-linux/runtime/specs/Kernel.antt` has the words that make it
+-- ARM64's. Each service asks for just what the model of a process describes (`Own` and `Reports` in
+-- `os/linux/process/src/Process.antt`).
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
+from RattleBehavior.Behavior use exited
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use only_if
+from RattleLinux.Translation use may_lend
+from RattleTarget.Target use page_size
+from RattleThreads.Kernel use
+    Service, Transfer, advises, claims_stack, discards, ends_process, finds_transfer, maps, memory_size, reads_size, remaps,
+    sets_up, stack_limit, unmaps, waits, wakes, yields
+from RattleThreads.Machine use long_at
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- A register, by its number on the chip.
+abbrev pub value : Registers → (number : ℕ) → ℕ
+value s number = s.x number % 2 ^ 64
+
+-- Where the arguments are.
+abbrev pub argument : Registers → (index : ℕ) → ℕ
+argument s index = value s (get_or [ 7, 6, 2, 10, 8 ] index 9)
+
+-- The program's executable part, which nothing changes: `code_bytes` of an image. A service looks at nothing else of the
+-- image, so it stays the same when the constants and settings get their places.
+abbrev pub Code : Type 0
+Code = (address : ℕ) → Option ℕ
+
+abbrev pub has_constant : Code → (start : ℕ) → List ℕ → Bool
+has_constant _ _ [] = true
+has_constant code start (first ∷ rest) =
+    elim (code start) [ some byte ↦ eqb byte first | none ↦ false ] && has_constant code (start + 1) rest
+
+-- Linux has at most 2^22 threads.
+abbrev pub least_woken : (count : ℕ) → Option ℕ
+least_woken count = cond (leb count (2 ^ 22)) (some count) (cond (ltb count (2 ^ 31)) none (some 1))
+
+-- A report's list has the address of the message at `list`, and then its size. An empty message starts at 1, as each buffer
+-- that MIR lends.
+abbrev pub find_report : (list : ℕ) (bytes : ℕ → ℕ) → Option Transfer
+find_report list bytes =
+    let text = long_at bytes list in
+    let size = long_at bytes (list + 8) in
+    only_if (may_lend (Extent.items 1 1) text size) (record {
+      name = "report";
+      arguments = [ size ];
+      sent = [ range list 16, range text size ];
+      unshown = 1;
+      filled = [];
+      lent = none;
+    })
+
+mod _ (s : Registers) where
+  abbrev pub rdi : ℕ
+  rdi = argument s 0
+
+  abbrev pub rsi : ℕ
+  rsi = argument s 1
+
+  abbrev pub rdx : ℕ
+  rdx = argument s 2
+
+  abbrev pub r10 : ℕ
+  r10 = argument s 3
+
+  abbrev pub r8 : ℕ
+  r8 = argument s 4
+
+  abbrev pub r9 : ℕ
+  r9 = argument s 5
+
+  -- `mmap`, anywhere, of private zeros that can be read and written.
+  abbrev pub map_service : Option Service
+  map_service =
+      only_if
+        (eqb rdi 0 && ltb 0 rsi && eqb rdx 3 && (eqb r10 0x22 || eqb r10 0x2_0022)
+          && eqb (r8 % 2 ^ 32) (2 ^ 32 - 1) && eqb r9 0)
+        (maps rsi)
+
+  -- `munmap`
+  abbrev pub unmap_service : Option Service
+  unmap_service = only_if (eqb (rdi % page_size) 0 && ltb 0 rsi) (unmaps (range rdi rsi))
+
+  -- `mremap`, to grow pages that may move. Nothing here says that `rdi` is a page's start: the theorem about threads doesn't
+  -- promise it, and Linux refuses any other address.
+  abbrev pub remap_service : Option Service
+  remap_service = only_if (ltb 0 rsi && leb rsi rdx && eqb r10 1) (remaps (range rdi rsi) rdx)
+
+  -- `madvise`, with MADV_DONTNEED, or with MADV_HUGEPAGE or MADV_NOHUGEPAGE.
+  abbrev pub advice_service : Option Service
+  advice_service =
+      only_if (eqb (rdi % page_size) 0 && ltb 0 rsi && (eqb rdx 4 || eqb rdx 14 || eqb rdx 15))
+        (cond (eqb rdx 4) (discards (range rdi rsi)) (advises (range rdi rsi)))
+
+  -- `futex`, with FUTEX_WAIT_PRIVATE or FUTEX_WAKE_PRIVATE.
+  abbrev pub futex_service : Option Service
+  futex_service =
+      cond (eqb rsi 128)
+        (some (waits rdi (rdx % 2 ^ 32) (only_if (ltb 0 r10) (range r10 16))))
+        (only_if (eqb rsi 129) (wakes rdi (least_woken (rdx % 2 ^ 32))))
+
+  -- `rt_sigaction`, for SIGPIPE, with an action that lies among the code and whose handler is SIG_IGN.
+  abbrev pub ignore_service : Code → Option Service
+  ignore_service code =
+      only_if (eqb rdi 13 && ltb 0 rsi && eqb rdx 0 && eqb r10 8 && has_constant code rsi [ 1, 0, 0, 0, 0, 0, 0, 0 ])
+        (sets_up (range rsi 32))
+
+  -- `getrlimit`, for RLIMIT_STACK.
+  abbrev pub limit_service : Option Service
+  limit_service = only_if (eqb rdi 3 && ltb 0 rsi) (reads_size stack_limit rsi)
+
+  -- `sysinfo`
+  abbrev pub memory_service : Option Service
+  memory_service = only_if (ltb 0 rdi) (reads_size memory_size rdi)
+
+  -- `rt_sigprocmask`, with an operation that doesn't exist, and a set at the start of a page.
+  abbrev pub is_probe : Bool
+  is_probe = eqb rdi 3
+
+  abbrev pub probe_service : Option Service
+  probe_service = only_if (ltb 0 rsi && eqb (rsi % page_size) 0 && eqb rdx 0 && eqb r10 8) (claims_stack rsi)
+
+  -- `pwritev2`, to descriptor 2, of a list of one buffer, in a form that no program can use.
+  abbrev pub report_service : Option Service
+  report_service =
+      only_if (eqb rdi 2 && eqb rdx 1 && eqb r10 (2 ^ 64 - 1) && eqb r8 0 && eqb r9 0) (finds_transfer (find_report rsi))
+
+  -- `exit_group`
+  abbrev pub exit_service : Option Service
+  exit_service = some (ends_process (exited (rdi % 256)))
+
+  -- By x86-64 Linux's number. `none` outside means that the call isn't one of the runtime's own.
+  abbrev pub own_service : Code → (number : ℕ) → Option (Option Service)
+  own_service code number =
+      cond (eqb number 9) (some map_service) (
+      cond (eqb number 11) (some unmap_service) (
+      cond (eqb number 13) (some (ignore_service code)) (
+      cond (eqb number 14 && is_probe) (some probe_service) (
+      cond (eqb number 24) (some (some yields)) (
+      cond (eqb number 25) (some remap_service) (
+      cond (eqb number 28) (some advice_service) (
+      cond (eqb number 97) (some limit_service) (
+      cond (eqb number 99) (some memory_service) (
+      cond (eqb number 202) (some futex_service) (
+      cond (eqb number 231) (some exit_service) (
+      cond (eqb number 328) (some report_service) none)))))))))))

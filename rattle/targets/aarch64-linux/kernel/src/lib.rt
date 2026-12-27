@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which services the runtime's code gives a program on ARM64 Linux, as the theorem about threads asks for them.
+//! `specs/Services.antt` says which service each call is, and `specs/Kernel.antt` where the calls are and what they keep.
+//! There is no Rattle code, and only a compiler for ARM64 Linux needs it.
+
+#![total]

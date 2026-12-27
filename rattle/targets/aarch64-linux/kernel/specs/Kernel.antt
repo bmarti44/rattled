@@ -1,0 +1,129 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a service is a piece of the runtime's code, and there is one thread.
+
+-- The kernel of the machine with threads, on ARM64 Linux. There a service is one instruction. Here it is all the words by
+-- which the runtime answers a call, from the `sub sp` to the `add sp`, with the `svc` among them.
+--
+-- Nothing here is trusted. It is to be proved that a process does with each piece what this says, and the theorem about a
+-- whole program will use only that.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Services use Code, own_service
+from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
+from Rattle.runtime.specs.Kernel use asking, calls_by, enter, leave
+from RattleBehavior.Behavior use Status, overflowed, panicked
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleLinux.SystemCalls use linux_calls
+from RattleThreads.Kernel use Kernel, Service, ends_process, finds_transfer
+from RattleThreads.Machine use Host, code_bytes
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, not, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## The pieces
+
+pub data Piece : Type 0 where
+  -- The runtime's `Calls`, by x86-64 Linux's number.
+  call : (number : ℕ) → Piece
+  -- The word at which a panic or an overflow ends the process.
+  trap : Status → Piece
+
+-- All the words that answer a call, or none if ARM64 Linux has no such call.
+abbrev pub words_of_call : (number : ℕ) → List ℕ
+words_of_call =
+    calls_by (λ own first more after. enter ++ first ++ more ++ asking own ++ after ++ leave) []
+
+abbrev pub words_of : Piece → List ℕ
+words_of (call number) = words_of_call number
+words_of (trap panicked) = [ 0 ]
+words_of (trap overflowed) = [ 0xD420_0000 ]
+words_of (trap _) = []
+
+abbrev pub size_of : Piece → ℕ
+size_of it = 4 * length (words_of it)
+
+-- Which piece starts at an address of the loaded program.
+abbrev pub Pieces : Type 0
+Pieces = (address : ℕ) → Option Piece
+
+-- The image has the piece's words there.
+pub record IsThere (image : Image) (address : ℕ) (it : Piece) : Type 0 where
+  pub is_aligned : address % 4 ≡ 0
+  pub has_words : 0 < length (words_of it)
+  pub is_word : (index word : ℕ) → get_elem? (words_of it) index ≡ some word → HasWord image (address + 4 * index) word
+
+-- What the map says is so. It may leave out a piece, and then nothing can be proved of a program that gets there.
+abbrev pub IsMapOf : Image → Pieces → Type 0
+IsMapOf image pieces = (address : ℕ) (it : Piece) → pieces address ≡ some it → IsThere image address it
+
+-- ## What a piece asks for
+
+abbrev pub service_by : Code → (number : ℕ) → Registers → Option Service
+service_by code number s = elim (own_service s code number) [
+  | some service ↦ service
+  | none ↦ only_if (has_row number) (finds_transfer (transfer_asked number s))
+]
+
+abbrev pub service_of_call : Image → (number : ℕ) → Registers → Option Service
+service_of_call image = service_by (code_bytes image)
+
+abbrev pub service_of : Image → Piece → Registers → Option Service
+service_of image (call number) s = service_of_call image number s
+service_of _ (trap status) _ = some (ends_process status)
+
+-- ## What it leaves
+
+-- The registers of the program's that a call keeps, by their numbers: all but `rax`, for the result, and `rcx`, where Linux
+-- takes an argument.
+abbrev pub keeps : (number : ℕ) → Bool
+keeps n = not (eqb n 0 || eqb n 1)
+
+-- X16 to X30, the vector registers and the flags may be anything afterwards. Nothing in the proofs of the runtime or of the
+-- program's functions counts on them after a service.
+pub record Resumes (piece : Piece) (before : Registers) (result : ℤ) (after : Registers) : Type 0 where
+  pub goes_on : after.pc ≡ before.pc + size_of piece
+  pub has_result : from_bits i64 (after.x 0 % 2 ^ 64) ≡ result
+  pub keeps_others : (n : ℕ) → n < 16 → keeps n ≡ true → after.x n % 2 ^ 64 ≡ before.x n % 2 ^ 64
+  -- SP isn't the program's stack pointer, which is `rsp`.
+  pub keeps_stack : after.sp % 2 ^ 64 ≡ before.sp % 2 ^ 64
+
+-- Nothing comes back from a trap.
+abbrev pub ResumesFrom : Option Piece → (before : Registers) (result : ℤ) (after : Registers) → Type 0
+ResumesFrom (some (call number)) before result after = Resumes (call number) before result after
+ResumesFrom _ _ _ _ = ⊥
+
+-- ## The kernel
+
+-- With one thread, nothing forks.
+abbrev pub linux_kernel : {abi : Abi arm64_program} → Image → Pieces → Kernel (processor_of arm64_program abi)
+linux_kernel image pieces = record {
+  service_at = λ s. bind (pieces s.pc) λ piece. service_of image piece s;
+  Resumes = λ before. ResumesFrom (pieces before.pc) before;
+  Forks = λ _ _. ⊥;
+}
+
+-- `image` is the whole linked program, the words of its pieces included, and `room` what the claim can give.
+abbrev pub linux_host :
+    {abi : Abi arm64_program} → Image → Pieces → (is_loaded is_loaded_writable : ℕ → Bool) (stack_limit : ℕ) (room : Range)
+    → Host (processor_of arm64_program abi)
+linux_host image pieces is_loaded is_loaded_writable stack_limit room = record {
+  kernel = linux_kernel image pieces;
+  image = image;
+  system_calls = linux_calls;
+  is_loaded = is_loaded;
+  is_loaded_writable = is_loaded_writable;
+  stack_limit = stack_limit;
+  stack_room = room;
+}
