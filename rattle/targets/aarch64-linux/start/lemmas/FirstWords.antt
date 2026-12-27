@@ -1,0 +1,108 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The first two words of a program on ARM64 Linux, `mov x3, sp` and `mov x4, sp`: they give the small machine its first
+-- stack pointer. From there the start finds the strings as on x86-64.
+
+from Arm64.Decode use decode, from_sp
+from Arm64.Execute use execute
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Steps use
+    AreWords, HasWords, and_word, first_step, has_words, no_words, on, then, word_at
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Follows use AllPass, HasCode, Runs, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Task
+from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.types use Rbx, Rsp
+from Rattle.linux_routines.specs.Lemmas.FirstStack use HasFound, HasStrings, finds_strings
+from Rattle.runtime.specs.Inputs use RecordsBounds, bounds_symbol
+from Rattle.runtime.specs.Kernel use KeepsFirstStack
+from Rattle.runtime.specs.Launch use FindsTop
+from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use range
+from native.List use length
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev first_words : List ℕ
+first_words = [ 0x9100_03E3, 0x9100_03E4 ]
+
+are_words : AreWords first_words
+are_words = and_word (omega only) (and_word (omega only) no_words)
+
+size_of_words : length (code_bytes first_words) ≡ 8
+unfolding code_bytes Rattle.object.specs.Code.little_endian
+size_of_words = refl
+
+abbrev moved : (number : ℕ) → Cpu Registers → Cpu Registers
+moved number now = cpu_of (execute (from_sp number) (machine_of now))
+
+-- The small machine's stack pointer is the processor's, and `Rest` comes next.
+pub record HasKept (at : Placement) (Rest : Fragment) (to : ℕ) (now after : Cpu Registers) : Type 0 where
+  pub code : Rest at after.registers.pc to
+  pub sp : after.registers.sp ≡ now.registers.sp
+  pub registers :
+      ((core_of arm64_program after).register Rbx ≡ now.registers.sp)
+      × ((core_of arm64_program after).register Rsp ≡ now.registers.sp)
+  pub bytes : after.bytes ≡ now.bytes
+
+mod _ {image : Image} {readable writable : ℕ → Bool} where
+  two_moves : {Then : Cpu Registers → Type 0} (now : Cpu Registers)
+      → HasWords image now.registers.pc first_words
+      → now.registers.pc % 4 ≡ 0
+      → now.registers.pc + 8 < 2 ^ 47
+      → Runs arm64_program image (plain readable writable) Then (moved 4 (moved 3 now))
+      → Runs arm64_program image (plain readable writable) Then now
+  unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+  two_moves now (then first (then second _)) is_aligned is_low rest =
+      let next : (moved 3 now).registers.pc ≡ now.registers.pc + 4 = omega only is_low in
+      on (first_step {now = now} first is_aligned refl refl refl tt
+        (on (first_step {now = moved 3 now} (word_at next second) (omega only (next, is_aligned))
+          refl refl refl tt rest)))
+
+  pub keeps_first_stack : {at : Placement} {Rest : Fragment} {from to : ℕ} (now : Cpu Registers)
+      → HasCode image at.image
+      → (KeepsFirstStack ▹ Rest) at from to
+      → (now.registers.pc ≡ from) × (from % 4 ≡ 0) × IsUserAddress now.registers.sp
+      → Runs arm64_program image (plain readable writable) (HasKept at Rest to now) now
+  unfolding code_bytes
+  keeps_first_stack {at} {Rest} {from} {to} now has_code code (is_at, is_aligned, is_low) =
+      let (loaded, ends_at) = code.first in
+      let text_is_low : from + 8 < 2 ^ 47 = omega only (loaded.has_text.in_user_space, size_of_words) in
+      let words : HasWords image from first_words =
+        has_words image at.image first_words from has_code loaded.has_text are_words in
+      let after = moved 4 (moved 3 now) in
+      let is_after : after.registers.pc ≡ code.middle =
+        omega only (is_at, text_is_low, ends_at, size_of_words) in
+      two_moves now (subst (λ pc. HasWords image pc first_words) (sym is_at) words)
+        (omega only (is_at, is_aligned)) (omega only (is_at, text_is_low))
+        (Runs.arrives (record {
+          code = subst (λ pc. Rest at pc to) (sym is_after) code.rest;
+          sp = refl;
+          registers = (omega only is_low, omega only is_low);
+          bytes = refl;
+        }))
+
+-- What the start does next, from where the two words leave the processor.
+pub finds_from : {task : Task} {Rest : Fragment} {to : ℕ} (now after : Cpu Registers) (bounds : Bounds) (end : ℕ)
+    → let at = task.site.at.image.address bounds_symbol in
+      HasKept task.site.at (FindsTop ▹ RecordsBounds ▹ Rest) to now after
+      → HasStrings task.readable now.bytes now.registers.sp bounds end
+      → AllPass task.writable (range at 48)
+      → IsUserAddress now.registers.sp
+      → ((last : Core) → HasFound now.registers.sp bounds end at now.bytes last → Performs task Rest last)
+      → Performs task (FindsTop ▹ RecordsBounds ▹ Rest) (core_of arm64_program after)
+finds_from {task} now after bounds end kept strings may_write is_low afterwards =
+    let sp = now.registers.sp in
+    let at = task.site.at.image.address bounds_symbol in
+    finds_strings sp (core_of arm64_program after) bounds end
+      (subst (λ bytes. HasStrings task.readable bytes sp bounds end) (sym kept.bytes) strings)
+      may_write (kept.registers.0, kept.registers.1, is_low)
+      λ last found.
+        afterwards last (subst (λ bytes. HasFound sp bounds end at bytes last) kept.bytes found)
