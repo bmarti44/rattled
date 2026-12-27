@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the check of the measure allows for a frame, as `stack_taken` says.
 
 //! The library behind `nat` knows nothing of the kernel's stack budget. So a call that starts just above
 //! the budget's floor must fit into `StackBudget::MARGIN`.
@@ -58,8 +59,9 @@ fn no_call_takes_a_third_of_the_margin() {
         let known = stack_taken(&mut || {
             black_box(&mut [0u8; 100_000]);
         });
+        // On ARM64 `fill` starts 16 bytes further down than this call, which then seem not to be taken.
         assert!(
-            (100_000..110_000).contains(&known),
+            (99_900..110_000).contains(&known),
             "the measure is off, so this test shows nothing: a frame of 100,000 bytes was read as {known}"
         );
         let mut most = (0, String::new());
