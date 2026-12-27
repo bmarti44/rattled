@@ -1,0 +1,176 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From the copied arguments on, the process is followed by threads' machine.** Both start there: the process with the
+-- runtime's copy, and the machine with the same registers and memory. The map has every piece of the linked program.
+
+from MacosProcess.Process use page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.macos_hosted.specs.Kernel use Pieces
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.macos_join.specs.Lemmas.Backed use
+    Fits, IsBacked, Place, are-linked, base_abi, base_host, build_at, code-image-has, code_image, layouts, source_with
+from Rattle.macos_join.specs.Lemmas.Beside use Beside
+from Rattle.macos_join.specs.Lemmas.Bound use has-functions, has-row-functions
+from Rattle.macos_join.specs.Lemmas.Dispatch use pieces-follow
+from Rattle.macos_join.specs.Lemmas.First use first-is-new, first-shows-nothing, first_with
+from Rattle.macos_join.specs.Lemmas.Matched use
+    first-holds, first-is-fixed, first-matches, room_first, written-loaded
+from Rattle.macos_join.specs.Lemmas.Ordinary use instructions-follow
+from Rattle.macos_join.specs.Lemmas.Pieces use underway
+from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines, are-pieces, entries, program_pieces, the_claim
+from Rattle.macos_join.specs.Lemmas.Runs use Starting, Underway
+from Rattle.macos_join.specs.Lemmas.Segments use is-beyond, table-page, table_start
+from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions, slot_name
+from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, mapped_of
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.x64_refinement.specs.Interface use symbol_in
+use RattleBehavior.Behavior
+from RattleFunction.Processor use Image, Routine
+from RattleInstances.Behavior use IsSafe
+from RattleLanguage.Options use is_some
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use done
+from RattleThreads.Machine use Process as Middle
+from RattleThreads.Proofs.Theorem use threads_are_correct
+from RattleThreads.Runs use FollowsSource
+from RattleThreads.Start use IsPreparedIn, IsStart, Prepares
+from RattleThreads.Stubs use Stubs
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- MIR's memory before `main`. A program that gives up before it has any still starts from this.
+pub record HasMemory (source : Behavior.Source) : Type 0 where
+  pub placement : Placement source.program.declarations.target
+  pub statics : Memory
+  pub is_initial : initial_memory (Behavior.as_loaded source.config source.program) placement ≡ done statics
+
+mod _ (own : MacosProgram) {source : Behavior.Source} (backed : IsBacked source (mapped_of own)) where
+  abbrev mapped : Mapped
+  mapped = mapped_of own
+
+  abbrev symbol_for : Routine → Option Symbol
+  symbol_for = symbol_in backed.interface
+
+  abbrev image : Image
+  image = code_image mapped symbol_for
+
+  -- ## The table is still what the loader made it
+
+  abbrev table : ℕ
+  table = table_start own.loaded
+
+  has-table : (a : ℕ) → table ≤ a → a < table + page_bytes → image.bytes a ≡ some (own.first.bytes a)
+  has-table a above below =
+      let beyond = is-beyond own.starts own.loaded in
+      let same : own.process.bytes a ≡ own.first.bytes a =
+        own.copied.keeps a (omega only (below, beyond, own.starts.dyld_stack)) (table-page own.loaded a above below).1
+          (inl (omega only (below, beyond))) in
+      grind_qf only (above, below, same, own.loaded.image.has_text.is_in_range, own.loaded.image.has_bounds.has_locals)
+
+  is-low : table + page_bytes < 2 ^ 47
+  is-low = omega only (is-beyond own.starts own.loaded, own.starts.dyld_stack)
+
+  pub functions : HasFunctions image own.first.bound table
+  functions = has-functions own.first own.loaded.finds has-table own.starts.holds_bytes is-low
+
+  pub row-functions : HasRowFunctions image own.first.bound table
+  row-functions = has-row-functions own.first own.loaded.finds has-table own.starts.holds_bytes is-low
+
+  mod _ {wanted : ℕ → Bool} {has_clock : Bool} {main : Symbol} {stack tables reserve : ℕ} {Fills : Fragment}
+      (routines : HasRoutines (linked_of mapped) wanted has_clock main stack tables reserve Fills) where
+    abbrev has_code : HasCode image (linked_of mapped)
+    has_code = code-image-has mapped symbol_for
+
+    abbrev pub pieces : Pieces
+    pieces = program_pieces routines has_code functions row-functions (room_first own)
+
+    -- **What the proofs of the runtime's routines still have to give.** Nothing else about the runtime is assumed.
+    pub record RuntimeDoes : Type 0 where
+      pub stubs : (place : Place backed pieces own.first.stack_limit.0 (room_first own))
+          → Stubs (build_at backed pieces own.first.stack_limit.0 (room_first own) place)
+      pub prepares :
+          Prepares (base_host backed pieces own.first.stack_limit.0 (room_first own))
+            (IsPreparedIn (base_host backed pieces own.first.stack_limit.0 (room_first own))
+              (layouts backed pieces own.first.stack_limit.0 (room_first own)))
+            none (record { registers = own.process.registers; bytes = own.process.bytes })
+
+    abbrev first : Middle (processor_of program_chip (base_abi backed pieces own.first.stack_limit.0 (room_first own)))
+    first = first_with own.process.registers own.process.bytes
+
+    -- ## Threads' machine starts
+
+    fixed-by : (a : ℕ) (byte : Option ℕ) → image.bytes a ≡ byte → is_some byte ≡ true
+        → ((base_host backed pieces own.first.stack_limit.0 (room_first own)).is_loaded a ≡ true)
+          × ((base_host backed pieces own.first.stack_limit.0 (room_first own)).is_loaded_writable a ≡ false)
+    fixed-by a (some x) found _ =
+        first-is-fixed own {abi = base_abi backed pieces own.first.stack_limit.0 (room_first own)} symbol_for pieces a x found
+    fixed-by _ none _ never = absurd (false≢true never)
+
+    is-start : RuntimeDoes → HasMemory source
+        → IsStart (base_host backed pieces own.first.stack_limit.0 (room_first own))
+            (layouts backed pieces own.first.stack_limit.0 (room_first own)) first
+    is-start does memory = record {
+      registers = own.process.registers;
+      is_new = first-is-new own.process.registers own.process.bytes;
+      is_ready = refl;
+      no_stores = refl;
+      has_no_stack = refl;
+      none_leaving = λ _. refl;
+      has_bytes = own.copied.holds_bytes;
+      has_code = λ a x found.
+          first-holds own {abi = base_abi backed pieces own.first.stack_limit.0 (room_first own)} symbol_for pieces a x
+            (grind_qf only found);
+      code_is_fixed = λ a has. fixed-by a (image.bytes a) refl (grind_qf only has);
+      writable_is_loaded = written-loaded own;
+      requests_are_not_run =
+          requests-are-not-run {abi = base_abi backed pieces own.first.stack_limit.0 (room_first own)} {image = image} pieces
+            (are-pieces routines has_code functions row-functions (room_first own)).knows.starts;
+      placement = memory.placement;
+      statics = memory.statics;
+      is_initial = memory.is_initial;
+      prepares = does.prepares;
+    }
+
+    -- ## The process beside it
+
+    mod _ (does : RuntimeDoes) (memory : HasMemory source) (fits : Fits source mapped)
+        (is_safe : IsSafe (source_with backed pieces own.first.stack_limit.0 (room_first own)))
+        (small : own.first.frame_room + 128 ≤ 32768) where
+      follows : FollowsSource (base_host backed pieces own.first.stack_limit.0 (room_first own))
+          (source_with backed pieces own.first.stack_limit.0 (room_first own)) first
+      follows =
+          threads_are_correct (processor_of program_chip (base_abi backed pieces own.first.stack_limit.0 (room_first own)))
+            (base_host backed pieces own.first.stack_limit.0 (room_first own))
+            (source_with backed pieces own.first.stack_limit.0 (room_first own))
+            (layouts backed pieces own.first.stack_limit.0 (room_first own)) first
+            (are-linked backed pieces own.first.stack_limit.0 (room_first own) fits does.stubs)
+            (is-start does memory) is_safe
+
+      abbrev is_underway : Underway
+          {processor = processor_of program_chip (base_abi backed pieces own.first.stack_limit.0 (room_first own))}
+          (source_with backed pieces own.first.stack_limit.0 (room_first own))
+      is_underway =
+          let host = base_host backed pieces own.first.stack_limit.0 (room_first own) in
+          underway host own.first.bound first follows
+            (first-shows-nothing own.process.registers own.process.bytes)
+            (instructions-follow follows)
+            (pieces-follow image host.is_loaded host.is_loaded_writable own.first.stack_limit.0 (room_first own)
+              own.first.bound slot_name
+              (the_claim routines has_code functions row-functions (room_first own))
+              (entries routines has_code functions row-functions (room_first own)) follows)
+
+      -- **The copied arguments are a start.**
+      pub copied-starts : Starting
+          (source_with backed pieces own.first.stack_limit.0 (room_first own)) own.process
+      copied-starts = Starting.begun is_underway (Beside.matched (
+          first-matches own {abi = base_abi backed pieces own.first.stack_limit.0 (room_first own)} symbol_for pieces small))

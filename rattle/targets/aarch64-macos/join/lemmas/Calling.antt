@@ -1,0 +1,606 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that a program makes itself: from a row's first word, or from the first one of `exit`'s, to where the process
+-- matches threads' machine again.
+--
+-- A row's function gets the arguments that the program's registers hold, and the program's memory. The routine's own save and
+-- the function's frame are in the room below SP, where nothing of the program's lies. So both machines read the same call,
+-- and the world's answer fills the same bytes in both.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers
+from MacosProcess.Calls use Answers, Reading, answer_of, in_frame, on_stack, request_of
+from MacosProcess.Process use
+    Activity, AllReadable, Callee, CanLend, MayReply, Own, Process, Step, call_for, can_read, can_write, is_described,
+    running_with, with_activity
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Answer use Misses, readable-described
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsPlain
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use either
+from Rattle.macos_hosted.specs.Lemmas.Exit use MayExit, exit-ends
+from Rattle.macos_hosted.specs.Lemmas.Fragments use answer-layout
+from Rattle.macos_hosted.specs.Lemmas.Modelled use models
+from Rattle.macos_hosted.specs.Lemmas.Placed use exit-words, row-ends, row-words
+from Rattle.macos_hosted.specs.Lemmas.Request use table_at
+from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
+from Rattle.macos_hosted.specs.Lemmas.Rows use
+    Beside as InPiece, Called, MayAsk, MayResume, Resumed, lending, row-asks, row-resumes
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, answered, answers-cases, asked, not-running
+from Rattle.macos_hosted.specs.Lemmas.Telling use result-fits
+from Rattle.macos_hosted.specs.Services use
+    called_bytes, called_registers, passed_on_stack, rdi, saved_by_row, transfer_with, value
+from Rattle.macos_hosted.specs.Transfers use transfer_asked
+from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno, or-right, writable-known
+from Rattle.macos_join.specs.Lemmas.Asks use
+    IsFoundIn, Sends, found-in, in-all, number-of, reading-sends, reading-starts, reply-is-allowed, request-same,
+    request-steps, row-is-named, transfer-ranges
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Goes, Stands
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts, fits-both
+from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf, answers-alike, one-on-stack
+from Rattle.macos_join.specs.Lemmas.Laid use IsExitAt, IsRowAt
+from Rattle.macos_join.specs.Lemmas.Lending use
+    all-readable, all-writable, are-low, both-readable, buffers-are-apart, none-of-both, shares-none
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip
+from Rattle.macos_join.specs.Lemmas.Reply use answer-memory, filled_with-outside, replied-ram, reply-steps
+from Rattle.macos_join.specs.Lemmas.Reporting use
+    asked-stands, back-exited, back-replied, found-is, replied, replied-stands, seen-same, trace-asked, waiting
+from Rattle.macos_join.specs.Lemmas.Standing use
+    agrees-at, errno-outside, in-room, in_room, piece_readable, piece_writable, reads-image
+from Rattle.macos_join.specs.Lemmas.Through use entered, entered-stands, piece-follows, then-goes, through
+from Rattle.runtime.specs.Calls use form_of
+from Rattle.runtime.types use Int
+from RattleBehavior.Behavior use exited
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, overlap, range
+from RattleLanguage.Options use any
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use macos_calls, meaning
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use
+    IsFound, Service, Transfer, ends_process, finds_transfer, found_in, in_ranges, request_for, sent_from, transfers
+from RattleThreads.Machine use Host, Label, Phase, Process as Middle, Task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+-- What holds beside a run can be another thing that follows.
+pub along-runs : {Along Other Then : Process → Type 0} {p : Process} → ((q : Process) → Along q → Other q)
+    → ProcRuns Along Then p → ProcRuns Other Then p
+along-runs _ (ProcRuns.arrives here) = ProcRuns.arrives here
+along-runs _ (ProcRuns.killed dead) = ProcRuns.killed dead
+along-runs so (ProcRuns.advances along may after) = ProcRuns.advances (so _ along) may λ q step. along-runs so (after q step)
+
+starts-rest : (front ranges : List Range) → Starts (front ++ ranges) → Starts ranges
+starts-rest [] _ starts = starts
+starts-rest (_ ∷ front) ranges starts = starts-rest front ranges ((and-eq-true_iff _ _).0 starts).1
+
+only-in : (start size n : ℕ) → in_ranges [ range start size ] n ≡ true → (start ≤ n) × (n < start + size)
+only-in start size n inside =
+    elim (either (leb start n && ltb n (start + size)) false inside) [
+      | inl here ↦
+          let parts = (and-eq-true_iff _ _).0 here in
+          ((leb-eq-true_iff _ _).0 parts.0, (ltb-eq-true_iff _ _).0 parts.1)
+      | inr never ↦ absurd (false≢true never)
+    ]
+
+in-one : (part : Range) (rest : List Range) (j : ℕ) → j < part.size → in_ranges (part ∷ rest) (part.start + j) ≡ true
+in-one part rest j early =
+    let above : leb part.start (part.start + j) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let below : ltb (part.start + j) (part.start + part.size) ≡ true = (ltb-eq-true_iff _ _).1 (omega early) in
+    rw (above, below) refl
+
+misses-all : (parts : List Range) (c : ℕ) → ((a : ℕ) → in_ranges parts a ≡ true → (a < 2 ^ 47) × (a ≡ c → ⊥)) → Misses c parts
+misses-all [] _ _ = Misses.none_left
+misses-all (part ∷ rest) c apart = Misses.one_more
+    (λ j early hits.
+      let (small, other) = apart (part.start + j) (in-one part rest j early) in
+      other (omega (small, hits)))
+    (misses-all rest c λ a inside. apart a (or-right _ (in_ranges rest a) inside))
+
+-- ## What ENTER writes
+
+saves-outside : (s : Registers) (sp : ℕ) (bytes : Bytes) (c : ℕ) → (c < sp) ⊎ (sp + 96 ≤ c)
+    → saved_by_row s sp bytes c ≡ bytes c
+saves-outside s sp bytes c out =
+    let m16 = stored 8 sp (value s 16) bytes in
+    let m3 = stored 8 (sp + 32) (value s 3) m16 in
+    let m4 = stored 8 (sp + 40) (value s 4) m3 in
+    let m5 = stored 8 (sp + 48) (value s 5) m4 in
+    let m12 = stored 8 (sp + 56) (value s 12) m5 in
+    let m13 = stored 8 (sp + 64) (value s 13) m12 in
+    let m14 = stored 8 (sp + 72) (value s 14) m13 in
+    stored-outside 8 (sp + 80) (value s 15) m14 c (omega only out)
+    ∙ stored-outside 8 (sp + 72) (value s 14) m13 c (omega only out)
+    ∙ stored-outside 8 (sp + 64) (value s 13) m12 c (omega only out)
+    ∙ stored-outside 8 (sp + 56) (value s 12) m5 c (omega only out)
+    ∙ stored-outside 8 (sp + 48) (value s 5) m4 c (omega only out)
+    ∙ stored-outside 8 (sp + 40) (value s 4) m3 c (omega only out)
+    ∙ stored-outside 8 (sp + 32) (value s 3) m16 c (omega only out)
+    ∙ stored-outside 8 sp (value s 16) bytes c (omega only out)
+
+passes-outside : (form : ℕ) (called : Registers) (bytes : Bytes) (c : ℕ) → (c < called.sp) ⊎ (called.sp + 96 ≤ c)
+    → passed_on_stack form called bytes c ≡ bytes c
+passes-outside form called bytes c out = go (eqb form 3) (eqb form 4)
+  where
+    two : (first second : ℕ) → stored 8 (called.sp + 8) second (stored 8 called.sp first bytes) c ≡ bytes c
+    two first second =
+        stored-outside 8 (called.sp + 8) second (stored 8 called.sp first bytes) c (omega only out)
+        ∙ stored-outside 8 called.sp first bytes c (omega only out)
+    go : (three four : Bool)
+        → cond three (stored 8 (called.sp + 8) (value called 3) (stored 8 called.sp (value called 2) bytes)) (
+            cond four (stored 8 (called.sp + 8) (value called 4) (stored 8 called.sp (value called 3) bytes)) bytes) c
+          ≡ bytes c
+    go true _ = two (value called 2) (value called 3)
+    go false true = two (value called 3) (value called 4)
+    go false false = refl
+
+-- ## The process at a routine's first word
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- SP while the function runs.
+  abbrev lower : ℕ
+  lower = row_sp p.registers
+
+  lower-is : lower ≡ p.registers.sp % 2 ^ 64 - 96
+  lower-is = row-sp p.registers (omega it.deep.0)
+
+  enters-at : p.registers.pc % 4 ≡ 0 → MayEnter (piece_writable host now p) p.registers
+  enters-at aligned = record {
+    aligned = aligned;
+    stack = it.sp_aligned;
+    deep = omega it.deep.0;
+    high = it.deep.1;
+    room = λ a above below. or-right (is_known_writable host now a) (in_room p a) (in-room it a (omega above) below);
+  }
+
+  has-room : HasRoom (lending p)
+  has-room =
+      (λ i early.
+        let a = lower % 2 ^ 64 - p.frame_room + i in
+        let small : wrap a ≡ a = omega (early, lower-is, it.deep.0, it.deep.1) in
+        subst (λ b. can_write p.pages b ≡ true) (sym small)
+          (it.room a (omega (lower-is, it.deep.0)) (omega (early, lower-is, it.deep.0))).0,
+       omega (lower-is, it.sp_aligned, it.deep.0))
+
+  beside-stands : (service : Service) (w : Process) → InPiece p w → Stands (entered now p service) w
+  beside-stands service w same =
+      subst (Stands (entered now p service)) (sym same) (entered-stands it service w.registers w.bytes)
+
+  -- ## `exit`
+
+  -- **From the first word of `exit`'s routine to the process's end.**
+  pub exit-follows : IsExitAt host.image bound p.registers.pc
+      → host.kernel.service_at p.registers ≡ some (ends_process (exited (rdi p.registers % 256)))
+      → {q : Process} → Step p q → q.killed ≡ false → Advances host (Matches host bound) now q
+  exit-follows exits asks step alive =
+      let service = ends_process (exited (rdi p.registers % 256)) in
+      let reads = reads-image it in
+      let ends_at = (answer-layout {image = host.image} {at = exits.at} Int exits.has_code exits.laid.returns).1 in
+      let may : MayExit host.image (piece_readable host now p) (piece_writable host now p) (table_at exits.at) exits.slot
+              exits.reaches.function p = record {
+            agrees = agrees-at it;
+            reads = reads;
+            words =
+                exit-words {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+                  {at = exits.at} exits.has_code reads exits.decodes exits.laid;
+            low = omega (ends_at, exits.laid.ends, exits.is_low);
+            enters = enters-at exits.is_aligned;
+            slot_is = exits.reaches.holds;
+            bound = ap (λ (of : ℕ → Option Callee). of exits.reaches.function) it.binds ∙ exits.reaches.is_bound;
+            room = has-room;
+          } in
+      piece-follows it asks
+        (along-runs (beside-stands service)
+          (exit-ends {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            (table_at exits.at) exits.slot exits.reaches.function p may))
+        (λ (_, _, is). not-running (sym (ap (λ (w : Process). w.activity) is) ∙ it.is_running))
+        (λ w (_, same, is) _.
+          back-exited it w
+            (subst⁻¹
+              (λ (x : Process). x ≡ with_activity (running_with p x.registers x.bytes) (Activity.exited (rdi p.registers % 256)))
+              is (ap (λ (x : Process). with_activity x (Activity.exited (rdi p.registers % 256))) same)))
+        step alive
+
+  -- ## A row
+
+  -- What the program sends is bytes below 2^47, apart from what the routine saves on dyld's stack. So the model reads of it
+  -- what MIR does. That holds of this process, and not of any memory.
+  is-plain : (own : Transfer) → ((a : ℕ) → in_ranges own.sent a ≡ true → is_known host now a ≡ true)
+      → IsPlain p.registers p.bytes own
+  is-plain own sends a inside =
+      let known = sends a inside in
+      (it.holds_bytes a, omega only (it.low a known), omega (it.off_room a known, lower-is, it.deep.0))
+
+  mod _ (symbol : String) (form : ℕ) where
+    abbrev called : Registers
+    called = called_registers p.registers
+
+    -- The program's memory with what ENTER saved, and with the arguments on the stack.
+    abbrev held : Bytes
+    held = called_bytes form p.registers p.bytes
+
+    abbrev seen : ℕ → ℕ
+    seen = seen_by now.memory 0
+
+    abbrev pub finds_call : (ℕ → ℕ) → Option Transfer
+    finds_call = transfer_asked symbol form p.registers
+
+    held-same : (a : ℕ) → is_known host now a ≡ true → held a ≡ p.bytes a
+    held-same a known =
+        let out : (a < lower) ⊎ (lower + 96 ≤ a) = omega (it.off_room a known, lower-is, it.deep.0) in
+        passes-outside form called (saved_by_row p.registers lower p.bytes) a out
+        ∙ saves-outside p.registers lower p.bytes a out
+
+    known-off-frame : (a : ℕ) → is_known host now a ≡ true → in_frame (lower % 2 ^ 64) p.frame_room a ≡ false
+    known-off-frame a known = cond-split (ltb a (lower % 2 ^ 64))
+        (λ below. cond-split (ltb a (lower % 2 ^ 64 - p.frame_room))
+          (λ under. rw (below, under) refl)
+          λ not_under.
+            absurd (omega (it.off_room a known, (ltb-eq-true_iff _ _).0 below, (ltb-eq-false_iff _ _).0 not_under, lower-is,
+              it.deep.0, it.deep.1)))
+        λ not_below. rw not_below refl
+
+    -- Both machines find this call.
+    record IsCall (r : Row) (own : Reading) : Type 0 where
+      found : call_for symbol called held ≡ some (r, own)
+      finds : found_in seen (finds_transfer finds_call) ≡ transfers (transfer_with r own)
+      sends : (a : ℕ) → in_ranges (transfer_with r own).sent a ≡ true → is_known host now a ≡ true
+      fills : (a : ℕ) → in_ranges own.fills a ≡ true → is_known_writable host now a ≡ true
+
+    -- The model finds a call with the same transfer, since the routine was made for a row of the table.
+    is-modelled : IsRowOf symbol form
+        → (own : Transfer)
+        → IsPlain p.registers p.bytes own
+        → finds_call p.bytes ≡ some own
+        → (r : Row) × (it_reads : Reading) × (call_for symbol called held ≡ some (r, it_reads))
+          × (transfer_with r it_reads ≡ own)
+    is-modelled of_row own is_bytes =
+        let (n, listed) = number-of of_row.is_in in
+        let Finds = λ (symbol : String) (form : ℕ).
+          transfer_asked symbol form p.registers p.bytes ≡ some own
+          → (r : Row) × (it_reads : Reading)
+            × (call_for symbol called (called_bytes form p.registers p.bytes) ≡ some (r, it_reads))
+            × (transfer_with r it_reads ≡ own) in
+        subst (λ form. Finds symbol form) of_row.is_form
+          (subst (λ symbol. Finds symbol (form_of of_row.named)) of_row.is_symbol
+            λ asks. models n of_row.named listed p.registers p.bytes own (omega only it.deep.0) asks is_bytes)
+
+    is-call : IsRowOf symbol form
+        → (own : Transfer)
+        → IsFound finds_call seen own
+        → ((a : ℕ) → in_ranges own.sent a ≡ true → is_known host now a ≡ true)
+        → ((a : ℕ) → in_ranges own.filled a ≡ true → is_known_writable host now a ≡ true)
+        → (r : Row) × (it_reads : Reading) × IsCall r it_reads
+    is-call of_row own found sends fills =
+        let there : finds_call p.bytes ≡ some own = found p.bytes (λ a sent. sym (seen-same it a (sends a sent))) in
+        let (r, it_reads, is, same) = is-modelled of_row own (is-plain own sends) there in
+        (r, it_reads, record {
+          found = is;
+          finds = found-is finds_call seen own found ∙ ap transfers (sym same);
+          sends = λ a inside. sends a (subst (λ (one : Transfer). in_ranges one.sent a ≡ true) same inside);
+          fills = λ a inside. fills a (subst (λ (one : Transfer). in_ranges one.filled a ≡ true) same inside);
+        })
+
+    mod _ {r : Row} {own : Reading} (call : IsCall r own) where
+      here : IsFoundIn rows symbol called held r own
+      here = found-in rows symbol called held r own call.found
+
+      sends : Sends held (on_stack r called) own
+      sends = reading-sends r called held own here.reading
+
+      starts : Starts own.reads × Starts own.fills
+      starts = reading-starts r called held own here.reading
+
+      -- What it reads of the program's memory.
+      abbrev ranges : List Range
+      ranges = sends.0
+
+      sent-is : (transfer_with r own).sent ≡ ranges
+      sent-is = transfer-ranges r called own ranges sends.1
+
+      known-sent : (a : ℕ) → in_ranges ranges a ≡ true → is_known host now a ≡ true
+      known-sent a inside = call.sends a (subst (λ (parts : List Range). in_ranges parts a ≡ true) (sym sent-is) inside)
+
+      known-fill : (a : ℕ) → in_ranges own.fills a ≡ true → is_known host now a ≡ true
+      known-fill a inside = writable-known it a (call.fills a inside)
+
+      low-sent : AreLow (transfer_with r own).sent
+      low-sent = subst AreLow (sym sent-is)
+          (are-low ranges (starts-rest (on_stack r called) ranges (subst Starts sends.1 starts.0))
+            λ a inside. omega only (it.low a (known-sent a inside)))
+
+      low-fills : AreLow own.fills
+      low-fills = are-low own.fills starts.1 λ a inside. omega only (it.low a (known-fill a inside))
+
+      -- ### What the call may use
+
+      abbrev frame : Range
+      frame = range (lower % 2 ^ 64 - p.frame_room) p.frame_room
+
+      -- On the stack there is one argument at most.
+      of-front : (Good : List Range → Type 0) → Good [] → ((size : ℕ) → size ≤ 8 → Good [ range (wrap called.sp) size ])
+          → Good (on_stack r called)
+      of-front Good nothing one = go r.fixed refl
+        where
+          few : elim r.fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true
+          few = in-all (λ row. elim row.fixed [ some count ↦ leb (length row.kinds - count) 1 | none ↦ true ]) one-on-stack
+              here.is_in
+          go : (fixed : Option ℕ) → r.fixed ≡ fixed
+              → Good (elim fixed [ some count ↦ [ range (wrap called.sp) (8 * (length r.kinds - count)) ] | none ↦ [] ])
+          go none _ = nothing
+          go (some count) is =
+              let one_there : leb (length r.kinds - count) 1 ≡ true =
+                    subst
+                      (λ (fixed : Option ℕ). elim fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true) is few in
+              one (8 * (length r.kinds - count)) (omega ((leb-eq-true_iff _ _).0 one_there))
+
+      front-readable : AllReadable p.pages (on_stack r called)
+      front-readable = of-front (AllReadable p.pages) AllReadable.none_left λ size small.
+          all-readable p.pages [ range (wrap called.sp) size ] λ n inside.
+            let bounds = only-in (wrap called.sp) size n inside in
+            let below : n < p.registers.sp % 2 ^ 64 = omega (bounds, small, lower-is, it.deep.0) in
+            ((it.room n (omega (bounds, lower-is, it.deep.0)) below).1, omega (below, it.deep.1))
+
+      front-apart : any (overlap frame) (on_stack r called) ≡ false
+      front-apart = of-front (λ parts. any (overlap frame) parts ≡ false) refl λ size _.
+          ap (λ test. test || false)
+            (shares-none frame (range (wrap called.sp) size) λ n _ below above _. omega (below, above, lower-is, it.deep.0))
+
+      off-frame : (parts : List Range) → ((a : ℕ) → in_ranges parts a ≡ true → is_known host now a ≡ true)
+          → any (overlap frame) parts ≡ false
+      off-frame parts known =
+          let same : p.registers.sp % 2 ^ 64 - 96 - p.frame_room ≡ lower % 2 ^ 64 - p.frame_room = omega lower-is in
+          subst (λ start. any (overlap (range start p.frame_room)) parts ≡ false) same
+            (buffers-are-apart (p.registers.sp % 2 ^ 64) p.frame_room parts (omega it.deep.0)
+              λ n inside. it.off_room n (known n inside))
+
+      lends : CanLend (lending p) own
+      lends =
+          (subst (AllReadable p.pages) (sym sends.1)
+            (both-readable (on_stack r called) ranges front-readable
+              (all-readable p.pages ranges λ n inside.
+                let known = known-sent n inside in (it.readable n known, omega only (it.low n known)))),
+           all-writable p.pages own.fills
+             (λ n inside. (it.writable n (call.fills n inside), omega only (it.low n (known-fill n inside)))),
+           ap not
+             (none-of-both (overlap frame) own.reads own.fills
+               (subst (λ (parts : List Range). any (overlap frame) parts ≡ false) (sym sends.1)
+                 (none-of-both (overlap frame) (on_stack r called) ranges front-apart (off-frame ranges known-sent)))
+               (off-frame own.fills known-fill)))
+
+      mod _ {name_at : (slot : ℕ) → String} (row : IsRowAt host.image bound name_at p.registers.pc symbol form) where
+        abbrev error : ℕ
+        error = row.reaches_error.function
+
+        bound-at : (function : ℕ) (callee : Callee) → bound function ≡ some callee → p.bound function ≡ some callee
+        bound-at function _ is = ap (λ (of : ℕ → Option Callee). of function) it.binds ∙ is
+
+        may-ask : MayAsk host.image (piece_readable host now p) (piece_writable host now p) (table_at row.at) row.slot form
+            row.function p
+        may-ask =
+            let reads = reads-image it in
+            let ends = row-ends {image = host.image} {readable = piece_readable host now p}
+                  {writable = piece_writable host now p} {at = row.at} row.has_code reads row.decodes form row.is_form row.laid in
+            record {
+              agrees = agrees-at it;
+              reads = reads;
+              words = row-words {image = host.image} {readable = piece_readable host now p}
+                  {writable = piece_writable host now p} {at = row.at} row.has_code reads row.decodes form row.is_form row.laid;
+              low = omega (ends, row.is_low);
+              enters = enters-at row.is_aligned;
+              slot_is = row.holds;
+            }
+
+        may-resume : MayResume host.image (piece_readable host now p) (table_at row.at) form error r own p
+        may-resume = record {
+          lends = lends;
+          room = has-room;
+          kind = answers-alike row.is_row here.is_in here.named;
+          error_is = row.reaches_error.holds;
+          error_bound = bound-at error (Callee.own Own.error_address) row.reaches_error.is_bound;
+          errno_apart = errno-outside it (lower % 2 ^ 64) (omega (lower-is, it.deep.0)) (omega (lower-is, it.deep.0));
+          restores = λ c above below.
+              or-right (is_known host now c) (in_room p c)
+                (in-room it c (omega (above, lower-is, it.deep.0)) (omega (below, lower-is, it.deep.0)));
+          apart = λ c above below. misses-all own.fills c λ a inside.
+              let known = known-fill a inside in
+              (omega only (it.low a known), λ same. omega (it.off_room a known, same, above, below, lower-is, it.deep.0));
+        }
+
+        -- ### The request
+
+        abbrev service : Service
+        service = finds_transfer finds_call
+
+        abbrev transfer : Transfer
+        transfer = transfer_with r own
+
+        asks : ProcessSteps host (entered now p service) (Label.other_step ∷ Label.other_step ∷ []) (waiting it service transfer)
+        asks = request-steps (entered now p service) p.registers transfer
+            (ap (λ (one : Service). Task.in_kernel p.registers one Phase.entered) call.finds) it.goes_on
+
+        -- The process at the function, whose memory and registers `Called` gives.
+        mod _ {q : Process} (agrees : Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) q)
+            (at_function : Called form row.function p q) where
+          request-is : request_for transfer (sent_from seen transfer) ≡ request_of r own
+          request-is = request-same r called own seen held sends
+              (λ a inside. let known = call.sends a inside in seen-same it a known ∙ sym (held-same a known))
+              (λ a. subst (λ (bytes : Bytes). bytes a < 256) at_function.bytes (agrees.holds_bytes a)) low-sent
+
+          asking-stands : Stands (waiting it service transfer) (asked q r own)
+          asking-stands =
+              subst⁻¹ (λ (x : Process). Stands (waiting it service transfer) (asked x r own)) at_function.same
+                (asked-stands it service transfer r own request-is q.registers q.bytes)
+
+          mod _ {reply : Exchange} {registers : Registers} {bytes : Bytes}
+              (may_reply : MayReply r (asked q r own).trace reply)
+              (answers : Answers r own reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes) where
+            abbrev after : Process
+            after = answered q r own reply registers bytes
+
+            replies : host.system_calls ≡ macos_calls
+                → ProcessSteps host (waiting it service transfer)
+                    (Label.other_step ∷ Label.other_step ∷ Label.landing 0 ∷ Label.other_step ∷ [])
+                    (replied it service transfer reply)
+            replies calls =
+                let same_trace : (waiting it service transfer).trace ≡ (asked q r own).trace =
+                      trace-asked it service transfer r own request-is
+                      ∙ ap (λ (x : Process). (asked x r own).trace) (sym at_function.same) in
+                reply-steps (waiting it service transfer) p.registers transfer (sent_from seen transfer) (meaning r) reply refl
+                  it.goes_on (it.drained 0)
+                  (ap (λ (table : String → Option SystemCall). table r.name) calls ∙ row-is-named here.is_in)
+                  (answers.is_its_reply ∙ sym request-is)
+                  (subst (λ (trace : List Event). (meaning r).allows trace reply ≡ true) (sym same_trace)
+                    (reply-is-allowed {r = r} {it = own} {trace = (asked q r own).trace} {reply = reply} here.is_in here.rules
+                      answers.is_its_reply may_reply))
+                  (ap (fits i64) answers.result ∙ result-fits (answer_of r.result) (registers.x 0) answers.errno)
+                  (fits-both own.fills reply.received answers.received_fit)
+                  (λ a inside. omega (it.bytes a (known-fill a inside), it.holds_bytes a))
+
+            described : (a : ℕ) → is_known host now a ≡ true → is_described q a ≡ true
+            described a known =
+                readable-described q a (ap (λ (x : Process). can_read x.pages a) at_function.same ∙ it.readable a known)
+
+            -- The program's memory is now what threads' machine has.
+            holds : (a : ℕ) → is_known host now a ≡ true → bytes a ≡ (replied it service transfer reply).memory.ram a
+            holds a known =
+                let off_frame : in_frame (q.registers.sp % 2 ^ 64) q.frame_room a ≡ false =
+                      ap (λ sp. in_frame (sp % 2 ^ 64) q.frame_room a) at_function.stack
+                      ∙ ap (λ (x : Process). in_frame (lower % 2 ^ 64) x.frame_room a) at_function.same
+                      ∙ known-off-frame a known in
+                let off_errno : (a < q.errno_at) ⊎ (q.errno_at + 4 ≤ a) =
+                      subst (λ errno. (a < errno) ⊎ (errno + 4 ≤ a)) (sym (ap (λ (x : Process). x.errno_at) at_function.same))
+                        (known-off-errno it a known) in
+                answer-memory r own reply (is_described q) q.errno_at q.frame_room q.registers registers q.bytes bytes
+                  now.memory.ram a answers (described a known) off_frame off_errno low-fills
+                  (ap (λ (g : ℕ → ℕ). g a) at_function.bytes ∙ held-same a known ∙ sym (it.bytes a known))
+                ∙ sym (replied-ram (waiting it service transfer) p.registers transfer reply (it.drained 0)
+                    (fits-both own.fills reply.received answers.received_fit) a)
+
+            still-stands : (w : Process) → InPiece after w → Stands (replied it service transfer reply) w
+            still-stands w same =
+                subst⁻¹ (Stands (replied it service transfer reply))
+                  (same ∙ ap (λ (x : Process). answered x r own reply w.registers w.bytes) at_function.same)
+                  (replied-stands it service transfer r own request-is reply w.registers w.bytes)
+
+            back-called : ((result : ℤ) (to : Registers) → Resumes (Piece.row symbol form) p.registers result to
+                  → host.kernel.Resumes p.registers result to)
+                → (f : Process)
+                → Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) f
+                → Resumed symbol form p reply after f
+                → Goes host (Matches host bound) (replied it service transfer reply) f
+            back-called takes f agrees_f done =
+                let kept : (a : ℕ) → is_known host now a ≡ true
+                      → f.bytes a ≡ (replied it service transfer reply).memory.ram a = λ a known.
+                      done.memory a (described a known) (known-off-frame a known) ∙ holds a known in
+                back-replied it service transfer r own request-is reply f (takes reply.result f.registers done.resumes)
+                  (done.same ∙ ap (λ (x : Process). answered x r own reply f.registers f.bytes) at_function.same)
+                  done.sp agrees_f.holds_bytes (λ a known. sym (kept a known))
+                  -- The call fills only what the program may write.
+                  (λ a known fixed.
+                    let outside : in_ranges own.fills a ≡ false = cond-split (in_ranges own.fills a)
+                          (λ inside. absurd (false≢true (sym fixed ∙ call.fills a inside))) (λ out. out) in
+                    let fit = fits-both own.fills reply.received answers.received_fit in
+                    kept a known
+                    ∙ replied-ram (waiting it service transfer) p.registers transfer reply (it.drained 0) fit a
+                    ∙ filled_with-outside own.fills reply.received now.memory.ram a fit outside
+                    ∙ it.bytes a known)
+
+        -- ### The three runs, one after the other
+
+        abbrev AtRequest : Process → Type 0
+        AtRequest w = (q : Process) × Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) q
+            × Called form row.function p q × (w ≡ asked q r own)
+
+        abbrev AtAnswer : Process → Process → Type 0
+        AtAnswer q w = (reply : Exchange) × (registers : Registers) × (bytes : Bytes)
+            × MayReply r (asked q r own).trace reply
+            × Answers r own reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes
+            × (w ≡ answered q r own reply registers bytes)
+
+        abbrev AtEnd : Process → Exchange → Process → Process → Type 0
+        AtEnd q reply a f = Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) f
+            × Resumed symbol form p reply a f
+
+        -- Only the world moves a process that waits for it, and a broken pipe is nothing to one that ignores SIGPIPE.
+        waits-for : p.ignores_broken_pipes ≡ true → {q : Process}
+            → Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) q
+            → Called form row.function p q
+            → ProcRuns (Stands (waiting it service transfer)) (AtAnswer q) (asked q r own)
+        waits-for ignores {q} agrees at_function =
+            ProcRuns.advances (asking-stands agrees at_function)
+              (record (asked q r own) { activity = Activity.signalled 9; killed = true },
+               Step.is_killed 9 (inr (inl (r, own, refl))))
+              λ t step. answers-cases r own refl
+                (λ reply registers bytes may answers. ProcRuns.arrives (reply, registers, bytes, may, answers, refl))
+                (λ heeds. absurd (false≢true (sym heeds ∙ ap (λ (x : Process). x.ignores_broken_pipes) at_function.same ∙ ignores)))
+                step
+
+        -- **From a row's first word, through the world's answer, to the program's next instruction.**
+        follows-call : now.is_set_up ≡ true
+            → host.system_calls ≡ macos_calls
+            → ((result : ℤ) (to : Registers) → Resumes (Piece.row symbol form) p.registers result to
+              → host.kernel.Resumes p.registers result to)
+            → host.kernel.service_at p.registers ≡ some service
+            → {q : Process} → Step p q → q.killed ≡ false → Advances host (Matches host bound) now q
+        follows-call set_up calls takes asked_at step alive =
+            piece-follows {Then = AtRequest} it asked_at
+              (along-runs (beside-stands service)
+                (row-asks {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+                  (table_at row.at) row.slot form row.function symbol r own p may-ask call.found
+                  (bound-at row.function (Callee.system symbol) row.is_bound) lends has-room))
+              (λ (_, _, _, is). not-running (sym (ap (λ (w : Process). w.activity) is) ∙ it.is_running))
+              (λ w (q, agrees, at_function, is) alive_w.
+                then-goes asks
+                  (through {Then = AtAnswer q}
+                    (λ a (reply, registers, bytes, may, answers, same) alive_a.
+                      then-goes (replies agrees at_function may answers calls)
+                        (through {Then = AtEnd q reply (answered q r own reply registers bytes)}
+                          (λ f (agrees_f, done) _. back-called agrees at_function may answers takes f agrees_f done)
+                          (subst⁻¹
+                            (ProcRuns (Stands (replied it service transfer reply))
+                              (AtEnd q reply (answered q r own reply registers bytes)))
+                            same
+                            (along-runs (still-stands agrees at_function may answers)
+                              (row-resumes {image = host.image} {readable = piece_readable host now p}
+                                {writable = piece_writable host now p} (table_at row.at) row.slot form row.function error symbol r
+                                own p q reply registers bytes may-ask may-resume agrees at_function answers)))
+                          alive_a))
+                    (subst⁻¹ (ProcRuns (Stands (waiting it service transfer)) (AtAnswer q)) is
+                      (waits-for (it.ignores_pipes set_up) agrees at_function))
+                    alive_w))
+              step alive
+
+    -- **A row as one of the pieces.** The premises about the transfer are those of `IsSound`.
+    pub row-follows : {name_at : (slot : ℕ) → String}
+        → IsRowAt host.image bound name_at p.registers.pc symbol form
+        → now.is_set_up ≡ true
+        → host.system_calls ≡ macos_calls
+        → ((result : ℤ) (to : Registers) → Resumes (Piece.row symbol form) p.registers result to
+          → host.kernel.Resumes p.registers result to)
+        → host.kernel.service_at p.registers ≡ some (finds_transfer finds_call)
+        → (own : Transfer)
+        → IsFound finds_call (seen_by now.memory 0) own
+        → ((a : ℕ) → in_ranges own.sent a ≡ true → is_known host now a ≡ true)
+        → ((a : ℕ) → in_ranges own.filled a ≡ true → is_known_writable host now a ≡ true)
+        → {q : Process} → Step p q → q.killed ≡ false → Advances host (Matches host bound) now q
+    row-follows row set_up calls takes asked_at own found sent filled step alive =
+        let (_, _, call) = is-call row.is_row own found sent filled in
+        follows-call call row set_up calls takes asked_at step alive

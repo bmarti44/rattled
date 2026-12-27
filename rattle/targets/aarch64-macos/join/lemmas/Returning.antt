@@ -1,0 +1,526 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The way back from a block. Threads' machine waits at the start of the service while the process runs the block. Where the
+-- block ends, threads' machine takes its own steps, and the two match again.
+--
+-- The blocks that change no pages are here, and `Remapping` has the others.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers
+from MacosProcess.Process use Activity, Callee, Process, Step, running_with, with_activity
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use Passed, Sleeps
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, outside, stored-bytes, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays
+from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
+from Rattle.macos_hosted.specs.Lemmas.Telling use HasIgnored, HasTold, ignoring, limits_at
+from Rattle.macos_hosted.specs.Services use Block, answer_of, rdi, rsi
+from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes, Stands, goes-inside
+from Rattle.macos_join.specs.Lemmas.Limits use soft-limit, word-load
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, IsWithin, Matches, is_known, is_known_writable, program_chip
+from Rattle.macos_join.specs.Lemmas.Standing use piece_readable, piece_writable, reads-image
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Action, Buffered, CanAct, IsWithin as StaysWithin, Store, assigned, patched, seen_by
+from RattleThreads.Kernel use Service, found_in, kernel_writes, reads_size, sets_up, stack_limit, waits, wakes, yields
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, long_at, sleeps_at, with_action,
+    with_task, word_at
+from RattleThreads.Runs use ProcessSteps, is_stuck
+from native.Bool use eqb, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+pub or-left : (a b : Bool) → a ≡ true → a || b ≡ true
+or-left a b is = rw is refl
+
+-- What a block's answer says of RAX, if its result is what RAX holds.
+abbrev pub result_in : Registers → ℤ
+result_in s = from_bits i64 (s.x 0 % 2 ^ 64)
+
+pub has-result : (answer : Answer) (s : Registers) → elim answer [ Any ↦ Unit | _ ↦ HasResult (result_in s) s ]
+has-result Any _ = tt
+has-result Int _ = refl
+has-result Long _ = refl
+
+-- The other threads are as absent as they were.
+pub stays-absent : {abi : Abi program_chip} (tasks : ThreadId → Task (processor_of program_chip abi))
+    (own : Task (processor_of program_chip abi))
+    → ((n : ℕ) → tasks (suc n) ≡ Task.absent)
+    → (n : ℕ) → assigned tasks 0 own (suc n) ≡ Task.absent
+stays-absent tasks own absent n =
+    ap (λ test. cond test own (tasks (suc n))) ((eqb-eq-false_iff (suc n) 0).1 omega) ∙ absent n
+
+-- Once a process is stuck, only the world makes a step, and that one kills it.
+abbrev pub is_undefined : Activity → Bool
+is_undefined Activity.undefined = true
+is_undefined _ = false
+
+abbrev is_busy : Activity → Bool
+is_busy Activity.running = true
+is_busy (Activity.calling _ _) = true
+is_busy _ = false
+
+not-busy : {activity busy : Activity} → activity ≡ Activity.stuck → activity ≡ busy → is_busy busy ≡ true → ⊥
+not-busy stuck is busy = false≢true (sym (ap is_busy stuck) ∙ ap is_busy is ∙ busy)
+
+stuck-dies : {p q : Process} → p.activity ≡ Activity.stuck → Step p q → q.killed ≡ true
+stuck-dies stuck (Step.runs _ is _ _ _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.panics is _ _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.overflows is _ _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.strays is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.faults _ _ is _ _ _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.hangs is _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.is_unknown is _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.calls _ _ _ is _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.calls_badly _ _ _ is _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.replies _ _ _ _ _ is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.calls_unlisted _ is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.calls_own _ _ is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.lacks_room _ is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.breaks_pipe _ _ is _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.reports _ is _ _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.reports_badly is _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.calls_unknown _ is _ _ _) = absurd (not-busy stuck is refl)
+stuck-dies stuck (Step.is_killed _ _) = refl
+
+-- ## The two match again, on the same pages
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- Threads' machine as in `after`, but with the pages of `now`.
+  abbrev pub on_pages : (after : Middle (processor_of program_chip abi)) → Middle (processor_of program_chip abi)
+  on_pages after = record now {
+    tasks = after.tasks;
+    memory = after.memory;
+    trace = after.trace;
+    ledger = after.ledger;
+    is_set_up = after.is_set_up;
+  }
+
+  -- And the process as in `f`, but with the pages of `p`.
+  abbrev pub on_pages_of : (f : Process) → Process
+  on_pages_of f = record p {
+    registers = f.registers;
+    bytes = f.bytes;
+    activity = Activity.running;
+    trace = f.trace;
+    mapped = f.mapped;
+    unmappings = f.unmappings;
+    refused = f.refused;
+    ignores_broken_pipes = f.ignores_broken_pipes;
+  }
+
+  pub same-pages : (after : Middle (processor_of program_chip abi)) (f : Process)
+      → after.tasks 0 ≡ Task.ready f.registers
+      → ((n : ℕ) → after.tasks (suc n) ≡ Task.absent)
+      → ((id : ThreadId) → after.memory.buffers id ≡ [])
+      → after.trace ≡ f.trace
+      → IsWithin f after
+      → f.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64
+      -- The claim needs SP itself.
+      → (now.has_stack ≡ false → f.registers.sp ≡ p.registers.sp % 2 ^ 64)
+      → ((a : ℕ) → f.bytes a < 256)
+      → ((a : ℕ) → is_known host now a ≡ true → after.memory.ram a ≡ f.bytes a)
+      -- What the program can't write is as it was, the image with it.
+      → ((a : ℕ) → is_known host now a ≡ true → is_known_writable host now a ≡ false → f.bytes a ≡ p.bytes a)
+      → (after.is_set_up ≡ true → f.ignores_broken_pipes ≡ true)
+      → Matches host bound (on_pages after) (on_pages_of f)
+  same-pages after f ready alone drained trace ledger keeps_sp same_sp are_bytes same fixed ignores = record {
+    ready = ready;
+    alone = alone;
+    drained = drained;
+    goes_on = it.goes_on;
+    none_leaving = it.none_leaving;
+    is_running = refl;
+    is_alive = it.is_alive;
+    trace = trace;
+    ledger = record {
+      asked = ledger.asked;
+      refused_maps = ledger.refused_maps;
+      refused_threads = ledger.refused_threads;
+    };
+    bytes = same;
+    holds_bytes = are_bytes;
+    readable = it.readable;
+    writable = it.writable;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    apart = it.apart;
+    off_room = λ a known.
+        subst (λ sp. (a < sp - 128 - p.frame_room) ⊎ (sp ≤ a)) (sym keeps_sp) (it.off_room a known);
+    loaded_unmapped = it.loaded_unmapped;
+    can_unmap = it.can_unmap;
+    image = λ a x holds.
+        let (byte, loaded, unwritable, no_writes) = it.image a x holds in
+        (fixed a (or-left _ _ loaded) unwritable ∙ byte, loaded, unwritable, no_writes);
+    code = it.code;
+    code_is_loaded = it.code_is_loaded;
+    room = λ a above below. it.room a (omega (keeps_sp, above)) (omega (keeps_sp, below));
+    deep = (omega (keeps_sp, it.deep.0), omega (keeps_sp, it.deep.1));
+    sp_aligned = omega (keeps_sp, it.sp_aligned);
+    errno_word = it.errno_word;
+    unclaimed = λ before.
+        let own = it.unclaimed before in
+        let same : f.registers.sp ≡ p.registers.sp = omega (same_sp before, own.is_low) in
+        subst (CanClaim host p.frame_room p.pages p.system) (sym same) own;
+    binds = it.binds;
+    takes_traps = it.takes_traps;
+    ignores_pipes = ignores;
+    limit = it.limit;
+  }
+
+  -- ## What a block leaves of the program's memory
+
+  pub known-bytes : (f : Process) (expected : Bytes)
+      → ((c : ℕ) → c < 2 ^ 64 → Stays (plain (piece_readable host now p) (piece_writable host now p)) p.errno_at c
+          → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+          → f.bytes c ≡ expected c)
+      → (a : ℕ) → is_known host now a ≡ true → f.bytes a ≡ expected a
+  known-bytes f expected bytes a known =
+      bytes a (omega (it.low a known)) (inr (or-left (is_known host now a) _ known, known-off-errno it a known))
+        (it.off_room a known)
+
+  -- The kernel of threads' machine takes a block's end for the return from its service.
+  abbrev pub Takes : Block → Type 0
+  Takes block =
+      (result : ℤ) (after : Registers)
+      → Resumes (Piece.block block) p.registers result after
+      → host.kernel.Resumes p.registers result after
+
+  -- The last two steps of each service: it is answered, and returns.
+  abbrev pub answered_in : Middle (processor_of program_chip abi) → Service → ℤ → Middle (processor_of program_chip abi)
+  answered_in state service result = with_task state 0 (Task.in_kernel p.registers service (Phase.answered result))
+
+  pub returns : (state : Middle (processor_of program_chip abi)) (service : Service) (result : ℤ) (after : Registers)
+      → state.ended ≡ none
+      → host.kernel.Resumes p.registers result after
+      → ProcessSteps host (answered_in state service result) (Label.other_step ∷ [])
+          (with_task (answered_in state service result) 0 (Task.ready after))
+  returns state service result after goes_on resumes =
+      ProcessSteps.then_steps 0 goes_on (ProcessStep.by_user refl (UserStep.resumes resumes)) ProcessSteps.stays
+
+  -- ## A service that changes nothing
+
+  -- Both machines are then as before, but for the registers and for the stack that the block used.
+  pub back-unchanged : (block : Block) (service : Service) (result : ℤ) (f : Process)
+      → Takes block
+      → KernelStep host (entered now p service) 0 p.registers (found_in (seen_by now.memory 0) service)
+          Phase.entered (Phase.answered result) (entered now p service)
+      → Resumes (Piece.block block) p.registers result f.registers
+      → (now.has_stack ≡ false → f.registers.sp ≡ p.registers.sp % 2 ^ 64)
+      → f ≡ running_with p f.registers f.bytes
+      → ((a : ℕ) → f.bytes a < 256)
+      → ((a : ℕ) → is_known host now a ≡ true → f.bytes a ≡ p.bytes a)
+      → Goes host (Matches host bound) (entered now p service) f
+  back-unchanged block service result f takes answers resumes same_sp same are_bytes kept =
+      let found = found_in (seen_by now.memory 0) service in
+      let first = entered now p service in
+      let second = answered_in first found result in
+      let last = with_task second 0 (Task.ready f.registers) in
+      let end = running_with p f.registers f.bytes in
+      let matches : Matches host bound last end = same-pages last end refl
+            (stays-absent second.tasks (Task.ready f.registers)
+              (stays-absent first.tasks (Task.in_kernel p.registers found (Phase.answered result))
+                (stays-absent now.tasks (Task.in_kernel p.registers found Phase.entered) it.alone)))
+            it.drained it.trace
+            (record {
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            })
+            resumes.keeps_stack same_sp are_bytes (λ a known. it.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known)
+            it.ignores_pipes in
+      (last, Label.other_step ∷ Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl answers)
+          (returns first found result f.registers it.goes_on (takes result f.registers resumes)),
+        Beside.matched (subst (Matches host bound last) (sym same) matches))
+
+  mod _ {Along : Process → Type 0} (at : Placement) (has_code : HasCode host.image at.image) where
+    -- What `macos_hosted` says where such a block ends.
+    abbrev pub HasPassed : Block → Process → Type 0
+    HasPassed block f =
+        Passed {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Along} at has_code (reads-image it) block p f
+
+    back-passed : (block : Block) (service : Service) (f : Process)
+        → Takes block
+        → ((result : ℤ) → KernelStep host (entered now p service) 0 p.registers (found_in (seen_by now.memory 0) service)
+            Phase.entered (Phase.answered result) (entered now p service))
+        → HasPassed block f
+        → Goes host (Matches host bound) (entered now p service) f
+    back-passed block service f takes answers passed =
+        let result = result_in f.registers in
+        back-unchanged block service result f takes (answers result)
+          (passed.resumes result (has-result (answer_of block) f.registers)) (λ _. passed.sp) passed.same passed.agrees.holds_bytes
+          (known-bytes f p.bytes passed.bytes)
+
+    pub back-yield : (answer : Answer) (f : Process)
+        → Takes (Block.yield answer)
+        → HasPassed (Block.yield answer) f
+        → Goes host (Matches host bound) (entered now p yields) f
+    back-yield answer f takes = back-passed (Block.yield answer) yields f takes KernelStep.has_yielded
+
+    -- A wait with a limit is as good as a yield.
+    pub back-wait-at-most : (f : Process)
+        → Takes Block.wait_at_most
+        → HasPassed Block.wait_at_most f
+        → Goes host (Matches host bound) (entered now p yields) f
+    back-wait-at-most f takes = back-passed Block.wait_at_most yields f takes KernelStep.has_yielded
+
+    -- There is only one thread, so nobody sleeps.
+    nobody-sleeps : (address : ℕ) (count : Option ℕ) (other : ThreadId)
+        → false ≡ sleeps_at address ((entered now p (wakes address count)).tasks other)
+    nobody-sleeps address count zero = refl
+    nobody-sleeps address count (suc n) =
+        sym (ap (sleeps_at address)
+          (stays-absent now.tasks (Task.in_kernel p.registers (wakes address count) Phase.entered) it.alone n))
+
+    wakes-nobody : (address : ℕ) (count : Option ℕ) (result : ℤ)
+        → KernelStep host (entered now p (wakes address count)) 0 p.registers (wakes address count)
+            Phase.entered (Phase.answered result) (entered now p (wakes address count))
+    wakes-nobody address count result =
+        KernelStep.wakes_some (λ _. false) result (λ _ _. it.drained 0) (λ _ never. absurd (false≢true never))
+          (inr (nobody-sleeps address count))
+
+    pub back-wake-one : (f : Process)
+        → Takes Block.wake_one
+        → HasPassed Block.wake_one f
+        → Goes host (Matches host bound) (entered now p (wakes (rdi p.registers) (some 1))) f
+    back-wake-one f takes =
+        back-passed Block.wake_one (wakes (rdi p.registers) (some 1)) f takes (wakes-nobody (rdi p.registers) (some 1))
+
+    pub back-wake-all : (f : Process)
+        → Takes Block.wake_all
+        → HasPassed Block.wake_all f
+        → Goes host (Matches host bound) (entered now p (wakes (rdi p.registers) none)) f
+    back-wake-all f takes =
+        back-passed Block.wake_all (wakes (rdi p.registers) none) f takes (wakes-nobody (rdi p.registers) none)
+
+    -- ## A wait, which may also never end
+
+    abbrev waiting : Service
+    waiting = waits (rdi p.registers) (rsi p.registers % 2 ^ 32) none
+
+    pub back-wait : (f : Process)
+        → Takes Block.wait
+        → HasPassed Block.wait f
+        → Goes host (Matches host bound) (entered now p waiting) f
+    back-wait f takes = back-passed Block.wait waiting f takes KernelStep.skips_sleep
+
+    -- The word holds the value, so threads' machine sleeps too, and nobody is there to wake it.
+    pub back-sleeps : (f : Process)
+        → ((a : ℕ) → rdi p.registers ≤ a → a < rdi p.registers + 4 → is_known host now a ≡ true)
+        → Sleeps {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            {Along = Along} at has_code (reads-image it) p f
+        → Goes host (Matches host bound) (entered now p waiting) f
+    back-sleeps f word_known sleeps =
+        let address = rdi p.registers in
+        let first = entered now p waiting in
+        let second = with_task first 0 (Task.in_kernel p.registers waiting (Phase.asleep true)) in
+        let last = with_task second 0 (Task.in_kernel p.registers waiting (Phase.asleep false)) in
+        let holds : word_at now.memory.ram address ≡ rsi p.registers % 2 ^ 32 =
+              word-load now.memory.ram address
+                (λ a above below. subst (λ n. n < 256) (sym (it.bytes a (word_known a above below))) (it.holds_bytes a))
+              ∙ load4-same address now.memory.ram p.bytes (λ a above below. it.bytes a (word_known a above below))
+              ∙ sleeps.holds in
+        let end = with_activity (running_with p f.registers f.bytes) Activity.stuck in
+        let stands : Stands last end = record {
+              looks = record {
+                status = (it.goes_on, elim [
+                  | zero ↦ refl
+                  | suc n ↦ ap is_stuck (stays-absent second.tasks (Task.in_kernel p.registers waiting (Phase.asleep false))
+                      (stays-absent first.tasks (Task.in_kernel p.registers waiting (Phase.asleep true))
+                        (stays-absent now.tasks (Task.in_kernel p.registers waiting Phase.entered) it.alone)) n)
+                ]);
+                trace = it.trace;
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              };
+              is_defined = λ never. false≢true (ap is_undefined never);
+              is_alive = it.is_alive;
+              alone = stays-absent second.tasks (Task.in_kernel p.registers waiting (Phase.asleep false))
+                  (stays-absent first.tasks (Task.in_kernel p.registers waiting (Phase.asleep true))
+                    (stays-absent now.tasks (Task.in_kernel p.registers waiting Phase.entered) it.alone));
+              drained = it.drained;
+              waits = λ _ _. rw it.goes_on refl;
+            } in
+        (last, Label.other_step ∷ Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl (KernelStep.sleeps (it.drained 0) holds))
+            (ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl KernelStep.settles) ProcessSteps.stays),
+          subst (Beside host (Matches host bound) last) (sym sleeps.same)
+            (goes-inside host (Matches host bound) stands
+              λ q step alive. absurd (false≢true (sym alive ∙ stuck-dies {p = end} {q = q} refl step))))
+
+    -- ## SIGPIPE
+
+    pub back-ignore : (f : Process)
+        → Takes Block.ignore
+        → HasIgnored {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            {Along = Along} at has_code (reads-image it) p f
+        → Goes host (Matches host bound) (entered now p (sets_up (range 0 0))) f
+    back-ignore f takes ignored =
+        let service = sets_up (range 0 0) in
+        let first = entered now p service in
+        let second = with_task (record first { is_set_up = true }) 0 (Task.in_kernel p.registers service Phase.working) in
+        let third = answered_in second service (pos 0) in
+        let last = with_task third 0 (Task.ready f.registers) in
+        let end = running_with (ignoring p) f.registers f.bytes in
+        let kept = known-bytes f p.bytes ignored.bytes in
+        let matches : Matches host bound last end = same-pages last end refl
+              (stays-absent third.tasks (Task.ready f.registers)
+                (stays-absent second.tasks (Task.in_kernel p.registers service (Phase.answered (pos 0)))
+                  (stays-absent first.tasks (Task.in_kernel p.registers service Phase.working)
+                    (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone))))
+              it.drained it.trace
+              (record {
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              })
+              ignored.resumes.keeps_stack (λ _. ignored.sp) ignored.agrees.holds_bytes
+              (λ a known. it.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known) (λ _. refl) in
+        (last, Label.other_step ∷ Label.other_step ∷ Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl KernelStep.set_up)
+            (ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl (KernelStep.has_set_up (it.drained 0)))
+              (returns second service (pos 0) f.registers it.goes_on (takes (pos 0) f.registers ignored.resumes))),
+          Beside.matched (subst (Matches host bound last) (sym ignored.same) matches))
+
+    -- ## The stack's limit
+
+    abbrev place : ℕ
+    place = rsi p.registers
+
+    -- Threads' kernel writes what macOS has written.
+    abbrev limits : Bytes
+    limits = limits_at p place p.bytes
+
+    abbrev limits_store : Store
+    limits_store = record {
+      patch = λ a. cond (in_range (range place 16) a) (some (limits a)) none;
+      is_unordered = false;
+    }
+
+    limits-outside : (a : ℕ) → in_range (range place 16) a ≡ false → limits a ≡ p.bytes a
+    limits-outside a off =
+        let far : (a < place) ⊎ (place + 16 ≤ a) = outside place 16 a off in
+        stored-outside 8 (place + 8) p.stack_limit.1 (stored 8 place p.stack_limit.0 p.bytes) a (omega far)
+        ∙ stored-outside 8 place p.stack_limit.0 p.bytes a (omega far)
+
+    limits-are-bytes : (a : ℕ) → limits a < 256
+    limits-are-bytes a = stored-bytes 8 (place + 8) p.stack_limit.1 (stored 8 place p.stack_limit.0 p.bytes) a
+        λ c. stored-bytes 8 place p.stack_limit.0 p.bytes c it.holds_bytes
+
+    limits-say : place + 16 < 2 ^ 47 → long_at limits place ≡ host.stack_limit
+    limits-say low =
+        ap (λ at. long_at (stored 8 at p.stack_limit.1 (stored 8 place p.stack_limit.0 p.bytes)) place) {y = wrap (place + 8)}
+          (omega low)
+        ∙ soft-limit place p.stack_limit.0 p.stack_limit.1 p.bytes (omega low) it.holds_bytes
+        ∙ omega it.limit.1
+        ∙ it.limit.0
+
+    limits-can : (memory : Buffered) → CanAct memory 0 (Action.stores limits_store)
+    limits-can memory = record {
+      finds = λ _ _ never. absurd (none-ne-some _ never);
+      writes_bytes = λ a n has. cond-split (in_range (range place 16) a)
+        (λ hit.
+          subst (λ m. m < 256)
+            (some-injective _ _ (sym (ap (λ test. cond test (some (limits a)) none) hit) ∙ has)) (limits-are-bytes a))
+        (λ miss. absurd (none-ne-some _ (sym (ap (λ test. cond test (some (limits a)) none) miss) ∙ has)));
+      is_drained = λ never. absurd never;
+    }
+
+    limits-stay : StaysWithin limits_store.patch (kernel_writes (reads_size stack_limit place))
+    limits-stay a writes = cond-split (in_range (range place 16) a) (λ hit. hit)
+        (λ miss. absurd (false≢true (sym (ap (λ test. is_some (cond test (some (limits a)) none)) miss) ∙ writes)))
+
+    limits-land : (ram : Bytes) (a : ℕ) → in_range (range place 16) a ≡ true → patched limits_store.patch ram a ≡ limits a
+    limits-land ram a hit = ap (λ test. elim (cond test (some (limits a)) none) [ some n ↦ n | none ↦ ram a ]) hit
+
+    limits-miss : (ram : Bytes) (a : ℕ) → in_range (range place 16) a ≡ false → patched limits_store.patch ram a ≡ ram a
+    limits-miss ram a miss = ap (λ test. elim (cond test (some (limits a)) none) [ some n ↦ n | none ↦ ram a ]) miss
+
+    pub back-limit : (f : Process)
+        → Takes Block.limit
+        → place + 16 < 2 ^ 47
+        → ((a : ℕ) → place ≤ a → a < place + 16 → is_known_writable host now a ≡ true)
+        → HasTold {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            {Along = Along} at has_code (reads-image it) p f
+        → Goes host (Matches host bound) (entered now p (reads_size stack_limit place)) f
+    back-limit f takes low may_fill told =
+        let service = reads_size stack_limit place in
+        let copying = Task.in_kernel p.registers service (Phase.copying limits (pos 0)) in
+        let first = entered now p service in
+        let second = with_task first 0 copying in
+        let third = with_task (with_action second 0 (Action.stores limits_store)) 0 copying in
+        let fourth = record third {
+              memory = record {
+                ram = patched limits_store.patch third.memory.ram;
+                buffers = assigned third.memory.buffers 0 [];
+              };
+            } in
+        let fifth = answered_in fourth service (pos 0) in
+        let last = with_task fifth 0 (Task.ready f.registers) in
+        let end = running_with p f.registers f.bytes in
+        let told_bytes = known-bytes f limits told.bytes in
+        let queued : third.memory.buffers 0 ≡ limits_store ∷ [] = ap (λ older. older ++ [ limits_store ]) (it.drained 0) in
+        let drained : (id : ThreadId) → last.memory.buffers id ≡ [] = λ id. cond-split (eqb id 0)
+              (λ own. ap (λ test. cond test [] (cond test (now.memory.buffers 0 ++ [ limits_store ]) (now.memory.buffers id))) own)
+              (λ other.
+                ap (λ test. cond test [] (cond test (now.memory.buffers 0 ++ [ limits_store ]) (now.memory.buffers id))) other
+                ∙ it.drained id) in
+        let filled : (a : ℕ) → is_known host now a ≡ true → last.memory.ram a ≡ f.bytes a = λ a known.
+              cond-split (in_range (range place 16) a)
+                (λ hit. limits-land now.memory.ram a hit ∙ sym (told_bytes a known))
+                (λ miss.
+                  limits-miss now.memory.ram a miss ∙ it.bytes a known ∙ sym (limits-outside a miss)
+                  ∙ sym (told_bytes a known)) in
+        let fixed : (a : ℕ) → is_known host now a ≡ true → is_known_writable host now a ≡ false → f.bytes a ≡ p.bytes a =
+              λ a known unwritable. cond-split (in_range (range place 16) a)
+                (λ hit.
+                  let (above, below) = (and-eq-true_iff _ _).0 hit in
+                  absurd (false≢true (sym unwritable
+                    ∙ may_fill a ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below))))
+                (λ miss. told_bytes a known ∙ limits-outside a miss) in
+        let matches : Matches host bound last end = same-pages last end refl
+              (stays-absent fifth.tasks (Task.ready f.registers)
+                (stays-absent fourth.tasks (Task.in_kernel p.registers service (Phase.answered (pos 0)))
+                  (stays-absent second.tasks copying
+                    (stays-absent first.tasks copying
+                      (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone)))))
+              drained it.trace
+              (record {
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              })
+              told.resumes.keeps_stack (λ _. told.sp) told.agrees.holds_bytes filled fixed it.ignores_pipes in
+        (last,
+          Label.other_step ∷ Label.other_step ∷ Label.landing 0 ∷ Label.other_step ∷ Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl (KernelStep.tells_size limits (limits-say low)))
+            (ProcessSteps.then_steps 0 it.goes_on
+              (ProcessStep.by_kernel refl (KernelStep.copies limits_store (limits-can second.memory) limits-stay))
+              (ProcessSteps.then_steps 0 it.goes_on (ProcessStep.flushes limits_store [] queued)
+                (ProcessSteps.then_steps 0 it.goes_on
+                  (ProcessStep.by_kernel refl (KernelStep.has_copied λ a hit. limits-land now.memory.ram a hit))
+                  (returns fourth service (pos 0) f.registers it.goes_on (takes (pos 0) f.registers told.resumes))))),
+          Beside.matched (subst (Matches host bound last) (sym told.same) matches))

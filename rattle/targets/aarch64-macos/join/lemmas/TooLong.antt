@@ -1,0 +1,204 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments leave no room on the first stack. The runtime then ends the process as if its stack had overflowed, and
+-- that is all it does. Nothing was laid out for the program, so threads' machine only knows that it gives up at once.
+
+from MacosProcess.Process use Activity, Process, SIGTRAP, overflow_word, signalled, with_activity
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Stands, goes-inside
+from Rattle.macos_join.specs.Lemmas.First use first-is-new, first-shows-nothing, first_with
+from Rattle.macos_join.specs.Lemmas.Killed use step-awake
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.Runs use IsFresh, Starting, Underway, fresh-shows, nothing
+from Rattle.macos_join.specs.Lemmas.Traps use IsTrap, trap-only
+from RattleBehavior.Behavior use overflowed
+from RattleFunction.Processor use Image, Rights
+from RattleInstances.Behavior use IsSafe, Source, as_loaded
+from RattleInstances.Program use initial_memory, no_instances
+from RattleLanguage.Bytes use in_range, range
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use done
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, with_task
+from RattleThreads.Proofs.Theorem use threads_are_correct
+from RattleThreads.Runs use IsShown, LooksLike, ProcessSteps
+from RattleThreads.Start use IsStart, Layouts, Prepares
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+in-nothing : (address : ℕ) → in_range (range 0 0) address ≡ true → ⊥
+in-nothing address inside = grind_qf only inside
+
+-- An image without a byte.
+abbrev no_image : Image
+no_image = record {
+  bytes = λ _. none;
+  code = range 0 0;
+  entry = λ _. none;
+  static_address = λ _. 0;
+  thread_local_offset = λ _ _ _. none;
+  cache_words = range 0 0;
+  table_space = range 0 0;
+  instance = no_instances;
+}
+
+-- No function of the program ever runs, so any calling convention does.
+abbrev no_abi : Abi program_chip
+no_abi = record {
+  Tables = Unit {0};
+  Passes = λ _ _ _ _ _ _ _. ⊥;
+  Returns = λ _ _ _ _ _ _ _. ⊥;
+  frame_top = λ _ _ _ _. 0;
+  is_lent = λ _ _ _ _ _. false;
+  cache = λ _ _. record {
+    empty = tt;
+    bytes = λ _ _. 0;
+    Update = λ _ _ _. ⊥;
+    is_fixed = λ _ _. false;
+    Describes = λ _ _. ⊥;
+    stays_fixed = λ _ _ _ _ never. absurd never;
+    stays_described = λ _ _ _ _ never. absurd never;
+  };
+}
+
+mod _ (source : Source) where
+  abbrev giving_up : Host (processor_of program_chip no_abi)
+  giving_up = record {
+    kernel = record {
+      service_at = λ _. some (ends_process overflowed);
+      Resumes = λ _ _ _. ⊥;
+      Forks = λ _ _. ⊥;
+    };
+    image = no_image;
+    system_calls = λ _. none;
+    is_loaded = λ _. false;
+    is_loaded_writable = λ _. false;
+    stack_limit = 0;
+    stack_room = range 0 0;
+  }
+
+  abbrev no_layouts : Layouts giving_up source
+  no_layouts = record {
+    Place = ⊥;
+    pages = λ never. absurd never;
+    cache = λ never. absurd never;
+    build = λ never. absurd never;
+    main_region = λ never. absurd never;
+    has_source = λ never. absurd never;
+    has_host = λ never. absurd never;
+    has_same_code = λ never. absurd never;
+  }
+
+  mod _ (is_safe : IsSafe source) (placement : Placement source.program.declarations.target) (statics : Memory)
+      (is_initial : initial_memory (as_loaded source.config source.program) placement ≡ done statics)
+      (p : Process) (holds_bytes : (a : ℕ) → p.bytes a < 256) where
+    abbrev first : Middle (processor_of program_chip no_abi)
+    first = first_with p.registers p.bytes
+
+    is-start : IsStart giving_up no_layouts first
+    is-start = record {
+      registers = p.registers;
+      is_new = first-is-new p.registers p.bytes;
+      is_ready = refl;
+      no_stores = refl;
+      has_no_stack = refl;
+      none_leaving = λ _. refl;
+      has_bytes = holds_bytes;
+      has_code = λ address n found. grind_qf only found;
+      code_is_fixed = λ address found. grind_qf only found;
+      writable_is_loaded = λ _ never. absurd (false≢true never);
+      requests_are_not_run = λ _ cpu may_run.
+          absurd (in-nothing (cpu.registers.pc + 0) (may_run.1.has_word.is_code 0 omega));
+      placement = placement;
+      statics = statics;
+      is_initial = is_initial;
+      prepares = Prepares.gives_up refl;
+    }
+
+    abbrev gives_up_there : Underway {processor = processor_of program_chip no_abi} source
+    gives_up_there = record {
+      host = giving_up;
+      Matched = λ _ _. ⊥;
+      first = first;
+      follows =
+          threads_are_correct (processor_of program_chip no_abi) giving_up source no_layouts first (λ never. absurd never)
+            is-start is_safe;
+      simulates = record {
+        stands = λ never. absurd never;
+        moves = λ _ never _ _. absurd never;
+      };
+      shows_nothing = first-shows-nothing p.registers p.bytes;
+    }
+
+    -- So some run of the source has shown nothing yet.
+    pub shows-nothing-yet : IsShown source nothing
+    shows-nothing-yet =
+        gives_up_there.follows.is_explained [] first ProcessSteps.stays nothing gives_up_there.shows_nothing
+
+    mod _ (fresh : IsFresh p) where
+      first-stands : Stands first p
+      first-stands = record {
+        looks = subst (LooksLike first) (sym (fresh-shows fresh)) gives_up_there.shows_nothing;
+        is_defined = λ never. false≢true (sym (ap is_undefined fresh.is_running) ∙ ap is_undefined never);
+        is_alive = fresh.is_alive;
+        alone = (first-is-new {abi = no_abi} p.registers p.bytes).no_others;
+        drained = λ _. refl;
+        waits = λ _ waits. absurd (rw fresh.is_running at waits);
+      }
+        where
+          is_undefined : Activity → Bool
+          is_undefined = elim [ Activity.undefined ↦ true | _ ↦ false ]
+
+      abbrev last : Middle (processor_of program_chip no_abi)
+      last =
+          with_task (record (with_task first 0 (Task.in_kernel p.registers (ends_process overflowed) Phase.entered)) {
+            ended = some overflowed;
+          }) 0 (Task.in_kernel p.registers (ends_process overflowed) Phase.entered)
+
+      ends : ProcessSteps giving_up first (Label.advancing 0 ∷ Label.other_step ∷ []) last
+      ends =
+          ProcessSteps.then_steps 0 refl (ProcessStep.by_user refl (UserStep.enters refl))
+            (ProcessSteps.then_steps 0 refl (ProcessStep.by_kernel refl KernelStep.ends) ProcessSteps.stays)
+
+      last-stands : Stands last (with_activity p (signalled SIGTRAP))
+      last-stands = record {
+        looks = record {
+          status = rw fresh.is_alive refl;
+          trace = sym fresh.trace;
+          asked = first-stands.looks.asked;
+          refused_maps = first-stands.looks.refused_maps;
+          refused_threads = first-stands.looks.refused_threads;
+        };
+        is_defined = λ never. false≢true (sym (ap is_undefined never));
+        is_alive = fresh.is_alive;
+        alone = λ n. let other : eqb (suc n) 0 ≡ false = (eqb-eq-false_iff _ _).1 omega in rw other refl;
+        drained = λ _. refl;
+        waits = λ _ _. refl;
+      }
+        where
+          is_undefined : Activity → Bool
+          is_undefined = elim [ Activity.undefined ↦ false | _ ↦ true ]
+
+      -- **At the word of an overflow, a process that has shown nothing overflows.**
+      pub overflows-at-once : {image : Image} {rights : Rights}
+          → Agrees image rights p
+          → p.blocks_traps ≡ false
+          → HasWord image p.registers.pc overflow_word
+          → p.registers.pc % 4 ≡ 0
+          → Starting source p
+      overflows-at-once agrees takes_traps has aligned =
+          Starting.begun gives_up_there (goes-inside giving_up (λ _ _. ⊥) first-stands λ q step alive.
+            (last, Label.advancing 0 ∷ Label.other_step ∷ [], ends,
+              subst (Beside giving_up (λ _ _. ⊥) last)
+                (sym (trap-only agrees takes_traps IsTrap.overflows has aligned step alive))
+                (goes-inside giving_up (λ _ _. ⊥) last-stands
+                  λ _ more _. absurd (false≢true (step-awake more)))))

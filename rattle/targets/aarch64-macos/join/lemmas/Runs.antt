@@ -1,0 +1,462 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From the relation to the theorem about a program: `RunsAs`, if the process follows threads' machine from its start.
+
+from MacosProcess.Process use Activity, Process, Step, count_of, ledger_of, snapshot, status_of
+from MacosProcess.Runs use CanWait, MayWait, Path, Reachable
+from MacosProcess.Theorem use MayShow, RunsAs
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+use RattleBehavior.Behavior as Given
+from RattleBehavior.Behavior use Behavior, HangingCalls, Snapshot, Status
+from RattleBehavior.Budget use Resource
+from RattleFunction.Processor use Processor
+from RattleInstances.Behavior use Allows, IsSafe, Source
+from RattleInstances.Declaring use plain_source
+from RattleInstances.Proofs.ToMir use allows, was_safe
+from RattleLanguage.Options use any, is_some
+from RattleThreads.Buffers use Store
+from RattleThreads.Machine use Host, Label, Process as Middle
+from RattleThreads.Proofs.Endless.Extend use goes_on
+from RattleThreads.Runs use
+    FairRun, FollowsSource, HasStatus, IsShown, LooksLike, ProcessSteps, is_advance_of, is_landing_of, may_stay
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes, Simulates, Stands
+from Rattle.macos_join.specs.Lemmas.Killed use IsAwake, can_step, killed_by, kills, step-awake
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ∥∥₁_map, ◌⊎◌
+from std.Option use none
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Before threads' machine starts
+
+-- The runtime's first instructions unblock signals, look for the first stack's bounds and copy the strings. Threads'
+-- machine knows none of that, so all of it stands beside its first state.
+pub record IsFresh (p : Process) : Type 0 where
+  pub is_running : p.activity ≡ Activity.running
+  pub is_alive : p.killed ≡ false
+  pub trace : p.trace ≡ []
+  pub mapped : p.mapped ≡ 0
+  pub unmappings : p.unmappings ≡ 0
+  pub refused : p.refused ≡ []
+
+-- What it shows until then.
+abbrev pub nothing : Snapshot
+nothing = record {
+  status = Status.running;
+  trace = [];
+  ledger = record { asked = λ _. 0; refused_maps = λ _. 0; refused_threads = 0 };
+}
+
+mod _ {processor : Processor} (source : Source) where
+  -- Threads' machine at the end of that. What it knows as loaded memory, and how it goes on from there, may depend on
+  -- which way the process took: the strings are on the first stack, or there was no room for them.
+  pub record Underway : Type 1 where
+    pub host : Host processor
+    pub Matched : Middle processor → Process → Type 0
+    pub first : Middle processor
+    pub follows : FollowsSource host source first
+    pub simulates : Simulates host Matched first
+    pub shows_nothing : LooksLike first nothing
+
+mod _ (source : Source) where
+  -- The processor is left open: its functions' tables are where the process has them, and that depends on how it started.
+  pub data Starting : Process → Type 1 where
+    begun : {processor : Processor} {p : Process} (it : Underway {processor = processor} source)
+        → Beside it.host it.Matched it.first p
+        → Starting p
+    starts : {p : Process}
+        → IsFresh p
+        → ((q : Process) → Step p q → q.killed ≡ false → Starting q)
+        → Starting p
+
+-- A program that the backend was given in place of another, such as one without what nobody calls.
+pub record StandsFor (new : Source) (old : Given.Source) : Type 0 where
+  pub is_safe : IsSafe new
+  pub allows_no_more : (may_hang : HangingCalls) (behavior : Behavior)
+      → Allows new may_hang behavior
+      → Given.Allows old may_hang behavior
+
+-- One that is safe and shows no more than the old one does, with no instances declared. This is what a pass such as pruning gives.
+pub stands-in : (new old : Given.Source)
+    → Given.IsSafe new
+    → ((may_hang : HangingCalls) (behavior : Behavior) → Given.Allows new may_hang behavior → Given.Allows old may_hang behavior)
+    → StandsFor (plain_source new) old
+stands-in new old safe carries = record {
+  is_safe = was_safe new safe;
+  allows_no_more = λ may_hang behavior shown. carries may_hang behavior (allows new shown);
+}
+
+pub stands-for-itself : (source : Given.Source) → Given.IsSafe source → StandsFor (plain_source source) source
+stands-for-itself source safe = stands-in source source safe λ _ _ shown. shown
+
+-- ## What a state shows
+
+pub fresh-shows : {p : Process} → IsFresh p → snapshot p ≡ nothing
+unfolding count_of
+fresh-shows {p} fresh =
+    let status : status_of p ≡ Status.running = rw fresh.is_running refl in
+    let asked : (ledger_of p).asked ≡ (λ _. 0) = fun_ext (elim [
+      | Resource.mapped_bytes ↦ fresh.mapped
+      | Resource.unmappings ↦ fresh.unmappings
+      | Resource.new_threads ↦ refl
+    ]) in
+    let refused : (ledger_of p).refused_maps ≡ (λ _. 0) = ap (λ sizes has_size. count_of has_size sizes) fresh.refused in
+    λ i. record {
+      status = status i;
+      trace = fresh.trace i;
+      ledger = record { asked = asked i; refused_maps = refused i; refused_threads = 0 };
+    }
+
+mod _ {processor : Processor} where
+  not-ended : {now : Middle processor} {p : Process} → IsAwake p → HasStatus now (status_of p) → now.ended ≡ none
+  not-ended (inl is) has = rw is at has
+  not-ended (inr (inl (_, _, is))) has = rw is at has
+  not-ended (inr (inr is)) has = (rw is at has).0
+
+  -- Whoever sees a killed process die can't tell when it did.
+  killed-looks : {now : Middle processor} {p : Process} (signal : ℕ)
+      → IsAwake p
+      → LooksLike now (snapshot p)
+      → LooksLike now (snapshot (killed_by p signal))
+  killed-looks {now} {p} signal awake looks = record {
+    status = not-ended {now = now} {p = p} awake looks.status;
+    trace = looks.trace;
+    asked = looks.asked;
+    refused_maps = looks.refused_maps;
+    refused_threads = looks.refused_threads;
+  }
+
+  pub steps-append : {host : Host processor} {a b c : Middle processor} {one other : List Label}
+      → ProcessSteps host a one b
+      → ProcessSteps host b other c
+      → ProcessSteps host a (one ++ other) c
+  steps-append ProcessSteps.stays rest = rest
+  steps-append (ProcessSteps.then_steps id running step more) rest =
+      ProcessSteps.then_steps id running step (steps-append more rest)
+
+mod _ {processor : Processor} {source : Source} (it : Underway {processor = processor} source) where
+  abbrev stands-of : {now : Middle processor} {p : Process} → Beside it.host it.Matched now p → Stands now p
+  stands-of (Beside.matched is) = it.simulates.stands is
+  stands-of (Beside.inside stands _ _ _ _) = stands
+
+  abbrev go-on : {labels : List Label} {now : Middle processor} {p : Process}
+      → ProcessSteps it.host it.first labels now
+      → Beside it.host it.Matched now p
+      → (q : Process) → Step p q → q.killed ≡ false
+      → Goes it.host it.Matched now q
+  go-on before (Beside.matched is) q step alive =
+      let after = it.simulates.moves before is step alive in (after.0, after.1, after.2, after.3)
+  go-on _ (Beside.inside _ next labels steps rest) q step alive =
+      (next q step alive, labels q step alive, steps q step alive, rest q step alive)
+
+-- ## Every state that it reaches
+
+mod _ (source : Source) where
+  pub data Ongoing : Process → Type 1 where
+    early : {p : Process} → Starting source p → Ongoing p
+    along : {processor : Processor} {p : Process} (it : Underway {processor = processor} source) {labels : List Label}
+        {now : Middle processor}
+        → ProcessSteps it.host it.first labels now
+        → Beside it.host it.Matched now p
+        → Ongoing p
+
+-- The world killed it, and it shows what it did before.
+abbrev IsDead : Source → Process → Type 0
+IsDead source p = (can_step p.activity ≡ false) × (p.activity ≡ Activity.undefined → ⊥) × IsShown source (snapshot p)
+
+mod _ {source : Source} where
+  abbrev Goes-on : Process → Type 1
+  Goes-on = Ongoing source
+
+  ongoing-alive : {p : Process} → Goes-on p → p.killed ≡ false
+  ongoing-alive (Ongoing.early (Starting.begun it beside)) = (stands-of it beside).is_alive
+  ongoing-alive (Ongoing.early (Starting.starts fresh _)) = fresh.is_alive
+  ongoing-alive (Ongoing.along it _ beside) = (stands-of it beside).is_alive
+
+  ongoing-defined : {p : Process} → Goes-on p → p.activity ≡ Activity.undefined → ⊥
+  ongoing-defined (Ongoing.early (Starting.begun it beside)) = (stands-of it beside).is_defined
+  ongoing-defined (Ongoing.early (Starting.starts fresh _)) = λ never.
+      false≢true (ap can_step (sym never ∙ fresh.is_running))
+  ongoing-defined (Ongoing.along it _ beside) = (stands-of it beside).is_defined
+
+  ongoing-step : {p q : Process} → Goes-on p → Step p q → q.killed ≡ false → Goes-on q
+  ongoing-step {q = q} (Ongoing.early (Starting.begun it beside)) step alive =
+      let after = go-on it ProcessSteps.stays beside q step alive in Ongoing.along it after.2 after.3
+  ongoing-step {q = q} (Ongoing.early (Starting.starts _ next)) step alive = Ongoing.early (next q step alive)
+  ongoing-step {q = q} (Ongoing.along it before beside) step alive =
+      let after = go-on it before beside q step alive in Ongoing.along it (steps-append before after.2) after.3
+
+  mod _ (nothing_shown : IsShown source nothing) where
+    ongoing-shows : {p : Process} → Goes-on p → IsShown source (snapshot p)
+    ongoing-shows {p} (Ongoing.early (Starting.begun it beside)) =
+        it.follows.is_explained [] it.first ProcessSteps.stays (snapshot p) (stands-of it beside).looks
+    ongoing-shows (Ongoing.early (Starting.starts fresh _)) =
+        subst (IsShown source) (sym (fresh-shows fresh)) nothing_shown
+    ongoing-shows {p} (Ongoing.along it before beside) =
+        it.follows.is_explained _ _ before (snapshot p) (stands-of it beside).looks
+
+    killed-shows : {p : Process} (signal : ℕ) → IsAwake p → Goes-on p → IsShown source (snapshot (killed_by p signal))
+    killed-shows {p} signal awake (Ongoing.early (Starting.begun it beside)) =
+        it.follows.is_explained [] it.first ProcessSteps.stays (snapshot (killed_by p signal))
+          (killed-looks {p = p} signal awake (stands-of it beside).looks)
+    killed-shows {p} signal awake (Ongoing.early (Starting.starts fresh _)) =
+        let same : snapshot (killed_by p signal) ≡ snapshot p =
+            λ i. record (snapshot p) { status = sym (status-was fresh) i } in
+        subst (IsShown source) (sym (same ∙ fresh-shows fresh)) nothing_shown
+      where
+        status-was : IsFresh p → status_of p ≡ Status.running
+        status-was fresh = rw fresh.is_running refl
+    killed-shows {p} signal awake (Ongoing.along it before beside) =
+        it.follows.is_explained _ _ before (snapshot (killed_by p signal))
+          (killed-looks {p = p} signal awake (stands-of it beside).looks)
+
+    step-by : {p q : Process} → Goes-on p → (step : Step p q) → (test : Bool) → q.killed ≡ test
+        → Goes-on q ⊎ IsDead source q
+    step-by ongoing step false alive = inl (ongoing-step ongoing step alive)
+    step-by {p} {q} ongoing step true dead = elim (kills step) [
+      | inl same ↦ absurd (false≢true (sym (same ∙ ongoing-alive ongoing) ∙ dead))
+      | inr (signal, is, awake) ↦ inr (subst (IsDead source) (sym is)
+          (refl, (λ never. false≢true (sym (ap is_signalled never))), killed-shows signal awake ongoing))
+    ]
+      where
+        is_signalled : Activity → Bool
+        is_signalled = elim [ Activity.signalled _ ↦ true | _ ↦ false ]
+
+    reaches : {start now : Process} (n : ℕ) → Goes-on start → Path n start now → Goes-on now ⊎ IsDead source now
+    reaches _ ongoing Path.here = inl ongoing
+    reaches {now = now} _ ongoing (Path.further path step) = elim (reaches _ ongoing path) [
+      | inl there ↦ step-by there step now.killed refl
+      | inr (over, _, _) ↦ absurd (false≢true (sym over ∙ step-awake step))
+    ]
+
+-- ## A fair run that nobody kills
+
+or-second : (a b c : Bool) → b ≡ true → a || b || c ≡ true
+or-second true _ _ _ = refl
+or-second false _ _ is = rw is refl
+
+-- A wait has no labels, so nothing in them.
+or-nothing : (a b : Bool) → a || b ≡ true → a || false || b ≡ true
+or-nothing true _ _ = refl
+or-nothing false _ is = is
+
+or-third : (a b c : Bool) → c ≡ true → a || b || c ≡ true
+or-third true _ _ _ = refl
+or-third false true _ _ = refl
+or-third false false _ is = is
+
+not-true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+not-true true never = absurd (never refl)
+not-true false _ = refl
+
+abbrev Moves : (ℕ → Process) → ℕ → Type 0
+Moves state time =
+    Step (state time) (state (suc time)) ⊎ (CanWait (state time) × (state (suc time) ≡ state time))
+
+abbrev IsFairly : HangingCalls → (ℕ → Process) → Type 0
+IsFairly may_hang state =
+    (time : ℕ) → (CanWait (state time) × (state (suc time) ≡ state time)) → MayWait may_hang (state time)
+
+mod _ {processor : Processor} {source : Source} (it : Underway {processor = processor} source) (may_hang : HangingCalls)
+    (state : ℕ → Process) (steps : (time : ℕ) → Moves state time) (fair : IsFairly may_hang state)
+    (alive : (time : ℕ) → (state time).killed ≡ false)
+    {start : Process} (begins : Beside it.host it.Matched it.first start) (is_start : start ≡ state 0) where
+  -- Threads' machine at this time, how it got there, and that it stands beside the process.
+  abbrev At : ℕ → Type 0
+  At time =
+      (now : Middle processor) × (labels : List Label) × ProcessSteps it.host it.first labels now
+      × (p : Process) × Beside it.host it.Matched now p × (p ≡ state time)
+
+  -- What it does until the next time.
+  abbrev Onward : (time : ℕ) → Middle processor → Type 0
+  Onward time now =
+      (next : Middle processor) × (labels : List Label) × ProcessSteps it.host now labels next
+      × (p : Process) × Beside it.host it.Matched next p × (p ≡ state (suc time))
+
+  abbrev step-from : (time : ℕ) (at : At time) → Step (state time) (state (suc time)) → Step at.3 (state (suc time))
+  step-from time at step = subst (λ p. Step p (state (suc time))) (sym at.5) step
+
+  abbrev after-by : (time : ℕ) (at : At time) → Moves state time → Onward time at.0
+  after-by time at (inl step) =
+      let after = go-on it at.2 at.4 (state (suc time)) (step-from time at step) (alive (suc time)) in
+      (after.0, after.1, after.2, state (suc time), after.3, refl)
+  after-by _ at (inr (_, same)) = (at.0, [], ProcessSteps.stays, at.3, at.4, at.5 ∙ sym same)
+
+  abbrev next-by : (time : ℕ) → At time → Moves state time → At (suc time)
+  next-by time at move =
+      let after = after-by time at move in
+      (after.0, at.1 ++ after.1, steps-append at.2 after.2, after.3, after.4, after.5)
+
+  abbrev at-time : (time : ℕ) → At time
+  at-time zero = (it.first, [], ProcessSteps.stays, start, begins, is_start)
+  at-time (suc time) = next-by time (at-time time) (steps time)
+
+  -- Its one thread moves now, or need not.
+  abbrev HeardBy : (time : ℕ) → At time → Moves state time → Type 0
+  HeardBy time at move =
+      is_some at.0.ended || any (is_advance_of 0) (after-by time at move).1 || may_stay may_hang (at.0.tasks 0) ≡ true
+
+  abbrev Heard : ℕ → Type 0
+  Heard time = HeardBy time (at-time time) (steps time)
+
+  heard-by : (time : ℕ) (at : At time) (move : Moves state time) → at-time time ≡ at → steps time ≡ move
+      → HeardBy time at move
+      → Heard time
+  heard-by time at move same same_move heard =
+      subst (λ it. HeardBy time it (steps time)) (sym same) (subst (HeardBy time at) (sym same_move) heard)
+
+  waits-at : (time : ℕ) (p : Process) → p ≡ state time → CanWait (state time) × (state (suc time) ≡ state time)
+      → MayWait may_hang p
+  waits-at time p is_now waited = subst (MayWait may_hang) (sym is_now) (fair time waited)
+
+  -- Sooner or later it does, since each piece is a finite tree.
+  hears : (time : ℕ) {now : Middle processor} (labels : List Label) (before : ProcessSteps it.host it.first labels now)
+      {p : Process} (beside : Beside it.host it.Matched now p) (is_now : p ≡ state time)
+      → at-time time ≡ (now, labels, before, p, beside, is_now)
+      → (later : ℕ) × time ≤ later × Heard later
+  hears time {now} labels before {p} (Beside.matched is) is_now same =
+      let at : At time = (now, labels, before, p, Beside.matched is, is_now) in
+      elim (steps time) as (λ move. steps time ≡ move → (later : ℕ) × time ≤ later × Heard later) [
+        | inl step ↦ λ this.
+            (time, omega, heard-by time at (inl step) same this (or-second _ _ _
+              (it.simulates.moves before is (step-from time at step) (alive (suc time))).4))
+        | inr waited ↦ λ this.
+            (time, omega, heard-by time at (inr waited) same this
+              (or-nothing (is_some now.ended) (may_stay may_hang (now.tasks 0))
+                ((it.simulates.stands is).waits may_hang (waits-at time p is_now waited))))
+      ] refl
+  hears time {now} labels before {p} (Beside.inside stands next more goes rest) is_now same =
+      let at : At time = (now, labels, before, p, Beside.inside stands next more goes rest, is_now) in
+      elim (steps time) as (λ move. steps time ≡ move → (later : ℕ) × time ≤ later × Heard later) [
+        | inl step ↦ λ this.
+            let q = state (suc time) in
+            let from = step-from time at step in
+            let up = alive (suc time) in
+            let found =
+              hears (suc time) (labels ++ more q from up) (steps-append before (goes q from up)) (rest q from up) refl
+                (ap (λ it. next-by time it (steps time)) same ∙ ap (next-by time at) this) in
+            (found.0, omega (found.1), found.2)
+        | inr waited ↦ λ this.
+            (time, omega, heard-by time at (inr waited) same this
+              (or-nothing (is_some now.ended) (may_stay may_hang (now.tasks 0)) (stands.waits may_hang (waits-at time p is_now waited))))
+      ] refl
+
+  stands-at : (time : ℕ) → Stands (at-time time).0 (state time)
+  stands-at time = let at = at-time time in subst (Stands at.0) at.5 (stands-of it at.4)
+
+  middle-run : FairRun it.host may_hang
+  middle-run = record {
+    state = λ time. (at-time time).0;
+    labels = λ time. (after-by time (at-time time) (steps time)).1;
+    steps = λ time. (after-by time (at-time time) (steps time)).2;
+    to_threads = elim [
+      | zero ↦ λ time. let at = at-time time in hears time at.1 at.2 at.4 at.5 refl
+      | suc n ↦ λ time.
+          (time, omega,
+            or-third (is_some (at-time time).0.ended)
+              (any (is_advance_of (suc n)) (after-by time (at-time time) (steps time)).1) _
+              (ap (may_stay may_hang) ((stands-at time).alone n)))
+    ];
+    to_stores = λ id time.
+        (time, omega,
+          or-third (is_some (at-time time).0.ended)
+            (any (is_landing_of id) (after-by time (at-time time) (steps time)).1) _
+            (ap (λ (stores : List Store). eqb (length stores) 0) ((stands-at time).drained id)));
+  }
+
+mod _ (source : Source) (may_hang : HangingCalls) where
+  pub record HasFairRun (behavior : Behavior) : Type 1 where
+    pub processor : Processor
+    pub it : Underway {processor = processor} source
+    pub run : FairRun it.host may_hang
+    pub starts : run.state 0 ≡ it.first
+    pub looks : (time : ℕ) → LooksLike (run.state time) (behavior time)
+
+mod _ {source : Source} {may_hang : HangingCalls} where
+  -- While the process is starting, threads' machine takes no steps.
+  one-later : (behavior : Behavior) → behavior 0 ≡ nothing
+      → HasFairRun source may_hang (λ time. behavior (suc time))
+      → HasFairRun source may_hang behavior
+  one-later behavior quiet given = record {
+    processor = given.processor;
+    it = given.it;
+    run = record {
+      state = elim [ zero ↦ given.run.state 0 | suc time ↦ given.run.state time ];
+      labels = elim [ zero ↦ [] | suc time ↦ given.run.labels time ];
+      steps = elim [ zero ↦ ProcessSteps.stays | suc time ↦ given.run.steps time ];
+      to_threads = λ id now.
+          let (later, order, heard) = given.run.to_threads id now in (suc later, omega order, heard);
+      to_stores = λ id now.
+          let (later, order, heard) = given.run.to_stores id now in (suc later, omega order, heard);
+    };
+    starts = given.starts;
+    looks = elim [
+      | zero ↦ subst (λ now. LooksLike now (behavior 0)) (sym given.starts)
+          (subst (LooksLike given.it.first) (sym quiet) given.it.shows_nothing)
+      | suc time ↦ given.looks time
+    ];
+  }
+
+  fair-run : {p : Process} (state : ℕ → Process) → ((time : ℕ) → Moves state time) → IsFairly may_hang state
+      → ((time : ℕ) → (state time).killed ≡ false)
+      → Starting source p → p ≡ state 0
+      → HasFairRun source may_hang (λ time. snapshot (state time))
+  unfolding middle-run
+  fair-run state steps fair alive (Starting.begun {processor} it begins) is_start = record {
+    processor = processor;
+    it = it;
+    run = middle-run it may_hang state steps fair alive begins is_start;
+    starts = refl;
+    looks = λ time. (stands-at it may_hang state steps fair alive begins is_start time).looks;
+  }
+  fair-run state steps fair alive (Starting.starts fresh next) is_start = elim (steps 0) [
+    | inl step ↦ one-later (λ time. snapshot (state time)) (ap snapshot (sym is_start) ∙ fresh-shows fresh)
+        (fair-run (λ time. state (suc time)) (λ time. steps (suc time)) (λ time. fair (suc time)) (λ time. alive (suc time))
+          (next (state 1) (subst (λ p. Step p (state 1)) (sym is_start) step) (alive 1)) refl)
+    | inr (waits, _) ↦ absurd (rw fresh.is_running at (subst CanWait (sym is_start) waits))
+  ]
+
+-- ## The theorem
+
+shows-first : (source : Given.Source) {may_hang : HangingCalls} (behavior : Behavior) (seen : Snapshot)
+    → behavior 0 ≡ seen
+    → Given.Allows source may_hang behavior
+    → MayShow source seen
+shows-first source _ _ same allowed = ∥∥₁_map allowed λ it. (it.run, it.clock 0, it.starts,
+    subst (Given.Explains source it.run (it.clock 0)) same (it.explains 0))
+
+shows-no-more : {new : Source} {old : Given.Source} → StandsFor new old → (seen : Snapshot) → IsShown new seen
+    → MayShow old seen
+shows-no-more {new} {old} stands seen (run, time, at_start, explains) =
+    let (behavior, why, same) =
+      goes_on {source = new} stands.is_safe (λ _ _. true) run time seen at_start explains in
+    shows-first old behavior seen same (stands.allows_no_more _ behavior ∣ why ∣₁)
+
+-- `nothing_shown` is of a run of MIR that has yet to do anything, for the time before threads' machine starts.
+pub runs-as : {new : Source} {old : Given.Source} (may_hang : HangingCalls) (start : Process)
+    → StandsFor new old
+    → IsShown new nothing
+    → Starting new start
+    → RunsAs old may_hang start
+runs-as {new} {old} may_hang start stands nothing_shown starting =
+    let ends = λ (now : Process) (reached : Reachable start now).
+      reaches {source = new} nothing_shown reached.0 (Ongoing.early starting) reached.1 in
+    record {
+      is_defined = λ now reached. elim (ends now reached) [
+        | inl ongoing ↦ ongoing-defined ongoing
+        | inr (_, defined, _) ↦ defined
+      ];
+      is_explained = λ now reached. shows-no-more stands (snapshot now) (elim (ends now reached) [
+        | inl ongoing ↦ ongoing-shows nothing_shown ongoing
+        | inr (_, _, shown) ↦ shown
+      ]);
+      is_allowed = λ run fair unkilled.
+          let found = fair-run {source = new} {may_hang = may_hang} run.state run.steps fair
+              (λ time. not-true _ (unkilled time))
+              starting (sym run.starts) in
+          stands.allows_no_more may_hang _
+            (found.it.follows.is_allowed may_hang found.run (λ time. snapshot (run.state time)) found.starts found.looks);
+    }

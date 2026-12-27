@@ -1,0 +1,124 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the proofs about the runtime's routines take of a macOS program,** wherever the start has claimed its stack: its
+-- code, its settings, its two slots, and the kernel that knows the pieces.
+
+from Prim use grind_qf, omega
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.macos_hosted.specs.Kernel use Pieces
+from Rattle.macos_join.specs.Lemmas.Backed use
+    IsBacked, Place, build_at, cache_at, cached, code-image-has, code_image, layouts, symbols
+from Rattle.macos_join.specs.Lemmas.Prepared use knows-there
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, macos_has_kernel
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, image_of, is_fixed, linked_of, not_in_other_item, owns_slots, settings_bytes, settings_range, slots_range
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use has_byte_too, locals_bounds, settings_pass
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use holds_settings, settings_are_in_image, tables_fit
+from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+use RattleBehavior.Behavior
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use is_some
+from RattleThreads.Build use Build
+from std.Bool use false, false≢true, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same-byte : {whole : Option ℕ} {n : ℕ} (byte : Option ℕ)
+    → ((m : ℕ) → byte ≡ some m → whole ≡ some m)
+    → is_some byte ≡ true
+    → whole ≡ some n
+    → byte ≡ some n
+same-byte (some m) also _ is = sym (also m refl) ∙ is
+same-byte none _ never _ = absurd (false≢true never)
+
+none-there : (byte : Option ℕ) → (is_some byte ≡ true → ⊥) → byte ≡ none
+none-there none _ = refl
+none-there (some _) never = absurd (never refl)
+
+mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked source mapped) (pieces : Pieces) (stack_limit : ℕ)
+    (room : Range) (place : Place backed pieces stack_limit room) where
+  abbrev linked : Linked
+  linked = linked_of mapped
+
+  abbrev pub interface_at : Interface
+  interface_at = cached source mapped backed.interface (cache_at backed pieces stack_limit room place)
+
+  abbrev build : Build (processor_of program_chip (abi_for program_chip interface_at))
+  build = build_at backed pieces stack_limit room place
+
+  abbrev image : Image
+  image = build.host.image
+
+  -- ## Its code
+
+  pub has-code : HasCode image linked
+  has-code address n found =
+      let same = (layouts backed pieces stack_limit room).has_same_code place in
+      let in_image = code-image-has mapped (symbols backed pieces stack_limit room) address n found in
+      grind_qf only (in_image, ap (λ (bytes : (address : ℕ) → Option ℕ). bytes address) same.bytes,
+        ap (λ (part : Range). in_range part address) (backed.same_range place.0 place.1.is_space))
+
+  abbrev pub supplied : Knows (code_image mapped (symbols backed pieces stack_limit room)) linked pieces
+      → Supplied program_chip interface_at linked build
+  supplied knows =
+      let same = (layouts backed pieces stack_limit room).has_same_code place in
+      let knows_here : Knows image linked pieces =
+        knows-there same.bytes (backed.same_range place.0 place.1.is_space) knows in
+      record {
+        follows = arm64_follows;
+        kernel = macos_has_kernel {abi = abi_for program_chip interface_at} {image = image} {linked = linked} pieces knows_here;
+        is_for_target = backed.is_for_target;
+        has_code = has-code;
+        entry = λ routine has. backed.has_entry place.0 place.1.is_space routine has;
+      }
+
+  -- ## Its settings and slots
+
+  settings-there : (address : ℕ)
+      → in_range (settings_range mapped) address ≡ true
+      → image.bytes address ≡ some (settings_bytes mapped place.0 address)
+  settings-there address inside =
+      same-byte (image.bytes address) ((backed.is_part place.0 place.1.is_space).bytes address)
+        (backed.has_settings place.0 place.1.is_space address inside)
+        (settings_are_in_image mapped place.0 (symbols backed pieces stack_limit room) address inside)
+
+  -- The program changes them, so the image can't have them.
+  slots-free : (address : ℕ) → in_range (slots_range mapped) address ≡ true → image.bytes address ≡ none
+  slots-free address inside =
+      let outside : in_range (settings_range mapped) address ≡ false = grind_qf only inside in
+      let not_fixed =
+        not_in_other_item mapped is_fixed (owns_slots mapped address inside) (ap is_fixed mapped.has_settings.1.1) in
+      let has_none : is_some ((image_of mapped place.0 (symbols backed pieces stack_limit room)).bytes address) ≡ false =
+        rw (not_fixed, outside) refl in
+      none-there (image.bytes address) λ found.
+        false≢true (sym has_none ∙ has_byte_too (backed.is_part place.0 place.1.is_space) address found)
+
+  pub has-regions : reserved_stack source.program < 2 ^ 31 → HasRegions linked build
+  has-regions is_small = record {
+    has_locals = omega only (locals_bounds mapped);
+    reserve_fits = is_small;
+    least_region_size = omega;
+    default_size = place.0.stack_size;
+    has_default_size =
+        (record {
+          each = λ address above below. ap is_some (settings-there address (grind_qf only (above, below)));
+          is_low = omega only (settings_pass mapped).0.is_low;
+        },
+          λ bytes has_image.
+            (holds_settings mapped place.0 place.1.is_space bytes
+              λ address inside. has_image.1 address _ (settings-there address inside)).2);
+    region_size = refl;
+    has_slots =
+        let fit = tables_fit mapped place.0 place.1.is_space in
+        (refl, omega only (place.1.is_space.has_tables, fit), omega only (place.1.is_space.has_tables, fit));
+    slots_are_free = λ address inside. slots-free address inside;
+  }

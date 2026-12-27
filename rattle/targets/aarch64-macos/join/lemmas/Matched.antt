@@ -1,0 +1,338 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where threads' machine starts, the process matches it:** the runtime has copied the arguments, and is about to record
+-- where they are. All of it follows from what macOS promises of a started process, and from the copy.
+
+from MacosProcess.Loading use end_of as segments_end, first_stack_room
+from MacosProcess.Process use Process, can_execute, can_read, can_write, in_system, page_bytes, running
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Image use HasSegments
+from Rattle.assembler.specs.Follows use HasCode, HasImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.link.specs.Memory use rights_of
+from Rattle.macos_hosted.specs.Kernel use Pieces
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
+from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own
+from Rattle.macos_hosted.specs.Start use stack_start
+from Rattle.macos_join.specs.Lemmas.Backed use
+    code-image-has, code_and_table, first_host, image-cases, loaded_first, no_space, table_page, written_first
+from Rattle.macos_join.specs.Lemmas.First use first-is-new, first_with
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, program_chip, room_start
+from Rattle.macos_join.specs.Lemmas.Runs use IsFresh
+from Rattle.macos_join.specs.Lemmas.Segments use
+    code-page, code-placed, image-reads, stack-reads, stack-writes, table-page, table_start, writes-there
+from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, mapped_of, stack_is_beyond
+from Rattle.object.specs.Object use symbol_of
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstImage use text_is_held
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, has_item, image_end, in_an_item, is_from_file, is_present, item_is_inside, linked_of, may_be_written, text_range,
+    which_item
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use file_is_below, writable_is_present
+from RattleBehavior.Budget use Resource
+from RattleFunction.Processor use Routine
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleThreads.Machine use Host
+from std.Bool use false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (own : MacosProgram) where
+  abbrev p : Process
+  p = own.first
+
+  abbrev mapped : Mapped
+  mapped = mapped_of own
+
+  abbrev base : ℕ
+  base = own.loaded.image.base
+
+  -- Where the image ends and the table of macOS's functions starts.
+  abbrev table : ℕ
+  table = table_start own.loaded
+
+  abbrev list : ℕ
+  list = own.copied.list
+
+  abbrev segments :
+      HasSegments own.objects p (2 ^ 32 + own.starts.slide) (segments_end own.starts.executable.segments + own.starts.slide)
+        own.loaded.image
+  segments = own.loaded.has_segments
+
+  same-table : image_end mapped ≡ table
+  same-table = refl
+
+  -- The image with its table lies below dyld's stack.
+  is-below : table + page_bytes ≤ stack_start p
+  is-below = stack_is_beyond own
+
+  -- ## Where each byte is that was loaded
+
+  -- In the image or its table, or among the copied strings.
+  abbrev IsPlaced : (a : ℕ) → Type 0
+  IsPlaced a = ((base ≤ a) × (a < table + page_bytes)) ⊎ ((list ≤ a) × (a < p.registers.sp))
+
+  item-above : (a : ℕ) → in_an_item mapped (λ _. true) a ≡ true → base ≤ a
+  item-above a found = omega only (which_item mapped (λ _. true) a found).1.is_inside
+
+  file-placed : (a : ℕ) → is_from_file mapped a ≡ true → (base ≤ a) × (a < table)
+  file-placed a from_file =
+      let above : base ≤ a = grind_qf only (from_file, item-above a) in
+      (above, omega only (file_is_below mapped a from_file, same-table))
+
+  is-placed : (a : ℕ) → loaded_first mapped a ≡ true → IsPlaced a
+  is-placed a loaded =
+      let text = own.loaded.image.has_text in
+      grind_qf only
+        (loaded, file-placed a, same-table, text.is_in_range, own.loaded.image.has_bounds.has_locals, own.copied.ends,
+          own.copied.are_texts)
+
+  -- ## Rights
+
+  list-above : stack_start p + first_stack_room ≤ list
+  list-above = own.copied.has_room
+
+  list-below : list < p.stack_top
+  list-below = omega only (own.copied.ends, own.copied.are_texts, own.starts.dyld_stack)
+
+  loaded-reads : (a : ℕ) → loaded_first mapped a ≡ true → can_read p.pages a ≡ true
+  loaded-reads a loaded = elim (is-placed a loaded) [
+    | inl (above, below) ↦
+        let either : (a < table) ⊎ (table ≤ a) = omega in
+        elim either [
+          | inl inside ↦ image-reads own.loaded a above inside
+          | inr after ↦ (table-page own.loaded a after below).1
+        ]
+    | inr (above, below) ↦
+        stack-reads own.starts a (omega only (above, list-above)) (omega only (below, own.starts.dyld_stack))
+  ]
+
+  -- A variable's page may be written, since its item says so.
+  item-writes : (a : ℕ) → in_an_item mapped (λ it. (rights_of it).may_write) a ≡ true → can_write p.pages a ≡ true
+  item-writes a found =
+      let (it, owns, may) = which_item mapped (λ it. (rights_of it).may_write) a found in
+      let start = mapped.program.base + mapped.program.offset (symbol_of it) in
+      let item = has_item mapped owns.is_item in
+      let page = (item.has_bytes.1 (a - start) (omega only (owns.is_inside, item.has_size))).1 in
+      let same : start + (a - start) ≡ a = omega only owns.is_inside in
+      subst (λ (b : ℕ). can_write p.pages b ≡ true) same
+        (writes-there {pages = p.pages} {address = start + (a - start)} page ∙ may)
+
+  variable-writes : (a : ℕ) → segments.code_end ≤ a → a < table → can_write p.pages a ≡ true
+  variable-writes a above below =
+      writes-there {pages = p.pages} {address = a} (segments.variables_rights a above below)
+
+  written-writes : (a : ℕ) → written_first mapped a ≡ true → can_write p.pages a ≡ true
+  written-writes a written =
+      let cache = own.loaded.image.has_cache in
+      let bounds = own.loaded.image.has_bounds in
+      grind_qf only
+        (written, item-writes a, variable-writes a, segments.has_variables, cache.is_in_range, bounds.has_locals)
+
+  pub written-loaded : (a : ℕ) → written_first mapped a ≡ true → loaded_first mapped a ≡ true
+  written-loaded a written = grind_qf only (written, writable_is_present mapped a)
+
+  -- ## The image
+
+  not-above : (a : ℕ) → a < table → in_range mapped.also_written a ≡ false
+  not-above a below = grind_qf only (below, is-below, copy_is_placed own)
+
+  text-loaded : (a : ℕ) → in_range (text_range mapped) a ≡ true → loaded_first mapped a ≡ true
+  text-loaded a inside = grind_qf only (inside, not-above a (code-placed own.loaded a inside).3)
+
+  -- What the thread may write lies in the image.
+  written-below : (a : ℕ) → written_first mapped a ≡ true → a < table
+  written-below a written =
+      let of_item : in_an_item mapped (λ it. (rights_of it).may_write) a ≡ true → a < table =
+        λ found.
+          let owns = (which_item mapped (λ it. (rights_of it).may_write) a found).1 in
+          omega only (owns.is_inside, item_is_inside mapped owns.is_item, same-table) in
+      grind_qf only
+        (written, of_item, own.loaded.image.has_cache.is_in_range, own.loaded.image.has_bounds.has_locals)
+
+  abbrev IsKept : (a x : ℕ) → Type 0
+  IsKept a x =
+      (own.process.bytes a ≡ x) × (loaded_first mapped a ≡ true) × (written_first mapped a ≡ false)
+      × (can_write p.pages a ≡ false)
+
+  code-kept : (a x : ℕ) → in_range (text_range mapped) a ≡ true → (linked_of mapped).text a ≡ some x → IsKept a x
+  code-kept a x inside found =
+      let (byte, _, unwritable, _) = text_is_held mapped no_space (λ _. none) a x found in
+      (byte, text-loaded a inside, grind_qf only unwritable, (code-page own.loaded a inside).1)
+
+  table-kept : (a : ℕ) → in_range (table_page mapped) a ≡ true → IsKept a (own.process.bytes a)
+  table-kept a inside =
+      let placed : (table ≤ a) × (a < table + page_bytes) = grind_qf only (inside, same-table) in
+      let never : ¬ (written_first mapped a ≡ true) = λ written. omega only (written-below a written, placed) in
+      (refl, grind_qf only inside, grind_qf only never, (table-page own.loaded a placed.0 placed.1).0)
+
+  image-kept : (a x : ℕ) → code_and_table mapped a ≡ some x → IsKept a x
+  image-kept a x found = elim (image-cases mapped a x found) [
+    | inl (inside, there) ↦ code-kept a x inside there
+    | inr (inside, is) ↦ subst (IsKept a) is (table-kept a inside)
+  ]
+
+  -- ## Threads' machine and the process
+
+  -- What the claim can give: from dyld's stack's start up to the page that nothing may touch.
+  abbrev pub room_first : Range
+  room_first = range (stack_start p) (claimed_top list - stack_start p)
+
+  mod _ {abi : Abi program_chip} (symbol_for : Routine → Option Symbol) (pieces : Pieces) where
+    abbrev pub host_first : Host (processor_of program_chip abi)
+    host_first = first_host mapped symbol_for pieces p.stack_limit.0 room_first
+
+    -- ## What the start's proof takes of the host
+
+    pub first-has-code : HasCode host_first.image (linked_of mapped)
+    first-has-code = code-image-has mapped symbol_for
+
+    pub first-holds : HasImage host_first.image own.process.bytes
+    first-holds a x found = (image-kept a x found).0
+
+    pub first-is-fixed : (a x : ℕ) → host_first.image.bytes a ≡ some x
+        → (host_first.is_loaded a ≡ true) × (host_first.is_loaded_writable a ≡ false)
+    first-is-fixed a x found = let kept = image-kept a x found in (kept.1, kept.2)
+
+    pub first-loads : (a : ℕ) → is_present mapped a && not (in_range mapped.also_written a) ≡ true
+        → host_first.is_loaded a ≡ true
+    first-loads _ present = grind_qf only present
+
+    pub first-writes : (a : ℕ) → may_be_written mapped a && not (in_range mapped.also_written a) ≡ true
+        → host_first.is_loaded_writable a ≡ true
+    first-writes _ may = may
+
+    -- ## The match
+
+    mod _ (small : p.frame_room + 128 ≤ 32768) where
+      -- The process, with its registers and memory as the copy left them.
+      abbrev now : Process
+      now = record p { registers = own.process.registers; bytes = own.process.bytes; blocks_traps = false; activity = running }
+
+      sp-is : own.process.registers.sp % 2 ^ 64 ≡ list
+      sp-is = omega only (own.copied.is_list, list-below, own.starts.dyld_stack)
+
+      is-free : (a : ℕ) → stack_start p ≤ a → a < list → loaded_first mapped a ≡ false
+      is-free a above below =
+          let never : ¬ (loaded_first mapped a ≡ true) = λ loaded.
+            elim (is-placed a loaded) [
+              | inl inside ↦ omega only (inside, is-below, above)
+              | inr after ↦ omega only (after, below)
+            ] in
+          grind_qf only never
+
+      can-claim : CanClaim host_first now.frame_room now.pages now.system now.registers.sp
+      can-claim =
+          let stack = own.starts.dyld_stack in
+          let sp = own.copied.is_list in
+          record {
+            is_low = omega only (sp, list-below, stack);
+            starts_a_page = omega only stack;
+            is_deep = omega only (sp, list-above);
+            is_below_page =
+                let placed = copy_is_placed own in
+                let ends : end_of room_first ≡ claimed_top list = omega only (placed, list-above) in
+                ends ∙ ap claimed_top (sym sp);
+            has_room = small;
+            is_free = λ a above below.
+                let under : a < list = omega only (below, sp) in
+                let can = stack-reads own.starts a above (omega only (under, list-below)) in
+                (is-free a above under, stack-writes own.starts a above (omega only (under, list-below)), can, read-own own.starts a can);
+          }
+
+      off-room : (a : ℕ) → loaded_first mapped a ≡ true → (a < room_start now) ⊎ (now.registers.sp % 2 ^ 64 ≤ a)
+      off-room a loaded = elim (is-placed a loaded) [
+        | inl inside ↦ inl (omega only (inside, is-below, list-above, sp-is, small))
+        | inr after ↦ inr (omega only (after, sp-is))
+      ]
+
+      is-low : (a : ℕ) → loaded_first mapped a ≡ true → a + 1 < 2 ^ 47
+      is-low a loaded = elim (is-placed a loaded) [
+        | inl inside ↦ omega only (inside, is-below, own.starts.dyld_stack)
+        | inr after ↦ omega only (after, own.starts.dyld_stack)
+      ]
+
+      code-runs : (a : ℕ) → in_range (text_range mapped) a ≡ true
+          → (can_execute p.pages a ≡ true) × (in_system p a ≡ false) × (p.bound a ≡ none) × (a < 2 ^ 47)
+      code-runs a inside =
+          let loaded = text-loaded a inside in
+          let own_page = read-own own.starts a (loaded-reads a loaded) in
+          let unbound : p.bound a ≡ none =
+            none-if (p.bound a) λ callee bound. false≢true (sym own_page ∙ own.starts.bound_system a callee bound) in
+          ((code-page own.loaded a inside).0, own_page, unbound, omega only (is-low a loaded))
+
+      is-fresh : IsFresh now
+      is-fresh =
+          let (_, alive, trace, mapped, unmappings, refused, _) = own.starts.is_new in
+          record {
+            is_running = refl;
+            is_alive = alive;
+            trace = trace;
+            mapped = mapped;
+            unmappings = unmappings;
+            refused = refused;
+          }
+
+      matches-now : Matches host_first p.bound (first_with own.process.registers own.process.bytes) now
+      matches-now =
+          let known : (a : ℕ) → loaded_first mapped a || false ≡ true → loaded_first mapped a ≡ true =
+            λ a is. grind_qf only is in
+          let known_writable : (a : ℕ) → written_first mapped a || false ≡ true → written_first mapped a ≡ true =
+            λ a is. grind_qf only is in
+          let limit : p.stack_limit ≡ own.launch.stack_limit = own.starts.has_limit in
+          record {
+            ready = refl;
+            alone = (first-is-new {abi = abi} own.process.registers own.process.bytes).no_others;
+            drained = λ _. refl;
+            goes_on = refl;
+            none_leaving = λ _. refl;
+            is_running = refl;
+            is_alive = is-fresh.is_alive;
+            trace = sym is-fresh.trace;
+            ledger = record {
+              asked = elim [
+                | Resource.mapped_bytes ↦ omega only is-fresh.mapped
+                | Resource.unmappings ↦ omega only is-fresh.unmappings
+                | Resource.new_threads ↦ omega
+              ];
+              refused_maps = λ _. omega;
+              refused_threads = omega;
+            };
+            bytes = λ _ _. refl;
+            holds_bytes = own.copied.holds_bytes;
+            readable = λ a is. loaded-reads a (known a is);
+            writable = λ a is. written-writes a (known_writable a is);
+            writable_loaded = written-loaded;
+            low = λ a is. is-low a (known a is);
+            apart = λ a is. read-own own.starts a (loaded-reads a (known a is));
+            off_room = λ a is. off-room a (known a is);
+            loaded_unmapped = λ _ _. refl;
+            can_unmap = λ _ never. absurd (false≢true never);
+            image = λ a x found.
+                let (byte, loaded, unwritable, no_writes) = image-kept a x found in
+                (byte, loaded, grind_qf only unwritable, no_writes);
+            code = code-runs;
+            code_is_loaded = text-loaded;
+            room = λ a above below.
+                let after : stack_start p ≤ a = omega only (above, sp-is, list-above, small) in
+                let before : a < p.stack_top = omega only (below, sp-is, list-below) in
+                let can = stack-reads own.starts a after before in
+                (stack-writes own.starts a after before, can, read-own own.starts a can);
+            deep = (omega only (sp-is, list-above, small), omega only (sp-is, list-below, own.starts.dyld_stack));
+            sp_aligned = omega only (own.copied.is_list, own.copied.is_aligned);
+            errno_word = (own.starts.errno_word.0, own.starts.errno_apart, own.starts.errno_word.1);
+            unclaimed = λ _. can-claim;
+            binds = refl;
+            takes_traps = refl;
+            ignores_pipes = λ never. absurd (false≢true never);
+            limit =
+                (refl, omega only (ap (λ (both : ℕ × ℕ). both.0) limit, own.starts.limits_words),
+                  omega only (ap (λ (both : ℕ × ℕ). both.1) limit, own.starts.limits_words));
+          }
+
+      -- **The first match.**
+      pub first-matches : Matches host_first p.bound (first_with own.process.registers own.process.bytes) own.process
+      first-matches =
+          subst (Matches host_first p.bound (first_with own.process.registers own.process.bytes)) (sym own.copied.same) matches-now

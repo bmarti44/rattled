@@ -1,0 +1,164 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Small things for all pieces: what one owes where its service starts, and that no piece is done at its first word.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Activity, Callee, Process, Step, running_with
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns
+from Rattle.macos_hosted.specs.Lemmas.Telling use ignoring
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Stands
+from Rattle.macos_join.specs.Lemmas.Relation use IsWithin, Matches, is_known, program_chip, room_start
+from Rattle.macos_join.specs.Lemmas.Returning use stays-absent
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use only_if
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Service, found_in
+from RattleThreads.Machine use Host, Phase, Process as Middle, Task
+from RattleThreads.Runs use IsSound
+from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Of tests and lists
+
+pub not-false : (b : Bool) → not b ≡ true → b ≡ false
+not-false true never = absurd (false≢true never)
+not-false false _ = refl
+
+pub inside : (start size a : ℕ) → start ≤ a → a < start + size → in_range (range start size) a ≡ true
+inside start size a above below = (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below)
+
+pub if-passed : {A : Type 0} (test : Bool) (one other : A) → only_if test one ≡ some other → (test ≡ true) × (one ≡ other)
+if-passed true one other same = (refl, some-injective _ _ same)
+if-passed false one other never = absurd (none-ne-some other never)
+
+pub length-after : {A : Type 0} (xs : List A) (x : A) → length (xs ++ [ x ]) ≡ length xs + 1
+length-after [] x = refl
+length-after (first ∷ rest) x = omega only (length-after rest x)
+
+-- ## Of a run
+
+-- Where a run neither stops nor has a first state beside it, there is none.
+pub not-yet : {Along Then : Process → Type 0} {p : Process}
+    → p.killed ≡ false → (Along p → ⊥) → (Then p → ⊥) → ProcRuns Along Then p → ⊥
+not-yet _ _ ends (ProcRuns.arrives here) = ends here
+not-yet alive _ _ (ProcRuns.killed dead) = false≢true (sym alive ∙ dead)
+not-yet _ along _ (ProcRuns.advances now _ _) = along now
+
+-- A block moves the program counter.
+pub moved-on : (block : Block) {s : Registers} {result : ℤ} → Resumes (Piece.block block) s result s → ⊥
+moved-on Block.map done = omega (done.answers.0)
+moved-on Block.unmap done = omega (done.answers.0)
+moved-on Block.wait done = omega (done.answers.0)
+moved-on Block.wait_at_most done = omega (done.answers.0)
+moved-on Block.wake_one done = omega (done.answers.0)
+moved-on Block.wake_all done = omega (done.answers.0)
+moved-on (Block.yield _) done = omega (done.answers.0)
+moved-on Block.limit done = omega (done.answers.0)
+moved-on Block.ignore done = omega (done.answers.0)
+moved-on Block.report done = omega (done.answers.0)
+moved-on Block.exit done = done.answers
+
+abbrev pub goes_on_now : Activity → Bool
+goes_on_now = elim [ Activity.running ↦ true | _ ↦ false ]
+
+-- Both go on, and show the same.
+pub stands-in : {abi : Abi program_chip} (state : Middle (processor_of program_chip abi)) (q : Process)
+    → state.ended ≡ none
+    → ((n : ℕ) → state.tasks (suc n) ≡ Task.absent)
+    → ((id : ThreadId) → state.memory.buffers id ≡ [])
+    → q.activity ≡ Activity.running
+    → q.killed ≡ false
+    → state.trace ≡ q.trace
+    → IsWithin q state
+    → Stands state q
+stands-in state q goes_on alone drained is_running is_alive trace ledger = record {
+  looks = record {
+    status = rw is_running goes_on;
+    trace = trace;
+    asked = ledger.asked;
+    refused_maps = ledger.refused_maps;
+    refused_threads = ledger.refused_threads;
+  };
+  is_defined = λ never. false≢true (ap goes_on_now (sym never ∙ is_running));
+  is_alive = is_alive;
+  alone = alone;
+  drained = drained;
+  waits = λ _ waits. absurd (rw is_running at waits);
+}
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- **What a piece owes for the service that starts at `p`.**
+  abbrev pub Owes : Service → Type 0
+  Owes service =
+      host.kernel.service_at p.registers ≡ some service
+      → IsSound host (entered now p service) 0
+      → (q : Process) → Step p q → q.killed ≡ false → Advances host (Matches host bound) now q
+
+  -- A service with a test in front of it.
+  pub if-asked : (test : Bool) (one service : Service)
+      → only_if test one ≡ some service → (test ≡ true → Owes one) → Owes service
+  if-asked test one service same owes =
+      let (passed, is) = if-passed test one service same in subst Owes is (owes passed)
+
+  -- What the process does that threads' machine doesn't see, while its thread waits at the service.
+  pub waits-beside : (service : Service) (q : Process)
+      → q.activity ≡ Activity.running → q.killed ≡ false → now.trace ≡ q.trace → IsWithin q now
+      → Stands (entered now p service) q
+  waits-beside service q is_running is_alive trace ledger =
+      stands-in (entered now p service) q it.goes_on
+        (stays-absent now.tasks (Task.in_kernel p.registers (found_in (seen_by now.memory 0) service) Phase.entered) it.alone)
+        it.drained is_running is_alive trace
+        (record { asked = ledger.asked; refused_maps = ledger.refused_maps; refused_threads = ledger.refused_threads })
+
+  pub ignoring-stands : (service : Service) (registers : Registers) (bytes : Bytes)
+      → Stands (entered now p service) (running_with (ignoring p) registers bytes)
+  ignoring-stands service registers bytes =
+      waits-beside service (running_with (ignoring p) registers bytes) refl it.is_alive it.trace
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+
+  -- A range of the program's is on one side of the room below SP.
+  pub off-the-room : (start size : ℕ) → 0 < size
+      → ((a : ℕ) → start ≤ a → a < start + size → is_known host now a ≡ true)
+      → (start + size ≤ room_start p) ⊎ (p.registers.sp % 2 ^ 64 ≤ start)
+  off-the-room start size some_bytes known =
+      cond-split (leb (p.registers.sp % 2 ^ 64) start)
+        (λ above. inr ((leb-eq-true_iff _ _).0 above))
+        (λ under.
+          let begins : start < p.registers.sp % 2 ^ 64 = (leb-eq-false_iff _ _).0 under in
+          cond-split (leb (start + size) (room_start p))
+            (λ below. inl ((leb-eq-true_iff _ _).0 below))
+            (λ over.
+              let reaches : room_start p < start + size = (leb-eq-false_iff _ _).0 over in
+              cond-split (ltb start (room_start p))
+                (λ before.
+                  let first : start < room_start p = (ltb-eq-true_iff _ _).0 before in
+                  elim (it.off_room (room_start p) (known (room_start p) (omega first) reaches)) [
+                    | inl never ↦ absurd (omega never)
+                    | inr never ↦ absurd (omega (never, it.deep.0))
+                  ])
+                (λ inside.
+                  let first : room_start p ≤ start = (ltb-eq-false_iff _ _).0 inside in
+                  elim (it.off_room start (known start omega (omega some_bytes))) [
+                    | inl never ↦ absurd (omega (never, first))
+                    | inr never ↦ absurd (omega (never, begins))
+                  ])))

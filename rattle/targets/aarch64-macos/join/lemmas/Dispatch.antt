@@ -1,0 +1,155 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **All pieces of the runtime do for the process what the kernel does in the machine with threads:** `PiecesFollow`, for the
+-- list of a linked program's pieces.
+--
+-- The list says which piece starts at an address, and what is known of it there. `FollowsSource.is_sound` says of each state
+-- that the thread asks only what it may, and that is what the functions of macOS need.
+
+from Arm64.State use Registers
+from MacosProcess.Process use Callee, Process, Step
+from Prim.Native.Nat use ℕ, ◌%◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces, Resumes, ResumesAt, macos_host, service_of
+from Rattle.macos_hosted.specs.Services use Block, rdi, service_of_block
+from Rattle.macos_hosted.specs.Transfers use transfer_asked
+from Rattle.macos_join.specs.Lemmas.Agree use or-right
+from Rattle.macos_join.specs.Lemmas.Beside use Advances
+from Rattle.macos_join.specs.Lemmas.Calling use exit-follows, row-follows
+from Rattle.macos_join.specs.Lemmas.Claims use owes-claim
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt, IsBlockAt, IsRowAt
+from Rattle.macos_join.specs.Lemmas.Map use Entry
+from Rattle.macos_join.specs.Lemmas.Message use owes-report
+from Rattle.macos_join.specs.Lemmas.OneBlock use
+    owes-exit, owes-ignore, owes-limit, owes-wait, owes-wait-at-most, owes-wake-all, owes-wake-one, owes-yield
+from Rattle.macos_join.specs.Lemmas.Owing use Owes, if-asked
+from Rattle.macos_join.specs.Lemmas.Pages use owes-map, owes-unmap
+from Rattle.macos_join.specs.Lemmas.Pieces use PiecesFollow
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, program_chip
+from Rattle.macos_join.specs.Lemmas.Returning use Takes, or-left
+from Rattle.macos_join.specs.Lemmas.Runs use steps-append
+from Rattle.macos_join.specs.Lemmas.TheMap use Known, is-known, the_pieces
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from Rattle.macos_join.specs.Lemmas.Traps use IsTrap, trap-follows
+from RattleBehavior.Behavior use exited
+from RattleFunction.Processor use Image
+from RattleInstances.Behavior use Source
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use bind
+from RattleMacos.SystemCalls use macos_calls
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Service, Transfer, ends_process, finds_transfer, in_lent, in_ranges
+from RattleThreads.Machine use Host, Label, Process as Middle, ProcessStep, UserStep
+from RattleThreads.Runs use FollowsSource, ProcessSteps
+from std.Bool use Bool, false
+from std.List use List, [], ◌++◌, ◌∷◌
+use std.Option
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Where the map has a piece, that piece says how the thread goes on.
+resumes-there : (pieces : Pieces) (piece : Piece) (before : Registers) (result : ℤ) (after : Registers)
+    → pieces before.pc ≡ some piece → Resumes piece before result after → ResumesAt pieces before result after
+resumes-there pieces piece before result after found resumes = rw found resumes
+
+service-there : (pieces : Pieces) (piece : Piece) (s : Registers) → pieces s.pc ≡ some piece
+    → bind (pieces s.pc) (λ own. service_of own s) ≡ service_of piece s
+service-there pieces piece s found = ap (λ (own : Option Piece). bind own λ it. service_of it s) found
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- One more step takes threads' thread into the kernel.
+  pub enters-kernel : (service : Service) → host.kernel.service_at p.registers ≡ some service
+      → ProcessSteps host now (Label.advancing 0 ∷ []) (entered now p service)
+  enters-kernel service asks =
+      ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_user it.ready (UserStep.enters asks)) ProcessSteps.stays
+
+  -- A service without a test.
+  is-asked : (one service : Service) → some one ≡ some service → Owes it one → Owes it service
+  is-asked one service same owes = subst (Owes it) (some-injective _ _ same) owes
+
+  block-owes : host.system_calls ≡ macos_calls
+      → (block : Block) → IsBlockAt host.image bound p.registers.pc block → Takes it block
+      → (service : Service) → service_of_block block p.registers ≡ some service → Owes it service
+  block-owes _ Block.map here takes service same = if-asked it _ _ service same (owes-map it here takes)
+  block-owes _ Block.unmap here takes service same = if-asked it _ _ service same (owes-unmap it here takes)
+  block-owes _ Block.wait here takes service same = if-asked it _ _ service same (owes-wait it here takes)
+  block-owes _ Block.wait_at_most here takes service same = if-asked it _ _ service same (λ _. owes-wait-at-most it here takes)
+  block-owes _ Block.wake_one here takes service same = if-asked it _ _ service same (λ _. owes-wake-one it here takes)
+  block-owes _ Block.wake_all here takes service same = if-asked it _ _ service same (λ _. owes-wake-all it here takes)
+  block-owes _ (Block.yield answer) here takes service same = is-asked _ service same (owes-yield it answer here takes)
+  block-owes _ Block.limit here takes service same = if-asked it _ _ service same (owes-limit it here takes)
+  block-owes _ Block.ignore here takes service same = if-asked it _ _ service same (owes-ignore it here takes)
+  block-owes calls Block.report here takes service same = if-asked it _ _ service same (owes-report it here calls takes)
+  block-owes _ Block.exit here takes service same = is-asked _ service same (owes-exit it here)
+
+  row-owes : {name_at : (slot : ℕ) → String} (symbol : String) (form : ℕ) → host.system_calls ≡ macos_calls
+      → IsRowAt host.image bound name_at p.registers.pc symbol form
+      → ((result : ℤ) (to : Registers) → Resumes (Piece.row symbol form) p.registers result to
+        → host.kernel.Resumes p.registers result to)
+      → Owes it (finds_transfer (transfer_asked symbol form p.registers))
+  row-owes symbol form calls here takes asks sound q step alive =
+      let find = transfer_asked symbol form p.registers in
+      let own : Transfer = Option.get_or (find (seen_by now.memory 0))
+            (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none }) in
+      row-follows it symbol form here (sound.is_set_up own refl) calls takes asks own (sound.is_found p.registers own find refl asks)
+        (λ a sent. (sound.pins a (or-left _ _ sent)).is_mapped)
+        (λ a filled. (sound.fills a (or-right (in_lent own.lent a) (in_ranges own.filled a) filled)).is_mapped)
+        step alive
+
+  -- **Any piece that is where it is said to be.**
+  piece-owes : {name_at : (slot : ℕ) → String} {the_claim : Claim} (piece : Piece) → host.system_calls ≡ macos_calls
+      → IsAt host.image bound name_at host.stack_room the_claim p.registers.pc piece
+      → ((result : ℤ) (after : Registers) → Resumes piece p.registers result after → host.kernel.Resumes p.registers result after)
+      → (service : Service) → service_of piece p.registers ≡ some service → Owes it service
+  piece-owes _ calls (IsAt.block block here) takes service same = block-owes calls block here takes service same
+  piece-owes _ calls (IsAt.row symbol form here) takes service same =
+      is-asked _ service same (row-owes symbol form calls here takes)
+  piece-owes _ _ (IsAt.exits here) _ service same =
+      is-asked (ends_process (exited (rdi p.registers % 256))) service same
+        (λ asks _ _ step alive. exit-follows it here asks step alive)
+  piece-owes _ _ (IsAt.claims here) takes service same = if-asked it _ _ service same (owes-claim it here takes)
+  piece-owes _ _ (IsAt.panics word aligned) _ service same =
+      is-asked _ service same (λ asks _ _ step alive. trap-follows it IsTrap.panics word aligned asks step alive)
+  piece-owes _ _ (IsAt.overflows word aligned) _ service same =
+      is-asked _ service same (λ asks _ _ step alive. trap-follows it IsTrap.overflows word aligned asks step alive)
+
+mod _ {abi : Abi program_chip} (image : Image) (is_loaded is_loaded_writable : ℕ → Bool) (stack_limit : ℕ) (room : Range)
+    (bound : (address : ℕ) → Option Callee) (name_at : (slot : ℕ) → String) (the_claim : Claim)
+    (entries : List (Entry {Laid = Known image bound name_at room the_claim})) where
+  -- The machine with threads, for a program with these pieces.
+  abbrev pub pieces_there : Pieces
+  pieces_there = the_pieces image bound name_at room the_claim entries
+
+  abbrev pub join_host : Host (processor_of program_chip abi)
+  join_host = macos_host pieces_there image is_loaded is_loaded_writable stack_limit room
+
+  mod _ {source : Source} {first : Middle (processor_of program_chip abi)} (follows : FollowsSource join_host source first) where
+    with-piece : {labels : List Label} {now : Middle (processor_of program_chip abi)} {p q : Process}
+        → ProcessSteps join_host first labels now
+        → Matches join_host bound now p
+        → (service : Service)
+        → join_host.kernel.service_at p.registers ≡ some service
+        → (found : Option Piece) → pieces_there p.registers.pc ≡ found
+        → Step p q
+        → q.killed ≡ false
+        → Advances join_host (Matches join_host bound) now q
+    with-piece {p = p} _ _ service asks none nothing _ _ =
+        absurd (none-ne-some service
+          (sym (ap (λ (own : Option Piece). bind own λ it. service_of it p.registers) nothing) ∙ asks))
+    with-piece {labels} {now} {p} {q} before it service asks (some piece) found step alive =
+        piece-owes it piece refl (is-known image bound name_at room the_claim entries p.registers.pc piece found)
+          (λ result after. resumes-there pieces_there piece p.registers result after found) service
+          (sym (service-there pieces_there piece p.registers found) ∙ asks)
+          asks
+          (follows.is_sound (labels ++ [ Label.advancing 0 ]) (entered now p service)
+            (steps-append before (enters-kernel it service asks)) it.goes_on 0)
+          q step alive
+
+    -- **What `Pieces.all-follow` asks for.**
+    pub pieces-follow : PiecesFollow join_host bound first
+    pieces-follow labels now p q before it (service, asks) step alive =
+        with-piece before it service asks (pieces_there p.registers.pc) refl step alive

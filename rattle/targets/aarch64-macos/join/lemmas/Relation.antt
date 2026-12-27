@@ -1,0 +1,143 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has what our model asks for, such as which pages the thread may unmap, and the
+-- program's stack is on dyld's.
+
+-- When a macOS process and one of the machine with threads are the same process: between two instructions of the program, or
+-- at the start of a piece of the runtime.
+
+from MacosProcess.Process use
+    Activity, Callee, Pages, Process, can_execute, can_read, can_write, ledger_of, page_bytes
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Beside use Stands
+from RattleBehavior.Budget use Resource
+from RattleLanguage.Bytes use end_of, in_range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Process as Middle, Task
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The chip that the program's own instructions run on. They leave SP alone.
+abbrev pub program_chip : Chip
+program_chip = arm64_program
+
+-- The process asked for no more than threads' machine has counted, and was refused no less.
+pub record IsWithin {abi : Abi program_chip} (p : Process) (now : Middle (processor_of program_chip abi)) : Type 0 where
+  pub asked : (resource : Resource) → (ledger_of p).asked resource ≤ now.ledger.asked resource
+  pub refused_maps : (has_size : ℕ → Bool) → now.ledger.refused_maps has_size ≤ (ledger_of p).refused_maps has_size
+  pub refused_threads : now.ledger.refused_threads ≤ (ledger_of p).refused_threads
+
+-- The pieces save 128 bytes below SP, and call a function whose frame is below those.
+abbrev pub room_start : Process → ℕ
+room_start p = p.registers.sp % 2 ^ 64 - 128 - p.frame_room
+
+mod _ {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (now : Middle (processor_of program_chip abi)) where
+  -- The memory that the program may use: what was loaded, and what it mapped or claimed since.
+  abbrev pub is_known : (address : ℕ) → Bool
+  is_known a = host.is_loaded a || now.mapped a
+
+  abbrev pub is_known_writable : (address : ℕ) → Bool
+  is_known_writable a = host.is_loaded_writable a || now.mapped a
+
+-- Threads' machine starts once the arguments are copied, and nothing moves SP from then on. So the start shows this once, and
+-- each step up to the claim keeps it. The whole of dyld's stack below SP is the thread's to use, and none of it is known yet.
+-- The claim leaves its upper end to the system's functions, below a page that nothing may touch.
+pub record CanClaim {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (frame_room : ℕ)
+    (pages : Pages) (system : (page : ℕ) → Bool) (sp : ℕ) : Type 0 where
+  pub is_low : sp < 2 ^ 47
+  pub starts_a_page : host.stack_room.start % page_bytes ≡ 0
+  pub is_deep : host.stack_room.start + 65536 ≤ sp
+  pub is_below_page : end_of host.stack_room ≡ (sp - 32768) / page_bytes * page_bytes - page_bytes
+  pub has_room : frame_room + 128 ≤ 32768
+  pub is_free : (a : ℕ) → host.stack_room.start ≤ a → a < sp
+      → (host.is_loaded a ≡ false) × (can_write pages a ≡ true) × (can_read pages a ≡ true)
+        × (system (a / page_bytes) ≡ false)
+
+-- `bound` says which address is which of the system's functions, as dyld left it.
+mod _ {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (bound : (address : ℕ) → Option Callee)
+    (now : Middle (processor_of program_chip abi)) where
+  pub record Matches (p : Process) : Type 0 where
+    -- ## Threads' machine: one thread between two instructions, whose stores have all reached memory
+    pub ready : now.tasks 0 ≡ Task.ready p.registers
+    pub alone : (n : ℕ) → now.tasks (suc n) ≡ Task.absent
+    pub drained : (id : ThreadId) → now.memory.buffers id ≡ []
+    pub goes_on : now.ended ≡ none
+    pub none_leaving : (a : ℕ) → now.leaving a ≡ false  -- macOS discards no pages, so none waits to be unmapped
+
+    -- ## What both show
+    pub is_running : p.activity ≡ Activity.running
+    pub is_alive : p.killed ≡ false
+    pub trace : now.trace ≡ p.trace
+    pub ledger : IsWithin p now
+
+    -- ## The program's memory
+    pub bytes : (a : ℕ) → is_known host now a ≡ true → now.memory.ram a ≡ p.bytes a
+    pub holds_bytes : (a : ℕ) → p.bytes a < 256
+    pub readable : (a : ℕ) → is_known host now a ≡ true → can_read p.pages a ≡ true
+    pub writable : (a : ℕ) → is_known_writable host now a ≡ true → can_write p.pages a ≡ true
+    pub writable_loaded : (a : ℕ) → host.is_loaded_writable a ≡ true → host.is_loaded a ≡ true
+    -- Not even its last byte is the last below 2^47, since an access must end below that.
+    pub low : (a : ℕ) → is_known host now a ≡ true → a + 1 < 2 ^ 47
+    -- It is apart from the system's pages, so from `errno` too (`known-off-errno`), and from the room below SP where the
+    -- pieces work. The copied strings, which are loaded memory, lie above SP.
+    pub apart : (a : ℕ) → is_known host now a ≡ true → p.system (a / page_bytes) ≡ false
+    pub off_room : (a : ℕ) → is_known host now a ≡ true → (a < room_start p) ⊎ (p.registers.sp % 2 ^ 64 ≤ a)
+    -- So an unmap takes nothing that was loaded.
+    pub loaded_unmapped : (a : ℕ) → host.is_loaded a ≡ true → now.mapped a ≡ false
+    -- Only the program's stack is on pages that the thread didn't map itself.
+    pub can_unmap : (a : ℕ) → now.mapped a ≡ true → in_range now.main_stack a ≡ false → p.can_unmap (a / page_bytes) ≡ true
+
+    -- ## The image's code and constants
+    pub image : (a x : ℕ) → host.image.bytes a ≡ some x
+        → (p.bytes a ≡ x) × (host.is_loaded a ≡ true) × (is_known_writable host now a ≡ false) × (can_write p.pages a ≡ false)
+    -- The image is the whole linked program, the words of the pieces included.
+    pub code : (a : ℕ) → in_range host.image.code a ≡ true
+        → (can_execute p.pages a ≡ true) × (p.system (a / page_bytes) ≡ false) × (p.bound a ≡ none) × (a < 2 ^ 47)
+    pub code_is_loaded : (a : ℕ) → in_range host.image.code a ≡ true → host.is_loaded a ≡ true
+
+    -- ## Where the pieces work, on dyld's stack
+    pub room : (a : ℕ) → room_start p ≤ a → a < p.registers.sp % 2 ^ 64
+        → (can_write p.pages a ≡ true) × (can_read p.pages a ≡ true) × (p.system (a / page_bytes) ≡ false)
+    pub deep : (128 + p.frame_room < p.registers.sp % 2 ^ 64) × (p.registers.sp % 2 ^ 64 < 2 ^ 47)
+    pub sp_aligned : p.registers.sp % 16 ≡ 0
+    pub errno_word : (p.errno_at % 4 ≡ 0) × (p.system (p.errno_at / page_bytes) ≡ true) × (p.errno_at + 4 ≤ 2 ^ 47)
+    -- What the claim may still make the program's, and what the claim itself needs.
+    pub unclaimed : now.has_stack ≡ false → CanClaim host p.frame_room p.pages p.system p.registers.sp
+
+    -- ## What dyld has done
+    -- A row jumps to what its slot holds, and only this says that a call of the program's name is behind that address.
+    pub binds : p.bound ≡ bound
+
+    -- ## What the start has done
+    pub takes_traps : p.blocks_traps ≡ false  -- so a panic ends the process
+    pub ignores_pipes : now.is_set_up ≡ true → p.ignores_broken_pipes ≡ true  -- before the first call that could break one
+    pub limit : (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64) × (p.stack_limit.1 < 2 ^ 64)
+
+pub matches-stands : {abi : Abi program_chip} {host : Host (processor_of program_chip abi)}
+    {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process}
+    → Matches host bound now p
+    → Stands now p
+matches-stands {p = p} it = record {
+  looks = record {
+    status = rw it.is_running it.goes_on;
+    trace = it.trace;
+    asked = it.ledger.asked;
+    refused_maps = it.ledger.refused_maps;
+    refused_threads = it.ledger.refused_threads;
+  };
+  is_defined = λ never. false≢true (sym (ap is_undefined it.is_running) ∙ ap is_undefined never);
+  is_alive = it.is_alive;
+  alone = it.alone;
+  drained = it.drained;
+  waits = λ _ waits. absurd (rw it.is_running at waits);
+}
+  where
+    is_undefined : Activity → Bool
+    is_undefined = elim [ Activity.undefined ↦ true | _ ↦ false ]

@@ -1,0 +1,321 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **MIR's first memory for a launch, before the process has any copy of its arguments.** A start that finds no room for
+-- them gives up, and MIR explains that by a run too, whose first memory has the arguments' statics in it.
+--
+-- MIR ties the place of a static to nothing. So the program is laid out here at an address of our own, as the linker would
+-- let a loader do it, with the arguments above it. No process ever looks like this, and nothing here is about one.
+
+from MacosProcess.Loading use Launch, most_strings, strings_size
+from MacosProcess.Theorem use inputs_of, launched
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.link.specs.Internal.Elf use MapsImage, body_of
+from Rattle.link.specs.Internal.Layout use address_in
+from Rattle.link.specs.Internal.Sections use in_pages, size_in, start_of
+from Rattle.link.specs.Lemmas.Alignment use aligned_for_less
+from Rattle.link.specs.Lemmas.Program use has_image, has_image-places
+from Rattle.link.specs.Lemmas.Sections use start_of-first
+from Rattle.link.specs.Link use definitions_of
+from Rattle.link.specs.Loading use Rights
+from Rattle.link.specs.Memory use HasImage
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.link.specs.Types.SectionSizes use Sizes
+from Rattle.link.types use Bss, Data, Pointers, Rodata, Tables, Text, ThreadLocals, section-Section as Section
+from Rattle.linked.specs.Program use HoldsProgram
+from Rattle.macos_hosted.specs.Lemmas.Copied use same_size
+from Rattle.macos_hosted.specs.Lemmas.Start use strings-take
+from Rattle.macos_join.specs.Lemmas.Backed use no_space
+from Rattle.macos_join.specs.Lemmas.Following use HasMemory
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
+from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use LocalsEnd, Marker, Runtime, Start
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach, addresses_count, addresses_from
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory use has_first_memory
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
+from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use Spans
+from Rattle.runtime_routines.specs.Lemmas.Memory.Statics use HasStatics
+use Rattle.static_linking.specs.Lemmas.Values as Shared
+from Rattle.x64_refinement.specs.Convention use word_bytes
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use Shows, Status, is_deadlocked
+from RattleDenotation.Platform use Event
+from RattleInstances.Behavior use IsSafe
+from RattleInstances.Declaring use declaring
+from RattleInstances.Machine use no_steps
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use range
+from RattleLemmas.Lists use get_or_zero
+from RattleLinuxInputs.Inputs use input_bytes, terminated
+from RattleMachine.Machine use State, faulted, halted, start
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMemory.Result use undefined
+from RattleTarget.Target use page_size
+from native.Bool use ltb
+from native.List use get_or, get_or-eq_default, length, length-append
+from native.Nat use mod-lt
+from std.Bool use cond
+from std.HLevel use ⊥_prop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Numbers in a row
+
+words_held : (ram : ℕ → ℕ) (numbers : List ℕ) (start : ℕ)
+    → ((i : ℕ) → i < length numbers → (j : ℕ) → j < 8 → ram (start + 8 * i + j) ≡ word_bytes (get_or numbers i 0) j)
+    → HoldsEach 8 ram numbers start
+words_held _ [] _ _ = tt
+words_held ram (first ∷ rest) start same =
+    (λ j inside.
+        let here : start + j ≡ start + 8 * 0 + j = omega in
+        ap ram here ∙ same 0 (omega) j inside,
+      words_held ram rest (start + 8) λ i inside j within.
+        let onward : start + 8 + 8 * i + j ≡ start + 8 * suc i + j = omega in
+        ap ram onward ∙ same (suc i) (omega only inside) j within)
+
+bytes_held : (ram : ℕ → ℕ) (numbers : List ℕ) (start : ℕ)
+    → ((i : ℕ) → i < length numbers → ram (start + i) ≡ word_bytes (get_or numbers i 0) 0)
+    → HoldsEach 1 ram numbers start
+bytes_held _ [] _ _ = tt
+bytes_held ram (first ∷ rest) start same =
+    (λ j inside.
+        let is_first : j ≡ 0 = omega only inside in
+        ap (λ j. ram (start + j)) is_first ∙ same 0 (omega) ∙ ap (word_bytes first) (sym is_first),
+      bytes_held ram rest (start + 1) λ i inside.
+        let onward : start + 1 + i ≡ start + suc i = omega in
+        ap ram onward ∙ same (suc i) (omega only inside))
+
+is-byte : (word i : ℕ) → word_bytes word i < 256
+is-byte word i = mod-lt (word / 256 ^ i) {m = 256} (omega)
+
+-- ## The image
+
+-- Every section ends far below the arguments, since the linker takes no larger program.
+ends-low : (sizes : Sizes) (section : Section) → start_of sizes section + in_pages (size_in sizes section) ≤ 2 ^ 44
+ends-low sizes Pointers = omega sizes.fits
+ends-low sizes Rodata = omega sizes.fits
+ends-low sizes Text = omega sizes.fits
+ends-low sizes Data = omega sizes.fits
+ends-low sizes Bss = omega sizes.fits
+ends-low sizes Tables = omega sizes.fits
+ends-low sizes ThreadLocals = omega sizes.fits
+
+-- Any alignment that the linker takes divides this.
+abbrev base : ℕ
+base = 2 ^ 46
+
+abbrev lists_at : ℕ
+lists_at = 2 ^ 46 + 2 ^ 45
+
+abbrev strings_at : ℕ
+strings_at = lists_at + 2 ^ 21
+
+mod _ {given : Behavior.Source} {objects : List Object} (program : HoldsProgram given objects) (can_start : CanStart objects)
+    {file : List ℕ} (laid : LaidOut objects file) (are_bytes : (i : ℕ) → get_or file i 0 < 256)
+    (input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it) (instances : Instances)
+    (launch : Launch) (strings_fit : strings_size launch.arguments + strings_size launch.environment ≤ most_strings) where
+  abbrev sizes : Sizes
+  sizes = laid.layout.sizes
+
+  abbrev body : List ℕ
+  body = body_of sizes laid.pointers laid.rodata laid.text laid.variables
+
+  -- The headers' page has some bytes of the body here. Nobody asks what is in it.
+  abbrev image_ram : (address : ℕ) → ℕ
+  image_ram address = get_or_zero body (address - (base + page_size))
+
+  image-is-bytes : (address : ℕ) → image_ram address < 256
+  image-is-bytes address =
+      let i = address - (base + page_size) in
+      let cases : (i < length body) ⊎ (length body ≤ i) = omega in
+      elim cases [
+        | inl inside ↦ omega only (laid.has_body.byte i inside, are_bytes (page_size + i))
+        | inr past ↦ omega only (get_or-eq_default body 0 {n = i} past)
+      ]
+
+  abbrev Has : (address : ℕ) → Rights → (bytes : List ℕ) → Type 0
+  Has address _ bytes = (address + length bytes ≤ lists_at) × Spans image_ram address bytes
+
+  maps : MapsImage Has (λ _. Unit) sizes (address_in laid.layout (Runtime Start)) body
+  maps = record {
+    base = base;
+    is_aligned = (refl, aligned_for_less base sizes.align base sizes.aligns.0 (omega, refl) (omega only sizes.fits) refl);
+    is_above_null = omega;
+    in_user_space = omega only (ends-low sizes ThreadLocals);
+    has_part = λ section start part above below same.
+        (omega only (below, ends-low sizes section),
+          λ i inside.
+            let there : base + start + i - (base + page_size) ≡ start - page_size + i =
+              omega only (above, start_of-first sizes section) in
+            ap (get_or_zero body) there ∙ same i inside);
+    starts = tt;
+  }
+
+  image : HasImage Has (λ _. Unit) objects
+  image =
+      has_image objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches maps
+
+  image-parts : (image.base ≡ base) × (image.offset ≡ address_in laid.layout)
+  unfolding image maps
+  image-parts =
+      let places =
+        has_image-places objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches maps in
+      (places.0, places.1)
+
+  locals-low : address_in laid.layout (Marker LocalsEnd) ≤ 2 ^ 44
+  unfolding address_in
+  locals-low = omega only (ends-low sizes ThreadLocals)
+
+  image-place : (image.base ≡ base) × (image.base + image.offset (Marker LocalsEnd) ≤ base + 2 ^ 44)
+  image-place =
+      let at_end : image.offset (Marker LocalsEnd) ≡ address_in laid.layout (Marker LocalsEnd) =
+        λ i. image-parts.1 i (Marker LocalsEnd) in
+      (image-parts.0, omega only (image-parts.0, at_end, locals-low))
+
+  -- ## The arguments and the environment
+
+  abbrev middle : ℕ
+  middle = strings_at + length (terminated launch.arguments)
+
+  abbrev words : List ℕ
+  words = addresses_from strings_at launch.arguments ++ (addresses_from middle launch.environment ++ [])
+
+  abbrev text : List ℕ
+  text = input_bytes (inputs_of launch)
+
+  words-count : length words ≡ length launch.arguments + 1 + (length launch.environment + 1)
+  words-count =
+      let more = addresses_from middle launch.environment in
+      omega only
+        (length-append (addresses_from strings_at launch.arguments) (more ++ []), length-append more [],
+          addresses_count strings_at 0 launch.arguments, addresses_count middle 0 launch.environment,
+          list_length 0 launch.arguments, list_length 0 launch.environment)
+
+  text-count : length text ≡ length (terminated launch.arguments) + length (terminated launch.environment)
+  text-count = length-append (terminated launch.arguments) (terminated launch.environment)
+
+  -- Together they take little more than macOS allows: its count leaves out the null after each list.
+  all-fit : (8 * length words ≤ 2 ^ 20 + 16) × (length text ≤ 2 ^ 20)
+  all-fit =
+      omega only
+        (words-count, text-count, strings_fit, strings-take launch.arguments, strings-take launch.environment,
+          same_size launch.arguments, same_size launch.environment)
+
+  abbrev whole_ram : (address : ℕ) → ℕ
+  whole_ram address =
+      cond (ltb address lists_at) (image_ram address)
+        (cond (ltb address strings_at) (word_bytes (get_or words ((address - lists_at) / 8) 0) ((address - lists_at) % 8))
+          (word_bytes (get_or text (address - strings_at) 0) 0))
+
+  whole-is-bytes : (address : ℕ) → whole_ram address < 256
+  whole-is-bytes address =
+      let word = get_or words ((address - lists_at) / 8) 0 in
+      let byte = get_or text (address - strings_at) 0 in
+      grind_qf only (image-is-bytes address, is-byte word ((address - lists_at) % 8), is-byte byte 0)
+
+  below-lists : (address : ℕ) → address < lists_at → whole_ram address ≡ image_ram address
+  below-lists address below = grind_qf only below
+
+  in-lists : (i j : ℕ) → i < length words → j < 8 → whole_ram (lists_at + 8 * i + j) ≡ word_bytes (get_or words i 0) j
+  in-lists i j inside within =
+      let address = lists_at + 8 * i + j in
+      let placed : (lists_at ≤ address) × (address < strings_at) = omega only (inside, within, all-fit) in
+      let is_index : (address - lists_at) / 8 ≡ i = omega only within in
+      let is_offset : (address - lists_at) % 8 ≡ j = omega only within in
+      let there : whole_ram address ≡ word_bytes (get_or words ((address - lists_at) / 8) 0) ((address - lists_at) % 8) =
+        grind_qf only placed in
+      there ∙ λ k. word_bytes (get_or words (is_index k) 0) (is_offset k)
+
+  in-strings : (i : ℕ) → whole_ram (strings_at + i) ≡ word_bytes (get_or text i 0) 0
+  in-strings i =
+      let address = strings_at + i in
+      let placed : (lists_at ≤ address) × (strings_at ≤ address) = omega in
+      let is_index : address - strings_at ≡ i = omega in
+      let there : whole_ram address ≡ word_bytes (get_or text (address - strings_at) 0) 0 = grind_qf only placed in
+      there ∙ λ k. word_bytes (get_or text (is_index k) 0) 0
+
+  -- ## All of it
+
+  abbrev invented : Mapped
+  invented =
+      let moved = with_strings_at can_start.can_link image (strings_at - image.base) (lists_at - image.base) in
+      let ends = moved.4 (Marker LocalsEnd) refl in
+      let places = bounds_are_placed strings_at lists_at launch.arguments launch.environment in
+      let low = image-place in
+      record {
+        objects = objects;
+        ram = whole_ram;
+        are_bytes = whole-is-bytes;
+        has = Has;
+        starts_at = λ _. Unit;
+        program = moved.0;
+        holds = λ {address} has i inside. below-lists (address + i) (omega only (has.0, inside)) ∙ has.1 i inside;
+        inputs = inputs_of launch;
+        first_stack = range lists_at (2 ^ 21 + length text);
+        lists_at = lists_at;
+        strings_at = strings_at;
+        has_strings = omega only (moved.1, moved.2);
+        has_lists = omega only (moved.1, moved.3);
+        stack_is_above = omega only (moved.1, ends, low);
+        stack_is_low = omega only all-fit;
+        inputs_fit = omega only (places, words-count, text-count, all-fit);
+        holds_strings = bytes_held whole_ram text strings_at λ i _. in-strings i;
+        holds_lists = words_held whole_ram words lists_at λ i inside j within. in-lists i j inside within;
+        also_written = range (lists_at - 16) 16;
+        written_is_above = omega only (moved.1, ends, low);
+        written_is_below = omega;
+        other = range 0 0;
+        other_is_low = λ _ inside. grind_qf only inside;
+        can_link = can_start.can_link;
+        pointers_fit = λ k d is_item i pointer is_pointer.
+            omega only ((can_start.can_link.can_lay_out.are_placeable k d is_item).0.1 i pointer is_pointer);
+        tables = can_start.tables;
+        settings = can_start.settings;
+        has_settings =
+            (listed can_start.settings (definitions_of objects) can_start.has_settings.0,
+              (can_start.has_settings.1, can_start.has_settings.2));
+        input_bounds = input_bounds;
+        instances = instances;
+      }
+
+  statics-there : HasStatics invented given.program (λ _. ⊥) [] ⊥
+  statics-there =
+      Shared.statics_are_typed given program.choices invented (linked_of invented) (λ _. refl) program.code
+        program.fits.is_for_x86 program.statics
+
+  -- ## A safe program's first memory is defined
+
+  abbrev IsNoFault : State → Type 0
+  IsNoFault (halted faulted _) = ⊥
+  IsNoFault _ = Unit
+
+  shows-no-fault : {state : State} {status : Status} {shown : List Event} → Shows state status shown → IsNoFault state
+  shows-no-fault (is_deadlocked {state = halted _ _} never) = absurd never
+  shows-no-fault _ = tt
+
+  mod _ (locals_size : ℕ) where
+    abbrev source : Behavior.Source
+    source = launched launch locals_size given
+
+    pub is-defined : {declared : Instances} → IsSafe (declaring source declared)
+        → (placement : Placement given.program.declarations.target)
+        → ¬ (initial_memory (Behavior.as_loaded source.config source.program) placement ≡ undefined)
+    is-defined safe placement never =
+        ∥∥₁_elim (safe faulted [] (halted faulted [], (placement, ap (start source.main) never), no_steps (halted faulted []))) ⊥_prop
+          λ (_, _, shows). shows-no-fault shows
+
+    -- **So there is one,** whatever the process looks like.
+    pub has-memory : {declared : Instances} → IsSafe (declaring source declared) → HasMemory source
+    has-memory safe =
+        let it = statics-there in
+        let distinct = Shared.all_distinct given.program.statics program.statics.ids_differ in
+        let (memory, is_initial, _) =
+          has_first_memory invented (λ _. ⊥) no_space [] ⊥ whole_ram given.program it.placement it.is_placed
+            program.fits.is_for_x86 it.each distinct (is-defined safe it.placement) in
+        record { placement = it.placement; statics = memory; is_initial = is_initial }

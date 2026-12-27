@@ -23,7 +23,7 @@ abbrev pub Entry : Type 0
 Entry = Row
 
 -- The runtime makes `exit` itself, of `_exit`.
-abbrev exit_row : Row
+abbrev pub exit_row : Row
 exit_row = record {
   name = "exit";
   symbol = "_exit";

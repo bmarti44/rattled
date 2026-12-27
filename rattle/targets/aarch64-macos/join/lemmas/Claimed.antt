@@ -1,0 +1,290 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The way back from the claim of the stack, granted or refused.
+--
+-- dyld's stack was the thread's all the time, so the claim maps nothing: it only makes known what lay there. The page above
+-- it loses its rights, and nothing that the program knows is on that page.
+
+from Arm64.Execute use wrap
+from MacosProcess.Process use Callee, Process, can_execute, can_read, can_write, page_bytes, running_with, without_rights
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Label, Placement
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Resumes, is_granted, is_refused
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use either
+from Rattle.macos_hosted.specs.Lemmas.Claiming use HasClaimed, IsWithout, claimed_top, protected_by, without_page
+from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, is_known, program_chip, room_start
+from Rattle.macos_join.specs.Lemmas.Returning use answered_in, returns, same-pages, stays-absent
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from RattleFunction.Processor use plain
+from RattleLanguage.Bytes use in_range, range
+from RattleThreads.Kernel use claims_stack
+from RattleThreads.Machine use
+    Host, KernelStep, Label as Shown, Phase, Process as Middle, ProcessStep, Task, stack_above, with_bytes, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  abbrev top : ℕ
+  top = claimed_top p.registers.sp
+
+  -- The image is loaded memory.
+  pub loaded-reads : {readable writable : ℕ → Bool}
+      → ((a : ℕ) → host.is_loaded a ≡ true → readable a ≡ true)
+      → ReadsImage host.image (plain readable writable)
+  loaded-reads may_read a x holds = may_read a (it.image a x holds).1
+
+  -- What threads' machine asks of a claim. The rest is in the relation.
+  pub record MayClaim (probe : ℕ) : Type 0 where
+    pub is_first : now.has_stack ≡ false
+    pub in_room : host.stack_room.start ≤ probe
+
+  mod _ {probe : ℕ} (may : MayClaim probe) where
+    abbrev own : CanClaim host p.frame_room p.pages p.system p.registers.sp
+    own = it.unclaimed may.is_first
+
+    -- The stack is part of the room for it.
+    abbrev is_stack : ℕ → Bool
+    is_stack a = in_range (stack_above host probe) a
+
+    in-stack-room : (a : ℕ) → is_stack a ≡ true → in_range host.stack_room a ≡ true
+    in-stack-room a inside =
+        let pages = stack_above host probe in
+        let (above, below) = (and-eq-true_iff _ _).0 inside in
+        let above = (leb-eq-true_iff pages.start a).0 above in
+        let below = (ltb-eq-true_iff a (pages.start + pages.size)).0 below in
+        (and-eq-true_iff _ _).1
+          ((leb-eq-true_iff host.stack_room.start a).1 (omega (above, below, may.in_room)),
+           (ltb-eq-true_iff a (host.stack_room.start + host.stack_room.size)).1 (omega (above, below)))
+
+    under-page : (a : ℕ) → is_stack a ≡ true → a < top
+    under-page a inside =
+        let (_, below) = (and-eq-true_iff _ _).0 (in-stack-room a inside) in
+        omega ((ltb-eq-true_iff a (host.stack_room.start + host.stack_room.size)).0 below, own.is_below_page)
+
+    -- So it was the thread's to use, and it is far below the room where the pieces work.
+    stack-is-free : (a : ℕ) → is_stack a ≡ true
+        → (host.is_loaded a ≡ false) × (can_write p.pages a ≡ true) × (can_read p.pages a ≡ true)
+          × (p.system (a / page_bytes) ≡ false) × (a < room_start p) × (a + 1 < 2 ^ 47)
+    stack-is-free a inside =
+        let (above, _) = (and-eq-true_iff _ _).0 (in-stack-room a inside) in
+        let below = under-page a inside in
+        let free = own.is_free a ((leb-eq-true_iff host.stack_room.start a).0 above) (omega (below, own.is_deep)) in
+        (free.0, free.1, free.2, free.3, omega (below, own.is_deep, own.has_room, own.is_low),
+         omega (below, own.is_deep, own.is_low))
+
+    loaded-off-stack : (a : ℕ) → host.is_loaded a ≡ true → is_stack a ≡ false
+    loaded-off-stack a loaded = cond-split (is_stack a)
+        (λ inside. absurd (false≢true (sym (stack-is-free a inside).0 ∙ loaded)))
+        (λ off. off)
+
+    -- ## The page
+
+    off-page : (a : ℕ) → (a < top) ⊎ (top + page_bytes ≤ a) → eqb (a / page_bytes) (top / page_bytes) ≡ false
+    off-page a apart =
+        (eqb-eq-false_iff _ _).1 (omega only (apart, own.is_deep))
+
+    loaded-off-page : (a : ℕ) → host.is_loaded a ≡ true → eqb (a / page_bytes) (top / page_bytes) ≡ false
+    loaded-off-page a loaded = cond-split (in_range (range top page_bytes) a)
+        (λ on.
+          let (above, below) = (and-eq-true_iff _ _).0 on in
+          let free = own.is_free a (omega ((leb-eq-true_iff top a).0 above, own.is_deep))
+                (omega ((ltb-eq-true_iff a (top + page_bytes)).0 below, own.is_deep)) in
+          absurd (false≢true (sym free.0 ∙ loaded)))
+        (λ off. off-page a (outside top page_bytes a off))
+
+    keeps-read : (a : ℕ) → eqb (a / page_bytes) (top / page_bytes) ≡ false
+        → can_read (without_rights p.pages (top / page_bytes)) a ≡ can_read p.pages a
+    keeps-read a off = rw off refl
+
+    keeps-write : (a : ℕ) → eqb (a / page_bytes) (top / page_bytes) ≡ false
+        → can_write (without_rights p.pages (top / page_bytes)) a ≡ can_write p.pages a
+    keeps-write a off = rw off refl
+
+    keeps-execute : (a : ℕ) → eqb (a / page_bytes) (top / page_bytes) ≡ false
+        → can_execute (without_rights p.pages (top / page_bytes)) a ≡ can_execute p.pages a
+    keeps-execute a off = rw off refl
+
+    -- ## Where the piece ends
+
+    mod _ {Along : Process → Type 0} {readable writable : ℕ → Bool} (at : Placement) (has_code : HasCode host.image at.image)
+        (may_read : (a : ℕ) → host.is_loaded a ≡ true → readable a ≡ true) where
+      abbrev Granted : (amount to : ℕ) → Process → Type 0
+      Granted amount to f =
+          HasClaimed {image = host.image} {readable = readable} {writable = writable} {Along = Along} at has_code
+            (loaded-reads {writable = writable} may_read) amount to p f
+
+      claimed-bytes : {amount to : ℕ} (f : Process) → Granted amount to f
+          → (a : ℕ) → host.is_loaded a ≡ true → f.bytes a ≡ p.bytes a
+      claimed-bytes f claimed a loaded =
+          let known : is_known host now a ≡ true = ap (λ test. test || now.mapped a) loaded in
+          let low = it.low a known in
+          let same_place : wrap a ≡ a = omega only low in
+          let kept : without_page readable top a ≡ true =
+                (and-eq-true_iff _ _).1
+                  (may_read a loaded,
+                   subst (λ c. not (eqb (c / page_bytes) (top / page_bytes)) ≡ true) (sym same_place)
+                     (ap not (loaded-off-page a loaded))) in
+          claimed.bytes a (omega low) (inr (kept, known-off-errno it a known))
+            (omega (it.off_room a known, own.is_low))
+
+      pub back-claimed : (claim : Claim) {amount to : ℕ} (f : Process)
+          → (Resumes (Piece.claim claim) p.registers is_granted f.registers
+            → host.kernel.Resumes p.registers is_granted f.registers)
+          → Resumes (Piece.claim claim) p.registers is_granted f.registers
+          → Granted amount to f
+          → Goes host (Matches host bound) (entered now p (claims_stack probe)) f
+      back-claimed claim f takes resumes claimed =
+          let service = claims_stack probe in
+          let first = entered now p service in
+          let holding = record first {
+                mapped = is_stack;
+                stable = λ other a. is_stack a && now.stable other a;
+                memory = record first.memory { ram = with_bytes (stack_above host probe) f.bytes now.memory.ram };
+                has_stack = true;
+                main_stack = stack_above host probe;
+              } in
+          let second = answered_in it holding service is_granted in
+          let last = with_task second 0 (Task.ready f.registers) in
+          let end = protected_by p top f.registers f.bytes in
+          let split = λ (a : ℕ) (known : host.is_loaded a || is_stack a ≡ true).
+                either (host.is_loaded a) (is_stack a) known in
+          let stack_is = stack-is-free in
+          let was_known = λ (a : ℕ) (loaded : host.is_loaded a ≡ true). ap (λ test. test || now.mapped a) loaded in
+          let same_sp : f.registers.sp ≡ p.registers.sp = claimed.sp in
+          let matches : Matches host bound last end = record {
+                ready = refl;
+                alone = stays-absent second.tasks (Task.ready f.registers)
+                    (stays-absent first.tasks (Task.in_kernel p.registers service (Phase.answered is_granted))
+                      (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone));
+                drained = it.drained;
+                goes_on = it.goes_on;
+                none_leaving = it.none_leaving;
+                is_running = refl;
+                is_alive = it.is_alive;
+                trace = it.trace;
+                ledger = record {
+                  asked = it.ledger.asked;
+                  refused_maps = it.ledger.refused_maps;
+                  refused_threads = it.ledger.refused_threads;
+                };
+                bytes = λ a known. elim (split a known) [
+                  | inl loaded ↦
+                      ap (λ test. cond test (f.bytes a) (now.memory.ram a)) (loaded-off-stack a loaded)
+                      ∙ it.bytes a (was_known a loaded) ∙ sym (claimed-bytes f claimed a loaded)
+                  | inr inside ↦ ap (λ test. cond test (f.bytes a) (now.memory.ram a)) inside
+                ];
+                holds_bytes = claimed.agrees.holds_bytes;
+                readable = λ a known. elim (split a known) [
+                  | inl loaded ↦ keeps-read a (loaded-off-page a loaded) ∙ it.readable a (was_known a loaded)
+                  | inr inside ↦ keeps-read a (off-page a (inl (under-page a inside))) ∙ (stack_is a inside).2
+                ];
+                writable = λ a known. elim (either (host.is_loaded_writable a) (is_stack a) known) [
+                  | inl loaded ↦
+                      keeps-write a (loaded-off-page a (it.writable_loaded a loaded))
+                      ∙ it.writable a (ap (λ test. test || now.mapped a) loaded)
+                  | inr inside ↦ keeps-write a (off-page a (inl (under-page a inside))) ∙ (stack_is a inside).1
+                ];
+                writable_loaded = it.writable_loaded;
+                low = λ a known. elim (split a known) [
+                  | inl loaded ↦ it.low a (was_known a loaded)
+                  | inr inside ↦ (stack_is a inside).5
+                ];
+                apart = λ a known. elim (split a known) [
+                  | inl loaded ↦ it.apart a (was_known a loaded)
+                  | inr inside ↦ (stack_is a inside).3
+                ];
+                off_room = λ a known.
+                    subst (λ sp. (a < sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (sp % 2 ^ 64 ≤ a)) (sym same_sp)
+                      (elim (split a known) [
+                        | inl loaded ↦ it.off_room a (was_known a loaded)
+                        | inr inside ↦ inl (stack_is a inside).4
+                      ]);
+                loaded_unmapped = loaded-off-stack;
+                can_unmap = λ a mapped off_stack. absurd (false≢true (sym off_stack ∙ mapped));
+                image = λ a x holds.
+                    let (byte, loaded, unwritable, no_writes) = it.image a x holds in
+                    (claimed-bytes f claimed a loaded ∙ byte,
+                     loaded,
+                     -- It can't be written now, as it isn't loaded to be, and it isn't on the stack.
+                     cond-split (host.is_loaded_writable a)
+                       (λ writable. absurd (false≢true (sym unwritable ∙ ap (λ test. test || now.mapped a) writable)))
+                       (λ fixed. ap (λ test. test || is_stack a) fixed ∙ loaded-off-stack a loaded),
+                     keeps-write a (loaded-off-page a loaded) ∙ no_writes);
+                code = λ a inside.
+                    let (runs, off_system, unbound, small) = it.code a inside in
+                    (keeps-execute a (loaded-off-page a (it.code_is_loaded a inside)) ∙ runs, off_system, unbound, small);
+                code_is_loaded = it.code_is_loaded;
+                room = λ a above below.
+                    let above : room_start p ≤ a =
+                          subst (λ sp. sp % 2 ^ 64 - 128 - p.frame_room ≤ a) same_sp above in
+                    let below : a < p.registers.sp % 2 ^ 64 = subst (λ sp. a < sp % 2 ^ 64) same_sp below in
+                    let (writes, reads, off_system) = it.room a above below in
+                    let off = off-page a
+                          (inr (omega only (above, own.is_low, own.is_deep, own.has_room))) in
+                    (keeps-write a off ∙ writes, keeps-read a off ∙ reads, off_system);
+                deep = subst (λ sp. (128 + p.frame_room < sp % 2 ^ 64) × (sp % 2 ^ 64 < 2 ^ 47)) (sym same_sp) it.deep;
+                sp_aligned = subst (λ sp. sp % 16 ≡ 0) (sym same_sp) it.sp_aligned;
+                errno_word = it.errno_word;
+                unclaimed = λ never. absurd (false≢true (sym never));
+                binds = it.binds;
+                takes_traps = it.takes_traps;
+                ignores_pipes = it.ignores_pipes;
+                limit = it.limit;
+              } in
+          let grants : ProcessStep host first 0 Shown.other_step second =
+                ProcessStep.by_kernel refl
+                  (KernelStep.grants_stack f.bytes
+                    λ a inside. ((stack_is a inside).0, claimed.agrees.holds_bytes a)) in
+          (last, Shown.other_step ∷ Shown.other_step ∷ [],
+            ProcessSteps.then_steps 0 it.goes_on grants
+              (returns it holding service is_granted f.registers it.goes_on (takes resumes)),
+            Beside.matched (subst (Matches host bound last) (sym claimed.same) matches))
+
+      -- The start goes on to its message, with nothing changed.
+      pub back-without : (claim : Claim) {failed : Label} (f : Process)
+          → (Resumes (Piece.claim claim) p.registers is_refused f.registers
+            → host.kernel.Resumes p.registers is_refused f.registers)
+          → Resumes (Piece.claim claim) p.registers is_refused f.registers
+          → ((a : ℕ) → is_known host now a ≡ true → readable a ≡ true)
+          → IsWithout {image = host.image} {readable = readable} {writable = writable} {Along = Along} at has_code
+              (loaded-reads {writable = writable} may_read) failed p f
+          → Goes host (Matches host bound) (entered now p (claims_stack probe)) f
+      back-without claim f takes resumes may_read_all without =
+          let service = claims_stack probe in
+          let first = entered now p service in
+          let second = answered_in it first service is_refused in
+          let last = with_task second 0 (Task.ready f.registers) in
+          let end = running_with p f.registers f.bytes in
+          let kept : (a : ℕ) → is_known host now a ≡ true → f.bytes a ≡ p.bytes a = λ a known.
+                without.bytes a (omega (it.low a known)) (inr (may_read_all a known, known-off-errno it a known))
+                  (omega (it.off_room a known, own.is_low)) in
+          let matches : Matches host bound last end = same-pages it last end refl
+                (stays-absent second.tasks (Task.ready f.registers)
+                  (stays-absent first.tasks (Task.in_kernel p.registers service (Phase.answered is_refused))
+                    (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone)))
+                it.drained it.trace
+                (record {
+                  asked = it.ledger.asked;
+                  refused_maps = it.ledger.refused_maps;
+                  refused_threads = it.ledger.refused_threads;
+                })
+                resumes.keeps_stack (λ _. without.sp ∙ omega only own.is_low) without.agrees.holds_bytes (λ a known. it.bytes a known ∙ sym (kept a known))
+                (λ a known _. kept a known) it.ignores_pipes in
+          let refuses : ProcessStep host first 0 Shown.other_step second =
+                ProcessStep.by_kernel refl KernelStep.refuses_stack in
+          (last, Shown.other_step ∷ Shown.other_step ∷ [],
+            ProcessSteps.then_steps 0 it.goes_on refuses
+              (returns it first service is_refused f.registers it.goes_on (takes resumes)),
+            Beside.matched (subst (Matches host bound last) (sym without.same) matches))

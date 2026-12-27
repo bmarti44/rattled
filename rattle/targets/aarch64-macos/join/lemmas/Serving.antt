@@ -1,0 +1,318 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- macOS supplies what the shared proofs about the runtime's routines ask of a target.
+--
+-- A request is a block of the runtime's words here, and the kernel of threads' machine knows only the blocks on its map. So
+-- a call that these proofs speak of is one that the map has. macOS's code for a remap and for the kernel's advice asks for
+-- nothing: the first fails by itself, and the second isn't there.
+
+from Arm64.State use Registers
+from MacosProcess.Process use panic_word
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Lemmas.Runs use Runs, goes_on, stops
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, set_register
+from Rattle.assembler.specs.Running use Abi
+from Rattle.assembler.types use
+    R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, macos_kernel, service_of, size_of
+from Rattle.macos_hosted.specs.Lemmas.Fragments use is-words
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use StartsWith, requests-are-not-run
+from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi, service_of_block
+from Rattle.macos_join.specs.Lemmas.Laid use head-word
+from Rattle.macos_join.specs.Lemmas.Placing use AsksNothing, IsAsked, block-ends, code_of
+from Rattle.macos_join.specs.Lemmas.Reports use find-report, finds-report
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Kernel use Calls
+from Rattle.runtime_routines.specs.Kernel use HasKernel, IsSkipped, Names, Wants, report_words, survives_call
+use Rattle.runtime_routines.specs.Kernel as Shared
+from RattleBehavior.Behavior use Status, exited
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleThreads.Kernel use Service, ends_process, finds_transfer, maps, unmaps
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_or
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌||◌
+from std.List use List
+from std.Logic use inl, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The calls
+
+-- What this target has for a call.
+pub data Own (pieces : Pieces) (number : ℕ) (at : Placement) (from to : ℕ) : Type 0 where
+  has_block : {it : Block}
+      → IsAsked number it
+      → code_of it at from to
+      → pieces from ≡ some (Piece.block it)
+      → Own pieces number at from to
+  has_nothing : AsksNothing number → Calls number at from to → Own pieces number at from to
+
+abbrev asks_for : (number : ℕ) → Bool
+asks_for n = not (eqb n 25 || eqb n 28)
+
+pub record IsRequest (pieces : Pieces) (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) : Type 0 where
+  pub asked : ℕ
+  pub block : Block
+  pub is_asked : IsAsked asked block
+  pub is_there : pieces pc ≡ some (Piece.block block)
+  pub goes_on : next ≡ pc + size_of (Piece.block block)
+  -- Nothing puts the number into `rax` here.
+  pub names : Names words (λ other. cond (eqb (number other) (number Rax)) asked (register other))
+
+-- ## What the words ask for
+
+is-map : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 9 → it ≡ Block.map
+is-map IsAsked.maps_pages _ = refl
+is-map IsAsked.unmaps_pages other = absurd (omega other)
+is-map IsAsked.ends other = absurd (omega other)
+is-map IsAsked.sends_report other = absurd (omega other)
+
+is-unmap : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 11 → it ≡ Block.unmap
+is-unmap IsAsked.maps_pages other = absurd (omega other)
+is-unmap IsAsked.unmaps_pages _ = refl
+is-unmap IsAsked.ends other = absurd (omega other)
+is-unmap IsAsked.sends_report other = absurd (omega other)
+
+is-exit : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 231 → it ≡ Block.exit
+is-exit IsAsked.maps_pages other = absurd (omega other)
+is-exit IsAsked.unmaps_pages other = absurd (omega other)
+is-exit IsAsked.ends _ = refl
+is-exit IsAsked.sends_report other = absurd (omega other)
+
+is-report : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 328 → it ≡ Block.report
+is-report IsAsked.maps_pages other = absurd (omega other)
+is-report IsAsked.unmaps_pages other = absurd (omega other)
+is-report IsAsked.ends other = absurd (omega other)
+is-report IsAsked.sends_report _ = refl
+
+isnt-nothing : {n : ℕ} {it : Block} → IsAsked n it → (n ≡ 25 → ⊥) × (n ≡ 28 → ⊥)
+isnt-nothing IsAsked.maps_pages = (λ is. omega is, λ is. omega is)
+isnt-nothing IsAsked.unmaps_pages = (λ is. omega is, λ is. omega is)
+isnt-nothing IsAsked.ends = (λ is. omega is, λ is. omega is)
+isnt-nothing IsAsked.sends_report = (λ is. omega is, λ is. omega is)
+
+map-asks : (s : Registers) {size : ℕ}
+    → 0 < size → rsi s ≡ size → rdx s ≡ 3 → r8 s ≡ 2 ^ 64 - 1 → r9 s ≡ 0
+    → service_of_block Block.map s ≡ some (maps size)
+map-asks s positive in_rsi in_rdx in_r8 in_r9 =
+    let has_size : ltb 0 (rsi s) ≡ true = (ltb-eq-true_iff _ _).1 (omega (positive, in_rsi)) in
+    let has_rights : eqb (rdx s) 3 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    let has_no_file : eqb (r8 s % 2 ^ 32) (2 ^ 32 - 1) ≡ true = (eqb-eq-true_iff _ _).1 (omega in_r8) in
+    let has_no_offset : eqb (r9 s) 0 ≡ true = (eqb-eq-true_iff _ _).1 in_r9 in
+    rw (has_size, has_rights, has_no_file, has_no_offset) (ap (λ n. some (maps n)) in_rsi)
+
+unmap-asks : (s : Registers) {start size : ℕ}
+    → start % 16384 ≡ 0 → 0 < size → rdi s ≡ start → rsi s ≡ size
+    → service_of_block Block.unmap s ≡ some (unmaps (range start size))
+unmap-asks s {start} {size} aligned positive in_rdi in_rsi =
+    let is_aligned : eqb (rdi s % 16384) 0 ≡ true = (eqb-eq-true_iff _ _).1 (ap (λ n. n % 16384) in_rdi ∙ aligned) in
+    let has_size : ltb 0 (rsi s) ≡ true = (ltb-eq-true_iff _ _).1 (omega (positive, in_rsi)) in
+    rw (is_aligned, has_size) (λ i. some (unmaps (range (in_rdi i) (in_rsi i))))
+
+report-asks : (s : Registers) {list : ℕ} → rdi s ≡ 2 → rsi s ≡ list → rdx s ≡ 1
+    → service_of_block Block.report s ≡ some (finds_transfer (find-report list))
+report-asks s in_rdi in_rsi in_rdx =
+    let to_errors : eqb (rdi s % 2 ^ 32) 2 ≡ true = (eqb-eq-true_iff _ _).1 (omega in_rdi) in
+    let has_one : eqb (rdx s) 1 ≡ true = (eqb-eq-true_iff _ _).1 in_rdx in
+    rw (to_errors, has_one) (λ i. some (finds_transfer (find-report (in_rsi i))))
+
+-- What the shared proofs ask for, and a report. What a report finds, each target says for itself.
+pub data MeansHere : (words : List ℕ) → Service → Type 0 where
+  as_wanted : {words : List ℕ} {service : Service} → Wants words service → MeansHere words service
+  to_report : (list : ℕ) → MeansHere (report_words list) (finds_transfer (find-report list))
+
+-- One of the words.
+at-word : {xs ys : List ℕ} (i : ℕ) → xs ≡ ys → get_or xs i 0 ≡ get_or ys i 0
+at-word i same = ap (λ (words : List ℕ). get_or words i 0) same
+
+wanted-asks : {pieces : Pieces} {words : List ℕ} {pc next : ℕ} {service : Service} (s : Registers)
+    → (call : IsRequest pieces words pc next (λ r. s.x (number r) % 2 ^ 64))
+    → Wants words service
+    → service_of_block call.block s ≡ some service
+wanted-asks s call (Shared.to_map {size} positive) =
+    subst (λ (it : Block). service_of_block it s ≡ some (maps size)) (sym (is-map call.is_asked (at-word 0 call.names)))
+      (map-asks s positive (at-word 2 call.names) (at-word 3 call.names) (at-word 5 call.names) (at-word 6 call.names))
+wanted-asks s call (Shared.to_unmap {start} {size} aligned positive) =
+    subst (λ (it : Block). service_of_block it s ≡ some (unmaps (range start size))) (sym (is-unmap call.is_asked (at-word 0 call.names)))
+      (unmap-asks s aligned positive (at-word 1 call.names) (at-word 2 call.names))
+wanted-asks s call (Shared.to_remap _) = absurd ((isnt-nothing call.is_asked).0 (at-word 0 call.names))
+wanted-asks s call (Shared.to_advise _ _ _) = absurd ((isnt-nothing call.is_asked).1 (at-word 0 call.names))
+wanted-asks s call (Shared.to_discard _ _) = absurd ((isnt-nothing call.is_asked).1 (at-word 0 call.names))
+wanted-asks s call (Shared.to_exit {code}) =
+    subst (λ (it : Block). service_of_block it s ≡ some (ends_process (exited (code % 256)))) (sym (is-exit call.is_asked (at-word 0 call.names)))
+      (ap (λ n. some (ends_process (exited (n % 256)))) (at-word 1 call.names))
+
+pub asks-for : {pieces : Pieces} {words : List ℕ} {pc next : ℕ} {service : Service} (s : Registers)
+    → (call : IsRequest pieces words pc next (λ r. s.x (number r) % 2 ^ 64))
+    → MeansHere words service
+    → service_of_block call.block s ≡ some service
+asks-for s call (MeansHere.as_wanted wanted) = wanted-asks s call wanted
+asks-for s call (MeansHere.to_report list) =
+    subst (λ (it : Block). service_of_block it s ≡ some (finds_transfer (find-report list)))
+      (sym (is-report call.is_asked (at-word 0 call.names)))
+      (report-asks s (at-word 1 call.names) (at-word 2 call.names) (at-word 3 call.names))
+
+-- ## What a block leaves
+
+-- It changes only `rax` and `r11`, and these proofs allow a call to change `rcx` too.
+pub survivor : (it : Block) (r : Register) → survives_call r ≡ true → (number r < 16) × (keeps (Piece.block it) (number r) ≡ true)
+survivor _ Rax never = absurd (false≢true never)
+survivor _ Rcx never = absurd (false≢true never)
+survivor _ Rdx _ = (omega, refl)
+survivor _ Rbx _ = (omega, refl)
+survivor _ Rsp _ = (omega, refl)
+survivor _ Rbp _ = (omega, refl)
+survivor _ Rsi _ = (omega, refl)
+survivor _ Rdi _ = (omega, refl)
+survivor _ R8 _ = (omega, refl)
+survivor _ R9 _ = (omega, refl)
+survivor _ R10 _ = (omega, refl)
+survivor _ R11 never = absurd (false≢true never)
+survivor _ R12 _ = (omega, refl)
+survivor _ R13 _ = (omega, refl)
+survivor _ R14 _ = (omega, refl)
+survivor _ R15 _ = (omega, refl)
+
+pub leaves : {it : Block} {n : ℕ} {before after : Registers} {result : ℤ}
+    → IsAsked n it
+    → Resumes (Piece.block it) before result after
+    → (after.pc ≡ before.pc + size_of (Piece.block it)) × (from_bits i64 (after.x 0 % 2 ^ 64) ≡ result)
+leaves IsAsked.maps_pages resumed = resumed.answers
+leaves IsAsked.unmaps_pages resumed = resumed.answers
+leaves IsAsked.ends resumed = absurd resumed.answers
+leaves IsAsked.sends_report resumed = resumed.answers
+
+-- ## The code of a call
+
+-- `rax` has minus ENOMEM.
+fails-to-remap : {image : Image} {at : Placement} {from to : ℕ} (scratch : ℕ → Bool) (s : Core)
+    → HasCode image at.image
+    → Calls 25 at from to
+    → Runs image scratch scratch (λ pc after. (pc ≡ to) × IsSkipped 25 s after) from s
+fails-to-remap {at = at} scratch s has_code code =
+    goes_on {at = at} has_code code tt tt λ _. stops (refl, record {
+      keeps = kept;
+      same_bytes = refl;
+      has_failed = λ _. (omega, omega);
+    })
+  where
+    kept : (r : Register) → survives_call r ≡ true → (set_register Rax (2 ^ 64 - 12) s).register r ≡ s.register r
+    kept Rax never = absurd (false≢true never)
+    kept Rcx _ = refl
+    kept Rdx _ = refl
+    kept Rbx _ = refl
+    kept Rsp _ = refl
+    kept Rbp _ = refl
+    kept Rsi _ = refl
+    kept Rdi _ = refl
+    kept R8 _ = refl
+    kept R9 _ = refl
+    kept R10 _ = refl
+    kept R11 _ = refl
+    kept R12 _ = refl
+    kept R13 _ = refl
+    kept R14 _ = refl
+    kept R15 _ = refl
+
+-- ## The record
+
+-- What the map of the pieces owes.
+pub record Knows (image : Image) (linked : Linked) (pieces : Pieces) : Type 0 where
+  pub starts : (address : ℕ) (piece : Piece) → pieces address ≡ some piece
+      → (word : ℕ) × StartsWith piece word × HasWord image address word
+  pub panics : (address : ℕ) → HasWord image address panic_word → address % 4 ≡ 0
+      → pieces address ≡ some (Piece.trap Status.panicked)
+  pub overflows : pieces (linked.address (Symbols.Runtime Runtime.Overflow)) ≡ some (Piece.trap Status.overflowed)
+
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Pieces) (it : Knows image linked pieces) where
+  -- What the kernel of threads' machine finds for a piece on the map.
+  pub finds-service : (s : Registers) (piece : Piece) → pieces s.pc ≡ some piece
+      → (macos_kernel {abi = abi} pieces).service_at s ≡ service_of piece s
+  finds-service s piece is = ap (λ found. bind found (λ piece. service_of piece s)) is
+
+  pub has-resumed : (before after : Registers) (result : ℤ) (piece : Piece)
+      → pieces before.pc ≡ some piece
+      → (macos_kernel {abi = abi} pieces).Resumes before result after
+      → Resumes piece before result after
+  has-resumed before after result piece is resumed =
+      subst (λ (found : Option Piece). elim found [
+          | some piece ↦ Resumes piece before result after
+          | none ↦ ⊥
+        ]) is resumed
+
+  pub gets-there : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (words : List ℕ) (s : Core)
+      → HasCode image at.image
+      → Own pieces n at from to
+      → asks_for n ≡ true
+      → Names words (set_register Rax n s).register
+      → Runs image scratch scratch
+          (λ pc now. IsRequest pieces words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax n s)))
+          from s
+  gets-there at scratch n from to words s has_code (Own.has_block {it = block} is_asked code is_there) _ names =
+      stops (record {
+        asked = n;
+        block = block;
+        is_asked = is_asked;
+        is_there = is_there;
+        goes_on = block-ends {image = image} {at = at} block has_code code;
+        names = names;
+      }, inl refl)
+  gets-there _ _ _ _ _ _ _ _ (Own.has_nothing AsksNothing.remaps_pages _) never _ = absurd (false≢true never)
+  gets-there _ _ _ _ _ _ _ _ (Own.has_nothing AsksNothing.advises_kernel _) never _ = absurd (false≢true never)
+
+  pub goes-by : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (s : Core)
+      → HasCode image at.image
+      → Own pieces n at from to
+      → asks_for n ≡ false
+      → Runs image scratch scratch (λ pc after. (pc ≡ to) × IsSkipped n s after) from s
+  goes-by _ _ _ _ _ _ _ (Own.has_block IsAsked.maps_pages _ _) never = absurd (false≢true (sym never))
+  goes-by _ _ _ _ _ _ _ (Own.has_block IsAsked.unmaps_pages _ _) never = absurd (false≢true (sym never))
+  goes-by _ _ _ _ _ _ _ (Own.has_block IsAsked.ends _ _) never = absurd (false≢true (sym never))
+  goes-by _ _ _ _ _ _ _ (Own.has_block IsAsked.sends_report _ _) never = absurd (false≢true (sym never))
+  goes-by at scratch _ _ _ s has_code (Own.has_nothing AsksNothing.remaps_pages code) _ =
+      fails-to-remap {at = at} scratch s has_code code
+  goes-by _ _ _ _ _ s _ (Own.has_nothing AsksNothing.advises_kernel code) _ =
+      stops (sym code, record { keeps = λ _ _. refl; same_bytes = refl; has_failed = λ is. absurd (omega is) })
+
+  abbrev pub macos_has_kernel : HasKernel arm64_program abi (macos_kernel pieces) image linked
+  macos_has_kernel = record {
+    Calls = Own pieces;
+    IsCall = IsRequest pieces;
+    Means = MeansHere;
+    knows = MeansHere.as_wanted;
+    reports = λ list text size _ may.
+        (find-report list, MeansHere.to_report list, λ bytes _ has. finds-report list text size bytes may has);
+    asks = asks_for;
+    always_asks = (refl, refl, refl, refl);
+    calls = λ at scratch n from to words s has_code call is_asking names.
+        gets-there at scratch n from to words s has_code call is_asking names;
+    skips = λ at scratch n from to s has_code call never_asks. goes-by at scratch n from to s has_code call never_asks;
+    serves = λ s pc next words service call at_pc wanted.
+        finds-service s (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) ∙ asks-for s call wanted;
+    resumes = λ before after pc next words result call at_pc resumed.
+        let resumed_it = has-resumed before after result (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) resumed in
+        let (ends_at, answers) = leaves call.is_asked resumed_it in
+        (ends_at ∙ ap (λ n. n + size_of (Piece.block call.block)) at_pc ∙ sym call.goes_on,
+         answers,
+         λ r survives.
+           let (small, is_kept) = survivor call.block r survives in
+           resumed_it.keeps_others (number r) small is_kept);
+    is_not_run = requests-are-not-run {abi = abi} {image = image} pieces it.starts;
+    panics = λ s pc is_at at_pc.
+        let (words, _, aligned, _) = is-words {i = Ud2} {at = is_at.at} is_at.has_code is_at.is in
+        let word : HasWord image pc panic_word = head-word words in
+        finds-service s (Piece.trap Status.panicked) (ap pieces at_pc ∙ it.panics pc word aligned);
+    overflows = λ s at_pc.
+        finds-service s (Piece.trap Status.overflowed) (ap pieces at_pc ∙ it.overflows);
+  }

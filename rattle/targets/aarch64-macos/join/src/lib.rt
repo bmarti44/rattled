@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that a whole program on macOS does what its source says: `RunsAs` of `../../os/macos/process`. It follows
+//! the process step by step on the machine with threads, whose theorem says what MIR allows. There is no Rattle code,
+//! and only a compiler for macOS needs it.
+
+#![total]

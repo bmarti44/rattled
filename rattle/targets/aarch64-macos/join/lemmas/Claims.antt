@@ -1,0 +1,179 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The claim of the stack, from its first word to where it is granted or refused.
+--
+-- It is the one piece that uses more of dyld's stack than the room right below SP. Until then the thread may use all of it.
+
+from Arm64.State use Registers
+from MacosProcess.Process use Callee, Own, Pages, Process, can_read, page_bytes, without_rights
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Resumes, is_granted, is_refused
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use either
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Claiming use
+    HasClaimed, IsWithout, claimed-resumes, claimed_top, claims-stack, protected_by, without-resumes
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns
+from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth
+from Rattle.macos_join.specs.Lemmas.Agree use IsFree, agrees-with, or-right
+from Rattle.macos_join.specs.Lemmas.Beside use Stands
+from Rattle.macos_join.specs.Lemmas.Claimed use MayClaim, back-claimed, back-without, loaded-reads
+from Rattle.macos_join.specs.Lemmas.Laid use IsClaimAt
+from Rattle.macos_join.specs.Lemmas.Owing use Owes, inside, waits-beside
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, is_known, is_known_writable, program_chip
+from Rattle.macos_join.specs.Lemmas.Returning use or-left
+from Rattle.macos_join.specs.Lemmas.Through use entered, entered-stands, piece-follows
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleThreads.Kernel use claims_stack
+from RattleThreads.Machine use Host, Process as Middle
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A page without rights can't be read.
+no-read : {pages : Pages} (a : ℕ) → can_read (without_rights pages (a / page_bytes)) a ≡ false
+no-read a =
+    let same : eqb (a / page_bytes) (a / page_bytes) ≡ true = (eqb-eq-true_iff _ _).1 refl in rw same refl
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- dyld's stack below SP.
+  abbrev in_stack : (address : ℕ) → Bool
+  in_stack = in_range (range host.stack_room.start (p.registers.sp - host.stack_room.start))
+
+  abbrev may_load : (address : ℕ) → Bool
+  may_load a = is_known host now a || in_stack a
+
+  abbrev may_store : (address : ℕ) → Bool
+  may_store a = is_known_writable host now a || in_stack a
+
+  loads-loaded : (a : ℕ) → host.is_loaded a ≡ true → may_load a ≡ true
+  loads-loaded a loaded = or-left _ _ (or-left _ _ loaded)
+
+  abbrev reads-all : ReadsImage host.image (plain may_load may_store)
+  reads-all = loaded-reads it {readable = may_load} {writable = may_store} loads-loaded
+
+  mod _ (own : CanClaim host p.frame_room p.pages p.system p.registers.sp) where
+    stack-is-free : (a : ℕ) → in_stack a ≡ true → IsFree it a
+    stack-is-free a on =
+        let (above, below) = (and-eq-true_iff _ _).0 on in
+        let from : host.stack_room.start ≤ a = (leb-eq-true_iff _ _).0 above in
+        let to : a < p.registers.sp = omega ((ltb-eq-true_iff _ _).0 below, own.is_deep) in
+        let free = own.is_free a from to in
+        record {
+          isnt_loaded = free.0;
+          can_store = free.1;
+          can_load = free.2;
+          isnt_system = free.3;
+          is_low = omega (to, own.is_low);
+        }
+
+    agrees-there : Agrees host.image (plain may_load may_store) p
+    agrees-there = agrees-with it (plain may_load may_store)
+        (λ a may. elim (either (is_known host now a) (in_stack a) may) [ inl known ↦ inl known | inr on ↦ inr (stack-is-free a on) ])
+        (λ a may. elim (either (is_known_writable host now a) (in_stack a) may) [
+          | inl known ↦ inl known
+          | inr on ↦ inr (stack-is-free a on)
+        ])
+
+    on-stack : (a : ℕ) → host.stack_room.start ≤ a → a < p.registers.sp → in_stack a ≡ true
+    on-stack a above below =
+        inside host.stack_room.start (p.registers.sp - host.stack_room.start) a above (omega (below, above))
+
+    has-depth : HasDepth may_load may_store host.stack_room.start p.registers.sp
+    has-depth = record {
+      is_low = own.is_low;
+      is_aligned = it.sp_aligned;
+      is_in_order = omega own.is_deep;
+      reads = λ a above below. or-right (is_known host now a) _ (on-stack a above below);
+      writes = λ a above below. or-right (is_known_writable host now a) _ (on-stack a above below);
+    }
+
+    -- The code is loaded, and nothing is loaded there.
+    code-is-apart : (a : ℕ) → in_range host.image.code a ≡ true → (a < host.stack_room.start) ⊎ (p.registers.sp ≤ a)
+    code-is-apart a runs = cond-split (ltb a host.stack_room.start)
+        (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+        (λ above. cond-split (ltb a p.registers.sp)
+          (λ under.
+            let free = own.is_free a ((ltb-eq-false_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 under) in
+            absurd (false≢true (sym free.0 ∙ it.code_is_loaded a runs)))
+          (λ over. inr ((ltb-eq-false_iff _ _).0 over)))
+
+    -- The page above the stack could still be read at the piece's first word.
+    page-was-there : (registers : Registers) (bytes : (address : ℕ) → ℕ)
+        → p ≡ protected_by p (claimed_top p.registers.sp) registers bytes → ⊥
+    page-was-there registers bytes same =
+        let top = claimed_top p.registers.sp in
+        let free = own.is_free top (omega own.is_deep) (omega own.is_deep) in
+        let pages : p.pages ≡ without_rights p.pages (top / page_bytes) = ap (λ (w : Process). w.pages) same in
+        false≢true
+          (sym (no-read {pages = p.pages} top) ∙ sym (ap (λ pages. can_read pages top) pages) ∙ free.2)
+
+  mod _ {claim : Claim} (here : IsClaimAt host.image bound host.stack_room p.registers.pc claim) where
+    abbrev Along : Process → Type 0
+    Along = Stands (entered now p (claims_stack claim.probe))
+
+    abbrev Granted : Process → Type 0
+    Granted = HasClaimed {image = host.image} {readable = may_load} {writable = may_store} {Along = Along} here.at here.has_code
+        reads-all claim.reserve (p.registers.pc + claim.size) p
+
+    abbrev Refused : Process → Type 0
+    Refused = IsWithout {image = host.image} {readable = may_load} {writable = may_store} {Along = Along} here.at here.has_code
+        reads-all here.failed p
+
+    pub owes-claim :
+        ((result : ℤ) (after : Registers) → Resumes (Piece.claim claim) p.registers result after
+          → host.kernel.Resumes p.registers result after)
+        → eqb (p.registers.x 14 % 2 ^ 64) claim.probe ≡ true
+        → Owes it (claims_stack claim.probe)
+    owes-claim takes test asks sound _ step alive =
+        let service = claims_stack claim.probe in
+        let is_first : now.has_stack ≡ false = (sound.claims_once p.registers claim.probe refl).0 in
+        let own = it.unclaimed is_first in
+        let may : MayClaim it claim.probe = record { is_first = is_first; in_room = omega here.is_probe } in
+        let probe_is : p.registers.x 14 % 2 ^ 64 ≡ claim.probe = (eqb-eq-true_iff _ _).0 test in
+        let start_is : host.stack_room.start ≡ p.registers.x 14 % 2 ^ 64 = sym here.is_probe ∙ sym probe_is in
+        let top_is : claim.top ≡ claimed_top p.registers.sp = here.is_top ∙ own.is_below_page in
+        let run : ProcRuns Along (λ f. Granted f ⊎ Refused f) p =
+              claims-stack {image = host.image} {readable = may_load} {writable = may_store} {Along = Along} here.at here.has_code
+                reads-all here.failed p
+                (subst (λ b. Reaches host.image here.at b 9 Own.protect) (sym it.binds) here.reaches)
+                (subst (λ b. Reaches host.image here.at b 0 Own.error_address) (sym it.binds) here.reaches_error)
+                (agrees-there own)
+                (subst (λ bottom. HasDepth may_load may_store bottom p.registers.sp) start_is (has-depth own))
+                (omega (start_is, own.is_deep)) own.has_room here.is_small
+                (λ a runs. subst (λ bottom. (a < bottom) ⊎ (p.registers.sp ≤ a)) start_is (code-is-apart own a runs))
+                here.laid refl (entered-stands it service)
+                (λ registers bytes.
+                  waits-beside it service (protected_by p (claimed_top p.registers.sp) registers bytes) refl it.is_alive it.trace
+                    (record {
+                      asked = it.ledger.asked;
+                      refused_maps = it.ledger.refused_maps;
+                      refused_threads = it.ledger.refused_threads;
+                    })) in
+        piece-follows it asks run
+          (λ done. elim done [
+            | inl granted ↦ page-was-there own p.registers p.bytes granted.same
+            | inr refused ↦ here.is_elsewhere (here.is_refused ∙ sym refused.is_at)
+          ])
+          (λ f done _. elim done [
+            | inl granted ↦
+                let resumes : Resumes (Piece.claim claim) p.registers is_granted f.registers =
+                      claimed-resumes {image = host.image} {readable = may_load} {writable = may_store} {Along = Along} here.at
+                        here.has_code reads-all claim granted (sym probe_is) top_is refl refl in
+                back-claimed it may here.at here.has_code loads-loaded claim f (takes is_granted f.registers) resumes granted
+            | inr refused ↦
+                let resumes : Resumes (Piece.claim claim) p.registers is_refused f.registers =
+                      without-resumes {image = host.image} {readable = may_load} {writable = may_store} {Along = Along} here.at
+                        here.has_code reads-all claim refused here.is_refused in
+                back-without it may here.at here.has_code loads-loaded claim f (takes is_refused f.registers) resumes
+                  (λ a known. or-left _ _ known) refused
+          ])
+          step alive

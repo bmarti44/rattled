@@ -1,0 +1,68 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The blocks in the code that sleeps and wakes. It has functions of macOS's own, so it names them by the block and not by
+-- a call's number.
+
+from Rattle.assembler.specs.Assembler use Binds, Is, RefersToLabel, WithLabel, ◌▹◌
+from Rattle.assembler.types use
+    Alu, Bits32, Bits8, Cmp, Equal, Imm, JumpIf, Mov, R10, R8, R9, Rcx, Rdx, Reg, Ret, Rsi, ZeroExtend
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Gathering use
+    Gathers, Routine, gathers-call, gathers-label, gathers-none, gathers-then, passing
+from Rattle.macos_join.specs.Lemmas.Placing use code_of
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.types use Any
+from RattleIntegers.Integer use pos
+from std.Path use refl, ◌≡◌
+
+abbrev pub WaitBy : Routine Block
+WaitBy Own = WithLabel λ sleep. WithLabel λ no_time.
+    Is (ZeroExtend Rsi Bits32)
+    ▹ Is (Mov R10 (Imm (pos 0)))
+    ▹ Is (ZeroExtend Rdx Bits8)
+    ▹ Is (Alu Cmp Rdx (Imm (pos 0)))
+    ▹ Is (Mov Rdx (Imm (pos 4)))
+    ▹ RefersToLabel (JumpIf Equal) sleep
+    ▹ Is (Alu Cmp Rcx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) no_time
+    ▹ Is (Mov R8 (Imm (pos 32)))
+    ▹ Is (Mov R9 (Reg Rcx))
+    ▹ Own Block.wait_at_most
+    ▹ Is Ret
+    ▹ Binds sleep
+    ▹ Own Block.wait
+    ▹ Is Ret
+    ▹ Binds no_time
+    ▹ Own (Block.yield Any)
+    ▹ Is Ret
+
+wait-is : WaitBy code_of ≡ WaitCode
+wait-is = refl
+
+abbrev pub WakeBy : Routine Block
+WakeBy Own = WithLabel λ one.
+    Is (ZeroExtend Rsi Bits32)
+    ▹ Is (Alu Cmp Rsi (Imm (pos 1)))
+    ▹ Is (Mov Rsi (Imm (pos 4)))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) one
+    ▹ Own Block.wake_all
+    ▹ Is Ret
+    ▹ Binds one
+    ▹ Own Block.wake_one
+    ▹ Is Ret
+
+wake-is : WakeBy code_of ≡ WakeCode
+wake-is = refl
+
+pub gathers-wait : Gathers code_of (λ _. Unit {0}) WaitBy
+gathers-wait = gathers-label λ sleep. gathers-label λ no_time.
+    passing (passing (passing (passing (passing (passing (passing (passing (passing (passing (gathers-then
+    (gathers-call Block.wait_at_most tt) (passing (passing (gathers-then (gathers-call Block.wait tt) (passing
+    (passing (gathers-then (gathers-call (Block.yield Any) tt) (gathers-none _)))))))))))))))))
+
+pub gathers-wake : Gathers code_of (λ _. Unit {0}) WakeBy
+gathers-wake = gathers-label λ one.
+    passing (passing (passing (passing (passing (gathers-then (gathers-call Block.wake_all tt)
+    (passing (passing (gathers-then (gathers-call Block.wake_one tt) (gathers-none _)))))))))

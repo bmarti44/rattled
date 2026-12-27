@@ -1,0 +1,69 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls in the routines that are the same on every target: those that map, unmap and remap pages, and the report of a
+-- panic's message.
+
+from Prim.Native.Nat use ℕ
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Gathering use
+    Gathers, gathers-call, gathers-label, gathers-none, gathers-then, passing
+from Rattle.macos_join.specs.Lemmas.Placing use AsksNothing, IsAsked, IsBlockOf, IsForPages
+from Rattle.runtime.specs.Routines use
+    AdvisesOnHugePagesBy, Calls, CallsMmapBy, MakesRoomBy, MapCodeBy, ReleasesBy, RemapCodeBy, ReportCodeBy, UnmapCodeBy
+from RattleIntegers.Integer use pos, ℤ
+
+maps : Gathers Calls IsForPages (λ Own. Own 9)
+maps = gathers-call 9 (IsForPages.has_block _ IsAsked.maps_pages)
+
+unmaps : Gathers Calls IsForPages (λ Own. Own 11)
+unmaps = gathers-call 11 (IsForPages.has_block _ IsAsked.unmaps_pages)
+
+remaps : Gathers Calls IsForPages (λ Own. Own 25)
+remaps = gathers-call 25 (IsForPages.has_nothing AsksNothing.remaps_pages)
+
+advises : Gathers Calls IsForPages (λ Own. Own 28)
+advises = gathers-call 28 (IsForPages.has_nothing AsksNothing.advises_kernel)
+
+gathers-mmap : (flags : ℤ) → Gathers Calls IsForPages (λ Own. CallsMmapBy Own flags)
+gathers-mmap flags =
+    passing (passing (passing (passing (passing maps))))
+
+gathers-advice : Gathers Calls IsForPages AdvisesOnHugePagesBy
+gathers-advice = gathers-label λ done.
+    passing (passing (passing (passing (passing (passing (passing (passing (passing (passing (passing
+    (gathers-then advises (passing (gathers-none _)))))))))))))
+
+gathers-release : (slot reserve : ℤ) → Gathers Calls IsForPages (λ Own. ReleasesBy Own slot reserve)
+gathers-release slot reserve = gathers-label λ done.
+    passing (passing (passing (gathers-then unmaps (gathers-none _))))
+
+gathers-room : (reserve : ℤ) → Gathers Calls IsForPages (λ Own. MakesRoomBy Own reserve)
+gathers-room reserve = gathers-then (gathers-release (pos 112) reserve) (gathers-release (pos 120) reserve)
+
+pub gathers-map : (reserve : ℤ) → Gathers Calls IsForPages (λ Own. MapCodeBy Own reserve)
+gathers-map reserve = gathers-label λ failed.
+    passing (passing (gathers-then (gathers-mmap (pos 0x22)) (passing (gathers-then (gathers-advice) (passing
+    (passing (gathers-then (gathers-room reserve) (passing (gathers-none _)))))))))
+
+pub gathers-unmap : Gathers Calls IsForPages UnmapCodeBy
+gathers-unmap = gathers-label λ done. gathers-label λ small.
+    passing (passing (passing (passing (passing (gathers-then advises (passing (gathers-then
+    unmaps (passing (gathers-none _)))))))))
+
+pub gathers-remap : Gathers Calls IsForPages RemapCodeBy
+gathers-remap = gathers-label λ failed.
+    passing (passing (passing (passing (passing (passing (passing (passing (passing (passing (passing (passing
+    (passing (gathers-then remaps (passing (passing (passing (passing (gathers-none
+    _))))))))))))))))))
+
+-- ## The report
+
+-- A call of the start that is a block.
+abbrev pub IsOwnCall : (number : ℕ) → Type 0
+IsOwnCall number = (it : Block) × IsBlockOf number it
+
+pub gathers-report : Gathers Calls IsForPages ReportCodeBy
+gathers-report =
+    passing (passing (passing (passing (passing (passing (passing (passing (gathers-then
+    (gathers-call 328 (IsForPages.has_block _ IsAsked.sends_report)) (gathers-none _)))))))))

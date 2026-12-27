@@ -1,0 +1,134 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The block that writes a panic's message, from its first word through the world's answer to its end.
+--
+-- It is the runtime's one call of the world. So its run has two more states where the process shows something: where it asks,
+-- and where it gets the answer.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use Reading, request_of
+from MacosProcess.Process use Activity, Callee, Process, report_row, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Request use ListReady
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns, answered, asked
+from Rattle.macos_hosted.specs.Lemmas.Telling use HasHeard, HasReported, IsCut, runs-report
+from Rattle.macos_hosted.specs.Services use Block, rdi, rdx, rsi
+from Rattle.macos_join.specs.Lemmas.Beside use Stands
+from Rattle.macos_join.specs.Lemmas.Calling use along-runs
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
+from Rattle.macos_join.specs.Lemmas.OneBlock use apart-from-save, stands-here
+from Rattle.macos_join.specs.Lemmas.Owing use Owes, goes_on_now, inside, length-after, moved-on, not-yet
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, program_chip
+from Rattle.macos_join.specs.Lemmas.Reporting use
+    IsReport, answer-stands, asking, asks as asks-first, back-reported, finds_report, is-report, lends, replied, replies,
+    report-stands, reported
+from Rattle.macos_join.specs.Lemmas.Returning use Takes, or-left
+from Rattle.macos_join.specs.Lemmas.Standing use piece_readable, piece_writable, reads-image
+from Rattle.macos_join.specs.Lemmas.Through use entered, entered-stands, piece-follows, then-goes, through
+from RattleDenotation.Platform use Event, Exchange
+from RattleMacos.SystemCalls use macos_calls
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Transfer, finds_transfer, in_ranges
+from RattleThreads.Machine use Host, Process as Middle
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use and-eq-true_iff, false≢true, true, ◌&&◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+use std.Option
+from std.Option use Option, none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- The list of the message's address and size, as the block reads it.
+  list-ready : {r : Reading} → IsReport it r → ListReady (piece_readable host now p) p.registers
+  list-ready {r} is_report =
+      let list = rsi p.registers in
+      let known : (a : ℕ) → list ≤ a → a < list + 16 → is_known host now a ≡ true = λ a above below.
+            is_report.known a (or-left _ (in_ranges r.reads a) (inside list 16 a above below)) in
+      record {
+        is_low = omega (it.low (list + 15) (known (list + 15) omega omega));
+        each = λ a above below. or-left _ _ (known a above below);
+        is_apart = apart-from-save it list 16 omega known;
+      }
+
+  mod _ (here : IsBlockAt host.image bound p.registers.pc Block.report) {r : Reading} (is_report : IsReport it r) where
+    abbrev HasDone : Process → Type 0
+    HasDone = HasReported {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+        {Along = Stands (entered now p (finds_transfer (finds_report it)))} here.at here.has_code (reads-image it) r p
+
+    -- The process waits for the world, or has its answer.
+    abbrev AlongAsked : Process → Type 0
+    AlongAsked a = Stands (asking it is_report) a × (a.activity ≡ Activity.running → ⊥)
+
+    abbrev AlongAnswered : Exchange → Process → Type 0
+    AlongAnswered reply a =
+        Stands (replied it (finds_transfer (finds_report it)) (reported it r) reply) a × (a.trace ≡ p.trace → ⊥)
+
+    abbrev WasAnswered : Process → Type 0
+    WasAnswered b =
+        (reply : Exchange) × HasHeard r p reply
+        × ProcRuns (AlongAnswered reply) (λ f. (done : HasDone f) × (done.reply ≡ reply)) b
+
+    abbrev HasAsked : Process → Type 0
+    HasAsked = ProcRuns AlongAsked (λ b. WasAnswered b ⊎ IsCut r p b)
+
+    along-asked : (registers : Registers) (bytes : Bytes) → AlongAsked (asked (running_with p registers bytes) report_row r)
+    along-asked registers bytes =
+        (report-stands it is_report registers bytes, λ never. false≢true (ap goes_on_now never))
+
+    along-answered : (reply : Exchange) → HasHeard r p reply → (registers : Registers) (bytes : Bytes)
+        → AlongAnswered reply (answered p report_row r reply registers bytes)
+    along-answered reply heard registers bytes =
+        let end = answered p report_row r reply registers bytes in
+        let before = (asked p report_row r).trace in
+        (answer-stands it is_report heard registers bytes, λ same.
+          let longer : length end.trace ≡ length p.trace = ap (λ (trace : List Event). length trace) same in
+          omega (longer, length-after before (Event.replied 0 reply), length-after p.trace (Event.requested 0 (request_of report_row r))))
+
+    not-answered : WasAnswered p ⊎ IsCut r p p → ⊥
+    not-answered (inl (reply, _, run)) =
+        not-yet {Along = AlongAnswered reply} it.is_alive (λ (_, more). more refl)
+          (λ (done, _). moved-on Block.report done.resumes) run
+    not-answered (inr cut) =
+        false≢true (ap goes_on_now (sym (ap (λ (w : Process). w.activity) cut.same) ∙ it.is_running))
+
+    not-asked : HasAsked p → ⊥
+    not-asked run = not-yet {Along = AlongAsked} it.is_alive (λ (_, waits). waits it.is_running) not-answered run
+
+  pub owes-report : (here : IsBlockAt host.image bound p.registers.pc Block.report)
+      → host.system_calls ≡ macos_calls
+      → Takes it Block.report
+      → eqb (rdi p.registers % 2 ^ 32) 2 && eqb (rdx p.registers) 1 ≡ true
+      → Owes it (finds_transfer (finds_report it))
+  owes-report here calls takes test asks sound _ step alive =
+      let service = finds_transfer (finds_report it) in
+      let own : Transfer = Option.get_or (finds_report it (seen_by now.memory 0))
+            (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none }) in
+      let set_up : now.is_set_up ≡ true = sound.is_set_up own refl in
+      let (r, is_report) = is-report it own (sound.is_found p.registers own (finds_report it) refl asks)
+            (λ a sent. (sound.pins a (or-left _ _ sent)).is_mapped) in
+      let to_errors : rdi p.registers % 2 ^ 32 ≡ 2 = (eqb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 test).0 in
+      let run : ProcRuns (Stands (entered now p service)) (HasAsked here is_report) p =
+            runs-report {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+              {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) r p
+              (stands-here it here (list-ready is_report)) to_errors is_report.reading (lends it is_report)
+              (entered-stands it service) (along-asked here is_report) (along-answered here is_report) in
+      piece-follows it asks run (not-asked here is_report)
+        (λ a after alive_a.
+          then-goes (asks-first it is_report)
+            (through {Then = λ b. WasAnswered here is_report b ⊎ IsCut r p b}
+              (λ b heard alive_b. elim heard [
+                | inl (reply, answer, rest) ↦
+                    then-goes (replies it is_report answer calls)
+                      (through {Then = λ f. (done : HasDone here is_report f) × (done.reply ≡ reply)}
+                        (λ f (done, is) _. back-reported it is_report answer here.at here.has_code f takes done is)
+                        (along-runs (λ _ (stands, _). stands) rest) alive_b)
+                | inr cut ↦ absurd (false≢true (sym cut.heeds ∙ it.ignores_pipes set_up))
+              ])
+              (along-runs (λ _ (stands, _). stands) after) alive_a))
+        step alive

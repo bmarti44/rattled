@@ -1,0 +1,87 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A trap is known by its word, wherever it stands in the code: there the thread can only end the process. So the map has
+-- each of them without a list, and the other pieces come after them.
+
+from MacosProcess.Process use overflow_word, panic_word
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use in_range
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev is_byte : Option ℕ → ℕ → Bool
+is_byte (some x) y = eqb x y
+is_byte none _ = false
+
+is-byte : (found : Option ℕ) (y : ℕ) → is_byte found y ≡ true → found ≡ some y
+is-byte (some x) y is = ap some ((eqb-eq-true_iff _ _).0 is)
+is-byte none _ never = absurd (false≢true never)
+
+mod _ (image : Image) where
+  abbrev has_byte : (a word i : ℕ) → Bool
+  has_byte a word i = is_byte (image.bytes (a + i)) (word / 256 ^ i % 256) && in_range image.code (a + i)
+
+  -- The word is at `a`, on a place for an instruction.
+  abbrev pub has_word : (a word : ℕ) → Bool
+  has_word a word =
+      (has_byte a word 0 && has_byte a word 1) && (has_byte a word 2 && has_byte a word 3) && eqb (a % 4) 0
+
+  abbrev pub trap_at : (a : ℕ) → Pieces → Option Piece
+  trap_at a others =
+      cond (has_word a panic_word) (some (Piece.trap Status.panicked))
+        (cond (has_word a overflow_word) (some (Piece.trap Status.overflowed)) (others a))
+
+  -- The map, with the traps before what the list has.
+  abbrev pub with_traps : Pieces → Pieces
+  with_traps others a = trap_at a others
+
+mod _ {image : Image} where
+  pub record IsWordAt (a word : ℕ) : Type 0 where
+    pub has : HasWord image a word
+    pub is_aligned : a % 4 ≡ 0
+
+  pub word-found : (a word : ℕ) → word < 2 ^ 32 → has_word image a word ≡ true → IsWordAt a word
+  word-found a word small test =
+      let (bytes, aligned) = (and-eq-true_iff _ _).0 test in
+      let (low, high) = (and-eq-true_iff _ _).0 bytes in
+      let (b0, b1) = (and-eq-true_iff _ _).0 low in
+      let (b2, b3) = (and-eq-true_iff _ _).0 high in
+      let split = λ (i : ℕ) (is : has_byte image a word i ≡ true).
+            (and-eq-true_iff (is_byte (image.bytes (a + i)) (word / 256 ^ i % 256)) (in_range image.code (a + i))).0 is in
+      let all : (i : ℕ) → i < 4 → has_byte image a word i ≡ true = by-place b0 b1 b2 b3 in
+      record {
+        has = record {
+          is_word = small;
+          byte = λ i inside. is-byte _ _ (split i (all i inside)).0;
+          is_code = λ i inside. (split i (all i inside)).1;
+        };
+        is_aligned = (eqb-eq-true_iff _ _).0 aligned;
+      }
+    where
+      by-place : has_byte image a word 0 ≡ true → has_byte image a word 1 ≡ true
+          → has_byte image a word 2 ≡ true → has_byte image a word 3 ≡ true
+          → (i : ℕ) → i < 4 → has_byte image a word i ≡ true
+      by-place b0 _ _ _ zero _ = b0
+      by-place _ b1 _ _ (suc zero) _ = b1
+      by-place _ _ b2 _ (suc (suc zero)) _ = b2
+      by-place _ _ _ b3 (suc (suc (suc zero))) _ = b3
+      by-place _ _ _ _ (suc (suc (suc (suc _)))) inside = absurd (omega inside)
+
+  pub finds-word : (a word : ℕ) → HasWord image a word → a % 4 ≡ 0 → has_word image a word ≡ true
+  finds-word a word has aligned =
+      both (both (both (at 0 omega) (at 1 omega)) (both (at 2 omega) (at 3 omega))) ((eqb-eq-true_iff _ _).1 aligned)
+    where
+      both : {x y : Bool} → x ≡ true → y ≡ true → x && y ≡ true
+      both one two = (and-eq-true_iff _ _).1 (one, two)
+
+      at : (i : ℕ) → i < 4 → has_byte image a word i ≡ true
+      at i inside = both
+          (ap (λ found. is_byte found (word / 256 ^ i % 256)) (has.byte i inside) ∙ (eqb-eq-true_iff _ _).1 refl)
+          (has.is_code i inside)

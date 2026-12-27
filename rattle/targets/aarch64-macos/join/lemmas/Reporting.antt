@@ -1,0 +1,429 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The way back from what a process shows by itself: a panic's message, and its end by `exit`. `Calling` has the calls that the
+-- program makes, and uses what holds here of any call.
+--
+-- Threads' machine asks where the process calls `write`, and takes the world's answer where the process gets it. So there
+-- are two states on the way, each with the steps to it, and the piece's end follows from the second.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use Reading, argument, nothing_read, read_all, request_of
+from MacosProcess.Process use Activity, AllWritable, Callee, Process, report_reading, report_row, running_with, with_activity
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use either
+from Rattle.macos_hosted.specs.Lemmas.Report use LendsMessage, listed
+from Rattle.macos_hosted.specs.Lemmas.Steps use answered, asked
+from Rattle.macos_hosted.specs.Lemmas.Telling use HasHeard, HasReported
+from Rattle.macos_hosted.specs.Services use Block, rdi, report_transfer, rsi, transfer_with
+from Rattle.macos_join.specs.Lemmas.Agree use or-right
+from Rattle.macos_join.specs.Lemmas.Asks use Sends, all-sends, asking_in, request-same, request-steps
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes, Stands, goes-inside
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, fits-both
+from Rattle.macos_join.specs.Lemmas.Killed use step-awake
+from Rattle.macos_join.specs.Lemmas.Lending use all-readable, shares-none
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
+from Rattle.macos_join.specs.Lemmas.Reply use
+    may-reply-allows, replied-buffers, replied-ram, replied-task, replied_in, reply-steps
+from Rattle.macos_join.specs.Lemmas.Returning use Takes, is_undefined, known-bytes, or-left, same-pages, stays-absent
+from Rattle.macos_join.specs.Lemmas.Standing use piece_readable, piece_writable, reads-image
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from RattleBehavior.Behavior use exited
+from RattleCallTable.Linux.External.Signature use items
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
+from RattleLanguage.Bytes use Range, in_range, overlap, range
+from RattleLanguage.Options use all as all_of, any, bind, is_some
+from RattleLinux.SystemCalls use report
+from RattleLinux.Translation use may_lend
+from RattleMacos.Calls use Row
+from RattleMacos.SystemCalls use macos_calls
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by
+from RattleThreads.Kernel use
+    IsFound, Service, Transfer, ends_process, filled_with, finds_transfer, fits_buffers, found_in, in_ranges, request_for,
+    sent_from, transfers
+from RattleThreads.Machine use Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+use std.Option
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+bound-is : (found : Option Reading) (make : Reading → Transfer) (it : Transfer)
+    → bind found (λ r. some (make r)) ≡ some it
+    → (r : Reading) × (found ≡ some r) × (make r ≡ it)
+bound-is (some r) _ _ is = (r, refl, some-injective _ _ is)
+bound-is none _ _ never = absurd (none-ne-some _ never)
+
+-- A report reads the message and nothing else, and it fills nothing. An empty message has the address 1.
+message-is : (f : ℕ → ℕ) (b : Bytes) (r : Reading) (lent : Bool)
+    → may_lend (items 2 1) (f 1) (f 2 * 1) ≡ lent
+    → read_all 1 report_row.kinds f b nothing_read ≡ some r
+    → (r.reads ≡ [ range (f 1) (f 2 * 1) ]) × (r.fills ≡ []) × (f 2 * 1 ≡ 0 → f 1 ≡ 1)
+unfolding read_all
+message-is f b r false lent is = absurd (none-ne-some _ (rw lent at is))
+message-is f b r true lent is =
+    let same = some-injective _ _ (rw lent at is) in
+    (ap (λ (own : Reading). own.reads) (sym same),
+     ap (λ (own : Reading). own.fills) (sym same),
+     λ empty. elim (either (ltb 0 (f 2 * 1)) _ lent) [
+       | inl more ↦ absurd (omega ((ltb-eq-true_iff _ _).0 more, empty))
+       | inr one ↦ (eqb-eq-true_iff _ _).0 one
+     ])
+
+-- What threads' machine asks where its memory finds a call.
+pub found-is : (find : (ℕ → ℕ) → Option Transfer) (seen : ℕ → ℕ) (own : Transfer) → IsFound find seen own
+    → found_in seen (finds_transfer find) ≡ transfers own
+found-is find seen own found =
+    ap
+      (λ (own : Option Transfer). transfers (
+        Option.get_or own (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none })))
+      (found seen (λ _ _. refl))
+
+fills-none : (parts : List Range) (received : List (List ℕ)) (old : ℕ → ℕ) (a : ℕ) → parts ≡ []
+    → filled_with parts received old a ≡ old a
+fills-none parts received old a none_there = ap (λ (own : List Range). filled_with own received old a) none_there
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- ## Any call of the world
+
+  -- Threads' machine has asked, and waits for the reply.
+  abbrev pub waiting : Service → Transfer → Middle (processor_of program_chip abi)
+  waiting service own = asking_in (entered now p service) p.registers own
+
+  -- It has taken the reply.
+  abbrev pub replied : Service → Transfer → Exchange → Middle (processor_of program_chip abi)
+  replied service own reply = replied_in (waiting service own) p.registers own reply
+
+  -- Both have asked for the same.
+  mod _ (service : Service) (own : Transfer) (row : Row) (it_reads : Reading)
+      (request_is : request_for own (sent_from (seen_by now.memory 0) own) ≡ request_of row it_reads) where
+    pub trace-asked : (waiting service own).trace ≡ (asked p row it_reads).trace
+    trace-asked = λ i. it.trace i ++ [ Event.requested 0 (request_is i) ]
+
+    alone-asked : (n : ℕ) → (waiting service own).tasks (suc n) ≡ Task.absent
+    alone-asked =
+        let sent = sent_from (seen_by now.memory 0) own in
+        let first = entered now p service in
+        let second = with_task first 0 (Task.in_kernel p.registers (transfers own) (Phase.holding sent)) in
+        stays-absent second.tasks (Task.in_kernel p.registers (transfers own) (Phase.asking sent))
+          (stays-absent first.tasks (Task.in_kernel p.registers (transfers own) (Phase.holding sent))
+            (stays-absent now.tasks (Task.in_kernel p.registers (found_in (seen_by now.memory 0) service) Phase.entered) it.alone))
+
+    pub asked-stands : (registers : Registers) (bytes : Bytes)
+        → Stands (waiting service own) (asked (running_with p registers bytes) row it_reads)
+    asked-stands registers bytes = record {
+      looks = record {
+        status = it.goes_on;
+        trace = trace-asked;
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      is_defined = λ never. false≢true (ap is_undefined never);
+      is_alive = it.is_alive;
+      alone = alone-asked;
+      drained = it.drained;
+      -- Both wait for the reply to the same call.
+      waits = λ may_hang hangs. or-right (is_some now.ended) _
+          (ap (λ (request : SystemRequest). may_hang request.name request.arguments) request_is ∙ hangs);
+    }
+
+    mod _ (reply : Exchange) where
+      trace-replied : (replied service own reply).trace ≡ (asked p row it_reads).trace ++ [ Event.replied 0 reply ]
+      trace-replied = ap (λ (trace : List Event). trace ++ [ Event.replied 0 reply ]) trace-asked
+
+      alone-replied : (n : ℕ) → (replied service own reply).tasks (suc n) ≡ Task.absent
+      alone-replied n =
+          replied-task (waiting service own) p.registers own reply (suc n)
+          ∙ stays-absent (waiting service own).tasks (Task.in_kernel p.registers (transfers own) (Phase.answered reply.result))
+            alone-asked n
+
+      drained-replied : (id : ThreadId) → (replied service own reply).memory.buffers id ≡ []
+      drained-replied id =
+          ap (λ (buffers : ThreadId → List Store). buffers id)
+            (replied-buffers (waiting service own) p.registers own reply (it.drained 0))
+          ∙ it.drained id
+
+      pub replied-stands : (registers : Registers) (bytes : Bytes)
+          → Stands (replied service own reply) (answered p row it_reads reply registers bytes)
+      replied-stands registers bytes = record {
+        looks = record {
+          status = it.goes_on;
+          trace = trace-replied;
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        is_defined = λ never. false≢true (ap is_undefined never);
+        is_alive = it.is_alive;
+        alone = alone-replied;
+        drained = drained-replied;
+        waits = λ _ never. absurd never;
+      }
+
+      -- From the end of the piece the thread goes on with the program.
+      pub back-replied : (f : Process)
+          → host.kernel.Resumes p.registers reply.result f.registers
+          → f ≡ answered p row it_reads reply f.registers f.bytes
+          → f.registers.sp ≡ p.registers.sp % 2 ^ 64
+          → ((a : ℕ) → f.bytes a < 256)
+          → ((a : ℕ) → is_known host now a ≡ true → (replied service own reply).memory.ram a ≡ f.bytes a)
+          → ((a : ℕ) → is_known host now a ≡ true → is_known_writable host now a ≡ false → f.bytes a ≡ p.bytes a)
+          → Goes host (Matches host bound) (replied service own reply) f
+      back-replied f resumes same same_sp are_bytes holds fixed =
+          let middle = replied service own reply in
+          let last = with_task middle 0 (Task.ready f.registers) in
+          let end = answered p row it_reads reply f.registers f.bytes in
+          let matches : Matches host bound last end = same-pages it last end refl
+                (stays-absent middle.tasks (Task.ready f.registers) alone-replied) drained-replied trace-replied
+                (record {
+                  asked = it.ledger.asked;
+                  refused_maps = it.ledger.refused_maps;
+                  refused_threads = it.ledger.refused_threads;
+                })
+                (omega only same_sp) (λ _. same_sp) are_bytes holds fixed it.ignores_pipes in
+          (last, Label.other_step ∷ [],
+            ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_user refl (UserStep.resumes resumes)) ProcessSteps.stays,
+            Beside.matched (subst (Matches host bound last) (sym same) matches))
+
+  -- ## What both machines read of a report
+
+  abbrev list : ℕ
+  list = rsi p.registers
+
+  -- The registers with the two words of the list, which `write` gets.
+  abbrev called : Registers
+  called = listed list p.bytes p.registers
+
+  abbrev address : ℕ
+  address = reg called 1
+
+  abbrev size : ℕ
+  size = reg called 2
+
+  abbrev seen : ℕ → ℕ
+  seen = seen_by now.memory 0
+
+  abbrev pub finds_report : (ℕ → ℕ) → Option Transfer
+  finds_report bytes = report_transfer (rsi p.registers) bytes p.registers
+
+  abbrev pub reported : Reading → Transfer
+  reported r = record (transfer_with report_row r) { sent = range (rsi p.registers) 16 ∷ r.reads; unshown = 1 }
+
+  seen-ram : seen ≡ now.memory.ram
+  seen-ram = rw (it.drained 0) refl
+
+  pub seen-same : (a : ℕ) → is_known host now a ≡ true → seen a ≡ p.bytes a
+  seen-same a known = ap (λ (f : ℕ → ℕ). f a) seen-ram ∙ it.bytes a known
+
+  -- Both machines find this message.
+  pub record IsReport (r : Reading) : Type 0 where
+    pub reading : report_reading (listed (rsi p.registers) p.bytes p.registers) p.bytes ≡ some r
+    pub found : found_in (seen_by now.memory 0) (finds_transfer finds_report) ≡ transfers (reported r)
+    pub known : (a : ℕ) → in_ranges (reported r).sent a ≡ true → is_known host now a ≡ true
+
+  -- `IsSound` gives the premises, where threads' machine has entered the service.
+  pub is-report : (own : Transfer)
+      → IsFound finds_report (seen_by now.memory 0) own
+      → ((a : ℕ) → in_ranges own.sent a ≡ true → is_known host now a ≡ true)
+      → (r : Reading) × IsReport r
+  is-report own found known =
+      let there : finds_report p.bytes ≡ some own = found p.bytes (λ a sent. sym (seen-same a (known a sent))) in
+      let (r, reads, is) = bound-is (report_reading called p.bytes) reported own there in
+      (r, record {
+        reading = reads;
+        found = found-is finds_report seen own found ∙ ap transfers (sym is);
+        known = λ a sent. known a (subst (λ (made : Transfer). in_ranges made.sent a ≡ true) is sent);
+      })
+
+  mod _ {r : Reading} (is_report : IsReport r) where
+    message : (r.reads ≡ [ range address (size * 1) ]) × (r.fills ≡ []) × (size * 1 ≡ 0 → address ≡ 1)
+    message = message-is (argument none called p.bytes) p.bytes r (may_lend (items 2 1) address (size * 1)) refl
+        is_report.reading
+
+    known-read : (a : ℕ) → in_ranges r.reads a ≡ true → is_known host now a ≡ true
+    known-read a inside = is_report.known a (or-right (in_range (range list 16) a) (in_ranges r.reads a) inside)
+
+    known-byte : (a : ℕ) → address ≤ a → a < address + size * 1 → is_known host now a ≡ true
+    known-byte a above below = known-read a
+        (subst (λ (parts : List Range). in_ranges parts a ≡ true) (sym message.0)
+          (or-left _ _ ((and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below))))
+
+    is-low : address + size ≤ 2 ^ 47
+    is-low = cond-split (ltb 0 (size * 1))
+        (λ some_byte.
+          let more = (ltb-eq-true_iff _ _).0 some_byte in
+          omega (it.low (address + size * 1 - 1) (known-byte (address + size * 1 - 1) (omega more) (omega more)), more))
+        (λ empty.
+          let nothing : size * 1 ≡ 0 = omega ((ltb-eq-false_iff _ _).0 empty) in
+          omega (nothing, message.2 nothing))
+
+    -- None of its bytes is where the pieces work, so it lies below all of that or above.
+    is-apart : (address + size ≤ p.registers.sp % 2 ^ 64 - 128) ⊎ (p.registers.sp % 2 ^ 64 ≤ address)
+    is-apart = cond-split (ltb 0 (size * 1))
+        (λ some_byte.
+          let more = (ltb-eq-true_iff _ _).0 some_byte in
+          let last = address + size * 1 - 1 in
+          let gap = room_start p in
+          elim (it.off_room address (known-byte address (omega more) (omega more))) [
+            | inl under ↦ elim (it.off_room last (known-byte last (omega more) (omega more))) [
+                | inl ends_under ↦ inl (omega (ends_under, more, it.deep.0))
+                | inr over ↦ absurd (elim (it.off_room gap (known-byte gap (omega under) (omega (over, more, it.deep.0)))) [
+                    | inl never ↦ omega never
+                    | inr never ↦ omega (never, it.deep.0)
+                  ])
+              ]
+            | inr over ↦ inr over
+          ])
+        (λ empty.
+          let nothing : size * 1 ≡ 0 = omega ((ltb-eq-false_iff _ _).0 empty) in
+          inl (omega (nothing, message.2 nothing, it.deep.0)))
+
+    -- **What the run through the piece asks for.**
+    pub lends : LendsMessage p r
+    lends =
+        let own = range address (size * 1) in
+        let frame = range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room in
+        let off_frame : overlap frame own ≡ false = shares-none frame own λ n above below from to.
+              elim (it.off_room n (known-byte n from to)) [
+                | inl under ↦ omega (above, under)
+                | inr over ↦ omega (below, over, it.deep.0)
+              ] in
+        let buffers : r.reads ++ r.fills ≡ [ own ] =
+              ap (λ (parts : List Range). parts ++ r.fills) message.0
+              ∙ ap (λ (parts : List Range). [ own ] ++ parts) message.1 in
+        record {
+          is_low = is-low;
+          is_apart = is-apart;
+          reads = all-readable p.pages r.reads λ a inside.
+              let known = known-read a inside in (it.readable a known, omega only (it.low a known));
+          fills = subst (AllWritable p.pages) (sym message.1) AllWritable.none_left;
+          apart_from_frame =
+              subst (λ (parts : List Range). not (any (overlap frame) parts) ≡ true) (sym buffers)
+                (ap (λ test. not (test || false)) off_frame);
+        }
+
+    -- ## The request
+
+    request-is : request_for (reported r) (sent_from (seen_by now.memory 0) (reported r)) ≡ request_of report_row r
+    unfolding drop
+    request-is =
+        let sends : Sends p.bytes [] r =
+              all-sends p.bytes [] 1 report_row.kinds (argument none called p.bytes) nothing_read r ([], refl, refl)
+                is_report.reading in
+        let low : AreLow r.reads =
+              subst (λ (parts : List Range). all_of (λ part. leb (part.start + part.size) (2 ^ 64)) parts ≡ true)
+                (sym message.0) ((and-eq-true_iff _ _).1 ((leb-eq-true_iff (address + size * 1) (2 ^ 64)).1 (omega is-low), refl)) in
+        request-same report_row called r (seen_by now.memory 0) p.bytes sends
+          (λ a inside. seen-same a (known-read a inside)) it.holds_bytes low
+
+    -- Threads' machine has asked.
+    abbrev pub asking : Middle (processor_of program_chip abi)
+    asking = waiting (finds_transfer finds_report) (reported r)
+
+    pub asks : ProcessSteps host (entered now p (finds_transfer finds_report)) (Label.other_step ∷ Label.other_step ∷ []) asking
+    asks = request-steps (entered now p (finds_transfer finds_report)) p.registers (reported r)
+        (ap (λ (own : Service). Task.in_kernel p.registers own Phase.entered) is_report.found) it.goes_on
+
+    pub report-stands : (registers : Registers) (bytes : Bytes)
+        → Stands asking (asked (running_with p registers bytes) report_row r)
+    report-stands = asked-stands (finds_transfer finds_report) (reported r) report_row r request-is
+
+    -- ## The answer
+
+    mod _ {reply : Exchange} (heard : HasHeard r p reply) where
+      -- Threads' machine has taken it.
+      abbrev pub heard_by : Middle (processor_of program_chip abi)
+      heard_by = replied (finds_transfer finds_report) (reported r) reply
+
+      fit : fits_buffers r.fills reply.received ≡ true
+      fit = fits-both r.fills reply.received heard.received_fit
+
+      pub replies : host.system_calls ≡ macos_calls
+          → ProcessSteps host asking
+              (Label.other_step ∷ Label.other_step ∷ Label.landing 0 ∷ Label.other_step ∷ []) heard_by
+      replies calls =
+          reply-steps asking p.registers (reported r) (sent_from (seen_by now.memory 0) (reported r)) report reply refl
+            it.goes_on (it.drained 0) (ap (λ (table : String → Option SystemCall). table report_row.name) calls)
+            (heard.is_its_reply ∙ sym request-is)
+            (subst (λ (trace : List Event). report.allows trace reply ≡ true)
+              (sym (trace-asked (finds_transfer finds_report) (reported r) report_row r request-is))
+              (may-reply-allows report_row (asked p report_row r).trace reply report refl refl heard.may))
+            heard.result_fits fit
+            (λ a inside.
+              absurd (false≢true (subst (λ (parts : List Range). in_ranges parts a ≡ true) message.1 inside)))
+
+      pub answer-stands : (registers : Registers) (bytes : Bytes)
+          → Stands heard_by (answered p report_row r reply registers bytes)
+      answer-stands = replied-stands (finds_transfer finds_report) (reported r) report_row r request-is reply
+
+      -- The answer filled nothing, so the program's memory is as it was.
+      ram-replied : (a : ℕ) → heard_by.memory.ram a ≡ now.memory.ram a
+      ram-replied a =
+          replied-ram asking p.registers (reported r) reply (it.drained 0) fit a
+          ∙ fills-none r.fills reply.received now.memory.ram a message.1
+
+      -- ## The end of the piece
+
+      pub back-reported : {Along : Process → Type 0} (at : Placement) (has_code : HasCode host.image at.image) (f : Process)
+          → Takes it Block.report
+          → (done : HasReported {image = host.image} {readable = piece_readable host now p}
+              {writable = piece_writable host now p} {Along = Along} at has_code (reads-image it) r p f)
+          → done.reply ≡ reply
+          → Goes host (Matches host bound) heard_by f
+      back-reported at has_code f takes done own =
+          let resumes : Resumes (Piece.block Block.report) p.registers reply.result f.registers =
+                subst (λ (heard : Exchange). Resumes (Piece.block Block.report) p.registers heard.result f.registers) own
+                  done.resumes in
+          let same : f ≡ answered p report_row r reply f.registers f.bytes =
+                subst (λ (heard : Exchange). f ≡ answered p report_row r heard f.registers f.bytes) own done.same in
+          let kept : (a : ℕ) → is_known host now a ≡ true → f.bytes a ≡ p.bytes a = known-bytes it f p.bytes done.bytes in
+          back-replied (finds_transfer finds_report) (reported r) report_row r request-is reply f
+            (takes reply.result f.registers resumes) same done.sp done.agrees.holds_bytes
+            (λ a known. ram-replied a ∙ it.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known)
+
+  -- ## `exit`, by a block of the runtime's or by its row
+
+  pub back-exited : (f : Process)
+      → f ≡ with_activity (running_with p f.registers f.bytes) (Activity.exited (rdi p.registers % 256))
+      → Goes host (Matches host bound) (entered now p (ends_process (exited (rdi p.registers % 256)))) f
+  back-exited f same =
+      let status = exited (rdi p.registers % 256) in
+      let first = entered now p (ends_process status) in
+      let last = with_task (record first { ended = some status }) 0
+            (Task.in_kernel p.registers (ends_process status) Phase.entered) in
+      let end = with_activity (running_with p f.registers f.bytes) (Activity.exited (rdi p.registers % 256)) in
+      let stands : Stands last end = record {
+            looks = record {
+              status = refl;
+              trace = it.trace;
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            is_defined = λ never. false≢true (ap is_undefined never);
+            is_alive = it.is_alive;
+            alone = stays-absent first.tasks (Task.in_kernel p.registers (ends_process status) Phase.entered)
+                (stays-absent now.tasks (Task.in_kernel p.registers (ends_process status) Phase.entered) it.alone);
+            drained = it.drained;
+            waits = λ _ _. refl;
+          } in
+      (last, Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl KernelStep.ends) ProcessSteps.stays,
+        subst (Beside host (Matches host bound) last) (sym same)
+          (goes-inside host (Matches host bound) stands λ _ more _. absurd (false≢true (step-awake more))))

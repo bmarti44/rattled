@@ -1,0 +1,461 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **All pieces of a linked program, from the runtime's routines at their symbols.**
+--
+-- `HasRoutines` is what the linker gives. `entries` lists each call that these routines make, and `ArePieces` says that the
+-- map has every one of them: the same code is there with its calls on the map, which is how the proofs of the routines and
+-- of the start take it.
+
+from MacosProcess.Process use Callee, overflow_word
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Assembler use Contains, Fragment, HasFragment, HasLabels, Is, Label, Placement
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.types use Ud2
+from Rattle.base.specs.Item use item_id
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, words-words
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Asks use IsIn
+from Rattle.macos_join.specs.Lemmas.Gathering use Found, Gathers, Routine
+from Rattle.macos_join.specs.Lemmas.Knowing use map-knows
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt, head-word
+from Rattle.macos_join.specs.Lemmas.Launching use PicksSizeBy, RunsMainBy, claim-at, claim_in, gathers-main, gathers-size
+from Rattle.macos_join.specs.Lemmas.Listing use
+    IsListed, Listed, Reads, behind, calls_in, finds-it, in-front, is-first, lists-call, page_block, reads-block, reads-own,
+    reads-pages
+from Rattle.macos_join.specs.Lemmas.Mapping use
+    IsOwnCall, gathers-map, gathers-remap, gathers-report, gathers-unmap
+from Rattle.macos_join.specs.Lemmas.Placing use
+    HasFunctions, IsBlockOf, IsForPages, asked-block, calls-block, code_of
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, Own
+from Rattle.macos_join.specs.Lemmas.Sleeping use WaitBy, WakeBy, gathers-wait, gathers-wake
+from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions, exit-at, row-at, slot_for, slot_name
+from Rattle.macos_join.specs.Lemmas.TheMap use the_pieces
+from Rattle.object.specs.Code use little_endian
+from Rattle.object.types use LocalsEnd, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Calls use form_of
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.specs.Kernel use Calls, breakpoint
+from Rattle.runtime.specs.Launch use RunsProgram, StartCode
+from Rattle.runtime.specs.Object use call_named
+from Rattle.runtime.specs.Routines use
+    MapCode, MapCodeBy, RemapCode, RemapCodeBy, ReportCode, ReportCodeBy, UnmapCode, UnmapCodeBy
+from Rattle.runtime.specs.Vdso use CallCode
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range
+from RattleLemmas.Text use codes
+from RattleMacos.Calls use Row, rows
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌
+
+-- ## What the linker gives
+
+abbrev pub wants : (wanted : ℕ → Bool) → (name : String) → Type 0
+wants wanted name = wanted (item_id [ codes name ]) ≡ true
+
+abbrev pub call_address : Linked → (name : String) → ℕ
+call_address linked name = linked.address (Symbols.Runtime (call_named (codes name)))
+
+-- Each routine is at its symbol's address. Only the calls that the program names are there.
+pub record HasRoutines (linked : Linked) (wanted : ℕ → Bool) (has_clock : Bool) (main : Symbol) (stack tables reserve : ℕ)
+    (Fills : Fragment) : Type 0 where
+  pub is_small : reserve < 2 ^ 31
+  pub start :
+      HasFragment linked (linked.address (Symbols.Runtime Runtime.Start))
+        (StartCode has_clock main stack tables (pos reserve) Fills)
+  pub overflow : HasFragment linked (linked.address (Symbols.Runtime Runtime.Overflow)) (Contains breakpoint)
+  pub panic : HasFragment linked (linked.address (Symbols.Runtime Runtime.Panic)) (Is Ud2)
+  pub map : HasFragment linked (linked.address (Symbols.Runtime Runtime.MapPages)) (MapCode (pos reserve))
+  pub unmap : HasFragment linked (linked.address (Symbols.Runtime Runtime.UnmapPages)) UnmapCode
+  pub remap : HasFragment linked (linked.address (Symbols.Runtime Runtime.RemapPages)) RemapCode
+  pub wait : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wait)) WaitCode
+  pub wake : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wake)) WakeCode
+  pub report : wants wanted "report" → HasFragment linked (call_address linked "report") ReportCode
+  pub exit : wants wanted "exit" → HasFragment linked (call_address linked "exit") (CallCode 1 6)
+  pub calls : (row : Row) → IsIn row rows → wants wanted row.name
+      → HasFragment linked (call_address linked row.name) (CallCode (slot_for row) (form_of row))
+
+-- ## A call on the map
+
+abbrev pub BlockThere : Pieces → Block → Fragment
+BlockThere pieces it at from to = code_of it at from to × (pieces from ≡ some (Piece.block it))
+
+abbrev pub CallThere : Pieces → (number : ℕ) → Fragment
+CallThere pieces number at from to = (it : Block) × IsBlockOf number it × BlockThere pieces it at from to
+
+-- What the shared proofs of the routines for pages ask of a call.
+owned : {pieces : Pieces} {at : Placement} (number : ℕ) (is_meant : IsForPages number) {from to : ℕ}
+    → Calls number at from to
+    → ((it : Block) → page_block is_meant ≡ some it → pieces from ≡ some (Piece.block it))
+    → Own pieces number at from to
+owned {at = at} _ (IsForPages.has_block it asked) code there =
+    Own.has_block asked (calls-block {at = at} (asked-block asked) code) (there it refl)
+owned _ (IsForPages.has_nothing nothing) code _ = Own.has_nothing nothing code
+
+-- ## Lists
+
+abbrev if_has : {A : Type 0} (has : Bool) → (has ≡ true → List A) → List A
+if_has true list = list refl
+if_has false _ = []
+
+-- A place for code in this image.
+pub record Spot (linked : Linked) : Type 0 where
+  pub base : ℕ
+  pub offset : Label → ℕ
+  pub has_label : HasLabels linked base offset
+
+abbrev pub at_of : {linked : Linked} → Spot linked → Placement
+at_of {linked} it = record { image = linked; base = it.base; offset = it.offset; has_label = it.has_label }
+
+abbrev pub spot_of : {linked : Linked} {base : ℕ} {fragment : Fragment} → HasFragment linked base fragment → Spot linked
+spot_of {base = base} has = record { base = base; offset = has.offset; has_label = has.has_label }
+
+-- The word at which a program ends that has no stack left.
+pub overflow-word : {image : Image} {linked : Linked} {base : ℕ}
+    → HasCode image linked
+    → HasFragment linked base (Contains breakpoint)
+    → HasWord image base overflow_word × (base % 4 ≡ 0)
+unfolding code_bytes little_endian
+overflow-word {image = image} has_code has =
+    let (words, _) =
+      words-words {image = image} {at = at_of (spot_of has)} has_code (are-words [ 0xD420_0020, 0 ] refl) (has.meets, refl) in
+    (head-word words, has.meets.is_aligned.0)
+
+mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Callee} (has_code : HasCode image linked)
+    (functions : HasFunctions image bound (linked.address (Symbols.Marker LocalsEnd))) (room : Range) (claim : Claim) where
+  abbrev OnList : Type 0
+  OnList = Listed {image = image} {bound = bound} {name_at = slot_name} {room = room} {the_claim = claim}
+
+  abbrev map_of : List OnList → Pieces
+  map_of = the_pieces image bound slot_name room claim
+
+  -- The calls of one routine.
+  mod _ {Index : Type 0} {Code : Index → Fragment} {Meant : Index → Type 0} (reads : Reads Code Meant)
+      (R : Routine Index) (gathers : Gathers Code Meant R) (spot : Spot linked) {from to : ℕ}
+      (code : R Code (at_of spot) from to) where
+    abbrev found : List (Found Code Meant (at_of spot))
+    found = (gathers (at_of spot) from to code).0
+
+    abbrev part : List OnList
+    part = calls_in reads {at = at_of spot} has_code functions found
+
+    -- If the whole list has this part, the routine's code is there with its calls on the map.
+    calls-there : {entries : List OnList}
+        → ((a : ℕ) (piece : Piece) → IsListed part a piece → IsListed entries a piece)
+        → (There : Index → Fragment)
+        → ((index : Index) (is_meant : Meant index) (a b : ℕ) → Code index (at_of spot) a b
+          → ((it : Block) → reads.block_of index is_meant ≡ some it → map_of entries a ≡ some (Piece.block it))
+          → There index (at_of spot) a b)
+        → R There (at_of spot) from to
+    calls-there {entries} into There makes =
+        (gathers (at_of spot) from to code).1 There λ it listed.
+          makes it.index it.is_meant _ _ it.code λ block same.
+            finds-it (into _ _ (lists-call reads {at = at_of spot} has_code functions found it block listed same))
+
+-- ## The whole list
+
+mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Callee} {wanted : ℕ → Bool} {has_clock : Bool}
+    {main : Symbol} {stack tables reserve : ℕ} {Fills : Fragment}
+    (routines : HasRoutines linked wanted has_clock main stack tables reserve Fills)
+    (has_code : HasCode image linked)
+    (functions : HasFunctions image bound (linked.address (Symbols.Marker LocalsEnd)))
+    (row_functions : HasRowFunctions image bound (linked.address (Symbols.Marker LocalsEnd)))
+    (room : Range) where
+  -- The start's code from where the machine with threads starts.
+  abbrev start_spot : Spot linked
+  start_spot = spot_of routines.start
+
+  abbrev pub program_starts : ℕ
+  program_starts = routines.start.meets.rest.rest.middle
+
+  abbrev the_program :
+      RunsProgram has_clock main stack tables (pos reserve) Fills (at_of start_spot) program_starts routines.start.to
+  the_program = routines.start.meets.rest.rest.rest
+
+  abbrev pub the_claim : Claim
+  the_claim =
+      claim_in {at = at_of start_spot} has_code functions {has_clock = has_clock} {main = main} {stack = stack} {tables = tables}
+        {reserve = reserve} {Fills = Fills} the_program routines.is_small room
+
+  abbrev pub claim_address : ℕ
+  claim_address = the_program.code.middle
+
+  abbrev OnIt : Type 0
+  OnIt = Listed {image = image} {bound = bound} {name_at = slot_name} {room = room} {the_claim = the_claim}
+
+  abbrev map_part : List OnIt
+  map_part =
+      part has_code functions room the_claim reads-pages (λ Own. MapCodeBy Own (pos reserve)) (gathers-map (pos reserve))
+        (spot_of routines.map) routines.map.meets
+
+  abbrev unmap_part : List OnIt
+  unmap_part =
+      part has_code functions room the_claim reads-pages UnmapCodeBy gathers-unmap (spot_of routines.unmap) routines.unmap.meets
+
+  abbrev remap_part : List OnIt
+  remap_part =
+      part has_code functions room the_claim reads-pages RemapCodeBy gathers-remap (spot_of routines.remap) routines.remap.meets
+
+  abbrev wait_part : List OnIt
+  wait_part = part has_code functions room the_claim reads-block WaitBy gathers-wait (spot_of routines.wait) routines.wait.meets
+
+  abbrev wake_part : List OnIt
+  wake_part = part has_code functions room the_claim reads-block WakeBy gathers-wake (spot_of routines.wake) routines.wake.meets
+
+  abbrev size_part : List OnIt
+  size_part =
+      part has_code functions room the_claim reads-own (PicksSizeBy stack) (gathers-size stack) start_spot the_program.code.first
+
+  abbrev main_part : List OnIt
+  main_part =
+      part has_code functions room the_claim reads-own (RunsMainBy main (pos reserve) Fills)
+        (gathers-main main (pos reserve) Fills) start_spot the_program.code.rest.rest.rest.first
+
+  abbrev claim_entry : OnIt
+  claim_entry = record {
+    address = claim_address;
+    piece = Piece.claim the_claim;
+    laid = IsAt.claims
+        (claim-at {at = at_of start_spot} has_code functions {has_clock = has_clock} {main = main} {stack = stack}
+          {tables = tables} {reserve = reserve} {Fills = Fills} the_program routines.is_small room);
+  }
+
+  abbrev report_for : wants wanted "report" → List OnIt
+  report_for has =
+      part has_code functions room the_claim reads-pages ReportCodeBy gathers-report (spot_of (routines.report has))
+        (routines.report has).meets
+
+  abbrev exit_entry : wants wanted "exit" → OnIt
+  exit_entry has = record {
+    address = call_address linked "exit";
+    piece = Piece.exits;
+    laid = IsAt.exits (exit-at {at = at_of (spot_of (routines.exit has))} has_code functions (routines.exit has).meets);
+  }
+
+  abbrev row_entry : (row : Row) → IsIn row rows → wants wanted row.name → OnIt
+  row_entry row is_in has = record {
+    address = call_address linked row.name;
+    piece = Piece.row row.symbol (form_of row);
+    laid = IsAt.row row.symbol (form_of row)
+        (row-at {at = at_of (spot_of (routines.calls row is_in has))} has_code functions row_functions row is_in
+          (routines.calls row is_in has).meets);
+  }
+
+  abbrev row_for : (row : Row) → IsIn row rows → wants wanted row.name → List OnIt
+  row_for row is_in has = [ row_entry row is_in has ]
+
+  abbrev rows_in : (left : List Row) → ((row : Row) → IsIn row left → IsIn row rows) → List OnIt
+  rows_in [] _ = []
+  rows_in (row ∷ rest) into =
+      if_has (wanted (item_id [ codes row.name ])) (row_for row (into row IsIn.here))
+      ++ rows_in rest (λ other later. into other (IsIn.there later))
+
+  abbrev report_part : List OnIt
+  report_part = if_has (wanted (item_id [ codes "report" ])) report_for
+
+  abbrev exit_part : List OnIt
+  exit_part = if_has (wanted (item_id [ codes "exit" ])) (λ has. [ exit_entry has ])
+
+  abbrev row_part : List OnIt
+  row_part = rows_in rows (λ _ is_in. is_in)
+
+  abbrev pub entries : List OnIt
+  entries =
+      map_part ++ (unmap_part ++ (remap_part ++ (wait_part ++ (wake_part ++ (size_part ++ (main_part ++ (report_part
+      ++ (exit_part ++ (row_part ++ [ claim_entry ])))))))))
+
+  abbrev pub program_pieces : Pieces
+  program_pieces = the_pieces image bound slot_name room the_claim entries
+
+  -- ## Each part is on it
+
+  abbrev Holds : List OnIt → List OnIt → Type 0
+  Holds some_part whole = (a : ℕ) (piece : Piece) → IsListed some_part a piece → IsListed whole a piece
+
+  -- With the proof that the list itself was made with.
+  with-it : {X : Type 0} (has : Bool) (list : has ≡ true → List OnIt) → has ≡ true
+      → ((own : has ≡ true) → Holds (list own) (if_has has list) → X)
+      → X
+  with-it true _ _ next = next refl (λ _ _ it. it)
+  with-it false _ never _ = absurd (false≢true never)
+
+  has-row : (left : List Row) (into : (row : Row) → IsIn row left → IsIn row rows) (row : Row) → IsIn row left
+      → wants wanted row.name
+      → IsListed (rows_in left into) (call_address linked row.name) (Piece.row row.symbol (form_of row))
+  has-row [] _ _ never _ = elim never [ ]
+  has-row (first ∷ rest) into row IsIn.here has =
+      in-front (rows_in rest (λ other later. into other (IsIn.there later)))
+        (with-it (wanted (item_id [ codes row.name ])) (row_for row (into row IsIn.here)) has
+          (λ own holds. holds _ _ (is-first (row_entry row (into row IsIn.here) own) [])))
+  has-row (first ∷ rest) into row (IsIn.there later) has =
+      behind (if_has (wanted (item_id [ codes first.name ])) (row_for first (into first IsIn.here)))
+        (has-row rest (λ other more. into other (IsIn.there more)) row later has)
+
+  -- What comes after each part.
+  abbrev after_rows : List OnIt
+  after_rows = [ claim_entry ]
+
+  abbrev after_exit : List OnIt
+  after_exit = row_part ++ after_rows
+
+  abbrev after_report : List OnIt
+  after_report = exit_part ++ after_exit
+
+  abbrev after_main : List OnIt
+  after_main = report_part ++ after_report
+
+  abbrev after_size : List OnIt
+  after_size = main_part ++ after_main
+
+  abbrev after_wake : List OnIt
+  after_wake = size_part ++ after_size
+
+  abbrev after_wait : List OnIt
+  after_wait = wake_part ++ after_wake
+
+  abbrev after_remap : List OnIt
+  after_remap = wait_part ++ after_wait
+
+  abbrev after_unmap : List OnIt
+  after_unmap = remap_part ++ after_remap
+
+  abbrev after_map : List OnIt
+  after_map = unmap_part ++ after_unmap
+
+  from-unmap : Holds after_unmap entries
+  from-unmap _ _ it = behind map_part (behind unmap_part it)
+
+  from-remap : Holds after_remap entries
+  from-remap _ _ it = from-unmap _ _ (behind remap_part it)
+
+  from-wait : Holds after_wait entries
+  from-wait _ _ it = from-remap _ _ (behind wait_part it)
+
+  from-wake : Holds after_wake entries
+  from-wake _ _ it = from-wait _ _ (behind wake_part it)
+
+  from-size : Holds after_size entries
+  from-size _ _ it = from-wake _ _ (behind size_part it)
+
+  from-main : Holds after_main entries
+  from-main _ _ it = from-size _ _ (behind main_part it)
+
+  from-report : Holds after_report entries
+  from-report _ _ it = from-main _ _ (behind report_part it)
+
+  from-exit : Holds after_exit entries
+  from-exit _ _ it = from-report _ _ (behind exit_part it)
+
+  from-rows : Holds after_rows entries
+  from-rows _ _ it = from-exit _ _ (behind row_part it)
+
+  -- ## What the map has
+
+  block-there : {spot : Spot linked} (index : Block) (is_meant : Unit {0}) (a b : ℕ) → code_of index (at_of spot) a b
+      → ((it : Block) → some index ≡ some it → program_pieces a ≡ some (Piece.block it))
+      → BlockThere program_pieces index (at_of spot) a b
+  block-there index _ _ _ code there = (code, there index refl)
+
+  call-there : {spot : Spot linked} (number : ℕ) (is_meant : IsOwnCall number) (a b : ℕ) → Calls number (at_of spot) a b
+      → ((it : Block) → some is_meant.0 ≡ some it → program_pieces a ≡ some (Piece.block it))
+      → CallThere program_pieces number (at_of spot) a b
+  call-there {spot} _ (block, is_block) _ _ code there =
+      (block, is_block, (calls-block {at = at_of spot} is_block code, there block refl))
+
+  page-there : {spot : Spot linked} (number : ℕ) (is_meant : IsForPages number) (a b : ℕ) → Calls number (at_of spot) a b
+      → ((it : Block) → page_block is_meant ≡ some it → program_pieces a ≡ some (Piece.block it))
+      → Own program_pieces number (at_of spot) a b
+  page-there {spot} number is_meant _ _ code there = owned {at = at_of spot} number is_meant code there
+
+  -- Of the start's code, with the machine's names for the places.
+  pub record IsStartThere : Type 0 where
+    pub size : PicksSizeBy stack (CallThere program_pieces) (at_of start_spot) program_starts claim_address
+    pub claim : program_pieces claim_address ≡ some (Piece.claim the_claim)
+    pub runs_main :
+        RunsMainBy main (pos reserve) Fills (CallThere program_pieces) (at_of start_spot)
+          the_program.code.rest.rest.middle the_program.code.rest.rest.rest.middle
+
+  pub record ArePieces : Type 0 where
+    pub knows : Knows image linked program_pieces
+    pub map :
+        HasFragment linked (linked.address (Symbols.Runtime Runtime.MapPages)) (MapCodeBy (Own program_pieces) (pos reserve))
+    pub unmap : HasFragment linked (linked.address (Symbols.Runtime Runtime.UnmapPages)) (UnmapCodeBy (Own program_pieces))
+    pub remap : HasFragment linked (linked.address (Symbols.Runtime Runtime.RemapPages)) (RemapCodeBy (Own program_pieces))
+    pub wait : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wait)) (WaitBy (BlockThere program_pieces))
+    pub wake : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wake)) (WakeBy (BlockThere program_pieces))
+    pub report : wants wanted "report"
+        → HasFragment linked (call_address linked "report") (ReportCodeBy (Own program_pieces))
+    pub exit : wants wanted "exit" → program_pieces (call_address linked "exit") ≡ some Piece.exits
+    pub calls : (row : Row) → IsIn row rows → wants wanted row.name
+        → program_pieces (call_address linked row.name) ≡ some (Piece.row row.symbol (form_of row))
+    pub start : IsStartThere
+
+  -- The routine is where it was, with other calls in it.
+  moved : {base : ℕ} {Old New : Fragment} (has : HasFragment linked base Old) → New (at_of (spot_of has)) base has.to
+      → HasFragment linked base New
+  moved has code = record { offset = has.offset; has_label = has.has_label; to = has.to; meets = code }
+
+  start-there : IsStartThere
+  start-there = record {
+    size = calls-there has_code functions room the_claim reads-own (PicksSizeBy stack) (gathers-size stack) start_spot
+        the_program.code.first (λ _ _ it. from-wake _ _ (in-front after_size it)) (CallThere program_pieces)
+        (call-there {spot = start_spot});
+    claim = finds-it (from-rows _ _ (is-first claim_entry []));
+    runs_main = calls-there has_code functions room the_claim reads-own (RunsMainBy main (pos reserve) Fills)
+        (gathers-main main (pos reserve) Fills) start_spot the_program.code.rest.rest.rest.first
+        (λ _ _ it. from-size _ _ (in-front after_main it)) (CallThere program_pieces)
+        (call-there {spot = start_spot});
+  }
+
+  report-there : wants wanted "report" → HasFragment linked (call_address linked "report") (ReportCodeBy (Own program_pieces))
+  report-there has =
+      with-it (wanted (item_id [ codes "report" ])) report_for has λ own holds.
+        moved (routines.report own)
+          (calls-there has_code functions room the_claim reads-pages ReportCodeBy gathers-report (spot_of (routines.report own))
+            (routines.report own).meets (λ _ _ it. from-main _ _ (in-front after_report (holds _ _ it))) (Own program_pieces)
+            (page-there {spot = spot_of (routines.report own)}))
+
+  exit-there : wants wanted "exit" → program_pieces (call_address linked "exit") ≡ some Piece.exits
+  exit-there has =
+      with-it (wanted (item_id [ codes "exit" ])) (λ is. [ exit_entry is ]) has λ own holds.
+        finds-it (from-report _ _ (in-front after_exit (holds _ _ (is-first (exit_entry own) []))))
+
+  -- **The map has every piece.**
+  pub are-pieces : ArePieces
+  are-pieces = record {
+    knows = map-knows linked entries (overflow-word {image = image} has_code routines.overflow).0
+        (overflow-word {image = image} has_code routines.overflow).1;
+    map = moved routines.map
+        (calls-there has_code functions room the_claim reads-pages (λ Own. MapCodeBy Own (pos reserve))
+          (gathers-map (pos reserve)) (spot_of routines.map) routines.map.meets
+          (λ _ _ it. in-front after_map it) (Own program_pieces)
+          (page-there {spot = spot_of routines.map}));
+    unmap = moved routines.unmap
+        (calls-there has_code functions room the_claim reads-pages UnmapCodeBy gathers-unmap (spot_of routines.unmap)
+          routines.unmap.meets (λ _ _ it. behind map_part (in-front after_unmap it)) (Own program_pieces)
+          (page-there {spot = spot_of routines.unmap}));
+    remap = moved routines.remap
+        (calls-there has_code functions room the_claim reads-pages RemapCodeBy gathers-remap (spot_of routines.remap)
+          routines.remap.meets (λ _ _ it. from-unmap _ _ (in-front after_remap it)) (Own program_pieces)
+          (page-there {spot = spot_of routines.remap}));
+    wait = moved routines.wait
+        (calls-there has_code functions room the_claim reads-block WaitBy gathers-wait (spot_of routines.wait)
+          routines.wait.meets (λ _ _ it. from-remap _ _ (in-front after_wait it)) (BlockThere program_pieces)
+          (block-there {spot = spot_of routines.wait}));
+    wake = moved routines.wake
+        (calls-there has_code functions room the_claim reads-block WakeBy gathers-wake (spot_of routines.wake)
+          routines.wake.meets (λ _ _ it. from-wait _ _ (in-front after_wake it)) (BlockThere program_pieces)
+          (block-there {spot = spot_of routines.wake}));
+    report = report-there;
+    exit = exit-there;
+    calls = λ row is_in has. finds-it (from-exit _ _ (in-front after_rows (has-row rows (λ _ inside. inside) row is_in has)));
+    start = start-there;
+  }

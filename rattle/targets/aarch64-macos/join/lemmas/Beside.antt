@@ -1,0 +1,77 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which state of the machine with threads stands beside each state of a macOS process.
+--
+-- The two match between two instructions of the program, and between two pieces of the runtime. Inside a piece the process
+-- takes many steps, and threads' machine waits in its kernel. There each state of the process has one of threads' machine
+-- beside it that looks the same, and threads' machine takes its own steps where the process shows something new.
+--
+-- What `Matched` is doesn't matter here. A state that the world killed isn't in the relation: `Runs` has it.
+
+from MacosProcess.Process use Activity, Process, Step, snapshot
+from MacosProcess.Runs use MayWait
+from Prim.Native.Nat use suc, ℕ
+from RattleBehavior.Behavior use HangingCalls
+from RattleFunction.Processor use Processor
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Label, Process as Middle, Task
+from RattleThreads.Runs use LooksLike, ProcessSteps, is_advance_of, may_stay
+from std.Bool use false, true, ◌||◌
+from std.List use List, []
+from std.Path use ◌≡◌
+
+-- What each such pair has in common.
+pub record Stands {processor : Processor} (now : Middle processor) (p : Process) : Type 0 where
+  pub looks : LooksLike now (snapshot p)
+  pub is_defined : p.activity ≡ Activity.undefined → ⊥
+  pub is_alive : p.killed ≡ false
+  pub alone : (n : ℕ) → now.tasks (suc n) ≡ Task.absent
+  pub drained : (id : ThreadId) → now.memory.buffers id ≡ []
+  -- Where the process may stand still for ever, so may threads' machine: it has ended, its thread sleeps for good, or it
+  -- waits for the reply to the same call.
+  pub waits : (may_hang : HangingCalls) → MayWait may_hang p
+      → is_some now.ended || may_stay may_hang (now.tasks 0) ≡ true
+
+mod _ {processor : Processor} (host : Host processor) (Matched : Middle processor → Process → Type 0) where
+  -- From a state inside a piece, whatever the process does next, threads' machine takes some steps, or none, and stands
+  -- beside it again. Each piece ends, so this is a finite tree. A process that has ended, or that sleeps for good, takes no
+  -- step but the world's, and is such a state too.
+  pub data Beside : Middle processor → Process → Type 0 where
+    matched : {now : Middle processor} {p : Process} → Matched now p → Beside now p
+    inside : {now : Middle processor} {p : Process}
+        → Stands now p
+        → (next : (q : Process) → Step p q → q.killed ≡ false → Middle processor)
+        → (labels : (q : Process) → Step p q → q.killed ≡ false → List Label)
+        → ((q : Process) (step : Step p q) (alive : q.killed ≡ false)
+            → ProcessSteps host now (labels q step alive) (next q step alive))
+        → ((q : Process) (step : Step p q) (alive : q.killed ≡ false) → Beside (next q step alive) q)
+        → Beside now p
+
+  abbrev pub Goes : Middle processor → Process → Type 0
+  Goes now q = (next : Middle processor) × (labels : List Label) × ProcessSteps host now labels next × Beside next q
+
+  -- The same, and threads' one thread retires an instruction or enters its kernel.
+  abbrev pub Advances : Middle processor → Process → Type 0
+  Advances now q =
+      (next : Middle processor) × (labels : List Label) × ProcessSteps host now labels next × Beside next q
+      × (any (is_advance_of 0) labels ≡ true)
+
+  pub goes-inside : {now : Middle processor} {p : Process}
+      → Stands now p
+      → ((q : Process) → Step p q → q.killed ≡ false → Goes now q)
+      → Beside now p
+  goes-inside stands goes =
+      Beside.inside stands (λ q step alive. (goes q step alive).0) (λ q step alive. (goes q step alive).1)
+        (λ q step alive. (goes q step alive).2) (λ q step alive. (goes q step alive).3)
+
+  -- What makes the two follow each other, from this first state of threads' machine.
+  pub record Simulates (first : Middle processor) : Type 0 where
+    pub stands : {now : Middle processor} {p : Process} → Matched now p → Stands now p
+    pub moves : {labels : List Label} {now : Middle processor} {p q : Process}
+        → ProcessSteps host first labels now
+        → Matched now p
+        → Step p q
+        → q.killed ≡ false
+        → Advances now q

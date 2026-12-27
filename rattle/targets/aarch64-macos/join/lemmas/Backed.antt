@@ -1,0 +1,260 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A loaded program as the machine with threads takes it,** for each place where the start may have claimed its stack.
+--
+-- `IsBacked` is what the backend gives. The runtime's part is a premise here: that its routines do what MIR asks of them
+-- is `Stubs`.
+
+from MacosProcess.Process use page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.base.specs.Item use item_id
+from Rattle.macos_hosted.specs.Kernel use Pieces, macos_host
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_join.specs.Lemmas.Refusals use macos-ignores-trace
+from Rattle.macos_join.specs.Lemmas.Regions use in_whole_pages, region_size_for, regions-fit
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.SameCode use has-same-code
+from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime_routines.specs.Layout use first_local, locals_size
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space, main_region
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, image_of, is_present, linked_of, may_be_written, settings_range, text_range
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use IsHostOf, IsPartOf, build_of, is_laid_out, present_is_low, writable_is_present
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
+use RattleBehavior.Behavior
+from RattleFunction.Cache use Cache
+from RattleFunction.Function use Implements
+from RattleFunction.Processor use Image, Routine
+from RattleInstances.Behavior use Source
+from RattleInstances.Declaring use declaring
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use FunctionId
+from RattleLemmas.Text use codes
+from RattleMacos.SystemCalls use macos_calls
+from RattleTarget.Target use the_target
+from RattleThreads.Build use Build, Region
+from RattleThreads.Machine use Host, code_bytes
+from RattleThreads.Start use Layouts, no_pages, with_pages
+from RattleThreads.Stubs use Stubs
+from RattleThreads.Theorem use IsLinked
+from RattleDenotation.Platform use calls_in
+from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+-- Before the claim.
+abbrev pub no_space : Space
+no_space = record {
+  start = 0;
+  table_size = 0;
+  stack_size = 0;
+  stack = no_pages;
+  on_stack = λ _. 0;
+  told = λ _. 0;
+}
+
+-- The page after the image, with the table of macOS's functions. dyld filled it in, and nothing writes there any more.
+abbrev pub table_page : Mapped → Range
+table_page mapped = range ((linked_of mapped).address (Symbols.Marker LocalsEnd)) page_bytes
+
+-- The code never changes. The start fills in pointers and settings, so they aren't here.
+abbrev pub code_of_program : Mapped → (address : ℕ) → Option ℕ
+code_of_program mapped address = cond (in_range (text_range mapped) address) ((linked_of mapped).text address) none
+
+-- The runtime's calls find their functions through the table, so it is part of the image that the whole program runs with.
+abbrev pub code_and_table : Mapped → (address : ℕ) → Option ℕ
+code_and_table mapped address =
+    cond (in_range (text_range mapped) address) ((linked_of mapped).text address)
+      (cond (in_range (table_page mapped) address) (some (mapped.ram address)) none)
+
+abbrev pub code_image : Mapped → (symbol_for : Routine → Option Symbol) → Image
+code_image mapped symbol_for = record (image_of mapped no_space symbol_for) { bytes = code_and_table mapped }
+
+pub code-image-has : (mapped : Mapped) (symbol_for : Routine → Option Symbol)
+    → HasCode (code_image mapped symbol_for) (linked_of mapped)
+code-image-has mapped symbol_for address n found = grind_qf only found
+
+pub image-cases : (mapped : Mapped) (a x : ℕ)
+    → code_and_table mapped a ≡ some x
+    → ((in_range (text_range mapped) a ≡ true) × ((linked_of mapped).text a ≡ some x))
+      ⊎ ((in_range (table_page mapped) a ≡ true) × (mapped.ram a ≡ x))
+image-cases mapped a x found = cond-split (in_range (text_range mapped) a)
+    (λ inside. inl (inside, grind_qf only (inside, found)))
+    (λ outside. inr (grind_qf only (outside, found), grind_qf only (outside, found)))
+
+-- What macOS loaded, and the runtime's copy of the strings. The 16 bytes above the stack come with the claim. No compiled
+-- function uses the table, but the runtime's calls do, so it counts too.
+abbrev pub loaded_first : Mapped → (address : ℕ) → Bool
+loaded_first mapped address =
+    is_present mapped address && not (in_range mapped.also_written address) || in_range (table_page mapped) address
+
+abbrev pub written_first : Mapped → (address : ℕ) → Bool
+written_first mapped address = may_be_written mapped address && not (in_range mapped.also_written address)
+
+-- The host before the claim.
+abbrev pub first_host : {abi : Abi program_chip}
+    → Mapped → (symbol_for : Routine → Option Symbol) → Pieces → (stack_limit : ℕ) (room : Range)
+    → Host (processor_of program_chip abi)
+first_host mapped symbol_for pieces stack_limit room =
+    macos_host pieces (code_image mapped symbol_for) (loaded_first mapped) (written_first mapped) stack_limit room
+
+mod _ (source : Behavior.Source) (mapped : Mapped) where
+  abbrev pub cached : (interface : Interface) → Cache interface.Tables → Interface
+  cached interface cache = record interface { cache = cache }
+
+  -- What the backend gives. Only the cache depends on where the tables and the stack are, so `interface`'s own isn't used.
+  pub record IsBacked : Type 1 where
+    pub interface : Interface
+    pub cache : (space : Space) → IsSpace mapped space → Cache interface.Tables
+    -- The image that its functions are proved with has no more than the shared one, and the same code.
+    pub image : (space : Space) → IsSpace mapped space → Image
+    pub is_part : (space : Space) (is_space : IsSpace mapped space)
+        → IsPartOf (image_of mapped space (symbol_in interface)) (image space is_space)
+    -- It has the settings, which the runtime's own routines read.
+    pub has_settings : (space : Space) (is_space : IsSpace mapped space) (address : ℕ)
+        → in_range (settings_range mapped) address ≡ true
+        → is_some ((image space is_space).bytes address) ≡ true
+    pub same_code : (space : Space) (is_space : IsSpace mapped space)
+        → code_bytes (image space is_space) ≡ code_of_program mapped
+    pub same_range : (space : Space) (is_space : IsSpace mapped space) → (image space is_space).code ≡ text_range mapped
+    pub same_instances : (space : Space) (is_space : IsSpace mapped space)
+        → (image space is_space).instance ≡ mapped.instances
+    -- A routine is where the program has its symbol.
+    pub has_entry : (space : Space) (is_space : IsSpace mapped space) (routine : Routine) {symbol : Symbol}
+        → symbol_in interface routine ≡ some symbol
+        → (image space is_space).entry routine ≡ some ((linked_of mapped).address symbol)
+    -- Compiled code names its system calls as the runtime does.
+    pub names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ]
+    pub is_for_target : source.program.declarations.target ≡ the_target
+    pub has_calls : source.program.system_calls ≡ macos_calls
+    -- This is of every function in the program, even one that nothing calls.
+    pub implements : (space : Space) (is_space : IsSpace mapped space) (region : Region) (f : FunctionId)
+        → Implements
+            (processor_of program_chip (abi_for program_chip (cached interface (cache space is_space))))
+            (record {
+              program = source.program;
+              image = image space is_space;
+              stack = region.stack;
+              thread_pointer = region.first_local + (2 ^ 64 - first_local (linked_of mapped));
+            })
+            f
+
+  -- What a thread's region needs beside its stack.
+  abbrev pub least_size : ℕ
+  least_size = locals_size (linked_of mapped) + reserved_stack source.program + 16
+
+  -- The configuration allows for it, and the table is a program's memory like the rest.
+  pub record Fits : Type 0 where
+    pub covers : in_whole_pages least_size ≤ source.config.thread_overhead
+    pub is_small : (source.config.stack_size ≤ 2 ^ 46) × (least_size ≤ 2 ^ 45)
+    pub table_is_low : end_of (table_page mapped) + 4096 < 2 ^ 47
+
+  -- What the start has when it goes on after the claim. `space.stack` ends 16 bytes below what was claimed.
+  pub record IsClaimed (space : Space) : Type 0 where
+    pub is_space : IsSpace mapped space
+    pub has_size : space.stack_size ≤ source.config.stack_size
+    pub has_room : reserved_stack source.program + 16 ≤ space.stack.size
+    pub ends : (mapped.also_written.start ≡ end_of space.stack) × (mapped.also_written.size ≡ 16)
+
+mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked source mapped)
+    (pieces : Pieces) (stack_limit : ℕ) (room : Range) where
+  abbrev pub symbols : Routine → Option Symbol
+  symbols = symbol_in backed.interface
+
+  abbrev pub base_abi : Abi program_chip
+  base_abi = abi_for program_chip backed.interface
+
+  abbrev pub base_host : Host (processor_of program_chip base_abi)
+  base_host = first_host mapped symbols pieces stack_limit room
+
+  -- ## A place for the stack
+
+  abbrev pub Place : Type 0
+  Place = (space : Space) × IsClaimed source mapped space
+
+  abbrev pub claimed_pages : Place → Range
+  claimed_pages place = range place.0.stack.start (place.0.stack.size + 16)
+
+  abbrev pub cache_at : (place : Place) → Cache base_abi.Tables
+  cache_at place = backed.cache place.0 place.1.is_space
+
+  abbrev pub host_at : (place : Place)
+      → Host (processor_of program_chip (abi_for program_chip (cached source mapped backed.interface (cache_at place))))
+  host_at place = with_pages base_host (cache_at place) (backed.image place.0 place.1.is_space) (claimed_pages place)
+
+  abbrev pub build_at : (place : Place)
+      → Build (processor_of program_chip (abi_for program_chip (cached source mapped backed.interface (cache_at place))))
+  build_at place = build_of mapped (host_at place) (region_size_for place.0.stack_size (least_size source mapped)) source
+
+  abbrev pub source_with : Source
+  source_with = declaring source mapped.instances
+
+  -- **The program's layouts.** What the runtime's start has to show is about these.
+  abbrev pub layouts : Layouts base_host source_with
+  layouts = record {
+    Place = Place;
+    pages = claimed_pages;
+    cache = cache_at;
+    build = build_at;
+    main_region = λ place. main_region (linked_of mapped) place.0;
+    has_source = λ place. ap (declaring source) (backed.same_instances place.0 place.1.is_space);
+    has_host = λ _. refl;
+    has_same_code = λ place.
+        has-same-code (same-code place) (backed.same_range place.0 place.1.is_space);
+  }
+    where
+      same-code : (place : Place) → code_bytes (backed.image place.0 place.1.is_space) ≡ code_bytes (code_image mapped symbols)
+      same-code place = λ i address. at place address i
+        where
+          at : (place : Place) (address : ℕ)
+              → code_bytes (backed.image place.0 place.1.is_space) address ≡ code_bytes (code_image mapped symbols) address
+          at place address =
+              grind_qf only (ap (λ (bytes : ℕ → Option ℕ). bytes address) (backed.same_code place.0 place.1.is_space))
+
+  -- ## The build at a place
+
+  -- The claim's pages are the stack and the 16 bytes above it.
+  in-claimed : (place : Place) (address : ℕ)
+      → in_range (claimed_pages place) address ≡ true
+      → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+  in-claimed (space, claimed) address inside =
+      grind_qf only (inside, claimed.is_space.is_inside, claimed.ends, present_is_low mapped address)
+
+  pub is-host : Fits source mapped → (place : Place) → IsHostOf mapped place.0 symbols (host_at place)
+  is-host fits place = record {
+    has_image = backed.is_part place.0 place.1.is_space;
+    has_loaded = λ address inside. grind_qf only (inside, place.1.ends);
+    has_writable = λ address inside. grind_qf only (inside, place.1.ends);
+    writable_is_loaded = λ address inside. grind_qf only (inside, writable_is_present mapped address);
+    loaded_is_low = λ address inside.
+        grind_qf only
+          (inside, present_is_low mapped address, in-claimed place address, fits.table_is_low,
+            mapped.program.has_bounds.is_above_null);
+  }
+
+  -- **Each place's build is linked,** if the runtime's routines do what they should there.
+  pub are-linked : Fits source mapped
+      → ((place : Place) → Stubs (build_at place))
+      → (place : Place) → IsLinked (build_at place)
+  are-linked fits stubs place = record {
+    implements = λ region _ f. backed.implements place.0 place.1.is_space region f;
+    stubs = stubs place;
+    is_laid_out =
+        is_laid_out mapped place.0 symbols (host_at place) (region_size_for place.0.stack_size (least_size source mapped))
+          source (is-host fits place) place.1.is_space;
+    region_fits = λ asked.
+        regions-fit source.config place.0.stack_size (least_size source mapped) asked fits.covers omega
+          (place.1.has_size, fits.is_small.0, fits.is_small.1);
+    is_x86 = backed.is_for_target;
+    same_calls = λ _. rw backed.has_calls refl;
+    ignores_refusals = λ name row trace it found. macos-ignores-trace name row trace (calls_in trace) it found;
+  }

@@ -1,0 +1,130 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A row's function has its frame below what ENTER saves. So the frame is apart from the program's memory, and from the
+-- arguments that the row passes on the stack.
+
+from Arm64.Execute use wrap
+from MacosProcess.Process use AllReadable, AllWritable, Pages, can_read, can_write
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Steps use inside
+from Rattle.macos_join.specs.Lemmas.Agree use or-right
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts
+from RattleLanguage.Bytes use Range, end_of, in_range, overlap, range
+from RattleLanguage.Options use any
+from RattleThreads.Kernel use in_ranges
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌
+
+-- Two ranges overlap only if they share an address. So an empty one overlaps nothing, wherever it starts.
+pub shares-none : (a b : Range)
+    → ((n : ℕ) → a.start ≤ n → n < end_of a → b.start ≤ n → n < end_of b → ⊥)
+    → overlap a b ≡ false
+shares-none a b never = cond-split (overlap a b)
+    (λ both.
+      let below : max a.start b.start < min (end_of a) (end_of b) = (ltb-eq-true_iff _ _).0 both in
+      absurd (never (max a.start b.start) (omega below) (omega below) (omega below) (omega below)))
+    λ apart. apart
+
+-- An empty buffer whose address is inside the frame.
+pub empty-overlaps-nothing : (frame : Range) (address : ℕ) → overlap frame (range address 0) ≡ false
+empty-overlaps-nothing frame address =
+    shares-none frame (range address 0) λ n _ _ above below. omega (above, below)
+
+-- `sp` is the program's. ENTER goes down by 96 bytes, and the function's frame is below that.
+abbrev pub row_frame : (sp room : ℕ) → Range
+row_frame sp room = range (sp - 96 - room) room
+
+-- The arguments after C's `...` start where the frame ends, however many they are.
+pub variadic-is-apart : (sp room count : ℕ) → 96 + room ≤ sp
+    → overlap (row_frame sp room) (range (sp - 96) (8 * count)) ≡ false
+variadic-is-apart sp room count deep =
+    shares-none (row_frame sp room) (range (sp - 96) (8 * count)) λ n _ below above _. omega (deep, below, above)
+
+-- They lie in what ENTER made room for.
+pub variadic-is-inside : (sp count i : ℕ) → 96 ≤ sp → count ≤ 1 → i < 8 * count → (sp - 96 ≤ sp - 96 + i) × (sp - 96 + i < sp)
+variadic-is-inside sp count i deep few early = (omega, omega (deep, few, early))
+
+-- A buffer of the program's memory, which has nothing between `sp - 128 - room` and `sp` (`Matches.off_room`).
+pub buffer-is-apart : (sp room : ℕ) (buffer : Range) → 128 + room ≤ sp
+    → ((n : ℕ) → buffer.start ≤ n → n < end_of buffer → (n < sp - 128 - room) ⊎ (sp ≤ n))
+    → overlap (row_frame sp room) buffer ≡ false
+buffer-is-apart sp room buffer deep known = shares-none (row_frame sp room) buffer λ n above below from to.
+    elim (known n from to) [
+      | inl under ↦ omega (deep, above, under)
+      | inr over ↦ omega (deep, below, over)
+    ]
+
+-- ## For all buffers of a call
+
+in-first : (first : Range) (rest : List Range) (n : ℕ) → first.start ≤ n → n < end_of first
+    → in_ranges (first ∷ rest) n ≡ true
+in-first first rest n above below = rw (inside first.start first.size n above below) refl
+
+in-rest : (first : Range) (rest : List Range) (n : ℕ) → in_ranges rest n ≡ true → in_ranges (first ∷ rest) n ≡ true
+in-rest first rest n is = or-right (in_range first n) (in_ranges rest n) is
+
+pub buffers-are-apart : (sp room : ℕ) (buffers : List Range) → 128 + room ≤ sp
+    → ((n : ℕ) → in_ranges buffers n ≡ true → (n < sp - 128 - room) ⊎ (sp ≤ n))
+    → any (overlap (row_frame sp room)) buffers ≡ false
+buffers-are-apart _ _ [] _ _ = refl
+buffers-are-apart sp room (first ∷ rest) deep known =
+    rw (buffer-is-apart sp room first deep λ n above below. known n (in-first first rest n above below))
+      (buffers-are-apart sp room rest deep λ n is. known n (in-rest first rest n is))
+
+pub all-readable : (pages : Pages) (buffers : List Range)
+    → ((n : ℕ) → in_ranges buffers n ≡ true → (can_read pages n ≡ true) × (n < 2 ^ 47))
+    → AllReadable pages buffers
+all-readable _ [] _ = AllReadable.none_left
+all-readable pages (first ∷ rest) known = AllReadable.one_more
+    (λ i early.
+      let (may, low) = known (first.start + i) (in-first first rest (first.start + i) omega (omega early)) in
+      let same : wrap (first.start + i) ≡ first.start + i = omega low in
+      rw same may)
+    (all-readable pages rest λ n is. known n (in-rest first rest n is))
+
+pub all-writable : (pages : Pages) (buffers : List Range)
+    → ((n : ℕ) → in_ranges buffers n ≡ true → (can_write pages n ≡ true) × (n < 2 ^ 47))
+    → AllWritable pages buffers
+all-writable _ [] _ = AllWritable.none_left
+all-writable pages (first ∷ rest) known = AllWritable.one_more
+    (λ i early.
+      let (may, low) = known (first.start + i) (in-first first rest (first.start + i) omega (omega early)) in
+      let same : wrap (first.start + i) ≡ first.start + i = omega low in
+      rw same may)
+    (all-writable pages rest λ n is. known n (in-rest first rest n is))
+
+-- What holds of two lists of buffers holds of both together.
+pub none-of-both : (test : Range → Bool) (xs ys : List Range) → any test xs ≡ false → any test ys ≡ false
+    → any test (xs ++ ys) ≡ false
+none-of-both _ [] _ _ others = others
+none-of-both test (x ∷ xs) ys none_there others =
+    let (first, rest) = neither (test x) (any test xs) none_there in
+    rw first (none-of-both test xs ys rest others)
+  where
+    neither : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+    neither true _ never = absurd (false≢true (sym never))
+    neither false _ is = (refl, is)
+
+pub both-readable : {pages : Pages} (xs ys : List Range) → AllReadable pages xs → AllReadable pages ys
+    → AllReadable pages (xs ++ ys)
+both-readable [] _ _ others = others
+both-readable (_ ∷ xs) ys (AllReadable.one_more first rest) others = AllReadable.one_more first (both-readable xs ys rest others)
+
+-- Buffers of the program's memory don't reach the end of the address space. An empty one is nowhere in that memory, but it
+-- starts at one of the thread's words.
+pub are-low : (parts : List Range) → Starts parts → ((a : ℕ) → in_ranges parts a ≡ true → a < 2 ^ 47) → AreLow parts
+are-low [] _ _ = refl
+are-low (part ∷ rest) starts low =
+    let (first, others) = (and-eq-true_iff _ _).0 starts in
+    let fits : part.start + part.size ≤ 2 ^ 64 = cond-split (ltb 0 part.size)
+          (λ some_byte.
+            let more = (ltb-eq-true_iff _ _).0 some_byte in
+            let last = part.start + part.size - 1 in
+            omega (low last (in-first part rest last (omega more) (omega more)), more))
+          (λ empty. omega ((ltb-eq-false_iff _ _).0 empty, (ltb-eq-true_iff _ _).0 first)) in
+    (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 fits, are-low rest others λ a inside. low a (in-rest part rest a inside))

@@ -1,0 +1,635 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The start in the machine with threads,** from the copied arguments up to the call of `main`, or it gives up.
+--
+-- What fills the tables is a premise here, and so is what holds once they are there (`Holds`). Whatever macOS answers and
+-- leaves on the claimed pages, the proof goes on: `Placed` has these answers.
+
+from Arm64.State use Registers
+from Prim use grind_qf, omega
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, Label, Placement, label_address, ◌▹◌
+from Rattle.assembler.specs.Follows use AllPass, HasCode, Shows, core_of
+from Rattle.assembler.specs.Lemmas.Runs use
+    Performs, Runs, Site, here, later, loads, plainly, regroups, selects, stops, stores, takes_address, ◌◁◌
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Machine use Core, load
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use
+    Above, Alu, Cmov, Cmp, Imm, Mem, Mov, MovAbs, NotEqual, R10, R12, R13, R14, R15, R8, R9, Rax, Rbx, Rcx, Rdi, Rdx, Reg,
+    Rsi, Rsp, instruction-Register as Register
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces, macos_host, service_of, size_of
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_join.specs.Lemmas.Launching use CallsMainBy, IgnoresBy, PicksSizeBy, RunsMainBy
+from Rattle.macos_join.specs.Lemmas.Placing use IsBlockOf, block-ends
+from Rattle.macos_join.specs.Lemmas.Routines use CallThere
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, finds-service, has-resumed, macos_has_kernel
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime.specs.Inputs use RecordsBounds, bounds_symbol
+from Rattle.runtime.specs.Launch use GivesUp, RecordsSettings, max_stack
+from Rattle.runtime.specs.Routines use offset_from
+from Rattle.runtime_routines.specs.Layout use first_local, settings_address
+from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds, beside_bounds, with_bounds
+from Rattle.runtime_routines.specs.Lemmas.Bridge use
+    At, Changes, HoldsImage, Implies, load_is_long, prepares_run, shows_itself, still_holds
+from Rattle.runtime_routines.specs.Lemmas.Entering use
+    HasRecorded, IsOverflow, kept_in, overflows, records_settings, runs_start, word_passes
+from Rattle.runtime_routines.specs.Lemmas.Filled use
+    Entry, HasEntries, Space, filled_in, launched_ram, load_address, with_settings
+from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use filling_is_pointwise, stored_is_pointwise
+from Rattle.runtime_routines.specs.Lemmas.Regions use IsOnStack, IsStack, Stack
+from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, task_of
+from RattleFunction.Processor use Cpu, Image
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleThreads.Kernel use claims_stack, reads_size, sets_up, stack_limit
+from RattleThreads.Machine use Host, stack_above, with_bytes
+from RattleThreads.Start use AreFree, Prepares, asks_for_size, asks_for_stack, gives_up, has_prepared
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Calls
+
+is-limit : {n : ℕ} {it : Block} → IsBlockOf n it → n ≡ 97 → it ≡ Block.limit
+is-limit IsBlockOf.maps other = absurd (omega other)
+is-limit IsBlockOf.unmaps other = absurd (omega other)
+is-limit IsBlockOf.ignores other = absurd (omega other)
+is-limit IsBlockOf.yields other = absurd (omega other)
+is-limit IsBlockOf.limits _ = refl
+is-limit IsBlockOf.exits other = absurd (omega other)
+is-limit IsBlockOf.reports other = absurd (omega other)
+
+is-ignore : {n : ℕ} {it : Block} → IsBlockOf n it → n ≡ 13 → it ≡ Block.ignore
+is-ignore IsBlockOf.maps other = absurd (omega other)
+is-ignore IsBlockOf.unmaps other = absurd (omega other)
+is-ignore IsBlockOf.ignores _ = refl
+is-ignore IsBlockOf.yields other = absurd (omega other)
+is-ignore IsBlockOf.limits other = absurd (omega other)
+is-ignore IsBlockOf.exits other = absurd (omega other)
+is-ignore IsBlockOf.reports other = absurd (omega other)
+
+-- The piece at a call, and where it ends.
+abbrev IsThere : Pieces → Block → (from to : ℕ) → Type 0
+IsThere pieces it from to = (pieces from ≡ some (Piece.block it)) × (to ≡ from + size_of (Piece.block it))
+
+limit-there : {pieces : Pieces} {image : Image} {at : Placement} {from to : ℕ}
+    → HasCode image at.image → CallThere pieces 97 at from to → IsThere pieces Block.limit from to
+limit-there {pieces} {image} {at} {from} {to} has_code call =
+    subst (λ (it : Block). IsThere pieces it from to) (is-limit call.1 refl)
+      (call.2.1, block-ends {image = image} {at = at} call.0 has_code call.2.0)
+
+ignore-there : {pieces : Pieces} {image : Image} {at : Placement} {from to : ℕ}
+    → HasCode image at.image → CallThere pieces 13 at from to → IsThere pieces Block.ignore from to
+ignore-there {pieces} {image} {at} {from} {to} has_code call =
+    subst (λ (it : Block). IsThere pieces it from to) (is-ignore call.1 refl)
+      (call.2.1, block-ends {image = image} {at = at} call.0 has_code call.2.0)
+
+is-zero : (word : ℕ) → word < 2 ^ 64 → from_bits i64 word ≡ pos 0 → word ≡ 0
+is-zero word is_word same = grind_qf
+
+shows-at : (cpu : Cpu Registers) {pc : ℕ} → cpu.registers.pc ≡ pc
+    → Shows arm64_program cpu.registers pc (core_of arm64_program cpu)
+shows-at cpu at_pc =
+    subst (λ pc. Shows arm64_program cpu.registers pc (core_of arm64_program cpu)) at_pc (shows_itself arm64_follows cpu)
+
+-- ## The size of the stack
+
+abbrev pub picked_size : (limit default : ℕ) → ℕ
+picked_size limit default = cond (ltb max_stack limit) (min default max_stack) limit
+
+pub is-cut : (limit default : ℕ) → picked_size limit default ≤ 2 ^ 46
+is-cut limit default = grind_qf only tt
+
+-- What the kernel is asked for is on the way. The claim is one piece.
+abbrev pub ClaimThere : Pieces → Claim → Fragment
+ClaimThere pieces claim _ from to = (pieces from ≡ some (Piece.claim claim)) × (from + claim.size ≡ to)
+
+abbrev PicksRest : (default : ℕ) → Fragment
+PicksRest default =
+    Is (Mov R12 (Mem (offset_from Rsi (pos 0))))
+    ▹ Is (MovAbs R13 (min default max_stack))
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ Is (Cmov NotEqual R12 R13)
+    ▹ Is (MovAbs Rcx max_stack)
+    ▹ Is (Alu Cmp R12 (Reg Rcx))
+    ▹ Is (Cmov Above R12 R13)
+
+abbrev pub recorded : Core → Bounds
+recorded s = record {
+  start = s.register Rdx;
+  middle = s.register Rcx;
+  end = s.register R8;
+  argv = s.register R9;
+  envp = s.register R10;
+  after_envp = s.register Rdi;
+}
+
+mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bool)
+    (limit : ℕ) (room : Range) (at : Placement) (main : Symbol) (Fills : Fragment) (default tables reserve : ℕ)
+    (claim : Claim) (tables_at probe top : ℕ) where
+  abbrev linked : Linked
+  linked = at.image
+
+  abbrev settings : ℕ
+  settings = settings_address linked
+
+  -- The claim gives these pages. The program's stack is all but the last 16 bytes.
+  abbrev pub pages : Range
+  pages = range (probe + 16384) (top - (probe + 16384))
+
+  abbrev pub beside : Range
+  beside = range (top - 16) 16
+
+  abbrev pub space_of : (told on_stack : (address : ℕ) → ℕ) → Space
+  space_of told on_stack = record {
+    start = tables_at;
+    table_size = tables;
+    stack_size = picked_size limit default;
+    stack = range (probe + 16384) (top - 16 - (probe + 16384));
+    on_stack = on_stack;
+    told = told;
+  }
+
+  abbrev pub first_stack : Stack
+  first_stack = record {
+    base = probe + 16384;
+    reserve = reserve;
+    top = probe + 16384 + (top - 16 - (probe + 16384));
+    locals = first_local linked;
+  }
+
+  -- What macOS answered and left on the pages.
+  pub record Placed : Type 0 where
+    pub told : (address : ℕ) → ℕ
+    pub on_stack : (address : ℕ) → ℕ
+    pub leaves : probe + reserve + 16416 ≤ top
+    pub is_free : (address : ℕ) → in_range pages address ≡ true → (loaded address ≡ false) × (on_stack address < 256)
+
+  abbrev pub space_in : Placed → Space
+  space_in it = space_of it.told it.on_stack
+
+  -- ## The code
+
+  abbrev AfterMain : Fragment
+  AfterMain = IgnoresBy (CallThere pieces) ▹ CallsMainBy main (CallThere pieces)
+
+  abbrev AfterClaim : (failed : Label) → Fragment
+  AfterClaim failed =
+      RecordsSettings tables ▹ RunsMainBy main (pos reserve) Fills (CallThere pieces) ▹ Binds failed ▹ GivesUp
+
+  abbrev pub PreparesBy : (failed : Label) → Fragment
+  PreparesBy failed =
+      RecordsBounds ▹ PicksSizeBy default (CallThere pieces) ▹ ClaimThere pieces claim ▹ AfterClaim failed
+
+  -- ## What it needs
+
+  pub record CanPrepare (first : Registers) (bytes : (address : ℕ) → ℕ) : Type 0 where
+    pub has_code : HasCode image linked
+    pub knows : Knows image linked pieces
+    pub holds_image : HoldsImage image bytes
+    pub image_is_fixed : (address n : ℕ) → image.bytes address ≡ some n
+        → (loaded address ≡ true) × (written address ≡ false)
+    pub may_read : AllPass loaded (range settings 112)
+    pub may_write : AllPass written (range settings 112)
+    pub may_record : AllPass written (range (linked.address bounds_symbol) 48)
+    pub has_places : (settings + 128 ≡ tables_at) × (0 < settings)
+    pub has_room :
+        (room.start ≡ probe) × (end_of room ≡ top) × (probe % 16384 ≡ 0) × (probe + 16384 ≤ top) × IsUserAddress top
+    pub failed : Label
+    pub is_claim :
+        (claim.probe ≡ probe) × (claim.top ≡ top) × (claim.reserve ≡ reserve) × (claim.refused ≡ label_address at failed)
+    pub to : ℕ
+    pub code : PreparesBy failed at first.pc to
+    pub has_probe : first.x 14 % 2 ^ 64 ≡ probe
+    pub entries : List Entry
+    pub listed : (ram : (address : ℕ) → ℕ)
+        → ((address : ℕ)
+          → loaded address ≡ true
+          → in_range (range settings 112) address ≡ false
+          → in_range (range (linked.address bounds_symbol) 48) address ≡ false
+          → ram address ≡ bytes address)
+        → HasEntries linked loaded written ram entries
+
+  mod _ {first : Registers} {bytes : (address : ℕ) → ℕ} (can : CanPrepare first bytes) where
+    abbrev began : Core
+    began = core_of arm64_program (record { registers = first; bytes = bytes })
+
+    -- With what the start records of its arguments.
+    abbrev pub ram : (address : ℕ) → ℕ
+    ram = with_bounds (linked.address bounds_symbol) (recorded began) bytes
+
+    -- All of memory but the 16 bytes beside the stack, up to the tables.
+    abbrev pub IsReady : Placed → (now : (address : ℕ) → ℕ) → Type 0
+    IsReady placed now =
+        (address : ℕ) → in_range beside address ≡ false
+        → now address ≡ filled_in (load_address linked) can.entries (launched_ram linked (space_in placed) ram) address
+
+    abbrev site : Site
+    site = record { image = image; at = at; has_code = can.has_code }
+
+    -- ## Where the code asks
+
+    -- It has recorded the bounds, and asks for the stack's limit.
+    record IsAsking (pc : ℕ) (s : Core) : Type 0 where
+      middle : ℕ
+      call : CallThere pieces 97 at pc middle
+      to : ℕ
+      code : (PicksRest default ▹ ClaimThere pieces claim ▹ AfterClaim can.failed) at middle to
+      has_words : (s.register Rdi ≡ 3) × (s.register Rsi ≡ settings) × (s.register R14 ≡ probe)
+      has_bytes : s.bytes ≡ ram
+
+    records-bounds : Performs
+        (record { site = site; readable = λ _. false; writable = written; Then = IsAsking })
+        (PreparesBy can.failed)
+        began
+    records-bounds =
+        let a = linked.address bounds_symbol in
+        let is_low = can.may_record.is_low in
+        let may_store : (address : ℕ) → (a ≤ address) × (address ≤ a + 40) → AllPass written (range address 8) =
+          λ _ inside. record {
+            each = λ address above below.
+                can.may_record.each address (omega only (inside, above)) (omega only (inside, below));
+            is_low = omega only (inside, is_low);
+          } in
+        regroups
+        ◁ takes_address
+        ◁ regroups
+        ◁ stores a (omega only is_low) (may_store _ (omega only))
+        ◁ regroups
+        ◁ stores (a + 8) (omega only is_low) (may_store _ (omega only))
+        ◁ regroups
+        ◁ stores (a + 8 + 8) (omega only is_low) (may_store _ (omega only))
+        ◁ regroups
+        ◁ stores (a + 8 + 8 + 8) (omega only is_low) (may_store _ (omega only))
+        ◁ regroups
+        ◁ stores (a + 8 + 8 + 8 + 8) (omega only is_low) (may_store _ (omega only))
+        ◁ stores (a + 8 + 8 + 8 + 8 + 8) (omega only is_low) (may_store _ (omega only))
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ takes_address
+        ◁ regroups
+        ◁ record {
+          from = λ code. stops (record {
+            middle = _;
+            call = code.first;
+            to = _;
+            code = code.rest;
+            has_words = (refl, refl, can.has_probe);
+            has_bytes = refl;
+          });
+        }
+
+    -- It has picked the size, and claims the stack.
+    record IsClaiming (pc : ℕ) (s : Core) : Type 0 where
+      to : ℕ
+      code : (ClaimThere pieces claim ▹ AfterClaim can.failed) at pc to
+      has_size : s.register R12 ≡ picked_size limit default
+      has_probe : s.register R14 ≡ probe
+
+    picks-size : (now : Core)
+        → (now.register Rax ≡ 0) × (now.register Rsi ≡ settings) × (now.register R14 ≡ probe)
+        → load 8 settings now.bytes ≡ limit
+        → Performs
+            (record { site = site; readable = loaded; writable = λ _. false; Then = IsClaiming })
+            (PicksRest default ▹ ClaimThere pieces claim ▹ AfterClaim can.failed)
+            now
+    picks-size _ has holds =
+        regroups
+        ◁ loads settings (omega only (has.1, can.may_read.is_low)) (word_passes can.may_read _ omega) holds
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ selects limit refl (grind_qf only has.0)
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ selects (picked_size limit default) refl (grind_qf only tt)
+        ◁ record {
+          from = λ code. stops (record { to = _; code = code; has_size = refl; has_probe = has.2 });
+        }
+
+    -- The tables are there, and it asks to ignore SIGPIPE.
+    record IsIgnoring (pc : ℕ) (s : Core) : Type 0 where
+      middle : ℕ
+      call : CallThere pieces 13 at pc middle
+      to : ℕ
+      code : CallsMainBy main (CallThere pieces) at middle to
+      in_rdi : s.register Rdi ≡ 13
+      on_stack : IsOnStack linked first_stack s
+
+    gets-ready : (s : Core) → IsOnStack linked first_stack s → Performs (task_of site (λ _. false) IsIgnoring) AfterMain s
+    gets-ready _ on_stack =
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ takes_address
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ record {
+          from = λ code. stops (record {
+            middle = _;
+            call = code.first;
+            to = _;
+            code = code.rest;
+            in_rdi = refl;
+            on_stack = on_stack;
+          });
+        }
+
+    -- What the answer about the limit leaves.
+    abbrev HasTold : (told : (address : ℕ) → ℕ) → Type 0
+    HasTold told =
+        HoldsImage image told
+        × ((address : ℕ) → in_range (range settings 112) address ≡ false → told address ≡ ram address)
+
+    mod _ {abi : Abi arm64_program} (Then : Range → Cpu Registers → Type 0) where
+      abbrev host : Host (processor_of arm64_program abi)
+      host = macos_host pieces image loaded written limit room
+
+      pages-are : stack_above host probe ≡ pages
+      pages-are =
+          let starts : (probe / 16384 + 1) * 16384 ≡ probe + 16384 = omega only can.has_room.2 in
+          λ i. range (starts i) (can.has_room.1 i - starts i)
+
+      abbrev Safe : (given : Option Range) → Cpu Registers → Type 0
+      Safe = Prepares host Then
+
+      runs-safely : {readable writable : (address : ℕ) → Bool} {Next : Goal} {pc : ℕ} {s : Core} (given : Option Range)
+          → Implies readable loaded
+          → Implies writable written
+          → Runs image readable writable Next pc s
+          → HoldsImage image s.bytes
+          → ((end : ℕ) (last : Core) → Next end last → Changes writable s.bytes last.bytes
+            → At arm64_program (Safe given) end last)
+          → At arm64_program (Safe given) pc s
+      runs-safely {readable} {writable} given may_read may_write =
+          prepares_run arm64_follows host Then given readable writable
+            (λ address wanted. rw (may_read address wanted))
+            (λ address wanted. rw (may_write address wanted))
+            λ address n found.
+              let (is_loaded, is_fixed) = can.image_is_fixed address n found in
+              (is_loaded, grind_qf only (is_fixed, may_write address))
+
+      at-overflow : (given : Option Range) (pc : ℕ) (s : Core) → IsOverflow site pc → At arm64_program (Safe given) pc s
+      at-overflow _ _ _ is_overflow registers shows =
+          gives_up ((macos_has_kernel {abi = abi} pieces can.knows).overflows registers (shows.is_at ∙ is_overflow))
+
+      mod _ (Holds : Space → (ram : (address : ℕ) → ℕ) → Type 0)
+          (fills : (placed : Placed) (from to : ℕ) (s : Core)
+            → Fills at from to
+            → IsOnStack linked first_stack s
+            → HoldsImage image s.bytes
+            → IsReady placed s.bytes
+            → ((t : Core)
+              → IsOnStack linked first_stack t
+              → HoldsImage image t.bytes
+              → Holds (space_in placed) t.bytes
+              → At arm64_program (Safe (some pages)) to t)
+            → At arm64_program (Safe (some pages)) from s)
+          (finishes : (placed : Placed) (registers : Registers) (now : (address : ℕ) → ℕ) (to : ℕ)
+            → CallsMainBy main (CallThere pieces) at registers.pc to
+            → IsOnStack linked first_stack (core_of arm64_program (record { registers = registers; bytes = now }))
+            → HoldsImage image now
+            → Holds (space_in placed) now
+            → Then pages (record { registers = registers; bytes = now })) where
+        -- ## With the tables
+
+        sets-up : (placed : Placed) (pc : ℕ) (s : Core)
+            → HoldsImage image s.bytes
+            → Holds (space_in placed) s.bytes
+            → IsIgnoring pc s
+            → At arm64_program (Safe (some pages)) pc s
+        sets-up placed pc s has_image holds it waiting shows =
+            let (there, ends_at) =
+              ignore-there {pieces = pieces} {image = image} {at = at} {from = pc} {to = it.middle} can.has_code it.call in
+            let found = ap pieces shows.is_at ∙ there in
+            let in_rdi : rdi waiting ≡ 13 = ap (λ (has : Register → ℕ). has Rdi) shows.register ∙ it.in_rdi in
+            let is_pipe : eqb (rdi waiting % 2 ^ 32) 13 ≡ true = (eqb-eq-true_iff _ _).1 (omega in_rdi) in
+            let serves : service_of (Piece.block Block.ignore) waiting ≡ some (sets_up (range 0 0)) = rw is_pipe refl in
+            has_prepared (range 0 0) (λ _ never. absurd (grind_qf only never))
+              (finds-service {abi = abi} pieces can.knows waiting (Piece.block Block.ignore) found ∙ serves)
+              λ after resumes.
+                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (pos 0) (Piece.block Block.ignore) found
+                      resumes in
+                let is_next : after.pc ≡ it.middle =
+                  resumed.answers.0 ∙ ap (λ pc. pc + size_of (Piece.block Block.ignore)) shows.is_at ∙ sym ends_at in
+                let kept = λ (r : Register). ap (λ (has : Register → ℕ). has r) shows.register in
+                inl (refl,
+                  finishes placed after s.bytes it.to
+                    (subst⁻¹ (λ pc. CallsMainBy main (CallThere pieces) at pc it.to) is_next it.code)
+                    (resumed.keeps_others 3 omega refl ∙ kept Rbx ∙ it.on_stack.0,
+                      resumed.keeps_others 4 omega refl ∙ kept Rsp ∙ it.on_stack.1,
+                      resumed.keeps_others 15 omega refl ∙ kept R15 ∙ it.on_stack.2,
+                      resumed.keeps_others 14 omega refl ∙ kept R14 ∙ it.on_stack.3, it.on_stack.4)
+                    has_image holds)
+
+        -- ## With a stack
+
+        fills-in : (placed : Placed) → HasTold placed.told
+            → (now : Core) → now.bytes ≡ with_bytes pages placed.on_stack placed.told
+            → (now.register R13 ≡ probe + 16384) × (now.register Rsp ≡ top - 16)
+            → (pc : ℕ) (s : Core)
+            → HasRecorded site (RunsMainBy main (pos reserve) Fills (CallThere pieces)) (kept_in now)
+                (with_settings settings (space_in placed) now.bytes) pc s
+            → Changes (in_range (range settings 112)) now.bytes s.bytes
+            → HoldsImage image s.bytes
+            → At arm64_program (Safe (some pages)) pc s
+        fills-in placed is_told now is_memory has _ s it changes has_image =
+            let space = space_in placed in
+            let same : (address : ℕ) → now.bytes address ≡ with_bytes pages placed.on_stack placed.told address =
+              λ address i. is_memory i address in
+            let listed : HasEntries linked loaded written s.bytes can.entries =
+              can.listed s.bytes λ address is_loaded no_setting no_bound.
+                grind_qf only (changes address, same address, placed.is_free address, is_loaded, no_setting,
+                  is_told.1 address no_setting,
+                  beside_bounds (linked.address bounds_symbol) (recorded began) bytes address no_bound) in
+            let is_top : top - 16 ≡ first_stack.top = omega only placed.leaves in
+            let kept : kept_in s ≡ [ first_stack.base, first_stack.top ] =
+              it.keeps
+              ∙ ap (λ base. [ base, now.register Rsp ]) has.0
+              ∙ ap (λ top. [ first_stack.base, top ]) (has.1 ∙ is_top) in
+            let is_stack : IsStack first_stack = omega only (placed.leaves, can.has_room) in
+            let launched : (address : ℕ) → in_range beside address ≡ false
+                → s.bytes address ≡ launched_ram linked space ram address =
+              λ address outside.
+                (λ i. it.has_bytes i address)
+                ∙ stored_is_pointwise 8 (settings + 16) space.stack_size _ _ address
+                    (stored_is_pointwise 8 (settings + 8) space.table_size _ _ address
+                      (stored_is_pointwise 8 settings space.start now.bytes
+                        (with_bytes space.stack space.on_stack
+                          (with_bytes (range settings 112) (λ address. placed.told address % 256) ram))
+                        address
+                        (grind_qf only (same address, outside, placed.leaves, is_told.0.0 address, is_told.1 address)))) in
+            let runs =
+              (runs_start site (Fills ▹ AfterMain) loaded written s can.entries first_stack listed kept refl is_stack).from
+                it.code in
+            runs-safely (some pages) (λ _ may. may) (λ _ may. may) runs has_image
+              λ next u entered more.
+                fills placed next _ u entered.code.first entered.on_stack
+                  (still_holds image written (λ address n found. (can.image_is_fixed address n found).1) s.bytes u.bytes more
+                    has_image)
+                  (λ address outside.
+                    (λ i. entered.has_bytes i address)
+                    ∙ filling_is_pointwise (load_address linked) can.entries s.bytes (launched_ram linked space ram) address
+                        (launched address outside))
+                  λ t on_stack t_image holds.
+                    runs-safely (some pages) (λ _ never. cc only never) (λ _ never. cc only never)
+                      ((gets-ready t on_stack).from entered.code.rest) t_image
+                      λ end last ignoring none_changed.
+                        let unchanged : last.bytes ≡ t.bytes =
+                          fun_ext λ address. grind_qf only (none_changed address) in
+                        sets-up placed end last (subst⁻¹ (HoldsImage image) unchanged t_image)
+                          (subst⁻¹ (Holds space) unchanged holds) ignoring
+
+        goes-on : (placed : Placed) → HasTold placed.told
+            → (cpu : Cpu Registers) {pc to : ℕ} → cpu.registers.pc ≡ pc
+            → AfterClaim can.failed at pc to
+            → cpu.bytes ≡ with_bytes pages placed.on_stack placed.told
+            → (cpu.registers.x 12 % 2 ^ 64 ≡ picked_size limit default)
+              × (cpu.registers.x 13 % 2 ^ 64 ≡ probe + 16384)
+              × (cpu.registers.x 4 % 2 ^ 64 ≡ top - 16)
+            → Safe (some pages) cpu
+        goes-on placed is_told cpu at_pc code is_memory has =
+            let now = core_of arm64_program cpu in
+            let same : (address : ℕ) → cpu.bytes address ≡ with_bytes pages placed.on_stack placed.told address =
+              λ address i. is_memory i address in
+            let has_image : HoldsImage image cpu.bytes =
+              (λ address. grind_qf only (same address, placed.is_free address, is_told.0.0 address),
+                λ address n found.
+                  grind_qf only (same address, placed.is_free address, (can.image_is_fixed address n found).0,
+                    is_told.0.1 address n found)) in
+            let runs =
+              (records_settings site (RunsMainBy main (pos reserve) Fills (CallThere pieces)) (Binds can.failed ▹ GivesUp)
+                  (in_range (range settings 112)) now (space_in placed)
+                  (record {
+                    each = λ _ above below. grind_qf only (above, below);
+                    is_low = can.may_write.is_low;
+                  })
+                  (can.has_places.0, has.0)).from
+                code in
+            runs-safely (some pages) (λ address inside. grind_qf only (inside, can.may_read.each address))
+              (λ address inside. grind_qf only (inside, can.may_write.each address)) runs has_image
+              (λ end last it changes.
+                fills-in placed is_told now is_memory (has.1, has.2) end last it changes
+                  (still_holds image (in_range (range settings 112))
+                    (λ address n found. grind_qf only ((can.image_is_fixed address n found).1, can.may_write.each address))
+                    cpu.bytes last.bytes changes has_image))
+              cpu.registers (shows-at cpu at_pc)
+
+        -- ## The claim
+
+        asks-stack : (pc : ℕ) (s : Core) → HasTold s.bytes → IsClaiming pc s → At arm64_program (Safe none) pc s
+        asks-stack _ s is_told it waiting shows =
+            let (there, ends_at) = it.code.first in
+            let piece = Piece.claim claim in
+            let found = ap pieces shows.is_at ∙ there in
+            let kept = λ (r : Register). ap (λ (has : Register → ℕ). has r) shows.register in
+            let in_r14 : waiting.x 14 % 2 ^ 64 ≡ claim.probe = kept R14 ∙ it.has_probe ∙ sym can.is_claim.0 in
+            let is_own : eqb (waiting.x 14 % 2 ^ 64) claim.probe ≡ true = (eqb-eq-true_iff _ _).1 in_r14 in
+            let serves : service_of piece waiting ≡ some (claims_stack probe) =
+              rw is_own (ap (λ probe. some (claims_stack probe)) can.is_claim.0) in
+            asks_for_stack probe (finds-service {abi = abi} pieces can.knows waiting piece found ∙ serves)
+              (grind_qf only can.has_room)
+              (λ after resumes.
+                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (negsuc 13) piece found resumes in
+                let cpu : Cpu Registers = record { registers = after; bytes = s.bytes } in
+                elim resumed.answers [
+                  | inl refused ↦
+                      let gives : GivesUp at (label_address at can.failed) it.to = (later (later here)).find it.code.rest in
+                      let runs : Runs image (λ _. false) (λ _. false) (λ pc _. IsOverflow site pc)
+                          (label_address at can.failed) (core_of arm64_program cpu) =
+                        (overflows {task = task_of site (λ _. false) (λ pc _. IsOverflow site pc)} λ _ _ there. there).from
+                          gives in
+                      runs-safely none (λ _ never. cc only never) (λ _ never. cc only never) runs is_told.0
+                        (λ end last there _. at-overflow none end last there) after
+                        (shows-at cpu (refused.1 ∙ can.is_claim.3))
+                  | inr granted ↦ absurd (grind_qf only granted.0)
+                ])
+              λ on_stack after free resumes.
+                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (negsuc 21) piece found resumes in
+                elim resumed.answers [
+                  | inl refused ↦ absurd (grind_qf only refused.0)
+                  | inr granted ↦
+                      let placed : Placed = record {
+                        told = s.bytes;
+                        on_stack = on_stack;
+                        leaves = omega only (granted.4, can.is_claim);
+                        is_free = subst (λ part. AreFree host part on_stack) pages-are free;
+                      } in
+                      subst⁻¹
+                        (λ part. Safe (some part) (record { registers = after; bytes = with_bytes part on_stack s.bytes }))
+                        pages-are
+                        (goes-on placed is_told (record { registers = after; bytes = with_bytes pages on_stack s.bytes })
+                          (granted.1 ∙ ap (λ pc. pc + claim.size) shows.is_at ∙ ends_at) it.code.rest refl
+                          (resumed.keeps_others 12 omega refl ∙ kept R12 ∙ it.has_size,
+                            omega only (granted.2, can.is_claim.0), omega only (granted.3, can.is_claim.1)))
+                ]
+
+        -- ## The limit
+
+        asks-limit : (pc : ℕ) (s : Core) → HoldsImage image s.bytes → IsAsking pc s → At arm64_program (Safe none) pc s
+        asks-limit pc s has_image it waiting shows =
+            let (there, ends_at) =
+              limit-there {pieces = pieces} {image = image} {at = at} {from = pc} {to = it.middle} can.has_code it.call in
+            let piece = Piece.block Block.limit in
+            let found = ap pieces shows.is_at ∙ there in
+            let kept = λ (r : Register). ap (λ (has : Register → ℕ). has r) shows.register in
+            let in_rdi : rdi waiting ≡ 3 = kept Rdi ∙ it.has_words.0 in
+            let in_rsi : rsi waiting ≡ settings = kept Rsi ∙ it.has_words.1 in
+            let is_stack : eqb (rdi waiting % 2 ^ 32) 3 ≡ true = (eqb-eq-true_iff _ _).1 (omega in_rdi) in
+            let is_place : ltb 0 (rsi waiting) ≡ true = (ltb-eq-true_iff _ _).1 (omega (in_rsi, can.has_places.1)) in
+            let serves : service_of piece waiting ≡ some (reads_size stack_limit settings) =
+              rw (is_stack, is_place) (ap (λ place. some (reads_size stack_limit place)) in_rsi) in
+            asks_for_size stack_limit settings
+              (λ address inside. grind_qf only (inside, can.may_write.each address))
+              (finds-service {abi = abi} pieces can.knows waiting piece found ∙ serves)
+              λ after resumes answered.
+                let resumed = has-resumed {abi = abi} pieces can.knows waiting after.registers (pos 0) piece found resumes in
+                let is_next : after.registers.pc ≡ it.middle =
+                  resumed.answers.0 ∙ ap (λ pc. pc + size_of piece) shows.is_at ∙ sym ends_at in
+                let is_told : HasTold after.bytes =
+                  ((answered.has_bytes,
+                      λ address n is_byte.
+                        answered.keeps_rest address
+                          (grind_qf only ((can.image_is_fixed address n is_byte).1, can.may_write.each address))
+                        ∙ has_image.1 address n is_byte),
+                    λ address outside.
+                      answered.keeps_rest address (grind_qf only outside) ∙ (λ i. it.has_bytes i address)) in
+                let runs =
+                  (picks-size (core_of arm64_program after)
+                      (is-zero _ (arm64_follows.are_words after.registers Rax) resumed.answers.1,
+                        resumed.keeps_others 6 omega refl ∙ in_rsi,
+                        resumed.keeps_others 14 omega refl ∙ kept R14 ∙ it.has_words.2)
+                      (load_is_long after.bytes settings answered.has_bytes ∙ answered.is_answer)).from
+                    it.code in
+                runs-safely none (λ _ may. may) (λ _ never. cc only never) runs is_told.0
+                  (λ end last claiming changes.
+                    let unchanged : last.bytes ≡ after.bytes = fun_ext λ address. grind_qf only (changes address) in
+                    asks-stack end last (subst⁻¹ HasTold unchanged is_told) claiming)
+                  after.registers (shows-at after is_next)
+
+        -- **From the copied arguments, it calls `main` or gives up.**
+        pub prepares : Prepares host Then none (record { registers = first; bytes = bytes })
+        prepares =
+            runs-safely none (λ _ never. cc only never) (λ _ may. may) (records-bounds.from can.code) can.holds_image
+              (λ end last asking changes.
+                asks-limit end last
+                  (still_holds image written (λ address n found. (can.image_is_fixed address n found).1) bytes last.bytes
+                    changes can.holds_image)
+                  asking)
+              first (shows_itself arm64_follows (record { registers = first; bytes = bytes }))

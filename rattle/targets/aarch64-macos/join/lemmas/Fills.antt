@@ -1,0 +1,139 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: both models have the same ranges, and what fits the one's buffers fits the other's.
+
+-- What a call's reply writes into the program's buffers: the process's `filled_in` is threads' `filled_with`, where the world
+-- sent bytes and no buffer wraps.
+
+from Arm64.Execute use Bytes, stored, wrap
+from MacosProcess.Calls use filled_in, received_fit, written
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all as all_of
+from RattleThreads.Kernel use filled_with, fits_buffers
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use and-eq-true_iff, cond, false, true
+from std.List use List, [], all, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some, some-injective
+from std.Path use fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- Outside the list's bytes, `written` leaves memory as it was.
+pub written-before : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → a < start → start + length got ≤ 2 ^ 64
+    → written got start b a ≡ b a
+unfolding written stored
+written-before [] start b a below fits = refl
+written-before (x ∷ []) start b a below fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    rw ne refl
+written-before (x ∷ y ∷ ys) start b a below fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    rw (next, written-before (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits), ne) refl
+
+pub written-after : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → start + length got ≤ a → start + length got ≤ 2 ^ 64
+    → written got start b a ≡ b a
+unfolding written stored
+written-after [] start b a above fits = refl
+written-after (x ∷ []) start b a above fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    rw ne refl
+written-after (x ∷ y ∷ ys) start b a above fits =
+    let ne : eqb a start ≡ false = (eqb-eq-false_iff _ _).1 omega in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    rw (next, written-after (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits), ne) refl
+
+-- Inside, the list's byte.
+pub written-in : (got : List ℕ) (start : ℕ) (b : Bytes) (a : ℕ) → start ≤ a → a < start + length got
+    → start + length got ≤ 2 ^ 64 → all got (λ n. ltb n 256) ≡ true
+    → written got start b a ≡ get_or got (a - start) 0
+unfolding written stored all
+written-in [] start b a low high fits bytes = absurd omega
+written-in (x ∷ []) start b a low high fits bytes =
+    let (small_b, _) = (and-eq-true_iff _ _).0 bytes in
+    let small : x < 256 = (ltb-eq-true_iff _ _).0 small_b in
+    let is : a ≡ start = omega in
+    let here : eqb a start ≡ true = (eqb-eq-true_iff _ _).1 is in
+    let first : a - start ≡ 0 = omega is in
+    let byte : x % 256 ≡ x = omega small in
+    rw (here, first, byte) refl
+written-in (x ∷ y ∷ ys) start b a low high fits bytes =
+    let (small_b, others) = (and-eq-true_iff _ _).0 bytes in
+    let small : x < 256 = (ltb-eq-true_iff _ _).0 small_b in
+    let next : wrap (start + 1) ≡ start + 1 = omega fits in
+    cond-split (eqb a start)
+      (λ here.
+        let is : a ≡ start = (eqb-eq-true_iff _ _).0 here in
+        let first : a - start ≡ 0 = omega is in
+        let kept = written-before (y ∷ ys) (start + 1) (stored 1 start x b) a omega (omega fits) in
+        let byte : x % 256 ≡ x = omega small in
+        rw (next, kept, here, first, byte) refl)
+      (λ elsewhere.
+        let ne : a ≢ start = (eqb-eq-false_iff _ _).0 elsewhere in
+        let step : a - start ≡ suc (a - (start + 1)) = omega in
+        rw (next, step, written-in (y ∷ ys) (start + 1) (stored 1 start x b) a omega omega (omega fits) others) refl)
+
+-- So it is the list over its own extent, as threads' `filled_with` writes a buffer.
+pub written-is : (got : List ℕ) (start : ℕ) (b : Bytes) → start + length got ≤ 2 ^ 64 → all got (λ n. ltb n 256) ≡ true
+    → written got start b ≡ (λ a. cond (in_range (range start (length got)) a) (get_or got (a - start) 0) (b a))
+written-is got start b fits bytes = fun_ext λ a.
+    cond-split (leb start a)
+      (λ low. cond-split (ltb a (start + length got))
+        (λ high. rw (low, high) (written-in got start b a ((leb-eq-true_iff _ _).0 low) ((ltb-eq-true_iff _ _).0 high) fits bytes))
+        (λ above. rw (low, above) (written-after got start b a ((ltb-eq-false_iff _ _).0 above) fits)))
+      (λ below. rw below (written-before got start b a ((leb-eq-false_iff _ _).0 below) fits))
+
+filled-none : (ranges : List Range) (b : Bytes) → filled_in ranges [] b ≡ some b
+unfolding filled_in
+filled-none [] b = refl
+filled-none (_ ∷ rest) b = filled-none rest b
+
+-- No buffer reaches past the end of the address space.
+abbrev pub AreLow : List Range → Type 0
+AreLow ranges = all_of (λ part. leb (part.start + part.size) (2 ^ 64)) ranges ≡ true
+
+-- Each starts in it.
+abbrev pub Starts : List Range → Type 0
+Starts ranges = all_of (λ part. ltb part.start (2 ^ 64)) ranges ≡ true
+
+-- The process's memory after a reply is threads' `filled_with` of what it was.
+pub filled-is : (ranges : List Range) (received : List (List ℕ)) (b filled : Bytes)
+    → received_fit ranges received ≡ true
+    → AreLow ranges
+    → filled_in ranges received b ≡ some filled
+    → filled ≡ filled_with ranges received b
+unfolding filled_in
+filled-is [] [] b filled _ _ is = sym (some-injective _ _ is)
+filled-is [] (_ ∷ _) b filled _ _ is = sym (some-injective _ _ is)
+filled-is (_ ∷ rest) [] b filled _ _ is = sym (some-injective _ _ (sym (filled-none rest b) ∙ is))
+filled-is (part ∷ parts) (got ∷ rest) b filled fit low is =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (size_ok, bytes_ok) = (and-eq-true_iff _ _).0 front in
+    let (part_low, parts_low) = (and-eq-true_iff _ _).0 low in
+    let within : length got ≤ part.size = (leb-eq-true_iff _ _).0 size_ok in
+    let part_fits : part.start + part.size ≤ 2 ^ 64 = (leb-eq-true_iff _ _).0 part_low in
+    let not_long : ltb part.size (length got) ≡ false = (ltb-eq-false_iff _ _).1 omega in
+    let shape = written-is got part.start b (omega (within, part_fits)) bytes_ok in
+    rw shape at (filled-is parts rest (written got part.start b) filled rest_fit parts_low (rw not_long at is))
+
+-- ## What fits
+
+all-same : (got : List ℕ) → all got (λ n. ltb n 256) ≡ all_of (λ n. ltb n 256) got
+unfolding all
+all-same [] = refl
+all-same (_ ∷ rest) = rw (all-same rest) refl
+
+-- What the process's world sends is what threads' machine takes.
+pub fits-both : (ranges : List Range) (received : List (List ℕ))
+    → received_fit ranges received ≡ true
+    → fits_buffers ranges received ≡ true
+fits-both [] [] _ = refl
+fits-both (_ ∷ _) [] _ = refl
+fits-both [] (_ ∷ _) never = never
+fits-both (part ∷ parts) (got ∷ rest) fit =
+    let (front, rest_fit) = (and-eq-true_iff _ _).0 fit in
+    let (size_ok, bytes_ok) = (and-eq-true_iff _ _).0 front in
+    rw (size_ok, sym (all-same got) ∙ bytes_ok, fits-both parts rest rest_fit) refl

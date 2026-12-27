@@ -1,0 +1,95 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The world may kill the process at any time. Whoever looks sees it as it was then, and it takes no more steps.
+
+from MacosProcess.Calls use Reading
+from MacosProcess.Process use Activity, OwnStep, Own, Process, Step
+from Prim.Native.Nat use ℕ
+from RattleMacos.Calls use Row
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub killed_by : Process → (signal : ℕ) → Process
+killed_by p signal = record p { activity = Activity.signalled signal; killed = true }
+
+-- What it was doing if it takes a step.
+abbrev pub IsAwake : Process → Type 0
+IsAwake p =
+    (p.activity ≡ Activity.running)
+    ⊎ ((r : Row) × (it : Reading) × (p.activity ≡ Activity.calling r it))
+    ⊎ (p.activity ≡ Activity.stuck)
+
+own-keeps-killed : {p q : Process} {which : Own} → OwnStep p which q → q.killed ≡ p.killed
+own-keeps-killed (OwnStep.gives_errno _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.maps _ _ _ _ _ _ _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.refuses_map _ _ _ _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.unmaps _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.protects _ _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.refuses_protect _ _ _ _ _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.waits_on _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.stops_waiting _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.wakes _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.yields _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.exits _) = refl
+own-keeps-killed (OwnStep.ignores _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.unblocks _ _ _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.sizes_stack _ _ _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.names_self _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.gives_stack_top _ _ _ same) = ap (λ it. it.killed) same
+own-keeps-killed (OwnStep.gives_stack_size _ _ _ same) = ap (λ it. it.killed) same
+
+-- Only one step kills it.
+pub kills : {p q : Process} → Step p q
+    → (q.killed ≡ p.killed) ⊎ ((signal : ℕ) × (q ≡ killed_by p signal) × IsAwake p)
+kills (Step.runs _ _ _ _ _ _ _) = inl refl
+kills (Step.panics _ _ _ _ _) = inl refl
+kills (Step.overflows _ _ _ _ _) = inl refl
+kills (Step.strays _ _ _) = inl refl
+kills (Step.faults _ _ _ _ _ _ _ _) = inl refl
+kills (Step.hangs _ _ _ _) = inl refl
+kills (Step.is_unknown _ _ _ _) = inl refl
+kills (Step.calls _ _ _ _ _ _ _) = inl refl
+kills (Step.calls_badly _ _ _ _ _ _ _) = inl refl
+kills (Step.replies _ _ _ _ _ _ _ _) = inl refl
+kills (Step.calls_unlisted _ _ _ _) = inl refl
+kills (Step.calls_own _ _ _ _ step) = inl (own-keeps-killed step)
+kills (Step.lacks_room _ _ _ _) = inl refl
+kills (Step.breaks_pipe _ _ _ _) = inl refl
+kills (Step.reports _ _ _ _ _ _) = inl refl
+kills (Step.reports_badly _ _ _) = inl refl
+kills (Step.calls_unknown _ _ _ _ _) = inl refl
+kills (Step.is_killed signal awake) = inr (signal, refl, awake)
+
+abbrev pub can_step : Activity → Bool
+can_step Activity.running = true
+can_step (Activity.calling _ _) = true
+can_step Activity.stuck = true
+can_step _ = false
+
+awake-steps : {p : Process} → IsAwake p → can_step p.activity ≡ true
+awake-steps (inl is) = ap can_step is
+awake-steps (inr (inl (_, _, is))) = ap can_step is
+awake-steps (inr (inr is)) = ap can_step is
+
+-- So a process that has ended takes none.
+pub step-awake : {p q : Process} → Step p q → can_step p.activity ≡ true
+step-awake (Step.runs _ is _ _ _ _ _) = ap can_step is
+step-awake (Step.panics is _ _ _ _) = ap can_step is
+step-awake (Step.overflows is _ _ _ _) = ap can_step is
+step-awake (Step.strays is _ _) = ap can_step is
+step-awake (Step.faults _ _ is _ _ _ _ _) = ap can_step is
+step-awake (Step.hangs is _ _ _) = ap can_step is
+step-awake (Step.is_unknown is _ _ _) = ap can_step is
+step-awake (Step.calls _ _ _ is _ _ _) = ap can_step is
+step-awake (Step.calls_badly _ _ _ is _ _ _) = ap can_step is
+step-awake (Step.replies _ _ _ _ _ is _ _) = ap can_step is
+step-awake (Step.calls_unlisted _ is _ _) = ap can_step is
+step-awake (Step.calls_own _ _ is _ _) = ap can_step is
+step-awake (Step.lacks_room _ is _ _) = ap can_step is
+step-awake (Step.breaks_pipe _ _ is _) = ap can_step is
+step-awake (Step.reports _ is _ _ _ _) = ap can_step is
+step-awake (Step.reports_badly is _ _) = ap can_step is
+step-awake (Step.calls_unknown _ is _ _ _) = ap can_step is
+step-awake {p} (Step.is_killed _ awake) = awake-steps {p = p} awake

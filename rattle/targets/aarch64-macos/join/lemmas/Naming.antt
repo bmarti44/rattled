@@ -1,0 +1,81 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a program may ask of macOS for `RunsAs` to be provable: each call that it names is a row of `rows`, `report` or
+-- `exit`, and it starts no thread. It is asked of the pruned program, by name. A call that the model doesn't have yet leads
+-- to `undefined`.
+
+from Prim.Native.String use String
+from RattleDenotation.Operations use system_call
+from RattleDenotation.Program use no_foreign_code
+from RattleInstances.Behavior use MayReach, Source
+from RattleInstances.Calls use CallOnly, calls_only
+from RattleInstances.Proofs.Calls use never_spawns, reaches_only
+from RattleInstances.Proofs.Calls.Trees use ForeignKeeps, no_foreign_keeps
+use RattleLanguage.Syntax as Mir
+from RattleLanguage.Options use any
+from RattleLanguage.Syntax use Function, FunctionId, Statement, assign, block, intrinsic, loop, skip, ◌⨾◌
+from RattleLanguage.Value use Value
+from RattleMacos.Calls use Row, listing, rows
+from RattleMacos.SystemCalls use same_name
+from RattleThreads.Needs use MaySpawn
+from std.Bool use Bool, false, not, true, ◌||◌
+from std.List use List, [], all
+from std.Option use Option
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+abbrev pub is_served : (name : String) → Bool
+is_served name =
+    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) rows
+
+-- The premise of `join`.
+abbrev pub AsksOnlyServed : (FunctionId → Option Function) → Type 0
+AsksOnlyServed = CallOnly is_served false
+
+-- ## Examples
+
+abbrev calls : (name : String) → Statement
+calls name = assign 0 (intrinsic (Mir.system_call name) [])
+
+reads-and-exits : calls_only is_served false (calls "read" ⨾ calls "exit" ⨾ skip) ≡ true
+reads-and-exits = refl
+
+reports : calls_only is_served false (calls "report" ⨾ skip) ≡ true
+reports = refl
+
+no-readv : calls_only is_served false (calls "readv" ⨾ calls "exit" ⨾ skip) ≡ false
+no-readv = refl
+
+no-start-process : calls_only is_served false (calls "start_process" ⨾ calls "exit" ⨾ skip) ≡ false
+no-start-process = refl
+
+no-spawn : calls_only is_served false (assign 0 (intrinsic Mir.spawn []) ⨾ calls "exit" ⨾ skip) ≡ false
+no-spawn = refl
+
+-- Also deep inside.
+no-readv-in-a-loop : calls_only is_served false (calls "read" ⨾ loop (block (calls "readv" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
+no-readv-in-a-loop = refl
+
+none-of-the-list : all listing (λ row. not (is_served row.name)) ≡ true
+unfolding all
+none-of-the-list = refl
+
+-- ## What it gives
+
+pub reaches-served : {source : Source} {name : String} {operands : List Value}
+    → AsksOnlyServed source.program.functions
+    → source.program.foreign ≡ no_foreign_code
+    → MayReach source (system_call name operands)
+    → is_served name ≡ true
+reaches-served fits foreign it =
+    reaches_only is_served false fits
+      (subst⁻¹ (ForeignKeeps is_served false) foreign (no_foreign_keeps is_served false))
+      it
+
+pub starts-no-thread : {source : Source}
+    → AsksOnlyServed source.program.functions
+    → source.program.foreign ≡ no_foreign_code
+    → MaySpawn source
+    → ⊥
+starts-no-thread fits foreign (_, _, it) =
+    never_spawns is_served fits (subst⁻¹ (ForeignKeeps is_served false) foreign (no_foreign_keeps is_served false)) it

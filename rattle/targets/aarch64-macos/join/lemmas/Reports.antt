@@ -1,0 +1,91 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What macOS's report finds in the list that the runtime builds:** the message and its size, as MIR has them. The block reads
+-- both from the list, so nothing here depends on another register.
+
+use Arm64.Execute
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use Reading, bytes_at, nothing_read, read_all
+from MacosProcess.Process use report_row
+from Prim use grind_qf, omega
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
+from Rattle.assembler.specs.Machine use load
+from Rattle.macos_hosted.specs.Services use report_transfer, transfer_with
+from RattleCallTable.Linux.External.Signature use items
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind
+from RattleLinux.Translation use may_lend
+from RattleThreads.Kernel use Transfer
+from native.Bool use eqb
+from std.Bool use cond, true
+from std.List use [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+is-word : (address : ℕ) (bytes : Bytes) → load 8 address bytes < 2 ^ 64
+unfolding load
+is-word _ _ = omega only
+
+-- The arguments of the call, by their number: the address, then the size.
+abbrev in-list : (list : ℕ) → Bytes → ℕ → ℕ
+in-list list bytes n =
+    cond (eqb n 31) 0 (cond (eqb n 1) (Execute.load 8 list bytes) (Execute.load 8 (list + 8) bytes) % 2 ^ 64)
+
+abbrev as-report : (list : ℕ) → Reading → Transfer
+as-report list it = record (transfer_with report_row it) { sent = range list 16 ∷ it.reads; unshown = 1 }
+
+abbrev pub find-report : (list : ℕ) → Bytes → Option Transfer
+find-report list bytes =
+    bind (read_all 1 report_row.kinds (in-list list bytes) bytes nothing_read) λ it. some (as-report list it)
+
+-- It is what threads' machine looks for at the block.
+pub same-find : (list : ℕ) (bytes : Bytes) (s : Registers) → report_transfer list bytes s ≡ find-report list bytes
+same-find _ _ _ = refl
+
+is-lent : (address size : ℕ) → (0 < size) ⊎ (address ≡ 1) → may_lend (items 2 1) address size ≡ true
+is-lent _ _ may = grind_qf only may
+
+reads-message : (f : ℕ → ℕ) (bytes : Bytes)
+    → may_lend (items 2 1) (f 1) (f 2 * 1) ≡ true
+    → read_all 1 report_row.kinds f bytes nothing_read
+      ≡ some (record {
+        arguments = [ f 2 ];
+        sent = [ bytes_at (f 2 * 1) (f 1) bytes ];
+        reads = [ range (f 1) (f 2 * 1) ];
+        fills = [];
+      })
+unfolding read_all
+reads-message _ _ lent = rw lent refl
+
+-- An empty message has the address 1.
+pub finds-report : (list text size : ℕ) (bytes : Bytes)
+    → (0 < size) ⊎ (text ≡ 1)
+    → (load 8 list bytes ≡ text) × (load 8 (list + 8) bytes ≡ size)
+    → find-report list bytes
+      ≡ some (record {
+        name = "report";
+        arguments = [ size ];
+        sent = [ range list 16, range text size ];
+        unshown = 1;
+        filled = [];
+        lent = none;
+      })
+finds-report list text size bytes may (has_text, has_size) =
+    let f = in-list list bytes in
+    let at_text : f 1 ≡ text = omega only (same_load 8 list bytes, is-word list bytes, has_text) in
+    let at_size : f 2 ≡ size = omega only (same_load 8 (list + 8) bytes, is-word (list + 8) bytes, has_size) in
+    let in_bytes : f 2 * 1 ≡ size = omega only at_size in
+    let lent : may_lend (items 2 1) (f 1) (f 2 * 1) ≡ true = rw (at_text, in_bytes) (is-lent text size may) in
+    ap (λ (found : Option Reading). bind found λ it. some (as-report list it)) (reads-message f bytes lent)
+    ∙ λ i. some (record {
+      name = "report";
+      arguments = [ at_size i ];
+      sent = [ range list 16, range (at_text i) (in_bytes i) ];
+      unshown = 1;
+      filled = [];
+      lent = none;
+    })

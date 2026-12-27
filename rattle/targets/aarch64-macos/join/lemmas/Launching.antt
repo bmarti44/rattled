@@ -1,0 +1,221 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The pieces in the code that starts a program: the call that reads the stack's limit, the claim of the stack, the call that
+-- ignores a broken pipe's signal, and the one that ends the process after `main`.
+--
+-- What comes before these runs before the machine with threads starts, so it has no pieces.
+
+from MacosProcess.Process use Callee
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Fragment, Is, Label, Placement, RefersToLabel, RefersToSymbol, label_address, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes, encode
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.types use
+    Above, Alu, Call, Cmov, Cmp, Imm, Lea, LoadAddress, Mem, Mov, MovAbs, NotEqual, R10, R12, R13, R14, R15, Rax, Rbp, Rbx,
+    Rcx, Rdi, Rdx, Reg, Rsi, instruction-Instruction as Instruction, instruction-RelativeOp as RelativeOp
+from Rattle.macos_hosted.specs.Kernel use Claim
+from Rattle.macos_hosted.specs.Lemmas.Calling use restore_words
+from Rattle.macos_hosted.specs.Lemmas.Fragments use block-layout, is-words
+from Rattle.macos_hosted.specs.Lemmas.Request use table_at
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use one-word
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Gathering use
+    Gathers, Routine, gathers-call, gathers-none, gathers-then, passing
+from Rattle.macos_join.specs.Lemmas.Laid use IsClaimAt, head-word, tail-words
+from Rattle.macos_join.specs.Lemmas.Mapping use IsOwnCall
+from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions, IsBlockOf, calls-block, reaches-it
+from Rattle.object.specs.Code use little_endian
+from Rattle.object.types use IgnoreAction, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Kernel use Calls, CallsHost, CallsSlot, GivesAnswer, Words
+from Rattle.runtime.specs.Launch use
+    ClaimsStack, LeavesRoom, PicksSize, ProtectsPage, RunsProgram, max_stack
+from Rattle.runtime.specs.Routines use CallsMain, FillsInPointers, IgnoresBrokenPipes, LoadsSettings, RunsMain, offset_from
+from Rattle.runtime.types use Any, Int
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, end_of
+from native.List use get_or, length
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Option use Option
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The calls
+
+abbrev pub PicksSizeBy : (default : ℕ) → Routine ℕ
+PicksSizeBy default Own =
+    Is (Mov Rdi (Imm (pos 3)))
+    ▹ LoadsSettings Rsi
+    ▹ Own 97
+    ▹ Is (Mov R12 (Mem (offset_from Rsi (pos 0))))
+    ▹ Is (MovAbs R13 (min default max_stack))
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ Is (Cmov NotEqual R12 R13)
+    ▹ Is (MovAbs Rcx max_stack)
+    ▹ Is (Alu Cmp R12 (Reg Rcx))
+    ▹ Is (Cmov Above R12 R13)
+
+picks-is : (default : ℕ) → PicksSizeBy default Calls ≡ PicksSize default
+picks-is _ = refl
+
+pub gathers-size : (default : ℕ) → Gathers Calls IsOwnCall (PicksSizeBy default)
+gathers-size default = passing (passing (gathers-then (gathers-call 97 (Block.limit, IsBlockOf.limits)) (gathers-none _)))
+
+abbrev pub IgnoresBy : Routine ℕ
+IgnoresBy Own =
+    Is (Mov Rdi (Imm (pos 13)))
+    ▹ RefersToSymbol (LoadAddress Rsi) (Symbols.Runtime IgnoreAction)
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ Is (Mov R10 (Imm (pos 8)))
+    ▹ Own 13
+
+ignores-is : IgnoresBy Calls ≡ IgnoresBrokenPipes
+ignores-is = refl
+
+abbrev pub CallsMainBy : (main : Symbol) → Routine ℕ
+CallsMainBy main Own = RefersToSymbol Call main ▹ Is (Mov Rdi (Reg Rax)) ▹ Own 231
+
+main-is : (main : Symbol) → CallsMainBy main Calls ≡ CallsMain main
+main-is _ = refl
+
+abbrev pub RunsMainBy : (main : Symbol) (reserve : ℤ) (Fills : Fragment) → Routine ℕ
+RunsMainBy main reserve Fills Own =
+    FillsInPointers
+    ▹ Is (Mov Rbx (Reg R13))
+    ▹ Is (Lea R15 (offset_from Rbx reserve))
+    ▹ Is (Mov Rbp (Imm (pos 0)))
+    ▹ Is (Mov R14 (Imm (pos 0)))
+    ▹ Fills
+    ▹ IgnoresBy Own
+    ▹ CallsMainBy main Own
+
+runs-is : (main : Symbol) (reserve : ℤ) (Fills : Fragment) → RunsMainBy main reserve Fills Calls ≡ RunsMain main reserve Fills
+runs-is _ _ _ = refl
+
+pub gathers-main : (main : Symbol) (reserve : ℤ) (Fills : Fragment)
+    → Gathers Calls IsOwnCall (RunsMainBy main reserve Fills)
+gathers-main main reserve Fills =
+    passing (passing (passing (passing (passing (passing (gathers-then
+    (passing (passing (passing (passing (gathers-call 13 (Block.ignore, IsBlockOf.ignores))))))
+    (passing (passing (gathers-call 231 (Block.exit, IsBlockOf.exits))))))))))
+
+-- ## Where the claim ends
+
+abbrev GoesOn : Fragment → Placement → Type 0
+GoesOn fragment at = (from to : ℕ) → fragment at from to → from ≤ to
+
+mod _ {at : Placement} where
+  on-then : {First Rest : Fragment} → GoesOn First at → GoesOn Rest at → GoesOn (First ▹ Rest) at
+  on-then first rest from to code = omega (first from code.middle code.first, rest code.middle to code.rest)
+
+  on-is : {i : Instruction} → GoesOn (Is i) at
+  on-is _ _ code = omega code.ends
+
+  on-words : {words : List ℕ} → GoesOn (Words words) at
+  on-words _ _ (_, ends_at) = omega ends_at
+
+  on-refers : {op : RelativeOp} {label : Label} → GoesOn (RefersToLabel op label) at
+  on-refers _ _ (_, is, _) = omega is.ends
+
+  on-slot : (slot : ℕ) → GoesOn (CallsSlot slot) at
+  on-slot _ = on-then (λ _ _ code. omega code.ends) on-words
+
+  on-answer : GoesOn (GivesAnswer Int) at
+  on-answer = on-then on-words (on-then on-words (on-then (on-slot 0) on-words))
+
+  on-host : (slot : ℕ) (changes : List ℕ) → GoesOn (CallsHost slot changes Int) at
+  on-host slot _ = on-then on-words (on-then on-words (on-then on-words (on-then (on-slot slot) (on-then on-answer on-words))))
+
+  on-room : (reserve : ℤ) (failed : Label) → GoesOn (LeavesRoom reserve failed) at
+  on-room _ _ =
+      on-then on-words (on-then (on-then on-is on-is) (on-then on-is (on-then on-is (on-then on-is (on-then on-is on-refers)))))
+
+  on-page : (failed : Label) → GoesOn (ProtectsPage failed) at
+  on-page _ = on-then on-is (on-then on-is (on-then on-is (on-then (on-host 9 []) (on-then on-is on-refers))))
+
+  on-claim : (reserve : ℤ) (failed : Label) → GoesOn (ClaimsStack reserve failed) at
+  on-claim reserve failed = on-then on-words (on-then on-is (on-then (on-room reserve failed) (on-page failed)))
+
+-- ## Where the claim goes if it fails
+
+-- The word at this place of a list.
+word-at : {image : Image} (words : List ℕ) (i : ℕ) {a : ℕ} → HasWords image a words → i < length words
+    → HasWord image (a + 4 * i) (get_or words i 0)
+word-at [] _ _ never = absurd (omega never)
+word-at {image} (word ∷ _) zero {a} has _ =
+    let same : a ≡ a + 4 * 0 = omega in subst (λ at. HasWord image at word) same (head-word has)
+word-at {image} (_ ∷ rest) (suc i) {a} has inside =
+    let same : a + 4 + 4 * i ≡ a + 4 * suc i = omega in
+    subst (λ at. HasWord image at (get_or rest i 0)) same (word-at rest i (tail-words has) (omega inside))
+
+mod _ {image : Image} {at : Placement} (has_code : HasCode image at.image) where
+  -- `csel x12, x13, x12, hi`, which picks the stack's size, stands before the claim.
+  before-claim : {from to : ℕ} → Is (Cmov Above R12 R13) at from to → (to ≡ from + 4) × HasWord image from 0x9A8C_81AC
+  unfolding encode code_bytes little_endian
+  before-claim is = let (words, ends_at, _, _) = is-words {image = image} {at = at} has_code is in (ends_at ∙ omega, head-word words)
+
+  -- The end of the last call, `ldr x2, [sp], #128`, stands before `failed`.
+  before-failed : {from to : ℕ} → Calls 231 at from to → (from + 188 ≡ to) × HasWord image (from + 184) 0xF848_07E2
+  before-failed {from} {to} calls =
+      let laid =
+            block-layout {image = image} {at = at} {slot = 1} {changes = [ 0xD340_1C00 ]} {answer = Any} has_code omega refl
+              (calls-block {at = at} IsBlockOf.exits calls) in
+      let same : from + 116 + 4 * 1 + 0 + 4 * 16 ≡ from + 184 = omega in
+      (omega laid.ends,
+       subst (λ a. HasWord image a 0xF848_07E2) same (word-at restore_words 16 laid.restoring omega))
+
+  -- So the two addresses differ.
+  failed-elsewhere : {a b c d : ℕ} → Is (Cmov Above R12 R13) at a b → Calls 231 at c d → d ≡ b → ⊥
+  failed-elsewhere {a} {b} {c} {d} picks ends_all same =
+      let (b_is, one) = before-claim picks in
+      let (d_is, other) = before-failed ends_all in
+      let same_place : c + 184 ≡ a = omega (b_is, d_is, same) in
+      let words : 0x9A8C_81AC ≡ 0xF848_07E2 =
+          one-word one (subst (λ at. HasWord image at 0xF848_07E2) same_place other) in
+      omega words
+
+  -- ## The program's start
+
+  mod _ {bound : (address : ℕ) → Option Callee} (functions : HasFunctions image bound (table_at at)) {has_clock : Bool}
+      {main : Symbol} {stack tables reserve from to : ℕ} {Fills : Fragment}
+      (code : RunsProgram has_clock main stack tables (pos reserve) Fills at from to) (small : reserve < 2 ^ 31) where
+    abbrev pub claim_starts : ℕ
+    claim_starts = code.code.middle
+
+    -- What the machine with threads is told of the claim, in a room that is given.
+    abbrev pub claim_in : Range → Claim
+    claim_in room = record {
+      probe = room.start;
+      top = end_of room;
+      reserve = reserve;
+      size = code.code.rest.middle - claim_starts;
+      refused = label_address at code.label;
+    }
+
+    pub claim-ends : (room : Range) → claim_starts + (claim_in room).size ≡ code.code.rest.middle
+    claim-ends _ = omega (on-claim {at = at} (pos reserve) code.label claim_starts code.code.rest.middle code.code.rest.first)
+
+    pub claim-at : (room : Range) → IsClaimAt image bound room claim_starts (claim_in room)
+    claim-at room =
+        let claims = code.code.rest.first in
+        let after = code.code.rest.rest.rest in
+        let picks = code.code.first.rest.rest.rest.rest.rest.rest.rest.rest.rest in
+        let ends_at = claim-ends room in
+        record {
+          at = at;
+          has_code = has_code;
+          is_small = small;
+          failed = code.label;
+          laid = subst (ClaimsStack (pos reserve) code.label at claim_starts) (sym ends_at) claims;
+          is_refused = refl;
+          is_elsewhere = λ same.
+              failed-elsewhere picks after.first.rest.rest.rest.rest.rest.rest.rest.rest.rest (sym after.rest.first.1 ∙ same);
+          is_probe = refl;
+          is_top = refl;
+          is_aligned = claims.first.0.is_aligned.0;
+          reaches = reaches-it at functions.protect;
+          reaches_error = reaches-it at functions.error;
+        }

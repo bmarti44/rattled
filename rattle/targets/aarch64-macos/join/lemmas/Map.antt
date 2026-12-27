@@ -1,0 +1,63 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which piece starts at an address: the kernel's `Pieces`, from a list of the runtime's pieces with the proof of each that
+-- its words are there.
+--
+-- The list may name an address twice. The words at an address say which piece it is (`IsOne`), so both name the same one,
+-- and nothing has to say that the routines lie apart.
+
+from Prim.Native.Nat use ℕ
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from RattleLemmas.Proofs.Quantifiers use Contains-cons_cases
+from RattleLemmas.Quantifiers use Contains
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- `Laid address piece` is what is known of a piece where it lies.
+mod _ {Laid : (address : ℕ) → Piece → Type 0} where
+  pub record Entry : Type 0 where
+    pub address : ℕ
+    pub piece : Piece
+    pub laid : Laid address piece
+
+  abbrev pub pieces_of : List Entry → Pieces
+  pieces_of [] _ = none
+  pieces_of (first ∷ rest) a = cond (eqb first.address a) (some first.piece) (pieces_of rest a)
+
+  -- What the map finds is there.
+  pub is-laid : (entries : List Entry) (a : ℕ) (piece : Piece) → pieces_of entries a ≡ some piece → Laid a piece
+  is-laid [] a piece found = absurd (none-ne-some piece found)
+  is-laid (first ∷ rest) a piece found = cond-split (eqb first.address a)
+      (λ here.
+        let same_piece : first.piece ≡ piece =
+            some-injective _ _ (sym (ap (λ test. cond test (some first.piece) (pieces_of rest a)) here) ∙ found) in
+        subst (Laid a) same_piece (subst (λ at. Laid at first.piece) ((eqb-eq-true_iff _ _).0 here) first.laid))
+      (λ elsewhere.
+        is-laid rest a piece
+          (sym (ap (λ test. cond test (some first.piece) (pieces_of rest a)) elsewhere) ∙ found))
+
+  -- The words tell the pieces apart.
+  abbrev pub IsOne : Type 0
+  IsOne = (a : ℕ) (one other : Piece) → Laid a one → Laid a other → one ≡ other
+
+  -- What is listed is found.
+  pub finds : IsOne → (entries : List Entry) (entry : Entry) → Contains entries entry
+      → pieces_of entries entry.address ≡ some entry.piece
+  finds is_one [] entry (_, never, _) = absurd (omega never)
+  finds is_one (first ∷ rest) entry listed = cond-split (eqb first.address entry.address)
+      (λ here.
+        ap (λ test. cond test (some first.piece) (pieces_of rest entry.address)) here
+        ∙ ap some (is_one entry.address first.piece entry.piece
+            (subst (λ at. Laid at first.piece) ((eqb-eq-true_iff _ _).0 here) first.laid) entry.laid))
+      (λ elsewhere.
+        ap (λ test. cond test (some first.piece) (pieces_of rest entry.address)) elsewhere
+        ∙ elim (Contains-cons_cases first rest entry listed) [
+          | inl same ↦ absurd ((eqb-eq-false_iff _ _).0 elsewhere (ap (λ (it : Entry). it.address) same))
+          | inr later ↦ finds is_one rest entry later
+        ])

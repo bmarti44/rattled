@@ -1,0 +1,188 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The blocks that call a function once and change no pages, each from its first word to its end: `macos_hosted`'s run through
+-- it, and what threads' machine does there. `IsSound` gives what the function asks for.
+
+from MacosProcess.Process use Callee, Process
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Blocks use
+    Passed, StandsAt, runs-wait, runs-wait-at-most, runs-wake-all, runs-wake-one, runs-yield
+from Rattle.macos_hosted.specs.Lemmas.Request use IsApart, Ready
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns, not-running
+from Rattle.macos_hosted.specs.Lemmas.Telling use runs-exit, runs-ignore, runs-limit
+from Rattle.macos_hosted.specs.Services use Block, answer_of, r10, rdi, rdx, rsi
+from Rattle.macos_join.specs.Lemmas.Agree use writable-known
+from Rattle.macos_join.specs.Lemmas.Beside use Goes, Stands
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
+from Rattle.macos_join.specs.Lemmas.Owing use Owes, ignoring-stands, inside, moved-on, off-the-room
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip
+from Rattle.macos_join.specs.Lemmas.Reporting use back-exited
+from Rattle.macos_join.specs.Lemmas.Returning use
+    Takes, back-ignore, back-limit, back-sleeps, back-wait, back-wait-at-most, back-wake-all, back-wake-one,
+    back-yield, has-result, or-left, result_in
+from Rattle.macos_join.specs.Lemmas.Standing use piece_readable, piece_writable, reads-image, stands-at
+from Rattle.macos_join.specs.Lemmas.Through use entered, entered-stands, piece-follows
+from Rattle.runtime.types use kernel-Answer as Answer
+from RattleBehavior.Behavior use exited
+from RattleLanguage.Bytes use range
+from RattleThreads.Kernel use Service, ends_process, reads_size, sets_up, stack_limit, waits, wakes, yields
+from RattleThreads.Machine use Host, Process as Middle
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use and-eq-true_iff, true, ◌&&◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  mod _ {block : Block} (here : IsBlockAt host.image bound p.registers.pc block) where
+    pub stands-here : Ready block (piece_readable host now p) p.registers
+        → StandsAt host.image here.at (piece_readable host now p) (piece_writable host now p) block (own_of block) p
+    stands-here ready = stands-at it here.at block (own_of block) here.laid ready here.reaches here.reaches_error
+
+    abbrev Passes : Service → Process → Type 0
+    Passes service = Passed {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+        {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) block p
+
+    -- No block has passed at its first word.
+    pub not-passed : (service : Service) → Passes service p → ⊥
+    not-passed service passed = moved-on block (passed.resumes (result_in p.registers) (has-result (answer_of block) p.registers))
+
+    follows-passed : (service : Service)
+        → ProcRuns (Stands (entered now p service)) (Passes service) p
+        → ((f : Process) → Passes service f → Goes host (Matches host bound) (entered now p service) f)
+        → Owes it service
+    follows-passed service run ends asks _ _ step alive =
+        piece-follows it asks run (not-passed service) (λ f passed _. ends f passed) step alive
+
+  -- ## The answer doesn't matter
+
+  pub owes-yield : (answer : Answer) (here : IsBlockAt host.image bound p.registers.pc (Block.yield answer))
+      → Takes it (Block.yield answer)
+      → Owes it yields
+  owes-yield answer here takes =
+      follows-passed here yields
+        (runs-yield {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p yields)} here.at here.has_code (reads-image it) answer p (stands-here here tt)
+          (entered-stands it yields))
+        (λ f. back-yield it here.at here.has_code answer f takes)
+
+  pub owes-wait-at-most : (here : IsBlockAt host.image bound p.registers.pc Block.wait_at_most)
+      → Takes it Block.wait_at_most
+      → Owes it yields
+  owes-wait-at-most here takes =
+      follows-passed here yields
+        (runs-wait-at-most {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p yields)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          (entered-stands it yields))
+        (λ f. back-wait-at-most it here.at here.has_code f takes)
+
+  pub owes-wake-one : (here : IsBlockAt host.image bound p.registers.pc Block.wake_one)
+      → Takes it Block.wake_one
+      → Owes it (wakes (rdi p.registers) (some 1))
+  owes-wake-one here takes =
+      let service = wakes (rdi p.registers) (some 1) in
+      follows-passed here service
+        (runs-wake-one {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          (entered-stands it service))
+        (λ f. back-wake-one it here.at here.has_code f takes)
+
+  pub owes-wake-all : (here : IsBlockAt host.image bound p.registers.pc Block.wake_all)
+      → Takes it Block.wake_all
+      → Owes it (wakes (rdi p.registers) none)
+  owes-wake-all here takes =
+      let service = wakes (rdi p.registers) none in
+      follows-passed here service
+        (runs-wake-all {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          (entered-stands it service))
+        (λ f. back-wake-all it here.at here.has_code f takes)
+
+  -- ## A wait, which may never end
+
+  -- The program's bytes are apart from the 128 below SP.
+  pub apart-from-save : (start size : ℕ) → 0 < size
+      → ((a : ℕ) → start ≤ a → a < start + size → is_known host now a ≡ true)
+      → IsApart p.registers.sp start size
+  apart-from-save start size some_bytes known = elim (off-the-room it start size some_bytes known) [
+    | inl below ↦ inl (omega below)
+    | inr above ↦ inr above
+  ]
+
+  pub owes-wait : (here : IsBlockAt host.image bound p.registers.pc Block.wait)
+      → Takes it Block.wait
+      → eqb (rdx p.registers) 4 && eqb (r10 p.registers) 0 ≡ true
+      → Owes it (waits (rdi p.registers) (rsi p.registers % 2 ^ 32) none)
+  owes-wait here takes test asks sound _ step alive =
+      let service = waits (rdi p.registers) (rsi p.registers % 2 ^ 32) none in
+      let is_four : rdx p.registers ≡ 4 = (eqb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 test).0 in
+      let known : (a : ℕ) → rdi p.registers ≤ a → a < rdi p.registers + 4 → is_known host now a ≡ true =
+            λ a above below. (sound.futex a (inside (rdi p.registers) 4 a above below)).is_mapped in
+      piece-follows it asks
+        (runs-wait {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt) is_four
+          (apart-from-save (rdi p.registers) 4 omega known) (entered-stands it service))
+        (λ done. elim done [
+          | inl passed ↦ not-passed here service passed
+          | inr sleeps ↦ not-running (sym (ap (λ (w : Process). w.activity) sleeps.same) ∙ it.is_running)
+        ])
+        (λ f done _. elim done [
+          | inl passed ↦ back-wait it here.at here.has_code f takes passed
+          | inr sleeps ↦ back-sleeps it here.at here.has_code f known sleeps
+        ])
+        step alive
+
+  -- ## The start's
+
+  pub owes-limit : (here : IsBlockAt host.image bound p.registers.pc Block.limit)
+      → Takes it Block.limit
+      → eqb (rdi p.registers % 2 ^ 32) 3 && ltb 0 (rsi p.registers) ≡ true
+      → Owes it (reads_size stack_limit (rsi p.registers))
+  owes-limit here takes test asks sound _ step alive =
+      let place = rsi p.registers in
+      let service = reads_size stack_limit place in
+      let is_stack : rdi p.registers % 2 ^ 32 ≡ 3 = (eqb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 test).0 in
+      let may_fill : (a : ℕ) → place ≤ a → a < place + 16 → is_known_writable host now a ≡ true =
+            λ a above below. (sound.fills a (inside place 16 a above below)).is_mapped in
+      let known : (a : ℕ) → place ≤ a → a < place + 16 → is_known host now a ≡ true =
+            λ a above below. writable-known it a (may_fill a above below) in
+      let low : place + 16 < 2 ^ 47 = omega (it.low (place + 15) (known (place + 15) omega omega)) in
+      piece-follows it asks
+        (runs-limit {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt) is_stack low
+          (λ a above below. or-left _ _ (may_fill a above below)) (off-the-room it place 16 omega known)
+          (entered-stands it service))
+        (λ told. moved-on Block.limit told.resumes)
+        (λ f told _. back-limit it here.at here.has_code f takes low may_fill told)
+        step alive
+
+  pub owes-ignore : (here : IsBlockAt host.image bound p.registers.pc Block.ignore)
+      → Takes it Block.ignore
+      → eqb (rdi p.registers % 2 ^ 32) 13 ≡ true
+      → Owes it (sets_up (range 0 0))
+  owes-ignore here takes test asks _ _ step alive =
+      let service = sets_up (range 0 0) in
+      piece-follows it asks
+        (runs-ignore {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          ((eqb-eq-true_iff _ _).0 test) (entered-stands it service) (ignoring-stands it service))
+        (λ ignored. moved-on Block.ignore ignored.resumes)
+        (λ f ignored _. back-ignore it here.at here.has_code f takes ignored)
+        step alive
+
+  -- ## The end
+
+  pub owes-exit : (here : IsBlockAt host.image bound p.registers.pc Block.exit)
+      → Owes it (ends_process (exited (rdi p.registers % 256)))
+  owes-exit here asks _ _ step alive =
+      let service = ends_process (exited (rdi p.registers % 256)) in
+      piece-follows it asks
+        (runs-exit {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          (entered-stands it service))
+        (λ done. not-running (sym (ap (λ (w : Process). w.activity) done.same) ∙ it.is_running))
+        (λ f done _. back-exited it f done.same)
+        step alive

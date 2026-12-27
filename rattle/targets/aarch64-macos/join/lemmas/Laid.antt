@@ -1,0 +1,253 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the runtime's code gives of each kind of piece where it lies, with the words that tell it apart from the others.
+
+from MacosProcess.Process use Callee, Own, overflow_word, panic_word
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Label, Placement, label_address
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, answer_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, restore_words
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Fragments use
+    AnswerLayout, RowLayout, answer-layout, are-words, form_words, words-words
+from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use claim-starts
+from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.macos_join.specs.Lemmas.Apart use
+    Calls, Shows, answer_word, form_changes, form_word, is-one
+from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf
+from Rattle.macos_join.specs.Lemmas.Map use IsOne
+from Rattle.macos_join.specs.Lemmas.Standing use IsLaid
+from Rattle.runtime.specs.Kernel use GivesAnswer
+from Rattle.runtime.specs.Launch use ClaimsStack
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range, end_of
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use refl, subst, ◌≡◌
+
+-- The function that each block calls.
+abbrev pub own_of : Block → Own
+own_of Block.map = Own.map
+own_of Block.unmap = Own.unmap
+own_of Block.wait = Own.wait
+own_of Block.wait_at_most = Own.wait_at_most
+own_of Block.wake_one = Own.wake_one
+own_of Block.wake_all = Own.wake_all
+own_of (Block.yield _) = Own.yield
+own_of Block.limit = Own.stack_limit
+own_of Block.ignore = Own.handle
+own_of Block.report = Own.write
+own_of Block.exit = Own.exit
+
+-- `bound` says which address is which of the system's functions.
+pub record IsBlockAt (image : Image) (bound : (address : ℕ) → Option Callee) (a : ℕ) (it : Block) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub laid : IsLaid image at it a
+  pub reaches : Reaches image at bound (slot_of it) (own_of it)
+  pub reaches_error : Reaches image at bound 0 Own.error_address
+
+few-changes : (it : Block) → length (changes_of it) ≤ 2
+few-changes Block.map = omega
+few-changes Block.unmap = omega
+few-changes Block.wait = omega
+few-changes Block.wait_at_most = omega
+few-changes Block.wake_one = omega
+few-changes Block.wake_all = omega
+few-changes (Block.yield _) = omega
+few-changes Block.limit = omega
+few-changes Block.ignore = omega
+few-changes Block.report = omega
+few-changes Block.exit = omega
+
+word-after : (answer : Answer)
+    → (answer_word answer ≡ 0xB100_041F) ⊎ (answer_word answer ≡ 0x9340_7C00) ⊎ (answer_word answer ≡ 0x2A00_03E0)
+      ⊎ (answer_word answer ≡ 0xF940_3BF0)
+word-after Long = inl refl
+word-after Int = inr (inl refl)
+word-after Any = inr (inr (inr refl))
+
+mod _ {image : Image} where
+  pub head-word : {a word : ℕ} {rest : List ℕ} → HasWords image a (word ∷ rest) → HasWord image a word
+  head-word (HasWords.then one _) = one
+
+  pub tail-words : {a word : ℕ} {rest : List ℕ} → HasWords image a (word ∷ rest) → HasWords image (a + 4) rest
+  tail-words (HasWords.then _ more) = more
+
+  -- What follows a block's call: what gives the answer, and the restore.
+  after-word : {at : Placement} {end : ℕ} (answer : Answer)
+      → AnswerLayout image at answer end (end + answer_size (some answer))
+      → HasWords image (end + answer_size (some answer)) restore_words
+      → HasWord image end (answer_word answer)
+  after-word Long answers _ = head-word answers.test
+  after-word Int answers _ = head-word answers.0
+  after-word Any _ restoring = subst (λ n. HasWord image n 0xF940_3BF0) (omega only) (head-word restoring)
+
+  pub shows-block : {name_at : (slot : ℕ) → String} {the_claim : Claim} {bound : (address : ℕ) → Option Callee} {a : ℕ}
+      (it : Block) → IsBlockAt image bound a it → Shows image name_at the_claim a (Piece.block it)
+  shows-block it here =
+      let words = here.laid.laid in
+      Shows.block it (head-word words.saving) (record {
+        few = few-changes it;
+        loads = head-word words.calling;
+        calls = head-word (tail-words words.calling);
+        goes_on = subst (λ n. HasWord image n (answer_word (answer_of it))) (omega only)
+            (after-word {at = here.at} (answer_of it) words.answers words.restoring);
+        is_after = word-after (answer_of it);
+      })
+
+-- ## The rows
+
+abbrev pub row_words : (form : ℕ) → ℕ
+row_words form = length (form_words form)
+
+-- `name_at` says which function a slot is for.
+pub record IsRowAt (image : Image) (bound : (address : ℕ) → Option Callee) (name_at : (slot : ℕ) → String) (a : ℕ)
+    (symbol : String) (form : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub slot : ℕ
+  pub is_symbol : name_at slot ≡ symbol
+  -- The form is the one of the function's row, so the routine reads the answer as the model gives it.
+  pub is_row : IsRowOf symbol form
+  pub is_form : form < 5
+  pub to : ℕ
+  pub laid : RowLayout image at slot form a to
+  pub decodes : IsSlotLoad slot
+  pub is_aligned : a % 4 ≡ 0
+  pub is_low : to + 8 < 2 ^ 47
+  pub function : ℕ
+  pub holds : SlotHolds image (table_at at + 8 * slot) function
+  pub is_bound : bound function ≡ some (Callee.system symbol)
+  pub reaches_error : Reaches image at bound 0 Own.error_address
+
+-- `exit`'s row, which has a form of its own.
+pub record IsExitAt (image : Image) (bound : (address : ℕ) → Option Callee) (a : ℕ) : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub slot : ℕ
+  pub to : ℕ
+  pub laid : RowLayout image at slot 6 a to
+  pub decodes : IsSlotLoad slot
+  pub is_aligned : a % 4 ≡ 0
+  pub is_low : to + 8 < 2 ^ 47
+  pub reaches : Reaches image at bound slot Own.exit
+
+mod _ {image : Image} {at : Placement} {slot a to : ℕ} (code : HasCode image at.image) where
+  answer-first : {from last : ℕ} (answer : Answer) → answer_word answer < 0xF940_3BF0
+      → GivesAnswer answer at from last → HasWord image from (answer_word answer)
+  answer-first Long _ gives = head-word (answer-layout {image = image} {at = at} Long code gives).0.test
+  answer-first Int _ gives = head-word (answer-layout {image = image} {at = at} Int code gives).0.0
+  answer-first Any small _ = absurd (omega small)
+
+  row-calls : (form : ℕ) (it : RowLayout image at slot form a to) {after : ℕ}
+      → row_words form ≤ 2
+      → HasWord image (a + 80 + 4 * row_words form) after
+      → (after ≡ 0xB100_041F) ⊎ (after ≡ 0x9340_7C00) ⊎ (after ≡ 0x2A00_03E0) ⊎ (after ≡ 0xF940_3BF0)
+      → Calls image (a + 72) (row_words form) slot after
+  row-calls form it {after} few word is_after = record {
+    few = few;
+    loads = head-word it.calling;
+    calls = head-word (tail-words it.calling);
+    goes_on = subst (λ n. HasWord image n after) (omega only) word;
+    is_after = is_after;
+  }
+
+  pub calls-of-row : (form : ℕ) → form < 5 → RowLayout image at slot form a to
+      → Calls image (a + 72) (form_changes form) slot (form_word form)
+  calls-of-row zero _ it = row-calls 0 it omega (answer-first Long omega it.returns) (inl refl)
+  calls-of-row (suc zero) _ it = row-calls 1 it omega (answer-first Int omega it.returns) (inr (inl refl))
+  calls-of-row (suc (suc zero)) _ it =
+      row-calls 2 it omega
+        (head-word (words-words {image = image} {at = at} code (are-words [ 0x2A00_03E0 ] refl) it.returns).0)
+        (inr (inr (inl refl)))
+  calls-of-row (suc (suc (suc zero))) _ it =
+      row-calls 3 it omega (answer-first Int omega it.returns) (inr (inl refl))
+  calls-of-row (suc (suc (suc (suc zero)))) _ it =
+      row-calls 4 it omega (answer-first Int omega it.returns) (inr (inl refl))
+  calls-of-row (suc (suc (suc (suc (suc _))))) small _ = absurd (omega small)
+
+  calls-of-exit : RowLayout image at slot 6 a to → Calls image (a + 72) 1 slot 0x9340_7C00
+  calls-of-exit it = row-calls 6 it omega (answer-first Int omega it.returns) (inr (inl refl))
+
+  -- The first word of those for the arguments on the stack.
+  pub change-of-row : (form : ℕ) → form < 5 → RowLayout image at slot form a to
+      → form_changes form ≡ 2
+      → HasWord image (a + 52) (0xF900_03DF + form)
+  change-of-row zero _ _ two = absurd (omega two)
+  change-of-row (suc zero) _ _ two = absurd (omega two)
+  change-of-row (suc (suc zero)) _ _ two = absurd (omega two)
+  change-of-row (suc (suc (suc zero))) _ it _ = head-word it.changing
+  change-of-row (suc (suc (suc (suc zero)))) _ it _ = head-word it.changing
+  change-of-row (suc (suc (suc (suc (suc _))))) small _ _ = absurd (omega small)
+
+mod _ {image : Image} {name_at : (slot : ℕ) → String} {the_claim : Claim} {bound : (address : ℕ) → Option Callee} {a : ℕ} where
+  pub shows-row : (symbol : String) (form : ℕ) → IsRowAt image bound name_at a symbol form
+      → Shows image name_at the_claim a (Piece.row symbol form)
+  shows-row symbol form here =
+      subst (λ s. Shows image name_at the_claim a (Piece.row s form)) here.is_symbol
+        (Shows.row here.slot form here.is_form (head-word here.laid.saving)
+          (calls-of-row {at = here.at} here.has_code form here.is_form here.laid)
+          (change-of-row {at = here.at} here.has_code form here.is_form here.laid))
+
+  pub shows-exit : IsExitAt image bound a → Shows image name_at the_claim a Piece.exits
+  shows-exit here =
+      Shows.exits here.slot (head-word here.laid.saving) (calls-of-exit {at = here.at} here.has_code here.laid)
+
+-- ## The claim
+
+-- `room` is what the claim can give, from dyld's stack's start up to the page that nothing may touch.
+pub record IsClaimAt (image : Image) (bound : (address : ℕ) → Option Callee) (room : Range) (a : ℕ) (it : Claim)
+    : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub is_small : it.reserve < 2 ^ 31
+  pub failed : Label
+  pub laid : ClaimsStack (pos it.reserve) failed at a (a + it.size)
+  pub is_refused : it.refused ≡ label_address at failed
+  pub is_elsewhere : it.refused ≡ a → ⊥
+  pub is_probe : it.probe ≡ room.start
+  pub is_top : it.top ≡ end_of room
+  pub is_aligned : a % 4 ≡ 0
+  pub reaches : Reaches image at bound 9 Own.protect
+  pub reaches_error : Reaches image at bound 0 Own.error_address
+
+pub shows-claim : {image : Image} {name_at : (slot : ℕ) → String} {bound : (address : ℕ) → Option Callee} {room : Range}
+    {a : ℕ} (it : Claim) → IsClaimAt image bound room a it → Shows image name_at it a (Piece.claim it)
+shows-claim it here = Shows.claims (claim-starts {at = here.at} here.has_code here.laid)
+
+-- ## Any piece
+
+mod _ (image : Image) (bound : (address : ℕ) → Option Callee) (name_at : (slot : ℕ) → String) (room : Range)
+    (the_claim : Claim) where
+  -- What the list of pieces has for each.
+  pub data IsAt (a : ℕ) : Piece → Type 0 where
+    block : (it : Block) → IsBlockAt image bound a it → IsAt a (Piece.block it)
+    row : (symbol : String) (form : ℕ) → IsRowAt image bound name_at a symbol form → IsAt a (Piece.row symbol form)
+    exits : IsExitAt image bound a → IsAt a Piece.exits
+    claims : IsClaimAt image bound room a the_claim → IsAt a (Piece.claim the_claim)
+    panics : HasWord image a panic_word → a % 4 ≡ 0 → IsAt a (Piece.trap Status.panicked)
+    overflows : HasWord image a overflow_word → a % 4 ≡ 0 → IsAt a (Piece.trap Status.overflowed)
+
+  shows : {a : ℕ} {piece : Piece} → IsAt a piece → Shows image name_at the_claim a piece
+  shows (IsAt.block it here) = shows-block it here
+  shows (IsAt.row symbol form here) = shows-row symbol form here
+  shows (IsAt.exits here) = shows-exit here
+  shows (IsAt.claims here) = shows-claim the_claim here
+  shows (IsAt.panics word _) = Shows.panics word
+  shows (IsAt.overflows word _) = Shows.overflows word
+
+  -- **As the map asks for it:** an address has one piece.
+  pub one-piece : IsOne {Laid = IsAt}
+  one-piece a one other here there = is-one {image = image} a one other (shows here) (shows there)

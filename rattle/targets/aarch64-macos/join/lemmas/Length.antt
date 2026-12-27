@@ -1,0 +1,111 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code before threads' machine starts takes the same number of bytes wherever it lies. So what a process does before its
+-- arguments are copied, told of the image as it was then, ends where the final image has the next instruction.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.assembler.specs.Assembler use
+    Binds, Fragment, Is, Label, Nothing, Placement, RefersToAddress, RefersToLabel, RefersToSymbol, When, WithLabel, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes, encode, relative_opcode
+from Rattle.assembler.specs.Lemmas.Symbols use length-Relative
+from Rattle.assembler.types use
+    JumpIf, instruction-Condition as Condition, instruction-Instruction as Instruction, instruction-RelativeOp as RelativeOp
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime.specs.Inputs use FillsCopy, PassesList
+from Rattle.runtime.specs.Kernel use CallsHost, CallsSlot, KeepsFirstStack, Words
+from Rattle.runtime.specs.Launch use FindsTop
+from Rattle.runtime.types use Any
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Path use ◌≡◌
+
+abbrev Takes : ℕ → Fragment → Type 0
+Takes size fragment = (at : Placement) (from to : ℕ) → fragment at from to → to ≡ from + size
+
+abbrev HasLength : Fragment → Type 0
+HasLength fragment = (size : ℕ) × Takes size fragment
+
+on-is : {i : Instruction} → Takes (length (encode i)) (Is i)
+on-is _ _ _ code = code.ends
+
+on-then : {m n : ℕ} {First Rest : Fragment} → Takes m First → Takes n Rest → Takes (m + n) (First ▹ Rest)
+on-then first rest at from to code = omega only (first at from code.middle code.first, rest at code.middle to code.rest)
+
+on-label : {n : ℕ} {Inside : Label → Fragment} → ((label : Label) → Takes n (Inside label)) → Takes n (WithLabel Inside)
+on-label inside at from to code = inside code.label at from to code.code
+
+on-nothing : Takes 0 Nothing
+on-nothing _ _ _ nothing = omega only nothing
+
+-- A label takes nothing.
+on-binds : {label : Label} → Takes 0 (Binds label)
+on-binds _ _ _ code = omega only code.0
+
+on-when : {n : ℕ} {fragment : Fragment} (has : Bool) → Takes n fragment → Takes (cond has n 0) (When has fragment)
+on-when true takes = takes
+on-when false _ = λ _ _ _ nothing. omega only nothing
+
+abbrev relative_size : RelativeOp → ℕ
+relative_size op = length (relative_opcode op) + 4
+
+on-refers : {op : RelativeOp} {label : Label} → Takes (relative_size op) (RefersToLabel op label)
+on-refers {op} _ _ _ (distance, is, _) = omega only (is.ends, length-Relative op distance)
+
+-- A jump to a far symbol goes to a stub by the same instruction.
+on-jump : {c : Condition} {symbol : Symbol} → Takes (relative_size (JumpIf c)) (RefersToSymbol (JumpIf c) symbol)
+on-jump {c} _ _ _ (RefersToAddress.from_near (distance, is, _)) = omega only (is.ends, length-Relative (JumpIf c) distance)
+on-jump {c} _ _ _ (RefersToAddress.from_far far) =
+    let (distance, is, _) = far.leaves in omega only (is.ends, length-Relative (JumpIf c) distance)
+
+on-words : {words : List ℕ} → Takes (length (code_bytes words)) (Words words)
+on-words _ _ _ code = code.1
+
+on-slot : (slot : ℕ) → HasLength (CallsSlot slot)
+on-slot _ = (_, on-then (λ _ _ _ code. code.ends) on-words)
+
+on-host : (slot : ℕ) → HasLength (CallsHost slot [] Any)
+on-host slot =
+    (_, on-then on-words (on-then on-words (on-then on-words (on-then (on-slot slot).1
+      (on-then on-nothing on-words)))))
+
+on-list : (copies : Bool) → HasLength (PassesList copies)
+on-list copies =
+    (_, on-label λ _. on-label λ _.
+      on-then on-binds (on-then on-is (on-then on-is (on-then on-is (on-then on-is (on-then on-refers
+      (on-then (on-when copies on-is) (on-label λ _.
+        on-then on-binds (on-then on-is (on-then (on-when copies on-is) (on-then on-is (on-then on-is (on-then on-is
+        (on-then on-refers (on-then on-refers on-binds)))))))))))))))
+
+on-copy : HasLength FillsCopy
+on-copy =
+    (_, on-then on-is (on-then on-is (on-then on-is (on-then on-is (on-then on-is (on-then on-is
+      (on-then (on-list true).1 (on-then on-is (on-then on-is (on-then on-is
+      (on-then (on-list true).1 (on-then on-is on-is))))))))))))
+
+on-keeps : HasLength KeepsFirstStack
+on-keeps = (_, on-then on-words (on-then on-words (on-then (on-host 21).1 on-words)))
+
+on-finds : HasLength FindsTop
+on-finds =
+    (_, on-then
+      (on-then (on-host 15).1 (on-then on-is (on-then (on-host 16).1 (on-then on-is (on-then (on-host 17).1 on-is)))))
+      (on-then
+        (on-then on-is (on-then on-is (on-then on-is (on-then (on-list false).1 (on-then on-is
+          (on-then (on-list false).1 (on-then on-is on-is)))))))
+        (on-then
+          (on-then on-words (on-then on-is (on-then on-is (on-then on-is (on-then on-jump (on-then on-is (on-then on-is
+            (on-then
+              (on-label λ _. on-then on-binds (on-then on-words (on-then on-is (on-then on-is on-refers))))
+              on-words))))))))
+          on-copy.1)))
+
+-- **Both images have the code after the copy at the same address,** if they have the start at the same one.
+pub same-place : {one other : Placement} {a b c : ℕ}
+    → KeepsFirstStack one a b → FindsTop one b c
+    → {e f : ℕ} → KeepsFirstStack other a e → FindsTop other e f
+    → f ≡ c
+same-place {one} {other} {a} {b} {c} keeps finds {e} {f} keeps_too finds_too =
+    omega only
+      (on-keeps.1 one a b keeps, on-finds.1 one b c finds, on-keeps.1 other a e keeps_too, on-finds.1 other e f finds_too)

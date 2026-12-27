@@ -1,0 +1,424 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: our model has rules for each row, and counts what is on the stack as read.
+
+-- What a call asks of the world is the same in both machines, and MIR's table of calls has it.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use
+    Reading, argument, buffer_at, bytes_at, nothing_read, on_stack, read_all, read_one, reading_of, request_of, size_in,
+    string_at, typed, with_argument, with_filled, with_sent
+from MacosProcess.Process use MayReply, call_in, keeps_rules
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Request use load8-small
+from Rattle.macos_hosted.specs.Services use transfer_with
+from Rattle.macos_join.specs.Lemmas.Agree use or-right
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from RattleDenotation.Platform use Event, Exchange
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use any
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLinux.Translation use Kind, may_be_null, may_lend
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use find_row, macos_calls, meaning, same_name
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, request_for, sent_from, transfers
+from RattleThreads.Machine use Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], all, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The row
+
+pub data IsIn (r : Row) : List Row → Type 0 where
+  here : {rest : List Row} → IsIn r (r ∷ rest)
+  there : {first : Row} {rest : List Row} → IsIn r rest → IsIn r (first ∷ rest)
+
+-- Its number on the list.
+pub number-of : {r : Row} {list : List Row} → IsIn r list → (n : ℕ) × (get_elem? list n ≡ some r)
+number-of IsIn.here = (0, refl)
+number-of (IsIn.there later) = let (n, found) = number-of later in (suc n, found)
+
+-- What the model finds is a row of the list, with what the thread asks by it, and it keeps the row's rules.
+pub record IsFoundIn (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading) : Type 0 where
+  pub is_in : IsIn r list
+  pub named : same_name r.symbol symbol ≡ true
+  pub reading : reading_of r s b ≡ some it
+  pub rules : keeps_rules r it ≡ true
+
+is-named : (b : Bool) → not b ≡ false → b ≡ true
+is-named true _ = refl
+is-named false never = absurd (false≢true (sym never))
+
+pub found-in : (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading)
+    → call_in list symbol s b ≡ some (r, it)
+    → IsFoundIn list symbol s b r it
+unfolding call_in
+found-in [] _ _ _ _ _ never = absurd (none-ne-some _ never)
+found-in (first ∷ rest) symbol s b r it found =
+    let later : call_in rest symbol s b ≡ some (r, it) → IsFoundIn (first ∷ rest) symbol s b r it = λ found_there.
+      let it_is = found-in rest symbol s b r it found_there in
+      record { is_in = IsIn.there it_is.is_in; named = it_is.named; reading = it_is.reading; rules = it_is.rules } in
+    let others = call_in rest symbol s b in
+    let by_rules : same_name first.symbol symbol ≡ true → (own : Reading) → reading_of first s b ≡ some own
+          → (keeps : Bool) → keeps_rules first own ≡ keeps
+          → cond keeps (some (first, own)) others ≡ some (r, it)
+          → IsFoundIn (first ∷ rest) symbol s b r it = λ names own reads. elim [
+        | true ↦ λ keeps is.
+            subst (λ (pair : Row × Reading). IsFoundIn (first ∷ rest) symbol s b pair.0 pair.1) (some-injective _ _ is)
+              (record { is_in = IsIn.here; named = names; reading = reads; rules = keeps })
+        | false ↦ λ _ is. later is
+      ] in
+    let by_reading : same_name first.symbol symbol ≡ true → (own : Option Reading) → reading_of first s b ≡ own
+          → elim own [ some it ↦ cond (keeps_rules first it) (some (first, it)) others | none ↦ others ] ≡ some (r, it)
+          → IsFoundIn (first ∷ rest) symbol s b r it = λ names. elim [
+        | some own ↦ λ reads is. by_rules names own reads (keeps_rules first own) refl is
+        | none ↦ λ _ is. later is
+      ] in
+    cond-split (not (same_name first.symbol symbol))
+      (λ other. later (rw other at found))
+      λ named. by_reading (is-named _ named) (reading_of first s b) refl (rw named at found)
+
+-- ## Its name
+
+-- No two rows have the same one.
+unfoldable pub are_distinct : List Row → Bool
+are_distinct [] = true
+are_distinct (r ∷ rest) =
+    same_name r.name r.name && all rest (λ other. not (same_name r.name other.name)) && are_distinct rest
+
+rows-are-distinct : are_distinct rows ≡ true
+unfolding are_distinct all
+rows-are-distinct = refl
+
+pub in-all : {r : Row} {list : List Row} (test : Row → Bool) → all list test ≡ true → IsIn r list → test r ≡ true
+unfolding all
+in-all _ passes IsIn.here = ((and-eq-true_iff _ _).0 passes).0
+in-all test passes (IsIn.there more) = in-all test ((and-eq-true_iff _ _).0 passes).1 more
+
+not-false : (b : Bool) → not b ≡ true → b ≡ false
+not-false true never = absurd (false≢true never)
+not-false false _ = refl
+
+finds-own : {r : Row} {list : List Row} → are_distinct list ≡ true → IsIn r list → find_row r.name list ≡ some (meaning r)
+unfolding are_distinct
+finds-own {r} distinct IsIn.here =
+    let front = ((and-eq-true_iff _ _).0 distinct).0 in
+    let own : same_name r.name r.name ≡ true = ((and-eq-true_iff _ _).0 front).0 in rw own refl
+finds-own {r} distinct (IsIn.there {first = first} more) =
+    let (front, rest) = (and-eq-true_iff _ _).0 distinct in
+    let others = ((and-eq-true_iff _ _).0 front).1 in
+    let other : same_name first.name r.name ≡ false =
+      not-false _ (in-all (λ other. not (same_name first.name other.name)) others more) in
+    rw other (finds-own rest more)
+
+-- Those that `macos_calls` has by themselves, which are in no row.
+abbrev by_itself : String → Bool
+by_itself name =
+    any (same_name name)
+      [ "report", "start_process", "readv", "writev", "preadv", "pwritev", "exit", "sendmsg", "recvmsg" ]
+
+rows-are-others : all rows (λ r. not (by_itself r.name)) ≡ true
+unfolding all
+rows-are-others = refl
+
+finds-row : (name : String) → by_itself name ≡ false → macos_calls name ≡ find_row name rows
+finds-row name other = grind_qf only other
+
+-- **MIR's table has the row that the model finds,** with its meaning.
+pub row-is-named : {r : Row} → IsIn r rows → macos_calls r.name ≡ some (meaning r)
+row-is-named {r} is_in =
+    finds-row r.name (not-false _ (in-all (λ it. not (by_itself it.name)) rows-are-others is_in))
+    ∙ finds-own rows-are-distinct is_in
+
+-- So the world's reply is one that MIR allows.
+pub reply-is-allowed : {r : Row} {it : Reading} {trace : List Event} {reply : Exchange}
+    → IsIn r rows
+    → keeps_rules r it ≡ true
+    → reply.request ≡ request_of r it
+    → MayReply r trace reply
+    → (meaning r).allows trace reply ≡ true
+reply-is-allowed {r} {it} {trace} {reply} is_in rules asked may =
+    let accepted : (meaning r).accepts it.sent ≡ true =
+      ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 rules).0).1 in
+    let sent : (meaning r).accepts reply.request.sent ≡ true =
+      ap (λ request. (meaning r).accepts request.sent) asked ∙ accepted in
+    rw (row-is-named is_in, sent) at may
+
+-- ## What it sends
+
+abbrev pub sent_bytes : Bytes → List Range → List (List ℕ)
+sent_bytes b ranges = map (λ (part : Range). bytes_at part.size part.start b) ranges
+
+-- After what is on the stack, a reading has read these ranges, and sends just their bytes.
+abbrev pub Sends : Bytes → (front : List Range) → Reading → Type 0
+Sends b front it = (ranges : List Range) × (it.reads ≡ front ++ ranges) × (it.sent ≡ sent_bytes b ranges)
+
+map-append : {A B : Type 0} (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
+map-append _ [] _ = refl
+map-append f (x ∷ xs) ys = ap (λ rest. f x ∷ rest) (map-append f xs ys)
+
+append-assoc : {A : Type 0} (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ (ys ++ zs)
+append-assoc [] _ _ = refl
+append-assoc (x ∷ xs) ys zs = ap (λ rest. x ∷ rest) (append-assoc xs ys zs)
+
+-- The buffer that MIR lends starts at the argument.
+buffer-starts : (extent : Extent) (word : ℕ) (f : ℕ → ℕ) (own : Range) → buffer_at extent word f ≡ some own
+    → own.start ≡ word
+buffer-starts extent word f own = go (size_in extent f)
+  where
+    go : (size : Option ℕ)
+        → elim size [ some bytes ↦ cond (may_lend extent word bytes) (some (range word bytes)) none | none ↦ none ] ≡ some own
+        → own.start ≡ word
+    go none never = absurd (none-ne-some _ never)
+    go (some bytes) is = cond-split (may_lend extent word bytes)
+        (λ yes. sym (ap (λ (one : Range). one.start) (some-injective _ _ (rw yes at is))))
+        (λ no. absurd (none-ne-some _ (rw no at is)))
+
+-- ## What every reading keeps
+
+-- Each step of a reading adds an argument, a range to send or a buffer to fill, and each range starts at an argument.
+mod _ (b : Bytes) (Keeps : Reading → Type 0) (f : ℕ → ℕ)
+    (argues : (word : ℕ) (it : Reading) → Keeps it → Keeps (with_argument word it))
+    (sends : (part : Range) (index : ℕ) (it : Reading) → part.start ≡ f index → Keeps it → Keeps (with_sent part b it))
+    (fills : (part : Range) (index : ℕ) (it : Reading) → part.start ≡ f index → Keeps it → Keeps (with_filled part it)) where
+  -- The ways in which `read_one` goes on.
+  by-found : {A : Type 0} (found : Option A) (make : A → Reading) (next : Reading)
+      → ((own : A) → found ≡ some own → Keeps (make own))
+      → elim found [ some own ↦ some (make own) | none ↦ none ] ≡ some next
+      → Keeps next
+  by-found (some own) _ _ keeps is = subst Keeps (some-injective _ _ is) (keeps own refl)
+  by-found none _ _ _ never = absurd (none-ne-some _ never)
+
+  by-null : (is_null : Bool) (missing given : Option Reading) (next : Reading)
+      → (missing ≡ some next → Keeps next)
+      → (given ≡ some next → Keeps next)
+      → cond is_null missing given ≡ some next
+      → Keeps next
+  by-null true _ _ _ first _ is = first is
+  by-null false _ _ _ _ second is = second is
+
+  is-shown : (may_be : Bool) (it : Reading) → Keeps it → Keeps (cond may_be (with_argument 1 it) it)
+  is-shown true it keeps = argues 1 it keeps
+  is-shown false _ keeps = keeps
+
+  mod _ (index : ℕ) (it next : Reading) (keeps : Keeps it) where
+    adds-word : (own : ℕ) → some (with_argument own it) ≡ some next → Keeps next
+    adds-word own is = subst Keeps (some-injective _ _ is) (argues own it keeps)
+
+    one-keeps : (kind : Kind) → read_one kind (f index) f b it ≡ some next → Keeps next
+    one-keeps Kind.narrow is = adds-word (f index) is
+    one-keeps Kind.wide is = adds-word (f index) is
+    one-keeps Kind.path is =
+        by-found (string_at 4096 (f index) b) (λ string. with_sent (range (f index) (length string)) b it) next
+          (λ string _. sends (range (f index) (length string)) index it refl keeps) is
+    one-keeps Kind.unknown never = absurd (none-ne-some _ never)
+    one-keeps (Kind.input extent counted) is =
+        let shown = cond (may_be_null (Kind.input extent counted)) (with_argument 1 it) it in
+        by-null (may_be_null (Kind.input extent counted) && eqb (f index) 0) _ _ next (adds-word 0)
+          (by-found (buffer_at extent (f index) f) (λ own. with_sent own b shown) next
+            λ own found. sends own index shown (buffer-starts extent (f index) f own found)
+              (is-shown (may_be_null (Kind.input extent counted)) it keeps))
+          is
+    one-keeps (Kind.output extent counted) is =
+        let shown = cond (may_be_null (Kind.output extent counted)) (with_argument 1 it) it in
+        by-null (may_be_null (Kind.output extent counted) && eqb (f index) 0) _ _ next (adds-word 0)
+          (by-found (buffer_at extent (f index) f) (λ own. with_filled own shown) next
+            λ own found. fills own index shown (buffer-starts extent (f index) f own found)
+              (is-shown (may_be_null (Kind.output extent counted)) it keeps))
+          is
+    one-keeps (Kind.updated extent form) is =
+        let shown = cond (may_be_null (Kind.updated extent form)) (with_argument 1 it) it in
+        by-null (may_be_null (Kind.updated extent form) && eqb (f index) 0) _ _ next (adds-word 0)
+          (by-found (buffer_at extent (f index) f) (λ own. with_filled own (with_sent own b shown)) next
+            λ own found.
+              let starts = buffer-starts extent (f index) f own found in
+              fills own index (with_sent own b shown) starts
+                (sends own index shown starts (is-shown (may_be_null (Kind.updated extent form)) it keeps)))
+          is
+
+  all-keep : (index : ℕ) (kinds : List Kind) (it last : Reading)
+      → Keeps it
+      → read_all index kinds f b it ≡ some last
+      → Keeps last
+  unfolding read_all
+  all-keep _ [] _ _ keeps is = subst Keeps (some-injective _ _ is) keeps
+  all-keep index (kind ∷ kinds) it last keeps is =
+      let by_one : (one : Option Reading) → read_one kind (f index) f b it ≡ one
+            → elim one [ some next ↦ read_all (suc index) kinds f b next | none ↦ none ] ≡ some last
+            → Keeps last = elim [
+          | some next ↦ λ first rest. all-keep (suc index) kinds next last (one-keeps index it next keeps kind first) rest
+          | none ↦ λ _ never. absurd (none-ne-some _ never)
+        ] in
+      by_one (read_one kind (f index) f b it) refl is
+
+-- So it sends just the bytes of what it has read.
+pub all-sends : (b : Bytes) (front : List Range) (index : ℕ) (kinds : List Kind) (f : ℕ → ℕ) (it last : Reading)
+    → Sends b front it
+    → read_all index kinds f b it ≡ some last
+    → Sends b front last
+all-sends b front index kinds f it last sends is =
+    all-keep b (Sends b front) f (λ _ _ kept. kept)
+      (λ part _ own _ (ranges, reads, sent).
+        (ranges ++ [ part ],
+          ap (λ before. before ++ [ part ]) reads ∙ append-assoc front ranges [ part ],
+          ap (λ before. before ++ [ bytes_at part.size part.start b ]) sent
+            ∙ sym (map-append (λ (one : Range). bytes_at one.size one.start b) ranges [ part ])))
+      (λ _ _ _ _ kept. kept) index kinds it last sends is
+
+append-nothing : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
+append-nothing [] = refl
+append-nothing (x ∷ xs) = ap (λ rest. x ∷ rest) (append-nothing xs)
+
+pub reading-sends : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it → Sends b (on_stack r s) it
+reading-sends r s b it is =
+    all-sends b (on_stack r s) 0 r.kinds _ (record nothing_read { reads = on_stack r s }) it
+      ([], sym (append-nothing (on_stack r s)), refl) is
+
+-- ## Where its ranges start
+
+-- An argument is one of the thread's words.
+argument-small : (fixed : Option ℕ) (s : Registers) (b : Bytes) (index : ℕ) → argument fixed s b index < 2 ^ 64
+argument-small fixed s b index = go fixed
+  where
+    in-register : reg s index < 2 ^ 64
+    in-register = cond-split (eqb index 31) (λ yes. rw yes omega) (λ no. rw no omega)
+    go : (fixed : Option ℕ) → argument fixed s b index < 2 ^ 64
+    go none = in-register
+    go (some count) = cond-split (ltb index count)
+        (λ early. rw early in-register)
+        (λ late. rw late (load8-small (wrap (s.sp + 8 * (index - count))) b))
+
+typed-small : (kinds : List Kind) (f : ℕ → ℕ) (index : ℕ) → f index < 2 ^ 64 → typed kinds f index < 2 ^ 64
+typed-small kinds f index small = go (get_elem? kinds index)
+  where
+    go : (kind : Option Kind) → elim kind [ some Kind.narrow ↦ f index % 2 ^ 32 | _ ↦ f index ] < 2 ^ 64
+    go none = small
+    go (some Kind.narrow) = omega
+    go (some Kind.wide) = small
+    go (some Kind.path) = small
+    go (some Kind.unknown) = small
+    go (some (Kind.input _ _)) = small
+    go (some (Kind.output _ _)) = small
+    go (some (Kind.updated _ _)) = small
+
+starts-more : (parts : List Range) (part : Range) → Starts parts → part.start < 2 ^ 64 → Starts (parts ++ [ part ])
+starts-more [] part _ small = (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
+starts-more (first ∷ rest) part starts small =
+    let (one, others) = (and-eq-true_iff _ _).0 starts in
+    (and-eq-true_iff _ _).1 (one, starts-more rest part others small)
+
+front-starts : (fixed : Option ℕ) (sp : ℕ) (size : ℕ → ℕ)
+    → Starts (elim fixed [ some count ↦ [ range (wrap sp) (size count) ] | none ↦ [] ])
+front-starts (some count) sp size =
+    let small : wrap sp < 2 ^ 64 = omega in
+    (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
+front-starts none _ _ = refl
+
+pub reading-starts : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it
+    → Starts it.reads × Starts it.fills
+reading-starts r s b it is =
+    let f = typed r.kinds (argument r.fixed s b) in
+    let small : (index : ℕ) → f index < 2 ^ 64 = λ index.
+          typed-small r.kinds (argument r.fixed s b) index (argument-small r.fixed s b index) in
+    all-keep b (λ own. Starts own.reads × Starts own.fills) f (λ _ _ kept. kept)
+      (λ part index own at kept. (starts-more own.reads part kept.0 (omega (at, small index)), kept.1))
+      (λ part index own at kept. (kept.0, starts-more own.fills part kept.1 (omega (at, small index))))
+      0 r.kinds (record nothing_read { reads = on_stack r s }) it
+      (front-starts r.fixed s.sp (λ count. 8 * (length r.kinds - count)), refl) is
+
+-- ## Those bytes, as threads' kernel reads them
+
+bytes-at-in : (b : Bytes) (start size : ℕ) → ((a : ℕ) → b a < 256) → start + size ≤ 2 ^ 64
+    → bytes_at size start b ≡ bytes_in b start size
+unfolding bytes_at
+bytes-at-in _ _ zero _ _ = refl
+bytes-at-in b start (suc zero) small _ =
+    let byte : b start % 256 ≡ b start = omega (small start) in rw byte refl
+bytes-at-in b start (suc (suc size)) small fits =
+    let byte : b start % 256 ≡ b start = omega (small start) in
+    let next : wrap (start + 1) ≡ suc start = omega fits in
+    rw (byte, next, bytes-at-in b (suc start) (suc size) small (omega fits)) refl
+
+bytes-in-same : (f g : ℕ → ℕ) (start size : ℕ) → ((a : ℕ) → start ≤ a → a < start + size → f a ≡ g a)
+    → bytes_in f start size ≡ bytes_in g start size
+bytes-in-same _ _ _ zero _ = refl
+bytes-in-same f g start (suc size) same =
+    rw (same start omega omega, bytes-in-same f g (suc start) size λ a above below. same a (omega above) (omega below)) refl
+
+-- Where threads' memory holds the same in these ranges, it sends the same.
+sent-same : (ram b : ℕ → ℕ) (ranges : List Range)
+    → ((a : ℕ) → in_ranges ranges a ≡ true → ram a ≡ b a)
+    → ((a : ℕ) → b a < 256)
+    → AreLow ranges
+    → map (λ (part : Range). bytes_in ram part.start part.size) ranges ≡ sent_bytes b ranges
+sent-same _ _ [] _ _ _ = refl
+sent-same ram b (part ∷ rest) same small low =
+    let (part_low, rest_low) = (and-eq-true_iff _ _).0 low in
+    let fits : part.start + part.size ≤ 2 ^ 64 = (leb-eq-true_iff _ _).0 part_low in
+    let first : bytes_in ram part.start part.size ≡ bytes_at part.size part.start b =
+      bytes-in-same ram b part.start part.size
+        (λ a above below.
+          let inside : in_range part a ≡ true = rw ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below) refl in
+          same a (rw inside refl))
+      ∙ sym (bytes-at-in b part.start part.size small fits) in
+    rw (first, sent-same ram b rest (λ a inside. same a (or-right (in_range part a) (in_ranges rest a) inside)) small rest_low)
+      refl
+
+-- Threads' transfer leaves out what is on the stack.
+without-front : (fixed : Option ℕ) (one : ℕ → Range) (ranges : List Range)
+    → drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ]) (elim fixed [ some count ↦ [ one count ] | none ↦ [] ] ++ ranges) ≡ ranges
+unfolding drop
+without-front (some _) _ _ = refl
+without-front none _ _ = refl
+
+-- What the transfer sends of the program's memory.
+pub transfer-ranges : (r : Row) (s : Registers) (it : Reading) (ranges : List Range)
+    → it.reads ≡ on_stack r s ++ ranges
+    → (transfer_with r it).sent ≡ ranges
+transfer-ranges r s _ ranges reads =
+    ap (drop (elim r.fixed [ some _ ↦ 1 | none ↦ 0 ])) reads
+    ∙ without-front r.fixed (λ count. range (wrap s.sp) (8 * (length r.kinds - count))) ranges
+
+-- **Threads' machine asks for what the process asks for.**
+pub request-same : (r : Row) (s : Registers) (it : Reading) (ram b : ℕ → ℕ)
+    → Sends b (on_stack r s) it
+    → ((a : ℕ) → in_ranges (transfer_with r it).sent a ≡ true → ram a ≡ b a)
+    → ((a : ℕ) → b a < 256)
+    → AreLow (transfer_with r it).sent
+    → request_for (transfer_with r it) (sent_from ram (transfer_with r it)) ≡ request_of r it
+unfolding drop
+request-same r s it ram b (ranges, reads, sent) same small low =
+    let own = transfer-ranges r s it ranges reads in
+    let sends : sent_from ram (transfer_with r it) ≡ it.sent =
+      sent-same ram b (transfer_with r it).sent same small low ∙ ap (sent_bytes b) own ∙ sym sent in
+    λ i. record { name = r.name; arguments = it.arguments; sent = sends i }
+
+-- ## The steps to the request
+
+mod _ {abi : Abi program_chip} where
+  -- Threads' machine has read what the call sends, and asks.
+  abbrev pub asking_in : Middle (processor_of program_chip abi) → Registers → Transfer → Middle (processor_of program_chip abi)
+  asking_in now s it =
+      let sent = sent_from (seen_by now.memory 0) it in
+      with_task (record (with_task now 0 (Task.in_kernel s (transfers it) (Phase.holding sent))) {
+        trace = now.trace ++ [ Event.requested 0 (request_for it sent) ];
+      }) 0 (Task.in_kernel s (transfers it) (Phase.asking sent))
+
+  pub request-steps : {host : Host (processor_of program_chip abi)} (now : Middle (processor_of program_chip abi))
+      (s : Registers) (it : Transfer)
+      → now.tasks 0 ≡ Task.in_kernel s (transfers it) Phase.entered
+      → now.ended ≡ none
+      → ProcessSteps host now (Label.other_step ∷ Label.other_step ∷ []) (asking_in now s it)
+  request-steps now s it at goes_on =
+      ProcessSteps.then_steps 0 goes_on (ProcessStep.by_kernel at KernelStep.gathers)
+        (ProcessSteps.then_steps 0 goes_on (ProcessStep.by_kernel refl KernelStep.sends) ProcessSteps.stays)

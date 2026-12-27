@@ -1,0 +1,344 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From a process's first instruction to where threads' machine starts:** the runtime copies the arguments, or the process
+-- is about to say that its stack is too small.
+--
+-- The program's final image knows where the copy is, and there is no copy yet. So this takes the same program with empty lists
+-- of strings, and `same-place` says that both have the next instruction at the same address.
+
+from Arm64.Execute use wrap
+from MacosProcess.Loading use File, Launch, Starts, end_of as segments_end
+from MacosProcess.Process use Process, can_execute, can_read, can_write, overflow_word, page_bytes
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Follows use HasImage, ReadsImage
+from Rattle.assembler.specs.Lemmas.Bytes use load_cong
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use load
+from Rattle.link.specs.Link use definitions_of
+from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own, start-agrees, start_readable, start_writable
+from Rattle.macos_hosted.specs.Lemmas.Starting use HasStarted, IsTooLong, starts-up
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns
+from Rattle.macos_hosted.specs.Start use HasCopied, HasStrings, stack_start
+from Rattle.macos_join.specs.Lemmas.Backed use code-image-has, code_image, image-cases, no_space
+from Rattle.macos_join.specs.Lemmas.Bound use HasStartFunctions, has-start-functions
+from Rattle.macos_join.specs.Lemmas.First use early-on, started-fresh
+from Rattle.macos_join.specs.Lemmas.Length use same-place
+from Rattle.macos_join.specs.Lemmas.Placing use reaches-it
+from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines, at_of, overflow-word, spot_of
+from Rattle.macos_join.specs.Lemmas.Runs use IsFresh, Starting
+from Rattle.macos_join.specs.Lemmas.Segments use code-page, code-placed, is-beyond, table-page, table_start
+from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
+from Rattle.macos_loaded.specs.Lemmas.Has use with_has
+from Rattle.macos_loaded.specs.Lemmas.Inputs use lists_are_held
+from Rattle.macos_loaded.specs.Lemmas.Mapped use HasBelow, MacosProgram, mapped_of
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use IsInputBounds, RecordsBounds
+from Rattle.runtime.specs.Launch use RunsProgram
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstImage use text_is_held
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
+from RattleFunction.Processor use Image, Rights, Routine, plain
+from RattleInstances.Behavior use Source
+from RattleInstances.Program use Instances
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use in_range, range
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What is known of a process that is about to say that its stack is too small.
+pub record IsOverflowing (q : Process) : Type 1 where
+  pub image : Image
+  pub rights : Rights
+  pub fresh : IsFresh q
+  pub agrees : Agrees image rights q
+  pub takes_traps : q.blocks_traps ≡ false
+  pub has_word : HasWord image q.registers.pc overflow_word
+  pub is_aligned : q.registers.pc % 4 ≡ 0
+
+mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
+    {objects : List Object}
+    (loaded : IsLoaded objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide))
+    (can_start : CanStart objects)
+    (input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it) (instances : Instances) where
+  -- ## The program with empty lists
+
+  -- Two words of zeros, at the lower end of dyld's stack, where nothing is yet.
+  abbrev lists : ℕ
+  lists = stack_start p + 16
+
+  abbrev strings : ℕ
+  strings = lists + 16
+
+  abbrev ram : (address : ℕ) → ℕ
+  ram address = cond (in_range (range lists 16) address) 0 (p.bytes address)
+
+  ram-bytes : (address : ℕ) → ram address < 256
+  ram-bytes address = grind_qf only (starts.holds_bytes address)
+
+  below-stack : (address : ℕ) → address < stack_start p → ram address ≡ p.bytes address
+  below-stack address below = grind_qf only below
+
+  stack-room : (stack_start p % 16384 ≡ 0) × (stack_start p + 65536 < 2 ^ 47)
+  stack-room = omega only (starts.dyld_stack, starts.stack_deep)
+
+  zero-word : (at : ℕ) → lists ≤ at → at + 8 ≤ lists + 16 → load 8 at ram ≡ 0
+  unfolding load
+  zero-word at above below =
+      load_cong 8 at at (λ _. 0) ram (λ k inside.
+        let none_there : ram (at + k) ≡ 0 = grind_qf only (above, below, inside) in
+        ap (λ (n : ℕ). n % 256) none_there)
+
+  no-strings : (at address : ℕ) → lists ≤ at → at + 8 ≤ lists + 16 → HasStrings ram at address []
+  no-strings at address above below = record {
+    words = elim [
+      | zero ↦ λ _.
+          let same : at + 8 * 0 ≡ at = omega in
+          ap (λ (a : ℕ). load 8 a ram) same ∙ zero-word at above below
+      | suc _ ↦ λ never. absurd (omega never)
+    ];
+    texts = λ _ never. absurd (omega never);
+  }
+
+  abbrev start_mapped : Mapped
+  start_mapped =
+      let image = loaded.image in
+      let inputs : Inputs = record { arguments = []; environment = [] } in
+      let moved =
+        with_strings_at can_start.can_link
+          (with_has {new = HasBelow p} image λ _ _ _ inside has. (omega only (inside, is-beyond starts loaded), has))
+          (strings - image.base) (lists - image.base) in
+      let text = image.has_text in
+      let beyond = is-beyond starts loaded in
+      record {
+        objects = objects;
+        ram = ram;
+        are_bytes = ram-bytes;
+        has = HasBelow p;
+        starts_at = λ address. p.registers.pc ≡ address;
+        program = moved.0;
+        holds = λ {address} has i inside.
+            below-stack (address + i) (omega only (has.0, inside)) ∙ (has.1 i inside).0;
+        inputs = inputs;
+        first_stack = range lists 16;
+        lists_at = lists;
+        strings_at = strings;
+        has_strings = omega only (moved.1, moved.2);
+        has_lists = omega only (moved.1, moved.3);
+        stack_is_above = omega only beyond;
+        stack_is_low = omega only stack-room;
+        inputs_fit = omega only stack-room;
+        holds_strings = tt;
+        holds_lists =
+            lists_are_held ram ram-bytes (no-strings lists strings (omega only) (omega only))
+              (no-strings (lists + 8 * (0 + 1)) (strings + 0) (omega only) (omega only));
+        also_written = range (stack_start p) 16;
+        written_is_above = omega only beyond;
+        written_is_below = omega only;
+        other = range (image.base + text.start) (text.end - text.start);
+        other_is_low = λ _ inside.
+            grind_qf only
+              (inside, text.is_in_range, image.has_bounds.has_locals, image.has_bounds.in_user_space,
+                image.has_bounds.is_above_null);
+        can_link = can_start.can_link;
+        pointers_fit = λ k d is_item i pointer is_pointer.
+            omega only ((can_start.can_link.can_lay_out.are_placeable k d is_item).0.1 i pointer is_pointer);
+        tables = can_start.tables;
+        settings = can_start.settings;
+        has_settings =
+            (listed can_start.settings (definitions_of objects) can_start.has_settings.0,
+              (can_start.has_settings.1, can_start.has_settings.2));
+        input_bounds = input_bounds;
+        instances = instances;
+      }
+
+  abbrev start_linked : Linked
+  start_linked = linked_of start_mapped
+
+  same-start : start_linked.address (Symbols.Marker LocalsEnd) ≡ table_start loaded
+  same-start = refl
+
+  -- The final program, once the copy is there.
+  abbrev pub with_copy : (q : Process) → HasCopied launch.arguments launch.environment p q → MacosProgram
+  with_copy q copied = record {
+    objects = objects;
+    file = file;
+    launch = launch;
+    frame_room = frame_room;
+    first = p;
+    starts = starts;
+    loaded = loaded;
+    process = q;
+    copied = copied;
+    can_start = can_start;
+    input_bounds = input_bounds;
+    instances = instances;
+  }
+
+  mod _ (symbol_for : Routine → Option Symbol) where
+    abbrev start_image : Image
+    start_image = code_image start_mapped symbol_for
+
+    -- What the process may do where the image has a byte.
+    abbrev IsHeld : (a x : ℕ) → Type 0
+    IsHeld a x =
+        (p.bytes a ≡ x) × (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true) × (a < stack_start p)
+
+    is-held : (a x : ℕ) → start_image.bytes a ≡ some x → IsHeld a x
+    is-held a x found = elim (image-cases start_mapped a x found) [
+      | inl (inside, there) ↦
+          let page = code-page loaded a inside in
+          let below : a < stack_start p = omega only (code-placed loaded a inside, is-beyond starts loaded) in
+          (sym (below-stack a below) ∙ (text_is_held start_mapped no_space symbol_for a x there).0, page.1, page.2, below)
+      | inr (inside, is) ↦
+          let placed : (table_start loaded ≤ a) × (a < table_start loaded + page_bytes) = grind_qf only (inside, same-start) in
+          let page = table-page loaded a placed.0 placed.1 in
+          let below : a < stack_start p = omega only (placed, is-beyond starts loaded) in
+          (sym (below-stack a below) ∙ is, page.0, page.1, below)
+    ]
+
+    holds-image : HasImage start_image p.bytes
+    holds-image a x found = (is-held a x found).0
+
+    keeps-image : (a x : ℕ) → start_image.bytes a ≡ some x
+        → (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true) × (a < 2 ^ 64)
+    keeps-image a x found =
+        let held = is-held a x found in (held.1, held.2, omega only (held.3, stack-room))
+
+    runs-code : (a : ℕ) → in_range start_image.code a ≡ true → (can_execute p.pages (wrap a) ≡ true) × (a < 2 ^ 47)
+    runs-code a inside =
+        let low : a < 2 ^ 47 = omega only (code-placed loaded a inside, is-beyond starts loaded, stack-room) in
+        let same : a ≡ wrap a = omega only low in
+        (subst (λ (b : ℕ). can_execute p.pages b ≡ true) same (code-page loaded a inside).0, low)
+
+    off-stack : (a : ℕ) → stack_start p ≤ a → a < p.stack_top → start_image.bytes a ≡ none
+    off-stack a above _ =
+        none-if (start_image.bytes a) λ x found. omega only ((is-held a x found).3, above)
+
+    abbrev start_rights : Rights
+    start_rights = plain (start_readable p) (start_writable start_image p)
+
+    agrees-first : Agrees start_image start_rights p
+    agrees-first = start-agrees starts start_image holds-image runs-code keeps-image
+
+    reads-first : ReadsImage start_image start_rights
+    reads-first a x found =
+        let held = is-held a x found in
+        let same : a ≡ wrap a = omega only (held.3, stack-room) in
+        let own = read-own starts a held.2 in
+        rw (subst (λ (b : ℕ). can_read p.pages b ≡ true) same held.2, own,
+          subst (λ (b : ℕ). p.system (b / page_bytes) ≡ false) same own) refl
+
+    start-functions : HasStartFunctions start_image p.bound (table_start loaded)
+    start-functions =
+        has-start-functions p loaded.finds
+          (λ a above below.
+            let under : a < stack_start p = omega only (below, is-beyond starts loaded) in
+            let same = below-stack a under in
+            grind_qf only (above, below, same, same-start, loaded.image.has_text.is_in_range, loaded.image.has_bounds.has_locals))
+          starts.holds_bytes (omega only (is-beyond starts loaded, stack-room))
+
+    -- ## The run
+
+    is-fresh : IsFresh p
+    is-fresh =
+        let (running, alive, trace, mapped, unmappings, refused, _) = starts.is_new in
+        record {
+          is_running = running;
+          is_alive = alive;
+          trace = trace;
+          mapped = mapped;
+          unmappings = unmappings;
+          refused = refused;
+        }
+
+    mod _ {wanted : ℕ → Bool} {has_clock : Bool} {main : Symbol} {stack tables reserve : ℕ} {Fills : Fragment}
+        (routines : (mapped : Mapped) → mapped.objects ≡ objects
+          → HasRoutines (linked_of mapped) wanted has_clock main stack tables reserve Fills)
+        (small : p.frame_room + 128 ≤ 32768) where
+      abbrev first_routines : HasRoutines start_linked wanted has_clock main stack tables reserve Fills
+      first_routines = routines start_mapped refl
+
+      abbrev at : Placement
+      at = at_of (spot_of first_routines.start)
+
+      -- Where the code after the copy starts.
+      abbrev goes_on : ℕ
+      goes_on = first_routines.start.meets.rest.middle
+
+      abbrev Rest : Fragment
+      Rest at from to = (RecordsBounds ▹ RunsProgram has_clock main stack tables (pos reserve) Fills) at from to × (from ≡ goes_on)
+
+      abbrev Copied : Process → Type 0
+      Copied = HasStarted {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for) Rest
+
+      abbrev TooLong : Process → Type 0
+      TooLong = IsTooLong {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for)
+
+      runs : ProcRuns IsFresh (λ q. Copied q ⊎ TooLong q) p
+      runs =
+          let meets = first_routines.start.meets in
+          starts-up {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for) {Rest = Rest}
+            agrees-first reads-first off-stack
+            (omega only small) (reaches-it at start-functions.unblock) (reaches-it at start-functions.self)
+            (reaches-it at start-functions.address) (reaches-it at start-functions.size)
+            (record {
+              middle = meets.middle;
+              first = meets.first;
+              rest = record { middle = goes_on; first = meets.rest.first; rest = (meets.rest.rest, refl) };
+            })
+            loaded.image.starts meets.first.first.0.is_aligned.0
+            (λ registers bytes. started-fresh p.blocks_traps registers bytes is-fresh)
+            (λ registers bytes. started-fresh false registers bytes is-fresh)
+
+      -- ## What comes after
+
+      abbrev final_routines : (q : Process) (copied : HasCopied launch.arguments launch.environment p q)
+          → HasRoutines (linked_of (mapped_of (with_copy q copied))) wanted has_clock main stack tables reserve Fills
+      final_routines q copied = routines (mapped_of (with_copy q copied)) refl
+
+      at-the-same : (q : Process) (started : Copied q)
+          → q.registers.pc ≡ (final_routines q started.copied).start.meets.rest.middle
+      at-the-same q started =
+          let final = (final_routines q started.copied).start in
+          started.code.1
+          ∙ same-place {one = at_of (spot_of final)} {other = at} final.meets.first final.meets.rest.first
+              first_routines.start.meets.first first_routines.start.meets.rest.first
+
+      too-long : (q : Process) → TooLong q → IsOverflowing q
+      too-long q long =
+          let word = overflow-word {image = start_image} (code-image-has start_mapped symbol_for) first_routines.overflow in
+          record {
+            image = start_image;
+            rights = start_rights;
+            fresh = subst IsFresh (sym long.same) (started-fresh false q.registers q.bytes is-fresh);
+            agrees = long.agrees;
+            takes_traps = ap (λ (r : Process). r.blocks_traps) long.same;
+            has_word = subst (λ pc. HasWord start_image pc overflow_word) (sym long.is_at) word.0;
+            is_aligned = ap (λ (pc : ℕ). pc % 4) long.is_at ∙ word.1;
+          }
+
+      -- **A started process is followed,** if it is from where threads' machine starts, and if it is when it overflows.
+      pub is-followed : (source : Source)
+          → ((q : Process) (copied : HasCopied launch.arguments launch.environment p q)
+              → q.registers.pc ≡ (final_routines q copied).start.meets.rest.middle
+              → Starting source q)
+          → ((q : Process) → IsOverflowing q → Starting source q)
+          → Starting source p
+      is-followed source copied overflowing =
+          early-on source
+            (λ q. elim [
+              | inl started ↦ copied q started.copied (at-the-same q started)
+              | inr long ↦ overflowing q (too-long q long)
+            ])
+            runs is-fresh.is_alive

@@ -1,0 +1,141 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a process matches threads' machine, it agrees with the image in the way that `macos_hosted` asks for, under any rights
+-- within the memory that the program may use and the room below SP.
+
+from Arm64.Execute use wrap
+from MacosProcess.Process use Callee, Process, can_execute, can_read, can_write, page_bytes
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, may_read, may_write
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
+from RattleFunction.Processor use Rights
+from RattleThreads.Machine use Host, Process as Middle
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub or-right : (a b : Bool) → b ≡ true → a || b ≡ true
+or-right true _ _ = refl
+or-right false _ is = is
+
+nothing-there : (it : Option ℕ) → ((x : ℕ) → it ≡ some x → ⊥) → it ≡ none
+nothing-there none _ = refl
+nothing-there (some x) never = absurd (never x refl)
+
+-- `errno`'s four bytes are on one page, so all that is on other pages is apart from them.
+pub off-its-page : (p : Process) (a : ℕ)
+    → p.errno_at % 4 ≡ 0
+    → p.system (p.errno_at / page_bytes) ≡ true
+    → p.system (a / page_bytes) ≡ false
+    → (a < p.errno_at) ⊎ (p.errno_at + 4 ≤ a)
+off-its-page p a aligned is_system other = cond-split (ltb a p.errno_at)
+    (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+    λ not_below. cond-split (ltb a (p.errno_at + 4))
+      (λ inside.
+        let same : a / page_bytes ≡ p.errno_at / page_bytes =
+          omega ((ltb-eq-false_iff _ _).0 not_below, (ltb-eq-true_iff _ _).0 inside, aligned) in
+        absurd (false≢true (sym other ∙ ap p.system same ∙ is_system)))
+      λ above. inr ((ltb-eq-false_iff _ _).0 above)
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {now : Middle (processor_of program_chip abi)}
+    {bound : (address : ℕ) → Option Callee} {p : Process} (it : Matches host bound now p) where
+  pub writable-known : (a : ℕ) → is_known_writable host now a ≡ true → is_known host now a ≡ true
+  writable-known a may = cond-split (host.is_loaded_writable a)
+      (λ loaded. rw (it.writable_loaded a loaded) refl)
+      λ other. or-right (host.is_loaded a) (now.mapped a) (rw other at may)
+
+  abbrev pub IsInRoom : ℕ → Type 0
+  IsInRoom a = (room_start p ≤ a) × (a < p.registers.sp % 2 ^ 64)
+
+  -- What else the thread may use, such as dyld's stack: nothing was loaded there, and it isn't the system's.
+  pub record IsFree (a : ℕ) : Type 0 where
+    pub isnt_loaded : host.is_loaded a ≡ false
+    pub can_store : can_write p.pages a ≡ true
+    pub can_load : can_read p.pages a ≡ true
+    pub isnt_system : p.system (a / page_bytes) ≡ false
+    pub is_low : a < 2 ^ 47
+
+  room-is-free : (a : ℕ) → IsInRoom a → IsFree a
+  room-is-free a (above, below) = record {
+    isnt_loaded = cond-split (host.is_loaded a)
+        (λ loaded.
+          elim (it.off_room a (rw loaded refl)) [
+            | inl under ↦ absurd (omega (under, above))
+            | inr over ↦ absurd (omega (over, below))
+          ])
+        (λ other. other);
+    can_store = (it.room a above below).0;
+    can_load = (it.room a above below).1;
+    isnt_system = (it.room a above below).2;
+    is_low = omega (below, it.deep.1);
+  }
+
+  -- No byte of the image's is where the thread may write.
+  writable-free : (a : ℕ) → (is_known_writable host now a ≡ true) ⊎ IsFree a → host.image.bytes a ≡ none
+  writable-free a (inl may) = nothing-there _ λ x holds. false≢true (sym (it.image a x holds).2 ∙ may)
+  writable-free a (inr free) = nothing-there _ λ x holds. false≢true (sym free.isnt_loaded ∙ (it.image a x holds).1)
+
+  pub known-off-errno : (a : ℕ) → is_known host now a ≡ true → (a < p.errno_at) ⊎ (p.errno_at + 4 ≤ a)
+  known-off-errno a known = off-its-page p a it.errno_word.0 it.errno_word.1 (it.apart a known)
+
+  known-errno : (a : ℕ) → (is_known_writable host now a ≡ true) ⊎ IsFree a → (a < p.errno_at) ⊎ (p.errno_at + 4 ≤ a)
+  known-errno a (inl may) = known-off-errno a (writable-known a may)
+  known-errno a (inr free) = off-its-page p a it.errno_word.0 it.errno_word.1 free.isnt_system
+
+  pub agrees-with : (rights : Rights)
+      → ((a : ℕ) → may_read rights a ≡ true → (is_known host now a ≡ true) ⊎ IsFree a)
+      → ((a : ℕ) → may_write rights a ≡ true → (is_known_writable host now a ≡ true) ⊎ IsFree a)
+      → Agrees host.image rights p
+  agrees-with rights reads writes =
+      let low : (a : ℕ) → a < 2 ^ 47 → wrap a ≡ a = λ a small. omega small in
+      let at_wrap = λ (test : ℕ → Bool) (value : Bool) (a : ℕ) (small : a < 2 ^ 47) (is : test a ≡ value).
+        subst (λ b. test b ≡ value) (sym (low a small)) is in
+      let system = λ (a : ℕ). p.system (a / page_bytes) in
+      record {
+        is_running = it.is_running;
+        holds_bytes = it.holds_bytes;
+        code = λ a x holds. omega ((it.image a x holds).0, it.holds_bytes a);
+        fetch = λ a inside.
+            let (runs, off_system, unbound, small) = it.code a inside in
+            (at_wrap (can_execute p.pages) true a small runs, off_system, at_wrap system false a small off_system, unbound, small);
+        reads = λ a may. elim (reads a may) [
+          | inl known ↦
+              let small : a < 2 ^ 47 = omega only (it.low a known) in let off_system = it.apart a known in
+              (at_wrap (can_read p.pages) true a small (it.readable a known), off_system, at_wrap system false a small off_system)
+          | inr free ↦
+              (at_wrap (can_read p.pages) true a free.is_low free.can_load, free.isnt_system,
+               at_wrap system false a free.is_low free.isnt_system)
+        ];
+        writes = λ a may.
+            let free = writable-free a (writes a may) in
+            elim (writes a may) [
+              | inl known ↦
+                  let small : a < 2 ^ 47 = omega only (it.low a (writable-known a known)) in
+                  let off_system = it.apart a (writable-known a known) in
+                  (at_wrap (can_write p.pages) true a small (it.writable a known), off_system, at_wrap system false a small off_system, free)
+              | inr own ↦
+                  (at_wrap (can_write p.pages) true a own.is_low own.can_store, own.isnt_system,
+                   at_wrap system false a own.is_low own.isnt_system, free)
+            ];
+        fixed = λ a x holds.
+            let (_, loaded, _, kept) = it.image a x holds in
+            let known : is_known host now a ≡ true = rw loaded refl in
+            let small : a < 2 ^ 47 = omega only (it.low a known) in
+            (kept, omega small, known-off-errno a known, it.readable a known);
+        errno_apart = λ a may. known-errno a (writes a may);
+        errno_low = it.errno_word.2;
+      }
+
+  -- Where the thread uses only the room below SP.
+  pub matches-agrees : (rights : Rights)
+      → ((a : ℕ) → may_read rights a ≡ true → (is_known host now a ≡ true) ⊎ IsInRoom a)
+      → ((a : ℕ) → may_write rights a ≡ true → (is_known_writable host now a ≡ true) ⊎ IsInRoom a)
+      → Agrees host.image rights p
+  matches-agrees rights reads writes = agrees-with rights
+      (λ a may. elim (reads a may) [ inl known ↦ inl known | inr inside ↦ inr (room-is-free a inside) ])
+      (λ a may. elim (writes a may) [ inl known ↦ inl known | inr inside ↦ inr (room-is-free a inside) ])

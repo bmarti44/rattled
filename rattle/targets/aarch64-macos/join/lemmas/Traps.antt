@@ -1,0 +1,210 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: our model's steps have more cases, and threads' machine ends beside the process.
+
+-- A panic or an overflow: the trap's word ends the process, and threads' machine ends in its `ends_process` with the same
+-- status.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use load, wrap
+from MacosProcess.Process use
+    Activity, Callee, CanFetch, Process, SIGILL, SIGTRAP, Step, in_system, overflow_word, panic_word, signalled,
+    status_of, with_activity, word_at
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, not-running, overflow-unknown, panic-unknown, runs_now
+from Rattle.macos_join.specs.Lemmas.Agree use matches-agrees
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Beside, Stands, goes-inside
+from Rattle.macos_join.specs.Lemmas.Killed use step-awake
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, program_chip
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image, Rights, plain
+from RattleLanguage.Bytes use in_range
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, with_task
+from RattleThreads.Runs use HasStatus, ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The word, the signal that macOS ends the process with, and what that is in MIR's terms.
+pub data IsTrap : (word signal : ℕ) → Status → Type 0 where
+  panics : IsTrap panic_word SIGILL Status.panicked
+  overflows : IsTrap overflow_word SIGTRAP Status.overflowed
+
+trap-unknown : {word signal : ℕ} {status : Status} → IsTrap word signal status → decode word ≡ none
+trap-unknown IsTrap.panics = panic-unknown
+trap-unknown IsTrap.overflows = overflow-unknown
+
+panics-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ panic_word → signal ≡ SIGILL
+panics-as IsTrap.panics _ = refl
+panics-as IsTrap.overflows same = absurd (omega same)
+
+overflows-as : {word signal : ℕ} {status : Status} → IsTrap word signal status → word ≡ overflow_word → signal ≡ SIGTRAP
+overflows-as IsTrap.panics same = absurd (omega same)
+overflows-as IsTrap.overflows _ = refl
+
+is-either : {word signal : ℕ} {status : Status} → IsTrap word signal status
+    → (word ≡ panic_word → ⊥) → (word ≡ overflow_word → ⊥) → ⊥
+is-either IsTrap.panics other _ = other refl
+is-either IsTrap.overflows _ other = other refl
+
+-- ## The process
+
+-- The image's word at PC is what the process fetches.
+word-there : {p : Process} {image : Image} {word : ℕ}
+    → ((a x : ℕ) → image.bytes a ≡ some x → p.bytes a % 256 ≡ x)
+    → HasWord image p.registers.pc word
+    → word_at p ≡ word
+unfolding load
+word-there {p} {word = word} code has =
+    let pc = p.registers.pc in
+    let at : (k a : ℕ) → a ≡ pc + k → k < 4 → p.bytes a % 256 ≡ word / 256 ^ k % 256 =
+      λ k a same early. ap (λ x. p.bytes x % 256) same ∙ code (pc + k) _ (has.byte k early) in
+    let b0 = at 0 pc omega omega in
+    let b1 = at 1 (pc + 1) refl omega in
+    let b2 = at 2 (pc + 1 + 1) omega omega in
+    let b3 = at 3 (pc + 1 + 1 + 1) omega omega in
+    omega (b0, b1, b2, b3, has.is_word)
+
+-- At a trap's word nothing else can happen, but that the world kills it.
+trap-cases : {p q : Process} {word signal : ℕ} {status : Status}
+    → IsTrap word signal status
+    → word_at p ≡ word
+    → ((i : Instr) → decode (word_at p) ≡ some i → ⊥)
+    → CanFetch p
+    → in_system p p.registers.pc ≡ false
+    → in_system p (wrap (p.registers.pc + 3)) ≡ false
+    → p.blocks_traps ≡ false
+    → ((callee : Callee) → p.bound p.registers.pc ≡ some callee → ⊥)
+    → ((activity : Activity) → p.activity ≡ activity → runs_now activity)
+    → Step p q
+    → (q.killed ≡ true) ⊎ (q ≡ with_activity p (signalled signal))
+trap-cases _ _ unknown _ _ _ _ _ _ (Step.runs i _ _ _ means _ _) = absurd (unknown i means)
+trap-cases {p} trap there _ _ _ _ _ _ _ (Step.panics _ _ _ _ is) =
+    inr (ap (λ it. with_activity p (signalled it)) (sym (panics-as trap (sym there ∙ is))))
+trap-cases {p} trap there _ _ _ _ _ _ _ (Step.overflows _ _ _ _ is) =
+    inr (ap (λ it. with_activity p (signalled it)) (sym (overflows-as trap (sym there ∙ is))))
+trap-cases _ _ _ _ pc_free end_free _ _ _ (Step.strays _ _ (inl at_system)) =
+    absurd (false≢true (rw (pc_free, end_free) at at_system))
+trap-cases _ _ unknown _ _ _ _ _ _ (Step.strays _ _ (inr (i, means, _))) = absurd (unknown i means)
+trap-cases _ _ _ fetch _ _ _ _ _ (Step.faults _ _ _ _ _ _ _ (inl cannot)) = absurd (cannot fetch)
+trap-cases _ _ unknown _ _ _ _ _ _ (Step.faults _ _ _ _ _ _ _ (inr (i, means))) = absurd (unknown i means)
+trap-cases _ _ _ _ _ _ takes _ _ (Step.hangs _ _ blocks _) = absurd (false≢true (sym takes ∙ blocks))
+trap-cases trap there _ _ _ _ _ _ _ (Step.is_unknown _ _ _ (inl (_, not_panic, not_overflow))) =
+    absurd (is-either trap (λ is. not_panic (there ∙ is)) λ is. not_overflow (there ∙ is))
+trap-cases _ _ unknown _ _ _ _ _ _ (Step.is_unknown _ _ _ (inr (i, means, _))) = absurd (unknown i means)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.calls _ _ _ _ bound _ _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.calls_badly _ _ _ _ bound _ _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ _ not_calling (Step.replies _ _ _ _ _ calling _ _) = absurd (not_calling _ calling)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.calls_unlisted _ _ bound _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.calls_own _ _ _ bound _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.lacks_room _ _ bound _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ _ not_calling (Step.breaks_pipe _ _ calling _) = absurd (not_calling _ calling)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.reports _ _ bound _ _ _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.reports_badly _ bound _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ unbound _ (Step.calls_unknown _ _ bound _ _) = absurd (unbound _ bound)
+trap-cases _ _ _ _ _ _ _ _ _ (Step.is_killed _ _) = inl refl
+
+-- A process that agrees with an image, at the image's word of a trap.
+pub trap-only : {image : Image} {rights : Rights} {p q : Process} {word signal : ℕ} {status : Status}
+    → Agrees image rights p
+    → p.blocks_traps ≡ false
+    → IsTrap word signal status
+    → HasWord image p.registers.pc word
+    → p.registers.pc % 4 ≡ 0
+    → Step p q
+    → q.killed ≡ false
+    → q ≡ with_activity p (signalled signal)
+trap-only {image} {p = p} agrees takes_traps trap has aligned step alive =
+    let pc = p.registers.pc in
+    let there = word-there {p = p} agrees.code has in
+    let zero_more : pc + 0 ≡ pc = omega in
+    let first = agrees.fetch pc (subst (λ a. in_range image.code a ≡ true) zero_more (has.is_code 0 omega)) in
+    let last = agrees.fetch (pc + 3) (has.is_code 3 omega) in
+    elim (trap-cases trap there
+        (λ i means. none-ne-some i (sym (trap-unknown trap) ∙ ap decode (sym there) ∙ means))
+        (aligned, λ k early. (agrees.fetch (pc + k) (has.is_code k early)).0)
+        first.1 last.2 takes_traps
+        (λ callee is. none-ne-some callee (sym first.3 ∙ is))
+        (λ activity is. not-running (sym is ∙ agrees.is_running)) step) [
+      | inl dead ↦ absurd (false≢true (sym alive ∙ dead))
+      | inr same ↦ same
+    ]
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- Without any rights, it agrees with the image.
+  quiet-agrees : Agrees host.image (plain (λ _. false) (λ _. false)) p
+  quiet-agrees = matches-agrees it (plain (λ _. false) (λ _. false)) (λ _ never. absurd (false≢true never))
+      (λ _ never. absurd (false≢true never))
+
+  -- ## Threads' machine
+
+  -- It has entered the service.
+  abbrev entered_at : Status → Middle (processor_of program_chip abi)
+  entered_at status = with_task now 0 (Task.in_kernel p.registers (ends_process status) Phase.entered)
+
+  -- It has ended.
+  abbrev ended_at : Status → Middle (processor_of program_chip abi)
+  ended_at status =
+      with_task (record (entered_at status) { ended = some status }) 0
+        (Task.in_kernel p.registers (ends_process status) Phase.entered)
+
+  ends : (status : Status)
+      → host.kernel.service_at p.registers ≡ some (ends_process status)
+      → ProcessSteps host now (Label.advancing 0 ∷ Label.other_step ∷ []) (ended_at status)
+  ends status asks =
+      ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_user it.ready (UserStep.enters asks))
+        (ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl KernelStep.ends) ProcessSteps.stays)
+
+  ended-status : {word signal : ℕ} {status : Status}
+      → IsTrap word signal status
+      → HasStatus (ended_at status) (status_of (with_activity p (signalled signal)))
+  ended-status IsTrap.panics = rw it.is_alive refl
+  ended-status IsTrap.overflows = rw it.is_alive refl
+
+  -- Both have ended, and look the same.
+  ended-stands : {word signal : ℕ} {status : Status}
+      → IsTrap word signal status
+      → Stands (ended_at status) (with_activity p (signalled signal))
+  ended-stands trap = record {
+    looks = record {
+      status = ended-status trap;
+      trace = it.trace;
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    is_defined = λ never. false≢true (sym (ap is_undefined never));
+    is_alive = it.is_alive;
+    alone = λ n.
+        let other : eqb (suc n) 0 ≡ false = (eqb-eq-false_iff _ _).1 omega in rw other (it.alone n);
+    drained = it.drained;
+    waits = λ _ _. refl;
+  }
+    where
+      is_undefined : Activity → Bool
+      is_undefined = elim [ Activity.undefined ↦ false | _ ↦ true ]
+
+  -- **A trap as one of the pieces:** what `PiecesFollow` asks for, where the image has a trap's word at PC and the kernel
+  -- ends the process there.
+  pub trap-follows : {q : Process} {word signal : ℕ} {status : Status}
+      → IsTrap word signal status
+      → HasWord host.image p.registers.pc word
+      → p.registers.pc % 4 ≡ 0
+      → host.kernel.service_at p.registers ≡ some (ends_process status)
+      → Step p q
+      → q.killed ≡ false
+      → Advances host (Matches host bound) now q
+  trap-follows {signal = signal} {status} trap has aligned asks step alive =
+      (ended_at status, Label.advancing 0 ∷ Label.other_step ∷ [], ends status asks,
+        subst (Beside host (Matches host bound) (ended_at status)) (sym (trap-only quiet-agrees it.takes_traps trap has aligned step alive))
+          (goes-inside host (Matches host bound) (ended-stands trap)
+            λ _ more _. absurd (false≢true (step-awake more))),
+        refl)

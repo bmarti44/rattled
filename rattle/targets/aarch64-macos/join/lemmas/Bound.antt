@@ -1,0 +1,141 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The table of macOS's functions has in each slot the function that the runtime means there: the loader bound them by name,
+-- and nothing has written to the table since.
+
+from MacosProcess.Loading use callee_named, own_in, same_bytes, symbol_in
+from MacosProcess.Process use Callee, Own, Process, page_bytes
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Table use FindsFunction
+from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
+from Rattle.assembler.specs.Machine use load
+from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds
+from Rattle.macos_hosted.specs.Services use Block, slot_of
+from Rattle.macos_join.specs.Lemmas.Asks use in-all
+from Rattle.macos_join.specs.Lemmas.Laid use own_of
+from Rattle.macos_join.specs.Lemmas.Placing use HasFunction, HasFunctions
+from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions, alike, slot_for
+from Rattle.runtime.specs.Calls use imports
+from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-load
+from RattleFunction.Processor use Image
+from RattleLemmas.Text use codes
+from RattleMacos.Calls use rows
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use true
+from std.List use List, [], all, map, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## The names
+
+abbrev names : List (List ℕ)
+names = map codes imports
+
+abbrev IsNamed : (slot : ℕ) → Callee → Type 0
+IsNamed slot callee = callee_named (95 ∷ get_or names slot []) ≡ some callee
+
+fit-on-page : 8 * length names ≤ page_bytes
+fit-on-page = (leb-eq-true_iff _ _).0 refl
+
+names-block : (it : Block) → IsNamed (slot_of it) (Callee.own (own_of it)) × (slot_of it < length names)
+unfolding own_in same_bytes symbol_in
+names-block Block.map = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.unmap = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.wait = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.wait_at_most = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.wake_one = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.wake_all = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block (Block.yield _) = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.limit = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.ignore = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.report = (refl, (ltb-eq-true_iff _ _).0 refl)
+names-block Block.exit = (refl, (ltb-eq-true_iff _ _).0 refl)
+
+-- What the runtime calls outside the blocks: for an error's number, for the claim, and before threads' machine starts.
+names-others :
+    IsNamed 0 (Callee.own Own.error_address) × IsNamed 9 (Callee.own Own.protect) × IsNamed 21 (Callee.own Own.unblock)
+    × IsNamed 15 (Callee.own Own.self) × IsNamed 16 (Callee.own Own.stack_address) × IsNamed 17 (Callee.own Own.stack_size)
+unfolding own_in same_bytes symbol_in
+names-others = (refl, refl, refl, refl, refl, refl)
+
+many-names : 21 < length names
+many-names = (ltb-eq-true_iff _ _).0 refl
+
+names-rows :
+    map (λ row. callee_named (95 ∷ get_or names (slot_for row) [])) rows
+    ≡ map (λ row. some (Callee.system row.symbol)) rows
+unfolding own_in same_bytes symbol_in
+names-rows = refl
+
+rows-fit : all rows (λ row. ltb (slot_for row) (length names)) ≡ true
+unfolding all
+rows-fit = refl
+
+-- Those that the start calls before threads' machine does.
+pub record HasStartFunctions (image : Image) (bound : (address : ℕ) → Option Callee) (table : ℕ) : Type 0 where
+  pub unblock : HasFunction image bound table 21 Own.unblock
+  pub self : HasFunction image bound table 15 Own.self
+  pub address : HasFunction image bound table 16 Own.stack_address
+  pub size : HasFunction image bound table 17 Own.stack_size
+
+-- ## The table
+
+-- `p` is the process as it started, and the image has what the table's page held then.
+mod _ {image : Image} {table : ℕ} (p : Process)
+    (finds : (slot : ℕ) → slot < length names → FindsFunction p table slot (get_or names slot []))
+    (holds : (a : ℕ) → table ≤ a → a < table + page_bytes → image.bytes a ≡ some (p.bytes a))
+    (are_bytes : (a : ℕ) → p.bytes a < 256)
+    (is_low : table + page_bytes < 2 ^ 47) where
+  abbrev in_slot : (slot : ℕ) → ℕ
+  in_slot slot = load 8 (table + 8 * slot) p.bytes
+
+  slot-holds : (slot : ℕ) → slot < length names → SlotHolds image (table + 8 * slot) (in_slot slot)
+  slot-holds slot below = record {
+    is_low = omega only (below, fit-on-page, is_low);
+    is_word = omega only ((finds slot below).is_word, same_load 8 (table + 8 * slot) p.bytes);
+    byte = λ k early.
+        let at = table + 8 * slot + k in
+        let byte : in_slot slot / 256 ^ k % 256 ≡ p.bytes at =
+          word_bytes-load 8 (table + 8 * slot) k p.bytes early ∙ omega only (are_bytes at) in
+        holds at (omega only) (omega only (below, early, fit-on-page)) ∙ ap some (sym byte);
+  }
+
+  slot-bound : (slot : ℕ) → slot < length names → (callee : Callee) → IsNamed slot callee
+      → p.bound (in_slot slot) ≡ some callee
+  slot-bound slot below callee named =
+      let found = finds slot below in
+      ap p.bound (sym (same_load 8 (table + 8 * slot) p.bytes)) ∙ found.is_bound ∙ sym found.is_named ∙ named
+
+  function-in : (slot : ℕ) (own : Own) → slot < length names → IsNamed slot (Callee.own own)
+      → HasFunction image p.bound table slot own
+  function-in slot own below named = record {
+    function = in_slot slot;
+    holds = slot-holds slot below;
+    is_bound = slot-bound slot below (Callee.own own) named;
+  }
+
+  pub has-functions : HasFunctions image p.bound table
+  has-functions = record {
+    of_block = λ it. let named = names-block it in function-in (slot_of it) (own_of it) named.1 named.0;
+    error = function-in 0 Own.error_address (omega only many-names) names-others.0;
+    protect = function-in 9 Own.protect (omega only many-names) names-others.1;
+  }
+
+  pub has-row-functions : HasRowFunctions image p.bound table
+  has-row-functions row is_in =
+      let slot = slot_for row in
+      let below = (ltb-eq-true_iff _ _).0 (in-all (λ row. ltb (slot_for row) (length names)) rows-fit is_in) in
+      let named =
+        alike (λ row. callee_named (95 ∷ get_or names (slot_for row) [])) (λ row. some (Callee.system row.symbol))
+          names-rows is_in in
+      (in_slot slot, slot-holds slot below, slot-bound slot below (Callee.system row.symbol) named)
+
+  pub has-start-functions : HasStartFunctions image p.bound table
+  has-start-functions = record {
+    unblock = function-in 21 Own.unblock many-names names-others.2;
+    self = function-in 15 Own.self (omega only many-names) names-others.3;
+    address = function-in 16 Own.stack_address (omega only many-names) names-others.4;
+    size = function-in 17 Own.stack_size (omega only many-names) names-others.5;
+  }

@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Threads' machine as it starts, and the process until then.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Activity, Process
+from Prim.Native.Nat use suc
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+from Rattle.macos_join.specs.Lemmas.Runs use IsFresh, Starting, nothing
+from RattleInstances.Behavior use Source
+from RattleLanguage.Bytes use range
+from RattleThreads.Buffers use assigned
+from RattleThreads.Machine use Process as Middle, Task
+from RattleThreads.Runs use LooksLike
+from RattleThreads.Start use IsNew
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, false≢true
+from std.List use []
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## The process
+
+-- The runtime's first instructions change only registers and memory, and unblock signals.
+pub started-fresh : {p : Process} (blocks : Bool) (registers : Registers) (bytes : Bytes)
+    → IsFresh p
+    → IsFresh (record p { registers = registers; bytes = bytes; blocks_traps = blocks; activity = Activity.running })
+started-fresh _ _ _ fresh = record {
+  is_running = refl;
+  is_alive = fresh.is_alive;
+  trace = fresh.trace;
+  mapped = fresh.mapped;
+  unmappings = fresh.unmappings;
+  refused = fresh.refused;
+}
+
+-- As long as it is fresh, threads' machine has yet to start.
+pub early-on : (source : Source) {Then : Process → Type 0} {p : Process}
+    → ((q : Process) → Then q → Starting source q)
+    → ProcRuns IsFresh Then p
+    → p.killed ≡ false
+    → Starting source p
+early-on _ {p = p} goes_on (ProcRuns.arrives there) _ = goes_on p there
+early-on _ _ (ProcRuns.killed dead) alive = absurd (false≢true (sym alive ∙ dead))
+early-on source goes_on (ProcRuns.advances fresh _ next) _ =
+    Starting.starts fresh λ q step alive. early-on source goes_on (next q step) alive
+
+-- ## Threads' machine
+
+mod _ {abi : Abi program_chip} (registers : Registers) (bytes : Bytes) where
+  abbrev pub first_with : Middle (processor_of program_chip abi)
+  first_with = record {
+    tasks = assigned (λ _. Task.absent) 0 (Task.ready registers);
+    task_count = 1;
+    memory = record { ram = bytes; buffers = λ _. [] };
+    mapped = λ _. false;
+    leaving = λ _. false;
+    stable = λ _ _. false;
+    trace = [];
+    ledger = nothing.ledger;
+    is_set_up = false;
+    has_stack = false;
+    main_stack = range 0 0;
+    ended = none;
+  }
+
+  pub first-is-new : IsNew first_with
+  first-is-new = record {
+    one_task = refl;
+    no_others = λ n.
+        let is_later : eqb (suc n) 0 ≡ false = grind_qf in
+        ap (λ test. cond test (Task.ready registers) Task.absent) is_later;
+    no_other_stores = λ _. refl;
+    no_trace = refl;
+    is_running = refl;
+    asks_nothing = λ _. refl;
+  }
+
+  pub first-shows-nothing : LooksLike first_with nothing
+  first-shows-nothing = record {
+    status = refl;
+    trace = refl;
+    asked = λ _. omega;
+    refused_maps = λ _. omega;
+    refused_threads = omega;
+  }

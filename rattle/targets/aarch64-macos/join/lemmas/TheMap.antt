@@ -1,0 +1,104 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The map from addresses to pieces, for the kernel of threads' machine: the traps by their words, and the rest from a list.
+--
+-- What it finds is there, with all that the proof of its steps needs, and it finds each trap and each piece that is listed.
+
+from MacosProcess.Process use Callee, overflow_word, panic_word
+from Prim.Native.Nat use ℕ, ◌%◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_join.specs.Lemmas.ByWord use finds-word, has_word, with_traps, word-found
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt, one-piece
+from Rattle.macos_join.specs.Lemmas.Map use Entry, finds, is-laid, pieces_of
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLemmas.Quantifiers use Contains
+from std.Bool use cond, false, true
+from std.List use List
+from std.Option use Option, some, some-injective
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (image : Image) (bound : (address : ℕ) → Option Callee) (name_at : (slot : ℕ) → String) (room : Range)
+    (the_claim : Claim) where
+  abbrev pub Known : (address : ℕ) → Piece → Type 0
+  Known a piece = IsAt image bound name_at room the_claim a piece
+
+  mod _ (entries : List (Entry {Laid = Known})) where
+    abbrev pub the_pieces : Pieces
+    the_pieces = with_traps image (pieces_of entries)
+
+    abbrev after_panic : (a : ℕ) → Option Piece
+    after_panic a = cond (has_word image a overflow_word) (some (Piece.trap Status.overflowed)) (pieces_of entries a)
+
+    if-panic : (a : ℕ) → has_word image a panic_word ≡ true → the_pieces a ≡ some (Piece.trap Status.panicked)
+    if-panic a is = ap (λ test. cond test (some (Piece.trap Status.panicked)) (after_panic a)) is
+
+    if-not-panic : (a : ℕ) → has_word image a panic_word ≡ false → the_pieces a ≡ after_panic a
+    if-not-panic a isnt = ap (λ test. cond test (some (Piece.trap Status.panicked)) (after_panic a)) isnt
+
+    if-overflow : (a : ℕ) → has_word image a overflow_word ≡ true → after_panic a ≡ some (Piece.trap Status.overflowed)
+    if-overflow a is = ap (λ test. cond test (some (Piece.trap Status.overflowed)) (pieces_of entries a)) is
+
+    if-listed : (a : ℕ) → has_word image a overflow_word ≡ false → after_panic a ≡ pieces_of entries a
+    if-listed a isnt = ap (λ test. cond test (some (Piece.trap Status.overflowed)) (pieces_of entries a)) isnt
+
+    -- The two words give what is known of a trap.
+    panic-known : (a : ℕ) → has_word image a panic_word ≡ true → Known a (Piece.trap Status.panicked)
+    panic-known a is =
+        let word = word-found {image = image} a panic_word omega is in IsAt.panics word.has word.is_aligned
+
+    overflow-known : (a : ℕ) → has_word image a overflow_word ≡ true → Known a (Piece.trap Status.overflowed)
+    overflow-known a is =
+        let word = word-found {image = image} a overflow_word omega is in IsAt.overflows word.has word.is_aligned
+
+    pub is-known : (a : ℕ) (piece : Piece) → the_pieces a ≡ some piece → Known a piece
+    is-known a piece found = cond-split (has_word image a panic_word)
+        (λ panics.
+          subst (Known a) (some-injective _ _ (sym (if-panic a panics) ∙ found)) (panic-known a panics))
+        (λ not_panic. cond-split (has_word image a overflow_word)
+          (λ overflows.
+            subst (Known a) (some-injective _ _ (sym (if-not-panic a not_panic ∙ if-overflow a overflows) ∙ found))
+              (overflow-known a overflows))
+          (λ not_overflow.
+            is-laid entries a piece (sym (if-not-panic a not_panic ∙ if-listed a not_overflow) ∙ found)))
+
+    -- An address has one piece, so what the map finds there is what is known to be there.
+    same-there : (a : ℕ) (found piece : Piece) → Known a found → Known a piece → some found ≡ some piece
+    same-there a found piece one other =
+        ap some (one-piece image bound name_at room the_claim a found piece one other)
+
+    pub finds-listed : (entry : Entry {Laid = Known}) → Contains entries entry
+        → the_pieces entry.address ≡ some entry.piece
+    finds-listed entry listed =
+        let a = entry.address in
+        cond-split (has_word image a panic_word)
+          (λ panics.
+            if-panic a panics
+            ∙ same-there a (Piece.trap Status.panicked) entry.piece (panic-known a panics) entry.laid)
+          (λ not_panic. cond-split (has_word image a overflow_word)
+            (λ overflows.
+              if-not-panic a not_panic ∙ if-overflow a overflows
+              ∙ same-there a (Piece.trap Status.overflowed) entry.piece (overflow-known a overflows) entry.laid)
+            (λ not_overflow.
+              if-not-panic a not_panic ∙ if-listed a not_overflow
+              ∙ finds (one-piece image bound name_at room the_claim) entries entry listed))
+
+    pub finds-panic : (a : ℕ) → HasWord image a panic_word → a % 4 ≡ 0
+        → the_pieces a ≡ some (Piece.trap Status.panicked)
+    finds-panic a has aligned = if-panic a (finds-word {image = image} a panic_word has aligned)
+
+    pub finds-overflow : (a : ℕ) → HasWord image a overflow_word → a % 4 ≡ 0
+        → the_pieces a ≡ some (Piece.trap Status.overflowed)
+    finds-overflow a has aligned =
+        let known : Known a (Piece.trap Status.overflowed) = IsAt.overflows has aligned in
+        cond-split (has_word image a panic_word)
+          (λ panics.
+            if-panic a panics
+            ∙ same-there a (Piece.trap Status.panicked) (Piece.trap Status.overflowed) (panic-known a panics) known)
+          (λ not_panic.
+            if-not-panic a not_panic ∙ if-overflow a (finds-word {image = image} a overflow_word has aligned))

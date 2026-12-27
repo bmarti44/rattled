@@ -1,0 +1,99 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The pages of a program that macOS has just loaded: what the thread may do with the image, and with the table after it.
+
+from Arm64.Execute use wrap
+from MacosProcess.Loading use File, Launch, Starts
+from MacosProcess.Process use Pages, Process, Rights as PageRights, can_execute, can_read, can_write, page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.macos_hosted.specs.Start use stack_start
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use LocalsEnd, Marker
+from RattleLanguage.Bytes use Range, in_range, range
+from std.Bool use false, false≢true, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {pages : Pages} {address : ℕ} {rights : PageRights} (page : pages (address / page_bytes) ≡ some rights) where
+  pub reads-there : can_read pages address ≡ rights.read
+  reads-there = ap (λ (found : Option PageRights). elim found [ some it ↦ it.read | none ↦ false ]) page
+
+  pub writes-there : can_write pages address ≡ rights.write
+  writes-there = ap (λ (found : Option PageRights). elim found [ some it ↦ it.write | none ↦ false ]) page
+
+  pub runs-there : can_execute pages address ≡ rights.execute
+  runs-there = ap (λ (found : Option PageRights). elim found [ some it ↦ it.execute | none ↦ false ]) page
+
+mod _ {objects : List Object} {p : Process} {header end : ℕ} (loaded : IsLoaded objects p header end) where
+  -- Where the image ends and the table of macOS's functions starts.
+  abbrev pub table_start : ℕ
+  table_start = loaded.image.base + loaded.image.offset (Marker LocalsEnd)
+
+  abbrev pub code_range : Range
+  code_range =
+      range (loaded.image.base + loaded.image.has_text.start) (loaded.image.has_text.end - loaded.image.has_text.start)
+
+  pub code-placed : (a : ℕ) → in_range code_range a ≡ true
+      → (loaded.has_segments.code_start ≤ a) × (a < loaded.has_segments.code_end)
+        × (loaded.image.base ≤ a) × (a < table_start)
+  code-placed a inside =
+      let text = loaded.image.has_text in
+      grind_qf only (inside, loaded.has_segments.has_code, text.is_in_range, loaded.image.has_bounds.has_locals)
+
+  pub code-page : (a : ℕ) → in_range code_range a ≡ true
+      → (can_execute p.pages a ≡ true) × (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true)
+  code-page a inside =
+      let placed = code-placed a inside in
+      let page = loaded.has_segments.code_rights a placed.0 placed.1 in
+      (runs-there {pages = p.pages} {address = a} page, writes-there {pages = p.pages} {address = a} page,
+        reads-there {pages = p.pages} {address = a} page)
+
+  pub table-page : (a : ℕ) → table_start ≤ a → a < table_start + page_bytes
+      → (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true)
+  table-page a above below =
+      let page = loaded.has_segments.table_rights a above below in
+      (writes-there {pages = p.pages} {address = a} page, reads-there {pages = p.pages} {address = a} page)
+
+  pub image-reads : (a : ℕ) → loaded.image.base ≤ a → a < table_start → can_read p.pages a ≡ true
+  image-reads a above below =
+      let it = loaded.has_segments in
+      let where_is : (a < it.code_start) ⊎ ((it.code_start ≤ a) × (a < it.code_end)) ⊎ (it.code_end ≤ a) = omega in
+      elim where_is [
+        | inl constant ↦ reads-there {pages = p.pages} {address = a} (it.constants_rights a above constant)
+        | inr (inl code) ↦ reads-there {pages = p.pages} {address = a} (it.code_rights a code.0 code.1)
+        | inr (inr variable) ↦ reads-there {pages = p.pages} {address = a} (it.variables_rights a variable below)
+      ]
+
+mod _ {file : File} {launch : Launch} {room : ℕ} {p : Process} (starts : Starts file launch room p) where
+  -- dyld's stack, all of which the thread may use.
+  pub stack-reads : (a : ℕ) → stack_start p ≤ a → a < p.stack_top → can_read p.pages a ≡ true
+  stack-reads a above below =
+      let stack = starts.dyld_stack in
+      let same : wrap (stack_start p + (a - stack_start p)) ≡ a = omega only (above, below, stack) in
+      subst (λ (b : ℕ). can_read p.pages b ≡ true) same
+        (starts.stack_readable_all (a - stack_start p) (omega only (above, below, stack)))
+
+  pub stack-writes : (a : ℕ) → stack_start p ≤ a → a < p.stack_top → can_write p.pages a ≡ true
+  stack-writes a above below =
+      let stack = starts.dyld_stack in
+      let same : wrap (stack_start p + (a - stack_start p)) ≡ a = omega only (above, below, stack) in
+      subst (λ (b : ℕ). can_write p.pages b ≡ true) same
+        (starts.stack_writable (a - stack_start p) (omega only (above, below, stack)))
+
+  -- The stack isn't below the header, where no page has any rights. So the image with its table is below the stack.
+  pub is-beyond : {objects : List Object} {end : ℕ} (loaded : IsLoaded objects p (2 ^ 32 + starts.slide) end)
+      → table_start loaded + page_bytes ≤ stack_start p
+  is-beyond loaded = elim loaded.stack_apart [
+    | inl above ↦ above
+    | inr below ↦
+        let at = stack_start p in
+        let stack = starts.dyld_stack in
+        let none_may : can_write p.pages at ≡ false =
+          ap (λ (found : Option PageRights). elim found [ some it ↦ it.write | none ↦ false ])
+            (starts.zero_page (at / page_bytes) (omega only (below, stack, starts.slides_by_pages))) in
+        absurd (false≢true (sym none_may ∙ stack-writes at omega (omega only stack)))
+  ]

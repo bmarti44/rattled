@@ -1,0 +1,169 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The list of the runtime's blocks, from the calls that its routines have.
+
+from MacosProcess.Process use Callee
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.assembler.specs.Assembler use Fragment, Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece
+from Rattle.macos_hosted.specs.Lemmas.Request use table_at
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Gathering use Found
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt
+from Rattle.macos_join.specs.Lemmas.Map use Entry
+from Rattle.macos_join.specs.Lemmas.Mapping use IsOwnCall
+from Rattle.macos_join.specs.Lemmas.Placing use
+    HasFunctions, IsForPages, asked-block, block-at, calls-block, code_of
+from Rattle.macos_join.specs.Lemmas.TheMap use Known, finds-listed, the_pieces
+from Rattle.runtime.specs.Kernel use Calls
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLemmas.Proofs.Quantifiers use
+    Contains-append_left, Contains-append_right, Contains-cons, Contains-cons_cases, Contains-head
+from RattleLemmas.Quantifiers use Contains
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Which block a call is
+
+-- For each way to know a routine's calls: the block that this one is, if it is one, and that its code is the block's.
+pub record Reads {Index : Type 0} (Code : Index → Fragment) (Meant : Index → Type 0) : Type 1 where
+  pub block_of : (index : Index) → Meant index → Option Block
+  pub as_block : {at : Placement} (index : Index) (is_meant : Meant index) (it : Block)
+      → block_of index is_meant ≡ some it
+      → {from to : ℕ} → Code index at from to
+      → code_of it at from to
+
+abbrev pub reads-block : Reads code_of (λ _. Unit {0})
+reads-block = record {
+  block_of = λ it _. some it;
+  as_block = λ {at} index _ it same {from} {to} code. subst (λ b. code_of b at from to) (some-injective _ _ same) code;
+}
+
+abbrev pub reads-own : Reads Calls IsOwnCall
+reads-own = record {
+  block_of = λ _ (it, _). some it;
+  as_block = λ {at} index (own, is_own) it same {from} {to} code.
+      subst (λ b. code_of b at from to) (some-injective _ _ same) (calls-block {at = at} is_own code);
+}
+
+abbrev pub page_block : {number : ℕ} → IsForPages number → Option Block
+page_block (IsForPages.has_block it _) = some it
+page_block (IsForPages.has_nothing _) = none
+
+pub page-code : {at : Placement} (number : ℕ) (is_meant : IsForPages number) (it : Block)
+    → page_block is_meant ≡ some it
+    → {from to : ℕ} → Calls number at from to
+    → code_of it at from to
+page-code {at} _ (IsForPages.has_block own asked) it same {from} {to} code =
+    subst (λ b. code_of b at from to) (some-injective _ _ same) (calls-block {at = at} (asked-block asked) code)
+page-code _ (IsForPages.has_nothing _) it never _ = absurd (none-ne-some it never)
+
+abbrev pub reads-pages : Reads Calls IsForPages
+reads-pages = record { block_of = λ _ is_meant. page_block is_meant; as_block = page-code }
+
+-- ## The list
+
+mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {name_at : (slot : ℕ) → String} {room : Range}
+    {the_claim : Claim} where
+  abbrev pub Listed : Type 0
+  Listed = Entry {Laid = Known image bound name_at room the_claim}
+
+  -- The list has this piece at this address.
+  pub record IsListed (entries : List Listed) (address : ℕ) (piece : Piece) : Type 0 where
+    pub entry : Listed
+    pub listed : Contains entries entry
+    pub is_there : entry.address ≡ address
+    pub is_it : entry.piece ≡ piece
+
+  -- So the map finds it.
+  pub finds-it : {entries : List Listed} {address : ℕ} {piece : Piece} → IsListed entries address piece
+      → the_pieces image bound name_at room the_claim entries address ≡ some piece
+  finds-it {entries} it =
+      ap (the_pieces image bound name_at room the_claim entries) (sym it.is_there)
+      ∙ finds-listed image bound name_at room the_claim entries it.entry it.listed
+      ∙ ap some it.is_it
+
+  pub one-more : {entries : List Listed} {address : ℕ} {piece : Piece} (first : Listed)
+      → IsListed entries address piece → IsListed (first ∷ entries) address piece
+  one-more {entries} first it = record {
+    entry = it.entry;
+    listed = Contains-cons first entries it.entry it.listed;
+    is_there = it.is_there;
+    is_it = it.is_it;
+  }
+
+  pub in-front : {entries : List Listed} (more : List Listed) {address : ℕ} {piece : Piece}
+      → IsListed entries address piece → IsListed (entries ++ more) address piece
+  in-front {entries} more it = record {
+    entry = it.entry;
+    listed = Contains-append_left entries more it.entry it.listed;
+    is_there = it.is_there;
+    is_it = it.is_it;
+  }
+
+  pub behind : (first : List Listed) {entries : List Listed} {address : ℕ} {piece : Piece}
+      → IsListed entries address piece → IsListed (first ++ entries) address piece
+  behind first {entries} it = record {
+    entry = it.entry;
+    listed = Contains-append_right first entries it.entry it.listed;
+    is_there = it.is_there;
+    is_it = it.is_it;
+  }
+
+  pub is-first : (entry : Listed) (rest : List Listed) → IsListed (entry ∷ rest) entry.address entry.piece
+  is-first entry rest = record { entry = entry; listed = Contains-head entry rest; is_there = refl; is_it = refl }
+
+  mod _ {Index : Type 0} {Code : Index → Fragment} {Meant : Index → Type 0} (reads : Reads Code Meant)
+      {at : Placement} (has_code : HasCode image at.image) (functions : HasFunctions image bound (table_at at)) where
+    abbrev entry_of : (it : Found Code Meant at) (block : Block) → reads.block_of it.index it.is_meant ≡ some block → Listed
+    entry_of it block is = record {
+      address = it.from;
+      piece = Piece.block block;
+      laid = IsAt.block block
+          (block-at {at = at} block has_code functions (reads.as_block {at = at} it.index it.is_meant block is it.code));
+    }
+
+    -- A call that isn't a block adds nothing.
+    abbrev with_call : (it : Found Code Meant at) (which : Option Block)
+        → reads.block_of it.index it.is_meant ≡ which → List Listed → List Listed
+    with_call it none _ rest = rest
+    with_call it (some block) is rest = entry_of it block is ∷ rest
+
+    abbrev pub calls_in : List (Found Code Meant at) → List Listed
+    calls_in [] = []
+    calls_in (first ∷ rest) = with_call first (reads.block_of first.index first.is_meant) refl (calls_in rest)
+
+    later : (it : Found Code Meant at) (which : Option Block) (is : reads.block_of it.index it.is_meant ≡ which)
+        {entries : List Listed} {address : ℕ} {piece : Piece}
+        → IsListed entries address piece → IsListed (with_call it which is entries) address piece
+    later it none _ there = there
+    later it (some block) is there = one-more (entry_of it block is) there
+
+    first-one : (it : Found Code Meant at) (which : Option Block) (is : reads.block_of it.index it.is_meant ≡ which)
+        (rest : List Listed) (block : Block) → which ≡ some block
+        → IsListed (with_call it which is rest) it.from (Piece.block block)
+    first-one it none _ _ block never = absurd (none-ne-some block never)
+    first-one it (some own) is rest block same = record {
+      entry = entry_of it own is;
+      listed = Contains-head (entry_of it own is) rest;
+      is_there = refl;
+      is_it = ap Piece.block (some-injective _ _ same);
+    }
+
+    pub lists-call : (found : List (Found Code Meant at)) (it : Found Code Meant at) (block : Block) → Contains found it
+        → reads.block_of it.index it.is_meant ≡ some block
+        → IsListed (calls_in found) it.from (Piece.block block)
+    lists-call [] it block (_, never, _) _ = absurd (omega never)
+    lists-call (first ∷ rest) it block listed is = elim (Contains-cons_cases first rest it listed) [
+      | inl here ↦
+          subst (λ (one : Found Code Meant at). IsListed (calls_in (first ∷ rest)) one.from (Piece.block block)) here
+            (first-one first (reads.block_of first.index first.is_meant) refl (calls_in rest) block
+              (ap (λ (one : Found Code Meant at). reads.block_of one.index one.is_meant) here ∙ is))
+      | inr there ↦ later first (reads.block_of first.index first.is_meant) refl (lists-call rest it block there is)
+    ]

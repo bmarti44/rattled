@@ -1,0 +1,44 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The map of the pieces knows what the shared proofs about the routines need of it (`Knows`), whatever else is on its list.
+
+from MacosProcess.Process use Callee, overflow_word
+from Prim.Native.Nat use ℕ, ◌%◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use StartsWith, claim-starts
+from Rattle.macos_join.specs.Lemmas.Laid use IsAt, head-word
+from Rattle.macos_join.specs.Lemmas.Map use Entry
+from Rattle.macos_join.specs.Lemmas.Serving use Knows
+from Rattle.macos_join.specs.Lemmas.TheMap use Known, finds-overflow, finds-panic, is-known, the_pieces
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from std.List use List
+from std.Option use Option
+from std.Path use ◌≡◌
+
+mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {name_at : (slot : ℕ) → String} {room : Range}
+    {the_claim : Claim} where
+  starts-with : {a : ℕ} {piece : Piece} → Known image bound name_at room the_claim a piece
+      → (word : ℕ) × StartsWith piece word × HasWord image a word
+  starts-with (IsAt.block it here) = (0xF818_0FE2, StartsWith.block it, head-word here.laid.laid.saving)
+  starts-with (IsAt.row _ _ here) = (0xF81A_0FF0, StartsWith.row, head-word here.laid.saving)
+  starts-with (IsAt.exits here) = (0xF81A_0FF0, StartsWith.exits, head-word here.laid.saving)
+  starts-with (IsAt.claims here) =
+      (0xF81F_0FF0, StartsWith.claim the_claim, claim-starts {at = here.at} here.has_code here.laid)
+  starts-with (IsAt.panics word _) = (0, StartsWith.panics, word)
+  starts-with (IsAt.overflows word _) = (overflow_word, StartsWith.overflows, word)
+
+  pub map-knows : (linked : Linked) (entries : List (Entry {Laid = Known image bound name_at room the_claim}))
+      → HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) overflow_word
+      → linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0
+      → Knows image linked (the_pieces image bound name_at room the_claim entries)
+  map-knows linked entries has_overflow is_aligned = record {
+    starts = λ a piece found. starts-with (is-known image bound name_at room the_claim entries a piece found);
+    panics = finds-panic image bound name_at room the_claim entries;
+    overflows = finds-overflow image bound name_at room the_claim entries _ has_overflow is_aligned;
+  }

@@ -1,0 +1,230 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The words at an address say which of the runtime's pieces starts there.
+--
+-- A block and a row have words that are the same in all of them, the slot of the function that they call, and what they do
+-- with its answer. The five words that load the table's address depend on where the program is, and nothing here uses them.
+
+from MacosProcess.Process use overflow_word, panic_word
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use one-word
+from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use cond, false, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The first word after the call.
+abbrev pub answer_word : Answer → ℕ
+answer_word Long = 0xB100_041F
+answer_word Int = 0x9340_7C00
+answer_word Any = 0xF940_3BF0
+
+abbrev pub form_word : (form : ℕ) → ℕ
+form_word form = cond (eqb form 0) 0xB100_041F (cond (eqb form 2) 0x2A00_03E0 0x9340_7C00)
+
+-- How many words a row has for the arguments on the stack.
+abbrev pub form_changes : (form : ℕ) → ℕ
+form_changes form = cond (eqb form 3 || eqb form 4) 2 0
+
+abbrev pub slot_code : (slot : ℕ) → ℕ
+slot_code slot = 0xF940_0170 + slot * 1024
+
+mod _ (image : Image) where
+  -- A call of what a slot holds, `changes` words after `base`.
+  pub record Calls (base changes slot after : ℕ) : Type 0 where
+    pub few : changes ≤ 2
+    pub loads : HasWord image (base + 4 * changes) (slot_code slot)
+    pub calls : HasWord image (base + 4 * changes + 4) 0xD63F_0200
+    pub goes_on : HasWord image (base + 4 * changes + 8) after
+    pub is_after : (after ≡ 0xB100_041F) ⊎ (after ≡ 0x9340_7C00) ⊎ (after ≡ 0x2A00_03E0) ⊎ (after ≡ 0xF940_3BF0)
+
+  -- `name_at` says which function a slot is for, and a program has one claim.
+  pub data Shows (name_at : (slot : ℕ) → String) (the_claim : Claim) (a : ℕ) : Piece → Type 0 where
+    block : (it : Block)
+        → HasWord image a 0xF818_0FE2
+        → Calls (a + 108) (length (changes_of it)) (slot_of it) (answer_word (answer_of it))
+        → Shows name_at the_claim a (Piece.block it)
+    row : (slot form : ℕ)
+        → form < 5
+        → HasWord image a 0xF81A_0FF0
+        → Calls (a + 72) (form_changes form) slot (form_word form)
+        → (form_changes form ≡ 2 → HasWord image (a + 52) (0xF900_03DF + form))
+        → Shows name_at the_claim a (Piece.row (name_at slot) form)
+    exits : (slot : ℕ)
+        → HasWord image a 0xF81A_0FF0
+        → Calls (a + 72) 1 slot 0x9340_7C00
+        → Shows name_at the_claim a Piece.exits
+    claims : HasWord image a 0xF81F_0FF0 → Shows name_at the_claim a (Piece.claim the_claim)
+    panics : HasWord image a panic_word → Shows name_at the_claim a (Piece.trap Status.panicked)
+    overflows : HasWord image a overflow_word → Shows name_at the_claim a (Piece.trap Status.overflowed)
+
+mod _ {image : Image} where
+  same-word : {a b x y : ℕ} → a ≡ b → HasWord image a x → HasWord image b y → x ≡ y
+  same-word {y = y} same one other = one-word one (subst (λ at. HasWord image at y) (sym same) other)
+
+  differ : {A : Type 0} {a x y : ℕ} → eqb x y ≡ false → HasWord image a x → HasWord image a y → A
+  differ {x = x} {y = y} apart one other = absurd ((eqb-eq-false_iff x y).0 apart (one-word one other))
+
+  -- ## The same call
+
+  -- With one word less, the call's word would be the other's load, and with two less, what follows would be.
+  not-shorter : {base k l s t v w : ℕ} → Calls image base k s v → Calls image base l t w → k < l → ⊥
+  not-shorter {base} {k} {l} one other less = cond-split (eqb l (k + 1))
+      (λ next.
+        let next : l ≡ k + 1 = (eqb-eq-true_iff _ _).0 next in
+        omega (same-word (omega only next) one.calls other.loads))
+      (λ further.
+        let further = (eqb-eq-false_iff _ _).0 further in
+        let two : l ≡ k + 2 = omega (further, less, other.few) in
+        omega (same-word (omega only two) one.goes_on other.loads, one.is_after))
+
+  pub record IsSame (k l s t v w : ℕ) : Type 0 where
+    pub changes : k ≡ l
+    pub slot : s ≡ t
+    pub after : v ≡ w
+
+  same-call : {base k l s t v w : ℕ} → Calls image base k s v → Calls image base l t w → IsSame k l s t v w
+  same-call {base} {k} {l} one other =
+      let same : k ≡ l = cond-split (ltb k l)
+            (λ less. absurd (not-shorter one other ((ltb-eq-true_iff _ _).0 less)))
+            (λ not_less. cond-split (ltb l k)
+              (λ more. absurd (not-shorter other one ((ltb-eq-true_iff _ _).0 more)))
+              (λ not_more. omega ((ltb-eq-false_iff _ _).0 not_less, (ltb-eq-false_iff _ _).0 not_more))) in
+      record {
+        changes = same;
+        slot = omega (same-word (omega only same) one.loads other.loads);
+        after = same-word (omega only same) one.goes_on other.goes_on;
+      }
+
+-- ## The same block
+
+-- A slot belongs to one block, but for the two answers of `yield`.
+abbrev block_by : (slot : ℕ) → Answer → Block
+block_by slot answer =
+    cond (eqb slot 1) Block.exit (
+    cond (eqb slot 2) Block.report (
+    cond (eqb slot 5) Block.ignore (
+    cond (eqb slot 6) Block.limit (
+    cond (eqb slot 7) Block.map (
+    cond (eqb slot 8) Block.unmap (
+    cond (eqb slot 10) (Block.yield answer) (
+    cond (eqb slot 11) Block.wait (
+    cond (eqb slot 12) Block.wait_at_most (
+    cond (eqb slot 13) Block.wake_one Block.wake_all)))))))))
+
+by-slot : (it : Block) → it ≡ block_by (slot_of it) (answer_of it)
+by-slot Block.map = refl
+by-slot Block.unmap = refl
+by-slot Block.wait = refl
+by-slot Block.wait_at_most = refl
+by-slot Block.wake_one = refl
+by-slot Block.wake_all = refl
+by-slot (Block.yield _) = refl
+by-slot Block.limit = refl
+by-slot Block.ignore = refl
+by-slot Block.report = refl
+by-slot Block.exit = refl
+
+abbrev answer_by : (word : ℕ) → Answer
+answer_by word = cond (eqb word 0xB100_041F) Long (cond (eqb word 0x9340_7C00) Int Any)
+
+by-word : (answer : Answer) → answer ≡ answer_by (answer_word answer)
+by-word Long = refl
+by-word Int = refl
+by-word Any = refl
+
+same-block : (one other : Block) → slot_of one ≡ slot_of other → answer_word (answer_of one) ≡ answer_word (answer_of other)
+    → one ≡ other
+same-block one other slot after =
+    let answer : answer_of one ≡ answer_of other =
+        by-word (answer_of one) ∙ ap answer_by after ∙ sym (by-word (answer_of other)) in
+    by-slot one ∙ ap (λ s. block_by s (answer_of one)) slot ∙ ap (block_by (slot_of other)) answer ∙ sym (by-slot other)
+
+-- ## The same row
+
+abbrev FormIs : (form changes after : ℕ) → Type 0
+FormIs form changes after =
+    ((changes ≡ 2) × (3 ≤ form))
+    ⊎ ((changes ≡ 0) × (form ≡ 0) × (after ≡ 0xB100_041F))
+    ⊎ ((changes ≡ 0) × (form ≡ 1) × (after ≡ 0x9340_7C00))
+    ⊎ ((changes ≡ 0) × (form ≡ 2) × (after ≡ 0x2A00_03E0))
+
+form-is : (form : ℕ) → form < 5 → FormIs form (form_changes form) (form_word form)
+form-is zero _ = inr (inl (refl, refl, refl))
+form-is (suc zero) _ = inr (inr (inl (refl, refl, refl)))
+form-is (suc (suc zero)) _ = inr (inr (inr (refl, refl, refl)))
+form-is (suc (suc (suc zero))) _ = inl (refl, omega)
+form-is (suc (suc (suc (suc zero)))) _ = inl (refl, omega)
+form-is (suc (suc (suc (suc (suc _))))) small = absurd (omega small)
+
+mod _ {image : Image} where
+  same-form : {a : ℕ} (f g : ℕ) → f < 5 → g < 5
+      → form_changes f ≡ form_changes g → form_word f ≡ form_word g
+      → (form_changes f ≡ 2 → HasWord image (a + 52) (0xF900_03DF + f))
+      → (form_changes g ≡ 2 → HasWord image (a + 52) (0xF900_03DF + g))
+      → f ≡ g
+  same-form f g small_f small_g changes after word_f word_g = cond-split (eqb (form_changes f) 2)
+      (λ on_stack.
+        let two : form_changes f ≡ 2 = (eqb-eq-true_iff _ _).0 on_stack in
+        omega (one-word (word_f two) (word_g (sym changes ∙ two))))
+      (λ in_registers.
+        let not_two = (eqb-eq-false_iff _ _).0 in_registers in
+        omega (not_two, changes, after, form-is f small_f, form-is g small_g))
+
+  -- ## An address has one piece
+
+  pub is-one : {name_at : (slot : ℕ) → String} {the_claim : Claim} (a : ℕ) (one other : Piece)
+      → Shows image name_at the_claim a one → Shows image name_at the_claim a other → one ≡ other
+  is-one a _ _ (Shows.block one first calls) (Shows.block other _ others) =
+      let same = same-call calls others in
+      ap Piece.block (same-block one other same.slot same.after)
+  is-one a _ _ (Shows.block _ first _) (Shows.row _ _ _ word _ _) = differ refl first word
+  is-one a _ _ (Shows.block _ first _) (Shows.exits _ word _) = differ refl first word
+  is-one a _ _ (Shows.block _ first _) (Shows.claims word) = differ refl first word
+  is-one a _ _ (Shows.block _ first _) (Shows.panics word) = differ refl first word
+  is-one a _ _ (Shows.block _ first _) (Shows.overflows word) = differ refl first word
+  is-one {name_at} a _ _ (Shows.row s f small_f _ calls word_f) (Shows.row t g small_g _ others word_g) =
+      let same = same-call calls others in
+      ap (λ n. Piece.row (name_at n) f) same.slot
+      ∙ ap (Piece.row (name_at t)) (same-form {a = a} f g small_f small_g same.changes same.after word_f word_g)
+  is-one a _ _ (Shows.row _ f small _ calls _) (Shows.exits _ _ others) =
+      absurd (omega ((same-call calls others).changes, form-is f small))
+  is-one a _ _ (Shows.row _ _ _ first _ _) (Shows.block _ word _) = differ refl first word
+  is-one a _ _ (Shows.row _ _ _ first _ _) (Shows.claims word) = differ refl first word
+  is-one a _ _ (Shows.row _ _ _ first _ _) (Shows.panics word) = differ refl first word
+  is-one a _ _ (Shows.row _ _ _ first _ _) (Shows.overflows word) = differ refl first word
+  is-one a _ _ (Shows.exits _ _ _) (Shows.exits _ _ _) = refl
+  is-one a _ _ (Shows.exits _ _ calls) (Shows.row _ f small _ others _) =
+      absurd (omega ((same-call calls others).changes, form-is f small))
+  is-one a _ _ (Shows.exits _ first _) (Shows.block _ word _) = differ refl first word
+  is-one a _ _ (Shows.exits _ first _) (Shows.claims word) = differ refl first word
+  is-one a _ _ (Shows.exits _ first _) (Shows.panics word) = differ refl first word
+  is-one a _ _ (Shows.exits _ first _) (Shows.overflows word) = differ refl first word
+  is-one a _ _ (Shows.claims _) (Shows.claims _) = refl
+  is-one a _ _ (Shows.claims first) (Shows.block _ word _) = differ refl first word
+  is-one a _ _ (Shows.claims first) (Shows.row _ _ _ word _ _) = differ refl first word
+  is-one a _ _ (Shows.claims first) (Shows.exits _ word _) = differ refl first word
+  is-one a _ _ (Shows.claims first) (Shows.panics word) = differ refl first word
+  is-one a _ _ (Shows.claims first) (Shows.overflows word) = differ refl first word
+  is-one a _ _ (Shows.panics _) (Shows.panics _) = refl
+  is-one a _ _ (Shows.panics first) (Shows.block _ word _) = differ refl first word
+  is-one a _ _ (Shows.panics first) (Shows.row _ _ _ word _ _) = differ refl first word
+  is-one a _ _ (Shows.panics first) (Shows.exits _ word _) = differ refl first word
+  is-one a _ _ (Shows.panics first) (Shows.claims word) = differ refl first word
+  is-one a _ _ (Shows.panics first) (Shows.overflows word) = differ refl first word
+  is-one a _ _ (Shows.overflows _) (Shows.overflows _) = refl
+  is-one a _ _ (Shows.overflows first) (Shows.block _ word _) = differ refl first word
+  is-one a _ _ (Shows.overflows first) (Shows.row _ _ _ word _ _) = differ refl first word
+  is-one a _ _ (Shows.overflows first) (Shows.exits _ word _) = differ refl first word
+  is-one a _ _ (Shows.overflows first) (Shows.claims word) = differ refl first word
+  is-one a _ _ (Shows.overflows first) (Shows.panics word) = differ refl first word

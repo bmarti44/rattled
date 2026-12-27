@@ -1,0 +1,666 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The start on macOS prepares the program.** From the copied arguments, the process calls `main` with a stack, the
+-- settings, the pointers and the tables in place, or it gives up. It joins `Preparing`, which follows the code,
+-- `MakingTables`, and the shared proof that memory then holds MIR's first memory.
+
+from Arm64.State use Registers
+from MacosProcess.Theorem use largest_stack, stack_size_at
+from Prim use grind_qf, omega
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.arm64_linking.specs.Lemmas.Tables use image_in, setting_at, symbols_in
+use Rattle.arm64_linking.specs.Mapped as Layout
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Assembler use Fragment, Is, Placement, RefersToSymbol, ◌▹◌
+from Rattle.assembler.specs.Follows use AllPass, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Site
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use Call, Mov, Rax, Rdi, Reg
+from Rattle.link.specs.Memory use rights_of
+from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.linked.specs.Statics use HoldsStatics
+from Rattle.macos_hosted.specs.Kernel use Claim, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_hosted.specs.Start use stack_start
+from Rattle.macos_join.specs.Lemmas.Backed use
+    Fits, IsBacked, IsClaimed, Place, base_abi, base_host, build_at, cached, claimed_pages, code-image-has, code_image,
+    host_at, image-cases, is-host, layouts, least_size, loaded_first, written_first
+use Rattle.macos_join.specs.Lemmas.Following as Following
+from Rattle.macos_join.specs.Lemmas.Launching use CallsMainBy, claim-ends
+from Rattle.macos_join.specs.Lemmas.MakingTables use makes_tables
+from Rattle.macos_join.specs.Lemmas.Matched use first-holds, first-is-fixed, room_first, written-loaded
+from Rattle.macos_join.specs.Lemmas.Placing use IsAsked, IsBlockOf
+use Rattle.macos_join.specs.Lemmas.Preparing as Preparing
+from Rattle.macos_join.specs.Lemmas.Preparing use is-cut, picked_size
+from Rattle.macos_join.specs.Lemmas.Regions use region_size_for
+from Rattle.macos_join.specs.Lemmas.Relation use program_chip
+use Rattle.macos_join.specs.Lemmas.Routines as Routines
+from Rattle.macos_join.specs.Lemmas.Routines use CallThere, HasRoutines, at_of, spot_of
+from Rattle.macos_join.specs.Lemmas.SameCode use same-word
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, Own, macos_has_kernel
+use Rattle.macos_loaded.specs.Lemmas.OfArm64 as OfArm64
+use Rattle.macos_loaded.specs.Lemmas.Claimed as Claimed
+from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
+from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, mapped_of, stack_is_beyond
+from Rattle.macos_loaded.specs.Lemmas.Started use is_same_image
+use Rattle.macos_loaded.specs.Lemmas.Statics as Statics
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use bounds_symbol
+from Rattle.runtime.specs.Launch use RunsProgram
+from Rattle.runtime.specs.Routines use FillsTables
+from Rattle.runtime_routines.specs.Lemmas.Bounds use with_bounds
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At, HoldsImage
+from Rattle.runtime_routines.specs.Lemmas.Early use CanRunTables
+from Rattle.runtime_routines.specs.Lemmas.Filled use
+    Entry, Space, filled_in, launched_ram, load_address, main_region
+from Rattle.runtime_routines.specs.Lemmas.MainThread use calls_main, main_begins
+from Rattle.runtime_routines.specs.Lemmas.Memory.Finished use IsFinished
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory use has_first_memory
+from Rattle.runtime_routines.specs.Lemmas.Memory.Holes use entry_for
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, all_entries, bounds_range, cache_range, has_entries_for, image_end, image_of, in_an_item, input_places,
+    is_fixed, is_from_file, is_in_item, is_not_bounds, item_is_inside, items, linked_of, may_be_written, owns_bounds,
+    owns_settings, settings_range, slots_range
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use
+    IsHostOf, IsPartOf, file_is_below, has_byte_too, is_in_some_item, is_loaded, settings_pass, tables_are_given
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace, prepared_ram
+from Rattle.runtime_routines.specs.Lemmas.Memory.Statics use HasStatics
+from Rattle.runtime_routines.specs.Lemmas.Regions use IsOnStack, Stack
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use abi_for, symbol_in
+from Rattle.x64_refinement.specs.Linking use Linking, cache_of
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use all_statics
+from RattleBehavior.Proofs.Statics use holding
+from RattleDenotation.Operations use call
+from RattleFunction.Cache use Cache, Updates
+from RattleFunction.Processor use Cpu, Image, Routine, in_cache
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Options use bind, is_some
+from RattleLanguage.Syntax use FunctionId, Static, Ty, u8
+from RattleLanguage.Types use scalar
+from RattleLinuxInputs.Inputs use input_statics
+from RattleMachine.Statics use Placement as StaticPlacement, initial_memory
+from RattleMemory.Result use undefined
+from RattleTables.Stored use Tables
+from RattleThreads.Machine use Host, code_bytes
+from RattleThreads.Start use HasSameCode, IsPreparedIn, Prepares
+from RattleThreads.Stubs use Begins
+from native.Bool use leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], map, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small facts
+
+-- The start's code cuts the limit lower than the specification does.
+size-fits : (limit default : ℕ)
+    → picked_size limit default ≤ cond (leb limit largest_stack) limit (min default largest_stack)
+size-fits limit default = grind_qf only tt
+
+is-exit : {n : ℕ} {it : Block} → IsBlockOf n it → n ≡ 231 → it ≡ Block.exit
+is-exit IsBlockOf.maps other = absurd (omega other)
+is-exit IsBlockOf.unmaps other = absurd (omega other)
+is-exit IsBlockOf.ignores other = absurd (omega other)
+is-exit IsBlockOf.yields other = absurd (omega other)
+is-exit IsBlockOf.limits other = absurd (omega other)
+is-exit IsBlockOf.exits _ = refl
+is-exit IsBlockOf.reports other = absurd (omega other)
+
+ends-here : {pieces : Pieces} {at : Placement} {from to : ℕ}
+    → CallThere pieces 231 at from to
+    → Own pieces 231 at from to
+ends-here {pieces} {at} {from} {to} (it, is_it, there) =
+    let own = subst (λ (block : Block). Routines.BlockThere pieces block at from to) (is-exit is_it refl) there in
+    Own.has_block IsAsked.ends own.0 own.1
+
+main-here : {pieces : Pieces} {main : Symbol} {at : Placement} {from to : ℕ}
+    → CallsMainBy main (CallThere pieces) at from to
+    → (RefersToSymbol Call main ▹ Is (Mov Rdi (Reg Rax)) ▹ Own pieces 231) at from to
+main-here {at} code = record {
+  middle = code.middle;
+  first = code.first;
+  rest = record { middle = code.rest.middle; first = code.rest.first; rest = ends-here {at = at} code.rest.rest };
+}
+
+-- What is known of the pieces holds with every image that has the same code.
+pub knows-there : {old new : Image} {linked : Linked} {pieces : Pieces}
+    → code_bytes new ≡ code_bytes old
+    → new.code ≡ old.code
+    → Knows old linked pieces
+    → Knows new linked pieces
+knows-there same_bytes same_range it = record {
+  starts = λ a piece found.
+      let (word, starts, has_word) = it.starts a piece found in
+      (word, starts, same-word (sym same_bytes) (sym same_range) has_word);
+  panics = λ a has_word aligned. it.panics a (same-word same_bytes same_range has_word) aligned;
+  overflows = it.overflows;
+}
+
+-- ## What the backend has filled in
+
+abbrev pub Cached : Type 1
+Cached = (Kind : Type 0) × Cache Kind
+
+abbrev late_in : (mapped : Mapped) (cached : Cached) → cached.0 → List Entry
+late_in mapped cached tables = map (entry_for mapped (cached.1.bytes tables)) (holes_of (items mapped))
+
+-- Memory once there are tables, whatever the backend keeps of them.
+pub record HasMade (mapped : Mapped) (source : Behavior.Source) (symbol_for : Routine → Option Symbol) (space : Space)
+    (cached : Cached) (ram : (address : ℕ) → ℕ) : Type 0 where
+  pub tables : cached.0
+  pub is_reachable : Updates cached.1 (λ _. true) cached.1.empty tables
+  pub has_cache : (address : ℕ)
+      → in_cache (image_of mapped space symbol_for) address ≡ true
+      → ram address ≡ cached.1.bytes tables address
+  pub is_finished : IsFinished mapped space (late_in mapped cached tables) ram
+  pub has_statics : HasStatics mapped source.program (cached.1.Describes tables) (late_in mapped cached tables) Unit
+
+mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
+    (code : HoldsCode source.program choices (items (mapped_of own))) (fits : FitsBackend source)
+    (statics : HoldsStatics source.program (items (mapped_of own))) {ids : List ℕ}
+    (fills : HoldsFills source.program choices.tables.needs choices.tables.has_globals statics.compiled
+      ids (holes_of (items (mapped_of own))))
+    (backed : IsBacked source (mapped_of own)) where
+  abbrev mapped : Mapped
+  mapped = mapped_of own
+
+  abbrev arm64 : (space : Space) → IsSpace mapped space → Layout.Mapped
+  arm64 _ is_space = Statics.own (is_same_image own) is_space source choices code fits statics fills
+
+  abbrev linking : (space : Space) → IsSpace mapped space → Linking
+  linking _ is_space = Statics.linking (is_same_image own) is_space source choices code fits statics fills
+
+  abbrev cached_at : (space : Space) → IsSpace mapped space → Cached
+  cached_at space is_space = (backed.interface.Tables, backed.cache space is_space)
+
+  -- **`backed` is ARM64's.** For the instance in `ByArm64`, both of these are `refl`.
+  pub record IsOurs : Type 1 where
+    pub same_tables : (space : Space) (is_space : IsSpace mapped space)
+        → cached_at space is_space ≡ (Tables, cache_of (linking space is_space))
+    pub same_image : (space : Space) (is_space : IsSpace mapped space)
+        → backed.image space is_space ≡ image_in choices (arm64 space is_space)
+
+  -- ## Where things are
+
+  abbrev probe : ℕ
+  probe = stack_start own.first
+
+  abbrev top : ℕ
+  top = claimed_top own.copied.list
+
+  abbrev limit : ℕ
+  limit = own.first.stack_limit.0
+
+  abbrev room : Range
+  room = room_first own
+
+  abbrev reserve : ℕ
+  reserve = reserved_stack source.program
+
+  abbrev symbol_for : Routine → Option Symbol
+  symbol_for = symbol_in backed.interface
+
+  abbrev image : Image
+  image = code_image mapped symbol_for
+
+  -- The image, then the table of macOS's functions, then dyld's stack.
+  is-apart : (image_end mapped + 16384 ≤ probe) × (probe ≤ top - 16) × (top ≤ own.copied.list)
+  is-apart = (stack_is_beyond own, omega only (copy_is_placed own), omega only (copy_is_placed own))
+
+  below-stack : (a : ℕ) → a < image_end mapped + 16384
+      → (in_range mapped.also_written a ≡ false) × (a < probe)
+  below-stack a below = (grind_qf only (below, is-apart), omega only (below, is-apart))
+
+  file-loaded : (a : ℕ) → is_from_file mapped a ≡ true → loaded_first mapped a ≡ true
+  file-loaded a found = grind_qf only (found, below-stack a (omega only (file_is_below mapped a found)))
+
+  item-written : (a : ℕ)
+      → in_an_item mapped (λ it. (rights_of it).may_write) a ≡ true
+      → written_first mapped a ≡ true
+  item-written a found =
+      let from_file : is_from_file mapped a ≡ true =
+        grind_qf only (is_in_some_item mapped (λ it. (rights_of it).may_write) a found) in
+      grind_qf only (found, below-stack a (omega only (file_is_below mapped a from_file)))
+
+  settings-written : AllPass (written_first mapped) (settings_range mapped)
+  settings-written = record {
+    each = λ a above below. item-written a
+        (is_in_item mapped (λ it. (rights_of it).may_write)
+          (owns_settings mapped a (grind_qf only (above, below)))
+          (ap (λ it. (rights_of it).may_write) mapped.has_settings.1.1));
+    is_low = (settings_pass mapped).1.is_low;
+  }
+
+  bounds-written : AllPass (written_first mapped) (bounds_range mapped)
+  bounds-written =
+      let written : (a : ℕ) → in_range (bounds_range mapped) a ≡ true → written_first mapped a ≡ true =
+        λ a inside. item-written a
+          (is_in_item mapped (λ it. (rights_of it).may_write) (owns_bounds mapped a inside)
+            (ap (λ it. (rights_of it).may_write) mapped.input_bounds.2.1)) in
+      let start = (bounds_range mapped).start in
+      let last = (owns_bounds mapped (start + 47) (grind_qf only tt)).is_inside in
+      record {
+        each = λ a above below. written a (grind_qf only (above, below));
+        is_low = omega only
+            (last, (item_is_inside mapped mapped.input_bounds.1).1, is-apart, own.starts.dyld_stack);
+      }
+
+  -- Where the image has a byte, macOS's loader put it, and the start doesn't change it.
+  image-placed : (a x : ℕ) → image.bytes a ≡ some x → a < image_end mapped + 16384
+  image-placed a x found = elim (image-cases mapped a x found) [
+    | inl (inside, _) ↦
+        grind_qf only (inside, own.loaded.image.has_text.is_in_range, own.loaded.image.has_bounds.has_locals)
+    | inr (inside, _) ↦ grind_qf only inside
+  ]
+
+  mod _ (ours : IsOurs) {wanted : ℕ → Bool} {has_clock : Bool} {main : Symbol} {default : ℕ}
+      (routines : HasRoutines (linked_of mapped) wanted has_clock main default own.can_start.tables reserve
+        (FillsTables ids (holes_of (items mapped))))
+      (is_at : own.process.registers.pc ≡ routines.start.meets.rest.middle)
+      (config : source.config.stack_size ≡ stack_size_at own.launch default)
+      (has_inputs : source.config.inputs ≡ some mapped.inputs)
+      (allows : Fits source mapped)
+      (is_sound : (placement : StaticPlacement source.program.declarations.target)
+        → ¬ (initial_memory (Behavior.as_loaded source.config source.program) placement ≡ undefined))
+      (way : ℕ) (id : FunctionId)
+      (is_main : source.main ≡ call (record { id = id; generic_args = [] }) [] (scalar (Ty.int u8)))
+      (has_entry : backed.interface.way_in (record { id = id; generic_args = [] }) way ≡ some main) where
+    abbrev Fills : Fragment
+    Fills = FillsTables ids (holes_of (items mapped))
+
+    abbrev pieces : Pieces
+    pieces = Following.pieces own backed routines
+
+    abbrev there : Routines.ArePieces routines (code-image-has mapped symbol_for)
+        (Following.functions own backed) (Following.row-functions own backed) room
+    there =
+        Routines.are-pieces routines (code-image-has mapped symbol_for) (Following.functions own backed)
+          (Following.row-functions own backed) room
+
+    abbrev the_claim : Claim
+    the_claim =
+        Routines.the_claim routines (code-image-has mapped symbol_for) (Following.functions own backed)
+          (Following.row-functions own backed) room
+
+    abbrev at : Placement
+    at = at_of (spot_of routines.start)
+
+    abbrev host : Host (processor_of program_chip (base_abi backed pieces limit room))
+    host = base_host backed pieces limit room
+
+    abbrev tables_at : ℕ
+    tables_at = end_of (slots_range mapped)
+
+    abbrev Placed : Type 0
+    Placed =
+        Preparing.Placed pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+          own.can_start.tables reserve the_claim tables_at probe top
+
+    abbrev space_in : Placed → Space
+    space_in it = Claimed.claimed_space own (picked_size limit default) it.told it.on_stack
+
+    abbrev pages : Range
+    pages = range (probe + 16384) (top - (probe + 16384))
+
+    abbrev beside : Range
+    beside = range (top - 16) 16
+
+    abbrev first_stack : Stack
+    first_stack =
+        Preparing.first_stack pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+          own.can_start.tables reserve the_claim tables_at probe top
+
+    abbrev Then : Range → Cpu arm64_program.Registers → Type 0
+    Then = IsPreparedIn host (layouts backed pieces limit room)
+
+    abbrev first : Registers
+    first = own.process.registers
+
+    -- ## The code
+
+    abbrev program :
+        RunsProgram has_clock main default own.can_start.tables (pos reserve) Fills at
+          routines.start.meets.rest.rest.middle routines.start.to
+    program = routines.start.meets.rest.rest.rest
+
+    can-prepare :
+        Preparing.CanPrepare pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+          own.can_start.tables reserve the_claim tables_at probe top first own.process.bytes
+    can-prepare = record {
+      has_code = code-image-has mapped symbol_for;
+      knows = there.knows;
+      holds_image = (own.copied.holds_bytes, first-holds own {abi = base_abi backed pieces limit room} symbol_for pieces);
+      image_is_fixed = first-is-fixed own {abi = base_abi backed pieces limit room} symbol_for pieces;
+      may_read = record {
+        each = λ a above below. written-loaded own a (settings-written.each a above below);
+        is_low = settings-written.is_low;
+      };
+      may_write = settings-written;
+      may_record = bounds-written;
+      has_places = (omega only, omega only (mapped.program.has_bounds.is_above_null,
+          mapped.program.has_bounds.last (Symbols.Runtime Runtime.Settings) refl));
+      has_room = (refl, omega only is-apart, omega only own.starts.dyld_stack,
+          omega only (is-apart, own.copied.has_room, own.starts.dyld_stack, copy_is_placed own),
+          omega only (is-apart, copy_is_placed own));
+      failed = program.label;
+      is_claim = (refl, omega only is-apart, refl, refl);
+      to = routines.start.to;
+      code = subst⁻¹
+          (λ pc.
+            Preparing.PreparesBy pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+              own.can_start.tables reserve the_claim tables_at probe top program.label at pc routines.start.to)
+          is_at
+          (record {
+            middle = _;
+            first = routines.start.meets.rest.rest.first;
+            rest = record {
+              middle = _;
+              first = there.start.size;
+              rest = record {
+                middle = program.code.rest.middle;
+                first = (there.start.claim,
+                  claim-ends {at = at} (code-image-has mapped symbol_for) (Following.functions own backed)
+                    {has_clock = has_clock} {main = main} {stack = default} {tables = own.can_start.tables} {reserve = reserve}
+                    {Fills = Fills} program routines.is_small room);
+                rest = record {
+                  middle = _;
+                  first = program.code.rest.rest.first;
+                  rest = record {
+                    middle = _;
+                    first = there.start.runs_main;
+                    rest = program.code.rest.rest.rest.rest;
+                  };
+                };
+              };
+            };
+          });
+      has_probe = own.copied.has_stack;
+      entries = all_entries mapped;
+      listed = λ ram same.
+          has_entries_for mapped (loaded_first mapped) (written_first mapped)
+            (λ a inside. file-loaded a (grind_qf only inside)) item-written ram
+            λ a inside.
+              let no_setting : ¬ (in_range (settings_range mapped) a ≡ true) = λ also.
+                grind_qf only (inside, (owns_settings mapped a also).is_inside,
+                  (item_is_inside mapped mapped.has_settings.0).0) in
+              same a (file-loaded a (grind_qf only inside)) (grind_qf only no_setting)
+                (is_not_bounds mapped a λ owns.
+                  grind_qf only (inside, owns.is_inside, (item_is_inside mapped owns.is_item).0));
+    }
+
+    -- ## The place
+
+    is-claimed : (placed : Placed) → IsClaimed source mapped (space_in placed)
+    is-claimed placed =
+        let size = picked_size limit default in
+        let cut = is-cut limit default in
+        let bytes : (a : ℕ) → in_range (space_in placed).stack a ≡ true → placed.on_stack a < 256 =
+          λ a inside. (placed.is_free a (grind_qf only (inside, placed.leaves))).1 in
+        let same : limit ≡ own.launch.stack_limit.0 = ap (λ (it : ℕ × ℕ). it.0) own.starts.has_limit in
+        record {
+          is_space = Claimed.is_space own size placed.told placed.on_stack reserve placed.leaves cut bytes;
+          has_size =
+              subst⁻¹ (λ (most : ℕ). size ≤ most) config
+                (subst (λ (asked : ℕ). size ≤ cond (leb asked largest_stack) asked (min default largest_stack)) same
+                  (size-fits limit default));
+          has_room = (Claimed.has_room own size placed.told placed.on_stack reserve placed.leaves cut bytes).0;
+          ends = (omega only placed.leaves, refl);
+        }
+
+    abbrev place_of : Placed → Place backed pieces limit room
+    place_of placed = (space_in placed, is-claimed placed)
+
+    same-pages : (placed : Placed) → claimed_pages backed pieces limit room (place_of placed) ≡ pages
+    same-pages placed = ap (range (probe + 16384)) (omega only placed.leaves)
+
+    abbrev Made : (space : Space) → (ram : (address : ℕ) → ℕ) → Type 0
+    Made space ram =
+        (claimed : IsClaimed source mapped space)
+        × HasMade mapped source symbol_for space (cached_at space claimed.is_space) ram
+
+    -- ## The tables
+
+    mod _ (placed : Placed) where
+      abbrev space : Space
+      space = space_in placed
+
+      abbrev is_space : IsSpace mapped space
+      is_space = (is-claimed placed).is_space
+
+      abbrev own_arm64 : Layout.Mapped
+      own_arm64 = arm64 space is_space
+
+      abbrev build_host :
+          Host
+            (processor_of program_chip
+              (abi_for program_chip (cached source mapped backed.interface (backed.cache space is_space))))
+      build_host = host_at backed pieces limit room (place_of placed)
+
+      abbrev region_size : (asked : ℕ) → ℕ
+      region_size = region_size_for space.stack_size (least_size source mapped)
+
+      host-is : IsHostOf mapped space symbol_for build_host
+      host-is = is-host backed pieces limit room allows (place_of placed)
+
+      own-is-part : IsPartOf (image_of mapped space symbol_for) (image_in choices own_arm64)
+      own-is-part =
+          OfArm64.is_part (is_same_image own) is_space choices.tables.copies symbol_for (symbols_in choices own_arm64)
+
+      -- What a compiled function needs of the image lies in the file.
+      image-in-file : (a : ℕ) → is_some ((image_in choices own_arm64).bytes a) ≡ true → is_from_file mapped a ≡ true
+      image-in-file a found =
+          let shared : is_some ((image_of mapped space symbol_for).bytes a) ≡ true = has_byte_too own-is-part a found in
+          let in_settings : in_range (settings_range mapped) a ≡ true → in_an_item mapped (λ _. true) a ≡ true =
+            λ inside. is_in_item mapped (λ _. true) (owns_settings mapped a inside) refl in
+          grind_qf only (shared, is_in_some_item mapped is_fixed a, in_settings)
+
+      cache-in-file : (a : ℕ) → in_cache (image_in choices own_arm64) a ≡ true
+          → (is_from_file mapped a ≡ true) × (written_first mapped a ≡ true)
+      cache-in-file a inside =
+          let cases : (in_range (cache_range mapped) a ≡ true) ⊎ (in_range (range space.start space.table_size) a ≡ true) =
+            grind_qf only (inside, own-is-part.same_cache a) in
+          elim cases [
+            | inl here ↦
+                let from_file : is_from_file mapped a ≡ true = grind_qf only here in
+                (from_file, grind_qf only (here, below-stack a (omega only (file_is_below mapped a from_file))))
+            | inr here ↦
+                let given = (tables_are_given mapped space symbol_for build_host region_size source is_space a here).0 in
+                (grind_qf only (is_in_some_item mapped (λ it. (rights_of it).may_write) a given), item-written a given)
+          ]
+
+      can-run : CanRunTables host pages
+          (setting_at source choices own_arm64 (main_region (linked_of mapped) space))
+      unfolding bind
+      can-run = record {
+        same_code =
+            subst (λ (it : Image). HasSameCode (processor_of program_chip (base_abi backed pieces limit room)) host.image it)
+              (ours.same_image space is_space)
+              ((layouts backed pieces limit room).has_same_code (place_of placed));
+        overflows = λ registers is_there.
+            let same : (linked_of mapped).address (Symbols.Runtime Runtime.Overflow) ≡ registers.pc =
+              sym (OfArm64.same_address (is_same_image own) (Symbols.Runtime Runtime.Overflow))
+              ∙ some-injective _ _ is_there in
+            (macos_has_kernel {abi = base_abi backed pieces limit room} pieces there.knows).overflows registers (sym same);
+        has_image = λ a found. file-loaded a (image-in-file a found);
+        has_cache = λ a inside.
+            let (from_file, written) = cache-in-file a inside in (file-loaded a from_file, written);
+        has_stack = λ a inside. grind_qf only (inside, placed.leaves);
+      }
+
+      is-fixed : (a n : ℕ)
+          → host.image.bytes a ≡ some n
+          → (host.is_loaded a ≡ true) × (may_be_written mapped a ≡ false) × (in_range space.stack a ≡ false)
+      is-fixed a n found =
+          let below = below-stack a (image-placed a n found) in
+          let rights = first-is-fixed own {abi = base_abi backed pieces limit room} symbol_for pieces a n found in
+          (rights.0, grind_qf only (rights.1, below.0), grind_qf only below.1)
+
+      is-beside : (a : ℕ) → in_range beside a ≡ true
+          → (in_range mapped.also_written a && not (in_range mapped.first_stack a) ≡ true)
+            × (is_some ((image_in choices own_arm64).bytes a) ≡ false)
+            × (in_cache (image_in choices own_arm64) a ≡ false)
+      is-beside a inside =
+          let above : image_end mapped ≤ a = grind_qf only (inside, is-apart) in
+          let not_in_file : ¬ (is_from_file mapped a ≡ true) =
+            λ found. omega only (above, file_is_below mapped a found) in
+          let not_in_cache : ¬ (in_cache (image_in choices own_arm64) a ≡ true) =
+            λ found. not_in_file (cache-in-file a found).0 in
+          (grind_qf only (inside, copy_is_placed own),
+            grind_qf only (image-in-file a, not_in_file),
+            grind_qf only not_in_cache)
+
+      -- The code recorded where the copy is.
+      same-bounds : Preparing.recorded (core_of arm64_program (record { registers = first; bytes = own.process.bytes }))
+          ≡ input_places mapped
+      same-bounds =
+          let copied = own.copied in
+          let arguments = own.launch.arguments in
+          let environment = own.launch.environment in
+          let placed_at = bounds_are_placed copied.texts copied.list arguments environment in
+          let is_start : copied.texts ≡ (input_places mapped).start = omega only in
+          let is_argv : copied.list ≡ (input_places mapped).argv = omega only in
+          λ i. record {
+            start = (copied.has_start ∙ is_start) i;
+            middle = copied.has_middle i;
+            end = (copied.has_end ∙ sym placed_at.1) i;
+            argv = (copied.has_argv ∙ is_argv) i;
+            envp = (copied.has_envp ∙ ap (λ (count : ℕ). copied.list + 8 * count) (sym (list_length 0 arguments))) i;
+            after_envp = (copied.has_after_envp ∙ copied.are_texts ∙ sym placed_at.0) i;
+          }
+
+      is-prepared-ram : (a : ℕ)
+          → filled_in (load_address (linked_of mapped)) (all_entries mapped)
+              (launched_ram (linked_of mapped) space
+                (with_bounds ((linked_of mapped).address bounds_symbol)
+                  (Preparing.recorded (core_of arm64_program (record { registers = first; bytes = own.process.bytes })))
+                  own.process.bytes))
+              a
+            ≡ prepared_ram mapped space a
+      is-prepared-ram a =
+          let is_base : load_address (linked_of mapped) ≡ mapped.program.base =
+            omega only mapped.program.has_bounds.first in
+          λ i.
+            filled_in (is_base i) (all_entries mapped)
+              (launched_ram (linked_of mapped) space
+                (with_bounds ((linked_of mapped).address bounds_symbol) (same-bounds i) own.process.bytes))
+              a
+
+      fills-tables : (from to : ℕ) (s : Core)
+          → Fills at from to
+          → IsOnStack (linked_of mapped) first_stack s
+          → HoldsImage image s.bytes
+          → Preparing.IsReady pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+              own.can_start.tables reserve the_claim tables_at probe top can-prepare placed s.bytes
+          → ((t : Core)
+            → IsOnStack (linked_of mapped) first_stack t
+            → HoldsImage image t.bytes
+            → Made space t.bytes
+            → At arm64_program (Prepares host Then (some pages)) to t)
+          → At arm64_program (Prepares host Then (some pages)) from s
+      unfolding can-prepare
+      fills-tables from to s there on_stack has_image ready rest =
+          makes_tables (is_same_image own) is_space source choices code fits statics fills symbol_for build_host region_size
+            host-is (ours.same_image space is_space) can-run Then is-fixed
+            (λ a inside. grind_qf only (inside, placed.leaves))
+            (λ a inside. grind_qf only (inside, placed.leaves)) beside is-beside first_stack (refl, refl, refl) at refl
+            (code-image-has mapped symbol_for) from to s there on_stack has_image
+            (λ a outside. ready a outside ∙ is-prepared-ram a)
+            λ t still_on still_image it.
+              let has : HasMade mapped source symbol_for space (Tables, cache_of (linking space is_space)) t.bytes = record {
+                tables = it.tables;
+                is_reachable = it.is_reachable;
+                has_cache = it.has_cache;
+                is_finished = it.is_finished;
+                has_statics =
+                    Statics.statics_are_held (is_same_image own) is_space source choices code fits statics fills it.tables
+                      it.is_reachable it.are_started;
+              } in
+              rest t still_on still_image
+                (is-claimed placed,
+                  subst⁻¹ (λ (kept : Cached). HasMade mapped source symbol_for space kept t.bytes)
+                    (ours.same_tables space is_space) has)
+
+      -- ## The call of `main`
+
+      is-prepared : (registers : Registers) (now : (address : ℕ) → ℕ) (to : ℕ)
+          → CallsMainBy main (CallThere pieces) at registers.pc to
+          → IsOnStack (linked_of mapped) first_stack
+              (core_of arm64_program (record { registers = registers; bytes = now }))
+          → HoldsImage image now
+          → Made space now
+          → Then pages (record { registers = registers; bytes = now })
+      is-prepared registers now to calls on_stack has_image (claimed, made) =
+          let place : Place backed pieces limit room = (space, claimed) in
+          let cache = backed.cache space claimed.is_space in
+          let interface = cached source mapped backed.interface cache in
+          let build = build_at backed pieces limit room place in
+          let linked = linked_of mapped in
+          let region = main_region linked space in
+          let held = made.has_statics in
+          let same_statics : all_statics source.config.inputs source.program.statics
+              ≡ source.program.statics ++ input_statics mapped.inputs =
+            λ i. all_statics (has_inputs i) source.program.statics in
+          let (memory, is_initial, is_first) =
+            has_first_memory mapped (cache.Describes made.tables) space (late_in mapped (cached_at space claimed.is_space) made.tables)
+              Unit now source.program held.placement held.is_placed backed.is_for_target held.each
+              (Statics.are_distinct (is_same_image own) claimed.is_space source choices code fits statics fills)
+              (subst
+                (λ (statics : List Static). ¬ (initial_memory (holding source.program statics) held.placement ≡ undefined))
+                same_statics (is_sound held.placement)) in
+          let is_host = is-host backed pieces limit room allows place in
+          let loaded =
+            is_loaded mapped space symbol_for build.host build.region_size source is_host claimed.is_space
+              (claimed.has_room, grind_qf only claimed.ends) memory made.tables made.is_finished
+              (λ a inside. made.has_cache a (sym (is_host.has_image.same_cache a) ∙ inside)) tt is_first in
+          let same = (layouts backed pieces limit room).has_same_code place in
+          let knows : Knows build.host.image linked pieces =
+            knows-there same.bytes (backed.same_range space claimed.is_space) there.knows in
+          let kernel =
+            macos_has_kernel {abi = abi_for program_chip interface} {image = build.host.image} {linked = linked} pieces
+              knows in
+          let site : Site = record {
+            image = build.host.image;
+            at = at;
+            has_code = λ a n found.
+                let in_image = code-image-has mapped symbol_for a n found in
+                grind_qf only (in_image, ap (λ (bytes : (address : ℕ) → Option ℕ). bytes a) same.bytes,
+                  ap (λ (part : Range). in_range part a) (backed.same_range space claimed.is_space));
+          } in
+          let cpu : Cpu arm64_program.Registers = record { registers = registers; bytes = now } in
+          let begins =
+            main_begins arm64_program interface linked build arm64_follows kernel backed.is_for_target refl
+              (λ routine _ has. backed.has_entry space claimed.is_space routine has)
+              way id main (record { memory = memory; tables = made.tables }) cpu region has_entry
+              ((omega only claimed.has_room, omega only (claimed.is_space.is_inside, claimed.has_room)),
+                omega only (is-apart, placed.leaves))
+              λ readable writable may_write.
+                calls_main site main
+                  (λ at scratch from to words s has_code is_call names.
+                    kernel.calls at scratch 231 from to words s has_code is_call kernel.always_asks.2 names)
+                  (main-here {at = at} calls) readable writable (core_of arm64_program cpu) first_stack on_stack
+                  may_write in
+          (place, same-pages placed, held.placement, memory,
+            ap (λ (statics : List Static). initial_memory (holding source.program statics) held.placement) same_statics
+              ∙ is_initial,
+            (made.tables, made.is_reachable, loaded,
+              subst⁻¹
+                (λ first. Begins build 0 region (record { memory = memory; tables = made.tables }) first cpu)
+                is_main begins))
+
+    -- **The start prepares the program.** This is what `RuntimeDoes.prepares` asks for.
+    pub prepares-program :
+        Prepares (base_host backed pieces limit room) (IsPreparedIn host (layouts backed pieces limit room)) none
+          (record { registers = own.process.registers; bytes = own.process.bytes })
+    prepares-program =
+        Preparing.prepares pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+          own.can_start.tables reserve the_claim tables_at probe top can-prepare Then Made fills-tables is-prepared

@@ -1,0 +1,73 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the program's own instructions and the runtime's pieces owe, so that a process follows threads' machine.
+
+from MacosProcess.Process use Callee, Process, Step
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Simulates
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, matches-stands, program_chip
+from Rattle.macos_join.specs.Lemmas.Runs use Underway, nothing
+from RattleInstances.Behavior use Source
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use Host, Label, Process as Middle
+from RattleThreads.Runs use FollowsSource, LooksLike, ProcessSteps
+from std.Bool use false
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+mod _ {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (bound : (address : ℕ) → Option Callee)
+    (first : Middle (processor_of program_chip abi)) where
+  -- Where the two match and `Asks` holds of the service that starts here, any step of the process keeps threads' machine
+  -- beside it.
+  abbrev pub FollowsWhere : (Asks : Option Service → Type 0) → Type 0
+  FollowsWhere Asks =
+      (labels : List Label) (now : Middle (processor_of program_chip abi)) (p q : Process)
+      → ProcessSteps host first labels now
+      → Matches host bound now p
+      → Asks (host.kernel.service_at p.registers)
+      → Step p q
+      → q.killed ≡ false
+      → Advances host (Matches host bound) now q
+
+  -- For an instruction of the program's own.
+  abbrev pub InstructionsFollow : Type 0
+  InstructionsFollow = FollowsWhere λ asked. asked ≡ none
+
+  -- **All that the pieces owe.** A proof of it has `FollowsSource.is_sound` for each state that threads' machine reaches from
+  -- `first`: the steps to `now` are here, and the piece adds its own.
+  abbrev pub PiecesFollow : Type 0
+  PiecesFollow = FollowsWhere λ asked. (service : Service) × (asked ≡ some service)
+
+  pub all-follow : InstructionsFollow → PiecesFollow → Simulates host (Matches host bound) first
+  all-follow instructions pieces = record {
+    stands = matches-stands;
+    moves = λ before is step alive. by_service before is step alive _ refl;
+  }
+    where
+      by_service : {labels : List Label} {now : Middle (processor_of program_chip abi)} {p q : Process}
+          → ProcessSteps host first labels now
+          → Matches host bound now p
+          → Step p q
+          → q.killed ≡ false
+          → (asked : Option Service) → host.kernel.service_at p.registers ≡ asked
+          → Advances host (Matches host bound) now q
+      by_service before is step alive none same = instructions _ _ _ _ before is same step alive
+      by_service before is step alive (some service) same = pieces _ _ _ _ before is (service, same) step alive
+
+  abbrev pub underway : {source : Source}
+      → FollowsSource host source first
+      → LooksLike first nothing
+      → InstructionsFollow
+      → PiecesFollow
+      → Underway {processor = processor_of program_chip abi} source
+  underway follows quiet instructions pieces = record {
+    host = host;
+    Matched = Matches host bound;
+    first = first;
+    follows = follows;
+    simulates = all-follow instructions pieces;
+    shows_nothing = quiet;
+  }

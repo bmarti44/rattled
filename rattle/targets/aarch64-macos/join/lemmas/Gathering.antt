@@ -1,0 +1,67 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- All the calls in a routine's code. The kernel of threads' machine knows only the pieces on a list, so the list is made
+-- from the code first. Then the same code is there with anything in the place of its calls that holds of each one found,
+-- such as that it's on the list.
+
+-- `Index` names the calls: by their number, or by the block that each is. `Code` is what the runtime has for each, and
+-- `Meant` says what is known of the calls that this routine has.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, Label, Placement, WithLabel, ◌▹◌
+from RattleLemmas.Proofs.Quantifiers use Contains-append_left, Contains-append_right, Contains-head
+from RattleLemmas.Quantifiers use Contains
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- A call where it lies.
+pub record Found {Index : Type 0} (Code : Index → Fragment) (Meant : Index → Type 0) (at : Placement) : Type 0 where
+  pub index : Index
+  pub is_meant : Meant index
+  pub from : ℕ
+  pub to : ℕ
+  pub code : Code index at from to
+
+-- A routine's code, whatever its calls are.
+abbrev pub Routine : (Index : Type 0) → Type 1
+Routine Index = (Own : Index → Fragment) → Fragment
+
+abbrev pub Gathers : {Index : Type 0} → (Code : Index → Fragment) → (Meant : Index → Type 0) → Routine Index → Type 1
+Gathers {Index} Code Meant R =
+    (at : Placement) (from to : ℕ)
+    → R Code at from to
+    → (found : List (Found Code Meant at))
+      × ((Own : Index → Fragment)
+        → ((it : Found Code Meant at) → Contains found it → Own it.index at it.from it.to)
+        → R Own at from to)
+
+mod _ {Index : Type 0} {Code : Index → Fragment} {Meant : Index → Type 0} where
+  pub gathers-call : (index : Index) → Meant index → Gathers Code Meant (λ Own. Own index)
+  gathers-call index is_meant at from to code =
+      let it : Found Code Meant at = record { index = index; is_meant = is_meant; from = from; to = to; code = code } in
+      (it ∷ [], λ Own has. has it (Contains-head it []))
+
+  -- Code without a call.
+  pub gathers-none : (fragment : Fragment) → Gathers Code Meant (λ _. fragment)
+  gathers-none fragment at from to code = ([], λ _ _. code)
+
+  pub gathers-then : {R S : Routine Index} → Gathers Code Meant R → Gathers Code Meant S → Gathers Code Meant (λ Own. R Own ▹ S Own)
+  gathers-then one two at from to code =
+      let (found, again) = one at from code.middle code.first in
+      let (more, others) = two at code.middle to code.rest in
+      (found ++ more, λ Own has. record {
+        middle = code.middle;
+        first = again Own λ it listed. has it (Contains-append_left found more it listed);
+        rest = others Own λ it listed. has it (Contains-append_right found more it listed);
+      })
+
+  -- Past code without a call.
+  pub passing : {First : Fragment} {S : Routine Index} → Gathers Code Meant S → Gathers Code Meant (λ Own. First ▹ S Own)
+  passing {First} rest = gathers-then (gathers-none First) rest
+
+  pub gathers-label : {R : Label → Routine Index}
+      → ((label : Label) → Gathers Code Meant (R label))
+      → Gathers Code Meant (λ Own. WithLabel λ label. R label Own)
+  gathers-label inside at from to code =
+      let (found, again) = inside code.label at from to code.code in
+      (found, λ Own has. record { label = code.label; code = again Own has })

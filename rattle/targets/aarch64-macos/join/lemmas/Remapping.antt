@@ -1,0 +1,535 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The way back from the two blocks that change which pages the process has. First both machines get the same pages, or
+-- lose them, and still match with the old registers. Then `same-pages` has the rest.
+--
+-- The process's ledger grows where the function returns, and threads' machine has to have counted by then. So for each of
+-- them there is a state in between, the steps to it, and the way from it to the end.
+
+from Arm64.Execute use Bytes
+from MacosProcess.Process use
+    Callee, Process, can_execute, can_read, can_write, in_pages, page_bytes, pages_for, unmap_pages, zeroed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use either
+from Rattle.macos_hosted.specs.Lemmas.Paging use Fresh, HasMapped, HasUnmapped, IsRefused, mapped_by, refused_by, unmapped_by
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno, or-right
+from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes
+from Rattle.macos_join.specs.Lemmas.Maps use
+    count-snoc, in-new-pages, map-execute, map-read, map-write, map-write-old, not-free-execute, not-free-read, off-pages,
+    zeroed-inside, zeroed-outside
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
+from Rattle.macos_join.specs.Lemmas.Returning use Takes, answered_in, or-left, returns, same-pages, stays-absent
+from Rattle.macos_join.specs.Lemmas.Standing use piece_readable, piece_writable, reads-image
+from Rattle.macos_join.specs.Lemmas.Through use entered
+from RattleBehavior.Budget use Resource, bytes_for
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use in_range, range
+from RattleThreads.Kernel use maps, unmaps, whole_pages
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, charged, with_task
+from RattleThreads.Runs use ProcessSteps
+from RattleTarget.Target use page_size
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+-- An address that is known after a map is new or was known.
+new-or-known : (loaded new mapped : Bool) → loaded || (new || mapped) ≡ true → (new ≡ true) ⊎ (loaded || mapped ≡ true)
+new-or-known true _ _ _ = inr refl
+new-or-known false true _ _ = inl refl
+new-or-known false false _ is = inr is
+
+-- One that is known after an unmap was known, and if it isn't loaded, the pages that went don't have it.
+pub still-known : (loaded gone mapped : Bool) → loaded || (not gone && mapped) ≡ true
+    → (loaded || mapped ≡ true) × ((loaded ≡ true) ⊎ (gone ≡ false))
+still-known true _ _ _ = (refl, inl refl)
+still-known false true _ never = absurd (false≢true never)
+still-known false false _ is = (is, inr refl)
+
+still-unknown : (loaded gone mapped : Bool) → loaded || mapped ≡ false → loaded || (not gone && mapped) ≡ false
+still-unknown true _ _ never = never
+still-unknown false true _ _ = refl
+still-unknown false false _ is = is
+
+keeps-false : (gone it : Bool) → it ≡ false → not gone && it ≡ false
+keeps-false true _ _ = refl
+keeps-false false _ is = is
+
+pub and-parts : (gone it : Bool) → not gone && it ≡ true → (gone ≡ false) × (it ≡ true)
+and-parts true _ never = absurd (false≢true never)
+and-parts false _ is = (refl, is)
+
+on-a-page : (first count page : ℕ) → in_pages first count page ≡ true → (first ≤ page) × (page < first + count)
+on-a-page first count page = go (ltb page first) (ltb page (first + count)) refl refl
+  where
+    go : (below inside : Bool) → ltb page first ≡ below → ltb page (first + count) ≡ inside
+        → (below || inside) && not below ≡ true → (first ≤ page) × (page < first + count)
+    go true true _ _ never = absurd (false≢true never)
+    go true false _ _ never = absurd (false≢true never)
+    go false false _ _ never = absurd (false≢true never)
+    go false true above inside _ = ((ltb-eq-false_iff _ _).0 above, (ltb-eq-true_iff _ _).0 inside)
+
+zeroed-bytes : (b : Bytes) (start size : ℕ) → ((c : ℕ) → b c < 256) → (c : ℕ) → zeroed b start size c < 256
+zeroed-bytes b start size are_bytes c = cond-split (ltb c start || not (ltb c (start + size)))
+    (λ off. subst (λ n. n < 256) (sym (ap (λ test. cond test (b c) 0) off)) (are_bytes c))
+    (λ on. subst (λ n. n < 256) (sym (ap (λ test. cond test (b c) 0) on)) omega)
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+    {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p) where
+  -- ## New pages
+
+  abbrev is_new : (first size a : ℕ) → Bool
+  is_new first size a = in_range (whole_pages (range (first * page_bytes) size)) a
+
+  -- Threads' machine with them.
+  abbrev granted_in : (first size : ℕ) → Middle (processor_of program_chip abi)
+  granted_in first size = record now {
+    ledger = charged now.ledger (maps size);
+    mapped = λ a. is_new first size a || now.mapped a;
+    memory = record now.memory { ram = λ a. cond (is_new first size a) 0 (now.memory.ram a) };
+  }
+
+  -- And the process.
+  abbrev with_pages : (first size : ℕ) → Process
+  with_pages first size =
+      mapped_by p first size p.registers (zeroed p.bytes (first * page_bytes) (pages_for size * page_bytes))
+
+  known-is-old : {size : ℕ} {f : Process} (fresh : Fresh size p f) (a : ℕ) → is_known host now a ≡ true
+      → in_pages fresh.first (pages_for size) (a / page_bytes) ≡ false
+  known-is-old {size} fresh a known =
+      not-free-read {pages = p.pages} {first = fresh.first} {count = pages_for size} a fresh.free (it.readable a known)
+
+  known-not-new : {size : ℕ} {f : Process} (fresh : Fresh size p f) (a : ℕ) → is_known host now a ≡ true
+      → is_new fresh.first size a ≡ false
+  known-not-new {size} fresh a known = cond-split (is_new fresh.first size a)
+      (λ new. absurd (false≢true (sym (known-is-old fresh a known) ∙ in-new-pages fresh.first size a new)))
+      (λ old. old)
+
+  -- The new pages aren't where the pieces work.
+  new-off-room : {size : ℕ} {f : Process} (fresh : Fresh size p f) (a : ℕ) → is_new fresh.first size a ≡ true
+      → (a < room_start p) ⊎ (p.registers.sp % 2 ^ 64 ≤ a)
+  new-off-room {size} fresh a new = cond-split (ltb a (room_start p))
+      (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+      (λ above. cond-split (ltb a (p.registers.sp % 2 ^ 64))
+        (λ inside.
+          let mine = it.room a ((ltb-eq-false_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 inside) in
+          absurd (false≢true (
+            sym (not-free-read {pages = p.pages} {first = fresh.first} {count = pages_for size} a fresh.free mine.1)
+            ∙ in-new-pages fresh.first size a new)))
+        (λ past. inr ((ltb-eq-false_iff _ _).0 past)))
+
+  new-bounds : (first size a : ℕ) → is_new first size a ≡ true
+      → (first * page_bytes ≤ a) × (a < first * page_bytes + pages_for size * page_bytes)
+  new-bounds first size a new =
+      let (above, below) = (and-eq-true_iff _ _).0 new in
+      ((leb-eq-true_iff _ _).0 above, omega ((ltb-eq-true_iff _ _).0 below))
+
+  -- A program maps nothing before it has claimed its stack.
+  granted-matches : (size : ℕ) {f : Process} (fresh : Fresh size p f)
+      → now.has_stack ≡ true
+      → Matches host bound (granted_in fresh.first size) (with_pages fresh.first size)
+  granted-matches size fresh has_stack =
+      let first = fresh.first in
+      let count = pages_for size in
+      let start = first * page_bytes in
+      let length = count * page_bytes in
+      let split = λ (a : ℕ) (known : is_known host (granted_in first size) a ≡ true).
+            new-or-known (host.is_loaded a) (is_new first size a) (now.mapped a) known in
+      let split_writable = λ (a : ℕ) (known : is_known_writable host (granted_in first size) a ≡ true).
+            new-or-known (host.is_loaded_writable a) (is_new first size a) (now.mapped a) known in
+      let old_byte : (a : ℕ) → is_known host now a ≡ true → zeroed p.bytes start length a ≡ p.bytes a = λ a known.
+            zeroed-outside p.bytes start length a (off-pages first count a (known-is-old fresh a known)) in
+      record {
+        ready = it.ready;
+        alone = it.alone;
+        drained = it.drained;
+        goes_on = it.goes_on;
+        none_leaving = it.none_leaving;
+        is_running = refl;
+        is_alive = it.is_alive;
+        trace = it.trace;
+        ledger = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        bytes = λ a known. cond-split (is_new first size a)
+            (λ new.
+              let (above, below) = new-bounds first size a new in
+              ap (λ test. cond test 0 (now.memory.ram a)) new ∙ sym (zeroed-inside p.bytes start length a above below))
+            (λ old.
+              let was_known : is_known host now a ≡ true = elim (split a known) [
+                    | inl new ↦ absurd (false≢true (sym old ∙ new))
+                    | inr known ↦ known
+                  ] in
+              ap (λ test. cond test 0 (now.memory.ram a)) old ∙ it.bytes a was_known ∙ sym (old_byte a was_known));
+        holds_bytes = zeroed-bytes p.bytes start length it.holds_bytes;
+        readable = λ a known. map-read p.pages first count a (elim (split a known) [
+          | inl new ↦ inl (in-new-pages first size a new)
+          | inr old ↦ inr (it.readable a old)
+        ]);
+        writable = λ a known. map-write p.pages first count a (elim (split_writable a known) [
+          | inl new ↦ inl (in-new-pages first size a new)
+          | inr old ↦ inr (it.writable a old)
+        ]);
+        writable_loaded = it.writable_loaded;
+        low = λ a known. elim (split a known) [
+          | inl new ↦ omega ((new-bounds first size a new).1, fresh.is_low)
+          | inr old ↦ it.low a old
+        ];
+        apart = λ a known. elim (split a known) [
+          | inl new ↦ fresh.not_system (a / page_bytes) (in-new-pages first size a new)
+          | inr old ↦ it.apart a old
+        ];
+        off_room = λ a known. elim (split a known) [
+          | inl new ↦ new-off-room fresh a new
+          | inr old ↦ it.off_room a old
+        ];
+        loaded_unmapped = λ a loaded.
+            ap (λ new. new || now.mapped a) (known-not-new fresh a (or-left _ _ loaded)) ∙ it.loaded_unmapped a loaded;
+        can_unmap = λ a mapped off_stack. elim (either (is_new first size a) (now.mapped a) mapped) [
+          | inl new ↦ or-left _ _ (in-new-pages first size a new)
+          | inr old ↦ or-right (in_pages first count (a / page_bytes)) _ (it.can_unmap a old off_stack)
+        ];
+        image = λ a x holds.
+            let (byte, loaded, unwritable, no_writes) = it.image a x holds in
+            let known : is_known host now a ≡ true = or-left _ _ loaded in
+            (old_byte a known ∙ byte,
+             loaded,
+             ap (λ new. host.is_loaded_writable a || (new || now.mapped a)) (known-not-new fresh a known) ∙ unwritable,
+             map-write-old p.pages first count a (known-is-old fresh a known) ∙ no_writes);
+        code = λ a inside.
+            let (runs, off_system, unbound, small) = it.code a inside in
+            (map-execute p.pages first count a
+                (not-free-execute {pages = p.pages} {first = first} {count = count} a fresh.free runs) ∙ runs,
+             off_system, unbound, small);
+        code_is_loaded = it.code_is_loaded;
+        room = λ a above below.
+            let (writes, reads, off_system) = it.room a above below in
+            (map-write p.pages first count a (inr writes), map-read p.pages first count a (inr reads), off_system);
+        deep = it.deep;
+        sp_aligned = it.sp_aligned;
+        errno_word = it.errno_word;
+        unclaimed = λ before. absurd (false≢true (sym before ∙ has_stack));
+        binds = it.binds;
+        takes_traps = it.takes_traps;
+        ignores_pipes = it.ignores_pipes;
+        limit = it.limit;
+      }
+
+  -- Threads' machine has counted the size, and has yet to answer.
+  abbrev pub charged_in : (size : ℕ) → Middle (processor_of program_chip abi)
+  charged_in size =
+      with_task (record (entered now p (maps size)) { ledger = charged now.ledger (maps size) }) 0
+        (Task.in_kernel p.registers (maps size) Phase.working)
+
+  pub reserves : (size : ℕ) → ProcessSteps host (entered now p (maps size)) (Label.other_step ∷ []) (charged_in size)
+  reserves size =
+      ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl KernelStep.reserves_pages) ProcessSteps.stays
+
+  -- Or it has refused, with this error.
+  abbrev pub refused_in : (size error : ℕ) → Middle (processor_of program_chip abi)
+  refused_in size error =
+      with_task (record (entered now p (maps size)) {
+        ledger = record (charged now.ledger (maps size)) {
+          refused_maps = λ has_size.
+              now.ledger.refused_maps has_size + cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0;
+        };
+      }) 0 (Task.in_kernel p.registers (maps size) (Phase.answered (negsuc error)))
+
+  pub refuses : (size error : ℕ)
+      → ProcessSteps host (entered now p (maps size)) (Label.other_step ∷ []) (refused_in size error)
+  refuses size error =
+      ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl (KernelStep.refuses_pages error)) ProcessSteps.stays
+
+  -- ## Pages that go
+
+  abbrev pub is_gone : (start size a : ℕ) → Bool
+  is_gone start size a = in_range (whole_pages (range start size)) a
+
+  abbrev pub removed_in : (start size : ℕ) → Middle (processor_of program_chip abi)
+  removed_in start size = record now {
+    ledger = charged now.ledger (unmaps (range start size));
+    mapped = λ a. not (is_gone start size a) && now.mapped a;
+    leaving = λ a. not (is_gone start size a) && now.leaving a;
+    stable = λ other a. not (is_gone start size a) && now.stable other a;
+  }
+
+  -- Threads' machine asks that a program unmaps only what it has mapped, and only once it has claimed its stack.
+  pub record MayGo (start size : ℕ) : Type 0 where
+    pub is_aligned : start % page_bytes ≡ 0
+    pub was_mapped : (a : ℕ) → is_gone start size a ≡ true → now.mapped a ≡ true
+    pub has_stack : now.has_stack ≡ true
+
+  mod _ {start size : ℕ} (may : MayGo start size) where
+    pub page-goes : (a : ℕ) → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ true
+        → is_gone start size a ≡ true
+    page-goes a on =
+        let (above, below) = on-a-page (start / page_bytes) (pages_for size) (a / page_bytes) on in
+        let from : start ≤ a = omega (above, may.is_aligned) in
+        let size_there = (size + (page_size - 1)) / page_size * page_size in
+        let to : a < start + size_there = omega (below, may.is_aligned) in
+        (and-eq-true_iff _ _).1 ((leb-eq-true_iff start a).1 from, (ltb-eq-true_iff a (start + size_there)).1 to)
+
+    pub loaded-stays : (a : ℕ) → host.is_loaded a ≡ true
+        → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+    loaded-stays a loaded = cond-split (in_pages (start / page_bytes) (pages_for size) (a / page_bytes))
+        (λ on. absurd (false≢true (sym (it.loaded_unmapped a loaded) ∙ may.was_mapped a (page-goes a on))))
+        (λ off. off)
+
+    pub kept-stays : (a : ℕ) → (host.is_loaded a ≡ true) ⊎ (is_gone start size a ≡ false)
+        → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+    kept-stays a (inl loaded) = loaded-stays a loaded
+    kept-stays a (inr stays) = cond-split (in_pages (start / page_bytes) (pages_for size) (a / page_bytes))
+        (λ on. absurd (false≢true (sym stays ∙ page-goes a on)))
+        (λ off. off)
+
+    pub room-stays : (a : ℕ) → room_start p ≤ a → a < p.registers.sp % 2 ^ 64
+        → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+    room-stays a above below = cond-split (in_pages (start / page_bytes) (pages_for size) (a / page_bytes))
+        (λ on.
+          elim (it.off_room a (or-right (host.is_loaded a) (now.mapped a) (may.was_mapped a (page-goes a on)))) [
+            | inl under ↦ absurd (omega (under, above))
+            | inr over ↦ absurd (omega (over, below))
+          ])
+        (λ off. off)
+
+    removed-matches : Matches host bound (removed_in start size) (unmapped_by p start size p.registers p.bytes)
+    removed-matches =
+        let first = start / page_bytes in
+        let count = pages_for size in
+        let was = λ (a : ℕ) (known : is_known host (removed_in start size) a ≡ true).
+              still-known (host.is_loaded a) (is_gone start size a) (now.mapped a) known in
+        let reads : (a : ℕ) → in_pages first count (a / page_bytes) ≡ false
+              → can_read (unmap_pages p.pages first count) a ≡ can_read p.pages a = λ a off. rw off refl in
+        let writes : (a : ℕ) → in_pages first count (a / page_bytes) ≡ false
+              → can_write (unmap_pages p.pages first count) a ≡ can_write p.pages a = λ a off. rw off refl in
+        let runs : (a : ℕ) → in_pages first count (a / page_bytes) ≡ false
+              → can_execute (unmap_pages p.pages first count) a ≡ can_execute p.pages a = λ a off. rw off refl in
+        record {
+          ready = it.ready;
+          alone = it.alone;
+          drained = it.drained;
+          goes_on = it.goes_on;
+          none_leaving = λ a. keeps-false (is_gone start size a) (now.leaving a) (it.none_leaving a);
+          is_running = refl;
+          is_alive = it.is_alive;
+          trace = it.trace;
+          ledger = record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+              | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+              | Resource.new_threads ↦ omega
+            ];
+            refused_maps = it.ledger.refused_maps;
+            refused_threads = it.ledger.refused_threads;
+          };
+          bytes = λ a known. it.bytes a (was a known).0;
+          holds_bytes = it.holds_bytes;
+          readable = λ a known.
+              let (old, how) = was a known in reads a (kept-stays a how) ∙ it.readable a old;
+          writable = λ a known.
+              let (old, how) = still-known (host.is_loaded_writable a) (is_gone start size a) (now.mapped a) known in
+              let stays = kept-stays a (elim how [ inl loaded ↦ inl (it.writable_loaded a loaded) | inr off ↦ inr off ]) in
+              writes a stays ∙ it.writable a old;
+          writable_loaded = it.writable_loaded;
+          low = λ a known. it.low a (was a known).0;
+          apart = λ a known. it.apart a (was a known).0;
+          off_room = λ a known. it.off_room a (was a known).0;
+          loaded_unmapped = λ a loaded. keeps-false (is_gone start size a) (now.mapped a) (it.loaded_unmapped a loaded);
+          can_unmap = λ a mapped off_stack.
+              let (stays, old) = and-parts (is_gone start size a) (now.mapped a) mapped in
+              (and-eq-true_iff _ _).1 (it.can_unmap a old off_stack, ap not (kept-stays a (inr stays)));
+          image = λ a x holds.
+              let (byte, loaded, unwritable, no_writes) = it.image a x holds in
+              (byte, loaded,
+               still-unknown (host.is_loaded_writable a) (is_gone start size a) (now.mapped a) unwritable,
+               writes a (loaded-stays a loaded) ∙ no_writes);
+          code = λ a inside.
+              let (can, off_system, unbound, small) = it.code a inside in
+              (runs a (loaded-stays a (it.code_is_loaded a inside)) ∙ can, off_system, unbound, small);
+          code_is_loaded = it.code_is_loaded;
+          room = λ a above below.
+              let (can_store, can_load, off_system) = it.room a above below in
+              let stays = room-stays a above below in
+              (writes a stays ∙ can_store, reads a stays ∙ can_load, off_system);
+          deep = it.deep;
+          sp_aligned = it.sp_aligned;
+          errno_word = it.errno_word;
+          unclaimed = λ before. absurd (false≢true (sym before ∙ may.has_stack));
+          binds = it.binds;
+          takes_traps = it.takes_traps;
+          ignores_pipes = it.ignores_pipes;
+          limit = it.limit;
+        }
+
+  -- Threads' machine has let them go, and has answered.
+  abbrev pub unmapped_in : (start size : ℕ) → Middle (processor_of program_chip abi)
+  unmapped_in start size =
+      with_task (record (entered now p (unmaps (range start size))) {
+        ledger = charged now.ledger (unmaps (range start size));
+        mapped = λ a. not (is_gone start size a) && now.mapped a;
+        leaving = λ a. not (is_gone start size a) && now.leaving a;
+        stable = λ other a. not (is_gone start size a) && now.stable other a;
+      }) 0 (Task.in_kernel p.registers (unmaps (range start size)) (Phase.answered (pos 0)))
+
+  pub removes : (start size : ℕ)
+      → ProcessSteps host (entered now p (unmaps (range start size))) (Label.other_step ∷ []) (unmapped_in start size)
+  removes start size =
+      ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_kernel refl (KernelStep.removes_pages (pos 0) (it.drained 0)))
+        ProcessSteps.stays
+
+  -- ## Where the blocks end
+
+  mod _ {Along : Process → Type 0} (at : Placement) (has_code : HasCode host.image at.image) where
+    pub back-mapped : (f : Process)
+        → Takes it Block.map
+        → now.has_stack ≡ true
+        → HasMapped {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            {Along = Along} at has_code (reads-image it) p f
+        → Goes host (Matches host bound) (charged_in (rsi p.registers)) f
+    back-mapped f takes has_stack mapped =
+        let size = rsi p.registers in
+        let fresh = mapped.fresh in
+        let first = fresh.first in
+        let start = first * page_bytes in
+        let service = maps size in
+        let grown = granted-matches size fresh has_stack in
+        let before = charged_in size in
+        let filled = record before {
+              mapped = λ a. is_new first size a || now.mapped a;
+              memory = record before.memory { ram = λ a. cond (is_new first size a) 0 (now.memory.ram a) };
+            } in
+        let given = answered_in it filled service (pos start) in
+        let last = with_task given 0 (Task.ready f.registers) in
+        let end = mapped_by p first size f.registers f.bytes in
+        let free : (a : ℕ) → is_new first size a ≡ true
+              → host.is_loaded a || now.mapped a || now.leaving a ≡ false = λ a new.
+              cond-split (is_known host now a)
+                (λ known. absurd (false≢true (sym (known-not-new fresh a known) ∙ new)))
+                (λ unknown. ap (λ known. known || now.leaving a) unknown ∙ it.none_leaving a) in
+        let kept : (a : ℕ) → is_known host (granted_in first size) a ≡ true
+              → f.bytes a ≡ zeroed p.bytes start (pages_for size * page_bytes) a = λ a known.
+              mapped.bytes a (omega (grown.low a known))
+                (inr
+                  (elim (new-or-known (host.is_loaded a) (is_new first size a) (now.mapped a) known) [
+                     | inl new ↦ or-right (piece_readable host now p a) _ (in-new-pages first size a new)
+                     | inr old ↦ or-left _ _ (or-left _ _ old)
+                   ],
+                   known-off-errno grown a known))
+                (grown.off_room a known) in
+        let matches : Matches host bound last end = same-pages grown last end refl
+              (stays-absent given.tasks (Task.ready f.registers)
+                (stays-absent before.tasks (Task.in_kernel p.registers service (Phase.answered (pos start)))
+                  (stays-absent (entered now p service).tasks (Task.in_kernel p.registers service Phase.working)
+                    (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone))))
+              it.drained it.trace
+              (record {
+                asked = grown.ledger.asked;
+                refused_maps = grown.ledger.refused_maps;
+                refused_threads = grown.ledger.refused_threads;
+              })
+              mapped.resumes.keeps_stack (λ before. absurd (false≢true (sym before ∙ has_stack)))
+              mapped.agrees.holds_bytes
+              (λ a known. grown.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known) it.ignores_pipes in
+        let grants : ProcessStep host before 0 Label.other_step given =
+              ProcessStep.by_kernel refl
+                (KernelStep.grants_pages start (omega only) (omega fresh.not_zero) (omega fresh.is_low) free) in
+        (last, Label.other_step ∷ Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on grants
+            (returns it filled service (pos start) f.registers it.goes_on (takes (pos start) f.registers mapped.resumes)),
+          Beside.matched (subst (Matches host bound last) (sym fresh.same) matches))
+
+    pub back-refused : (f : Process)
+        → Takes it Block.map
+        → now.has_stack ≡ true
+        → (refused : IsRefused {image = host.image} {readable = piece_readable host now p}
+            {writable = piece_writable host now p} {Along = Along} at has_code (reads-image it) p f)
+        → Goes host (Matches host bound) (refused_in (rsi p.registers) refused.error) f
+    back-refused f takes has_stack refused =
+        let size = rsi p.registers in
+        let error = refused.error in
+        let service = maps size in
+        let before = refused_in size error in
+        let last = with_task before 0 (Task.ready f.registers) in
+        let end = refused_by p size f.registers f.bytes in
+        let kept : (a : ℕ) → is_known host now a ≡ true → f.bytes a ≡ p.bytes a = λ a known.
+              refused.bytes a (omega (it.low a known)) (inr (or-left _ _ known, known-off-errno it a known))
+                (it.off_room a known) in
+        let matches : Matches host bound last end = same-pages it last end refl
+              (stays-absent before.tasks (Task.ready f.registers)
+                (stays-absent (entered now p service).tasks (Task.in_kernel p.registers service (Phase.answered (negsuc error)))
+                  (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone)))
+              it.drained it.trace
+              (record {
+                asked = elim [
+                  | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+                  | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+                  | Resource.new_threads ↦ omega
+                ];
+                refused_maps = λ has_size.
+                    let more = cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0 in
+                    subst (λ n. now.ledger.refused_maps has_size + more ≤ n) (sym (count-snoc has_size p.refused size))
+                      (omega (it.ledger.refused_maps has_size));
+                refused_threads = it.ledger.refused_threads;
+              })
+              refused.resumes.keeps_stack (λ before. absurd (false≢true (sym before ∙ has_stack)))
+              refused.agrees.holds_bytes
+              (λ a known. it.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known) it.ignores_pipes in
+        (last, Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on
+            (ProcessStep.by_user refl (UserStep.resumes (takes (negsuc error) f.registers refused.resumes)))
+            ProcessSteps.stays,
+          Beside.matched (subst (Matches host bound last) (sym refused.same) matches))
+
+    pub back-unmapped : (f : Process)
+        → Takes it Block.unmap
+        → MayGo (rdi p.registers) (rsi p.registers)
+        → HasUnmapped {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
+            {Along = Along} at has_code (reads-image it)
+            (piece_readable host (removed_in (rdi p.registers) (rsi p.registers)) p)
+            (piece_writable host (removed_in (rdi p.registers) (rsi p.registers)) p) p f
+        → Goes host (Matches host bound) (unmapped_in (rdi p.registers) (rsi p.registers)) f
+    back-unmapped f takes may gone =
+        let start = rdi p.registers in
+        let size = rsi p.registers in
+        let service = unmaps (range start size) in
+        let less = removed-matches may in
+        let before = unmapped_in start size in
+        let last = with_task before 0 (Task.ready f.registers) in
+        let end = unmapped_by p start size f.registers f.bytes in
+        let kept : (a : ℕ) → is_known host (removed_in start size) a ≡ true → f.bytes a ≡ p.bytes a = λ a known.
+              gone.bytes a (omega (less.low a known)) (inr (or-left _ _ known, known-off-errno less a known))
+                (less.off_room a known) in
+        let matches : Matches host bound last end = same-pages less last end refl
+              (stays-absent before.tasks (Task.ready f.registers)
+                (stays-absent (entered now p service).tasks (Task.in_kernel p.registers service (Phase.answered (pos 0)))
+                  (stays-absent now.tasks (Task.in_kernel p.registers service Phase.entered) it.alone)))
+              it.drained it.trace
+              (record {
+                asked = less.ledger.asked;
+                refused_maps = less.ledger.refused_maps;
+                refused_threads = less.ledger.refused_threads;
+              })
+              gone.resumes.keeps_stack (λ before. absurd (false≢true (sym before ∙ may.has_stack)))
+              gone.agrees.holds_bytes
+              (λ a known. less.bytes a known ∙ sym (kept a known)) (λ a known _. kept a known) it.ignores_pipes in
+        (last, Label.other_step ∷ [],
+          ProcessSteps.then_steps 0 it.goes_on
+            (ProcessStep.by_user refl (UserStep.resumes (takes (pos 0) f.registers gone.resumes))) ProcessSteps.stays,
+          Beside.matched (subst (Matches host bound last) (sym gone.same) matches))

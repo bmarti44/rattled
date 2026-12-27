@@ -1,0 +1,84 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process that macOS starts of a linked program runs as the program's source says.**
+--
+-- `Supplies` has what the backend and the runtime give, for whatever copy the runtime makes of the arguments.
+
+from MacosProcess.Loading use File, Launch, Starts, end_of as segments_end
+from MacosProcess.Process use Process
+from MacosProcess.Theorem use RunsAs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.link.specs.Link use definitions_of
+from Rattle.macos_hosted.specs.Start use HasCopied
+from Rattle.macos_join.specs.Lemmas.Backed use Fits, IsBacked
+from Rattle.macos_join.specs.Lemmas.Before use IsOverflowing, is-followed, with_copy
+from Rattle.macos_join.specs.Lemmas.Following use HasMemory, RuntimeDoes, copied-starts
+from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
+from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, Starting, runs-as
+from Rattle.macos_join.specs.Lemmas.TooLong use overflows-at-once, shows-nothing-yet
+from Rattle.macos_loaded.specs.Lemmas.Mapped use mapped_of
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
+use RattleBehavior.Behavior
+from RattleInstances.Behavior use IsSafe
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+from std.Bool use Bool
+from std.List use List
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
+    {objects : List Object}
+    (loaded : IsLoaded objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide))
+    (can_start : CanStart objects)
+    (input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it) (instances : Instances)
+    (source : Behavior.Source) (wanted : ℕ → Bool) (has_clock : Bool) (main : Symbol) (stack tables reserve : ℕ)
+    (Fills : Fragment) where
+  -- The runtime has made a copy, and `q` has it.
+  abbrev Copy : Process → Type 0
+  Copy q = HasCopied launch.arguments launch.environment p q
+
+  abbrev copy_of : (q : Process) → Copy q → Mapped
+  copy_of q copied = mapped_of (with_copy starts loaded can_start input_bounds instances q copied)
+
+  pub record Supplies : Type 1 where
+    pub routines : (mapped : Mapped) → mapped.objects ≡ objects
+        → HasRoutines (linked_of mapped) wanted has_clock main stack tables reserve Fills
+    pub backed : (q : Process) (copied : Copy q) → IsBacked source (copy_of q copied)
+    pub fits : (q : Process) (copied : Copy q) → Fits source (copy_of q copied)
+    -- `FirstMemory` has it for a launch's source.
+    pub memory : IsSafe (declaring source instances) → HasMemory source
+    -- **Open:** the proofs of the runtime's routines have yet to give this.
+    pub does : (q : Process) (copied : Copy q)
+        → q.registers.pc ≡ (routines (copy_of q copied) refl).start.meets.rest.middle
+        → RuntimeDoes (with_copy starts loaded can_start input_bounds instances q copied) (backed q copied)
+            (routines (copy_of q copied) refl)
+
+  pub runs-as-meant : Supplies → (small : p.frame_room + 128 ≤ 32768) {old : Behavior.Source}
+      → StandsFor (declaring source instances) old
+      → (may_hang : Behavior.HangingCalls)
+      → RunsAs old may_hang p
+  runs-as-meant it small {old} stands may_hang =
+      let memory = it.memory stands.is_safe in
+      let new = declaring source instances in
+      let copied : (q : Process) (copied : Copy q)
+          → q.registers.pc ≡ (it.routines (copy_of q copied) refl).start.meets.rest.middle
+          → Starting new q =
+        λ q copied is_at.
+          copied-starts (with_copy starts loaded can_start input_bounds instances q copied) (it.backed q copied)
+            (it.routines (copy_of q copied) refl) (it.does q copied is_at) memory (it.fits q copied) stands.is_safe small in
+      let overflowing : (q : Process) → IsOverflowing q → Starting new q =
+        λ q over.
+          overflows-at-once new stands.is_safe memory.placement memory.statics memory.is_initial q over.agrees.holds_bytes over.fresh
+            over.agrees over.takes_traps over.has_word over.is_aligned in
+      runs-as may_hang p stands
+        (shows-nothing-yet new stands.is_safe memory.placement memory.statics memory.is_initial p starts.holds_bytes)
+        (is-followed starts loaded can_start input_bounds instances (λ _. none) it.routines small new copied overflowing)

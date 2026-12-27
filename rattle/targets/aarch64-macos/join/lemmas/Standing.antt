@@ -1,0 +1,133 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a process matches threads' machine at a block's first word, the block has all that it needs of the process: the
+-- 128 bytes of its save, room for the function's frame below them, and `errno` outside that frame.
+
+from Arm64.Execute use wrap
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Callee, Own, Process, can_write, page_bytes
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, either
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Request use Ready
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
+from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.macos_join.specs.Lemmas.Agree use matches-agrees, or-right
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use in_range, range
+from RattleThreads.Machine use Host, Process as Middle
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌||◌
+from std.Logic use inl, inr
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## What the pieces may read and write
+
+-- The room below SP: the save, and the frame of the function that a piece calls.
+abbrev pub in_room : Process → (address : ℕ) → Bool
+in_room p a = in_range (range (room_start p) (128 + p.frame_room)) a
+
+mod _ {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (now : Middle (processor_of program_chip abi))
+    (p : Process) where
+  -- The program's memory, and that room.
+  abbrev pub piece_readable : (address : ℕ) → Bool
+  piece_readable a = is_known host now a || in_room p a
+
+  abbrev pub piece_writable : (address : ℕ) → Bool
+  piece_writable a = is_known_writable host now a || in_room p a
+
+-- ## Where a block's words are
+
+-- This speaks of the image only.
+pub record IsLaid (image : Image) (at : Placement) (it : Block) (from : ℕ) : Type 0 where
+  pub to : ℕ
+  pub laid : BlockLayout image at (slot_of it) (changes_of it) (answer_of it) from to
+  pub decodes : IsSlotLoad (slot_of it)
+  pub is_aligned : from % 4 ≡ 0
+  pub is_low : to < 2 ^ 47
+
+-- ## The process there
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {now : Middle (processor_of program_chip abi)}
+    {bound : (address : ℕ) → Option Callee} {p : Process} (it : Matches host bound now p) where
+  pub in-room : (a : ℕ) → room_start p ≤ a → a < p.registers.sp % 2 ^ 64 → in_room p a ≡ true
+  in-room a above below =
+      (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 (omega (below, it.deep.0)))
+
+  pub room-of : (a : ℕ) → in_room p a ≡ true → (room_start p ≤ a) × (a < p.registers.sp % 2 ^ 64)
+  room-of a inside =
+      let parts = (and-eq-true_iff _ _).0 inside in
+      ((leb-eq-true_iff _ _).0 parts.0, omega ((ltb-eq-true_iff _ _).0 parts.1, it.deep.0))
+
+  -- `errno`'s four bytes are on a page of the system's, and the room is on none. A function that a piece calls has its frame
+  -- in that room, below `from`.
+  pub errno-outside : (from : ℕ) → p.registers.sp % 2 ^ 64 ≤ from + 128 → from ≤ p.registers.sp % 2 ^ 64
+      → (k : ℕ) → k < 4 → in_frame from p.frame_room (p.errno_at + k) ≡ false
+  errno-outside from high low k early =
+      let a = p.errno_at + k in
+      cond-split (ltb a from)
+        (λ below. cond-split (ltb a (from - p.frame_room))
+          (λ under. rw (below, under) refl)
+          λ not_under.
+            let same : a / page_bytes ≡ p.errno_at / page_bytes = omega (early, it.errno_word.0) in
+            let mine =
+                it.room a (omega ((ltb-eq-false_iff _ _).0 not_under, high, it.deep.0)) (omega ((ltb-eq-true_iff _ _).0 below, low)) in
+            absurd (false≢true (sym mine.2 ∙ ap p.system same ∙ it.errno_word.1)))
+        λ not_below. rw not_below refl
+
+  pub agrees-at : Agrees host.image (plain (piece_readable host now p) (piece_writable host now p)) p
+  agrees-at = matches-agrees it (plain (piece_readable host now p) (piece_writable host now p))
+      (λ a may. elim (either (is_known host now a) (in_room p a) may) [ inl known ↦ inl known | inr inside ↦ inr (room-of a inside) ])
+      (λ a may. elim (either (is_known_writable host now a) (in_room p a) may) [
+        | inl known ↦ inl known
+        | inr inside ↦ inr (room-of a inside)
+      ])
+
+  pub stands-at : (at : Placement) (block : Block) (own : Own)
+      → IsLaid host.image at block p.registers.pc
+      → Ready block (piece_readable host now p) p.registers
+      → Reaches host.image at bound (slot_of block) own
+      → Reaches host.image at bound 0 Own.error_address
+      → StandsAt host.image at (piece_readable host now p) (piece_writable host now p) block own p
+  stands-at at block own laid ready reaches reaches_error = record {
+    agrees = agrees-at;
+    to = laid.to;
+    laid = laid.laid;
+    decodes = laid.decodes;
+    is_aligned = laid.is_aligned;
+    is_low = laid.is_low;
+    reads = record {
+      is_deep = omega it.deep.0;
+      is_low = it.deep.1;
+      is_aligned = it.sp_aligned;
+      each = λ a above below. or-right (is_known host now a) (in_room p a) (in-room a (omega above) below);
+    };
+    writes = record {
+      is_deep = omega it.deep.0;
+      is_low = it.deep.1;
+      is_aligned = it.sp_aligned;
+      each = λ a above below. or-right (is_known_writable host now a) (in_room p a) (in-room a (omega above) below);
+    };
+    has_room = omega it.deep.0;
+    frame = λ i inside.
+        let a = room_start p + i in
+        let small : wrap a ≡ a = omega (inside, it.deep.0, it.deep.1) in
+        subst (λ b. can_write p.pages b ≡ true) (sym small) (it.room a omega (omega (inside, it.deep.0))).0;
+    errno_outside = errno-outside (p.registers.sp % 2 ^ 64 - 128) (omega it.deep.0) omega;
+    is_ready = ready;
+    reaches = subst (λ b. Reaches host.image at b (slot_of block) own) (sym it.binds) reaches;
+    reaches_error = subst (λ b. Reaches host.image at b 0 Own.error_address) (sym it.binds) reaches_error;
+  }
+
+  -- All of the image is loaded memory.
+  pub reads-image : ReadsImage host.image (plain (piece_readable host now p) (piece_writable host now p))
+  reads-image a x holds = rw (it.image a x holds).1 refl

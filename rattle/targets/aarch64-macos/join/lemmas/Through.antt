@@ -1,0 +1,97 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From `macos_hosted`'s run through a piece to a step of the relation. Threads' machine enters its kernel at the piece's
+-- first step and waits there. Its other steps come where the piece ends.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Process use Activity, Callee, Process, Step, running_with
+from Prim.Native.Nat use suc, ℕ
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Goes, Stands, goes-inside
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, program_chip
+from Rattle.macos_join.specs.Lemmas.Runs use steps-append
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Service, found_in
+from RattleThreads.Machine use Host, Label, Phase, Process as Middle, ProcessStep, Task, UserStep, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Threads' machine with its thread at the start of this service.
+abbrev pub entered : {abi : Abi program_chip} (now : Middle (processor_of program_chip abi)) → Process → Service
+    → Middle (processor_of program_chip abi)
+entered now p service =
+    with_task now 0 (Task.in_kernel p.registers (found_in (seen_by now.memory 0) service) Phase.entered)
+
+mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee} where
+  -- While the piece changes only registers and memory, nobody sees it.
+  pub entered-stands : {now : Middle (processor_of program_chip abi)} {p : Process}
+      → Matches host bound now p
+      → (service : Service) (registers : Registers) (bytes : Bytes)
+      → Stands (entered now p service) (running_with p registers bytes)
+  entered-stands it service registers bytes = record {
+    looks = record {
+      status = rw it.goes_on refl;
+      trace = it.trace;
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    is_defined = λ never. false≢true (sym (ap is_undefined never));
+    is_alive = it.is_alive;
+    alone = λ n.
+        let other : eqb (suc n) 0 ≡ false = (eqb-eq-false_iff _ _).1 omega in rw other (it.alone n);
+    drained = it.drained;
+    waits = λ _ waits. absurd waits;
+  }
+    where
+      is_undefined : Activity → Bool
+      is_undefined = elim [ Activity.undefined ↦ false | _ ↦ true ]
+
+  -- Threads' machine waits in `inner` until the piece has come to `Then`, and goes on from there.
+  pub through : {inner : Middle (processor_of program_chip abi)} {Then : Process → Type 0}
+      → ((f : Process) → Then f → f.killed ≡ false → Goes host (Matches host bound) inner f)
+      → {q : Process}
+      → ProcRuns (Stands inner) Then q
+      → q.killed ≡ false
+      → Goes host (Matches host bound) inner q
+  through ends (ProcRuns.arrives {p} then) alive = ends p then alive
+  through _ (ProcRuns.killed dead) alive = absurd (false≢true (sym alive ∙ dead))
+  through {inner} ends (ProcRuns.advances stands _ rest) _ =
+      (inner, [], ProcessSteps.stays,
+        goes-inside host (Matches host bound) stands λ q step alive. through ends (rest q step) alive)
+
+  -- Where the process shows something new, threads' machine takes these steps first. A run that ends there gives the rest of
+  -- the way with `through` again, from the state that they lead to.
+  pub then-goes : {one two : Middle (processor_of program_chip abi)} {labels : List Label} {q : Process}
+      → ProcessSteps host one labels two
+      → Goes host (Matches host bound) two q
+      → Goes host (Matches host bound) one q
+  then-goes {labels = labels} steps (next, more, rest, beside) = (next, labels ++ more, steps-append steps rest, beside)
+
+  -- **A service as one of the pieces:** what `PiecesFollow` asks for, from the run through it and from what threads' machine
+  -- does at each of its ends.
+  pub piece-follows : {now : Middle (processor_of program_chip abi)} {p q : Process} {service : Service}
+      {Then : Process → Type 0}
+      → Matches host bound now p
+      → host.kernel.service_at p.registers ≡ some service
+      → ProcRuns (Stands (entered now p service)) Then p
+      -- The piece has at least one instruction.
+      → (Then p → ⊥)
+      → ((f : Process) → Then f → f.killed ≡ false → Goes host (Matches host bound) (entered now p service) f)
+      → Step p q
+      → q.killed ≡ false
+      → Advances host (Matches host bound) now q
+  piece-follows _ _ (ProcRuns.arrives then) unfinished _ _ _ = absurd (unfinished then)
+  piece-follows it _ (ProcRuns.killed dead) _ _ _ _ = absurd (false≢true (sym it.is_alive ∙ dead))
+  piece-follows {q = q} it asks (ProcRuns.advances _ _ rest) _ ends step alive =
+      let (next, labels, steps, beside) = through ends (rest q step) alive in
+      (next, Label.advancing 0 ∷ labels,
+        ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_user it.ready (UserStep.enters asks)) steps,
+        beside, refl)

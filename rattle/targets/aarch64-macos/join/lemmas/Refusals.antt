@@ -1,0 +1,53 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What macOS's functions may answer doesn't depend on what happened before. So a refusal of memory, which only the trace of
+-- threads' machine shows, changes no answer. `IsLinked.ignores_refusals` asks for this.
+
+from Prim.Native.String use String
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleLinux.Messages use message
+from RattleLinux.SystemCalls use exit_group, report, start_process
+from RattleLinux.Vectored use at_cursor, at_offset, vectored
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use find_row, macos_calls, meaning, receiving_flags, same_name, sending_flags
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+abbrev Ignores : SystemCall → Type 0
+Ignores row = (a b : List Event) (it : Exchange) → row.allows a it ≡ row.allows b it
+
+record AllIgnore (found : Option SystemCall) : Type 0 where
+  each : (row : SystemCall) → found ≡ some row → Ignores row
+
+one-more : (test : Bool) (one : SystemCall) {rest : Option SystemCall}
+    → Ignores one → AllIgnore rest → AllIgnore (cond test (some one) rest)
+one-more true one ignores _ = record { each = λ row same. subst Ignores (some-injective _ _ same) ignores }
+one-more false _ _ others = others
+
+no-more : AllIgnore none
+no-more = record { each = λ row never. absurd (none-ne-some row never) }
+
+in-rows : (name : String) (some_rows : List Row) → AllIgnore (find_row name some_rows)
+in-rows _ [] = no-more
+in-rows name (row ∷ rest) = one-more (same_name row.name name) (meaning row) (λ _ _ _. refl) (in-rows name rest)
+
+all-ignore : (name : String) → AllIgnore (macos_calls name)
+all-ignore name =
+    one-more (same_name name "report") report (λ _ _ _. refl) (
+    one-more (same_name name "start_process") start_process (λ _ _ _. refl) (
+    one-more (same_name name "readv") (vectored true at_cursor) (λ _ _ _. refl) (
+    one-more (same_name name "writev") (vectored false at_cursor) (λ _ _ _. refl) (
+    one-more (same_name name "preadv") (vectored true at_offset) (λ _ _ _. refl) (
+    one-more (same_name name "pwritev") (vectored false at_offset) (λ _ _ _. refl) (
+    one-more (same_name name "exit") exit_group (λ _ _ _. refl) (
+    one-more (same_name name "sendmsg") (message false sending_flags) (λ _ _ _. refl) (
+    one-more (same_name name "recvmsg") (message true receiving_flags) (λ _ _ _. refl) (
+    in-rows name rows)))))))))
+
+pub macos-ignores-trace : (name : String) (row : SystemCall) (a b : List Event) (it : Exchange)
+    → macos_calls name ≡ some row
+    → row.allows a it ≡ row.allows b it
+macos-ignores-trace name row a b it found = (all-ignore name).each row found a b it
