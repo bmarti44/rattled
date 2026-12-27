@@ -4,3 +4,6 @@
 -- What follows from the definitions. Nothing here has to be trusted.
 
 pub mod Stack
+pub mod Placed
+pub mod Written
+pub mod Exists

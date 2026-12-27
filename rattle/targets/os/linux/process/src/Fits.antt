@@ -2,7 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- There is a place in memory for each file that `executable_of` accepts. So `Starts` doesn't ask for an impossible one, by which
--- the theorem about a file would hold without saying anything. This is proved, and nothing rests on it.
+-- the theorem about a file would hold without saying anything. This is proved, and only `Proofs/Exists.antt` rests on it, which has
+-- a whole start.
 
 from LinuxProcess.Loading use
     Executable, File, Segment, are_laid_out, end_of, executable_of, has_header, has_others, largest_executable,
@@ -23,10 +24,10 @@ pub record HasPlace (it : Executable) : Type 0 where
   pub is_above_null : page_bytes ≤ base
   pub fits : base + end_of it ≤ user_end
 
-front : (a b : Bool) → (a && b) ≡ true → a ≡ true
+pub front : (a b : Bool) → (a && b) ≡ true → a ≡ true
 front a b both = ((and-eq-true_iff a b).0 both).0
 
-last : (a b : Bool) → (a && b) ≡ true → b ≡ true
+pub last : (a b : Bool) → (a && b) ≡ true → b ≡ true
 last a b both = ((and-eq-true_iff a b).0 both).1
 
 kept : (good : Executable → Bool) (test : Bool) (made it : Executable)
@@ -60,16 +61,20 @@ parsed make good (some constants) (some code) (some variables) it found =
     let made = make constants code variables in
     kept good (good made) made it refl found
 
+pub is_accepted : (file : File) (it : Executable) → executable_of file ≡ some it
+    → (has_header file && has_others file && are_laid_out file it) ≡ true
+is_accepted file it found =
+    parsed
+      (λ constants code variables.
+        record { constants = constants; code = code; variables = variables; entry = number_at 8 file 24 })
+      (λ it. has_header file && has_others file && are_laid_out file it)
+      (segment_at file 1 1 4) (segment_at file 2 1 5) (segment_at file 3 1 6) it found
+
 -- The smallest one is the alignment itself.
 pub has_place : (file : File) (it : Executable) → executable_of file ≡ some it → HasPlace it
 has_place file it found =
     let align = it.constants.align in
-    let good : (has_header file && has_others file && are_laid_out file it) ≡ true =
-        parsed
-          (λ constants code variables.
-            record { constants = constants; code = code; variables = variables; entry = number_at 8 file 24 })
-          (λ it. has_header file && has_others file && are_laid_out file it)
-          (segment_at file 1 1 4) (segment_at file 2 1 5) (segment_at file 3 1 6) it found in
+    let good = is_accepted file it found in
     let to_fourth = front _ _ (front _ _ (front _ _ (last _ _ good))) in
     let to_seventh = front _ _ (front _ _ (front _ _ to_fourth)) in
     let is_small : end_of it + align ≤ largest_executable = (leb-eq-true_iff _ _).0 (last _ _ to_fourth) in

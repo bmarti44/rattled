@@ -1,0 +1,187 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments and the environment, as Linux writes them right below the top of all addresses, for `Exists`: the strings with
+-- the path last, room for what else Linux tells a program, and below that the lists, from SP on.
+
+from Arm64.Execute use Bytes, load
+from LinuxProcess.Loading use HoldsString, HoldsStrings, Launch
+from LinuxProcess.Process use page_bytes
+from MacosProcess.Proofs.Block use
+    AreBytes, Has, IsListed, bytes-append, has-back, has-front, is-listed, loads-word, pointers, pointers-length,
+    pointers-small, string-small, terminated-small, word, word-small
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use is_string, terminated
+from RattleTarget.Target use user_end
+from native.List use length, length-append
+from std.Bool use and-eq-true_iff, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+-- What a launch has to meet. Linux takes no other: `Starts` has all of it, but for the path's length, which Linux keeps far
+-- shorter.
+pub record FitsLaunch (launch : Launch) : Type 0 where
+  pub are_strings : (all is_string launch.arguments ≡ true) × (all is_string launch.environment ≡ true)
+  pub are_few : length (terminated launch.arguments) + length (terminated launch.environment) ≤ 6 * 2 ^ 20
+  pub is_path : (is_string launch.path ≡ true) × (length launch.path < 2 ^ 31)
+  pub has_name : 0 < length launch.arguments
+  pub are_limits : (launch.stack_limit.0 < 2 ^ 64) × (launch.stack_limit.1 < 2 ^ 64)
+
+-- Each has at least the zero that ends it.
+are_counted : (strings : List (List ℕ)) → length strings ≤ length (terminated strings)
+are_counted [] = omega
+are_counted (string ∷ rest) = omega only (are_counted rest, length-append string (0 ∷ terminated rest))
+
+listed_strings : (bytes : Bytes) (to at from : ℕ) (strings : List (List ℕ))
+    → all is_string strings ≡ true
+    → from + length (terminated strings) ≡ to
+    → IsListed bytes at from strings
+    → HoldsStrings bytes to at from strings
+listed_strings bytes to at from [] _ is_end (IsListed.ends is_null) =
+    let there : to ≡ from = omega only is_end in
+    subst (λ start. HoldsStrings bytes to at start []) there (HoldsStrings.ends is_null)
+listed_strings bytes to at from (string ∷ rest) good is_end (IsListed.next points held is_zero more) =
+    let own = (and-eq-true_iff _ _).0 good in
+    let past : from + length string + 1 + length (terminated rest) ≡ to =
+        omega only (is_end, length-append string (0 ∷ terminated rest)) in
+    HoldsStrings.next points (own.0, held, is_zero)
+      (listed_strings bytes to (at + 8) (from + length string + 1) rest own.1 past more)
+
+mod _ (launch : Launch) where
+  abbrev pub texts : List ℕ
+  texts = terminated launch.arguments ++ (terminated launch.environment ++ (launch.path ++ [ 0 ]))
+
+  -- Linux leaves 8 bytes above them.
+  abbrev pub strings_at : ℕ
+  strings_at = user_end - 8 - length texts
+
+  abbrev pub environment_at : ℕ
+  environment_at = strings_at + length (terminated launch.arguments)
+
+  abbrev pub path_at : ℕ
+  path_at = environment_at + length (terminated launch.environment)
+
+  abbrev pub lists : List ℕ
+  lists =
+      word (length launch.arguments)
+      ++ (pointers launch.arguments strings_at ++ pointers launch.environment environment_at)
+
+  abbrev pub list_bytes : ℕ
+  list_bytes = 8 + 8 * (length launch.arguments + 1) + 8 * (length launch.environment + 1)
+
+  -- For the auxiliary vector and what it points to. `Starts` says nothing of it, so it is zeros here.
+  abbrev pub vector_bytes : ℕ
+  vector_bytes = 512
+
+  abbrev pub first_sp : ℕ
+  first_sp = (strings_at - vector_bytes - list_bytes) / 16 * 16
+
+  abbrev pub stack_start : ℕ
+  stack_start = first_sp / page_bytes * page_bytes
+
+  pub lists_length : length lists ≡ list_bytes
+  lists_length =
+      let arguments = pointers launch.arguments strings_at in
+      let environment = pointers launch.environment environment_at in
+      omega only
+        (length-append (word (length launch.arguments)) (arguments ++ environment), length-append arguments environment,
+          pointers-length launch.arguments strings_at, pointers-length launch.environment environment_at)
+
+  pub texts_length :
+      length texts
+      ≡ length (terminated launch.arguments) + length (terminated launch.environment) + length launch.path + 1
+  texts_length =
+      let last = launch.path ++ [ 0 ] in
+      omega only
+        (length-append (terminated launch.arguments) (terminated launch.environment ++ last),
+          length-append (terminated launch.environment) last, length-append launch.path [ 0 ])
+
+  mod _ (fits : FitsLaunch launch) where
+    count_is_small : length launch.arguments + length launch.environment ≤ 6 * 2 ^ 20
+    count_is_small = omega only (fits.are_few, are_counted launch.arguments, are_counted launch.environment)
+
+    pub ends : strings_at + length texts + 8 ≡ user_end
+    ends = omega only (texts_length, fits.are_few, fits.is_path)
+
+    -- All of it takes far less than what is left between the file and the top.
+    pub is_near_top : user_end ≤ stack_start + 2 ^ 44
+    is_near_top = omega only (texts_length, fits.are_few, count_is_small, fits.is_path)
+
+    pub lists_fit : first_sp + list_bytes ≤ strings_at
+    lists_fit = omega only (texts_length, fits.are_few, count_is_small, fits.is_path)
+
+    pub lists_small : AreBytes lists
+    lists_small =
+        let arguments = pointers launch.arguments strings_at in
+        let environment = pointers launch.environment environment_at in
+        bytes-append (word (length launch.arguments)) (arguments ++ environment)
+          (word-small (length launch.arguments))
+          (bytes-append arguments environment (pointers-small launch.arguments strings_at)
+            (pointers-small launch.environment environment_at))
+
+    zero_small : AreBytes [ 0 ]
+    zero_small zero = omega
+    zero_small (suc _) = omega
+
+    pub texts_small : AreBytes texts
+    texts_small =
+        let last = launch.path ++ [ 0 ] in
+        bytes-append (terminated launch.arguments) (terminated launch.environment ++ last)
+          (terminated-small launch.arguments fits.are_strings.0)
+          (bytes-append (terminated launch.environment) last (terminated-small launch.environment fits.are_strings.1)
+            (bytes-append launch.path [ 0 ] (string-small launch.path fits.is_path.0) zero_small))
+
+    -- What a memory with both holds.
+    mod _ (bytes : Bytes) (has_lists : Has bytes first_sp lists) (has_texts : Has bytes strings_at texts) where
+      abbrev arguments : List ℕ
+      arguments = pointers launch.arguments strings_at
+
+      abbrev environment : List ℕ
+      environment = pointers launch.environment environment_at
+
+      abbrev last : List ℕ
+      last = launch.path ++ [ 0 ]
+
+      pub holds_count : load 8 first_sp bytes ≡ length launch.arguments
+      holds_count =
+          loads-word bytes first_sp (length launch.arguments) (omega only count_is_small)
+            (has-front bytes first_sp (word (length launch.arguments)) (arguments ++ environment) has_lists)
+
+      both_lists : Has bytes (first_sp + 8) (arguments ++ environment)
+      both_lists = has-back bytes first_sp (word (length launch.arguments)) (arguments ++ environment) has_lists
+
+      later_texts : Has bytes environment_at (terminated launch.environment ++ last)
+      later_texts =
+          has-back bytes strings_at (terminated launch.arguments) (terminated launch.environment ++ last) has_texts
+
+      path_text : Has bytes path_at last
+      path_text = has-back bytes environment_at (terminated launch.environment) last later_texts
+
+      pub holds_arguments : HoldsStrings bytes environment_at (first_sp + 8) strings_at launch.arguments
+      holds_arguments =
+          listed_strings bytes environment_at (first_sp + 8) strings_at launch.arguments fits.are_strings.0 refl
+            (is-listed bytes launch.arguments (first_sp + 8) strings_at (omega only (ends, texts_length))
+              (has-front bytes (first_sp + 8) arguments environment both_lists)
+              (has-front bytes strings_at (terminated launch.arguments) (terminated launch.environment ++ last)
+                has_texts))
+
+      pub holds_environment :
+          HoldsStrings bytes path_at (first_sp + 8 + 8 * (length launch.arguments + 1)) environment_at
+            launch.environment
+      holds_environment =
+          let at = first_sp + 8 + 8 * (length launch.arguments + 1) in
+          let second : Has bytes at environment =
+            subst (λ size. Has bytes (first_sp + 8 + size) environment)
+              (pointers-length launch.arguments strings_at)
+              (has-back bytes (first_sp + 8) arguments environment both_lists) in
+          listed_strings bytes path_at at environment_at launch.environment fits.are_strings.1 refl
+            (is-listed bytes launch.environment at environment_at (omega only (ends, texts_length)) second
+              (has-front bytes environment_at (terminated launch.environment) last later_texts))
+
+      pub holds_path : HoldsString bytes path_at launch.path
+      holds_path =
+          let zero_there = has-back bytes path_at launch.path [ 0 ] path_text in
+          let here : path_at + length launch.path ≡ path_at + length launch.path + 0 = omega in
+          (fits.is_path.0, has-front bytes path_at launch.path [ 0 ] path_text,
+            ap bytes here ∙ zero_there 0 omega)

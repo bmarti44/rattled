@@ -1,0 +1,222 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A file that `executable_of` accepts, where Linux ordinarily puts it: near the stack, so above 2^47. This has its place, its
+-- bytes there and its pages, for `Exists`.
+
+from Arm64.Execute use Bytes
+from LinuxProcess.Fits use front, is_accepted, last
+from LinuxProcess.Loading use Executable, File, byte_at, end_of, executable_of, largest_executable
+from LinuxProcess.Process use Pages, Rights, page_bytes, pages_for, read_write
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleTarget.Target use user_end
+from native.Bool use eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.Nat use div-mul-le_self, lt-div-mul-add, mul-mod-mod, mul-mod_left
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Tests of numbers
+
+pub by_test : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
+by_test true if_so _ = if_so refl
+by_test false _ if_not = if_not refl
+
+pub is_less : {a b : ℕ} → a < b → ltb a b ≡ true
+is_less {a} {b} less = (ltb-eq-true_iff a b).1 less
+
+pub not_less : {a b : ℕ} → b ≤ a → ltb a b ≡ false
+not_less {a} {b} above =
+    by_test (ltb a b)
+      (λ is.
+        let less : a < b = (ltb-eq-true_iff a b).0 is in
+        absurd (omega only (less, above)))
+      (λ is. is)
+
+pub within : {A : Type 0} (at limit : ℕ) (first other : A) → at < limit → cond (ltb at limit) first other ≡ first
+within at limit first other less = ap (λ test. cond test first other) (is_less less)
+
+pub past : {A : Type 0} (at limit : ℕ) (first other : A) → limit ≤ at → cond (ltb at limit) first other ≡ other
+past at limit first other above = ap (λ test. cond test first other) (not_less above)
+
+-- ## What an accepted file says
+
+pub record IsLaidOut (it : Executable) : Type 0 where
+  pub follow : (it.constants.address ≡ 0) × (it.code.address ≡ it.constants.size)
+      × (it.variables.address ≡ it.code.address + it.code.size)
+  pub are_whole : (it.constants.size % page_bytes ≡ 0) × (it.code.size % page_bytes ≡ 0)
+  pub are_stored : (it.constants.stored ≡ it.constants.size) × (it.code.stored ≡ it.code.size)
+      × (it.variables.stored ≤ it.variables.size)
+  pub has_align : (it.constants.align % page_bytes ≡ 0) × (0 < it.constants.align)
+  pub is_small : end_of it + it.constants.align ≤ largest_executable
+
+pub laid_out : (file : File) (it : Executable) → executable_of file ≡ some it → IsLaidOut it
+laid_out file it found =
+    let to_nineteenth = front _ _ (front _ _ (front _ _ (last _ _ (is_accepted file it found)))) in
+    let to_sixteenth = front _ _ (front _ _ (front _ _ to_nineteenth)) in
+    let to_fourteenth = front _ _ (front _ _ to_sixteenth) in
+    let to_eleventh = front _ _ (front _ _ (front _ _ to_fourteenth)) in
+    let to_tenth = front _ _ to_eleventh in
+    let to_ninth = front _ _ to_tenth in
+    let to_fifth = front _ _ (front _ _ (front _ _ (front _ _ to_ninth))) in
+    let to_fourth = front _ _ to_fifth in
+    let to_third = front _ _ to_fourth in
+    let to_second = front _ _ to_third in
+    record {
+      follow =
+          ((eqb-eq-true_iff _ _).0 (front _ _ to_second), (eqb-eq-true_iff _ _).0 (last _ _ to_second),
+            (eqb-eq-true_iff _ _).0 (last _ _ to_third));
+      are_whole = ((eqb-eq-true_iff _ _).0 (last _ _ to_fourth), (eqb-eq-true_iff _ _).0 (last _ _ to_fifth));
+      are_stored =
+          ((eqb-eq-true_iff _ _).0 (last _ _ to_ninth), (eqb-eq-true_iff _ _).0 (last _ _ to_tenth),
+            (leb-eq-true_iff _ _).0 (last _ _ to_eleventh));
+      has_align =
+          ((eqb-eq-true_iff _ _).0 (last _ _ to_fourteenth), (ltb-eq-true_iff _ _).0 (last _ _ to_sixteenth));
+      is_small = (leb-eq-true_iff _ _).0 (last _ _ to_nineteenth);
+    }
+
+-- ## Its place
+
+-- Between the file and the top of all addresses. The stack is in it, and what the limit keeps free below that.
+abbrev pub room : ℕ
+room = 2 ^ 45
+
+pub record HasHighPlace (it : Executable) : Type 0 where
+  pub base : ℕ
+  pub is_aligned : (base % page_bytes ≡ 0) × (base % it.constants.align ≡ 0)
+  pub is_high : 2 ^ 47 ≤ base
+  pub leaves_room : base + end_of it + room ≤ user_end
+
+multiple_of_pages : (count align : ℕ) → align % page_bytes ≡ 0 → count * align % page_bytes ≡ 0
+multiple_of_pages count align is_paged =
+    let none_left : count * 0 % page_bytes ≡ 0 = omega in
+    sym (mul-mod-mod count align page_bytes) ∙ ap (λ rest. count * rest % page_bytes) is_paged ∙ none_left
+
+-- The highest one that leaves that room.
+pub high_place : (it : Executable) → IsLaidOut it → HasHighPlace it
+high_place it is =
+    let align = it.constants.align in
+    let highest = user_end - room - end_of it in
+    let count = highest / align in
+    let below : count * align ≤ highest = div-mul-le_self highest align in
+    let near : highest < count * align + align = lt-div-mul-add is.has_align.1 in
+    record {
+      base = count * align;
+      is_aligned = (multiple_of_pages count align is.has_align.0, mul-mod_left count align);
+      is_high = omega only (near, is.is_small);
+      leaves_room = omega only (below, is.is_small);
+    }
+
+-- ## Its bytes and pages
+
+mod _ (file : File) (it : Executable) (is : IsLaidOut it) where
+  -- What the file stores, and then zeros.
+  abbrev pub image : Bytes
+  image offset = cond (ltb offset (it.variables.address + it.variables.stored)) (byte_at file offset) 0
+
+  same_test : (a b c d : ℕ) → (a < b → c < d) → (c < d → a < b) → ltb a b ≡ ltb c d
+  same_test a b c d onward back =
+      by_test (ltb c d)
+        (λ less. is_less (back ((ltb-eq-true_iff c d).0 less)) ∙ sym less)
+        (λ not.
+          by_test (ltb a b)
+            (λ less. absurd (false≢true (sym not ∙ is_less (onward ((ltb-eq-true_iff a b).0 less)))))
+            (λ also_not. also_not ∙ sym not))
+
+  stores : (address stored i : ℕ)
+      → (address + i < it.variables.address + it.variables.stored → i < stored)
+      → (i < stored → address + i < it.variables.address + it.variables.stored)
+      → image (address + i) ≡ cond (ltb i stored) (byte_at file (address + i)) 0
+  stores address stored i onward back =
+      ap (λ test. cond test (byte_at file (address + i)) 0) (same_test _ _ _ _ onward back)
+
+  pub constants_bytes : (i : ℕ) → i < pages_for it.constants.size * page_bytes
+      → image (it.constants.address + i)
+        ≡ cond (ltb i it.constants.stored) (byte_at file (it.constants.address + i)) 0
+  constants_bytes i inside =
+      let less : i < it.constants.stored = omega only (inside, is.are_whole, is.are_stored) in
+      stores it.constants.address it.constants.stored i (λ _. less) (λ _. omega only (less, is.follow, is.are_stored))
+
+  pub code_bytes : (i : ℕ) → i < pages_for it.code.size * page_bytes
+      → image (it.code.address + i) ≡ cond (ltb i it.code.stored) (byte_at file (it.code.address + i)) 0
+  code_bytes i inside =
+      let less : i < it.code.stored = omega only (inside, is.are_whole, is.are_stored) in
+      stores it.code.address it.code.stored i (λ _. less) (λ _. omega only (less, is.follow, is.are_stored))
+
+  pub variables_bytes : (i : ℕ)
+      → image (it.variables.address + i)
+        ≡ cond (ltb i it.variables.stored) (byte_at file (it.variables.address + i)) 0
+  variables_bytes i =
+      stores it.variables.address it.variables.stored i (λ less. omega only less) (λ less. omega only less)
+
+abbrev pub read_only : Rights
+read_only = record { read = true; write = false; execute = false }
+
+abbrev pub read_execute : Rights
+read_execute = record { read = true; write = false; execute = true }
+
+mod _ (it : Executable) (is : IsLaidOut it) (base : ℕ) (is_paged : base % page_bytes ≡ 0) (stack_start : ℕ)
+    (starts_page : stack_start % page_bytes ≡ 0) (is_above : base + end_of it ≤ stack_start) where
+  -- By the address of a page's first byte.
+  abbrev pub rights_at : (address : ℕ) → Option Rights
+  rights_at address =
+      cond (ltb address base) none (
+        cond (ltb address (base + it.code.address)) (some read_only) (
+          cond (ltb address (base + it.variables.address)) (some read_execute) (
+            cond (ltb address (base + end_of it)) (some read_write) (
+              cond (ltb address stack_start) none (cond (ltb address user_end) (some read_write) none)))))
+
+  abbrev pub pages : Pages
+  pages page = rights_at (page * page_bytes)
+
+  pub constants_pages : (page : ℕ) → page < pages_for it.constants.size
+      → pages ((base + it.constants.address) / page_bytes + page) ≡ some read_only
+  constants_pages page inside =
+      let at = ((base + it.constants.address) / page_bytes + page) * page_bytes in
+      let above : base ≤ at = omega only (is_paged, is.follow) in
+      let below : at < base + it.code.address = omega only (is_paged, is.follow, is.are_whole, inside) in
+      past at base _ _ above ∙ within at (base + it.code.address) _ _ below
+
+  pub code_pages : (page : ℕ) → page < pages_for it.code.size
+      → pages ((base + it.code.address) / page_bytes + page) ≡ some read_execute
+  code_pages page inside =
+      let at = ((base + it.code.address) / page_bytes + page) * page_bytes in
+      let above : base + it.code.address ≤ at = omega only (is_paged, is.follow, is.are_whole) in
+      let below : at < base + it.variables.address = omega only (is_paged, is.follow, is.are_whole, inside) in
+      let past_base : base ≤ at = omega only above in
+      past at base _ _ past_base ∙ past at (base + it.code.address) _ _ above
+      ∙ within at (base + it.variables.address) _ _ below
+
+  pub variables_pages : (page : ℕ) → page < pages_for it.variables.size
+      → pages ((base + it.variables.address) / page_bytes + page) ≡ some read_write
+  variables_pages page inside =
+      let at = ((base + it.variables.address) / page_bytes + page) * page_bytes in
+      let above : base + it.variables.address ≤ at = omega only (is_paged, is.follow, is.are_whole) in
+      let below : at < base + end_of it = omega only (is_paged, is.follow, is.are_whole, inside) in
+      let past_base : base ≤ at = omega only above in
+      let past_constants : base + it.code.address ≤ at = omega only (above, is.follow) in
+      past at base _ _ past_base ∙ past at (base + it.code.address) _ _ past_constants
+      ∙ past at (base + it.variables.address) _ _ above ∙ within at (base + end_of it) _ _ below
+
+  past_file : (at : ℕ) → base + end_of it ≤ at
+      → rights_at at ≡ cond (ltb at stack_start) none (cond (ltb at user_end) (some read_write) none)
+  past_file at above =
+      let past_base : base ≤ at = omega only above in
+      let past_constants : base + it.code.address ≤ at = omega only (above, is.follow) in
+      let past_code : base + it.variables.address ≤ at = omega only above in
+      past at base _ _ past_base ∙ past at (base + it.code.address) _ _ past_constants
+      ∙ past at (base + it.variables.address) _ _ past_code ∙ past at (base + end_of it) _ _ above
+
+  pub free_pages : (page : ℕ) → base + end_of it ≤ page * page_bytes → page * page_bytes < stack_start
+      → pages page ≡ none
+  free_pages page above below =
+      past_file (page * page_bytes) above ∙ within (page * page_bytes) stack_start _ _ below
+
+  pub stack_pages : (page : ℕ) → stack_start / page_bytes ≤ page → page < user_end / page_bytes
+      → pages page ≡ some read_write
+  stack_pages page from to =
+      let at = page * page_bytes in
+      let above : stack_start ≤ at = omega only (from, starts_page) in
+      let below : at < user_end = omega only to in
+      let past_all : base + end_of it ≤ at = omega only (above, is_above) in
+      past_file at past_all ∙ past at stack_start _ _ above ∙ within at user_end _ _ below

@@ -1,0 +1,229 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Some process meets `Starts`, for each file that `executable_of` accepts and each launch that Linux could take.** Without
+-- this the theorem about a file could hold only because no process does. Nothing rests on it.
+--
+-- It is laid out like an ordinary start with addresses of 48 bits: the stack ends at 2^48, and the file lies below it, above 2^47.
+-- So a premise that one of them lies below 2^47 is false of it. That Linux makes this very process isn't said: the auxiliary
+-- vector, for one, is zeros here, since `Starts` says nothing of it.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Loading use
+    Executable, File, HoldsInputs, Launch, Places, Starts, byte_at, end_of, executable_of
+from LinuxProcess.Process use Activity, Process, page_bytes, read_write
+from LinuxProcess.Proofs.Placed use
+    HasHighPlace, IsLaidOut, by_test, code_bytes, code_pages, constants_bytes, constants_pages, free_pages, high_place,
+    image, laid_out, pages, past, read_execute, read_only, room, stack_pages, variables_bytes, variables_pages, within
+from LinuxProcess.Proofs.Written use
+    FitsLaunch, ends, environment_at, first_sp, holds_arguments, holds_count, holds_environment, holds_path, is_near_top,
+    lists, lists_fit, lists_length, lists_small, path_at, stack_start, strings_at, texts, texts_length, texts_small
+from MacosProcess.Proofs.Block use Has, has-placed, has-same, placed, placed-small
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleTarget.Target use user_end
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use []
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+not_same : (a b : ℕ) → (a ≡ b → ⊥) → eqb a b ≡ false
+not_same a b differ = by_test (eqb a b) (λ is. absurd (differ ((eqb-eq-true_iff a b).0 is))) (λ is. is)
+
+small_if : (test : Bool) (first other : ℕ) → first < 256 → other < 256 → cond test first other < 256
+small_if true _ _ small _ = small
+small_if false _ _ _ small = small
+
+mod _ (file : File) (it : Executable) (is : IsLaidOut it) (place : HasHighPlace it) (launch : Launch)
+    (fits : FitsLaunch launch) where
+  abbrev bottom : ℕ
+  bottom = stack_start launch
+
+  abbrev sp : ℕ
+  sp = first_sp launch
+
+  abbrev strings : ℕ
+  strings = strings_at launch
+
+  -- One page of Linux's own, such as the vDSO's, between the file and what the stack may take.
+  abbrev system_at : ℕ
+  system_at = user_end - room
+
+  abbrev bytes : Bytes
+  bytes address =
+      cond (ltb address bottom) (cond (ltb address place.base) 0 (image file it is (address - place.base))) (
+        cond (ltb address strings) (placed (lists launch) sp address) (placed (texts launch) strings address))
+
+  is_above_file : place.base + end_of it ≤ bottom
+  is_above_file = omega only (place.leaves_room, is_near_top launch fits)
+
+  is_page : bottom % page_bytes ≡ 0
+  is_page = omega
+
+  is_below_sp : bottom ≤ sp
+  is_below_sp = omega
+
+  -- Linux clears the registers.
+  abbrev registers : Registers
+  registers = record {
+    x = λ _. 0;
+    sp = sp;
+    pc = place.base + it.entry;
+    n = false;
+    z = false;
+    c = false;
+    v = false;
+    q = λ _. 0;
+  }
+
+  abbrev process : Process
+  process = record {
+    registers = registers;
+    bytes = bytes;
+    pages = pages it is place.base place.is_aligned.0 bottom is_page is_above_file;
+    can_unmap = λ _. false;
+    system = λ page. eqb (page * page_bytes) system_at;
+    stack_start = bottom;
+    stack_limit = launch.stack_limit;
+    ignores_broken_pipes = false;
+    activity = Activity.running;
+    killed = false;
+    trace = [];
+    mapped = 0;
+    unmappings = 0;
+    refused = [];
+  }
+
+  are_bytes : (address : ℕ) → bytes address < 256
+  are_bytes address =
+      let offset = address - place.base in
+      let from_file : byte_at file offset < 256 = omega in
+      let in_image : image file it is offset < 256 =
+        small_if (ltb offset (it.variables.address + it.variables.stored)) (byte_at file offset) 0 from_file omega in
+      let on_lists = placed-small (lists launch) sp address (lists_small launch fits) in
+      let on_texts = placed-small (texts launch) strings address (texts_small launch fits) in
+      small_if (ltb address bottom) (cond (ltb address place.base) 0 (image file it is offset))
+        (cond (ltb address strings) (placed (lists launch) sp address) (placed (texts launch) strings address))
+        (small_if (ltb address place.base) 0 (image file it is offset) omega in_image)
+        (small_if (ltb address strings) (placed (lists launch) sp address) (placed (texts launch) strings address)
+          on_lists on_texts)
+
+  has_lists : Has bytes sp (lists launch)
+  has_lists =
+      has-same (placed (lists launch) sp) bytes sp (lists launch)
+        (λ address above below.
+          let on_stack : bottom ≤ address = omega only (above, is_below_sp) in
+          let in_lists : address < strings = omega only (below, lists_length launch, lists_fit launch fits) in
+          past address bottom _ _ on_stack ∙ within address strings _ _ in_lists)
+        (has-placed (lists launch) sp)
+
+  has_texts : Has bytes strings (texts launch)
+  has_texts =
+      has-same (placed (texts launch) strings) bytes strings (texts launch)
+        (λ address above _.
+          let on_stack : bottom ≤ address = omega only (above, is_below_sp, lists_fit launch fits) in
+          past address bottom _ _ on_stack ∙ past address strings _ _ above)
+        (has-placed (texts launch) strings)
+
+  in_file : (address i : ℕ) → address + i < end_of it
+      → bytes (place.base + address + i) ≡ image file it is (address + i)
+  in_file address i inside =
+      let at = place.base + address + i in
+      let below : at < bottom = omega only (inside, is_above_file) in
+      let above : place.base ≤ at = omega in
+      let same : at - place.base ≡ address + i = omega in
+      within at bottom _ _ below ∙ past at place.base _ _ above ∙ ap (image file it is) same
+
+  constants : Places file place.base process read_only it.constants
+  constants = record {
+    pages = constants_pages it is place.base place.is_aligned.0 bottom is_page is_above_file;
+    bytes = λ i inside.
+        in_file it.constants.address i (omega only (inside, is.follow, is.are_whole))
+        ∙ constants_bytes file it is i inside;
+  }
+
+  code : Places file place.base process read_execute it.code
+  code = record {
+    pages = code_pages it is place.base place.is_aligned.0 bottom is_page is_above_file;
+    bytes = λ i inside.
+        in_file it.code.address i (omega only (inside, is.follow, is.are_whole)) ∙ code_bytes file it is i inside;
+  }
+
+  variables : Places file place.base process read_write it.variables
+  variables = record {
+    pages = variables_pages it is place.base place.is_aligned.0 bottom is_page is_above_file;
+    bytes = λ i inside.
+        in_file it.variables.address i (omega only inside) ∙ variables_bytes file it is i;
+  }
+
+  inputs : HoldsInputs launch process user_end
+  inputs = record {
+    count = holds_count launch fits bytes has_lists has_texts;
+    has_name = fits.has_name;
+    strings = strings;
+    environment_strings = environment_at launch;
+    path = path_at launch;
+    arguments = holds_arguments launch fits bytes has_lists has_texts;
+    environment = holds_environment launch fits bytes has_lists has_texts;
+    is_path = holds_path launch fits bytes has_lists has_texts;
+    lists_end = omega only (lists_fit launch fits);
+    are_few = omega only fits.are_few;
+    path_ends = omega only (ends launch fits, texts_length launch);
+  }
+
+  free : (page : ℕ) → place.base + end_of it ≤ page * page_bytes → page * page_bytes < bottom
+      → process.pages page ≡ none
+  free = free_pages it is place.base place.is_aligned.0 bottom is_page is_above_file
+
+  starts : (parses : executable_of file ≡ some it) → Starts file launch process
+  starts parses = record {
+    executable = it;
+    parses = parses;
+    base = place.base;
+    is_aligned = place.is_aligned;
+    is_above_null = omega only place.is_high;
+    end = place.base + end_of it;
+    is_end = refl;
+    fits = omega only place.leaves_room;
+    constants = constants;
+    code = code;
+    variables = variables;
+    entry = refl;
+    holds_bytes = are_bytes;
+    system_apart = λ page is_system.
+        let there : page * page_bytes ≡ system_at = (eqb-eq-true_iff _ _).0 is_system in
+        free page (omega only (there, place.leaves_room)) (omega only (there, is_near_top launch fits));
+    stack_top = user_end;
+    has_pages = (is_page, omega);
+    has_stack = (is_below_sp, omega only (lists_fit launch fits, ends launch fits), omega);
+    is_stack = stack_pages it is place.base place.is_aligned.0 bottom is_page is_above_file;
+    stack_aligned = omega;
+    stack_is_above = is_above_file;
+    has_room = λ page below near.
+        let above : system_at < page * page_bytes = omega only near in
+        let under : page * page_bytes < bottom = omega only (below, is_page) in
+        (free page (omega only (above, place.leaves_room)) under,
+          not_same (page * page_bytes) system_at λ same. omega only (same, above));
+    is_high = omega;
+    inputs = inputs;
+    has_limit = (refl, fits.are_limits.0, fits.are_limits.1);
+    is_new = (refl, refl, refl, refl, refl, refl, λ _. refl);
+  }
+
+  is_high_stack : 2 ^ 47 ≤ bottom
+  is_high_stack = omega only (is_near_top launch fits)
+
+-- The file and the stack lie above 2^47, and the stack ends where the addresses do.
+abbrev pub IsOrdinary : {file : File} {launch : Launch} {p : Process} → Starts file launch p → Type 0
+IsOrdinary {p} starts = (2 ^ 47 ≤ starts.base) × (2 ^ 47 ≤ p.stack_start) × (starts.stack_top ≡ user_end)
+
+pub can_start : (file : File) (it : Executable) → executable_of file ≡ some it
+    → (launch : Launch) → FitsLaunch launch
+    → (p : Process) × (starts : Starts file launch p) × IsOrdinary starts
+unfolding starts
+can_start file it parses launch fits =
+    let is = laid_out file it parses in
+    let place = high_place it is in
+    (process file it is place launch fits, starts file it is place launch fits parses,
+      (place.is_high, is_high_stack file it is place launch fits, refl))
