@@ -270,6 +270,11 @@ may_act _ _ = false
 -- No other signal arrives without a subscription, and nothing changes the process's memory or stack
 -- limit. So this assumes that the process has no special file open, such as `/proc/self/mem`. No
 -- proof checks that.
+-- It also assumes that Linux doesn't run out of memory for its own tables in the middle of a call.
+-- If it does, it can fail to copy to or from a page that has the right for that, and a `mremap` can
+-- leave the old pages in place. And in a call of the runtime's own, Linux can get the memory behind
+-- each page of a buffer that the process may use, and finishes the copy to or from it. That holds
+-- also right after it grew the stack to there.
 abbrev pub outside : HangingCalls → World interface Subscription
 outside may_hang = record {
   Initial = λ _ _. Unit;
