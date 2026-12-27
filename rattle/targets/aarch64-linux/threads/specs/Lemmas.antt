@@ -6,3 +6,7 @@ pub mod Standing
 pub mod Buffers
 pub mod Remaining
 pub mod Landing
+pub mod Settling
+pub mod Fitting
+pub mod Acting
+pub mod Pieces

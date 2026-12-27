@@ -26,12 +26,14 @@ rattle_library(
     tags = ["manual"],
     threads = 8,
     deps = [
+        "//compiler/backend/runtime",
         "//compiler/backend/x86/assembler",
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
         "//targets/aarch64-linux/join:linux_join",
         "//targets/aarch64-linux/kernel:linux_kernel",
         "//targets/aarch64-linux/serving:linux_serving",
+        "//targets/aarch64-linux/thread_calls:linux_thread_calls",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )
