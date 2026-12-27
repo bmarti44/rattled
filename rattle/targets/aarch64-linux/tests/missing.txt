@@ -8,6 +8,10 @@ This is about the folders that the workflow `ARM64 Linux` names: targets/aarch64
 It takes no tests of compiler and tools. Most of those in compiler/backend need a source that Bazel generates, which
 compile.py can't get yet.
 
+Nine that run only when named can't be linked for ARM64 at all, since each takes over 2 GiB (L53 in
+docs/known-problems.csv): the two in tests/ffi/large, the three of `large_data` in tests/config, and the four of `4_gib` in
+tests/alignment. compile.py doesn't get as far as that with the first five, and doesn't look at the last four.
+
 == error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
 //tests/arrays/large:large.baseline_test
 
