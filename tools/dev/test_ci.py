@@ -272,7 +272,7 @@ esac
         self.assertEqual([left_out in call.args[0] for call in query.call_args_list], [True, False])
         job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
         for targets in tests.OTHER_TARGETS:
-            self.assertIn(targets.removesuffix("/..."), job)
+            self.assertIn(targets, job)  # the whole folder, so that no later test in it is forgotten
         self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\barm64\b.*\]")
 
     def test_another_recipe_makes_another_compiler(self):
