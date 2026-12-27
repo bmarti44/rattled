@@ -6,17 +6,13 @@
 
 load("//bazel:instead.bzl", "files_instead")
 
-# The names in the table that the logic has, so that they stand in one place, and the two that no row has: a panic's
-# message, which the runtime writes, and the exit. If this misread a row, the crate's proof would fail.
+# The recheck makes the same file with this script.
 genrule(
     name = "names",
     srcs = ["//targets/os/linux/calls:src/Table.antt"],
     outs = ["generated/src/calls/names.rt"],
-    cmd = r"""(
-      echo 'pub(crate) const NAMES: &[&str] = &["report", "exit_group",'
-      grep -oE '(\("|name = ")[a-z0-9_]+"' $< | sed -E 's/^[^"]*(.*)/    \1,/'
-      echo '];'
-    ) > $@""",
+    cmd = "$(location names.sh) $< > $@",
+    tools = ["names.sh"],
 )
 
 files_instead(

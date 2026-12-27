@@ -27,6 +27,7 @@ PARTS = ["src", "specs", "lemmas", "proofs"]
 MADE = {
     "//compiler/backend/abi/tables/listings:table_listings_source": "generate_sources, by the rule's own command",
     "//compiler/cli/source-hash:source": "Bazel, for another target, since the hash covers the files' names (README.md)",
+    "//targets/aarch64-linux/plain-build:names": "for-target.sh, by the rule's own script",
 }
 
 

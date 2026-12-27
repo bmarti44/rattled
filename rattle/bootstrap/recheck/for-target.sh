@@ -49,7 +49,7 @@ strings() { tr '\n' ' ' < "$2" | grep -oE "\b$1 = \[[^]]*\]" | grep -oE '"[^"]*"
 # lay PACKAGE FOLDER: does there what that package's `files_instead` says.
 lay() {
   local rule=$1/BUILD.bazel over file
-  # A generated file lies in no folder here. A recheck reads only specs, so it can do without a source.
+  # A generated file lies in no folder here. The end of this script makes the sources that a compiler's recheck reads.
   if grep -qE '^ *generated = ' "$rule" && ! grep -qE '"generated/src/[^"]*\.rt"' "$rule"; then
     echo "error: $1 has generated files that aren't sources, and this doesn't make them" >&2
     exit 1
@@ -128,3 +128,9 @@ rm -f rewritten
   source bootstrap/steps.sh
   write_call_table build/call-table/src
 )
+
+# With this, `plain_build` names the calls that a proved program may make. Bazel has the same script make it.
+if [ "$target" = aarch64-linux ]; then
+  mkdir -p compiler/backend/build/plain/src/calls
+  "targets/$target/plain-build/names.sh" targets/os/linux/calls/src/Table.antt > compiler/backend/build/plain/src/calls/names.rt
+fi
