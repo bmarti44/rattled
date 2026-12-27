@@ -19,7 +19,8 @@ from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.linux_kernel.specs.Kernel use linux_kernel
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in, same-kernel
+from Rattle.linux_kernel.specs.Lemmas.Finding use same-kernel
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_routines.specs.Lemmas.Refusals use rows_ignore_trace
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
 from Rattle.x64_refinement.specs.Interface use abi_for

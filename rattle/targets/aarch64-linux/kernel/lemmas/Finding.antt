@@ -1,8 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **Which piece starts at an address: the words there say it.** So the map needs no list of the runtime's routines, and
--- nobody has to say where they are. `pieces_in` looks for a trap's word first, and then for all the words of a call.
+-- **`pieces_in` finds each piece that the image has, and only those.**
 --
 -- No two calls have the same words. They already differ in the ninth or the twelfth, which `mark` has.
 
@@ -12,12 +11,12 @@ from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Running use Abi
 from Rattle.linux_kernel.specs.Kernel use
-    IsMapOf, IsThere, Piece, Pieces, ResumesFrom, call, linux_kernel, service_by, service_of, trap, words_of, words_of_call
+    IsMapOf, IsThere, Piece, ResumesFrom, call, linux_kernel, service_by, service_of, trap, words_of, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Rows use is_listed
 from Rattle.linux_kernel.specs.Lemmas.Standing use
-    all-found, are_words, both, by_test, finds-all, finds-word, has_all, has_word, not-there, one-word, word-at-index,
-    word-found, word-of
-from Rattle.linux_kernel.specs.Services use Code
+    all-found, are_words, both, by_test, finds-all, finds-word, not-there, one-word, word-at-index, word-found, word-of
+from Rattle.linux_kernel.specs.Map use
+    first_call, has_all, has_word, is_among, mapped, overflow_or_call, pieces_among, pieces_in
 from Rattle.runtime.specs.Kernel use same
 from RattleBehavior.Behavior use overflowed, panicked
 from RattleFunction.Processor use Image
@@ -27,18 +26,10 @@ from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌∷◌
-from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Option use Option, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The calls
-
--- Each call of x86-64 Linux's that has a service here.
-abbrev pub mapped : List ℕ
-mapped = 257 ∷ 293 ∷ 5 ∷ 262 ∷ map (λ (it : ℕ × ℕ). it.0) same
-
-abbrev pub is_among : (wanted : ℕ) → List ℕ → Bool
-is_among _ [] = false
-is_among wanted (number ∷ rest) = eqb number wanted || is_among wanted rest
 
 among-same : (wanted : ℕ) (list : List (ℕ × ℕ))
     → is_among wanted (map (λ (it : ℕ × ℕ). it.0) list) ≡ any (λ (it : ℕ × ℕ). eqb it.0 wanted) list
@@ -101,21 +92,6 @@ is-whole wanted = by-list mapped each-whole
           (λ other. by-list rest others (later other is))
 
 -- ## The map
-
-abbrev first_call : Code → (a : ℕ) → List ℕ → Option Piece
-first_call _ _ [] = none
-first_call code a (number ∷ rest) =
-    cond (has_all code a (words_of_call number)) (some (call number)) (first_call code a rest)
-
-abbrev overflow_or_call : Code → Pieces
-overflow_or_call code a = cond (has_word code a 0xD420_0000) (some (trap overflowed)) (first_call code a mapped)
-
--- `0` is `udf #0`, and the other is `brk #0`.
-abbrev pub pieces_among : Code → Pieces
-pieces_among code a = cond (has_word code a 0) (some (trap panicked)) (overflow_or_call code a)
-
-abbrev pub pieces_in : Image → Pieces
-pieces_in image = pieces_among (code_bytes image)
 
 -- What a test finds.
 if_so : {test : Bool} {first it : Piece} (others : Option Piece) → test ≡ true

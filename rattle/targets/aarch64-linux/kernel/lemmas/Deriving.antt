@@ -15,12 +15,14 @@ from Rattle.arm64_operands.specs.Lemmas.Giving use
 from Rattle.arm64_operands.specs.Shown use as_transfer, is_path
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Digests use rows-apart
-from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, listed-among, mapped
-from Rattle.linux_kernel.specs.Lemmas.Knowing use Known, entry_for, known, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Finding use listed-among
+from Rattle.linux_kernel.specs.Lemmas.Knowing use Known, entry_for, known
 from Rattle.linux_kernel.specs.Lemmas.Rows use each-right, is-listed, is_right, same-number
 from Rattle.linux_kernel.specs.Lemmas.Telling use
     Digest, Tag, are_apart, argument-from, differ, digest, is_apart, is_narrow, needs, needs-so, same_bool, seen, source,
     tag_at, tag_by, tells
+from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Rows use meant_by, number_of
 from Rattle.linux_kernel.specs.Services use Code, argument, own_service
 from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
@@ -44,10 +46,6 @@ from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- x86-64 Linux's number for the row's call, by which the runtime has the words.
-abbrev pub number_of : Row → ℕ
-number_of r = number (meant_by r).call
 
 abbrev kinds_for : Row → List Kind
 kinds_for r = kinds_of (meant_by r)

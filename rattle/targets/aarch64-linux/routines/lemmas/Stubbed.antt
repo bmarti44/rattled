@@ -21,7 +21,7 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.base.specs.Item use item_id
 from Rattle.linux_kernel.specs.Kernel use linux_kernel
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Object use IsRuntime, Provides

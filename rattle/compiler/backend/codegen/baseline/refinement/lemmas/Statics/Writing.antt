@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `with_references` is in `specs/` now, since specs name it.
 
 -- A static's bytes, once its references are filled in.
 
@@ -11,6 +12,7 @@ from Rattle.x64_refinement.specs.Convention use word_bytes
 from Rattle.x64_refinement.specs.Internal.Statics use
     Reference, Written, is_table, nothing_written, tables_among, tables_in, with_words,
     write_number, write_reference
+from Rattle.x64_refinement.specs.Internal.Statics use with_references
 from Rattle.x64_refinement.specs.Lemmas.Places.Digits use HasDigits
 from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-stored
 from native.Bool use eqb
@@ -21,13 +23,8 @@ from std.Option use Option, none, some
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 mod _ (address : Symbol → ℕ) where
-  abbrev pub with_references : List Reference → (bytes : ℕ → ℕ) → ℕ → ℕ
-  with_references [] bytes = bytes
-  with_references (latest ∷ earlier) bytes =
-      stored 8 latest.offset (address latest.target + latest.addend) (with_references earlier bytes)
-
   abbrev pub loaded_byte : Written → (offset : ℕ) → ℕ
-  loaded_byte it offset = with_references it.references it.bytes offset % 256
+  loaded_byte it offset = with_references address it.references it.bytes offset % 256
 
   pub stored_alike : (count place word : ℕ) (old new : ℕ → ℕ) (i : ℕ)
       → new i ≡ old i
@@ -40,10 +37,10 @@ mod _ (address : Symbol → ℕ) where
 
   pub filled_alike : (references : List Reference) (old new : ℕ → ℕ) (i : ℕ)
       → new i ≡ old i
-      → with_references references new i ≡ with_references references old i
+      → with_references address references new i ≡ with_references address references old i
   filled_alike [] _ _ _ same = same
   filled_alike (latest ∷ earlier) old new i same =
-      stored_alike 8 latest.offset _ (with_references earlier old) (with_references earlier new) i
+      stored_alike 8 latest.offset _ (with_references address earlier old) (with_references address earlier new) i
         (filled_alike earlier old new i same)
 
   -- The start code then stores each table's address.

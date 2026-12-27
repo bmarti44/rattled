@@ -1,0 +1,65 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Which piece starts at an address: the words there say it.** So the map needs no list of the runtime's routines, and
+-- nobody has to say where they are. `pieces_in` looks for a trap's word first, and then for all the words of a call.
+--
+-- `../lemmas/Finding.antt` proves that it finds every piece.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.linux_kernel.specs.Kernel use Piece, Pieces, call, trap, words_of_call
+from Rattle.linux_kernel.specs.Services use Code
+from Rattle.runtime.specs.Kernel use same
+from RattleBehavior.Behavior use overflowed, panicked
+from RattleFunction.Processor use Image
+from RattleThreads.Machine use code_bytes
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+
+-- ## The calls
+
+-- Each call of x86-64 Linux's that has a service here.
+abbrev pub mapped : List ℕ
+mapped = 257 ∷ 293 ∷ 5 ∷ 262 ∷ map (λ (it : ℕ × ℕ). it.0) same
+
+abbrev pub is_among : (wanted : ℕ) → List ℕ → Bool
+is_among _ [] = false
+is_among wanted (number ∷ rest) = eqb number wanted || is_among wanted rest
+
+-- ## The words at an address
+
+abbrev pub is_byte : Option ℕ → ℕ → Bool
+is_byte (some x) y = eqb x y
+is_byte none _ = false
+
+mod _ (code : Code) where
+  abbrev pub has_byte : (a word i : ℕ) → Bool
+  has_byte a word i = is_byte (code (a + i)) (word / 256 ^ i % 256)
+
+  -- The word is at `a`, on a place for an instruction.
+  abbrev pub has_word : (a word : ℕ) → Bool
+  has_word a word =
+      (has_byte a word 0 && has_byte a word 1) && (has_byte a word 2 && has_byte a word 3) && eqb (a % 4) 0
+
+  abbrev pub has_all : (a : ℕ) → List ℕ → Bool
+  has_all _ [] = true
+  has_all a (word ∷ rest) = has_word a word && has_all (a + 4) rest
+
+-- ## The map
+
+abbrev pub first_call : Code → (a : ℕ) → List ℕ → Option Piece
+first_call _ _ [] = none
+first_call code a (number ∷ rest) =
+    cond (has_all code a (words_of_call number)) (some (call number)) (first_call code a rest)
+
+abbrev pub overflow_or_call : Code → Pieces
+overflow_or_call code a = cond (has_word code a 0xD420_0000) (some (trap overflowed)) (first_call code a mapped)
+
+-- `0` is `udf #0`, and the other is `brk #0`.
+abbrev pub pieces_among : Code → Pieces
+pieces_among code a = cond (has_word code a 0) (some (trap panicked)) (overflow_or_call code a)
+
+abbrev pub pieces_in : Image → Pieces
+pieces_in image = pieces_among (code_bytes image)

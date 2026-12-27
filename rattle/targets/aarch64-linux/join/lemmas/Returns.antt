@@ -14,7 +14,7 @@ from Rattle.linux_join.specs.Lemmas.Through use Follows, agrees-told, comes-back
 from Rattle.linux_join.specs.Pieces use IsLinux
 from Rattle.linux_join.specs.Relation use Agrees
 from Rattle.linux_kernel.specs.Kernel use call, service_of
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
 from Rattle.linux_serving.specs.Lemmas.Replying use goes-on
 from Rattle.linux_serving.specs.Lemmas.Stepping use still-holds

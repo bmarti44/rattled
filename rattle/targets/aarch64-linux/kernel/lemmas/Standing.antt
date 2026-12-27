@@ -1,12 +1,12 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- Whether the image has a word, or a list of them, at an address: a test, and what it says.
+-- What `has_word` and `has_all` say of the image, which test for a word, or a list of them, at an address.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, ends, then
-from Rattle.linux_kernel.specs.Services use Code
+from Rattle.linux_kernel.specs.Map use has_all, has_byte, has_word, is_byte
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use in_range
 from RattleLanguage.Options use all
@@ -30,10 +30,6 @@ join one two = (and-eq-true_iff _ _).1 (one, two)
 
 -- ## One word
 
-abbrev pub is_byte : Option ℕ → ℕ → Bool
-is_byte (some x) y = eqb x y
-is_byte none _ = false
-
 is-byte : (found : Option ℕ) (y : ℕ) → is_byte found y ≡ true → found ≡ some y
 is-byte (some x) y is = ap some ((eqb-eq-true_iff _ _).0 is)
 is-byte none _ never = absurd (false≢true never)
@@ -43,19 +39,6 @@ in-code : (inside : Bool) (found : Option ℕ) (y : ℕ) → is_byte (cond insid
     → (found ≡ some y) × (inside ≡ true)
 in-code true found y is = (is-byte found y is, refl)
 in-code false _ _ never = absurd (false≢true never)
-
-mod _ (code : Code) where
-  abbrev pub has_byte : (a word i : ℕ) → Bool
-  has_byte a word i = is_byte (code (a + i)) (word / 256 ^ i % 256)
-
-  -- The word is at `a`, on a place for an instruction.
-  abbrev pub has_word : (a word : ℕ) → Bool
-  has_word a word =
-      (has_byte a word 0 && has_byte a word 1) && (has_byte a word 2 && has_byte a word 3) && eqb (a % 4) 0
-
-  abbrev pub has_all : (a : ℕ) → List ℕ → Bool
-  has_all _ [] = true
-  has_all a (word ∷ rest) = has_word a word && has_all (a + 4) rest
 
 abbrev pub are_words : List ℕ → Bool
 are_words = all (λ word. ltb word (2 ^ 32))

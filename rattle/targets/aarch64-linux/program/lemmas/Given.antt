@@ -20,8 +20,9 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linked.specs.Calls use is_served, may_spawn
 from Rattle.linux_join.specs.Runs use first_with
 from Rattle.linux_join.specs.Theorem use IsGiven
-from Rattle.linux_kernel.specs.Lemmas.Finding use is-map, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Finding use is-map
 from Rattle.linux_kernel.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_program.specs.Lemmas.Memory use has-memory
 from Rattle.linux_program.specs.Lemmas.Stubbed use stubs-there
 from Rattle.linux_start.specs.Lemmas.Prepared use is-most, prepares

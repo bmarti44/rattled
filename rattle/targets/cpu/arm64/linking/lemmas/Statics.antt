@@ -16,7 +16,7 @@ from Rattle.object.types use
 from Rattle.x64_refinement.specs.Convention use word_bytes
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use with_pointers
 from Rattle.x64_refinement.specs.Internal.Statics use IsConstantDescriptor
-from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use with_references
+from Rattle.x64_refinement.specs.Internal.Statics use with_references
 from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-stored
 from RattleFunction.Processor use Routine
 from RattleLanguage.Syntax use FunctionId

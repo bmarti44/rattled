@@ -34,7 +34,8 @@ from Rattle.x64_refinement.specs.Convention use word_bytes
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use HasBytes, with_pointers
 from Rattle.x64_refinement.specs.Internal.Statics use
     CompiledStatic, IsConstantDescriptor, Reference
-from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use loaded_byte, with_references
+from Rattle.x64_refinement.specs.Internal.Statics use with_references
+from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use loaded_byte
 from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-stored
 use RattleBehavior.Behavior
 from RattleLanguage.Syntax use FunctionId, Static

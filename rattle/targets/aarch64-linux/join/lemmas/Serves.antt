@@ -18,7 +18,8 @@ from Rattle.linux_join.specs.Lemmas.World use asks-world
 from Rattle.linux_join.specs.Pieces use IsLinux, OwesPieces, PiecesFollow
 from Rattle.linux_join.specs.Relation use Agrees
 from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, service_of
-from Rattle.linux_kernel.specs.Lemmas.Finding use is-map, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Finding use is-map
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_serving.specs.Lemmas.Given use words-run
 from Rattle.linux_serving.specs.Lemmas.Whole use does-its-service
 from Rattle.linux_serving.specs.Serving use Asks, Permits, Served, WordsRun

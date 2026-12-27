@@ -1,32 +1,24 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What each row of ARM64 Linux's table stands for in MIR, computed once. `logic/linux/calls` has x86-64 Linux's row of the
--- same name, with its parameters written out, and the other files here use that.
+-- What the model says of each row of ARM64 Linux's table is what `meant_by` has written out, computed once. The other files
+-- here use that.
 
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.arm64_operands.specs.Lemmas.Giving use all_fit
+from Rattle.linux_kernel.specs.Rows use meant_by
 from Rattle.linux_kernel.specs.Transfers use entry_of
-from RattleCallTable.Abi.Sysno use Sysno
-from RattleCallTable.Linux.External.Signature use Result
 from RattleDenotation.Platform use SystemCall
-from RattleLanguage.Options use bind, find
-from RattleLinux.Proofs use Row as Meant, call_of, call_table, kinds_of, row, rows as all_meant
-from RattleLinux.SystemCalls use Entry, is_joined, kinds_named, meaning, same_name
+from RattleLanguage.Options use bind
+from RattleLinux.Proofs use call_of, call_table, kinds_of
+from RattleLinux.SystemCalls use Entry, is_joined, kinds_named, meaning
 from RattleLinux.Translation use Kind
 from native.List use get_elem?, get_or
 from std.Bool use Bool, true
 from std.List use List, [], drop, map, ◌∷◌
-from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Option use Option, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, ◌≡◌
-
--- Every row has one.
-abbrev pub meant_by : Row → Meant
-meant_by r = elim (find (λ (it : Meant). same_name it.name r.name) all_meant) [
-  | some it ↦ it
-  | none ↦ row "" Sysno.read 0 Result.wide []
-]
 
 abbrev pub entry_for : Row → Entry
 entry_for r = ((meant_by r).name, (meant_by r).call)

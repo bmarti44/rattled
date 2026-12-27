@@ -82,6 +82,13 @@ def files_instead(crate, over = None, without = [], only = None, choice = [], ge
         )
     _root(name = "root", srcs = ":src", visibility = ["//visibility:public"])
 
+    # This package's own files alone, as `NAME_files` has a crate's.
+    native.filegroup(
+        name = "files",
+        srcs = native.glob(["BUILD.bazel", "src/**", "specs/**", "lemmas/**", "proofs/**"], allow_empty = True),
+        visibility = ["//visibility:public"],
+    )
+
 def with_files_instead(attributes, arm64, macos, macos_by = "target", every_target = False):
     """The crate's attributes, which take the files of one of those packages when the compiler is built for that.
 

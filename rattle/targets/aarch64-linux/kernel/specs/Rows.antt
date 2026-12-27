@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a row of ARM64 Linux's table stands for in MIR: x86-64 Linux's row of the same name in `logic/linux/calls`, which has
+-- the parameters written out.
+
+from LinuxCalls.Table use Row
+from Prim.Native.Nat use ℕ
+from RattleCallTable.Abi.Sysno use Sysno, number
+from RattleCallTable.Linux.External.Signature use Result
+from RattleLanguage.Options use find
+from RattleLinux.Proofs use Row as Meant, row, rows as all_meant
+from RattleLinux.Row use narrow_bits
+from RattleLinux.SystemCalls use same_name
+from std.List use []
+from std.Option use none, some
+
+-- Every row has one: `known` in `../lemmas/Knowing.antt`.
+abbrev pub meant_by : Row → Meant
+meant_by r = elim (find (λ (it : Meant). same_name it.name r.name) all_meant) [
+  | some it ↦ it
+  | none ↦ row "" Sysno.read 0 Result.wide []
+]
+
+-- x86-64 Linux's number for the row's call, by which the runtime has the words.
+abbrev pub number_of : Row → ℕ
+number_of r = number (meant_by r).call
+
+-- Which of its arguments are 32 bits wide, one bit for each.
+abbrev pub bits_of : Row → ℕ
+bits_of r = narrow_bits (meant_by r).params

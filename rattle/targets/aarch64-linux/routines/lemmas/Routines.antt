@@ -24,11 +24,11 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
-from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped, number_of
-from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, mapped
-from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
-from Rattle.linux_kernel.specs.Lemmas.Passing use
-    asks-with, bits_of, holding, passed, same-arguments, serves-with
+from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
+from Rattle.linux_kernel.specs.Lemmas.Passing use asks-with, holding, passed, same-arguments, serves-with
+from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
 from Rattle.linux_kernel.specs.Transfers use entry_of, transfer_asked
 from Rattle.linux_routines.specs.Lemmas.Futexes use

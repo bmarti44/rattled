@@ -11,8 +11,9 @@ from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
 from Rattle.assembler.specs.Encoding use code_bytes
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.linux_kernel.specs.Kernel use call, size_of, words_of_call
-from Rattle.linux_kernel.specs.Lemmas.Finding use finds-call, is-whole, is_among, mapped, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Finding use finds-call, is-whole
 from Rattle.linux_kernel.specs.Lemmas.Standing use are_words, both, by_test, word-of
+from Rattle.linux_kernel.specs.Map use is_among, mapped, pieces_in
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from Rattle.runtime.specs.Kernel use

@@ -183,6 +183,13 @@ abbrev pub with_words : (word : (addend : ℕ) → ℕ) → List (ℕ × ℕ) �
 with_words _ [] bytes = bytes
 with_words word (first ∷ rest) bytes = with_words word rest (stored 8 first.0 (word first.1) bytes)
 
+-- Each reference becomes an address.
+mod _ (address : Symbol → ℕ) where
+  abbrev pub with_references : List Reference → (bytes : ℕ → ℕ) → ℕ → ℕ
+  with_references [] bytes = bytes
+  with_references (latest ∷ earlier) bytes =
+      stored 8 latest.offset (address latest.target + latest.addend) (with_references earlier bytes)
+
 -- Each table has one address.
 abbrev pub AreUnique : View → Type 0
 AreUnique view =

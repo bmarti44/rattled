@@ -12,8 +12,8 @@ from Rattle.object.specs.Contents use pointers_of, size_of
 from Rattle.object.specs.Object use Definition, symbol_of
 from Rattle.object.types use contents-Pointer as Pointer, symbol-Symbol as Symbol
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use with_pointers
-from Rattle.x64_refinement.specs.Internal.Statics use Reference
-from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use stored_alike, with_references
+from Rattle.x64_refinement.specs.Internal.Statics use Reference, with_references
+from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use stored_alike
 from RattleLemmas.Quantifiers use All
 from native.Bool use eqb
 from native.List use get_or, length

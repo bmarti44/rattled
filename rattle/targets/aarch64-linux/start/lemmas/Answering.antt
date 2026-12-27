@@ -17,7 +17,7 @@ from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use Rbp, Rdi, Rsp
 from Rattle.linux_kernel.specs.Kernel use call, linux_kernel, service_of_call
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_kernel.specs.Services use has_constant, rsi
 from Rattle.linux_routines.specs.Lemmas.Claiming use AsksLinux
 from Rattle.linux_routines.specs.Lemmas.Preparing use AnswersStart, HasLookedUp, ignore_words

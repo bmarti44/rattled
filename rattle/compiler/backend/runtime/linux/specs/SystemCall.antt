@@ -1,0 +1,22 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this is `SystemCallCode` of the runtime, for any code of the call itself.
+
+-- The code of the routine for a system call.
+
+from Prim.Native.Nat use ℕ, ◌/◌
+from Rattle.assembler.specs.Assembler use Fragment, Is, ◌▹◌
+from Rattle.assembler.types use Mov, R10, R8, R9, Rcx, Rdi, Rdx, Reg, Ret, Rsi
+from Rattle.runtime.specs.Routines use ClearsIfOdd
+
+abbrev pub SystemCallBy : (narrow : ℕ) → Fragment → Fragment
+SystemCallBy narrow Call =
+    ClearsIfOdd narrow Rdi
+    ▹ ClearsIfOdd (narrow / 2) Rsi
+    ▹ ClearsIfOdd (narrow / 4) Rdx
+    ▹ ClearsIfOdd (narrow / 8) Rcx
+    ▹ ClearsIfOdd (narrow / 16) R8
+    ▹ ClearsIfOdd (narrow / 32) R9
+    ▹ Is (Mov R10 (Reg Rcx))
+    ▹ Call
+    ▹ Is Ret

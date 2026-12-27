@@ -23,9 +23,10 @@ from Rattle.assembler.types use
     R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
 from Rattle.linux_kernel.specs.Kernel use
     Piece, Resumes, ResumesFrom, call, keeps, linux_kernel, service_of, service_of_call, size_of, trap
-from Rattle.linux_kernel.specs.Lemmas.Finding use finds-overflow, finds-panic, is-map, is_among, mapped, pieces_in
+from Rattle.linux_kernel.specs.Lemmas.Finding use finds-overflow, finds-panic, is-map
 from Rattle.linux_kernel.specs.Lemmas.Laying use on-map
 from Rattle.linux_kernel.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.linux_kernel.specs.Map use is_among, mapped, pieces_in
 from Rattle.linux_kernel.specs.Services use find_report, least_woken, r10, r8, r9, rdi, rdx, rsi
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Kernel use Calls, same

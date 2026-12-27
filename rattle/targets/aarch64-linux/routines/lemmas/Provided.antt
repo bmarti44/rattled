@@ -21,10 +21,9 @@ from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use HasText, Linked
 from Rattle.base.specs.Item use item_id
 from Rattle.base.specs.Text use Text
-from Rattle.linux_kernel.specs.Lemmas.Deriving use number_of
-from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, mapped
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, entry_for
-from Rattle.linux_kernel.specs.Lemmas.Passing use bits_of
+from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Rows use bits_of, number_of
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols

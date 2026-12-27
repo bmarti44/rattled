@@ -26,7 +26,7 @@ from Rattle.object.types use
     LocalsEnd, LocalsStart, Marker, contents-Contents as Kinds, relocation-Relocation as Relocation,
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use with_pointers
-from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use with_references
+from Rattle.x64_refinement.specs.Internal.Statics use with_references
 from RattleFunction.Proofs.Blocks use by_test
 from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use range

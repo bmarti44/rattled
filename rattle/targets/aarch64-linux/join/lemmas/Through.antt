@@ -18,7 +18,7 @@ from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
 from Rattle.linux_join.specs.Pieces use IsLinux
 from Rattle.linux_join.specs.Relation use Agrees, Matches, is_known
 from Rattle.linux_kernel.specs.Kernel use Resumes, ResumesFrom, call
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_serving.specs.Serving use Goes, Holds
 from RattleDenotation.Platform use Event
 from RattleIntegers.Integer use ℤ

@@ -39,6 +39,11 @@ jobs:
       - name: Test that the bootstrap's steps keep a compiler's files in its folder
         run: rattle/bootstrap/check-steps.sh
 
+      # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.
+      - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes
+        working-directory: rattle
+        run: git diff --quiet origin/main...HEAD -- . || bash compiler/lemmas_test.sh
+
       - name: Ask Rust which methods it lacks, if our library's change
         run: |
           read=(rattle/library rattle/compiler/typeck/src/checker/methods/extras.rt tools/ci/library_methods.py

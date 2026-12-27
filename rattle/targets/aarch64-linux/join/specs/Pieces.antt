@@ -17,7 +17,7 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Beside use Advances
 from Rattle.linux_join.specs.Relation use Agrees, Matches
 from Rattle.linux_kernel.specs.Kernel use Piece, linux_kernel, service_of
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_serving.specs.Serving use Does, Holds, Permits
 from RattleDenotation.Platform use SystemCall
 from RattleFunction.Processor use Image

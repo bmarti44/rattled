@@ -13,7 +13,8 @@ from MacosProcess.Calls use buffer_at
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use Shown, show_all, show_one, then_after
 from Rattle.arm64_operands.specs.Shown use is_path, length_of_path
-from Rattle.linux_kernel.specs.Lemmas.Knowing use entry_for, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Knowing use entry_for
+from Rattle.linux_kernel.specs.Rows use meant_by
 from RattleCallTable.Abi.Sysno use Sysno
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use all, any, find

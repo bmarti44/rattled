@@ -10,9 +10,10 @@ from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs, by_bool
 from Rattle.linux_kernel.specs.Kernel use service_of_call
-from Rattle.linux_kernel.specs.Lemmas.Deriving use AsksAsMir, asks-as-mir, checked, number_of
-from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Deriving use AsksAsMir, asks-as-mir, checked
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
 from Rattle.linux_kernel.specs.Lemmas.Telling use is_narrow
+from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
 from Rattle.linux_kernel.specs.Transfers use choose, is_for, shown_by, transfer_asked
 unfoldable pub from Rattle.linux_kernel.specs.Transfers use asks_in
@@ -24,7 +25,6 @@ from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use u32
 from RattleLanguage.Value use Value, int
 from RattleLinux.Proofs use call_of, kinds_of
-from RattleLinux.Row use narrow_bits
 from RattleLinux.Translation use Kind, add_operands, input, narrow, output, path, updated, wide
 from RattleMemory.Memory use Memory
 from RattleThreads.Kernel use Transfer, finds_transfer
@@ -79,9 +79,6 @@ mod _ (operands : List Value) where
       is-u32 t kinds values now last rest k it is_kind is_there
 
 -- ## The words
-
-abbrev pub bits_of : Row → ℕ
-bits_of r = narrow_bits (meant_by r).params
 
 abbrev lowered : (bits word : ℕ) → ℕ
 lowered bits word = cond (eqb (bits % 2) 1) (word % 2 ^ 32) word

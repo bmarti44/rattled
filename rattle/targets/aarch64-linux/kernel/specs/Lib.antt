@@ -4,4 +4,6 @@
 pub mod Services
 pub mod Transfers
 pub mod Kernel
+pub mod Map
+pub mod Rows
 pub mod Lemmas

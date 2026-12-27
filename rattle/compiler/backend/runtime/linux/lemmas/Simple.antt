@@ -11,8 +11,9 @@ from Rattle.assembler.specs.Lemmas.Runs use
     plainly, regroups, stores, ◌◁◌
 from Rattle.assembler.specs.Machine use Core, register_number, set_register
 from Rattle.assembler.types use
-    Bits32, Mov, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret,
-    Rsi, Rsp, ZeroExtend, instruction-Register as Register
+    Bits32, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Ret, Rsi, Rsp, ZeroExtend,
+    instruction-Register as Register
+from Rattle.linux_routines.specs.SystemCall use SystemCallBy
 from Rattle.runtime.specs.Futex use WaitCode, WakeCode
 from Rattle.runtime.specs.Routines use Calls, ClearsIfOdd
 from Rattle.runtime_routines.specs.Kernel use Names
@@ -24,19 +25,6 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- `SystemCallCode`, with code of any form for the call itself.
-abbrev pub SystemCallBy : (narrow : ℕ) → Fragment → Fragment
-SystemCallBy narrow Call =
-    ClearsIfOdd narrow Rdi
-    ▹ ClearsIfOdd (narrow / 2) Rsi
-    ▹ ClearsIfOdd (narrow / 4) Rdx
-    ▹ ClearsIfOdd (narrow / 8) Rcx
-    ▹ ClearsIfOdd (narrow / 16) R8
-    ▹ ClearsIfOdd (narrow / 32) R9
-    ▹ Is (Mov R10 (Reg Rcx))
-    ▹ Call
-    ▹ Is Ret
 
 -- Where `wait` stores its timeout, or 0 if it has none.
 abbrev pub timeout_address : (start : Core) → ℕ

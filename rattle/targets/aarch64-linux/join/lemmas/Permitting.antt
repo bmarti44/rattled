@@ -15,7 +15,7 @@ from Rattle.linux_join.specs.Lemmas.Pages use has-page, or-left, or-right
 from Rattle.linux_join.specs.Pieces use SoundPermits
 from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
 from Rattle.linux_kernel.specs.Kernel use Piece, call, service_of, service_of_call, trap
-from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
 from Rattle.linux_serving.specs.Serving use CanLend, Permits
 from RattleFunction.Processor use Image
