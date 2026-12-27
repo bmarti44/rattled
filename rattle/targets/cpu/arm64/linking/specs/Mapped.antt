@@ -3,8 +3,9 @@
 
 -- A program in memory: where its definitions lie, and what they hold by the time `main` starts.
 --
--- It doesn't say who put them there. Linux's runtime fills in the pointers itself, and macOS has
--- `dyld` do it. To use the theorem, the loader of either has to be shown to give this.
+-- It doesn't say who put them there. To use the theorem, the system has to be shown to load the program like this, and
+-- the runtime to fill in its pointers before `main`. On macOS, `dyld` fills only the table of the system's functions, of
+-- which this says nothing.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_linking.specs.Objects use AreAdjacent

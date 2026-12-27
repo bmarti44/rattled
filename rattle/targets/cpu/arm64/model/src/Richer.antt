@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
--- The instructions that only the optimizer's code uses, and what words mean them.
+-- The instructions that the simple generator doesn't use, but for `load_acquire` and `store_release`, and what words
+-- mean them. The runtime uses some of the others, such as `moves` and `call_register`.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from RattleIeee.Float use Format, binary32, binary64

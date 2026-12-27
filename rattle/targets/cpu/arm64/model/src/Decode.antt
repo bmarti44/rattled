@@ -46,7 +46,8 @@ pub data Instr : Type 0 where
   extr : (d n m low : ℕ) → Instr
   movz movk : (d imm16 part : ℕ) → Instr
   ubfm sbfm bfm : (d n imms : ℕ) → Instr  -- with `immr` 0
-  -- Plain. Other threads may see either in any order with the accesses of other bytes around it.
+  -- Plain. Other threads may see either in any order with the accesses of other bytes around it, unless something else
+  -- orders them, such as a barrier, or an address that an earlier load gave.
   ldr : Size → Index → (t n imm9 : ℕ) → Instr
   str : Size → Index → (t n imm9 : ℕ) → Instr
   -- `LDAPUR`, `LDAPURH` and `LDAPURB`. To other threads, this load comes before every access that follows it, unless `t`
@@ -66,8 +67,9 @@ pub data Instr : Type 0 where
   swpal ldaddal casal : Size → (s t n : ℕ) → Instr
   hint : Instr  -- `NOP` and `YIELD`
   -- These change nothing that their own thread sees. To other threads, each load ahead of `DMB ISHLD` comes before every
-  -- access behind it, and each access ahead of `DMB ISH` does. Arm's manual, under `DMB`: `CRm`, bits 8 to 11 of the
-  -- word, is 0b1001 or 0b1011, and its low two bits say which accesses count ahead: 01 the reads, 11 all.
+  -- access behind it, unless its register is 31, and each access ahead of `DMB ISH` does. Arm's manual, under `DMB`:
+  -- `CRm`, bits 8 to 11 of the word, is 0b1001 or 0b1011, and its low two bits say which accesses count ahead: 01 the
+  -- reads, 11 all.
   dmb_ishld dmb_ish : Instr
   -- On the vector registers.
   ldur_q stur_q : (t n imm9 : ℕ) → Instr
@@ -83,7 +85,8 @@ pub data Instr : Type 0 where
   fcvt : (to : Format) (d n : ℕ) → Instr
   mrs_nzcv msr_nzcv : (t : ℕ) → Instr
   fmov_to_d fmov_from_d fmov_from_s : (d n : ℕ) → Instr
-  -- What only the optimizer's code has.
+  -- What the simple generator's code doesn't have, but for the ordered loads and stores, `LDAR` and `STLR`. The
+  -- runtime's has some of the others.
   richer : Richer → Instr
 
 abbrev pub bits_from : (word low count : ℕ) → ℕ

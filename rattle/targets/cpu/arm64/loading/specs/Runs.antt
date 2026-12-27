@@ -22,7 +22,8 @@
 -- - Whatever the code calls of the runtime and the system does what `refinement` asks of it. Of ARM64's system calls
 --   themselves nothing is said or proved.
 --
--- What it asks of the processor (LSE, FlagM and FPCR) stands in `docs/THREAT_MODEL_DETAILS.md`, under ARM64.
+-- What it asks of the processor (LSE, FlagM, FPCR and unaligned accesses) stands in `docs/THREAT_MODEL_DETAILS.md`,
+-- under ARM64.
 
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_linking.specs.Lemmas.Tables use setting_at

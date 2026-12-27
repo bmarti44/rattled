@@ -337,7 +337,7 @@ access_of (richer (store_release log _ n)) s = some (writes (base s n) (2 ^ log)
 access_of _ _ = none
 
 -- A load or a store that changes its base can't also use that register for its data: the manual leaves the
--- result open. Nor is a field of 64 bits or more one that `UBFM` with no rotation has.
+-- result open.
 abbrev pub is_predictable : Instr → Bool
 is_predictable (ldr _ index t n _) = elim index [
   | unscaled ↦ true

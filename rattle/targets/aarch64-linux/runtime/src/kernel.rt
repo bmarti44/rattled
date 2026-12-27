@@ -494,7 +494,8 @@ pub fn start_thread(asm: &mut Assembler)
 }
 
 /// The process's first instructions. They put the stack pointer that Linux gave in `rbx` and `rsp`,
-/// which are registers like others here: `mov x3, sp`, `mov x4, sp`. ARM64's own never moves again.
+/// which are registers like others here: `mov x3, sp`, `mov x4, sp`. A program's own instructions
+/// never move ARM64's again. A call of foreign code does, and puts it back.
 pub fn keep_first_stack(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.KeepsFirstStack }
     ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
