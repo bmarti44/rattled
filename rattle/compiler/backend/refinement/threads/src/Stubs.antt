@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a routine knows which answers its call allows; a page is as large
--- as the target's.
+-- as the target's; a program that starts no thread needs no routine for it.
 
 -- What the linker's own code owes. It has a stub for each routine, and for a thread's start and end.
 --
@@ -501,7 +501,9 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
   Does (on_world (Request.wait word expected has_timeout)) = DoesWait word expected has_timeout
   Does (on_world (Request.wake address count)) =
       (asked : Option ℕ) × IsEnough count asked × RequestsOnly (wakes address asked) unit start
-  Does (Builtin.spawn invocation asked) = DoesSpawn invocation asked
+  -- A program that never starts a thread needs no routine for it, so a target may have none.
+  Does (Builtin.spawn invocation asked) =
+      DoesSpawn invocation asked ⊎ ¬ MayReach (source_in build) (Builtin.spawn invocation asked)
   -- A call that the program never makes needs no routine.
   Does (Builtin.system_call name operands) =
       DoesNamed name operands ⊎ ¬ MayReach (source_in build) (Builtin.system_call name operands)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may have no routine for a thread that it never starts.
 
 -- Running a thread's MIR until it is the code's turn.
 
@@ -27,7 +28,7 @@ from RattleThreads.Build use Region, setting_of, source_in
 from RattleThreads.Proofs.Forward use IsAccessible, IsRecent, accessible
 from RattleThreads.Proofs.Protocol use
     MirMove, RealMove, Sequel, Spare, finding, has_faulted, locally, misaccesses, miscalls,
-    mispasses, misreturns, misunmaps, remaps_nothing, silently, unmaps_nothing
+    mispasses, misreturns, misspawns, misunmaps, remaps_nothing, silently, unmaps_nothing
 from RattleThreads.Proofs.SharingLaws use OnceRenewed, cache_of
 from RattleThreads.Proofs.Steps.Alone use atomic_request
 from RattleThreads.Proofs.Steps.Invariant use Ghost, Premises, Scene, local_of, sequel_of, whole_of
@@ -192,6 +193,11 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) (scen
               gets_to (source_in given.build) given.is_x86 ghost.threads ghost.world id
                 (is_awake id ghost.world awake) inside.books.is_safe
                 (inside.is_in.thread ∙ ap some is_at) refl))))
+    steps_alone _ (misspawns invocation asked next callers is_at never) = absurd (
+        never (
+          gets_to (source_in given.build) given.is_x86 ghost.threads ghost.world id
+            (is_awake id ghost.world awake) inside.books.is_safe
+            (inside.is_in.thread ∙ ap some is_at) refl))
     steps_alone _
           (mispasses name operands next callers row is_at in_sync has_row is_shared missing) =
         let defined =

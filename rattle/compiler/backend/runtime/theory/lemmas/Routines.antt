@@ -566,7 +566,8 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
   does IsRoutine.maps = does_map built region known start is_region _
   does IsRoutine.unmaps = does_unmap _ _
   does IsRoutine.remaps = does_remap _ _ _
-  does (IsRoutine.spawns {asked}) = does_spawn built region known start is_region _ _ _ asked
+  does (IsRoutine.spawns {asked}) = λ called.
+      inl (does_spawn built region known start is_region _ _ _ asked called)
   does IsRoutine.waits = does_wait _ _ _ _
   does (IsRoutine.wakes {count}) = does_wake _ count
   does (IsRoutine.calls_system {name} {operands}) = λ called.

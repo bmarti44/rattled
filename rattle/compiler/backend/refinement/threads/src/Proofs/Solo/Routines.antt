@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a page is as large as the target's.
+-- Changed by the Rattled project: a page is as large as the target's; a program may have no routine
+-- for a thread that it never starts.
 
 -- A call of one of the linker's routines, as part of a plan.
 
@@ -31,7 +32,7 @@ from RattleThreads.Kernel use
 from RattleThreads.Proofs.Protocol use
     GoesOnAlone, IsClean, MirMove, Reserve, Sequel, Spare, cleared, discarded, for_discard, for_map,
     for_remap, for_reserve, for_spawn, for_unmap, for_wait, for_wake, for_yield, fresh, left_over,
-    may_advise, misunmaps, no_spare, remaps_nothing, reserved, unmaps_nothing, used
+    may_advise, misspawns, misunmaps, no_spare, remaps_nothing, reserved, unmaps_nothing, used
 from RattleThreads.Proofs.Sharing.Space use in_whole_pages
 from RattleThreads.Proofs.Solo.Plans use
     Given, Plan, Tail, after_code, after_mir, at_last, is_undefined, known_in, newborn, recounted
@@ -459,7 +460,8 @@ mod _ {processor : Processor} {build : Build processor} (given : Given build) (i
 
       pub spawn_plan : CallPlan
       spawn_plan = elim it.1 [
-        | inl maps_region ↦ mapping start.cpu n at_the_call maps_region
-        | inr takes ↦
+        | inl (inl maps_region) ↦ mapping start.cpu n at_the_call maps_region
+        | inl (inr takes) ↦
             taking 0 _ omega (taking 1 _ omega λ cpu k. mapping cpu k) start.cpu n at_the_call takes
+        | inr never ↦ is_undefined λ _. misspawns invocation asked next callers it.0 never
       ]
