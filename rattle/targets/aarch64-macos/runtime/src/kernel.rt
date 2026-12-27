@@ -38,6 +38,9 @@ pub const TARGET: &str = "aarch64-macos";
 /// A page has two to this many bytes. The target's `page_size` says the same.
 pub const PAGE_BITS: u8 = 14;
 
+/// No address of a program is this high or higher. The target's `address_end` says the same.
+pub const ADDRESS_END: u64 = 1 << 47;
+
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = false;
 

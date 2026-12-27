@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target says how large a page is.
+-- Changed by the Rattled project: the target says how large a page is and where addresses end.
 
 -- What the main thread and a spawned one both do: enter a stack, and call a function.
 
@@ -23,7 +23,7 @@ from Rattle.runtime_routines.specs.Layout use
     first_local, locals_align, locals_end, locals_size, locals_start, region_with
 from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, saved_registers
 from RattleIntegers.Integer use pos
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from RattleThreads.Build use aligned_up
 from native.Nat use mod-lt
 from std.List use [], map, ◌∷◌
@@ -101,7 +101,7 @@ pub finds_region_size : {task : Task} {Rest : Fragment} {s : Core} (reserve size
       → ((after : Core) → after.register Rsi ≡ size → KeepsMost s after → Performs task Rest after)
       → Performs task (FindsRegionSize (pos reserve) ▹ Rest) s
 finds_region_size {task} {s} reserve size sizes is_size next =
-    let stack = min (s.register Rsi) (2 ^ 47) in
+    let stack = min (s.register Rsi) address_end in
     let both = stack + locals_size task.site.at.image in
     let is_small = symbol_is_low task.site.at.image (Symbols.Marker LocalsEnd) in
     regroups

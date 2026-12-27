@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem first checks what it needs, and one that
 // libc starts asks libc where its stack ends. The bounds on code, the first instruction, how the
-// first stack is claimed and how a thread is started are the target's.
+// first stack is claimed, how a thread is started and where the addresses end are the target's.
 
 //! Starting the process, and starting a thread.
 //!
@@ -389,13 +389,13 @@ fn unmap(asm: &mut Assembler, region: Register)
     linux::call(asm, SYS_MUNMAP);
 }
 
-/// Turns the stack's size in `rsi` into its region's, in whole pages. A size beyond the address
-/// space is first lowered to that, so the sum can't wrap and Linux still refuses.
+/// Turns the stack's size in `rsi` into its region's, in whole pages. A size beyond the target's address
+/// space is first lowered to that, so the sum can't wrap and the system still refuses.
 pub fn find_region_size(asm: &mut Assembler, reserve: i32)
     ensures appends { Appends asm.old asm.new (spec.FindsRegionSize reserve) }
     ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
-    asm.emit(MovAbs(Rcx, pages::ADDRESS_SPACE_BYTES));
+    asm.emit(MovAbs(Rcx, kernel::ADDRESS_END));
     asm.emit(Alu(Cmp, Rsi, Reg(Rcx)));
     asm.emit(Cmov(Condition::Above, Rsi, Rcx));
 

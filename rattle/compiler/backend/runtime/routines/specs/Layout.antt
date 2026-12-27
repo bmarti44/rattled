@@ -1,16 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it was a part of Built.antt, and the target says how large a page is.
+-- Changed by the Rattled project: it was a part of Built.antt, and the target says how large
+-- a page is and where addresses end.
 
 -- Where a linked program has its thread locals and its settings, and how large a thread's region is.
 
-from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.object.types use
     FirstLocal, LoadAddress, LocalsAlign, LocalsEnd, LocalsStart, symbol-Runtime as Runtime,
     symbol-Symbol as Symbols
 from Rattle.runtime.specs.Kernel use page_rest
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from native.Bool use eqb
 from std.Bool use cond
 
@@ -31,7 +32,7 @@ locals_align linked =
     linked.address (Symbols.Marker LocalsAlign) - linked.address (Symbols.Marker LoadAddress)
 
 abbrev pub region_with : (stack overhead : ℕ) → ℕ
-region_with stack overhead = (min stack (2 ^ 47) + overhead + page_rest) / page_size * page_size
+region_with stack overhead = (min stack address_end + overhead + page_rest) / page_size * page_size
 
 -- What a spawn maps. Asking for 0 means the default.
 abbrev pub region_size_for : (default overhead asked : ℕ) → ℕ
