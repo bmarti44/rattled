@@ -309,6 +309,8 @@ A compiler for macOS that is built with `--define=loads=ordered` puts a barrier 
 
 What a program asks of the system is counted from its own calls. Memory that macOS's own library maps for itself isn't counted, such as the stack of 512 KiB that it gives each new thread.
 
+The compiler that runs on macOS is two files, `rattle` and beside it `rattle.dylib`, which has AnTT. Whoever can replace either one can change what it proves, so compare the SHA-256 of both. `rattle --version` also prints which build of AnTT the library has. That shows two files that were mixed up, but a hostile library can print anything.
+
 ## What isn't claimed
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.

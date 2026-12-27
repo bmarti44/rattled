@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: an `eternal` test may take 4 hours.
+# Changed by the Rattled project: an `eternal` test may take 4 hours, and a Mac has settings of its own.
 
 build --@rules_rust//rust/toolchain/channel=nightly
 build --incompatible_strict_action_env
@@ -8,4 +8,12 @@ build --sandbox_default_allow_network=false
 build --keep_going
 test --test_output=errors
 test --test_timeout=600,1800,10800,14400
+
+# On a Mac, all that is built runs there. Its `sha256sum` is in /sbin.
+common --enable_platform_specific_config
+build:macos --define=target=aarch64-macos --define=library=macos --macos_minimum_os=15.0
+build:macos --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin --host_action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
+# For Apple's <ucontext.h>.
+build:macos --copt=-D_XOPEN_SOURCE --copt=-D_DARWIN_C_SOURCE
+
 try-import %workspace%/user.bazelrc

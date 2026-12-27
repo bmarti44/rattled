@@ -9,15 +9,18 @@ load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
 load(":all.bzl", "CRATES", "CRATE_FILES", "TARGETS")
 
-# The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
-# machine takes no other, as we have no compiler that runs there and writes for x86-64.
+# The default is the machine's own target, since a release's compiler runs on the target that it writes for (../.bazelrc
+# gives a Mac's). An ARM64 machine takes no other, as we have no compiler that runs there and writes for x86-64.
 # If the compiler in build/rattle runs on x86-64 and writes for another target, always give the option: without it the
 # files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
     # `rattle_library` makes these for the crates that a table names. So a table can't name one that doesn't exist.
     exist = [crate.same_package_label(crate.name + "_by_target") for crate in CRATES],
-    only_on = {"aarch64": "aarch64-linux"},
+    only_on = select({
+        "@platforms//os:macos": {"aarch64": "aarch64-macos"},
+        "//conditions:default": {"aarch64": "aarch64-linux"},
+    }),
     values = ["x86_64-linux"] + [it.name for it in TARGETS],
     visibility = ["//visibility:public"],
 )
@@ -88,6 +91,21 @@ config_setting(
     )
     for it in TARGETS
     if it.runs_on
+]
+
+# And that system builds it too, as `made_on_macos`: only a Mac has Apple's linker.
+[
+    config_setting(
+        name = it.made_on.name,
+        constraint_values = ["@platforms//os:" + it.system],
+        flag_values = {
+            ":library": it.system,
+            ":target": it.name,
+        },
+        visibility = ["//visibility:public"],
+    )
+    for it in TARGETS
+    if it.made_on
 ]
 
 # What only the processor decides, such as `arm64`.

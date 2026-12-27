@@ -83,6 +83,7 @@ def target(name, setting, system, processor = None, files = {}, files_where_it_r
         files = shared.files | own_files,
         files_where_it_runs = files_where_it_runs,
         logic = _libraries(logic),
+        made_on = Label("//targets:made_on_" + system) if calls else None,
         processor = shared.name,
         processor_logic = shared.logic,
         runs_on = Label("//targets:runs_on_" + system) if calls else None,
