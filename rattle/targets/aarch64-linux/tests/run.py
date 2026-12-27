@@ -28,15 +28,18 @@ import os
 import re
 import sys
 from pathlib import Path
+from shutil import which
 from subprocess import run
+from tempfile import mkdtemp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
 from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
-# What a Mac's tests need beside Apple's tools, and what gives it to them.
+# The tests' scripts need these, which a Mac lacks. Homebrew's are for the tests alone, which get them from SHELL.
 GNU, SHELL = ("bash", "coreutils", "findutils", "gawk", "gnu-sed", "grep"), HERE.parents[1] / "aarch64-macos/tests/shell.sh"
+HOMEBREW = Path("/opt/homebrew")
 MISSING = HERE.parents[1] / "aarch64-macos/tests/missing.txt" if ON_MACOS else HERE / "missing.txt"
 # tests.yml proves the others, on x86-64, which takes less time.
 ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
@@ -104,6 +107,20 @@ def without_verdicts():
     change("tests/defs.bzl", silent, silent.replace(" if", ' if kwargs.get("axioms") else None if', 1))
 
 
+def get_gnu():
+    """Installs GNU's tools on a Mac. Bazel gets the PATH of its steps, so that nothing it builds can use them."""
+    if run(["brew", "install", "--quiet", *GNU]).returncode:
+        sys.exit("error: Homebrew gave us no GNU tools, which the tests' scripts need\n  Try again")
+    path = re.search(r"--action_env=PATH=(\S+)", (RATTLE / ".bazelrc").read_text(encoding="utf-8"))[1]
+    own = Path(mkdtemp())
+    (own / "bazelisk").symlink_to(which("bazelisk"))
+    os.environ["PATH"] = f"{path}:{own}"
+    tools = {file.name for name in GNU for file in (HOMEBREW / "opt" / name).glob("libexec/gnubin/*")} | {"bash"}
+    for tool in sorted(tools):
+        if (found := which(tool)) and Path(found).resolve().is_relative_to(HOMEBREW):
+            sys.exit(f"error: what Bazel builds could use {found}, which is only for the tests\n  Correct PATH in rattle/.bazelrc")
+
+
 def test(labels, *options):
     """Each test's result, and each build that failed."""
     if not labels:
@@ -128,8 +145,10 @@ def why_not(label, reason, found):
     return None
 
 
-def main(group, which):
-    part, parts = map(int, which.split("/"))
+def main(group, which_part):
+    part, parts = map(int, which_part.split("/"))
+    if ON_MACOS:
+        get_gnu()
     rules = [json.loads(line)["rule"] for line in query(f"kind('_test rule$', {ALL})", "--output=streamed_jsonproto")]
     rules = {rule["name"]: rule for rule in rules}
     listed, folders = missing()
@@ -152,9 +171,7 @@ def main(group, which):
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     chosen, options = part_of(weights, [], part, parts), []
     if group == "variants":
-        rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
-    if ON_MACOS and run(["brew", "install", "--quiet", *GNU]).returncode:
-        sys.exit("error: Homebrew gave us no GNU tools, which the tests' scripts need\n  Try again")
+        rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which_part}"]
     if not ON_MACOS and any("needs_gdb" in value(rules[label], "tags") for label in chosen):
         get_gdb()
 
@@ -190,7 +207,7 @@ def main(group, which):
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
-            file.write(f"## {group} {which}\n" + "\n".join(lines) + "\n")
+            file.write(f"## {group} {which_part}\n" + "\n".join(lines) + "\n")
     sys.exit(lines[0].startswith("FAIL"))
 
 

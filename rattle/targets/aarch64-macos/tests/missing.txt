@@ -35,6 +35,8 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 //library/std/tests/system/commands_many:commands_many_test
 //library/std/tests/system/commands_waits:commands_waits.baseline_test
 //library/std/tests/system/commands_waits:commands_waits_test
+//targets/aarch64-linux/tests/calls:calls.baseline_test
+//targets/aarch64-linux/tests/calls:calls_test
 
 == they set a limit on address space with `ulimit -v`, which macOS doesn't have
 //library/std/tests/threads/left_stacks:left_stacks.baseline_test
