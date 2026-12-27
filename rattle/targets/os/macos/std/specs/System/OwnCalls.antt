@@ -1,0 +1,104 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that std's contracts name and that another system names or asks in another way, as macOS has them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.std.specs.System.Calls use request
+from Rattle.std.specs.System.Io use decode
+from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
+from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use bind, only_if
+from native.Bool use leb
+from native.List use drop, length, take
+from std.Bool use ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What a function of `os::macos::named` answers that counts bytes: at most so many, or an error's number.
+abbrev pub CountsAtMost : (most : ℕ) (answer : ℤ) → Type 0
+CountsAtMost most (pos count) = count ≤ most
+CountsAtMost _ (negsuc error) = error < 4095
+
+-- ---- On a file's descriptor
+
+-- A `struct attrlist` that asks which attributes an entry has, and for its name, kind and number.
+abbrev pub listed_attributes : List ℕ
+listed_attributes = [ 5, 0, 0, 0, 9, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+mod _ (descriptor : ℕ) where
+  -- `F_FULLFSYNC`. After `fsync` the data may still be in the drive's cache.
+  abbrev pub syncing : SystemRequest
+  syncing = request "fcntl_fullfsync" [ descriptor, 51 ] []
+
+  -- macOS has no call for less that also makes the drive write its cache.
+  abbrev pub syncing_data : SystemRequest
+  syncing_data = syncing
+
+  abbrev pub reading_at : (size offset : ℕ) → SystemRequest
+  reading_at size offset = request "pread" [ descriptor, size, offset ] []
+
+  abbrev pub writing_at : (bytes : List ℕ) (offset : ℕ) → SystemRequest
+  writing_at bytes offset = request "pwrite" [ descriptor, length bytes, offset ] [ bytes ]
+
+  -- It asks for a directory's next entries.
+  abbrev pub listing : (size : ℕ) → SystemRequest
+  listing size = request "getattrlistbulk" [ descriptor, 1, 1, size, 0 ] [ listed_attributes ]
+
+-- ---- What a listing gives
+
+-- An entry starts with its own size, in four bytes. This is `none` if that is less than the 32 bytes that each entry
+-- has before its name's text, or more than there is.
+abbrev pub size_of_entry : (entries : List ℕ) → Option ℕ
+size_of_entry entries =
+    let size = of_little_endian (take 4 entries) in
+    only_if (leb 32 size && leb size (length entries)) size
+
+-- The size of the first `count` entries, on top of `total`, or `none` if one of them is malformed.
+abbrev pub size_of_entries : (count : ℕ) (entries : List ℕ) (total : ℕ) → Option ℕ
+size_of_entries zero _ total = some total
+size_of_entries (suc count) entries total =
+    bind (size_of_entry entries) λ size. size_of_entries count (drop size entries) (total + size)
+
+-- The error for a malformed entry has no number.
+abbrev pub size_or_error : Option ℕ → Result ℕ ℕ
+size_or_error (some size) = Ok size
+size_or_error none = Err 0
+
+-- What `read_entries` makes of that call's answer, once the buffer starts with these entries. macOS says how many there
+-- are, and `read_entries` how many bytes they take.
+abbrev pub Listed : (entries : List ℕ) (answer : ℤ) (result : Result ℕ ℕ) → Type 0
+Listed entries answer result =
+    result ≡ decode (λ count. size_or_error (size_of_entries count entries 0)) Err answer
+
+-- ---- By path
+
+-- It replaces whatever has the new name.
+abbrev pub renaming : (from to : List ℕ) → SystemRequest
+renaming from to = request "renameat" [ AT_FDCWD, AT_FDCWD ] [ from, to ]
+
+-- It follows symbolic links.
+abbrev pub telling_status : (path : List ℕ) → SystemRequest
+telling_status path = request "fstatat" [ AT_FDCWD, 0 ] [ path ]
+
+-- ---- How a call says which file it means
+
+abbrev pub by_descriptor_calls : List String
+by_descriptor_calls = [ "read", "write", "close", "fstat", "fcntl_fullfsync", "ftruncate", "lseek",
+  "pread", "pwrite", "getattrlistbulk" ]
+
+abbrev pub by_path_calls : List String
+by_path_calls = [ "renameat", "unlinkat", "fstatat", "mkdirat" ]
+
+abbrev pub no_file_calls : List String
+no_file_calls = [ "clock_gettime", "nanosleep", "getentropy" ]
+
+-- Those that a `File` makes. A proof's log keeps a call as its place here.
+abbrev pub session_calls : List String
+session_calls = [ "openat", "read", "write", "close", "fstat", "fcntl_fullfsync", "ftruncate", "lseek",
+  "pread", "pwrite", "getattrlistbulk" ]

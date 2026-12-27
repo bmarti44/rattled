@@ -1,0 +1,37 @@
+-- By the Rattled project: this is `library/std/specs/System/Random.antt` for macOS.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- macOS's random bytes as a stream, whose state is the program's calls so far.
+
+from Prim.Native.Nat use min, ℕ
+from Rattle.std.specs.System.Chosen use Appends, request
+from Rattle.std.specs.System.Io use Exchange, decode
+from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, Received
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use get_or, length, take
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- It asks for 256 bytes, the most that `getentropy` gives at once, however many it needs.
+abbrev pub Asks : (size : ℕ) (before after : List Exchange) → Type 0
+Asks _ = Appends (request "getentropy" [ 256 ] [])
+
+-- The call answers 0, and the buffer gets as many of its bytes as it has room for.
+abbrev pub drawn : (size : ℕ) → Exchange → Result ℕ ℕ
+drawn size call = decode (λ _. Ok (min size 256)) Err call.result
+
+abbrev pub Draws : Reading (List Exchange) ℕ
+Draws before old new result after =
+    (it : Asks (length old) before after)
+    × ((count : ℕ) → result ≡ Ok count → take count new ≡ take count (get_or it.call.received 0 []))
+    × (result ≡ drawn (length old) it.call)
+
+-- macOS gave all of the buffer, or an error stopped it. A call that gave nothing would count as the error 0.
+abbrev pub DrawsWhole : Reading (List Exchange) (Unit {0})
+DrawsWhole = ReadsExact Draws
+
+-- It has only asked for random bytes, and no call before the last was a reason to stop.
+abbrev pub IsDrawing : (before now : List Exchange) → Type 0
+IsDrawing before now =
+    (got : List ℕ) × (middle : List Exchange) × Received Draws before got middle
+    × (size : ℕ) × Asks size middle now
