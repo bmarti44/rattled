@@ -1,29 +1,33 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own;
--- what needs one step for each instruction asks for that.
+-- an instruction may take several steps.
 
 -- From the small machine to the processor.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.assembler.specs.Follows use AllPass, Allows, Chip, Follows, Shows, core_of
+from Rattle.assembler.specs.Follows use
+    AllPass, Allows, Chip, Follows, HasImage, ReadsImage, Runs as Steps, Shows, advances, arrives,
+    core_of
 from Rattle.assembler.specs.Machine use Core, access_of, execute, load, stored
+from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     Add, Alu, Call, CallIndirect, Locked, Relative, Shift, ShiftImm, Shl, Store, StoreRelease,
     StoreWide, instruction-Instruction as Instruction
-from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.runtime_theory.specs.Lemmas.Requests use Goal
 from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, goes_on, stops
 from RattleFunction.Processor use Access, Cpu, Image, plain
 from RattleLanguage.Bytes use Range, range
-from RattleThreads.Machine use long_at
+from RattleThreads.Buffers use lets_read, lets_write
+from RattleThreads.Machine use Host, long_at
+from RattleThreads.Start use Prepares, prepares_more, rights_with
 from RattleThreads.Stubs use Condition
 from native.Nat use add_assoc
-from std.Bool use Bool, true
+from std.Bool use Bool, false, false≢true, true
 from std.List use all
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use refl, subst⁻¹, ◌≡◌
+from std.Path use refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 abbrev pub AreBytes : (ℕ → ℕ) → Type 0
 AreBytes bytes = (address : ℕ) → bytes address < 256
@@ -81,6 +85,21 @@ still_bytes _ _ _ changes before address = elim (changes address) [
   | inr new ↦ new.1
 ]
 
+abbrev pub HoldsImage : Image → (bytes : ℕ → ℕ) → Type 0
+HoldsImage image bytes = AreBytes bytes × HasImage image bytes
+
+pub still_holds : (image : Image) (writable : ℕ → Bool)
+    → ((address n : ℕ) → image.bytes address ≡ some n → writable address ≡ false)
+    → (old new : ℕ → ℕ) → Changes writable old new
+    → HoldsImage image old
+    → HoldsImage image new
+still_holds _ writable is_fixed old new changes (are_bytes, has_image) =
+    (still_bytes writable old new changes are_bytes,
+      λ address n found. elim (changes address) [
+        | inl same ↦ same ∙ has_image address n found
+        | inr written ↦ absurd (false≢true (sym (is_fixed address n found) ∙ written.0))
+      ])
+
 abbrev pub Implies : (small large : ℕ → Bool) → Type 0
 Implies small large = (address : ℕ) → small address ≡ true → large address ≡ true
 
@@ -111,16 +130,23 @@ mod _ {chip : Chip} (follows : Follows chip) where
     flags = follows.has_unknown_flags cpu.registers;
   }
 
-mod _ {chip : Chip} (takes_one_step : TakesOneStep chip) where
-  -- A goal that holds before an instruction if it holds after it also holds before a whole run.
-  mod _ (image : Image) (has_bytes : (address n : ℕ) → image.bytes address ≡ some n → n < 256)
-      (readable writable may_read may_write : ℕ → Bool) (reads_less : Implies readable may_read)
-      (writes_less : Implies writable may_write) (Safe : Cpu chip.Registers → Type 0)
+  -- A goal that holds before a step if it holds after it also holds before a whole run. `Fits` is what is known of memory
+  -- all along, and enough to know that the image is there.
+  mod _ (image : Image) (readable writable may_read may_write : ℕ → Bool)
+      (reads_less : Implies readable may_read) (writes_less : Implies writable may_write)
+      (reads_image : ReadsImage image (plain may_read may_write))
+      (Safe : Cpu chip.Registers → Type 0)
       (before_step : (cpu : Cpu chip.Registers)
         → chip.MayRun image (plain may_read may_write) cpu
         → ((after : Cpu chip.Registers)
             → chip.Step image (plain may_read may_write) cpu after
             → Safe after)
+        → Safe cpu)
+      (Fits : (bytes : ℕ → ℕ) → Type 0)
+      (still_fits : (old new : ℕ → ℕ) → Changes writable old new → Fits old → Fits new)
+      (knows_image : (cpu : Cpu chip.Registers)
+        → Fits cpu.bytes
+        → (AreBytes cpu.bytes × HasImage image cpu.bytes → Safe cpu)
         → Safe cpu) where
     allows_more : (access : Option Access)
         → Allows (plain readable writable) access
@@ -130,28 +156,62 @@ mod _ {chip : Chip} (takes_one_step : TakesOneStep chip) where
     allows_more (some (Access.writes _)) allowed = passes_more may_write writes_less allowed
     allows_more (some (Access.updates _)) allowed = absurd allowed
 
+    before_steps : {Then : Cpu chip.Registers → Type 0} {cpu : Cpu chip.Registers}
+        → Steps chip image (plain may_read may_write) Then cpu
+        → ((last : Cpu chip.Registers) → Then last → Safe last)
+        → Safe cpu
+    before_steps {cpu = cpu} (arrives done) afterwards = afterwards cpu done
+    before_steps {cpu = cpu} (advances may_run next) afterwards =
+        before_step cpu may_run λ after step. before_steps (next after step) afterwards
+
     pub before_run : {Then : Goal} {pc : ℕ} {s : Core}
         → Runs image readable writable Then pc s
-        → AreBytes s.bytes
+        → Fits s.bytes
         → ((end : ℕ) (last : Core)
             → Then end last
             → Changes writable s.bytes last.bytes
             → At chip Safe end last)
         → At chip Safe pc s
     before_run {pc} {s} (stops done) _ afterwards = afterwards pc s done λ _. inl refl
-    before_run {pc} {s} (goes_on {at} {i} {to} has_code is can allowed rest) are_bytes afterwards =
+    before_run {pc} {s} (goes_on {at} {i} {to} has_code is can allowed rest) fits afterwards =
         λ registers shows.
-          let (may_run, steps) =
-            takes_one_step image at (plain may_read may_write) i pc to registers s has_code is
-              shows are_bytes has_bytes can (allows_more (access_of i s) allowed) tt in
-          before_step _ may_run λ after step.
-            let (result, _, shows_next, same_bytes) = steps after step in
-            let first = execute_changes readable writable i to result s allowed in
-            subst⁻¹ (λ bytes. Safe (record { registers = after.registers; bytes = bytes }))
-              same_bytes
-              (before_run (rest result) (still_bytes writable s.bytes _ first are_bytes)
-                (λ end last done second. afterwards end last done λ address. elim (second address) [
-                  | inl same ↦ rw same (first address)
-                  | inr new ↦ inr new
-                ])
-                after.registers shows_next)
+          knows_image (record { registers = registers; bytes = s.bytes }) fits λ (are_bytes, has_image).
+            let (may_run, steps) =
+              follows.executes image at may_read may_write i pc to registers s has_code is shows
+                are_bytes has_image reads_image can (allows_more (access_of i s) allowed) in
+            before_step _ may_run λ after step.
+              before_steps (steps after step) λ last (result, _, shows_next, same_bytes).
+                let first = execute_changes readable writable i to result s allowed in
+                subst⁻¹ (λ bytes. Safe (record { registers = last.registers; bytes = bytes }))
+                  same_bytes
+                  (before_run (rest result) (still_fits s.bytes _ first fits)
+                    (λ end final done second.
+                      afterwards end final done λ address. elim (second address) [
+                        | inl same ↦ rw same (first address)
+                        | inr new ↦ inr new
+                      ])
+                    last.registers shows_next)
+
+-- The start code goes on after such a run. It never writes to its image.
+mod _ {chip : Chip} (follows : Follows chip) {abi : Abi chip} (host : Host (processor_of chip abi))
+    (Then : Range → Cpu chip.Registers → Type 0) (given : Option Range) (readable writable : ℕ → Bool)
+    (reads_less : Implies readable (lets_read (rights_with host given)))
+    (writes_less : Implies writable (lets_write (rights_with host given)))
+    (image_is_fixed : (address n : ℕ)
+      → host.image.bytes address ≡ some n
+      → (host.is_loaded address ≡ true) × (writable address ≡ false)) where
+  pub prepares_run : {Next : Goal} {pc : ℕ} {s : Core}
+      → Runs host.image readable writable Next pc s
+      → HoldsImage host.image s.bytes
+      → ((end : ℕ) (last : Core)
+          → Next end last
+          → Changes writable s.bytes last.bytes
+          → At chip (Prepares host Then given) end last)
+      → At chip (Prepares host Then given) pc s
+  prepares_run =
+      before_run follows host.image readable writable (lets_read (rights_with host given))
+        (lets_write (rights_with host given)) reads_less writes_less
+        (λ address n found. rw ((image_is_fixed address n found).0)) (Prepares host Then given)
+        (λ _ may_run next. prepares_more may_run next) (HoldsImage host.image)
+        (still_holds host.image writable λ address n found. (image_is_fixed address n found).1)
+        λ _ holds knows. knows holds

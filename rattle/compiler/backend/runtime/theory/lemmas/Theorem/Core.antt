@@ -40,15 +40,15 @@ from Rattle.runtime.specs.Routines use FillsTables
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_theory.specs.Built use
     HasClockRoutine, IsBuilt, locals_size, return_point, settings_address
-from Rattle.runtime_theory.specs.Lemmas.Bridge use before_run
+from Rattle.runtime_theory.specs.Lemmas.Bridge use prepares_run
 from Rattle.runtime_theory.specs.Lemmas.Claiming use usual_size
 from Rattle.runtime_theory.specs.Lemmas.Environment use
     bounds_of, has_strings, lists_start, ram_has_bytes, ram_of, strings_start
 from Rattle.runtime_theory.specs.Lemmas.Linux use
     linux_kernel, model_has_clock, model_is_linux, same_resuming, same_services_in, stack_pointer
 from Rattle.runtime_theory.specs.Lemmas.Memory.File use
-    clock_of, code_stays, has_no_writable_code, image_has_bytes, image_has_code, is_loaded_as,
-    is_only_given, loading_of
+    clock_of, code_stays, first_has_code, first_is_constant, first_is_in_memory, first_is_part,
+    has_no_writable_code, image_has_bytes, image_has_code, is_loaded_as, is_only_given, loading_of
 from Rattle.runtime_theory.specs.Lemmas.Memory.Finished use IsFinished, skips_tables
 from Rattle.runtime_theory.specs.Lemmas.Memory.FirstMemory use IsFirstMemory, has_first_memory
 from Rattle.runtime_theory.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
@@ -109,9 +109,8 @@ from RattleMachine.Machine use State, faulted, halted
 from RattleMachine.Statics use Placement, initial_memory
 from RattleMemory.Memory use Memory
 from RattleMemory.Result use done, undefined
-from RattleThreads.Buffers use lets_read, lets_write
 from RattleThreads.Build use Build, setting_of
-from RattleThreads.Start use IsPreparedIn, Layouts, Prepares, prepares_more, rights_with
+from RattleThreads.Start use IsPreparedIn, Layouts
 from RattleThreads.Stubs use Begins, Knowledge
 from RattleThreads.Theorem use IsLinked
 use package.X86.Std.BitVec
@@ -425,11 +424,11 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         has_strings valid (is_present mapped) λ _ above below. grind_qf only (above, below) in
       record {
         follows = follows;
-        takes_one_step = takes_one_step;
         is_linux = model_is_linux host first_abi clock loading.image;
-        has_code = image_has_code mapped no_space symbol_for;
-        has_bytes = image_has_bytes mapped no_space symbol_for;
-        are_bytes = ram_has_bytes mapped.process;
+        has_code = first_has_code mapped no_space symbol_for;
+        holds_image =
+            (ram_has_bytes mapped.process, first_is_in_memory mapped no_space symbol_for);
+        image_is_fixed = first_is_constant mapped no_space symbol_for;
         has_clock = wants_clock runtime.wanted;
         can_look_up = rw (stack_pointer host mapped.process) (record {
           bounds = bounds_of valid;
@@ -524,7 +523,11 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
             (claimed.has_stack.1, claimed.has_stack.2 ∙ room_ends_at_pointer mapped.is_valid)
             statics tables finished has_cache tt is_first in
         record {
-          are_bytes = finished.are_bytes;
+          holds_image =
+              (finished.are_bytes,
+                λ address n found.
+                  loaded.has_image address n
+                    (first_is_part mapped no_space symbol_for space address n found));
           is_prepared = λ at _ registers is_ours code on_stack.
               let cpu : Cpu Processor.Registers = record { registers = registers; bytes = final } in
               let known : Knowledge build = record { memory = statics; tables = tables } in
@@ -571,9 +574,9 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let in_file = λ (address : ℕ).
           cache_starts_zeroed mapped space symbol_for (build_in space is_space).host.kernel source
             is_space address in
-        compiled.can_start space is_space region follows takes_one_step built.has_code first_abi
+        compiled.can_start space is_space region follows built.has_code first_abi
           (linux_host host abi loading) (can_run_tables space claimed) Then
-          (can_start.has_code, can_start.has_bytes) (main_stack linked reserve space)
+          (can_start.has_code, first_is_part mapped no_space symbol_for space) (main_stack linked reserve space)
           (refl, refl, refl) at is_ours _ _ code.first s on_stack
           (record {
             well_formed =
@@ -595,14 +598,15 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               at = at;
               has_code = rw is_ours can_start.has_code;
             } in
-            let rights = rights_with (linux_host host abi loading) (some space.stack) in
-            before_run takes_one_step loading.image can_start.has_bytes (is_present mapped)
-              (may_be_written mapped) (lets_read rights) (lets_write rights) (λ _ holds. rw holds)
-              (λ _ holds. rw holds) (Prepares (linux_host host abi loading) Then (some space.stack))
-              (λ _ may_run next. prepares_more may_run next)
+            prepares_run follows (linux_host host abi loading) Then (some space.stack)
+              (is_present mapped) (may_be_written mapped) (λ _ holds. rw holds)
+              (λ _ holds. rw holds) (first_is_constant mapped no_space symbol_for)
               (fills_holes mapped site is_ours cache _ (compiled.holes_fit space) u code.rest
                 λ address inside. holds.holds_tables address (grind_qf only inside))
-              holds.well_formed.has_bytes
+              (holds.well_formed.has_bytes,
+                λ address n found.
+                  holds.well_formed.has_image address n
+                    (first_is_part mapped no_space symbol_for space address n found))
               λ pc t (is_at, is_filled, keeps) _.
                 let kept = λ (index : ℕ). ap (λ words. get_or words index 0) keeps in
                 let final = filled_in 0 late u.bytes in

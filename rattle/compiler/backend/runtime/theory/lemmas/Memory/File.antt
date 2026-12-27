@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the start's image has only the code.
 
 -- What Linux has loaded when the process starts.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Follows use HasCode, HasImage
 from Rattle.link.specs.Link use is_cache, is_code
 use Rattle.link.specs.Loading
 from Rattle.link.specs.Loading use HasBytes, IsStaticPie, file_of
@@ -83,9 +84,23 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
       settings_keep_bytes (settings_range mapped).start space (told_bytes space) (λ _. omega)
         address)
 
+  -- What memory holds from the start. The start code fills in the constants' pointers and the settings.
+  abbrev pub first_image : Image
+  first_image = record (image_of mapped space symbol_for) {
+    bytes = code_bytes (image_of mapped space symbol_for);
+  }
+
+  pub first_has_code : HasCode first_image (linked_of mapped)
+  first_has_code address n found =
+      let (is_there, inside) = image_has_code address n found in (rw inside is_there, inside)
+
+  pub first_is_part : (other : Space) (address n : ℕ)
+      → first_image.bytes address ≡ some n
+      → (image_of mapped other symbol_for).bytes address ≡ some n
+  first_is_part _ address _ found = grind_qf only (found, settings_are_not_code mapped address)
+
   pub code_stays : (other : Space)
-      → code_bytes (image_of mapped other symbol_for)
-        ≡ code_bytes (image_of mapped space symbol_for)
+      → code_bytes (image_of mapped other symbol_for) ≡ code_bytes first_image
   code_stays _ = fun_ext λ address. grind_qf only (settings_are_not_code mapped address)
 
   -- An executable byte belongs to some function.
@@ -273,10 +288,31 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
               is_in_some_item mapped (λ it. (rights_of it).may_write) address),
             grind_qf only not_code)
 
+  code_is_constant : (address : ℕ)
+      → Processor.is_code image address ≡ true
+      → (is_present mapped address ≡ true) × (may_be_written mapped address ≡ false)
+  code_is_constant address found =
+      (rw (is_in_item mapped (λ _. true) (which_code address found).owns refl),
+        code_is_fixed address found)
+
+  pub first_is_constant : (address n : ℕ)
+      → first_image.bytes address ≡ some n
+      → (is_present mapped address ≡ true) × (may_be_written mapped address ≡ false)
+  first_is_constant address _ found = code_is_constant address (grind_qf only found)
+
+  pub first_is_in_memory : HasImage first_image (ram_of mapped.process)
+  first_is_in_memory address n found =
+      let facts : (Processor.is_code image address ≡ true) × (final_ram mapped address ≡ n) =
+        grind_qf only (found, settings_are_not_code mapped address) in
+      let code = which_code address facts.0 in
+      ram_has mapped (item_has_byte code.owns)
+      ∙ sym (rw code.no_pointers at (item_holds mapped code.owns))
+      ∙ facts.1
+
   abbrev pub loading_of : (returns_to : ℕ) → Pages.Loading
   loading_of returns_to = record {
     clock = clock_of mapped returns_to;
-    image = image_of mapped space symbol_for;
+    image = first_image;
     is_loaded = is_present mapped;
     is_writable = may_be_written mapped;
     stack_limit = toNat mapped.launch.stackLimit;
@@ -292,17 +328,9 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
   is_loaded_as _ can_return = record {
     is_loading = record {
       writable_is_loaded = writable_is_present mapped;
-      image_is_constant = λ address found.
-          (rw (is_in_item mapped (λ _. true) (which_code address found).owns refl),
-            code_is_fixed address found);
+      image_is_constant = λ address found. code_is_constant address (grind_qf only found);
     };
-    has_image = λ address n found.
-        let facts : (Processor.is_code image address ≡ true) × (final_ram mapped address ≡ n) =
-          grind_qf only (found, settings_are_not_code mapped address) in
-        let code = which_code address facts.0 in
-        ram_has mapped (item_has_byte code.owns)
-        ∙ sym (rw code.no_pointers at (item_holds mapped code.owns))
-        ∙ facts.1;
+    has_image = λ address n found. first_is_in_memory address n (grind_qf only found);
     has_place = λ address present.
         by_test (is_from_file mapped address)
           (λ in_file.
@@ -310,7 +338,7 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
             inl (it.has.segment, it.has.offset, it.has.is_listed, it.has.contains, it.has.is_at,
               it.has.is_byte ∙ sym (ram_has mapped it.has), it.has.has_rights.0,
               λ may. it.has.has_rights.1 ∙ it.may_write may,
-              λ may. it.has.has_rights.2 ∙ it.may_execute may))
+              λ may. it.has.has_rights.2 ∙ it.may_execute (grind_qf only may)))
           λ elsewhere.
             let not_code : ¬ (Processor.is_code image address ≡ true) = λ found.
               grind_qf only
@@ -321,7 +349,9 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
                   is_inside = (mapped.vdso.is_mapped address inside).0;
                   is_mapped = (mapped.vdso.is_mapped address inside).1;
                   has_byte = λ _ found. rw found;
-                  is_only_read = is_only_given address (grind_qf only inside);
+                  is_only_read =
+                      let (is_constant, is_data) = is_only_given address (grind_qf only inside) in
+                      (is_constant, grind_qf only is_data);
                 }))
                 λ outside. inl (record {
                   is_inside = grind_qf only (present, elsewhere, outside);

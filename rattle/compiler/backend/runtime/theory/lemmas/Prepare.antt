@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what needs one step for each instruction asks for that.
+-- Changed by the Rattled project: an instruction may take several steps, and memory holds the image.
 
 -- The process claims its stack and fills in its pointers, and is then ready for MIR to begin.
 
@@ -13,7 +13,6 @@ from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use HasText, IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, load
 from Rattle.assembler.types use R14, R15, Rax, Rbx, Rsp
-from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.object.types use
     symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Inputs use bounds_symbol
@@ -25,7 +24,8 @@ from Rattle.runtime_theory.specs.Built use
 from Rattle.runtime_theory.specs.Lemmas.Asking use shows_resumed
 from Rattle.runtime_theory.specs.Lemmas.Bounds use Bounds, beside_bounds, with_bounds
 from Rattle.runtime_theory.specs.Lemmas.Bridge use
-    AreBytes, At, Changes, Implies, before_run, load_is_long, shows_itself, still_bytes
+    AreBytes, At, Changes, HoldsImage, Implies, load_is_long, prepares_run, shows_itself,
+    still_bytes, still_holds
 from Rattle.runtime_theory.specs.Lemmas.Claiming use
     AfterProbe, HasSize, IsAsking, IsMeasuring, IsOverflow, IsProbing, IsTrying, Loop, accepts,
     finds_top, picks_most, picks_sizes, probe_for, probes, retries, top_above, usual_size
@@ -48,19 +48,17 @@ from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
-from RattleThreads.Buffers use lets_read, lets_write
 from RattleThreads.Build use Region
 from RattleThreads.Kernel use memory_size, stack_limit
 from RattleThreads.Machine use Host, stack_above, with_bytes
 from RattleThreads.Start use
-    AreFree, HasAnswer, Prepares, asks_for_size, asks_for_stack, gives_up, has_prepared,
-    prepares_more, rights_with
+    AreFree, HasAnswer, Prepares, asks_for_size, asks_for_stack, gives_up, has_prepared
 from native.List use get_or, replicate
 from std.Bool use Bool, false, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
-from std.Path use ap, fun_ext, refl, subst⁻¹, ◌∙◌, ◌≡◌
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
 
 has_error : (word error : ℕ)
     → word < 2 ^ 64
@@ -115,11 +113,13 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
   -- What the start code needs of the executable as Linux loaded it.
   pub record CanStart (registers : chip.Registers) : Type 0 where
     pub follows : Follows chip
-    pub takes_one_step : TakesOneStep chip
     pub is_linux : IsLinux chip abi host.kernel host.image
     pub has_code : HasCode host.image linked
-    pub has_bytes : (address n : ℕ) → host.image.bytes address ≡ some n → n < 256
-    pub are_bytes : AreBytes loaded
+    -- So the image has only what is there from the start, and not what the start code fills in.
+    pub holds_image : HoldsImage host.image loaded
+    pub image_is_fixed : (address n : ℕ)
+        → host.image.bytes address ≡ some n
+        → (host.is_loaded address ≡ true) × (host.is_loaded_writable address ≡ false)
     pub has_clock : Bool
     pub start :
         HasFragment linked
@@ -165,7 +165,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
   -- MIR can begin with this memory.
   pub record IsFinal (Then : Range → Cpu chip.Registers → Type 0) (space : Space) (final : ℕ → ℕ)
       : Type 0 where
-    pub are_bytes : AreBytes final
+    pub holds_image : HoldsImage host.image final
     pub is_prepared : (at : Placement) (to : ℕ) (registers : chip.Registers)
         → let cpu : Cpu chip.Registers = record { registers = registers; bytes = final } in
           at.image ≡ linked
@@ -204,18 +204,33 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
         → Implies readable host.is_loaded
         → Implies writable host.is_loaded_writable
         → Runs host.image readable writable Next pc s
-        → AreBytes s.bytes
+        → HoldsImage host.image s.bytes
         → ((end : ℕ) (last : Core)
             → Next end last
             → Changes writable s.bytes last.bytes
             → At chip (Safe given) end last)
         → At chip (Safe given) pc s
     runs_safely {readable} {writable} given may_read may_write =
-        before_run can.takes_one_step host.image can.has_bytes readable writable
-          (lets_read (rights_with host given)) (lets_write (rights_with host given))
+        prepares_run can.follows host Then given readable writable
           (λ address wanted. rw (may_read address wanted))
-          (λ address wanted. rw (may_write address wanted)) (Safe given)
-          λ _ may_run next. prepares_more may_run next
+          (λ address wanted. rw (may_write address wanted))
+          λ address n found.
+            let (is_loaded, is_fixed) = can.image_is_fixed address n found in
+            (is_loaded, grind_qf only (is_fixed, may_write address))
+
+    -- The kernel answers in the settings.
+    still_there : {told : ℕ → ℕ}
+        → HasAnswer host memory_size (settings_address linked) ram told
+        → HoldsImage host.image told
+    still_there is_told =
+        (is_told.has_bytes,
+          λ address n found.
+            let is_fixed = (can.image_is_fixed address n found).1 in
+            is_told.keeps_rest address
+              (grind_qf only (is_fixed, can.has_settings.1.each address))
+            ∙ beside_bounds (linked.address bounds_symbol) bounds loaded address
+                (grind_qf only (is_fixed, can.has_bounds.each address))
+            ∙ can.holds_image.1 address n found)
 
     at_overflow :
         (given : Option Range) (pc : ℕ) (s : Core) → IsOverflow site pc → At chip (Safe given) pc s
@@ -267,13 +282,13 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                       request.on_stack)))
 
       fills : (pc : ℕ) (s : Core)
-          → AreBytes s.bytes
+          → HoldsImage host.image s.bytes
           → HasRecorded site main Fills reserve
               [ stack.base, rsp ]
               (launched_ram linked space ram)
               pc s
           → At chip (Safe (some space.stack)) pc s
-      fills _ s are_bytes it =
+      fills _ s has_image it =
           let runs =
             (runs_start site main Fills host.is_loaded host.is_loaded_writable s rest.entries stack
                 (rw it.has_bytes rest.listed)
@@ -281,14 +296,14 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                   ∙ ap (λ top. [ stack.base, top ]) (omega only (claimed.has_stack, can.has_room)))
                 refl (omega only (claimed.has_stack, can.has_room))).from
               it.code in
-          runs_safely _ (λ _ may. may) (λ _ may. may) runs are_bytes
+          runs_safely _ (λ _ may. may) (λ _ may. may) runs has_image
             λ end last entered _.
               rest.fills site.at end _ last refl entered.code.first entered.on_stack
                 (rw it.has_bytes at entered.has_bytes)
                 λ t on_stack is_final.
                   runs_safely _ (λ _ never. cc only never) (λ _ never. cc only never)
                     ((gets_ready site main stack t on_stack).from entered.code.rest)
-                    is_final.are_bytes λ next u ready _. sets_up next u is_final ready
+                    is_final.holds_image λ next u ready _. sets_up next u is_final ready
 
     mod _ (finishes : (space : Space) → IsClaimed space → CanFinish Then space) (told : ℕ → ℕ)
         (is_told : HasAnswer host memory_size (settings_address linked) ram told)
@@ -329,6 +344,12 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
           } in
           let are_bytes : AreBytes s.bytes =
             rw has_bytes λ address. grind_qf only (free address, is_told.has_bytes address) in
+          let has_image : HoldsImage host.image s.bytes =
+            (are_bytes,
+              λ address n found.
+                (λ i. has_bytes i address)
+                ∙ grind_qf only (free address, (can.image_is_fixed address n found).0,
+                    (still_there is_told).1 address n found)) in
           let launched : with_settings at space s.bytes ≡ launched_ram linked space ram =
             ap (with_settings at space) (
               has_bytes
@@ -345,10 +366,14 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
               code in
           runs_safely _ (λ address inside. grind_qf only (inside, can.has_settings.0.each address))
             (λ address inside. grind_qf only (inside, can.has_settings.1.each address)) runs
-            are_bytes
+            has_image
             λ end last request changes.
               fills space claimed (finishes space claimed) end last
-                (still_bytes _ s.bytes last.bytes changes are_bytes)
+                (still_holds host.image (in_range (range at 112))
+                  (λ address n found.
+                    grind_qf only
+                      ((can.image_is_fixed address n found).1, can.has_settings.1.each address))
+                  s.bytes last.bytes changes has_image)
                 (rw (launched, is_base, has.2) at request)
 
       asks : (size pc : ℕ) (s : Core)
@@ -381,7 +406,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                     request.has_size
                     (has_error _ 13 (can.follows.are_words after Rax) has_result)).from
                   request.code)
-                (rw has_bytes is_told.has_bytes)
+                (subst⁻¹ (HoldsImage host.image) has_bytes (still_there is_told))
                 (λ end last (smaller, is_half, trying) changes.
                   again smaller end last (omega only (is_half, bounds.1))
                     (fun_ext (λ address. grind_qf only (changes address)) ∙ has_bytes) trying)
@@ -411,7 +436,8 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                 (omega only (sizes, can.has_room), is_low, can.has_sizes.0)).from
               loop.code in
           runs_safely none (λ _ never. cc only never) (λ _ never. cc only never)
-            (rw (← is_at) at runs) (rw has_bytes is_told.has_bytes)
+            (rw (← is_at) at runs)
+            (subst⁻¹ (HoldsImage host.image) has_bytes (still_there is_told))
             λ end last done changes. elim done [
               | inl is_overflow ↦ at_overflow none end last is_overflow
               | inr request ↦
@@ -460,7 +486,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                   (load_cong 8 (at + 24) (at + 24) s.bytes after.bytes
                     λ i _. rw (has_limit.keeps_rest (at + 24 + i) (grind_qf only tt)))
                   held in
-              runs_safely none (λ _ it. it) (λ _ never. cc only never) runs has_limit.has_bytes
+              runs_safely none (λ _ it. it) (λ _ never. cc only never) runs (still_there is_told)
                 (λ end last (loop, is_usual, trying) changes.
                   tries finishes after.bytes is_told holds is_low loop is_usual (suc most) _ end
                     last (omega only request.has_sizes)
@@ -479,7 +505,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
             (picks_most site main Fills default tables reserve rsp top failed host.is_loaded s
                 can.has_settings.0 it.has_settings it.has_words).from
               it.code in
-          runs_safely none (λ _ may. may) (λ _ never. cc only never) runs is_told.has_bytes
+          runs_safely none (λ _ may. may) (λ _ never. cc only never) runs (still_there is_told)
             λ end last asking changes.
               let same : last.bytes ≡ s.bytes =
                 fun_ext λ address. grind_qf only (changes address) in
@@ -520,7 +546,9 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                   request.code in
               runs_safely none (λ _ it. it)
                 (λ address inside. grind_qf only (inside, can.has_settings.1.each address)) runs
-                is_told.has_bytes
+                (still_there (
+                  subst (λ before. HasAnswer host memory_size at before after.bytes) has_bytes
+                    is_told))
                 (λ end last recorded changes.
                   uses_memory request.failed end last
                     (record {
@@ -540,6 +568,6 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                 host.is_loaded_writable (core_of chip now) bounds can.end can.has_strings
                 can.has_bounds (refl, omega only can.has_room, refl)).from
               can.start.meets in
-          runs_safely none (λ _ it. it) (λ _ it. it) (rw (← can.is_at) at runs) can.are_bytes
+          runs_safely none (λ _ it. it) (λ _ it. it) (rw (← can.is_at) at runs) can.holds_image
             (λ pc last (request, has_bytes) _. learns_memory pc last has_bytes request) first
             (shows_itself can.follows now)

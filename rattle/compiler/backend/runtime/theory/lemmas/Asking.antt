@@ -94,11 +94,13 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         let Ends = λ (last : Cpu chip.Registers).
           ((address : ℕ) → scratch address ≡ false → last.bytes address ≡ s.bytes address)
           × Done last in
-        before_run built.takes_one_step image built.has_bytes readable scratch may_read may_write
+        before_run built.follows image readable scratch may_read may_write
           (λ address wanted.
             reads_less address (grind_qf only (is_readable address wanted, writes_less address)))
-          writes_less (RunsTo build (plain may_read may_write) Ends)
-          (λ _ may_run next. runs_one may_run next) (runs has_image) has_image.0
+          writes_less (λ address _ found. reads_less address (grind_qf only found))
+          (RunsTo build (plain may_read may_write) Ends)
+          (λ _ may_run next. runs_one may_run next) (λ _. Unit) (λ _ _ _ _. tt)
+          (λ _ _ next. knows_image next) (runs has_image) tt
           (λ end last done changes final shows_last.
             has_run (λ address outside. grind_qf only (outside, changes address),
               afterwards end last has_image done final shows_last))

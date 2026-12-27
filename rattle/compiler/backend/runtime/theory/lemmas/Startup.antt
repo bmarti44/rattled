@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what needs one step for each instruction asks for that.
+-- Changed by the Rattled project: an instruction may take several steps, and memory holds the image.
 
 -- The start code has the table runtime start each item in turn.
 
@@ -15,10 +15,9 @@ from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, load, set_register, stored
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use R14, R15, Rbx, Rsp
-from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.object.types use symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use StartsItem, StartsItems
-from Rattle.runtime_theory.specs.Lemmas.Bridge use At, Changes, before_run
+from Rattle.runtime_theory.specs.Lemmas.Bridge use At, Changes, prepares_run
 from Rattle.runtime_theory.specs.Lemmas.Regions use IsOnStack, Stack
 from Rattle.runtime_theory.specs.Lemmas.Runs use
     Performs, Runs, Site, Task, goes_on, loads_far, stops, symbol_is_low, takes_address, ◌◁◌
@@ -34,6 +33,7 @@ from Rattle.x64_refinement.specs.Linking use Linking, cache_of
 from RattleFunction.Cache use Updates, no_updates, then_update
 from RattleFunction.Processor use Cpu, Setting
 from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Options use is_some
 from RattleTables.Executable use Executable
 from RattleTables.Prepared use IsStarted
 from RattleTables.Proofs.Growing use still_answers, still_laid_out
@@ -41,9 +41,8 @@ from RattleTables.Proofs.View use same_view, ◌then◌
 from RattleTables.Stored use Tables
 from RattleTables.Table use IsIn, Table, globals, startup_item
 from RattleTables.View use Extends, View
-from RattleThreads.Buffers use lets_read, lets_write
 from RattleThreads.Machine use Host
-from RattleThreads.Start use Prepares, prepares_more, rights_with
+from RattleThreads.Start use Prepares
 from native.List use get_or
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
@@ -142,14 +141,15 @@ calls_start site id {to} writable s code has_room may_write =
       rest = record { middle = code.rest.middle; first = code.rest.first; rest = refl };
     })
 
-mod _ {linked : Linked} {chip : Chip} (follows : Follows chip)
-    (takes_one_step : TakesOneStep chip) (linking : Linking)
+mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linking)
     (setting : Setting) (has_code : HasCode setting.image linked)
     (runtime : HasTableRuntime linked chip follows linking setting has_code) (abi : Abi chip)
     {host : Host (processor_of chip abi)} (can : CanRunTables host setting.stack setting)
     (Then : Range → Cpu chip.Registers → Type 0)
     (is_loaded : HasCode host.image linked
-      × ((address n : ℕ) → host.image.bytes address ≡ some n → n < 256))
+      × ((address n : ℕ)
+          → host.image.bytes address ≡ some n
+          → setting.image.bytes address ≡ some n))
     (stack : Stack)
     (is_own : (stack.base ≡ setting.stack.start)
       × (stack.top ≡ end_of setting.stack)
@@ -196,12 +196,16 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip)
         each = λ _ above below. grind_qf only (above, below, has_room);
         is_low = omega only has_room;
       }) in
-      before_run takes_one_step host.image is_loaded.1 (in_range setting.stack)
-        (in_range setting.stack)
-        (lets_read (rights_with host (some setting.stack)))
-        (lets_write (rights_with host (some setting.stack))) (λ _ inside. grind_qf only inside)
-        (λ _ inside. grind_qf only inside) (Prepares host Then (some setting.stack))
-        (λ _ may_run next. prepares_more may_run next) runs holds.well_formed.has_bytes
+      prepares_run follows host Then (some setting.stack) (in_range setting.stack)
+        (in_range setting.stack) (λ _ inside. grind_qf only inside)
+        (λ _ inside. grind_qf only inside)
+        (λ address n found.
+          let in_image = is_loaded.1 address n found in
+          (can.has_image address (ap is_some in_image),
+            grind_qf only (in_image, holds.well_formed.image_is_apart address)))
+        runs
+        (holds.well_formed.has_bytes,
+          λ address n found. holds.well_formed.has_image address n (is_loaded.1 address n found))
         λ pc u there pushed.
           let calling = subst (λ own. IsCalling own id to s pc u) is_ours there in
           subst⁻¹ (λ address. IsSafe address u) calling.is_at.0

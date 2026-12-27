@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the start's image is a part of the program's.
 
 -- What a backend's own code may do before `main` is called.
 
@@ -67,7 +68,10 @@ mod _ {linked : Linked} (runner : Runner linked) where
       (abi : Abi runner.chip) (host : Host (processor_of runner.chip abi))
       → CanRunTables host runner.setting.stack runner.setting
       → (Then : Range → Cpu runner.chip.Registers → Type 0)
-      → HasCode host.image linked × ((address n : ℕ) → host.image.bytes address ≡ some n → n < 256)
+      → HasCode host.image linked
+        × ((address n : ℕ)
+            → host.image.bytes address ≡ some n
+            → runner.setting.image.bytes address ≡ some n)
       → (stack : Stack)
       → (stack.base ≡ runner.setting.stack.start)
         × (stack.top ≡ end_of runner.setting.stack)
