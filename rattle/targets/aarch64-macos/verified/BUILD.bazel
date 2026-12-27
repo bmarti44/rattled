@@ -1,0 +1,50 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:instead.bzl", "files_instead")
+load("//bazel:rules.bzl", "rattle_binary")
+load("//tests:defs.bzl", "verdict_test")
+
+# `//compiler/cli/verified` for a compiler that makes programs for macOS. Like that compiler it runs on x86-64 Linux, so
+# upstream's recheck makes it. Then it makes the executables of the recheck for macOS.
+files_instead(crate = "//compiler/cli/verified")
+
+# Its claim is in the words of macOS's theorem, so it takes that logic.
+rattle_binary(
+    name = "verified",
+    proves_on_build = False,
+    proof_megabytes = 17000,
+    const_eval = True,
+    is_compiler = True,
+    logic = "//targets/aarch64-macos/program:logic",
+    proofs = [":proofs"],
+    root = ":root",
+    specs = [":specs"],
+    srcs = [":src"],
+    tags = ["manual"],
+    deps = [
+        "//compiler/backend/bodies:mir_library",
+        "//compiler/backend/build/plain:plain_build",
+        "//compiler/backend/codegen",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/base",
+        "//compiler/cli",
+        "//compiler/cli/executable:executable_file",
+        "//compiler/driver",
+        "//compiler/driver/files",
+        "//compiler/encoding",
+        "//compiler/engine",
+        "//compiler/limits",
+        "//compiler/pool",
+        "//compiler/resolve",
+        "//library/std",
+        "//targets/aarch64-macos/program:macos_program",
+    ],
+)
+
+verdict_test(
+    name = "verified_verdict_test",
+    tags = ["manual"],
+    program = ":verified",
+)

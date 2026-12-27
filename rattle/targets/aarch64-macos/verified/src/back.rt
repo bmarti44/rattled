@@ -1,0 +1,58 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it makes a program for macOS, by the crates whose proofs cover one.
+
+//! From a file of MIR to an executable for macOS. The baseline generator compiles it, and nothing is optimized.
+
+ghost { from Rattle.verified.specs.Compiling use Compiles, IsUsual };
+ghost { from Rattle.verified.specs.Results use IfOk };
+
+use crate::front;
+use cli::mir_file::MirFile;
+use object::Rope;
+use plain_build::Refused;
+use pool::Pool;
+use runtime::RuntimeConfig;
+
+/// `name` goes into the file's signature.
+pub fn run<level l>(name: &str, input: &[u8], pool: &Pool) -> Result<Vec<u8>, String>
+where
+    l >= 1,
+    logic l
+    ensures { IfOk result (Compiles {l} input.now) }
+{
+    let Ok(file) = encoding::from_bytes::<MirFile>(input) else {
+        return Err(String::from("error: the input isn't a file of MIR"));
+    };
+    let ((limits, main), (crates, _hints)) = file;
+    let linked = match plain_build::build(crates.as_slice(), main, limits, usual(), pool) {
+        Ok(bytes) => Rope::from_vec(bytes),
+        Err(refused) => return Err(explained(&refused)),
+    };
+    match executable_file::for_target(name, &linked) {
+        Ok(Some(made)) => Ok(made.to_vec()),
+        Ok(None) => Ok(linked.to_vec()),
+        Err(message) => Err(message),
+    }
+}
+
+fn usual<level l>() -> RuntimeConfig
+    logic l
+    ensures { IsUsual {l} result }
+{
+    codegen::runtime_config().with_stack_size(limits::DEFAULT_STACK_BYTES)
+}
+
+fn explained(refused: &Refused) -> String {
+    match refused {
+        Refused::Build(error) => front::build_error(error),
+        Refused::Call(function, call) => format!(
+            "error: `{}` makes the system call `{call}`, which the proof for macOS doesn't cover",
+            function.as_str()
+        ),
+        Refused::Thread(function) => format!(
+            "error: `{}` starts a thread, which the proof for macOS doesn't cover",
+            function.as_str()
+        ),
+    }
+}

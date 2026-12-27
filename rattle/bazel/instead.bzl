@@ -51,7 +51,7 @@ _laid_out = rule(
 )
 
 def _root_impl(ctx):
-    return [DefaultInfo(files = depset([file for file in ctx.files.srcs if _path(file) == "src/lib.rt"]))]
+    return [DefaultInfo(files = depset([file for file in ctx.files.srcs if _path(file) in ["src/lib.rt", "src/main.rt"]]))]
 
 _root = rule(implementation = _root_impl, attrs = {"srcs": attr.label()})
 

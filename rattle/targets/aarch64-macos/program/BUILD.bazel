@@ -9,6 +9,7 @@ load("//tests:defs.bzl", "theorem_test")
 rattle_logic(
     name = "logic",
     tags = ["manual"],
+    visibility = ["//visibility:public"],
     base = "//compiler:logic",
     libraries = {"//targets/os/macos/process": "MacosProcess"},
 )
