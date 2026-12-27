@@ -1,175 +1,43 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what comes after the claim is in `runtime_routines`.
+-- Changed by the Rattled project: what comes after the claim is in `runtime_routines`, and the first stack's strings are in
+-- `linux_routines`.
 
 -- Finding the top of the stack and its size, and claiming it.
 
-from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Label, When, label_address, ◌▹◌
 from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Loaded use IsUserAddress
-from Rattle.assembler.specs.Machine use Core, load, set_register, wrap
-from Rattle.assembler.types use
-    R10, R12, R13, R14, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Syscall
+from Rattle.assembler.specs.Machine use Core, load, wrap
+from Rattle.assembler.types use R12, R13, R14, Rax, Rbp, Rbx, Rdi, Rsi, Rsp, Syscall
+pub from Rattle.linux_routines.specs.Lemmas.FirstStack use top_above
+from Rattle.linux_routines.specs.Lemmas.FirstStack use HasStrings, finds_strings
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.runtime.specs.Inputs use bounds_symbol
 from Rattle.runtime.specs.Launch use
-    GivesUp, KeepsHighest, Probes, ReadsAddress, ReadsByte, Retries, SkipsString, StartCode,
-    UsesLimit, UsesMemory, UsesStack, max_stack
+    GivesUp, Probes, Retries, StartCode, UsesLimit, UsesMemory, UsesStack, max_stack
 from Rattle.runtime.specs.Routines use RunsMain
 from Rattle.runtime.specs.Vdso use RecordsClock
 pub from Rattle.runtime_routines.specs.Lemmas.Entering use IsOverflow, overflows
 from Rattle.runtime_routines.specs.Lemmas.Entering use HasRecorded, records_settings, word_passes
 from Rattle.runtime_theory.specs.Built use settings_address
 from Rattle.runtime_theory.specs.Lemmas.Bounds use Bounds, with_bounds
-from Rattle.runtime_theory.specs.Lemmas.Environment use EndsAt, HasStrings, HasText, Rises
 from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, task_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use
-    Performs, RunsFrom, Site, Task, adds, branches, branches_to, clears_low_bits, finds, halves,
-    here, jumps, labeled, labeled_first, later, loads, loads_part, looking_ahead, marks, plainly,
-    regroups, selects, stops, stores, subtracts, takes_address, within, ◌◁◌
+    Performs, Site, Task, adds, branches, branches_to, clears_low_bits, finds, halves, here, jumps,
+    labeled, labeled_first, later, loads, looking_ahead, plainly, regroups, selects, stops,
+    subtracts, takes_address, within, ◌◁◌
 from Rattle.runtime_theory.specs.Lemmas.Start use Space, with_settings
 from Rattle.runtime_theory.specs.Linux use IsAt, Names
 from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use range
-from X86.Std.List use length
 from native.Bool use leb
 from std.Bool use Bool, cond, false
-from std.List use List, [], ◌∷◌
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-mod _ (task : Task) (first : Core) (Rest : Fragment) where
-  abbrev Keeps : Core → Type 0
-  Keeps s =
-      (s.bytes ≡ first.bytes)
-      × ((s.register Rsp ≡ first.register Rsp) × (s.register Rbx ≡ first.register Rsp))
-      × (s.register Rcx ≡ first.register Rcx)
-      × (s.register Rdx ≡ first.register Rdx)
-      × (s.register R8 ≡ first.register R8)
-      × (s.register R9 ≡ first.register R9)
-      × (s.register R10 ≡ first.register R10)
-
-  mod _ (next : Label)
-      (again : (s : Core)
-        → Performs task (ReadsAddress next ▹ Rest) s
-        → RunsFrom task (label_address task.site.at next) s) where
-    reads_addresses : (count address best highest : ℕ) (s : Core)
-        → Rises task.readable first.bytes count address best highest
-        → (s.register Rdi ≡ address) × (s.register Rsi ≡ best)
-        → Keeps s
-        → ((last : Core)
-            → (last.register Rdi ≡ address + 8 * count + 8) × (last.register Rsi ≡ highest)
-            → Keeps last
-            → Performs task Rest last)
-        → Performs task (ReadsAddress next ▹ Rest) s
-    reads_addresses zero address best _ _ (may_read, holds, is_best) has keeps afterwards =
-        regroups
-        ◁ loads address (omega only (has, may_read.is_low)) may_read
-            (ap (load 8 address) keeps.0 ∙ holds)
-        ◁ regroups
-        ◁ adds (address + 8) refl (omega only (has, may_read.is_low)) λ _.
-          regroups
-          ◁ plainly
-          ◁ regroups
-          ◁ selects best refl (grind_qf only has.1)
-          ◁ regroups
-          ◁ plainly
-          ◁ branches_to next refl (λ never. cc only never)
-              λ _. afterwards _ (omega only, is_best) keeps
-    reads_addresses (suc count) address _ highest _ (may_read, is_above, more) has keeps
-          afterwards =
-        let found = load 8 address first.bytes in
-        regroups
-        ◁ loads address (omega only (has, may_read.is_low)) may_read (ap (load 8 address) keeps.0)
-        ◁ regroups
-        ◁ adds (address + 8) refl (omega only (has, may_read.is_low)) λ _.
-          regroups
-          ◁ plainly
-          ◁ regroups
-          ◁ selects found refl (grind_qf only (has.1, is_above))
-          ◁ regroups
-          ◁ plainly
-          ◁ branches_to next refl
-              (λ _.
-                again _
-                ◁ reads_addresses count (address + 8) found highest _ more (refl, refl) keeps
-                    λ last ends. afterwards last (omega only ends.0, ends.1))
-              λ never. absurd (grind_qf only (never, is_above))
-
-  keeps_highest : {s : Core} (count address best highest : ℕ)
-      → Rises task.readable first.bytes count address best highest
-      → (s.register Rdi ≡ address) × (s.register Rsi ≡ best)
-      → Keeps s
-      → ((last : Core)
-          → (last.register Rdi ≡ address + 8 * count + 8) × (last.register Rsi ≡ highest)
-          → Keeps last
-          → Performs task Rest last)
-      → Performs task (KeepsHighest ▹ Rest) s
-  keeps_highest count address best highest listed has keeps afterwards = labeled_first λ next.
-      regroups
-      ◁ marks next λ again.
-        reads_addresses next again count address best highest _ listed has keeps afterwards
-
-  mod _ (next : Label)
-      (again : (s : Core)
-        → Performs task (ReadsByte next ▹ Rest) s
-        → RunsFrom task (label_address task.site.at next) s) where
-    reads_bytes : (text : List ℕ) (address : ℕ) (s : Core)
-        → HasText task.readable first.bytes address text
-        → s.register Rsi ≡ address
-        → Keeps s
-        → ((last : Core)
-            → (last.register Rsi ≡ address + length text + 1)
-              × IsUserAddress (last.register Rsi)
-              × (last.register Rdi ≡ s.register Rdi)
-            → Keeps last
-            → Performs task Rest last)
-        → Performs task (ReadsByte next ▹ Rest) s
-    reads_bytes [] address _ (may_read, holds) has keeps afterwards =
-        regroups
-        ◁ loads_part address (omega only (has, may_read.is_low)) may_read
-            (ap (load 1 address) keeps.0 ∙ holds)
-        ◁ regroups
-        ◁ adds (address + 1) refl (omega only (has, may_read.is_low)) λ _.
-          regroups
-          ◁ plainly
-          ◁ branches_to next refl (λ never. cc only never)
-              λ _. afterwards _ (omega only, may_read.is_low, refl) keeps
-    reads_bytes (_ ∷ rest) address _ (may_read, holds, is_code, more) has keeps afterwards =
-        regroups
-        ◁ loads_part address (omega only (has, may_read.is_low)) may_read
-            (ap (load 1 address) keeps.0 ∙ holds)
-        ◁ regroups
-        ◁ adds (address + 1) refl (omega only (has, may_read.is_low)) λ _.
-          regroups
-          ◁ plainly
-          ◁ branches_to next refl
-              (λ _.
-                again _
-                ◁ reads_bytes rest (address + 1) _ more refl keeps
-                    λ last ends. afterwards last (omega only ends.0, ends.1, ends.2))
-              λ never. absurd (grind_qf only (never, is_code))
-
-  skips_string : {s : Core} (start end : ℕ)
-      → EndsAt task.readable first.bytes start end
-      → s.register Rsi ≡ start
-      → Keeps s
-      → ((last : Core)
-          → (last.register Rsi ≡ end) × IsUserAddress end × (last.register Rdi ≡ s.register Rdi)
-          → Keeps last
-          → Performs task Rest last)
-      → Performs task (SkipsString ▹ Rest) s
-  skips_string start _ (text, has_text, is_end) has keeps afterwards = labeled_first λ next.
-      regroups
-      ◁ marks next λ again.
-        reads_bytes next again text start _ has_text has keeps
-          λ last ends. afterwards last (omega only (ends, is_end))
-
--- At or above the top of a stack whose strings end here.
-abbrev pub top_above : (end : ℕ) → ℕ
-top_above end = (end + 9216) / 4096 * 4096
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- The most that a thread gets if it names no size.
 abbrev pub usual_size : (limit default : ℕ) → ℕ
@@ -212,112 +80,28 @@ mod _ (site : Site) (main : Symbol) (Fills : Fragment) (default tables reserve r
             (StartCode has_clock main default tables (pos reserve) Fills)
             s
   finds_top _ _ writable s bounds end it may_write has =
-      let at = site.at.image.address bounds_symbol in
-      let may_store : (address : ℕ)
-          → (at ≤ address) × (address ≤ at + 40)
-          → AllPass writable (range address 8) =
-        λ _ inside. record {
-          each = λ address above below.
-              may_write.each address (omega only (inside, above)) (omega only (inside, below));
-          is_low = omega only (inside, may_write.is_low);
-        } in
-      let with_start = set_register Rdx bounds.start (set_register R9 (rsp + 8) s) in
-      let with_last = set_register R8 it.last_argument with_start in
-      let with_middle = set_register Rcx bounds.middle (set_register R10 bounds.envp with_last) in
       plainly
-      ◁ regroups
-      ◁ finds (rsp + 8) (omega only has)
-      ◁ regroups
-      ◁ plainly
-      ◁ regroups
-      ◁ loads (rsp + 8) (omega only has) it.has_first.0 it.has_first.1
-      ◁ regroups
-      ◁ plainly
-      ◁ regroups
-      ◁ keeps_highest _ with_start _ _ _ _ _ it.has_arguments (refl, refl)
-          (refl, (refl, refl), refl, refl, refl, refl, refl)
-          λ _ one a.
-            regroups
-            ◁ plainly
-            ◁ regroups
-            ◁ skips_string _ with_last _ _ _ it.has_last_argument one.1
-                (a.0, a.1, a.2, a.3, one.1, a.5, a.6)
-                λ _ middle b.
-                  regroups
-                  ◁ plainly
-                  ◁ regroups
-                  ◁ plainly
-                  ◁ regroups
-                  ◁ plainly
-                  ◁ regroups
-                  ◁ keeps_highest _ with_middle _ _ _ _ _ it.has_variables (middle.2 ∙ one.0, b.4)
-                      (b.0, b.1, middle.0, b.3, b.4, b.5, middle.2 ∙ one.0 ∙ it.has_lists.1)
-                      λ _ two c.
-                        regroups
-                        ◁ skips_string _ with_middle _ _ _ it.has_last two.1 c λ _ three d.
-                          regroups
-                          ◁ plainly
-                          ◁ regroups
-                          ◁ skips_string _ (set_register R8 bounds.end with_middle) _ _ _
-                              it.has_path three.0 (d.0, d.1, d.2, d.3, three.0, d.5, d.6)
-                              λ _ four keeps.
-                                regroups
-                                ◁ adds (end + 9216) refl (omega only four) λ _.
-                                  regroups
-                                  ◁ clears_low_bits top (omega only (four, has))
-                                  ◁ plainly
-                                  ◁ regroups
-                                  ◁ takes_address
-                                  ◁ regroups
-                                  ◁ stores at (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ regroups
-                                  ◁ stores (at + 8) (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ regroups
-                                  ◁ stores (at + 8 + 8) (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ regroups
-                                  ◁ stores (at + 8 + 8 + 8) (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ regroups
-                                  ◁ stores (at + 8 + 8 + 8 + 8) (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ stores (at + 8 + 8 + 8 + 8 + 8) (omega only may_write.is_low)
-                                      (may_store _ (omega only))
-                                  ◁ labeled λ failed.
-                                    regroups ◁ takes_address ◁ regroups ◁ plainly ◁ record {
-                                      from = λ code.
-                                          stops
-                                            (record {
-                                              call = record {
-                                                at = site.at;
-                                                has_code = site.has_code;
-                                                next = _;
-                                                is = code.first;
-                                              };
-                                              names = refl;
-                                              failed = failed;
-                                              to = _;
-                                              code = code.rest;
-                                              has_words =
-                                                  (refl, keeps.1.0 ∙ has.0, keeps.1.1 ∙ has.0);
-                                              is_low = omega only (four, has);
-                                            },
-                                              λ i.
-                                                with_bounds at
-                                                  (record {
-                                                    start = keeps.3 i;
-                                                    middle = keeps.2 i;
-                                                    end = keeps.4 i;
-                                                    argv = (keeps.5 ∙ it.has_lists.0) i;
-                                                    envp = keeps.6 i;
-                                                    after_envp =
-                                                        (four.2 ∙ three.2 ∙ two.0 ∙ it.has_lists.2)
-                                                          i;
-                                                  })
-                                                  (keeps.0 i));
-                                    }
+      ◁ finds_strings rsp _ bounds end it may_write (has.0, has.0, has.1) λ last found.
+        labeled λ failed.
+          regroups ◁ takes_address ◁ regroups ◁ plainly ◁ record {
+            from = λ code.
+                stops
+                  (record {
+                    call = record {
+                      at = site.at;
+                      has_code = site.has_code;
+                      next = _;
+                      is = code.first;
+                    };
+                    names = refl;
+                    failed = failed;
+                    to = _;
+                    code = code.rest;
+                    has_words = (found.top ∙ has.2, found.sp, found.start);
+                    is_low = omega only (found.is_low, has);
+                  },
+                    found.bytes);
+          }
 
   pub record IsAsking (pc : ℕ) (s : Core) : Type 0 where
     pub call : IsAt site.image Syscall pc

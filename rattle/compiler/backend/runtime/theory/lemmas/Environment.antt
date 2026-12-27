@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: where the strings' addresses go is in `Bounds.antt`, for every system.
+-- Changed by the Rattled project: where the strings' addresses go is in `Bounds.antt`, for every system, and what
+-- the start needs of the strings is in `linux_routines`.
 
 -- The strings that Linux leaves on the first stack.
 
@@ -8,6 +9,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌
 from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Loaded use IsUserAddress
 from Rattle.assembler.specs.Machine use load
+pub from Rattle.linux_routines.specs.Lemmas.FirstStack use
+    EndsAt, HasStrings, HasText, Rises, after_lists
 pub from Rattle.linux.specs.Lemmas.Follows.Mapping.Stack use
     pointer_is_below_top, pointer_is_high, segment_is_below, top_is_low, top_is_near_strings
 from Rattle.linux.specs.Observe use numbers
@@ -79,49 +82,7 @@ unfolding pointers toBytes
 list_size _ [] _ = omega only
 list_size start (first ∷ rest) words = omega only (list_size (start + length first + 1) rest words)
 
--- Where the auxiliary vector is.
-abbrev pub after_lists : (rsp arguments variables : ℕ) → ℕ
-after_lists rsp arguments variables = rsp + 8 + 8 * arguments + 8 + 8 * variables + 8
-
 mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) where
-  -- A zero byte ends it.
-  abbrev pub HasText : (address : ℕ) (text : List ℕ) → Type 0
-  HasText address [] = AllPass readable (range address 1) × (load 1 address ram ≡ 0)
-  HasText address (code ∷ rest) =
-      AllPass readable (range address 1)
-      × (load 1 address ram ≡ code)
-      × ¬ (code ≡ 0)
-      × HasText (address + 1) rest
-
-  -- `count` rising addresses, and then a null pointer. The highest is `best` if there are none.
-  abbrev pub Rises : (count address best highest : ℕ) → Type 0
-  Rises zero address best highest =
-      AllPass readable (range address 8) × (load 8 address ram ≡ 0) × (best ≡ highest)
-  Rises (suc count) address best highest =
-      AllPass readable (range address 8)
-      × best < load 8 address ram
-      × Rises count (address + 8) (load 8 address ram) highest
-
-  abbrev pub EndsAt : (start end : ℕ) → Type 0
-  EndsAt start end = (text : List ℕ) × HasText start text × (start + length text + 1 ≡ end)
-
-  -- The pointers to the arguments and to the environment variables, which the path follows.
-  pub record HasStrings (rsp : ℕ) (bounds : Bounds) (end : ℕ) : Type 0 where
-    pub arguments : ℕ
-    pub variables : ℕ
-    pub last_argument : ℕ
-    pub last : ℕ
-    pub has_first : AllPass readable (range (rsp + 8) 8) × (load 8 (rsp + 8) ram ≡ bounds.start)
-    pub has_arguments : Rises arguments (rsp + 8) 0 last_argument
-    pub has_last_argument : EndsAt last_argument bounds.middle
-    pub has_variables : Rises variables (rsp + 8 + 8 * arguments + 8) last_argument last
-    pub has_last : EndsAt last bounds.end
-    pub has_path : EndsAt bounds.end end
-    pub has_lists :
-        (rsp + 8 ≡ bounds.argv)
-        × (rsp + 8 + 8 * arguments + 8 ≡ bounds.envp)
-        × (rsp + 8 + 8 * arguments + 8 + 8 * variables + 8 ≡ bounds.after_envp)
-
   -- Keys and values, and then a key of zero.
   abbrev pub HasPairs : (address : ℕ) → List (Bits 64 × Bits 64) → Type 0
   HasPairs address [] =
@@ -192,7 +153,7 @@ mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) where
   has_text : (address : ℕ) (text rest : List Byte)
       → contains text (0 # 8) ≡ false
       → Spells address ((text ++ [ 0 # 8 ]) ++ rest)
-      → HasText address (numbers text)
+      → HasText readable ram address (numbers text)
   has_text address [] rest _ it =
       let read = reads_byte address _ rest it in (read.0, read.1 ∙ BitVec.toNat_ofNat 8 0)
   has_text address (first ∷ text) rest no_zero it =
@@ -200,34 +161,34 @@ mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) where
       (read.0, read.1, λ is_zero. grind_qf only (no_zero, is_zero, BitVec.toNat_ofNat 8 0),
         has_text (address + 1) text rest (grind_qf only no_zero) it.3)
 
-  text_is_low : (address : ℕ) (text : List ℕ) → HasText address text → IsUserAddress address
+  text_is_low : (address : ℕ) (text : List ℕ) → HasText readable ram address text → IsUserAddress address
   text_is_low _ [] it = omega only it.0.is_low
   text_is_low _ (_ ∷ _) it = omega only it.0.is_low
 
-  text_is_readable : (address : ℕ) (text : List ℕ) → HasText address text → readable address ≡ true
+  text_is_readable : (address : ℕ) (text : List ℕ) → HasText readable ram address text → readable address ≡ true
   text_is_readable address [] it = it.0.each address omega omega
   text_is_readable address (_ ∷ _) it = it.0.each address omega omega
 
   ends_at : (address : ℕ) (text rest : List Byte)
       → contains text (0 # 8) ≡ false
       → Spells address ((text ++ [ 0 # 8 ]) ++ rest)
-      → EndsAt address (address + length text + 1)
+      → EndsAt readable ram address (address + length text + 1)
   ends_at address text rest no_zero it =
       (numbers text, has_text address text rest no_zero it, rw (length_map toNat text))
 
   rises : (address best start : ℕ) (texts more : List (List Byte)) (words : List (Bits 64))
       → ((text : List Byte) → text ∈ texts → contains text (0 # 8) ≡ false)
       → best < start
-      → (texts ≡ [] → EndsAt best start)
+      → (texts ≡ [] → EndsAt readable ram best start)
       → Spells start (cStrings (texts ++ more))
       → Spells address (flatMap toBytes (pointers start texts ++ words))
-      → (highest : ℕ) × Rises (length texts) address best highest
-        × EndsAt highest (start + length (cStrings texts))
+      → (highest : ℕ) × Rises readable ram (length texts) address best highest
+        × EndsAt readable ram highest (start + length (cStrings texts))
   unfolding cStrings pointers
   rises address best _ [] _ _ _ _ before _ it =
       let read = reads_word address _ _ it in
       (best, (read.0, read.1 ∙ BitVec.toNat_ofNat 64 0, refl),
-        subst (EndsAt best) omega (before refl))
+        subst (EndsAt readable ram best) omega (before refl))
   rises address _ start (first ∷ texts) more words no_zero is_above _ packed it =
       let read = reads_word address _ _ it in
       let own = first ++ [ 0 # 8 ] in
@@ -241,8 +202,8 @@ mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) where
             (after_front start own _ packed))
           read.2 in
       (highest, (read.0, omega only (points, is_above),
-          subst⁻¹ (λ at. Rises (length texts) (address + 8) at highest) points later),
-        subst (EndsAt highest)
+          subst⁻¹ (λ at. Rises readable ram (length texts) (address + 8) at highest) points later),
+        subst (EndsAt readable ram highest)
           (omega only (length_append first [ 0 # 8 ], length_append own (cStrings texts))) ends)
 
   first_pointer : (address start : ℕ) (texts : List (List Byte)) (words : List (Bits 64))
