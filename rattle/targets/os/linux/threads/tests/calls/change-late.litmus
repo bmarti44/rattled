@@ -1,0 +1,13 @@
+AArch64 change-late
+"By the Rattled project. SPDX-License-Identifier: Apache-2.0. Linux changes a mode and gives its lock back, and another thread sees what the program stores later first"
+{
+int mode=0; int lock=1; int flag=0;
+0:X1=mode; 0:X3=flag; 0:X5=lock;
+1:X1=mode; 1:X3=flag;
+}
+ P0             | P1             ;
+ MOV W2,#1      | LDAPR W0,[X3]  ;
+ STR W2,[X1]    | LDR W2,[X1]    ;
+ STLR WZR,[X5]  |                ;
+ STR W2,[X3]    |                ;
+exists (1:X0=1 /\ 1:X2=0)

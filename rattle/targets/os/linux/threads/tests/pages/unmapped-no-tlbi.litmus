@@ -1,0 +1,16 @@
+AArch64 unmapped-no-tlbi
+"By the Rattled project. SPDX-License-Identifier: Apache-2.0. Without the TLBI it may not have"
+Variant=vmsa
+{
+int x=0; int y=0;
+[PTE(y)]=(oa:PA(x));
+0:X1=x; 1:X1=PTE(x); 1:X6=x; 1:X3=y;
+pteval_t 1:X0=(oa:PA(x), valid:0);
+}
+ P0             | P1              ;
+ MOV W0,#1      | STR X0,[X1]     ;
+ L0:            | DSB ISHST       ;
+ STR W0,[X1]    | LSR X5,X6,#12   ;
+                | DSB ISH         ;
+                | LDR W2,[X3]     ;
+exists (~Fault(P0:L0,x) /\ 1:X2=0)

@@ -44,6 +44,7 @@ OTHER_TARGETS = (
     "//targets/aarch64-linux/join/...",
     "//targets/aarch64-linux/program/...",
     "//targets/os/linux/process/...",
+    "//targets/os/linux/threads/...",
     "//targets/os/linux/loads/...",
     "//targets/os/linux/loaded/...",
     "//targets/os/macos/macho/reads/...",

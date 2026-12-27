@@ -1,0 +1,24 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# Trusted: what ARM64 Linux does with a process that has threads. It holds only for a compiler with
+# `--define=target=aarch64-linux`.
+antt_library(
+    name = "threads",
+    tags = ["manual"],
+    deps = [
+        "//compiler/backend/refinement/behavior",
+        "//compiler/backend/refinement/threads",
+        "//logic/linux/calls",
+        "//logic/linux/table",
+        "//logic/semantics/denotation",
+        "//logic/semantics/language",
+        "//logic/semantics/memory",
+        "//targets/cpu/arm64/model",
+        "//targets/os/linux/calls",
+        "//targets/os/linux/process",
+        "//targets/os/macos/process",
+    ],
+)

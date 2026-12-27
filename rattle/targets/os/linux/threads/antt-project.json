@@ -1,0 +1,19 @@
+{
+  "name": "LinuxThreads",
+  "mounts": {
+    "Arm64": "../../../../targets/cpu/arm64/model",
+    "LinuxCalls": "../calls",
+    "LinuxProcess": "../process",
+    "MacosProcess": "../../../../targets/os/macos/process",
+    "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
+    "RattleCallTable": "../../../../logic/linux/table",
+    "RattleDenotation": "../../../../logic/semantics/denotation",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "RattleLinux": "../../../../logic/linux/calls",
+    "RattleMemory": "../../../../logic/semantics/memory",
+    "RattleThreads": "../../../../compiler/backend/refinement/threads",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

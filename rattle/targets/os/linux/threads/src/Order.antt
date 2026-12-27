@@ -1,0 +1,164 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What an instruction of ARM64 does to memory that other threads see. **This file is trusted.** It names no system.
+--
+-- Memory is `RattleThreads.Buffers.Buffered`: bytes that all threads share, and for each thread the stores that it has made and
+-- that no other thread sees yet. That file says "as in x86-TSO". ARM64 is weaker, and a queue of stores describes it only
+-- because of what this file asks for:
+-- - Every load that counts comes before all that follows it in its thread: `LDAPUR` and `LDAR` do by themselves, and any other
+--   load needs a barrier as the next instruction. **So nothing here holds for a build whose loads aren't ordered.**
+-- - So all that's left to see out of order is a store, which others may see late: after later loads of its thread, and, if
+--   it's a plain one, after later stores to other bytes. A plain store may leave the queue early for that, and an `STLR` not.
+-- - Once one other thread sees a store, all do (Arm's manual calls that "other-multi-copy atomic"). So one shared memory is enough.
+-- - Only an aligned access of at most 8 bytes happens as a whole. Any other one happens byte by byte, in any order, and a store
+--   writes each byte once or more often. For an interrupt or a page that Linux has to bring first may come in its middle, and
+--   then the instruction runs again from its start: "any access performed before the exception was taken is repeated" (Arm's
+--   manual, DDI 0487, B2.2.1). Another thread may have seen the first try, and stored something there itself.
+-- Arm's own model of its memory is `aarch64.cat`. Where this allows more than Arm does, proofs only get harder. If it allowed
+-- less, a theorem could be false. That model has no instruction that runs again, so `tests/order.py`, which compares the two,
+-- doesn't show that a byte can be written twice.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, Machine, access_of, execute
+from Arm64.Richer use Richer
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- ## What Arm promises of each instruction
+
+-- To other threads this load comes before all that follows it. With register 31 as its destination it promises nothing.
+abbrev pub acquires : Instr → Bool
+acquires (Instr.ldapur _ t _ _) = not (eqb t 31)
+acquires (Instr.richer (Richer.load_acquire _ t _)) = not (eqb t 31)
+acquires (Instr.swpal _ _ t _) = not (eqb t 31)
+acquires (Instr.ldaddal _ _ t _) = not (eqb t 31)
+acquires (Instr.casal _ own _ _) = not (eqb own 31)
+acquires _ = false
+
+-- `STLR`: all that its thread did before comes before this store.
+abbrev pub releases : Instr → Bool
+releases (Instr.richer (Richer.store_release _ _ _)) = true
+releases _ = false
+
+-- It comes after each earlier store of its thread. A `CASAL` does so only if it stores, too, so who uses this has to say why
+-- none waits there.
+abbrev pub waits_for_stores : Instr → Bool
+waits_for_stores Instr.dmb_ish = true
+waits_for_stores (Instr.swpal _ _ _ _) = true
+waits_for_stores (Instr.ldaddal _ _ _ _) = true
+waits_for_stores (Instr.casal _ _ _ _) = true
+waits_for_stores _ = false
+
+abbrev pub may_store_nothing : Instr → Bool
+may_store_nothing (Instr.casal _ _ _ _) = true
+may_store_nothing _ = false
+
+-- As a load's next instruction, this keeps it before all that follows.
+abbrev pub is_barrier : Instr → Bool
+is_barrier Instr.dmb_ishld = true
+is_barrier Instr.dmb_ish = true
+is_barrier _ = false
+
+-- All that its thread did before comes before all that follows.
+abbrev pub is_full_barrier : Instr → Bool
+is_full_barrier Instr.dmb_ish = true
+is_full_barrier _ = false
+
+-- No thread sees a part of such an access. Newer processors promise it of more.
+abbrev pub is_whole : Range → Bool
+is_whole part = leb part.size 8 && eqb (part.start % part.size) 0
+
+-- ## Stores that wait
+
+abbrev pub bytes_of : Range → Bytes → Patch
+bytes_of part bytes address = cond (in_range part address) (some (bytes address)) none
+
+-- Bytes that are written, each with its address, as stores of their own, which may pass the others.
+abbrev pub each_byte : (writes : List (ℕ × ℕ)) → List Store
+each_byte [] = []
+each_byte ((address, byte) ∷ rest) =
+    record { patch = λ other. cond (eqb other address) (some byte) none; is_unordered = true } ∷ each_byte rest
+
+-- All of this range's bytes, in any order, and each as often as you like.
+pub record AreItsBytes (part : Range) (bytes : Bytes) (writes : List (ℕ × ℕ)) : Type 0 where
+  pub are_new : all (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (bytes it.0)) writes ≡ true
+  pub has_each : (address : ℕ) → in_range part address ≡ true → any (λ (it : ℕ × ℕ). eqb address it.0) writes ≡ true
+
+abbrev pub waits_at : List Store → (address : ℕ) → Bool
+waits_at stores address = any (λ (it : Store). is_some (it.patch address)) stores
+
+abbrev pub with_stores : Buffered → ThreadId → List Store → Buffered
+with_stores memory id stores = record memory { buffers = assigned memory.buffers id (memory.buffers id ++ stores) }
+
+-- ## A step
+
+-- The processor as this thread sees it: with its own stores, whether or not others see them yet.
+abbrev pub machine_in : Registers → Buffered → ThreadId → Machine
+machine_in registers memory id = record { registers = registers; bytes = seen_by memory id }
+
+-- What an instruction does to memory where it takes one step. The registers are what `execute` says, on `machine_in`.
+pub data Acts (i : Instr) (s : Registers) (memory : Buffered) (id : ThreadId) : Buffered → Type 0 where
+  computes :
+      access_of i s ≡ none
+      → (waits_for_stores i ≡ true → memory.buffers id ≡ [])
+      → Acts i s memory id memory
+  loads : (start size : ℕ)
+      → access_of i s ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ true
+      → Acts i s memory id memory
+  stores : (start size : ℕ)
+      → access_of i s ≡ some (Access.writes start size)
+      → is_whole (range start size) ≡ true
+      → Acts i s memory id (with_stores memory id [
+          record {
+            patch = bytes_of (range start size) (execute i (machine_in s memory id)).bytes;
+            is_unordered = not (releases i);
+          }
+        ])
+  stores_bytes : (start size : ℕ) (writes : List (ℕ × ℕ))
+      → access_of i s ≡ some (Access.writes start size)
+      → is_whole (range start size) ≡ false
+      → AreItsBytes (range start size) (execute i (machine_in s memory id)).bytes writes
+      → Acts i s memory id (with_stores memory id (each_byte writes))
+  -- Nobody comes between its load and its store, and others see that one at once.
+  updates : (start size : ℕ)
+      → access_of i s ≡ some (Access.updates start size)
+      → memory.buffers id ≡ []
+      → Acts i s memory id (record memory {
+          ram = patched (bytes_of (range start size) (execute i (machine_in s memory id)).bytes) memory.ram;
+        })
+
+-- A load that isn't whole gets one byte more. Once it has got all, `execute` runs on what it got. If the instruction runs again,
+-- only its last try counts. That one reads each byte once more, as this does: at any time, and in any order.
+abbrev pub with_byte : Buffered → ThreadId → (got : Patch) → (address : ℕ) → Patch
+with_byte memory id got address other = cond (eqb other address) (some (seen_by memory id address)) (got other)
+
+-- Others now see the oldest store of this thread that waited.
+pub data Lands (memory : Buffered) (id : ThreadId) : Buffered → Type 0 where
+  lands : (oldest : Store) (rest : List Store)
+      → memory.buffers id ≡ oldest ∷ rest
+      → Lands memory id (record {
+          ram = patched oldest.patch memory.ram;
+          buffers = assigned memory.buffers id rest;
+        })
+
+-- They see a plain store before older ones to other bytes, of which one may be an `STLR`. An empty store stays in its place.
+pub data Passes (memory : Buffered) (id : ThreadId) : Buffered → Type 0 where
+  passes : (older : List Store) (patch : Patch) (newer : List Store)
+      → memory.buffers id ≡ older ++ record { patch = patch; is_unordered = true } ∷ newer
+      → ((address : ℕ) → is_some (patch address) ≡ true → waits_at older address ≡ false)
+      → Passes memory id (record {
+          ram = patched patch memory.ram;
+          buffers =
+              assigned memory.buffers id (older ++ record { patch = no_patch; is_unordered = true } ∷ newer);
+        })

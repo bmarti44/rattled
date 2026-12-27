@@ -1,0 +1,13 @@
+AArch64 look-late
+"By the Rattled project. SPDX-License-Identifier: Apache-2.0. Linux finds a new mode for fstat with a plain load, and the program then misses what was stored before the fchmod"
+{
+int mode=0; int x=0;
+0:X1=mode; 0:X3=x;
+1:X1=mode; 1:X3=x;
+}
+ P0             | P1             ;
+ LDR W0,[X1]    | MOV W2,#1      ;
+ LDAPR W2,[X3]  | STLR W2,[X3]   ;
+                | DMB ISH        ;
+                | STR W2,[X1]    ;
+exists (0:X0=1 /\ 0:X2=0)

@@ -1,0 +1,12 @@
+AArch64 read-late
+"By the Rattled project. SPDX-License-Identifier: Apache-2.0. Without a barrier Linux may read what another thread stores after it has seen the flag"
+{
+int flag=0; int lock=0; uint8_t buffer=0;
+0:X1=buffer; 0:X3=flag; 0:X5=lock;
+1:X1=flag; 1:X3=buffer;
+}
+ P0             | P1             ;
+ LDRB W0,[X1]   | LDAPR W0,[X1]  ;
+ MOV W2,#1      | MOV W2,#1      ;
+ STR W2,[X3]    | STRB W2,[X3]   ;
+exists (0:X0=1 /\ 1:X0=1)

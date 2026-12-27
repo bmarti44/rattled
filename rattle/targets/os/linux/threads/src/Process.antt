@@ -1,0 +1,677 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process with threads, on ARM64 Linux with pages of 4 KiB. **This file is trusted.**
+--
+-- `os/linux/process` says what a process with one thread does. This says it of several, and uses that file for all that one
+-- thread does by itself. For this, `view` is the process as one thread sees it: its own registers, the pages that all share,
+-- and memory with its own waiting stores. New here are:
+-- - what other threads see, and when. `Order` has that, and says why it holds only where loads are ordered;
+-- - the start and the end of a thread, and how one waits and is woken;
+-- - what happens if a thread touches what the kernel is using for another one.
+--
+-- As there, a step that isn't described makes the process `undefined`, and a proof of a program shows that it never gets there.
+-- Here that also covers a load that nothing orders, a request to Linux while stores wait, and a race with the kernel.
+--
+-- **A store that waits while another thread takes its page away.** A `munmap` or `mremap` that does so ends only after it has
+-- landed on the old page (`NoneWaits`), so it never lands on what comes there next. Linux first takes the page out of the
+-- table, then has all processors forget it (`TLBI`), and then waits with `DSB ISH` (`arch/arm64/include/asm/tlbflush.h`). Arm
+-- promises that this barrier ends only once every access that used the old entry is done, and seen by all. Only then does Linux
+-- give the page away (`tlb_finish_mmu` in `mm/vma.c`) or let another thread change the mappings (`move_ptes` in
+-- `mm/mremap.c`). Where Linux takes no page away, it waits for no store, and neither does the call here.
+--
+-- **What Linux reads for a call may be read late.** It copies a buffer with plain loads (`arch/arm64/lib/copy_from_user.S`).
+-- Arm lets a thread's later store be seen before such a load is done, and an `STLR` doesn't change that for the stores after
+-- it. Nothing on Linux's way back to the program orders the two on every processor (`kernel_exit` in
+-- `arch/arm64/kernel/entry.S`: its `DSB`s are there only for some). So such a buffer stays in use (`kernel_read`) until the
+-- thread has run a barrier after the call.
+--
+-- **All that Linux does for a call lies between two full barriers.** `SVC` and the way back order nothing, and Linux uses plain
+-- loads and stores, with locks of its own:
+-- - What it looks at may be read late. `fstat` finds a file's mode with a plain load, and another thread's `fchmod` may have just
+--   changed it. Arm lets the program's next load, also an `LDAPUR`, be done before that one. Then the thread would know of the
+--   `fchmod` and not see what the other had stored before it.
+-- - What it changes may be seen late. Linux gives a lock back with an `STLR`, and that doesn't hold back the program's stores
+--   behind it. So another thread could see such a store before it sees what the call did.
+--
+-- So once there is another thread, a `DMB ISH` has to come right before each `SVC` and right behind it (`Asks`), as an ordered
+-- build has it. Then the text needs no case for this in each call.
+--
+-- **Where several things can happen, all are here, or none.** `is_lost` applies only where nothing is described. So if Linux can
+-- do two things and only one of them had a rule, the other would vanish. Rules for the same request ask for the same of it, and
+-- differ only in what Linux itself decides or looks at.
+--
+-- It was written from the sources of Linux 6.18.
+
+from LinuxCalls.Table use Form, Row, rows
+from LinuxProcess.Process use
+    Asked, CanLend, IsAnswered, IsRequest, MayAccess, MayReply, Own, Pages, Readable, Reports, SIGILL, SIGPIPE,
+    SIGTRAP, asked_by, call_in, count_of, first_page, has_right, has_tag, minus, overflow_word,
+    page_bytes, page_count, panic_word, returned, with_number
+use LinuxProcess.Process as One
+from LinuxThreads.Order use
+    Acts, Lands, Passes, acquires, each_byte, is_barrier, is_full_barrier, is_whole, machine_in, may_store_nothing, waits_at,
+    waits_for_stores, with_byte, with_stores
+from MacosProcess.Calls use Reading
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, execute, is_predictable, load, wrap
+from Arm64.State use Registers, reg, with_pc, with_reg
+from Arm64.Traps use aligns
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleBehavior.Behavior use Ledger, Snapshot, Status
+from RattleBehavior.Budget use Resource
+from RattleDenotation.Platform use Event, Exchange
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by, through
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## The process
+
+pub data Doing : Type 0 where
+  running : Doing
+  -- It is in the middle of a load that isn't whole, and has got these bytes.
+  loading : (got : Patch) → Doing
+  -- Linux is at one of the runtime's own calls, with this number.
+  serving : (number : ℕ) → Doing
+  -- It waits for the world's reply. `reads` are the buffers that it lent for reading only.
+  calling : Asked → (reads : List Range) → Doing
+  -- It waits until another thread wakes it, or some time has passed.
+  sleeping : (address : ℕ) (has_timeout : Bool) → Doing
+  woken : Doing
+  -- It hasn't started, or has ended.
+  absent : Doing
+
+pub record Thread : Type 0 where
+  pub registers : Registers
+  pub doing : Doing
+  pub kernel_read : List Range  -- what Linux read for its calls since its last barrier
+
+pub data Fate : Type 0 where
+  goes_on : Fate
+  exited : (code : ℕ) → Fate
+  signalled : (signal : ℕ) → Fate
+  -- What happens now isn't described.
+  undefined : Fate
+
+-- The fields that `os/linux/process` has too mean the same there.
+pub record Process : Type 0 where
+  pub threads : ThreadId → Thread
+  pub count : ℕ  -- how many have ever started. They have the numbers below it, in that order
+  pub memory : Buffered
+  pub pages : Pages
+  pub can_unmap : (page : ℕ) → Bool
+  pub system : (page : ℕ) → Bool
+  pub stack_start : ℕ
+  pub stack_limit : ℕ × ℕ
+  pub ignores_broken_pipes : Bool
+  pub fate : Fate
+  pub killed : Bool
+  pub trace : List Event
+  pub mapped : ℕ
+  pub unmappings : ℕ
+  pub refused : List ℕ
+  pub starts : ℕ  -- how often it asked for a thread
+  pub refused_starts : ℕ
+
+abbrev pub registers_of : Process → ThreadId → Registers
+registers_of p id = (p.threads id).registers
+
+abbrev pub doing_of : Process → ThreadId → Doing
+doing_of p id = (p.threads id).doing
+
+abbrev pub stores_waiting : Process → ThreadId → List Store
+stores_waiting p id = p.memory.buffers id
+
+abbrev pub view : Process → ThreadId → One.Process
+view p id = record {
+  registers = registers_of p id;
+  bytes = seen_by p.memory id;
+  pages = p.pages;
+  can_unmap = p.can_unmap;
+  system = p.system;
+  stack_start = p.stack_start;
+  stack_limit = p.stack_limit;
+  ignores_broken_pipes = p.ignores_broken_pipes;
+  activity = One.Activity.running;
+  killed = p.killed;
+  trace = p.trace;
+  mapped = p.mapped;
+  unmappings = p.unmappings;
+  refused = p.refused;
+}
+
+abbrev pub with_thread : Process → ThreadId → Registers → Doing → Process
+with_thread p id registers doing = record p {
+  threads = assigned p.threads id (record (p.threads id) { registers = registers; doing = doing });
+}
+
+abbrev pub with_doing : Process → ThreadId → Doing → Process
+with_doing p id doing = with_thread p id (registers_of p id) doing
+
+abbrev pub with_fate : Process → Fate → Process
+with_fate p fate = record p { fate = fate }
+
+abbrev pub fate_after : One.Activity → Fate
+fate_after (One.Activity.exited code) = exited code
+fate_after (One.Activity.signalled signal) = signalled signal
+fate_after One.Activity.undefined = undefined
+fate_after _ = goes_on
+
+-- A call of this thread has done to its view what `one` shows, and Linux read this for it. This leaves out what became of memory
+-- and the trace.
+abbrev pub after_call : Process → ThreadId → (reads : List Range) → (one : One.Process) → Process
+after_call p id reads one = record p {
+  threads = assigned p.threads id (record {
+    registers = one.registers;
+    doing = running;
+    kernel_read = (p.threads id).kernel_read ++ reads;
+  });
+  pages = one.pages;
+  can_unmap = one.can_unmap;
+  system = one.system;
+  stack_start = one.stack_start;
+  stack_limit = one.stack_limit;
+  ignores_broken_pipes = one.ignores_broken_pipes;
+  fate = fate_after one.activity;
+  mapped = one.mapped;
+  unmappings = one.unmappings;
+  refused = one.refused;
+}
+
+-- No other thread is there to see anything.
+abbrev pub IsAlone : Process → ThreadId → Type 0
+IsAlone p id = (other : ThreadId) → (other ≡ id → ⊥) → doing_of p other ≡ absent
+
+-- ## What the kernel is using
+
+-- The runtime's own calls that `Own` describes, but for `futex`: `mmap`, `munmap`, `mremap`, `madvise`, `sched_yield`,
+-- `exit_group`, `rt_sigaction`, `rt_sigprocmask`, `getrlimit` and `sysinfo`.
+abbrev pub is_served : (number : ℕ) → Bool
+is_served number =
+    eqb number 222 || eqb number 215 || eqb number 216 || eqb number 233 || eqb number 124 || eqb number 94
+    || eqb number 134 || eqb number 135 || eqb number 163 || eqb number 179
+
+abbrev pub pages_asked : One.Process → Range
+pages_asked one = range (first_page one * page_bytes) (page_count one * page_bytes)
+
+-- What Linux reads for such a call. The set that `rt_sigprocmask` reads makes no difference.
+abbrev pub reads_for : (number : ℕ) → One.Process → List Range
+reads_for number one = cond (eqb number 134) [ range (reg one.registers 1) 32 ] []
+
+-- `getrlimit` and `sysinfo`, whose answers Linux writes as part of the thread that asked.
+abbrev pub gives_answer : (number : ℕ) → Bool
+gives_answer number = eqb number 163 || eqb number 179
+
+abbrev pub answer_for : (number : ℕ) → One.Process → List Range
+answer_for number one =
+    cond (eqb number 163) [ range (reg one.registers 1) 16 ]
+      (cond (eqb number 179) [ range (reg one.registers 0) 112 ] [])
+
+-- `madvise` with MADV_DONTNEED empties one page after the other. The rest that it does to memory is `answer_for`.
+abbrev pub fills_for : (number : ℕ) → One.Process → List Range
+fills_for number one =
+    cond (eqb number 233 && eqb (reg one.registers 2) 4) [ pages_asked one ] (answer_for number one)
+
+abbrev pub lent_to_read : Process → ThreadId → List Range
+lent_to_read p id = (p.threads id).kernel_read ++ elim (doing_of p id) [
+  | serving number ↦ reads_for number (view p id)
+  | calling _ reads ↦ reads
+  | _ ↦ []
+]
+
+abbrev pub lent_to_fill : Process → ThreadId → List Range
+lent_to_fill p id = elim (doing_of p id) [
+  | serving number ↦ fills_for number (view p id)
+  | calling asked _ ↦ asked.fills
+  | _ ↦ []
+]
+
+abbrev pub is_among : List Range → (address : ℕ) → Bool
+is_among parts address = any (λ (part : Range). in_range part address) parts
+
+-- The kernel may write there at any time until its call returns.
+abbrev pub IsFilled : Process → (address : ℕ) → Type 0
+IsFilled p address = (other : ThreadId) × (is_among (lent_to_fill p other) address ≡ true)
+
+-- For a thread other than this one. What it stores itself comes after what Linux read there for its earlier calls, since that
+-- is the same place.
+abbrev pub IsRead : Process → (id : ThreadId) → (address : ℕ) → Type 0
+IsRead p id address = (other : ThreadId) × (other ≡ id → ⊥) × (is_among (lent_to_read p other) address ≡ true)
+
+-- What a call uses, no other thread is about to change, nor uses in a way that matters.
+pub record AreApart (p : Process) (id : ThreadId) (reads fills : List Range) : Type 0 where
+  pub reads_apart : (address : ℕ) → is_among reads address ≡ true → IsFilled p address → ⊥
+  pub fills_apart :
+      (address : ℕ) → is_among fills address ≡ true → (IsFilled p address → ⊥) × (IsRead p id address → ⊥)
+  pub none_waits : (other : ThreadId) (address : ℕ)
+      → (other ≡ id → ⊥)
+      → is_among reads address || is_among fills address ≡ true
+      → waits_at (stores_waiting p other) address ≡ false
+
+-- ## Instructions
+
+abbrev pub IsAtWord : Process → ThreadId → (word : ℕ) → Type 0
+IsAtWord p id word = One.IsAtWord (view p id) word
+
+-- As in `os/linux/process`, but for `LDAPUR`, which only processors with FEAT_LRCPC2 have. A start that this process comes
+-- from has to say that its processor does.
+abbrev pub is_sure : Registers → Instr → Bool
+is_sure s i =
+    is_predictable i && elim (access_of i s) [ some it ↦ aligns i s it && not (has_tag it) | none ↦ true ]
+
+-- The thread's next instruction is one of these.
+abbrev pub HasNext : Process → ThreadId → (Instr → Bool) → Type 0
+HasNext p id is_one =
+    let here = view p id in
+    let next : One.Process = record here { registers = with_pc (wrap (here.registers.pc + 4)) here.registers } in
+    (word : ℕ) × (i : Instr) × One.IsAtWord next word × (decode word ≡ some i) × (is_one i ≡ true)
+
+-- Nobody ever writes these bytes, such as the code's, so nobody can tell when they were read.
+abbrev pub NeverChanges : Process → Range → Type 0
+NeverChanges p part =
+    (address : ℕ) → in_range part address ≡ true
+    → (has_right (λ it. it.write) p.pages address ≡ false) × (p.can_unmap (address / page_bytes) ≡ false)
+
+-- `Order` describes the access, or no other thread can tell.
+abbrev pub IsInOrder : Process → ThreadId → Instr → Option Access → Type 0
+IsInOrder p id i (some (Access.reads start size)) =
+    (acquires i ≡ true) ⊎ HasNext p id is_barrier ⊎ NeverChanges p (range start size) ⊎ IsAlone p id
+IsInOrder p id i (some (Access.updates _ _)) =
+    ((acquires i ≡ true) × (may_store_nothing i ≡ true → stores_waiting p id ≡ [])) ⊎ IsAlone p id
+IsInOrder _ _ _ _ = Unit
+
+-- It doesn't race with the kernel. An update may leave what the kernel reads as it is, such as a `CASAL` that fails.
+abbrev pub IsApart : Process → ThreadId → Instr → Option Access → Type 0
+IsApart p _ _ (some (Access.reads start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true → IsFilled p address → ⊥
+IsApart p id _ (some (Access.writes start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true
+    → (IsFilled p address → ⊥) × (IsRead p id address → ⊥)
+IsApart p id i (some (Access.updates start size)) =
+    (address : ℕ) → in_range (range start size) address ≡ true
+    → (IsFilled p address → ⊥)
+      × (IsRead p id address
+          → (execute i (machine_in (registers_of p id) p.memory id)).bytes address ≡ seen_by p.memory id address)
+IsApart _ _ _ none = Unit
+
+-- The thread's next instruction is this one, and what it does is described.
+pub record CanRun (p : Process) (id : ThreadId) (i : Instr) : Type 0 where
+  pub word : ℕ
+  pub is_there : IsAtWord p id word
+  pub means : decode word ≡ some i
+  pub is_certain : is_sure (registers_of p id) i ≡ true
+  pub may_access : MayAccess p.pages (access_of i (registers_of p id))
+  pub is_in_order : IsInOrder p id i (access_of i (registers_of p id))
+  pub is_apart : IsApart p id i (access_of i (registers_of p id))
+
+abbrev pub after_instruction : Process → ThreadId → Instr → Bytes → Buffered → Process
+after_instruction p id i bytes memory =
+    let after = execute i (record { registers = registers_of p id; bytes = bytes }) in
+    record p {
+      threads = assigned p.threads id (record {
+        registers = after.registers;
+        doing = running;
+        kernel_read = cond (is_barrier i) [] (p.threads id).kernel_read;
+      });
+      memory = memory;
+    }
+
+-- ## Calls
+
+-- The thread asks Linux by this number, and all that it stored has landed. What Linux does for it comes after all that, and
+-- before all that the thread does later.
+abbrev pub Asks : Process → ThreadId → (number : ℕ) → Type 0
+Asks p id number =
+    IsRequest (view p id) number × (stores_waiting p id ≡ []) × (HasNext p id is_full_barrier ⊎ IsAlone p id)
+
+-- This outcome took the pages that the call names away from where they were. A refusal doesn't, nor does a `mremap` that grows
+-- them where they are. Linux returns from both without a flush, so it waits for nobody (`vms_gather_munmap_vmas` in `mm/vma.c`,
+-- `check_mremap_params` and `expand_vma_in_place` in `mm/mremap.c`).
+abbrev pub takes_pages : (number : ℕ) → (before after : One.Process) → Bool
+takes_pages number before after =
+    let answer = reg after.registers 0 in
+    ltb answer (minus 4095) && (eqb number 215 || eqb number 216 && not (eqb answer (reg before.registers 0)))
+
+-- No other thread's store to these pages waits.
+abbrev pub NoneWaits : Process → ThreadId → Type 0
+NoneWaits p id =
+    (other : ThreadId) (address : ℕ)
+    → in_range (pages_asked (view p id)) address ≡ true
+    → waits_at (stores_waiting p other) address ≡ false
+
+-- Another thread's call is using one of them.
+pub record IsRace (p : Process) (id : ThreadId) : Type 0 where
+  pub address : ℕ
+  pub is_there : in_range (pages_asked (view p id)) address ≡ true
+  pub is_used : IsFilled p address ⊎ IsRead p id address
+
+-- What the thread wrote to these ranges in the kernel, byte by byte. That is no barrier, so others may see what it stores later
+-- first, or see one of these late. The kernel may write a byte several times, as any instruction that runs again does, and
+-- something else before: it receives a packet anew if the last one's checksum turns out wrong once it's copied (`udp_recvmsg` in
+-- `net/ipv4/udp.c`). Only what the thread itself sees in the end is what the call gives.
+pub record AreWritten (fills : List Range) (before after : Bytes) (writes : List (ℕ × ℕ)) : Type 0 where
+  pub are_inside : all (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) writes ≡ true
+  pub end_as : (address : ℕ) → through (each_byte writes) before address ≡ after address
+
+abbrev pub asks_world : Process → ThreadId → Asked → (reads : List Range) → Process
+asks_world p id asked reads = record (with_doing p id (calling asked reads)) {
+  trace = p.trace ++ [ Event.requested id asked.request ];
+}
+
+-- CLONE_VM, _FS, _FILES, _SIGHAND, _THREAD and _SYSVSEM.
+abbrev pub thread_flags : ℕ
+thread_flags = 0x5_0f00
+
+-- A new thread has its parent's registers, but for X0, SP and maybe X8 (`copy_thread` in `arch/arm64/kernel/process.c`).
+abbrev pub child_of : Registers → (left : ℕ) → Registers
+child_of s left = record (with_pc (wrap (s.pc + 4)) (with_reg 8 left (with_reg 0 0 s))) { sp = reg s 1 }
+
+abbrev pub returned_to : Process → ThreadId → (answer left : ℕ) → Process
+returned_to p id answer left =
+    with_thread p id (with_number (returned (view p id) answer) left).registers running
+
+-- `clone(thread_flags, stack)`. With no stack of its own the new thread would share its parent's.
+abbrev pub AsksForThread : Process → ThreadId → Type 0
+AsksForThread p id =
+    Asks p id 220 × (reg (registers_of p id) 0 ≡ thread_flags) × (0 < reg (registers_of p id) 1)
+
+-- `futex(address, FUTEX_WAIT_PRIVATE, expected, timeout)`. Linux looks at an aligned word, so no other call may be filling it.
+abbrev pub AsksToWait : Process → ThreadId → Type 0
+AsksToWait p id =
+    let word = range (reg (registers_of p id) 0) 4 in
+    Asks p id 98 × (reg (registers_of p id) 1 % 2 ^ 32 ≡ 128)
+    × (reg (registers_of p id) 0 % 4 ≡ 0
+        → Readable p.pages word × ((address : ℕ) → in_range word address ≡ true → IsFilled p address → ⊥))
+
+-- `futex(address, FUTEX_WAKE_PRIVATE, count)`
+abbrev pub AsksToWake : Process → ThreadId → Type 0
+AsksToWake p id = Asks p id 98 × (reg (registers_of p id) 1 % 2 ^ 32 ≡ 129)
+
+abbrev pub HasTimeout : Process → ThreadId → Bool → Type 0
+HasTimeout p id false = reg (registers_of p id) 3 ≡ 0
+HasTimeout p id true = Readable p.pages (range (reg (registers_of p id) 3) 16)
+
+abbrev pub sleeps_at : Doing → (address : ℕ) → Bool
+sleeps_at (sleeping own _) address = eqb own address
+sleeps_at _ _ = false
+
+abbrev pub count_below : (limit : ℕ) → (ℕ → Bool) → ℕ
+count_below zero _ = 0
+count_below (suc limit) test = cond (test limit) 1 0 + count_below limit test
+
+-- How many Linux wakes if there are so many. It takes the count as a signed number, and wakes one if that is below 1.
+abbrev pub wanted : (count : ℕ) → ℕ
+wanted count = cond (ltb 0 count && ltb count (2 ^ 31)) count 1
+
+-- These sleep there, and are as many as were asked for, or all.
+pub record AreWoken (p : Process) (address count : ℕ) (are : ThreadId → Bool) : Type 0 where
+  pub sleep : (other : ThreadId) → are other ≡ true → sleeps_at (doing_of p other) address ≡ true
+  pub is_enough :
+      (wanted count ≤ count_below p.count are)
+      ⊎ ((other : ThreadId) → sleeps_at (doing_of p other) address ≡ true → are other ≡ true)
+
+abbrev pub wake_up : Process → (are : ThreadId → Bool) → Process
+wake_up p are = record p {
+  threads = λ other. cond (are other) (record (p.threads other) { doing = woken }) (p.threads other);
+}
+
+-- ## A step
+
+-- What a thread does next by itself, where that is described.
+pub data Next (p : Process) (id : ThreadId) : Process → Type 0 where
+  runs : (i : Instr) {memory : Buffered}
+      → doing_of p id ≡ running
+      → CanRun p id i
+      → Acts i (registers_of p id) p.memory id memory
+      → Next p id (after_instruction p id i (seen_by p.memory id) memory)
+  -- A load that isn't whole, byte by byte.
+  loads_byte : (i : Instr) (start size address : ℕ) (got : Patch)
+      → (doing_of p id ≡ loading got) ⊎ ((doing_of p id ≡ running) × (got ≡ no_patch))
+      → CanRun p id i
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → in_range (range start size) address ≡ true
+      → got address ≡ none
+      → Next p id (with_doing p id (loading (with_byte p.memory id got address)))
+  has_loaded : (i : Instr) (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ loading got
+      → CanRun p id i
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
+      → Next p id (after_instruction p id i (patched got (seen_by p.memory id)) p.memory)
+  -- These end the process with all its threads, as each signal does that isn't handled.
+  panics : doing_of p id ≡ running → IsAtWord p id panic_word → Next p id (with_fate p (signalled SIGILL))
+  overflows : doing_of p id ≡ running → IsAtWord p id overflow_word → Next p id (with_fate p (signalled SIGTRAP))
+  asks : (number : ℕ) (row : Row) (it : Reading)
+      → doing_of p id ≡ running
+      → Asks p id number
+      → call_in rows number (registers_of p id) (seen_by p.memory id) ≡ some (row, it)
+      → CanLend (view p id) it
+      → AreApart p id it.reads it.fills
+      → Next p id (asks_world p id (asked_by row it) it.reads)
+  reports : (text : Reading)
+      → doing_of p id ≡ running
+      → Asks p id 287
+      → Reports (view p id) text
+      → AreApart p id (range (reg (registers_of p id) 1) 16 ∷ text.reads) []
+      → Next p id (
+          asks_world p id
+            (record {
+              request = record { name = "report"; arguments = text.arguments; sent = text.sent };
+              fills = [];
+              form = Form.plain;
+            })
+            (range (reg (registers_of p id) 1) 16 ∷ text.reads))
+  -- The runtime's own calls do what they do in a process with one thread. This is where Linux begins one of them,
+  enters : (number : ℕ) {one : One.Process}
+      → doing_of p id ≡ running
+      → Asks p id number
+      → is_served number ≡ true
+      → Own (view p id) number one
+      → AreApart p id (reads_for number (view p id)) (fills_for number (view p id))
+      → Next p id (with_doing p id (serving number))
+  -- and this is where it's done. An outcome that takes pages waits for other threads' stores to them. That hides none, since
+  -- those can always land first. Until then a refusal has its rule, so the thread is never lost for that.
+  serves : (number left : ℕ) {one : One.Process}
+      → doing_of p id ≡ serving number
+      → gives_answer number ≡ false
+      → Own (view p id) number one
+      → (takes_pages number (view p id) one ≡ true → NoneWaits p id × (IsRace p id → ⊥))
+      → left < 2 ^ 64
+      → Next p id (record (after_call p id (reads_for number (view p id)) (with_number one left)) {
+          memory = record p.memory { ram = one.bytes };
+        })
+  -- What it wrote as an answer waits like any other store.
+  answers : (number left : ℕ) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → doing_of p id ≡ serving number
+      → gives_answer number ≡ true
+      → Own (view p id) number one
+      → AreWritten (answer_for number (view p id)) (seen_by p.memory id) one.bytes writes
+      → left < 2 ^ 64
+      → Next p id (record (after_call p id (reads_for number (view p id)) (with_number one left)) {
+          memory = with_stores p.memory id (each_byte writes);
+        })
+  -- The new thread sees all that its parent did before.
+  starts_thread : (number left left_too : ℕ)
+      → doing_of p id ≡ running
+      → AsksForThread p id
+      → 0 < number → number < 2 ^ 31
+      → left < 2 ^ 64 → left_too < 2 ^ 64
+      → Next p id (
+          record (returned_to p id number left) {
+            threads = assigned (returned_to p id number left).threads p.count (record {
+              registers = child_of (registers_of p id) left_too; doing = running; kernel_read = [];
+            });
+            count = suc p.count;
+            memory = record p.memory { buffers = assigned p.memory.buffers p.count [] };
+            starts = suc p.starts;
+          })
+  refuses_thread : (error left : ℕ)
+      → doing_of p id ≡ running
+      → AsksForThread p id
+      → 0 < error → error < 4096
+      → left < 2 ^ 64
+      → Next p id (record (returned_to p id (minus error) left) {
+          starts = suc p.starts;
+          refused_starts = suc p.refused_starts;
+        })
+  -- `exit`, while there is another thread. With these flags, Linux writes nothing for one that ends (`mm_release` in
+  -- `kernel/fork.c`).
+  ends : (other : ThreadId)
+      → doing_of p id ≡ running
+      → IsRequest (view p id) 93
+      → stores_waiting p id ≡ []
+      → (other ≡ id → ⊥)
+      → (doing_of p other ≡ absent → ⊥)
+      → Next p id (with_doing p id absent)
+  -- It sleeps if the word holds what it expects. Linux looks at the word and takes the thread into its list as one step, as far
+  -- as a wake can tell (`futex_wait_setup` in `kernel/futex/waitwake.c`).
+  sleeps : (has_timeout : Bool)
+      → doing_of p id ≡ running
+      → AsksToWait p id
+      → HasTimeout p id has_timeout
+      → reg (registers_of p id) 0 % 4 ≡ 0
+      → load 4 (reg (registers_of p id) 0) p.memory.ram ≡ reg (registers_of p id) 2 % 2 ^ 32
+      → Next p id (with_doing p id (sleeping (reg (registers_of p id) 0) has_timeout))
+  -- A wait may always return, with any answer. One that a signal cut short, and that Linux begins again, hasn't slept yet.
+  returns_from_wait : (answer left : ℕ)
+      → doing_of p id ≡ running
+      → AsksToWait p id
+      → HasTimeout p id false ⊎ HasTimeout p id true
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → Next p id (returned_to p id answer left)
+  times_out : (address answer left : ℕ)
+      → doing_of p id ≡ sleeping address true
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → Next p id (returned_to p id answer left)
+  -- It always gets 0 then (`__futex_wait`).
+  wakes_up : (left : ℕ)
+      → doing_of p id ≡ woken
+      → left < 2 ^ 64
+      → Next p id (returned_to p id 0 left)
+  wakes : (are : ThreadId → Bool) (answer left : ℕ)
+      → doing_of p id ≡ running
+      → AsksToWake p id
+      → AreWoken p (reg (registers_of p id) 0) (reg (registers_of p id) 2 % 2 ^ 32) are
+      → answer < 2 ^ 64 → left < 2 ^ 64
+      → Next p id (returned_to (wake_up p are) id answer left)
+
+-- It can go on once some stores have landed, and they always do.
+pub data IsHeld (p : Process) (id : ThreadId) : Type 0 where
+  at_instruction : (i : Instr)
+      → doing_of p id ≡ running
+      → CanRun p id i
+      → waits_for_stores i ≡ true
+      → (stores_waiting p id ≡ [] → ⊥)
+      → IsHeld p id
+  -- While it's alone, no one can tell whether its stores land before the call. A new thread could.
+  at_call : (number : ℕ)
+      → doing_of p id ≡ running
+      → IsRequest (view p id) number
+      → (number ≡ 220 → ⊥)
+      → IsAlone p id
+      → (stores_waiting p id ≡ [] → ⊥)
+      → IsHeld p id
+
+-- It's up to this thread what it does next.
+abbrev pub is_active : Doing → Bool
+is_active running = true
+is_active (loading _) = true
+is_active (serving _) = true
+is_active _ = false
+
+-- Who takes a step.
+pub data Mover : Type 0 where
+  by_thread : ThreadId → Mover
+  -- The oldest store of this thread lands.
+  by_store : ThreadId → Mover
+  by_other : Mover
+
+pub data Step (p : Process) : Mover → Process → Type 0 where
+  moves : (id : ThreadId) {after : Process} → p.fate ≡ goes_on → Next p id after → Step p (by_thread id) after
+  is_lost : (id : ThreadId)
+      → p.fate ≡ goes_on
+      → is_active (doing_of p id) ≡ true
+      → ((after : Process) → Next p id after → ⊥)
+      → (IsHeld p id → ⊥)
+      → Step p (by_thread id) (with_fate p undefined)
+  -- It may take pages from under another thread's call, and what that does isn't described. Without this rule only the refusal
+  -- would be left, as if Linux always refused then.
+  races : (id : ThreadId) (number : ℕ) {one : One.Process}
+      → p.fate ≡ goes_on
+      → doing_of p id ≡ serving number
+      → Own (view p id) number one
+      → takes_pages number (view p id) one ≡ true
+      → IsRace p id
+      → Step p (by_thread id) (with_fate p undefined)
+  lands : (id : ThreadId) {memory : Buffered}
+      → p.fate ≡ goes_on
+      → Lands p.memory id memory
+      → Step p (by_store id) (record p { memory = memory })
+  passes : (id : ThreadId) {memory : Buffered}
+      → p.fate ≡ goes_on
+      → Passes p.memory id memory
+      → Step p by_other (record p { memory = memory })
+  -- Linux writes the reply as part of the thread that asked, so these stores wait, too.
+  replies : (id : ThreadId) (asked : Asked) (reads : List Range) (reply : Exchange) (writes : List (ℕ × ℕ)) {one : One.Process}
+      → p.fate ≡ goes_on
+      → doing_of p id ≡ calling asked reads
+      → MayReply asked.request p.trace reply
+      → IsAnswered (view p id) asked reply one
+      → AreWritten asked.fills (seen_by p.memory id) one.bytes writes
+      → Step p (by_thread id) (record (after_call p id reads one) {
+          memory = with_stores p.memory id (each_byte writes);
+          trace = p.trace ++ [ Event.replied id reply ];
+        })
+  -- As in `os/linux/process`, for any thread's call.
+  breaks_pipe : (id : ThreadId) (asked : Asked) (reads : List Range)
+      → p.fate ≡ goes_on
+      → doing_of p id ≡ calling asked reads
+      → p.ignores_broken_pipes ≡ false
+      → Step p by_other (with_fate p (signalled SIGPIPE))
+  is_killed : (signal : ℕ)
+      → p.fate ≡ goes_on
+      → Step p by_other (record p { fate = signalled signal; killed = true })
+
+-- ## What it shows
+
+-- Only another thread can wake it, or nothing.
+abbrev pub is_stuck : Doing → Bool
+is_stuck (sleeping _ false) = true
+is_stuck absent = true
+is_stuck _ = false
+
+abbrev pub all_below : (limit : ℕ) → (ℕ → Bool) → Bool
+all_below zero _ = true
+all_below (suc limit) test = test limit && all_below limit test
+
+abbrev pub shown_as : Process → Status
+shown_as p = elim p.fate [
+  | Fate.goes_on ↦ cond (all_below p.count (λ id. is_stuck (doing_of p id))) Status.deadlocked Status.running
+  | Fate.exited code ↦ Status.exited code
+  | Fate.signalled signal ↦
+      cond p.killed Status.running
+        (cond (eqb signal SIGILL) Status.panicked (cond (eqb signal SIGTRAP) Status.overflowed Status.crashed))
+  | Fate.undefined ↦ Status.crashed
+]
+
+abbrev pub ledger_of : Process → Ledger
+ledger_of p = record {
+  asked = elim [
+    | Resource.mapped_bytes ↦ p.mapped
+    | Resource.unmappings ↦ p.unmappings
+    | Resource.new_threads ↦ p.starts
+  ];
+  refused_maps = λ has_size. count_of has_size p.refused;
+  refused_threads = p.refused_starts;
+}
+
+abbrev pub snapshot : Process → Snapshot
+snapshot p = record { status = shown_as p; trace = p.trace; ledger = ledger_of p }
