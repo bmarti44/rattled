@@ -1,0 +1,402 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each step of a process with one thread, beside the step of the model without threads that does the same.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, execute, set_bytes
+from Arm64.State use Registers, with_reg
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Asked, IsAnswered, Own, returned, with_number
+from LinuxThreads.Order use Acts, bytes_of, each_byte, machine_in, releases, with_stores
+from LinuxThreads.Proofs.Stores use bytes-land, through-append, update-lands
+from LinuxThreads.Process use
+    AreWritten, Doing, Fate, Process, after_call, after_instruction, asks_world, doing_of, fate_after, is_served, reads_for,
+    registers_of, returned_to, stores_waiting, view, with_doing, with_fate
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches, set_bytes-outside
+from Rattle.linux_alone.specs.Alone use IsLow
+from Rattle.linux_alone.specs.Lemmas.Memory use AreShort
+from Rattle.linux_alone.specs.Lemmas.Relation use
+    CanReturn, InPlace, IsLoading, IsLone, Shows, activity_as, acts_as, assigned-other, can_go_on, shown_with, stays-lone
+from Rattle.linux_alone.specs.Lemmas.Rules use own-goes, own-keeps, own-low
+from RattleDenotation.Platform use Event, Exchange
+from RattleLanguage.Bytes use Range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, patched, seen_by, through
+from std.Bool use false, false≢true, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## What each part needs
+
+pub still-low : {one after : One.Process} → IsLow one → after.pages ≡ one.pages → after.stack_start ≡ one.stack_start → IsLow after
+still-low low pages stack = record {
+  pages = λ page high. ap (λ (it : One.Pages). it page) pages ∙ low.pages page high;
+  stack = subst (λ start. start ≤ 2 ^ 56) (sym stack) low.stack;
+}
+
+-- The state shows this if the thread still runs, as far as the model without threads can tell.
+pub shows-view : (after : Process) (one : One.Process)
+    → after.fate ≡ Fate.goes_on
+    → acts_as (doing_of after 0) ≡ One.Activity.running
+    → one ≡ view after 0
+    → Shows after one
+shows-view after one going acting is =
+    let activity : activity_as after.fate (doing_of after 0) ≡ One.Activity.running =
+      ap (λ fate. activity_as fate (doing_of after 0)) going ∙ acting in
+    record {
+      registers = registers_of after 0;
+      is = is ∙ sym (ap (λ activity. record (view after 0) { activity = activity }) activity);
+      are_same = λ _. refl;
+    }
+
+pub view-shown : {p : Process} {one : One.Process} → Shows p one
+    → p.fate ≡ Fate.goes_on
+    → acts_as (doing_of p 0) ≡ One.Activity.running
+    → one ≡ view p 0
+view-shown {p} {one} shows going acting =
+    let activity : activity_as p.fate (doing_of p 0) ≡ One.Activity.running =
+      ap (λ fate. activity_as fate (doing_of p 0)) going ∙ acting in
+    let same : shows.registers ≡ registers_of p 0 = shows.are_same (ap can_go_on activity) in
+    shows.is ∙ ap₂ (λ registers activity. record (view p 0) { registers = registers; activity = activity }) same activity
+
+-- ## Instructions
+
+abbrev pub ran : One.Process → Instr → One.Process
+ran one i = record one {
+  registers = (execute i (One.machine_of one)).registers;
+  bytes = (execute i (One.machine_of one)).bytes;
+}
+
+unwritten : (i : Instr) (s : Registers) (bytes : Bytes) (access : Option Access) → access_of i s ≡ access
+    → ((a : ℕ) → reaches access a ≡ false)
+    → set_bytes i s bytes ≡ bytes
+unwritten i s bytes access is never = fun_ext λ a.
+    set_bytes-outside i s bytes a (ap (λ access. reaches access a) is ∙ never a)
+
+through-none : {stores : List Store} → stores ≡ [] → (ram : Bytes) → through stores ram ≡ ram
+through-none is ram = ap (λ (stores : List Store). through stores ram) is
+
+-- After an instruction, its thread sees what the instruction did.
+pub acts-bytes : {i : Instr} {s : Registers} {memory after : Buffered} → Acts i s memory 0 after
+    → (execute i (machine_in s memory 0)).bytes ≡ seen_by after 0
+acts-bytes {i} {s} {memory} (Acts.computes is _) = unwritten i s (seen_by memory 0) none is (λ _. refl)
+acts-bytes {i} {s} {memory} (Acts.loads start size is _) =
+    unwritten i s (seen_by memory 0) (some (Access.reads start size)) is (λ _. refl)
+acts-bytes {i} {s} {memory} (Acts.stores start size is _) =
+    let part = range start size in
+    let new = (execute i (machine_in s memory 0)).bytes in
+    let store : Store = record { patch = bytes_of part new; is_unordered = not (releases i) } in
+    sym (through-append (memory.buffers 0) (store ∷ []) memory.ram
+      ∙ update-lands part new (seen_by memory 0) λ a off.
+          set_bytes-outside i s (seen_by memory 0) a (ap (λ access. reaches access a) is ∙ off))
+acts-bytes {i} {s} {memory} (Acts.stores_bytes start size writes is _ are) =
+    let part = range start size in
+    let new = (execute i (machine_in s memory 0)).bytes in
+    sym (through-append (memory.buffers 0) (each_byte writes) memory.ram
+      ∙ bytes-land part new (seen_by memory 0) writes
+          (λ a off. set_bytes-outside i s (seen_by memory 0) a (ap (λ access. reaches access a) is ∙ off)) are)
+acts-bytes {i} {s} {memory} (Acts.updates start size is empty) =
+    let part = range start size in
+    let new = (execute i (machine_in s memory 0)).bytes in
+    sym (through-none empty (patched (bytes_of part new) memory.ram)
+      ∙ update-lands part new memory.ram λ a off.
+          set_bytes-outside i s (seen_by memory 0) a (ap (λ access. reaches access a) is ∙ off)
+          ∙ ap (λ (bytes : Bytes). bytes a) (through-none empty memory.ram))
+
+pub acts-others : {i : Instr} {s : Registers} {memory after : Buffered} → Acts i s memory 0 after
+    → (id : ThreadId) → (id ≡ 0 → ⊥) → after.buffers id ≡ memory.buffers id
+acts-others (Acts.computes _ _) _ _ = refl
+acts-others (Acts.loads _ _ _ _) _ _ = refl
+acts-others {memory = memory} (Acts.stores _ _ _ _) id other = assigned-other memory.buffers _ id other
+acts-others {memory = memory} (Acts.stores_bytes _ _ _ _ _ _) id other = assigned-other memory.buffers _ id other
+acts-others (Acts.updates _ _ _ _) _ _ = refl
+
+pub runs-pair : {p : Process} {memory : Buffered} (i : Instr) → IsLone p → p.fate ≡ Fate.goes_on
+    → Acts i (registers_of p 0) p.memory 0 memory
+    → IsLone (after_instruction p 0 i (seen_by p.memory 0) memory)
+      × Shows (after_instruction p 0 i (seen_by p.memory 0) memory) (ran (view p 0) i)
+runs-pair {p} {memory} i lone going acts =
+    let after = after_instruction p 0 i (seen_by p.memory 0) memory in
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = acts-others acts;
+          starts = (refl, refl);
+        })
+        (still-low lone.is_low refl refl) (λ _. tt),
+      shows-view after (ran (view p 0) i) going refl
+        (ap (λ (bytes : Bytes). record (ran (view p 0) i) { bytes = bytes }) (acts-bytes acts)))
+
+-- A load that wasn't whole ends as if it had been.
+pub loaded-pair : {p : Process} (i : Instr) (start size : ℕ) (got : Patch) → IsLone p → p.fate ≡ Fate.goes_on
+    → access_of i (registers_of p 0) ≡ some (Access.reads start size)
+    → ((address n : ℕ) → got address ≡ some n → n ≡ seen_by p.memory 0 address)
+    → IsLone (after_instruction p 0 i (patched got (seen_by p.memory 0)) p.memory)
+      × Shows (after_instruction p 0 i (patched got (seen_by p.memory 0)) p.memory) (ran (view p 0) i)
+loaded-pair {p} i start size got lone going is agrees =
+    let after = after_instruction p 0 i (patched got (seen_by p.memory 0)) p.memory in
+    let kept : set_bytes i (registers_of p 0) (seen_by p.memory 0) ≡ seen_by p.memory 0 =
+      unwritten i (registers_of p 0) (seen_by p.memory 0) (some (Access.reads start size)) is (λ _. refl) in
+    let same : seen_by p.memory 0 ≡ patched got (seen_by p.memory 0) = fun_ext λ a. at a (got a) (agrees a) in
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ _ _. refl;
+          starts = (refl, refl);
+        })
+        (still-low lone.is_low refl refl) (λ _. tt),
+      shows-view after (ran (view p 0) i) going refl
+        (ap₂ (λ (read bytes : Bytes). record (view p 0) {
+            registers = (execute i (record { registers = registers_of p 0; bytes = read })).registers;
+            bytes = bytes;
+          }) same kept))
+  where
+    at : (a : ℕ) (it : Option ℕ) → ((n : ℕ) → it ≡ some n → n ≡ seen_by p.memory 0 a)
+        → seen_by p.memory 0 a ≡ elim it [ some n ↦ n | none ↦ seen_by p.memory 0 a ]
+    at a (some n) agrees = sym (agrees n refl)
+    at a none _ = refl
+
+-- ## The end
+
+pub ended-pair : {p : Process} (fate : Fate) (activity : One.Activity) → IsLone p
+    → (fate ≡ Fate.goes_on → ⊥)
+    → ((doing : Doing) → activity_as fate doing ≡ activity)
+    → IsLone (with_fate p fate) × Shows (with_fate p fate) (One.with_activity (view p 0) activity)
+ended-pair {p} fate activity lone ends is =
+    (record {
+      count = lone.count;
+      others = lone.others;
+      others_wait = lone.others_wait;
+      never_read = lone.never_read;
+      never_asked = lone.never_asked;
+      is_low = lone.is_low;
+      in_place = λ going. absurd (ends going);
+    }, record {
+      registers = registers_of p 0;
+      is = ap (λ activity. record (view p 0) { activity = activity }) (sym (is (doing_of p 0)));
+      are_same = λ _. refl;
+    })
+
+pub killed-pair : {p : Process} {one : One.Process} (signal : ℕ) → IsLone p → Shows p one
+    → IsLone (record p { fate = Fate.signalled signal; killed = true })
+      × Shows (record p { fate = Fate.signalled signal; killed = true })
+          (record one { activity = One.Activity.signalled signal; killed = true })
+killed-pair {p} signal lone shows =
+    (record {
+      count = lone.count;
+      others = lone.others;
+      others_wait = lone.others_wait;
+      never_read = lone.never_read;
+      never_asked = lone.never_asked;
+      is_low = still-low lone.is_low refl refl;
+      in_place = λ never. absurd (cc only never);
+    }, record {
+      registers = shows.registers;
+      is = ap (λ (one : One.Process). record one { activity = One.Activity.signalled signal; killed = true }) shows.is;
+      are_same = λ never. absurd (false≢true never);
+    })
+
+-- ## Calls
+
+pub asks-pair : {p : Process} (asked : Asked) (reads : List Range) → IsLone p → p.fate ≡ Fate.goes_on
+    → AreShort asked.fills
+    → IsLone (asks_world p 0 asked reads)
+      × Shows (asks_world p 0 asked reads) (One.asks_world (view p 0) asked)
+asks-pair {p} asked reads lone going short =
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ _ _. refl;
+          starts = (refl, refl);
+        })
+        (still-low lone.is_low refl refl) (λ _. short),
+      record {
+        registers = registers_of p 0;
+        is = ap (λ fate. record (One.asks_world (view p 0) asked) { activity = activity_as fate (Doing.calling asked reads) })
+          (sym going);
+        are_same = λ _. refl;
+      })
+
+-- A call of the runtime's own is done, and memory is what it left.
+ended-call : {p : Process} {one : One.Process} (number left : ℕ) (memory : Buffered) → IsLone p → p.fate ≡ Fate.goes_on
+    → is_served number ≡ true
+    → Own (view p 0) number one
+    → ((id : ThreadId) → (id ≡ 0 → ⊥) → memory.buffers id ≡ p.memory.buffers id)
+    → one.bytes ≡ seen_by memory 0
+    → let after = record (after_call p 0 (reads_for number (view p 0)) (with_number one left)) { memory = memory } in
+      IsLone after × Shows after (with_number one left)
+ended-call {p} {one} number left memory lone going served does others sees =
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = others;
+          starts = (refl, refl);
+        })
+        (still-low (own-low lone.is_low does) refl refl) (λ _. tt),
+      record {
+        registers = (with_number one left).registers;
+        is = λ i. record (with_number one left) {
+          bytes = sees i;
+          activity = sym (own-goes does served) i;
+          killed = (own-keeps does).1 i;
+          trace = (own-keeps does).0 i;
+        };
+        are_same = λ _. refl;
+      })
+
+pub served-pair : {p : Process} {one : One.Process} (number left : ℕ) → IsLone p → p.fate ≡ Fate.goes_on
+    → stores_waiting p 0 ≡ []
+    → is_served number ≡ true
+    → Own (view p 0) number one
+    → let after = record (after_call p 0 (reads_for number (view p 0)) (with_number one left)) {
+        memory = record p.memory { ram = one.bytes };
+      } in
+      IsLone after × Shows after (with_number one left)
+served-pair {p} {one} number left lone going empty served does =
+    ended-call number left (record p.memory { ram = one.bytes }) lone going served does (λ _ _. refl)
+      (sym (through-none empty one.bytes))
+
+-- What Linux wrote may still wait.
+pub answered-pair : {p : Process} {one : One.Process} (number left : ℕ) {fills : List Range} (writes : List (ℕ × ℕ))
+    → IsLone p → p.fate ≡ Fate.goes_on
+    → is_served number ≡ true
+    → Own (view p 0) number one
+    → AreWritten fills (seen_by p.memory 0) one.bytes writes
+    → let after = record (after_call p 0 (reads_for number (view p 0)) (with_number one left)) {
+        memory = with_stores p.memory 0 (each_byte writes);
+      } in
+      IsLone after × Shows after (with_number one left)
+answered-pair {p} {one} number left writes lone going served does are =
+    ended-call number left (with_stores p.memory 0 (each_byte writes)) lone going served does
+      (λ id other. assigned-other p.memory.buffers _ id other)
+      (sym (through-append (p.memory.buffers 0) (each_byte writes) p.memory.ram ∙ fun_ext are.end_as))
+
+pub returned-pair : {p : Process} (answer left : ℕ) → IsLone p → p.fate ≡ Fate.goes_on
+    → IsLone (returned_to p 0 answer left) × Shows (returned_to p 0 answer left) (with_number (returned (view p 0) answer) left)
+returned-pair {p} answer left lone going =
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ _ _. refl;
+          starts = (refl, refl);
+        })
+        (still-low lone.is_low refl refl) (λ _. tt),
+      shows-view (returned_to p 0 answer left) (with_number (returned (view p 0) answer) left) going refl refl)
+
+-- What it does changes, and nothing that shows.
+pub doing-pair : {p : Process} (doing : Doing) → IsLone p → p.fate ≡ Fate.goes_on
+    → acts_as doing ≡ One.Activity.running
+    → InPlace (view p 0) (stores_waiting p 0) doing
+    → IsLone (with_doing p 0 doing) × Shows (with_doing p 0 doing) (view p 0)
+doing-pair {p} doing lone going acting place =
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ _ _. refl;
+          starts = (refl, refl);
+        })
+        lone.is_low (λ _. place),
+      shows-view (with_doing p 0 doing) (view p 0) going acting refl)
+
+pub sleeps-pair : {p : Process} (address left : ℕ) → IsLone p → p.fate ≡ Fate.goes_on
+    → IsLone (with_doing p 0 (Doing.sleeping address false))
+      × Shows (with_doing p 0 (Doing.sleeping address false))
+          (with_number (One.with_activity (view p 0) One.Activity.stuck) left)
+sleeps-pair {p} address left lone going =
+    let activity : activity_as p.fate (Doing.sleeping address false) ≡ One.Activity.stuck =
+      ap (λ fate. activity_as fate (Doing.sleeping address false)) going in
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ _ _. refl;
+          starts = (refl, refl);
+        })
+        lone.is_low (λ _. tt),
+      record {
+        registers = with_reg 8 left (registers_of p 0);
+        is = ap (λ activity. record (with_number (view p 0) left) { activity = activity }) (sym activity);
+        are_same = λ goes. absurd (false≢true (sym (ap can_go_on activity) ∙ goes));
+      })
+
+-- ## A reply
+
+abbrev pub replied : Process → (reads : List Range) → Exchange → (writes : List (ℕ × ℕ)) → One.Process → Process
+replied p reads reply writes one = record (after_call p 0 reads one) {
+  memory = with_stores p.memory 0 (each_byte writes);
+  trace = p.trace ++ [ Event.replied 0 reply ];
+}
+
+pub replied-pair : {p : Process} {one : One.Process} (asked : Asked) (reads : List Range) (reply : Exchange)
+    (writes : List (ℕ × ℕ)) → IsLone p → p.fate ≡ Fate.goes_on
+    → IsAnswered (view p 0) asked reply one
+    → AreWritten asked.fills (seen_by p.memory 0) one.bytes writes
+    → IsLone (replied p reads reply writes one) × Shows (replied p reads reply writes one) one
+replied-pair {p} {one} asked reads reply writes lone going it are =
+    (stays-lone lone
+        (record {
+          count = refl;
+          threads = λ id other. assigned-other p.threads _ id other;
+          stores = λ id other. assigned-other p.memory.buffers _ id other;
+          starts = (refl, refl);
+        })
+        (still-low lone.is_low (ap (λ (one : One.Process). one.pages) it.is_after)
+          (ap (λ (one : One.Process). one.stack_start) it.is_after)) (λ _. tt),
+      record {
+        registers = one.registers;
+        is = λ i. record one {
+          bytes = sees i;
+          activity = (activity ∙ sym goes) i;
+          killed = ap (λ (one : One.Process). one.killed) it.is_after i;
+          trace = ap (λ (one : One.Process). one.trace) it.is_after i;
+        };
+        are_same = λ _. refl;
+      })
+  where
+    activity : one.activity ≡ One.Activity.running
+    activity = ap (λ (one : One.Process). one.activity) it.is_after
+    goes : activity_as (fate_after one.activity) Doing.running ≡ One.Activity.running
+    goes = ap (λ activity. activity_as (fate_after activity) Doing.running) activity
+    sees : one.bytes ≡ seen_by (with_stores p.memory 0 (each_byte writes)) 0
+    sees = sym (through-append (p.memory.buffers 0) (each_byte writes) p.memory.ram ∙ fun_ext are.end_as)
+
+-- ## Stores that land
+
+-- The thread sees the same, so nothing that holds of it changes.
+pub landed-pair : {p : Process} {one : One.Process} (memory : Buffered) → IsLone p → Shows p one
+    → (stores_waiting p 0 ≡ [] → ⊥)
+    → seen_by memory 0 ≡ seen_by p.memory 0
+    → ((id : ThreadId) → (id ≡ 0 → ⊥) → memory.buffers id ≡ p.memory.buffers id)
+    → IsLone (record p { memory = memory }) × Shows (record p { memory = memory }) one
+landed-pair {p} {one} memory lone shows some_wait same others =
+    let after : Process = record p { memory = memory } in
+    let views : view p 0 ≡ view after 0 = ap (λ (bytes : Bytes). record (view p 0) { bytes = bytes }) (sym same) in
+    (stays-lone lone
+        (record { count = refl; threads = λ _ _. refl; stores = others; starts = (refl, refl) })
+        (still-low lone.is_low refl refl)
+        (λ going. moved (doing_of p 0) views (lone.in_place going)),
+      record {
+        registers = shows.registers;
+        is = shows.is ∙ ap (λ (bytes : Bytes). record (shown_with p shows.registers) { bytes = bytes }) (sym same);
+        are_same = shows.are_same;
+      })
+  where
+    moved : (doing : Doing) {here there : One.Process} {later : List Store} → here ≡ there
+        → InPlace here (stores_waiting p 0) doing → InPlace there later doing
+    moved Doing.running _ _ = tt
+    moved (Doing.loading got) is place = subst (λ one. IsLoading one got) is place
+    moved (Doing.serving _) _ place = absurd (some_wait place.1)
+    moved (Doing.calling _ _) _ place = place
+    moved (Doing.sleeping _ true) is place = subst CanReturn is place
+    moved (Doing.sleeping _ false) _ _ = tt
+    moved Doing.woken _ never = absurd never
+    moved Doing.absent _ never = absurd never

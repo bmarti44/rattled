@@ -1,0 +1,18 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Buffers of a call that end in the address space.
+
+from Prim.Native.Nat use ◌+◌, ◌^◌, ◌≤◌
+from RattleLanguage.Bytes use Range
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- A buffer that ends in the address space, or is empty.
+abbrev pub IsShort : Range → Type 0
+IsShort part = (part.size ≡ 0) ⊎ (part.start + part.size ≤ 2 ^ 64)
+
+pub data AreShort : List Range → Type 0 where
+  none_left : AreShort []
+  one_more : {part : Range} {parts : List Range} → IsShort part → AreShort parts → AreShort (part ∷ parts)

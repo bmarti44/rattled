@@ -1,0 +1,620 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- With one thread, nothing that the model with threads asks of the others stands in the way.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, load, stored, wrap
+from Arm64.Richer use Richer, Transfer
+from Arm64.State use Registers, reg
+from LinuxCalls.Table use Form, Row, rows
+use LinuxProcess.Process as One
+from LinuxProcess.Process use
+    All, IsAtWord, MayAccess, Own, Pages, Writable, call_in, first_page, first_probed, has_right, in_pages, keeps_rules,
+    page_bytes, page_count, pages_for, reading_of
+from LinuxThreads.Order use waits_at, waits_for_stores
+from LinuxThreads.Proofs.Stores use cond-either, cond-false, inside
+from LinuxThreads.Process use
+    AreApart, AreWritten, CanRun, Doing, IsAlone, IsApart, IsFilled, IsInOrder, IsRace, IsRead, NoneWaits, Process,
+    answer_for, doing_of, fate_after, fills_for, gives_answer, is_among, is_served, is_sure, lent_to_fill, lent_to_read, reads_for,
+    registers_of, stores_waiting, takes_pages, view
+from MacosProcess.Calls use
+    Reading, buffer_at, nothing_read, read_all, read_one, size_in, string_at, typed, with_argument, with_filled, with_sent
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_alone.specs.Alone use IsLow
+from Rattle.linux_alone.specs.Lemmas.Memory use AreShort, IsShort
+from Rattle.linux_alone.specs.Lemmas.Relation use IsLone, activity_as
+from Rattle.linux_alone.specs.Lemmas.Writing use both-written, list-written, word-written
+from RattleLanguage.Bytes use Range, range
+from RattleLinux.Translation use Kind, may_be_null, may_lend
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLinux.SystemCalls use kinds_named
+
+-- ## No other thread
+
+pub is-zero : (id : ThreadId) → ((id ≡ 0 → ⊥) → ⊥) → id ≡ 0
+is-zero id never = cond-split (eqb id 0)
+    (λ is. (eqb-eq-true_iff _ _).0 is)
+    (λ other. absurd (never ((eqb-eq-false_iff _ _).0 other)))
+
+-- Whoever isn't absent is thread 0.
+pub mover-is-zero : {p : Process} → IsLone p → (id : ThreadId) → (doing_of p id ≡ Doing.absent → ⊥) → id ≡ 0
+mover-is-zero lone id is_there = is-zero id λ other. is_there (lone.others id other)
+
+pub alone : {p : Process} → IsLone p → IsAlone p 0
+alone lone other isn't = lone.others other isn't
+
+abbrev filled_by : One.Process → Doing → List Range
+filled_by one doing = elim doing [
+  | Doing.serving number ↦ fills_for number one
+  | Doing.calling asked _ ↦ asked.fills
+  | _ ↦ []
+]
+
+abbrev read_by : One.Process → Doing → List Range
+read_by one doing = elim doing [
+  | Doing.serving number ↦ reads_for number one
+  | Doing.calling _ reads ↦ reads
+  | _ ↦ []
+]
+
+-- It lends nothing while it runs, or loads.
+abbrev pub lends_nothing : Doing → Bool
+lends_nothing Doing.running = true
+lends_nothing (Doing.loading _) = true
+lends_nothing _ = false
+
+pub none-filled : {p : Process} → IsLone p → lends_nothing (doing_of p 0) ≡ true → (address : ℕ) → IsFilled p address → ⊥
+none-filled {p} lone lends address (id, is) = cond-split (eqb id 0)
+    (λ same.
+      let is_0 : id ≡ 0 = (eqb-eq-true_iff _ _).0 same in
+      by_doing (doing_of p 0) lends (subst (λ id. is_among (lent_to_fill p id) address ≡ true) is_0 is))
+    (λ other.
+      let absent = lone.others id ((eqb-eq-false_iff _ _).0 other) in
+      false≢true (sym (ap (λ doing. is_among (filled_by (view p id) doing) address) absent) ∙ is))
+  where
+    by_doing : (doing : Doing) → lends_nothing doing ≡ true → is_among (filled_by (view p 0) doing) address ≡ true → ⊥
+    by_doing Doing.running _ is = false≢true is
+    by_doing (Doing.loading _) _ is = false≢true is
+    by_doing _ never _ = false≢true never
+
+pub none-read : {p : Process} → IsLone p → (address : ℕ) → IsRead p 0 address → ⊥
+none-read {p} lone address (id, other, is) =
+    let nothing : is_among (lent_to_read p id) address ≡ false =
+      ap₂ (λ kernel doing. is_among (kernel ++ read_by (view p id) doing) address) (lone.never_read id other)
+        (lone.others id other) in
+    false≢true (sym nothing ∙ is)
+
+pub apart : {p : Process} → IsLone p → lends_nothing (doing_of p 0) ≡ true → (reads fills : List Range)
+    → AreApart p 0 reads fills
+apart lone lends reads fills = record {
+  reads_apart = λ address _. none-filled lone lends address;
+  fills_apart = λ address _. (none-filled lone lends address, none-read lone address);
+  none_waits = λ other address isn't _. ap (λ (stores : List Store). waits_at stores address) (lone.others_wait other isn't);
+}
+
+pub can-run : {p : Process} → IsLone p → lends_nothing (doing_of p 0) ≡ true
+    → (i : Instr) (word : ℕ)
+    → IsAtWord (view p 0) word
+    → decode word ≡ some i
+    → is_sure (registers_of p 0) i ≡ true
+    → MayAccess p.pages (access_of i (registers_of p 0))
+    → CanRun p 0 i
+can-run {p} lone lends i word at means sure may = record {
+  word = word;
+  is_there = at;
+  means = means;
+  is_certain = sure;
+  may_access = may;
+  is_in_order = in_order (access_of i (registers_of p 0));
+  is_apart = is_apart (access_of i (registers_of p 0));
+}
+  where
+    in_order : (access : Option Access) → IsInOrder p 0 i access
+    in_order (some (Access.reads _ _)) = inr (inr (inr (alone lone)))
+    in_order (some (Access.updates _ _)) = inr (alone lone)
+    in_order (some (Access.writes _ _)) = tt
+    in_order none = tt
+    is_apart : (access : Option Access) → IsApart p 0 i access
+    is_apart (some (Access.reads _ _)) = λ address _. none-filled lone lends address
+    is_apart (some (Access.writes _ _)) = λ address _. (none-filled lone lends address, none-read lone address)
+    is_apart (some (Access.updates _ _)) =
+        λ address _. (none-filled lone lends address, λ is. absurd (none-read lone address is))
+    is_apart none = tt
+
+-- ## A call of the runtime's
+
+-- Only its own stores could wait, and it has none.
+pub none-waits : {p : Process} → IsLone p → stores_waiting p 0 ≡ [] → NoneWaits p 0
+none-waits {p} lone empty other address _ = cond-split (eqb other 0)
+    (λ same.
+      let is_0 : other ≡ 0 = (eqb-eq-true_iff _ _).0 same in
+      ap (λ id. waits_at (stores_waiting p id) address) is_0 ∙ ap (λ (stores : List Store). waits_at stores address) empty)
+    (λ isn't. ap (λ (stores : List Store). waits_at stores address) (lone.others_wait other ((eqb-eq-false_iff _ _).0 isn't)))
+
+-- `munmap` and `mremap` lend nothing, so it doesn't race with itself.
+pub no-race : {p : Process} → IsLone p → (number : ℕ) {after : One.Process} → doing_of p 0 ≡ Doing.serving number
+    → takes_pages number (view p 0) after ≡ true
+    → IsRace p 0 → ⊥
+no-race {p} lone number {after} serving takes race = elim race.is_used [
+  | inl fills ↦ no_fill fills
+  | inr reads ↦ none-read lone race.address reads
+]
+  where
+    one : One.Process
+    one = view p 0
+    is_one : eqb number 215 || eqb number 216 && not (eqb (reg after.registers 0) (reg one.registers 0)) ≡ true
+    is_one = ((and-eq-true_iff _ _).0 takes).1
+    fills_none : is_among (fills_for number one) race.address ≡ false
+    fills_none = cond-split (eqb number 215)
+      (λ is. let same : number ≡ 215 = (eqb-eq-true_iff _ _).0 is in
+        ap (λ number. is_among (fills_for number one) race.address) same)
+      (λ isn't.
+        let is : eqb number 216 && not (eqb (reg after.registers 0) (reg one.registers 0)) ≡ true = rw isn't at is_one in
+        let same : number ≡ 216 = (eqb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 is).0 in
+        ap (λ number. is_among (fills_for number one) race.address) same)
+    no_fill : IsFilled p race.address → ⊥
+    no_fill (id, is) = cond-split (eqb id 0)
+      (λ same.
+        let is_0 : id ≡ 0 = (eqb-eq-true_iff _ _).0 same in
+        let here = subst (λ id. is_among (lent_to_fill p id) race.address ≡ true) is_0 is in
+        false≢true (sym fills_none ∙ sym (ap (λ doing. is_among (filled_by one doing) race.address) serving) ∙ here))
+      (λ other.
+        let absent = lone.others id ((eqb-eq-false_iff _ _).0 other) in
+        false≢true (sym (ap (λ doing. is_among (filled_by (view p id) doing) race.address) absent) ∙ is))
+
+-- ## Addresses
+
+pub reg-low : (s : Registers) (n : ℕ) → reg s n < 2 ^ 64
+reg-low s n = cond-either (λ word. word < 2 ^ 64) (eqb n 31) (λ _. omega) (λ _. omega)
+
+right-is-low : {pages : Pages} (right : One.Rights → Bool) (address : ℕ)
+    → ((page : ℕ) → 2 ^ 44 ≤ page → pages page ≡ none)
+    → has_right right pages address ≡ true
+    → address < 2 ^ 56
+right-is-low {pages} right address low has = cond-split (ltb address (2 ^ 56))
+    (λ is. (ltb-eq-true_iff _ _).0 is)
+    (λ isn't.
+      let above : 2 ^ 56 ≤ address = (ltb-eq-false_iff _ _).0 isn't in
+      let page : 2 ^ 44 ≤ address / 4096 = omega only above in
+      let none_there : pages (address / page_bytes) ≡ none = low (address / page_bytes) page in
+      absurd (false≢true
+        (sym (ap (λ (it : Option One.Rights). elim it [ some it ↦ right it | none ↦ false ]) none_there) ∙ has)))
+
+-- What the thread can write doesn't pass the end of the address space.
+pub writable-is-short : {one : One.Process} → IsLow one → (start size : ℕ) → start < 2 ^ 64
+    → Writable one.pages (range start size)
+    → IsShort (range start size)
+writable-is-short _ _ zero _ _ = inl refl
+writable-is-short {one} low start (suc size) is_word may =
+    let at : (i : ℕ) → i < suc size → (start + i) % 2 ^ 64 < 2 ^ 56 = λ i within.
+      right-is-low (λ it. it.write) (wrap (start + i)) low.pages (may i within) in
+    let first : (start + 0) % 2 ^ 64 < 2 ^ 56 = at 0 omega in
+    let begins : start < 2 ^ 56 = omega only (first, is_word) in
+    cond-split (leb (start + suc size) (2 ^ 64))
+      (λ is. inr ((leb-eq-true_iff _ _).0 is))
+      (λ isn't.
+        let long : 2 ^ 64 < start + suc size = (leb-eq-false_iff _ _).0 isn't in
+        let there : (start + (2 ^ 56 - start)) % 2 ^ 64 < 2 ^ 56 = at (2 ^ 56 - start) (omega only (long, begins)) in
+        absurd (omega only (there, begins)))
+
+-- ## What a call may fill
+
+pub data StartLow : List Range → Type 0 where
+  no_more : StartLow []
+  and_one : {part : Range} {parts : List Range} → part.start < 2 ^ 64 → StartLow parts → StartLow (part ∷ parts)
+
+low-append : {parts : List Range} {part : Range} → StartLow parts → part.start < 2 ^ 64 → StartLow (parts ++ [ part ])
+low-append StartLow.no_more low = StartLow.and_one low StartLow.no_more
+low-append (StartLow.and_one first rest) low = StartLow.and_one first (low-append rest low)
+
+buffer-starts : (test : Bool) (word size : ℕ) (own : Range) → cond test (some (range word size)) none ≡ some own → word ≡ own.start
+buffer-starts true word size own is = ap (λ (it : Range). it.start) (some-injective _ _ is)
+buffer-starts false _ _ own is = absurd (none-ne-some own is)
+
+buffer-low : (extent : Extent) (word : ℕ) (argument : ℕ → ℕ) (own : Range) → word < 2 ^ 64
+    → buffer_at extent word argument ≡ some own
+    → own.start < 2 ^ 64
+buffer-low extent word argument own low = by_size (size_in extent argument)
+  where
+    by_size : (size : Option ℕ)
+        → elim size [ some size ↦ cond (may_lend extent word size) (some (range word size)) none | none ↦ none ] ≡ some own
+        → own.start < 2 ^ 64
+    by_size (some size) is = subst (λ start. start < 2 ^ 64) (buffer-starts (may_lend extent word size) word size own is) low
+    by_size none is = absurd (none-ne-some own is)
+
+abbrev marked : Bool → Reading → Reading
+marked may_be_null it = cond may_be_null (with_argument 1 it) it
+
+marked-fills : (may_be_null : Bool) (it : Reading) → (marked may_be_null it).fills ≡ it.fills
+marked-fills true _ = refl
+marked-fills false _ = refl
+
+abbrev with_part : (is_sent is_filled : Bool) → Range → Bytes → Reading → Reading
+with_part true true own bytes it = with_filled own (with_sent own bytes it)
+with_part true false own bytes it = with_sent own bytes it
+with_part false true own _ it = with_filled own it
+with_part false false _ _ it = it
+
+part-low : (is_sent is_filled : Bool) (own : Range) (bytes : Bytes) (it : Reading) → own.start < 2 ^ 64 → StartLow it.fills
+    → StartLow (with_part is_sent is_filled own bytes it).fills
+part-low true true _ _ _ low fills = low-append fills low
+part-low true false _ _ _ _ fills = fills
+part-low false true _ _ _ low fills = low-append fills low
+part-low false false _ _ _ _ fills = fills
+
+part-read-low : (is_sent is_filled may_be_null is_null : Bool) (found : Option Range) (bytes : Bytes) (it next : Reading)
+    → ((own : Range) → found ≡ some own → own.start < 2 ^ 64)
+    → cond is_null (some (with_argument 0 it)) (elim found [
+        | some own ↦ some (with_part is_sent is_filled own bytes (marked may_be_null it))
+        | none ↦ none
+      ]) ≡ some next
+    → StartLow it.fills
+    → StartLow next.fills
+part-read-low _ _ _ true _ _ it next _ is fills =
+    subst (λ (it : Reading). StartLow it.fills) (some-injective (with_argument 0 it) next is) fills
+part-read-low is_sent is_filled may_be_null false (some own) bytes it next low is fills =
+    let grown = with_part is_sent is_filled own bytes (marked may_be_null it) in
+    subst (λ (it : Reading). StartLow it.fills) (some-injective grown next is)
+      (part-low is_sent is_filled own bytes (marked may_be_null it) (low own refl)
+        (subst⁻¹ StartLow (marked-fills may_be_null it) fills))
+part-read-low _ _ _ false none _ _ next _ is _ = absurd (none-ne-some next is)
+
+one-low : (kind : Kind) (word : ℕ) (argument : ℕ → ℕ) (bytes : Bytes) (it next : Reading) → word < 2 ^ 64
+    → read_one kind word argument bytes it ≡ some next
+    → StartLow it.fills
+    → StartLow next.fills
+one-low Kind.narrow word _ _ it next _ is fills =
+    subst (λ (it : Reading). StartLow it.fills) (some-injective (with_argument word it) next is) fills
+one-low Kind.wide word _ _ it next _ is fills =
+    subst (λ (it : Reading). StartLow it.fills) (some-injective (with_argument word it) next is) fills
+one-low Kind.unknown _ _ _ _ next _ is _ = absurd (none-ne-some next is)
+one-low Kind.path word _ bytes it next _ is fills = by_string (string_at 4096 word bytes) is
+  where
+    by_string : (found : Option (List ℕ))
+        → elim found [ some string ↦ some (with_sent (range word (length string)) bytes it) | none ↦ none ] ≡ some next
+        → StartLow next.fills
+    by_string (some string) is =
+        subst (λ (it : Reading). StartLow it.fills)
+          (some-injective (with_sent (range word (length string)) bytes it) next is) fills
+    by_string none is = absurd (none-ne-some next is)
+one-low (Kind.input extent is_counted) word argument bytes it next low is fills =
+    part-read-low true false (not is_counted) (not is_counted && eqb word 0) (buffer_at extent word argument) bytes it next
+      (λ own. buffer-low extent word argument own low) is fills
+one-low (Kind.output extent is_counted) word argument bytes it next low is fills =
+    part-read-low false true (not is_counted) (not is_counted && eqb word 0) (buffer_at extent word argument) bytes it next
+      (λ own. buffer-low extent word argument own low) is fills
+one-low (Kind.updated extent checks) word argument bytes it next low is fills =
+    let or_null : Bool = may_be_null (Kind.updated extent checks) in
+    part-read-low true true or_null (or_null && eqb word 0) (buffer_at extent word argument) bytes it next
+      (λ own. buffer-low extent word argument own low) is fills
+
+all-low : (kinds : List Kind) (index : ℕ) (argument : ℕ → ℕ) (bytes : Bytes) (it out : Reading)
+    → ((index : ℕ) → argument index < 2 ^ 64)
+    → read_all index kinds argument bytes it ≡ some out
+    → StartLow it.fills
+    → StartLow out.fills
+unfolding read_all
+all-low [] _ _ _ it out _ is fills = subst (λ (it : Reading). StartLow it.fills) (some-injective it out is) fills
+all-low (kind ∷ kinds) index argument bytes it out words is fills =
+    by_one (read_one kind (argument index) argument bytes it)
+      (λ next found. one-low kind (argument index) argument bytes it next (words index) found fills)
+      (λ next rest low. all-low kinds (suc index) argument bytes next out words rest low) is
+  where
+    by_one : (found : Option Reading)
+        → ((next : Reading) → found ≡ some next → StartLow next.fills)
+        → ((next : Reading) → read_all (suc index) kinds argument bytes next ≡ some out → StartLow next.fills → StartLow out.fills)
+        → elim found [ some next ↦ read_all (suc index) kinds argument bytes next | none ↦ none ] ≡ some out
+        → StartLow out.fills
+    by_one (some next) low others is = others next is (low next refl)
+    by_one none _ _ is = absurd (none-ne-some out is)
+
+passed-low : (form : Form) (s : Registers) (index : ℕ) → One.argument form s index < 2 ^ 64
+passed-low (Form.opens at) s index =
+    cond-either (λ word. word < 2 ^ 64) (eqb index at)
+      (λ _. let low = reg-low s index in omega only low)
+      (λ _. reg-low s index)
+passed-low Form.plain s index = reg-low s index
+passed-low Form.gives_status s index = reg-low s index
+
+typed-low : (kinds : List Kind) (argument : ℕ → ℕ) → ((index : ℕ) → argument index < 2 ^ 64)
+    → (index : ℕ) → typed kinds argument index < 2 ^ 64
+typed-low kinds argument low index = by_kind (get_elem? kinds index)
+  where
+    by_kind : (kind : Option Kind)
+        → elim kind [ some Kind.narrow ↦ argument index % 2 ^ 32 | _ ↦ argument index ] < 2 ^ 64
+    by_kind (some Kind.narrow) = omega
+    by_kind (some Kind.wide) = low index
+    by_kind (some Kind.path) = low index
+    by_kind (some (Kind.input _ _)) = low index
+    by_kind (some (Kind.output _ _)) = low index
+    by_kind (some (Kind.updated _ _)) = low index
+    by_kind (some Kind.unknown) = low index
+    by_kind none = low index
+
+call-low : (rows : List Row) (number : ℕ) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
+    → call_in rows number s bytes ≡ some (row, it)
+    → StartLow it.fills
+unfolding call_in
+call-low [] _ _ _ row it is = absurd (none-ne-some (row, it) is)
+call-low (first ∷ rest) number s bytes row it is =
+    let kinds = kinds_named first.name in
+    by_number (call_in rest number s bytes) (λ others. call-low rest number s bytes row it others)
+      (eqb first.number number)
+      (reading_of first s bytes)
+      (λ out found.
+        all-low kinds 0 (typed kinds (One.argument first.form s)) bytes nothing_read out
+          (typed-low kinds (One.argument first.form s) (passed-low first.form s)) found StartLow.no_more)
+      is
+  where
+    by_rules : (others : Option (Row × Reading)) → (others ≡ some (row, it) → StartLow it.fills)
+        → (keeps : Bool) (found : Reading) → StartLow found.fills
+        → cond keeps (some (first, found)) others ≡ some (row, it)
+        → StartLow it.fills
+    by_rules _ _ true found low is =
+        subst (λ (it : Row × Reading). StartLow it.1.fills) (some-injective (first, found) (row, it) is) low
+    by_rules _ later false _ _ is = later is
+    by_number : (others : Option (Row × Reading)) → (others ≡ some (row, it) → StartLow it.fills)
+        → (same : Bool) (found : Option Reading) → ((out : Reading) → found ≡ some out → StartLow out.fills)
+        → cond (not same) others (
+            elim found [ some it ↦ cond (keeps_rules first it) (some (first, it)) others | none ↦ others ])
+          ≡ some (row, it)
+        → StartLow it.fills
+    by_number _ later false _ _ is = later is
+    by_number others later true (some found) low is =
+        by_rules others later (keeps_rules first found) found (low found refl) is
+    by_number _ later true none _ is = later is
+
+all-short : {one : One.Process} → IsLow one → (parts : List Range) → StartLow parts → All (Writable one.pages) parts
+    → AreShort parts
+all-short _ [] _ _ = AreShort.none_left
+all-short low (part ∷ parts) (StartLow.and_one here others) (All.one_more may rest) =
+    AreShort.one_more (writable-is-short low part.start part.size here may) (all-short low parts others rest)
+
+-- No buffer of a call passes the end of the address space.
+pub fills-are-short : {one : One.Process} → IsLow one → (number : ℕ) (row : Row) (it : Reading)
+    → call_in rows number one.registers one.bytes ≡ some (row, it)
+    → One.CanLend one it
+    → AreShort it.fills
+fills-are-short {one} low number row it is may =
+    all-short low it.fills (call-low rows number one.registers one.bytes row it is) may.1
+
+-- ## What the runtime's own calls change
+
+pub own-keeps : {one after : One.Process} {number : ℕ} → Own one number after
+    → (after.trace ≡ one.trace) × (after.killed ≡ one.killed)
+own-keeps (Own.maps _ _ _ _ _) = (refl, refl)
+own-keeps (Own.refuses_map _ _ _ _) = (refl, refl)
+own-keeps (Own.unmaps _) = (refl, refl)
+own-keeps (Own.refuses_unmap _ _ _ _) = (refl, refl)
+own-keeps (Own.remaps _ _ _ _ _ _ _) = (refl, refl)
+own-keeps (Own.refuses_remap _ _ _ _ _) = (refl, refl)
+own-keeps (Own.advises _ _ _) = (refl, refl)
+own-keeps (Own.discards _ _ _ _ _ _) = (refl, refl)
+own-keeps (Own.waits _ _ _ _ _) = (refl, refl)
+own-keeps (Own.returns_from_wait _ _ _ _ _) = (refl, refl)
+own-keeps (Own.wakes _ _ _) = (refl, refl)
+own-keeps Own.yields = (refl, refl)
+own-keeps Own.exits = (refl, refl)
+own-keeps (Own.ignores _ _ _ _ _) = (refl, refl)
+own-keeps (Own.gives_limit _ _) = (refl, refl)
+own-keeps (Own.describes_machine _ _ _ _) = (refl, refl)
+own-keeps (Own.probes _ _) = (refl, refl)
+own-keeps (Own.grows _ _ _) = (refl, refl)
+own-keeps (Own.refuses_to_grow _ _ _) = (refl, refl)
+
+-- All but `futex` go on, or end the process.
+pub own-goes : {one after : One.Process} {number : ℕ} → Own one number after → is_served number ≡ true
+    → activity_as (fate_after after.activity) Doing.running ≡ after.activity
+own-goes (Own.maps _ _ _ _ _) _ = refl
+own-goes (Own.refuses_map _ _ _ _) _ = refl
+own-goes (Own.unmaps _) _ = refl
+own-goes (Own.refuses_unmap _ _ _ _) _ = refl
+own-goes (Own.remaps _ _ _ _ _ _ _) _ = refl
+own-goes (Own.refuses_remap _ _ _ _ _) _ = refl
+own-goes (Own.advises _ _ _) _ = refl
+own-goes (Own.discards _ _ _ _ _ _) _ = refl
+own-goes (Own.waits _ _ _ _ _) never = absurd (false≢true never)
+own-goes (Own.returns_from_wait _ _ _ _ _) _ = refl
+own-goes (Own.wakes _ _ _) _ = refl
+own-goes Own.yields _ = refl
+own-goes Own.exits _ = refl
+own-goes (Own.ignores _ _ _ _ _) _ = refl
+own-goes (Own.gives_limit _ _) _ = refl
+own-goes (Own.describes_machine _ _ _ _) _ = refl
+own-goes (Own.probes _ _) _ = refl
+own-goes (Own.grows _ _ _) _ = refl
+own-goes (Own.refuses_to_grow _ _ _) _ = refl
+
+-- What `futex` does with one thread.
+pub data Futex (one : One.Process) : One.Process → Type 0 where
+  waits :
+      reg one.registers 1 % 2 ^ 32 ≡ 128
+      → reg one.registers 3 ≡ 0
+      → reg one.registers 0 % 4 ≡ 0
+      → One.Readable one.pages (range (reg one.registers 0) 4)
+      → load 4 (reg one.registers 0) one.bytes ≡ reg one.registers 2 % 2 ^ 32
+      → Futex one (One.with_activity one One.Activity.stuck)
+  returns : (answer : ℕ)
+      → reg one.registers 1 % 2 ^ 32 ≡ 128
+      → (reg one.registers 0 % 4 ≡ 0 → One.Readable one.pages (range (reg one.registers 0) 4))
+      → (reg one.registers 3 ≡ 0) ⊎ One.Readable one.pages (range (reg one.registers 3) 16)
+      → answer < 2 ^ 64
+      → Futex one (One.returned one answer)
+  wakes : (answer : ℕ) → reg one.registers 1 % 2 ^ 32 ≡ 129 → answer < 2 ^ 64 → Futex one (One.returned one answer)
+
+pub own-kind : {one after : One.Process} {number : ℕ} → Own one number after
+    → (is_served number ≡ true) ⊎ ((number ≡ 98) × Futex one after)
+own-kind (Own.maps _ _ _ _ _) = inl refl
+own-kind (Own.refuses_map _ _ _ _) = inl refl
+own-kind (Own.unmaps _) = inl refl
+own-kind (Own.refuses_unmap _ _ _ _) = inl refl
+own-kind (Own.remaps _ _ _ _ _ _ _) = inl refl
+own-kind (Own.refuses_remap _ _ _ _ _) = inl refl
+own-kind (Own.advises _ _ _) = inl refl
+own-kind (Own.discards _ _ _ _ _ _) = inl refl
+own-kind (Own.waits is_wait no_time aligned may same) = inr (refl, Futex.waits is_wait no_time aligned may same)
+own-kind (Own.returns_from_wait answer is_wait may time small) = inr (refl, Futex.returns answer is_wait may time small)
+own-kind (Own.wakes answer is_wake small) = inr (refl, Futex.wakes answer is_wake small)
+own-kind Own.yields = inl refl
+own-kind Own.exits = inl refl
+own-kind (Own.ignores _ _ _ _ _) = inl refl
+own-kind (Own.gives_limit _ _) = inl refl
+own-kind (Own.describes_machine _ _ _ _) = inl refl
+own-kind (Own.probes _ _) = inl refl
+own-kind (Own.grows _ _ _) = inl refl
+own-kind (Own.refuses_to_grow _ _ _) = inl refl
+
+pub answers-go-on : {one after : One.Process} {number : ℕ} → Own one number after → gives_answer number ≡ true
+    → after.activity ≡ One.Activity.running
+answers-go-on (Own.gives_limit _ _) _ = refl
+answers-go-on (Own.describes_machine _ _ _ _) _ = refl
+answers-go-on (Own.maps _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.refuses_map _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.unmaps _) never = absurd (false≢true never)
+answers-go-on (Own.refuses_unmap _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.remaps _ _ _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.refuses_remap _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.advises _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.discards _ _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.waits _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.returns_from_wait _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.wakes _ _ _) never = absurd (false≢true never)
+answers-go-on Own.yields never = absurd (false≢true never)
+answers-go-on Own.exits never = absurd (false≢true never)
+answers-go-on (Own.ignores _ _ _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.probes _ _) never = absurd (false≢true never)
+answers-go-on (Own.grows _ _ _) never = absurd (false≢true never)
+answers-go-on (Own.refuses_to_grow _ _ _) never = absurd (false≢true never)
+
+in-one : (start size a : ℕ) → start ≤ a → a < start + size → is_among (range start size ∷ []) a ≡ true
+in-one start size a low high = ap (λ b. b || false) (inside start size a low high)
+
+-- Linux answers `getrlimit` and `sysinfo` in the buffer that the call names.
+pub answer-written : {one after : One.Process} {number : ℕ} → IsLow one → Own one number after → gives_answer number ≡ true
+    → (writes : List (ℕ × ℕ)) × AreWritten (answer_for number one) one.bytes after.bytes writes
+answer-written {one} low (Own.gives_limit _ may) _ =
+    let start = reg one.registers 1 in
+    let fills = range start 16 ∷ [] in
+    let is_word = reg-low one.registers 1 in
+    let first : (start + 0) % 2 ^ 64 < 2 ^ 56 =
+      right-is-low (λ it. it.write) (wrap (start + 0)) low.pages (may 0 omega) in
+    let next : wrap (start + 8) ≡ start + 8 = omega only (first, is_word) in
+    let soft = stored 8 start one.stack_limit.0 one.bytes in
+    let (low_half, is_low) = word-written fills 8 start one.stack_limit.0 one.bytes
+          λ i within. in-one start 16 (start + i) omega (omega only within) in
+    let (high_half, is_high) = word-written fills 8 (wrap (start + 8)) one.stack_limit.1 soft
+          λ i within. in-one start 16 (wrap (start + 8) + i) (omega only next) (omega only (next, within)) in
+    (low_half ++ high_half,
+      both-written fills one.bytes soft (stored 8 (wrap (start + 8)) one.stack_limit.1 soft) low_half high_half is_low is_high)
+answer-written {one} low (Own.describes_machine it size _ may) _ =
+    let start = reg one.registers 0 in
+    list-written (range start 112 ∷ []) it start one.bytes
+      (λ i within. in-one start 112 (start + i) omega (omega only (within, size)))
+      (subst⁻¹ (λ size. IsShort (range start size)) size (writable-is-short low start 112 (reg-low one.registers 0) may))
+answer-written _ (Own.maps _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.refuses_map _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.unmaps _) never = absurd (false≢true never)
+answer-written _ (Own.refuses_unmap _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.remaps _ _ _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.refuses_remap _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.advises _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.discards _ _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.waits _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.returns_from_wait _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.wakes _ _ _) never = absurd (false≢true never)
+answer-written _ Own.yields never = absurd (false≢true never)
+answer-written _ Own.exits never = absurd (false≢true never)
+answer-written _ (Own.ignores _ _ _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.probes _ _) never = absurd (false≢true never)
+answer-written _ (Own.grows _ _ _) never = absurd (false≢true never)
+answer-written _ (Own.refuses_to_grow _ _ _) never = absurd (false≢true never)
+
+-- Pages stay low.
+not-new : (first count page : ℕ) → first + count ≤ page → in_pages first count page ≡ false
+not-new first count page above = cond-split (in_pages first count page)
+    (λ is.
+      let below : page < first + count = (ltb-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 is).1 in
+      absurd (omega only (above, below)))
+    (λ no. no)
+
+unmapped-low : (pages : Pages) (first count page : ℕ) → pages page ≡ none → One.unmap_pages pages first count page ≡ none
+unmapped-low pages first count page none_there =
+    cond-either (λ it. it ≡ none) (in_pages first count page) (λ _. refl) (λ _. none_there)
+
+pub own-low : {one after : One.Process} {number : ℕ} → IsLow one → Own one number after → IsLow after
+own-low {one} low (Own.maps first _ _ ends _) = record {
+  pages = λ page high.
+      cond-false (not-new first (page_count one) page (let end : (first + page_count one) * 4096 ≤ 2 ^ 48 = ends in omega only (end, high)))
+      ∙ low.pages page high;
+  stack = low.stack;
+}
+own-low low (Own.refuses_map _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low {one} low (Own.unmaps _) = record {
+  pages = λ page high. unmapped-low one.pages (first_page one) (page_count one) page (low.pages page high);
+  stack = low.stack;
+}
+own-low low (Own.refuses_unmap _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low {one} low (Own.remaps first _ _ _ _ ends _) = record {
+  pages = λ page high.
+      cond-false (not-new first (pages_for (reg one.registers 2)) page
+        (let end : (first + pages_for (reg one.registers 2)) * 4096 ≤ 2 ^ 48 = ends in omega only (end, high)))
+      ∙ unmapped-low one.pages (first_page one) (page_count one) page (low.pages page high);
+  stack = low.stack;
+}
+own-low low (Own.refuses_remap _ _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.advises _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.discards _ _ _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.waits _ _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.returns_from_wait _ _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.wakes _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low Own.yields = record { pages = low.pages; stack = low.stack }
+own-low low Own.exits = record { pages = low.pages; stack = low.stack }
+own-low low (Own.ignores _ _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.gives_limit _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.describes_machine _ _ _ _) = record { pages = low.pages; stack = low.stack }
+own-low low (Own.probes _ _) = record { pages = low.pages; stack = low.stack }
+own-low {one} low (Own.grows _ below _) = record {
+  pages = λ page high.
+      let start = reg one.registers 1 in
+      let limit : one.stack_start ≤ 2 ^ 56 = low.stack in
+      let is_below : start < one.stack_start = below in
+      let above : start / 4096 + (one.stack_start / 4096 - start / 4096) ≤ page = omega only (limit, is_below, high) in
+      cond-false (not-new (first_probed one) (one.stack_start / page_bytes - first_probed one) page above)
+      ∙ low.pages page high;
+  stack = let limit : one.stack_start ≤ 2 ^ 56 = low.stack in omega only (limit, below);
+}
+own-low low (Own.refuses_to_grow _ _ _) = record { pages = low.pages; stack = low.stack }
+
+-- ## Instructions
+
+richer-update : (r : Richer) (s : Registers) (address size : ℕ) → access_of (Instr.richer r) s ≡ some (Access.updates address size) → ⊥
+richer-update (Richer.moves Transfer.store _ _ _) _ _ _ is = cc only is
+richer-update (Richer.moves Transfer.load _ _ _) _ _ _ is = cc only is
+richer-update (Richer.moves Transfer.load_signed _ _ _) _ _ _ is = cc only is
+richer-update (Richer.moves Transfer.load_signed_32 _ _ _) _ _ _ is = cc only is
+richer-update (Richer.moves_vector true _ _ _) _ _ _ is = cc only is
+richer-update (Richer.moves_vector false _ _ _) _ _ _ is = cc only is
+richer-update (Richer.load_acquire _ _ _) _ _ _ is = cc only is
+richer-update (Richer.store_release _ _ _) _ _ _ is = cc only is
+richer-update _ _ _ _ is = cc only is
+
+-- Each instruction that updates memory waits for its thread's stores.
+pub updates-wait : (i : Instr) (s : Registers) (address size : ℕ) → access_of i s ≡ some (Access.updates address size)
+    → waits_for_stores i ≡ true
+updates-wait (Instr.swpal _ _ _ _) _ _ _ _ = refl
+updates-wait (Instr.ldaddal _ _ _ _) _ _ _ _ = refl
+updates-wait (Instr.casal _ _ _ _) _ _ _ _ = refl
+updates-wait (Instr.richer r) s address size is = absurd (richer-update r s address size is)
+updates-wait _ _ _ _ is = absurd (cc only is)

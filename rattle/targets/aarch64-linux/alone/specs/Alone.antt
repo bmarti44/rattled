@@ -1,0 +1,59 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **While a process has one thread, both trusted models of ARM64 Linux say the same of it:** the one with threads
+-- (`os/linux/threads`) and the one without (`os/linux/process`). What either can show, the other can, too.
+--
+-- That holds as long as the program doesn't ask for a thread and has no `LDAPUR`, neither of which the model without threads
+-- describes (`IsPlain`). Stores may wait for a while in the model with threads, and it takes several steps where the other takes
+-- one. A state of either has one of the other that shows the same.
+
+from Arm64.Decode use Instr, decode
+from LinuxProcess.Process use needs_more
+use LinuxProcess.Process as One
+use LinuxProcess.Runs as OneRuns
+from LinuxThreads.Process use Doing, Fate, Process, doing_of, snapshot, stores_waiting, view
+from LinuxThreads.Runs use Reachable
+from Prim.Native.Nat use ℕ, ◌^◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from std.Bool use false
+from std.List use []
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- No page is mapped at 2^56 or above, nor could the stack grow there. Linux's addresses for a program end at 2^52 or below.
+pub record IsLow (one : One.Process) : Type 0 where
+  pub pages : (page : ℕ) → 2 ^ 44 ≤ page → one.pages page ≡ none
+  pub stack : one.stack_start ≤ 2 ^ 56
+
+-- It has one thread, which is number 0, and is about to run.
+pub record Begins (p : Process) : Type 0 where
+  pub count : p.count ≡ 1
+  pub is_going : p.fate ≡ Fate.goes_on
+  pub is_running : doing_of p 0 ≡ Doing.running
+  pub none_waits : (id : ThreadId) → stores_waiting p id ≡ []
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → doing_of p id ≡ Doing.absent
+  pub never_read : (id : ThreadId) → (id ≡ 0 → ⊥) → (p.threads id).kernel_read ≡ []
+  pub never_asked : (p.starts ≡ 0) × (p.refused_starts ≡ 0)
+  pub is_low : IsLow (view p 0)
+
+-- What the thread does next is no matter for a model with threads.
+pub record IsPlain (one : One.Process) : Type 0 where
+  pub starts_no_thread : One.IsRequest one 220 → ⊥
+  pub is_in_both : (word : ℕ) (i : Instr) → One.IsAtWord one word → decode word ≡ some i → needs_more i ≡ false
+
+abbrev pub StaysPlain : One.Process → Type 0
+StaysPlain start =
+    (one : One.Process) → OneRuns.Reachable start one → one.activity ≡ One.Activity.running → IsPlain one
+
+abbrev pub ShowsNothingNew : Type 0
+ShowsNothingNew =
+    (p : Process) → Begins p → StaysPlain (view p 0)
+    → (now : Process) → Reachable p now
+    → (one : One.Process) × OneRuns.Reachable (view p 0) one × (One.snapshot one ≡ snapshot now)
+
+abbrev pub ShowsAll : Type 0
+ShowsAll =
+    (p : Process) → Begins p → StaysPlain (view p 0)
+    → (one : One.Process) → OneRuns.Reachable (view p 0) one
+    → (now : Process) × Reachable p now × (snapshot now ≡ One.snapshot one)

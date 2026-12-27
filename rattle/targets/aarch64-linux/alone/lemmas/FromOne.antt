@@ -1,0 +1,530 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From the model without threads to the one with them:** where no store waits, a few steps do what one of the other's does,
+-- and then none waits again.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of, execute, load
+from Arm64.State use reg
+from LinuxCalls.Table use Form
+use LinuxProcess.Process as One
+use LinuxProcess.Runs as OneRuns
+from LinuxProcess.Process use IsAtWord, MayAccess
+from LinuxThreads.Order use Acts, Lands, is_whole, machine_in, with_byte
+from LinuxThreads.Proofs.Stores use all-once, cond-false, cond-true, inside, is-inside, not-inside, once_each
+from LinuxThreads.Process use
+    CanRun, Doing, Fate, IsHeld, Mover, Next, Process, Step, doing_of, fate_after, gives_answer, is_active, is_served,
+    is_sure, registers_of, stores_waiting, view, with_doing
+from LinuxThreads.Runs use Path, Reachable
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, has_bytes
+from Rattle.linux_alone.specs.Alone use Begins, IsPlain, ShowsAll, StaysPlain
+from Rattle.linux_alone.specs.Lemmas.Memory use AreShort
+from Rattle.linux_alone.specs.Lemmas.Together use
+    answered-pair, asks-pair, doing-pair, ended-pair, killed-pair, loaded-pair, ran, replied-pair, returned-pair, runs-pair,
+    served-pair, sleeps-pair, view-shown
+from Rattle.linux_alone.specs.Lemmas.Relation use InPlace, IsLone, IsServing, Shows, activity_as, acts_as, same-snapshot
+from Rattle.linux_alone.specs.Lemmas.Rules use
+    Futex, alone, answer-written, answers-go-on, apart, can-run, fills-are-short, lends_nothing, none-filled, no-race, none-waits, own-kind
+from Rattle.linux_alone.specs.Lemmas.ToOne use
+    answered-too, begins-lone, calling-shown, landed-first, less-sure, nobody-sleeps, one-runs
+from Rattle.linux_alone.specs.Lemmas.Writing use reply-written
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleThreads.Buffers use Buffered, Patch, Store, no_patch, seen_by, through
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Between two steps of the other model
+
+-- Not in the middle of a load or a call.
+abbrev pub rests : Doing → Bool
+rests Doing.running = true
+rests (Doing.calling _ _) = true
+rests (Doing.sleeping _ false) = true
+rests _ = false
+
+-- It gets to a state that shows this, and where no store waits.
+pub record Meets (p : Process) (next : One.Process) : Type 0 where
+  pub now : Process
+  pub reached : Reachable p now
+  pub is_lone : IsLone now
+  pub empty : stores_waiting now 0 ≡ []
+  pub is_resting : rests (doing_of now 0) ≡ true
+  pub shows : Shows now next
+
+joined : {n : ℕ} {p q r : Process} → Reachable p q → Path n q r → Reachable p r
+joined first Path.here = first
+joined first (Path.further rest step) =
+    let (length, path) = joined first rest in
+    (suc length, Path.further path step)
+
+pub after-step : {p q : Process} {mover : Mover} {next : One.Process} → Step p mover q → Meets q next → Meets p next
+after-step step meets = record {
+  now = meets.now;
+  reached = joined (suc zero, Path.further Path.here step) meets.reached.1;
+  is_lone = meets.is_lone;
+  empty = meets.empty;
+  is_resting = meets.is_resting;
+  shows = meets.shows;
+}
+
+pub is-there : {p : Process} {next : One.Process} → IsLone p → stores_waiting p 0 ≡ [] → rests (doing_of p 0) ≡ true → Shows p next
+    → Meets p next
+is-there {p} lone empty resting shows = record {
+  now = p; reached = (0, Path.here); is_lone = lone; empty = empty; is_resting = resting; shows = shows;
+}
+
+-- All its stores land, the oldest first.
+pub lands-all : (stores : List Store) {p : Process} {next : One.Process} → stores_waiting p 0 ≡ stores
+    → IsLone p → p.fate ≡ Fate.goes_on → rests (doing_of p 0) ≡ true → Shows p next
+    → Meets p next
+lands-all [] is lone _ resting shows = is-there lone is resting shows
+lands-all (oldest ∷ rest) {p} is lone going resting shows =
+    let landing : Lands p.memory 0 _ = Lands.lands oldest rest is in
+    let (lone_then, shows_then) = landed-first lone shows landing in
+    after-step (Step.lands 0 going landing) (lands-all rest refl lone_then going resting shows_then)
+
+-- ## Instructions
+
+mod _ (i : Instr) (word start size : ℕ) where
+  -- The rest of a load that isn't whole, of which it has the first bytes.
+  loads-rest : (left : ℕ) {p : Process} (got : Patch) (done : ℕ) → done + left ≡ size
+      → IsLone p → p.fate ≡ Fate.goes_on
+      → doing_of p 0 ≡ Doing.loading got
+      → stores_waiting p 0 ≡ []
+      → IsAtWord (view p 0) word
+      → decode word ≡ some i
+      → is_sure (registers_of p 0) i ≡ true
+      → MayAccess p.pages (access_of i (registers_of p 0))
+      → access_of i (registers_of p 0) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → ((a : ℕ) → got a ≡ cond (in_range (range start done) a) (some (seen_by p.memory 0 a)) none)
+      → Meets p (ran (view p 0) i)
+  loads-rest zero {p} got done all lone going loading empty at means sure may reads isn't_whole exact =
+      let can = can-run lone (ap lends_nothing loading) i word at means sure may in
+      let whole : done ≡ size = omega only all in
+      let there : (a : ℕ) → in_range (range start size) a ≡ true → is_some (got a) ≡ true = λ a within.
+        ap is_some (exact a ∙ cond-true (subst⁻¹ (λ size. in_range (range start size) a ≡ true) whole within)) in
+      let agrees : (a n : ℕ) → got a ≡ some n → n ≡ seen_by p.memory 0 a = λ a n has.
+        cond-split (in_range (range start done) a)
+          (λ within. some-injective _ _ (sym has ∙ exact a ∙ cond-true within))
+          (λ off. absurd (none-ne-some n (sym (exact a ∙ cond-false off) ∙ has))) in
+      let (lone_then, shows) = loaded-pair i start size got lone going reads agrees in
+      after-step (Step.moves 0 going (Next.has_loaded i start size got loading can reads there))
+        (is-there lone_then empty refl shows)
+  loads-rest (suc left) {p} got done all lone going loading empty at means sure may reads isn't_whole exact =
+      let can = can-run lone (ap lends_nothing loading) i word at means sure may in
+      let a = start + done in
+      let missing : got a ≡ none = exact a ∙ cond-false (not-inside start done a (inr omega)) in
+      let more = with_byte p.memory 0 got a in
+      let more_exact : (b : ℕ) → more b ≡ cond (in_range (range start (done + 1)) b) (some (seen_by p.memory 0 b)) none =
+        one-more p.memory got done exact in
+      let agrees : (b n : ℕ) → more b ≡ some n → n ≡ seen_by p.memory 0 b = λ b n has.
+        cond-split (in_range (range start (done + 1)) b)
+          (λ within. some-injective _ _ (sym has ∙ more_exact b ∙ cond-true within))
+          (λ off. absurd (none-ne-some n (sym (more_exact b ∙ cond-false off) ∙ has))) in
+      let (lone_then, _) = doing-pair (Doing.loading more) lone going refl (record {
+        i = i; word = word; start = start; size = size;
+        is_there = at; means = means; is_certain = sure; may_access = may; reads = reads; isn't_whole = isn't_whole;
+        agrees = agrees;
+      }) in
+      after-step
+        (Step.moves 0 going (Next.loads_byte i start size a got (inl loading) can reads isn't_whole
+          (inside start size a omega (omega only all)) missing))
+        (loads-rest left {p = with_doing p 0 (Doing.loading more)} more (done + 1) (omega only all) lone_then going refl empty
+          at means sure may reads isn't_whole more_exact)
+    where
+      one-more : (memory : Buffered) (got : Patch) (done : ℕ)
+          → ((a : ℕ) → got a ≡ cond (in_range (range start done) a) (some (seen_by memory 0 a)) none)
+          → (b : ℕ) → with_byte memory 0 got (start + done) b
+            ≡ cond (in_range (range start (done + 1)) b) (some (seen_by memory 0 b)) none
+      one-more memory got done exact b = cond-split (eqb b (start + done))
+        (λ is.
+          let here : b ≡ start + done = (eqb-eq-true_iff _ _).0 is in
+          cond-true is ∙ ap (λ b. some (seen_by memory 0 b)) (sym here)
+          ∙ sym (cond-true (inside start (done + 1) b (omega only here) (omega only here))))
+        (λ isn't.
+          let other : b ≡ start + done → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+          cond-false isn't ∙ exact b
+          ∙ cond-split (in_range (range start done) b)
+              (λ within.
+                let (low, high) = is-inside start done b within in
+                cond-true within ∙ sym (cond-true (inside start (done + 1) b low (omega only high))))
+              (λ off. cond-false off ∙ sym (cond-false (still-off b other off))))
+        where
+          still-off : (b : ℕ) → (b ≡ start + done → ⊥) → in_range (range start done) b ≡ false
+              → in_range (range start (done + 1)) b ≡ false
+          still-off b other off = cond-split (in_range (range start (done + 1)) b)
+            (λ within.
+              let (low, high) = is-inside start (done + 1) b within in
+              let before : b < start + done = cond-split (ltb b (start + done))
+                (λ is. (ltb-eq-true_iff _ _).0 is)
+                (λ isn't.
+                  let past : start + done ≤ b = (ltb-eq-false_iff _ _).0 isn't in
+                  absurd (other (omega only (past, high)))) in
+              absurd (false≢true (sym off ∙ inside start done b low before)))
+            (λ off. off)
+
+nothing-yet : (memory : Buffered) (start a : ℕ)
+    → no_patch a ≡ cond (in_range (range start 0) a) (some (seen_by memory 0 a)) none
+nothing-yet memory start a = cond-split (in_range (range start 0) a)
+    (λ within. let (low, high) = is-inside start 0 a within in absurd (omega only (low, high)))
+    (λ off. sym (cond-false off))
+
+runs-through : {p : Process} (i : Instr) (word : ℕ) → IsLone p → p.fate ≡ Fate.goes_on → doing_of p 0 ≡ Doing.running
+    → stores_waiting p 0 ≡ []
+    → IsAtWord (view p 0) word
+    → decode word ≡ some i
+    → is_sure (registers_of p 0) i ≡ true
+    → MayAccess p.pages (access_of i (registers_of p 0))
+    → Meets p (ran (view p 0) i)
+runs-through {p} i word lone going running empty at means sure may = by_access (access_of i (registers_of p 0)) refl
+  where
+    can : CanRun p 0 i
+    can = can-run lone (ap lends_nothing running) i word at means sure may
+    acted : {memory : Buffered} → Acts i (registers_of p 0) p.memory 0 memory → Meets p (ran (view p 0) i)
+    acted {memory} acts =
+        let (lone_then, shows) = runs-pair i lone going acts in
+        after-step (Step.moves 0 going (Next.runs i running can acts))
+          (lands-all (memory.buffers 0) refl lone_then going refl shows)
+    by_access : (access : Option Access) → access_of i (registers_of p 0) ≡ access → Meets p (ran (view p 0) i)
+    by_access none is = acted (Acts.computes is (λ _. empty))
+    by_access (some (Access.writes start size)) is = cond-split (is_whole (range start size))
+      (λ whole. acted (Acts.stores start size is whole))
+      (λ isn't.
+        let new = (execute i (machine_in (registers_of p 0) p.memory 0)).bytes in
+        acted (Acts.stores_bytes start size (once_each size start new) is isn't (all-once (range start size) new)))
+    by_access (some (Access.updates start size)) is = acted (Acts.updates start size is empty)
+    by_access (some (Access.reads start size)) is = cond-split (is_whole (range start size))
+      (λ whole. acted (Acts.loads start size is whole))
+      (λ isn't.
+        let some_size : 0 < size = subst has_bytes is (access-has_bytes i (registers_of p 0)) in
+        by_size size some_size is isn't)
+      where
+        by_size : (size : ℕ) → 0 < size → access_of i (registers_of p 0) ≡ some (Access.reads start size)
+            → is_whole (range start size) ≡ false
+            → Meets p (ran (view p 0) i)
+        by_size zero never _ _ = absurd (omega never)
+        by_size (suc left) _ is isn't =
+            let more = with_byte p.memory 0 no_patch start in
+            let exact : (b : ℕ) → more b ≡ cond (in_range (range start 1) b) (some (seen_by p.memory 0 b)) none = first-byte in
+            let agrees : (b n : ℕ) → more b ≡ some n → n ≡ seen_by p.memory 0 b = λ b n has.
+              cond-split (in_range (range start 1) b)
+                (λ within. some-injective _ _ (sym has ∙ exact b ∙ cond-true within))
+                (λ off. absurd (none-ne-some n (sym (exact b ∙ cond-false off) ∙ has))) in
+            let (lone_then, _) = doing-pair (Doing.loading more) lone going refl (record {
+              i = i; word = word; start = start; size = suc left;
+              is_there = at; means = means; is_certain = sure; may_access = may; reads = is; isn't_whole = isn't;
+              agrees = agrees;
+            }) in
+            after-step
+              (Step.moves 0 going (Next.loads_byte i start (suc left) start no_patch (inr (running, refl)) can is isn't
+                (inside start (suc left) start omega omega) refl))
+              (loads-rest i word start (suc left) left {p = with_doing p 0 (Doing.loading more)} more 1 omega lone_then going refl
+                empty at means sure may is isn't exact)
+          where
+            first-byte : (b : ℕ) → with_byte p.memory 0 no_patch start b
+                ≡ cond (in_range (range start 1) b) (some (seen_by p.memory 0 b)) none
+            first-byte b = cond-split (eqb b start)
+              (λ is.
+                let here : b ≡ start = (eqb-eq-true_iff _ _).0 is in
+                cond-true is ∙ ap (λ b. some (seen_by p.memory 0 b)) (sym here)
+                ∙ sym (cond-true (inside start 1 b (omega only here) (omega only here))))
+              (λ isn't.
+                let other : b ≡ start → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                cond-false isn't
+                ∙ sym (cond-false (cond-split (in_range (range start 1) b)
+                  (λ within.
+                    let (low, high) = is-inside start 1 b within in absurd (other (omega only (low, high))))
+                  (λ off. off))))
+
+-- ## Calls
+
+serves-through : {p : Process} {one : One.Process} (number left : ℕ) → IsLone p → p.fate ≡ Fate.goes_on
+    → doing_of p 0 ≡ Doing.running
+    → stores_waiting p 0 ≡ []
+    → One.IsRequest (view p 0) number
+    → One.Own (view p 0) number one
+    → left < 2 ^ 64
+    → Meets p (One.with_number one left)
+serves-through {p} {one} number left lone going running empty asks does small = by_kind (own-kind does)
+  where
+    lends : lends_nothing (doing_of p 0) ≡ true
+    lends = ap lends_nothing running
+
+    by_futex : One.IsRequest (view p 0) 98 → {one : One.Process} → Futex (view p 0) one → Meets p (One.with_number one left)
+    by_futex asks (Futex.waits is_wait no_time aligned may same) =
+        let start = reg (registers_of p 0) 0 in
+        let sees : load 4 start (seen_by p.memory 0) ≡ load 4 start p.memory.ram =
+          ap (λ (stores : List Store). load 4 start (through stores p.memory.ram)) empty in
+        let (lone_then, shows) = sleeps-pair start left lone going in
+        after-step
+          (Step.moves 0 going (Next.sleeps false running
+            ((asks, empty, inr (alone lone)), is_wait, λ _. (may, λ a _. none-filled lone lends a)) no_time aligned (sym sees ∙ same)))
+          (is-there lone_then empty refl shows)
+    by_futex asks (Futex.returns answer is_wait may time answer_small) =
+        let (lone_then, shows) = returned-pair answer left lone going in
+        after-step
+          (Step.moves 0 going (Next.returns_from_wait answer left running
+            ((asks, empty, inr (alone lone)), is_wait, λ aligned. (may aligned, λ a _. none-filled lone lends a)) time answer_small small))
+          (is-there lone_then empty refl shows)
+    by_futex asks (Futex.wakes answer is_wake answer_small) =
+        let (lone_then, shows) = returned-pair answer left lone going in
+        after-step
+          (Step.moves 0 going (Next.wakes (λ _. false) answer left running ((asks, empty, inr (alone lone)), is_wake)
+            (record {
+              sleep = λ _ never. absurd (false≢true never);
+              is_enough = inr λ other sleeps. absurd (false≢true (sym (nobody-sleeps lone running other _) ∙ sleeps));
+            }) answer_small small))
+          (is-there lone_then empty refl shows)
+
+    by_kind : (is_served number ≡ true) ⊎ ((number ≡ 98) × Futex (view p 0) one) → Meets p (One.with_number one left)
+    by_kind (inr (is_98, futex)) = by_futex (subst (One.IsRequest (view p 0)) is_98 asks) futex
+    by_kind (inl served) =
+        let place : IsServing (view p 0) number × (stores_waiting p 0 ≡ []) =
+          (record { asks = asks; is_served = served; after = one; does = does }, empty) in
+        let (lone_then, _) = doing-pair (Doing.serving number) lone going refl place in
+        after-step (Step.moves 0 going (Next.enters number running (asks, empty, inr (alone lone)) served does (apart lone lends _ _)))
+          (cond-split (gives_answer number)
+            (λ gives.
+              let (writes, are) = answer-written lone.is_low does gives in
+              let (lone_last, shows) = answered-pair number left writes lone_then going served does are in
+              after-step (Step.moves 0 going (Next.answers number left writes refl gives does are small))
+                (lands-all _ refl lone_last (ap fate_after (answers-go-on does gives)) refl shows))
+            (λ never.
+              let (lone_last, shows) = served-pair number left lone_then going empty served does in
+              after-step
+                (Step.moves 0 going (Next.serves number left refl never does
+                  (λ takes. (none-waits lone_then empty, no-race lone_then number {after = one} refl takes)) small))
+                (is-there lone_last empty refl shows)))
+
+asks-through : {p : Process} {next : One.Process} → IsLone p → p.fate ≡ Fate.goes_on → doing_of p 0 ≡ Doing.running
+    → stores_waiting p 0 ≡ []
+    → One.Next (view p 0) next
+    → Meets p next
+asks-through {p} lone going running empty = by_next
+  where
+    lends : lends_nothing (doing_of p 0) ≡ true
+    lends = ap lends_nothing running
+    still : rests (doing_of p 0) ≡ true
+    still = ap rests running
+    by_next : {next : One.Process} → One.Next (view p 0) next → Meets p next
+    by_next (One.Next.runs i word at means sure may) =
+        runs-through i word lone going running empty at means (less-sure p i sure) may
+    by_next (One.Next.panics at) =
+        let (lone_then, shows) =
+          ended-pair (Fate.signalled One.SIGILL) (One.Activity.signalled One.SIGILL) lone (λ never. cc only never) (λ _. refl) in
+        after-step (Step.moves 0 going (Next.panics running at)) (is-there lone_then empty still shows)
+    by_next (One.Next.overflows at) =
+        let (lone_then, shows) =
+          ended-pair (Fate.signalled One.SIGTRAP) (One.Activity.signalled One.SIGTRAP) lone (λ never. cc only never)
+            (λ _. refl) in
+        after-step (Step.moves 0 going (Next.overflows running at)) (is-there lone_then empty still shows)
+    by_next (One.Next.asks number row it asks is_call may) =
+        let (lone_then, shows) =
+          asks-pair (One.asked_by row it) it.reads lone going (fills-are-short lone.is_low number row it is_call may) in
+        after-step (Step.moves 0 going (Next.asks number row it running (asks, empty, inr (alone lone)) is_call may (apart lone lends _ _)))
+          (is-there lone_then empty refl shows)
+    by_next (One.Next.asks_for_itself number left asks does small) =
+        serves-through number left lone going running empty asks does small
+    by_next (One.Next.reports text asks reports) =
+        let asked : One.Asked = record {
+          request = record { name = "report"; arguments = text.arguments; sent = text.sent };
+          fills = [];
+          form = Form.plain;
+        } in
+        let (lone_then, shows) = asks-pair asked (range (reg (registers_of p 0) 1) 16 ∷ text.reads) lone going AreShort.none_left in
+        after-step (Step.moves 0 going (Next.reports text running (asks, empty, inr (alone lone)) reports (apart lone lends _ _)))
+          (is-there lone_then empty refl shows)
+
+-- What a running thread can do next, the model without threads describes too.
+described : {p after : Process} → IsLone p → IsPlain (view p 0) → doing_of p 0 ≡ Doing.running → Next p 0 after
+    → (next : One.Process) × One.Next (view p 0) next
+described lone plain running (Next.runs i _ can _) = (_, one-runs i plain can)
+described lone plain running (Next.loads_byte i _ _ _ _ _ can _ _ _ _) = (_, one-runs i plain can)
+described lone plain running (Next.has_loaded _ _ _ _ is _ _ _) = absurd (cc only (is, running))
+described lone plain running (Next.panics _ at) = (_, One.Next.panics at)
+described lone plain running (Next.overflows _ at) = (_, One.Next.overflows at)
+described lone plain running (Next.asks number row it _ asks is_call may _) = (_, One.Next.asks number row it asks.0 is_call may)
+described lone plain running (Next.reports text _ asks reports _) = (_, One.Next.reports text asks.0 reports)
+described lone plain running (Next.enters number _ asks _ does _) =
+    (_, One.Next.asks_for_itself number 0 asks.0 does omega)
+described lone plain running (Next.serves _ _ is _ _ _ _) = absurd (cc only (is, running))
+described lone plain running (Next.answers _ _ _ is _ _ _ _) = absurd (cc only (is, running))
+described lone plain running (Next.starts_thread _ _ _ _ asks _ _ _ _) = absurd (plain.starts_no_thread asks.0.0)
+described lone plain running (Next.refuses_thread _ _ _ asks _ _ _) = absurd (plain.starts_no_thread asks.0.0)
+described lone plain running (Next.ends other _ _ _ isn't is_there) = absurd (is_there (lone.others other isn't))
+described {p} lone plain running (Next.sleeps false _ (asks, is_wait, word) no_time aligned same) =
+    let start = reg (registers_of p 0) 0 in
+    let sees : load 4 start (seen_by p.memory 0) ≡ load 4 start p.memory.ram =
+      ap (λ (stores : List Store). load 4 start (through stores p.memory.ram)) asks.1 in
+    (_, One.Next.asks_for_itself 98 0 asks.0 (One.Own.waits is_wait no_time aligned (word aligned).0 (sees ∙ same)) omega)
+described lone plain running (Next.sleeps true _ (asks, is_wait, word) time _ _) =
+    (_, One.Next.asks_for_itself 98 0 asks.0 (One.Own.returns_from_wait 0 is_wait (λ aligned. (word aligned).0) (inr time) omega) omega)
+described lone plain running (Next.returns_from_wait answer left _ (asks, is_wait, word) time small left_small) =
+    (_, One.Next.asks_for_itself 98 left asks.0 (One.Own.returns_from_wait answer is_wait (λ aligned. (word aligned).0) time small) left_small)
+described lone plain running (Next.times_out _ _ _ is _ _) = absurd (cc only (is, running))
+described lone plain running (Next.wakes_up _ is _) = absurd (cc only (is, running))
+described lone plain running (Next.wakes _ answer left _ (asks, is_wake) _ small left_small) =
+    (_, One.Next.asks_for_itself 98 left asks.0 (One.Own.wakes answer is_wake small) left_small)
+
+-- ## Any step
+
+-- What it does, from what it shows.
+must-run : (fate : Fate) (doing : Doing) → rests doing ≡ true → activity_as fate doing ≡ One.Activity.running
+    → (fate ≡ Fate.goes_on) × (doing ≡ Doing.running)
+must-run Fate.goes_on Doing.running _ _ = (refl, refl)
+must-run Fate.goes_on (Doing.calling _ _) _ is = absurd (cc only is)
+must-run Fate.goes_on (Doing.sleeping _ false) _ is = absurd (cc only is)
+must-run Fate.goes_on (Doing.sleeping _ true) never _ = absurd (false≢true never)
+must-run Fate.goes_on (Doing.loading _) never _ = absurd (false≢true never)
+must-run Fate.goes_on (Doing.serving _) never _ = absurd (false≢true never)
+must-run Fate.goes_on Doing.woken never _ = absurd (false≢true never)
+must-run Fate.goes_on Doing.absent never _ = absurd (false≢true never)
+must-run (Fate.exited _) _ _ is = absurd (cc only is)
+must-run (Fate.signalled _) _ _ is = absurd (cc only is)
+must-run Fate.undefined _ _ is = absurd (cc only is)
+
+abbrev asked_or : One.Asked → One.Activity → One.Asked
+asked_or _ (One.Activity.calling asked) = asked
+asked_or other _ = other
+
+must-call : (fate : Fate) (doing : Doing) (asked : One.Asked) → activity_as fate doing ≡ One.Activity.calling asked
+    → (fate ≡ Fate.goes_on) × (reads : List Range) × (doing ≡ Doing.calling asked reads)
+must-call Fate.goes_on (Doing.calling other reads) asked is =
+    (refl, reads, ap (λ asked. Doing.calling asked reads) (ap (asked_or other) is))
+must-call Fate.goes_on Doing.running _ is = absurd (cc only is)
+must-call Fate.goes_on (Doing.loading _) _ is = absurd (cc only is)
+must-call Fate.goes_on (Doing.serving _) _ is = absurd (cc only is)
+must-call Fate.goes_on (Doing.sleeping _ true) _ is = absurd (cc only is)
+must-call Fate.goes_on (Doing.sleeping _ false) _ is = absurd (cc only is)
+must-call Fate.goes_on Doing.woken _ is = absurd (cc only is)
+must-call Fate.goes_on Doing.absent _ is = absurd (cc only is)
+must-call (Fate.exited _) _ _ is = absurd (cc only is)
+must-call (Fate.signalled _) _ _ is = absurd (cc only is)
+must-call Fate.undefined _ _ is = absurd (cc only is)
+
+must-go-on : (fate : Fate) (doing : Doing)
+    → (activity_as fate doing ≡ One.Activity.running)
+      ⊎ ((asked : One.Asked) × (activity_as fate doing ≡ One.Activity.calling asked))
+      ⊎ (activity_as fate doing ≡ One.Activity.stuck)
+    → fate ≡ Fate.goes_on
+must-go-on Fate.goes_on _ _ = refl
+must-go-on (Fate.exited _) _ (inl is) = absurd (cc only is)
+must-go-on (Fate.exited _) _ (inr (inl (_, is))) = absurd (cc only is)
+must-go-on (Fate.exited _) _ (inr (inr is)) = absurd (cc only is)
+must-go-on (Fate.signalled _) _ (inl is) = absurd (cc only is)
+must-go-on (Fate.signalled _) _ (inr (inl (_, is))) = absurd (cc only is)
+must-go-on (Fate.signalled _) _ (inr (inr is)) = absurd (cc only is)
+must-go-on Fate.undefined _ (inl is) = absurd (cc only is)
+must-go-on Fate.undefined _ (inr (inl (_, is))) = absurd (cc only is)
+must-go-on Fate.undefined _ (inr (inr is)) = absurd (cc only is)
+
+pub step-both : {p : Process} {one next : One.Process} → IsLone p → stores_waiting p 0 ≡ [] → rests (doing_of p 0) ≡ true
+    → Shows p one
+    → (one.activity ≡ One.Activity.running → IsPlain one)
+    → One.Step one next
+    → Meets p next
+step-both {p} {one} lone empty resting shows plain = by_step
+  where
+    acts : one.activity ≡ activity_as p.fate (doing_of p 0)
+    acts = ap (λ (one : One.Process). one.activity) shows.is
+
+    lost : (going : p.fate ≡ Fate.goes_on) → doing_of p 0 ≡ Doing.running → IsPlain (view p 0)
+        → ((next : One.Process) → One.Next (view p 0) next → ⊥)
+        → Meets p (One.with_activity (view p 0) One.Activity.undefined)
+    lost going running plain nothing =
+        let (lone_then, shows) = ended-pair Fate.undefined One.Activity.undefined lone (λ never. cc only never) (λ _. refl) in
+        after-step
+          (Step.is_lost 0 going (ap is_active running)
+            (λ after next. let (then, goes) = described lone plain running next in nothing then goes)
+            isn't_held)
+          (is-there lone_then empty resting shows)
+      where
+        isn't_held : IsHeld p 0 → ⊥
+        isn't_held (IsHeld.at_instruction _ _ _ _ some_wait) = some_wait empty
+        isn't_held (IsHeld.at_call _ _ _ _ _ some_wait) = some_wait empty
+
+    by_step : {next : One.Process} → One.Step one next → Meets p next
+    by_step {next} (One.Step.goes_on runs goes) =
+        let (going, running) = must-run p.fate (doing_of p 0) resting (sym acts ∙ runs) in
+        let same : one ≡ view p 0 = view-shown shows going (ap acts_as running) in
+        asks-through lone going running empty (subst (λ one. One.Next one next) same goes)
+    by_step (One.Step.is_lost runs nothing) =
+        let (going, running) = must-run p.fate (doing_of p 0) resting (sym acts ∙ runs) in
+        let same : one ≡ view p 0 = view-shown shows going (ap acts_as running) in
+        subst⁻¹ (λ one. Meets p (One.with_activity one One.Activity.undefined)) same
+          (lost going running (subst IsPlain same (plain runs))
+            (subst (λ one. (next : One.Process) → One.Next one next → ⊥) same nothing))
+    by_step {next} (One.Step.replies asked reply calls may answered) =
+        let (going, reads, calling) = must-call p.fate (doing_of p 0) asked (sym acts ∙ calls) in
+        let same : one ≡ One.with_activity (view p 0) (One.Activity.calling asked) = calling-shown shows going calling in
+        let place : AreShort asked.fills = subst (InPlace (view p 0) (stores_waiting p 0)) calling (lone.in_place going) in
+        let it : One.IsAnswered (view p 0) asked reply next =
+          answered-too {activity = One.Activity.running} (subst (λ one. One.IsAnswered one asked reply next) same answered) in
+        let may_here : One.MayReply asked.request p.trace reply =
+          subst (λ (one : One.Process). One.MayReply asked.request one.trace reply) same may in
+        let wrote : it.bytes ≡ next.bytes = sym (ap (λ (one : One.Process). one.bytes) it.is_after) in
+        let (writes, are) =
+          reply-written asked.fills asked.fills it.wrote (seen_by p.memory 0) next.bytes (λ _ is. is) place
+            (it.fills ∙ ap some wrote) in
+        let (lone_then, shows_then) = replied-pair asked reads reply writes lone going it are in
+        let goes : fate_after next.activity ≡ Fate.goes_on =
+          ap (λ (one : One.Process). fate_after one.activity) it.is_after in
+        after-step (Step.replies 0 asked reads reply writes going calling may_here it are)
+          (lands-all _ refl lone_then goes refl shows_then)
+    by_step (One.Step.breaks_pipe asked calls heeds) =
+        let (going, reads, calling) = must-call p.fate (doing_of p 0) asked (sym acts ∙ calls) in
+        let same : one ≡ One.with_activity (view p 0) (One.Activity.calling asked) = calling-shown shows going calling in
+        let heeds_here : p.ignores_broken_pipes ≡ false =
+          subst (λ (one : One.Process). one.ignores_broken_pipes ≡ false) same heeds in
+        let (lone_then, shows_then) =
+          ended-pair (Fate.signalled One.SIGPIPE) (One.Activity.signalled One.SIGPIPE) lone (λ never. cc only never)
+            (λ _. refl) in
+        subst⁻¹ (λ one. Meets p (One.with_activity one (One.Activity.signalled One.SIGPIPE))) same
+          (after-step (Step.breaks_pipe 0 asked reads going calling heeds_here) (is-there lone_then empty resting shows_then))
+    by_step (One.Step.is_killed signal goes) =
+        let going : p.fate ≡ Fate.goes_on = must-go-on p.fate (doing_of p 0) (seen goes) in
+        let (lone_then, shows_then) = killed-pair signal lone shows in
+        after-step (Step.is_killed signal going) (is-there lone_then empty resting shows_then)
+      where
+        seen : (one.activity ≡ One.Activity.running)
+              ⊎ ((asked : One.Asked) × (one.activity ≡ One.Activity.calling asked))
+              ⊎ (one.activity ≡ One.Activity.stuck)
+            → (activity_as p.fate (doing_of p 0) ≡ One.Activity.running)
+              ⊎ ((asked : One.Asked) × (activity_as p.fate (doing_of p 0) ≡ One.Activity.calling asked))
+              ⊎ (activity_as p.fate (doing_of p 0) ≡ One.Activity.stuck)
+        seen (inl is) = inl (sym acts ∙ is)
+        seen (inr (inl (asked, is))) = inr (inl (asked, sym acts ∙ is))
+        seen (inr (inr is)) = inr (inr (sym acts ∙ is))
+
+-- ## Any path
+
+beside : {start : Process} → Begins start → StaysPlain (view start 0)
+    → (n : ℕ) {one : One.Process} → OneRuns.Path n (view start 0) one
+    → Meets start one
+beside begins _ zero OneRuns.Path.here =
+    let (lone, shows) = begins-lone begins in
+    is-there lone (begins.none_waits 0) (ap rests begins.is_running) shows
+beside begins plain (suc n) (OneRuns.Path.further {q = one} path step) =
+    let before = beside begins plain n path in
+    let next = step-both before.is_lone before.empty before.is_resting before.shows (plain one (n, path)) step in
+    record {
+      now = next.now;
+      reached = joined before.reached next.reached.1;
+      is_lone = next.is_lone;
+      empty = next.empty;
+      is_resting = next.is_resting;
+      shows = next.shows;
+    }
+
+pub shows-all : ShowsAll
+shows-all p begins plain one (n, path) =
+    let met = beside begins plain n path in
+    (met.now, met.reached, sym (same-snapshot met.now one met.is_lone met.shows))

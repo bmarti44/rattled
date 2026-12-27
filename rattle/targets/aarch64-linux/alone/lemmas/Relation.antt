@@ -1,0 +1,187 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process with one thread, and what the model without threads has for it.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of
+from Arm64.State use Registers, reg
+use LinuxProcess.Process as One
+from LinuxProcess.Process use MayAccess, Own, Readable
+from LinuxThreads.Order use is_whole
+from LinuxThreads.Process use
+    Doing, Fate, Process, Thread, all_below, doing_of, is_served, is_stuck, is_sure, registers_of, snapshot, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.linux_alone.specs.Alone use IsLow
+from Rattle.linux_alone.specs.Lemmas.Memory use AreShort
+from RattleBehavior.Behavior use Status
+from RattleBehavior.Budget use Resource
+from RattleLanguage.Bytes use range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, Store, assigned
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, []
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## What it shows
+
+abbrev pub acts_as : Doing → One.Activity
+acts_as (Doing.calling asked _) = One.Activity.calling asked
+acts_as (Doing.sleeping _ false) = One.Activity.stuck
+acts_as _ = One.Activity.running
+
+abbrev pub activity_as : Fate → Doing → One.Activity
+activity_as Fate.goes_on doing = acts_as doing
+activity_as (Fate.exited code) _ = One.Activity.exited code
+activity_as (Fate.signalled signal) _ = One.Activity.signalled signal
+activity_as Fate.undefined _ = One.Activity.undefined
+
+abbrev pub shown_with : Process → Registers → One.Process
+shown_with p registers =
+    record (view p 0) { registers = registers; activity = activity_as p.fate (doing_of p 0) }
+
+abbrev pub can_go_on : One.Activity → Bool
+can_go_on One.Activity.running = true
+can_go_on (One.Activity.calling _) = true
+can_go_on _ = false
+
+-- Of a thread that sleeps for good, the registers may differ: `Own.waits` lets Linux change X8, and here it hasn't returned.
+pub record Shows (p : Process) (one : One.Process) : Type 0 where
+  pub registers : Registers
+  pub is : one ≡ shown_with p registers
+  pub are_same : can_go_on (activity_as p.fate (doing_of p 0)) ≡ true → registers ≡ registers_of p 0
+
+-- ## What holds of it at any time
+
+-- In the middle of a load that isn't whole. What it got so far is what's there.
+pub record IsLoading (one : One.Process) (got : Patch) : Type 0 where
+  pub i : Instr
+  pub word : ℕ
+  pub start : ℕ
+  pub size : ℕ
+  pub is_there : One.IsAtWord one word
+  pub means : decode word ≡ some i
+  pub is_certain : is_sure one.registers i ≡ true
+  pub may_access : MayAccess one.pages (access_of i one.registers)
+  pub reads : access_of i one.registers ≡ some (Access.reads start size)
+  pub isn't_whole : is_whole (range start size) ≡ false
+  pub agrees : (address n : ℕ) → got address ≡ some n → n ≡ one.bytes address
+
+pub record IsServing (one : One.Process) (number : ℕ) : Type 0 where
+  pub asks : One.IsRequest one number
+  pub is_served : is_served number ≡ true
+  pub after : One.Process
+  pub does : Own one number after
+
+-- It waits for some time.
+pub record CanReturn (one : One.Process) : Type 0 where
+  pub asks : One.IsRequest one 98
+  pub waits : reg one.registers 1 % 2 ^ 32 ≡ 128
+  pub word : reg one.registers 0 % 4 ≡ 0 → Readable one.pages (range (reg one.registers 0) 4)
+  pub time : Readable one.pages (range (reg one.registers 3) 16)
+
+abbrev pub InPlace : One.Process → List Store → Doing → Type 0
+InPlace _ _ Doing.running = Unit
+InPlace one _ (Doing.loading got) = IsLoading one got
+InPlace one stores (Doing.serving number) = IsServing one number × (stores ≡ [])
+InPlace _ _ (Doing.calling asked _) = AreShort asked.fills
+InPlace one _ (Doing.sleeping _ true) = CanReturn one
+InPlace _ _ (Doing.sleeping _ false) = Unit
+InPlace _ _ Doing.woken = ⊥
+InPlace _ _ Doing.absent = ⊥
+
+pub record IsLone (p : Process) : Type 0 where
+  pub count : p.count ≡ 1
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → doing_of p id ≡ Doing.absent
+  pub others_wait : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting p id ≡ []
+  pub never_read : (id : ThreadId) → (id ≡ 0 → ⊥) → (p.threads id).kernel_read ≡ []
+  pub never_asked : (p.starts ≡ 0) × (p.refused_starts ≡ 0)
+  pub is_low : IsLow (view p 0)
+  pub in_place : p.fate ≡ Fate.goes_on → InPlace (view p 0) (stores_waiting p 0) (doing_of p 0)
+
+-- ## Keeping that
+
+pub assigned-other : {A : Type 0} (table : ThreadId → A) (new : A) (id : ThreadId) → (id ≡ 0 → ⊥)
+    → assigned table 0 new id ≡ table id
+assigned-other table new id other = ap (λ b. cond b new (table id)) ((eqb-eq-false_iff id 0).1 other)
+
+-- A step of thread 0 leaves the rest alone.
+pub record OnlyOwn (p after : Process) : Type 0 where
+  pub count : after.count ≡ p.count
+  pub threads : (id : ThreadId) → (id ≡ 0 → ⊥) → after.threads id ≡ p.threads id
+  pub stores : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting after id ≡ stores_waiting p id
+  pub starts : (after.starts ≡ p.starts) × (after.refused_starts ≡ p.refused_starts)
+
+pub stays-lone : {p after : Process} → IsLone p → OnlyOwn p after
+    → IsLow (view after 0)
+    → (after.fate ≡ Fate.goes_on → InPlace (view after 0) (stores_waiting after 0) (doing_of after 0))
+    → IsLone after
+stays-lone lone only low place = record {
+  count = only.count ∙ lone.count;
+  others = λ id other. ap (λ (it : Thread). it.doing) (only.threads id other) ∙ lone.others id other;
+  others_wait = λ id other. only.stores id other ∙ lone.others_wait id other;
+  never_read = λ id other. ap (λ (it : Thread). it.kernel_read) (only.threads id other) ∙ lone.never_read id other;
+  never_asked = (only.starts.0 ∙ lone.never_asked.0, only.starts.1 ∙ lone.never_asked.1);
+  is_low = low;
+  in_place = place;
+}
+
+-- ## What each shows
+
+-- A process in its place shows this, and `going` while it goes on.
+abbrev ended : (killed : Bool) → Fate → (going : Status) → Status
+ended killed fate going = elim fate [
+  | Fate.goes_on ↦ going
+  | Fate.exited code ↦ Status.exited code
+  | Fate.signalled signal ↦
+      cond killed Status.running
+        (cond (eqb signal One.SIGILL) Status.panicked
+          (cond (eqb signal One.SIGTRAP) Status.overflowed Status.crashed))
+  | Fate.undefined ↦ Status.crashed
+]
+
+abbrev status_with : Process → (count : ℕ) → Status
+status_with p count =
+    ended p.killed p.fate (cond (all_below count (λ id. is_stuck (doing_of p id))) Status.deadlocked Status.running)
+
+and-true : (b : Bool) → b && true ≡ b
+and-true true = refl
+and-true false = refl
+
+pub same-snapshot : (p : Process) (one : One.Process) → IsLone p → Shows p one → One.snapshot one ≡ snapshot p
+same-snapshot p one lone shows =
+    ap One.snapshot shows.is
+    ∙ (λ i. record {
+        status = same-status p.fate (doing_of p 0) lone.in_place i;
+        trace = p.trace;
+        ledger = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ p.mapped
+            | Resource.unmappings ↦ p.unmappings
+            | Resource.new_threads ↦ sym lone.never_asked.0 i
+          ];
+          refused_maps = λ has_size. One.count_of has_size p.refused;
+          refused_threads = sym lone.never_asked.1 i;
+        };
+      })
+    ∙ ap (λ stuck. record (snapshot p) { status = ended p.killed p.fate (cond stuck Status.deadlocked Status.running) })
+        (sym (and-true (is_stuck (doing_of p 0))))
+    ∙ ap (λ count. record (snapshot p) { status = status_with p count }) (sym lone.count)
+  where
+    same-status : (fate : Fate) (doing : Doing)
+        → (fate ≡ Fate.goes_on → InPlace (view p 0) (stores_waiting p 0) doing)
+        → One.shown_as (record (view p 0) { activity = activity_as fate doing })
+          ≡ ended p.killed fate (cond (is_stuck doing) Status.deadlocked Status.running)
+    same-status Fate.goes_on Doing.running _ = refl
+    same-status Fate.goes_on (Doing.loading _) _ = refl
+    same-status Fate.goes_on (Doing.serving _) _ = refl
+    same-status Fate.goes_on (Doing.calling _ _) _ = refl
+    same-status Fate.goes_on (Doing.sleeping _ true) _ = refl
+    same-status Fate.goes_on (Doing.sleeping _ false) _ = refl
+    same-status Fate.goes_on Doing.woken never = absurd (never refl)
+    same-status Fate.goes_on Doing.absent never = absurd (never refl)
+    same-status (Fate.exited _) _ _ = refl
+    same-status (Fate.signalled _) _ _ = refl
+    same-status Fate.undefined _ _ = refl

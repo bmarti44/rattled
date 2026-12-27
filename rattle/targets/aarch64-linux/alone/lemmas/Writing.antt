@@ -1,0 +1,146 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What Linux writes for a call in the model without threads is one of the ways to write it in the model with threads: each
+-- byte once.
+
+from Arm64.Execute use Bytes, stored, wrap
+from LinuxThreads.Order use each_byte
+from LinuxThreads.Proofs.Stores use cond-false, cond-true, inside, or-second, through-append
+from LinuxThreads.Process use AreWritten, is_among
+from MacosProcess.Calls use filled_in, written
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_alone.specs.Lemmas.Memory use AreShort, IsShort
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all
+from RattleThreads.Buffers use Store, through
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## One after the other
+
+all-append : (test : ℕ × ℕ → Bool) (first second : List (ℕ × ℕ)) → all test first ≡ true → all test second ≡ true
+    → all test (first ++ second) ≡ true
+all-append _ [] _ _ others = others
+all-append test (it ∷ rest) second is others =
+    let (first, more) = (and-eq-true_iff (test it) (all test rest)).0 is in
+    (and-eq-true_iff (test it) (all test (rest ++ second))).1 (first, all-append test rest second more others)
+
+each-append : (first second : List (ℕ × ℕ)) → each_byte (first ++ second) ≡ each_byte first ++ each_byte second
+each-append [] _ = refl
+each-append ((at, byte) ∷ rest) second =
+    ap (λ (stores : List Store). record { patch = λ other. cond (eqb other at) (some byte) none; is_unordered = true } ∷ stores)
+      (each-append rest second)
+
+pub nothing-written : (fills : List Range) (bytes : Bytes) → AreWritten fills bytes bytes []
+nothing-written _ _ = record { are_inside = refl; end_as = λ _. refl }
+
+pub both-written : (fills : List Range) (before between after : Bytes) (first second : List (ℕ × ℕ))
+    → AreWritten fills before between first
+    → AreWritten fills between after second
+    → AreWritten fills before after (first ++ second)
+both-written fills before between after first second one two = record {
+  are_inside = all-append (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) first second one.are_inside two.are_inside;
+  end_as = λ a.
+      ap (λ (stores : List Store). through stores before a) (each-append first second)
+      ∙ ap (λ (bytes : Bytes). bytes a) (through-append (each_byte first) (each_byte second) before)
+      ∙ ap (λ (bytes : Bytes). through (each_byte second) bytes a) (fun_ext one.end_as)
+      ∙ two.end_as a;
+}
+
+-- ## A word, or a list of bytes
+
+byte-written : (fills : List Range) (at word : ℕ) (old : Bytes) → is_among fills at ≡ true
+    → AreWritten fills old (stored 1 at word old) ((at, word % 256) ∷ [])
+unfolding stored
+byte-written fills at word old there = record {
+  are_inside =
+      (and-eq-true_iff _ _).1 (
+        (and-eq-true_iff (is_among fills at) (ltb (word % 256) 256)).1 (there, (ltb-eq-true_iff (word % 256) 256).1 omega),
+        refl);
+  end_as = λ a. by_test a (eqb a at);
+}
+  where
+    by_test : (a : ℕ) (b : Bool)
+        → elim (cond b (some (word % 256)) none) [ some n ↦ n | none ↦ old a ] ≡ cond b (word % 256) (old a)
+    by_test _ true = refl
+    by_test _ false = refl
+
+pub word-written : (fills : List Range) (count at word : ℕ) (old : Bytes)
+    → ((i : ℕ) → i < count → is_among fills (at + i) ≡ true)
+    → (writes : List (ℕ × ℕ)) × AreWritten fills old (stored count at word old) writes
+unfolding stored
+word-written fills zero at word old _ = ([], nothing-written fills old)
+word-written fills (suc count) at word old there =
+    let above : (i : ℕ) → i < count → is_among fills (at + 1 + i) ≡ true = λ i within.
+      let is : at + suc i ≡ at + 1 + i = omega in
+      subst (λ a. is_among fills a ≡ true) is (there (suc i) (omega only within)) in
+    let (rest, is_rest) = word-written fills count (at + 1) (word / 256) old above in
+    let at_first : at + 0 ≡ at = omega in
+    let here : is_among fills at ≡ true = subst (λ a. is_among fills a ≡ true) at_first (there 0 omega) in
+    (rest ++ (at, word % 256) ∷ [],
+      both-written fills old (stored count (at + 1) (word / 256) old) (stored (suc count) at word old) rest
+        ((at, word % 256) ∷ []) is_rest (byte-written fills at word (stored count (at + 1) (word / 256) old) here))
+
+pub list-written : (fills : List Range) (got : List ℕ) (at : ℕ) (old : Bytes)
+    → ((i : ℕ) → i < length got → is_among fills (at + i) ≡ true)
+    → IsShort (range at (length got))
+    → (writes : List (ℕ × ℕ)) × AreWritten fills old (written got at old) writes
+unfolding written
+list-written fills [] at old _ _ = ([], nothing-written fills old)
+list-written fills (byte ∷ more) at old _ (inl never) = absurd (omega never)
+list-written fills (byte ∷ more) at old there (inr short) =
+    let first = stored 1 at byte old in
+    let above : (i : ℕ) → i < length more → is_among fills (wrap (at + 1) + i) ≡ true = λ i within.
+      let is : at + suc i ≡ wrap (at + 1) + i = omega (short, within) in
+      subst (λ a. is_among fills a ≡ true) is (there (suc i) (omega within)) in
+    let still : wrap (at + 1) + length more ≤ 2 ^ 64 = omega short in
+    let (rest, is_rest) = list-written fills more (wrap (at + 1)) first above (inr still) in
+    let at_first : at + 0 ≡ at = omega in
+    let here : is_among fills at ≡ true = subst (λ a. is_among fills a ≡ true) at_first (there 0 omega) in
+    ((at, byte % 256) ∷ rest,
+      both-written fills old first (written more (wrap (at + 1)) first) ((at, byte % 256) ∷ []) rest
+        (byte-written fills at byte old here) is_rest)
+
+-- ## A reply
+
+nothing-filled : (fills : List Range) (old new : Bytes) → filled_in fills [] old ≡ some new → old ≡ new
+unfolding filled_in
+nothing-filled [] _ _ is = some-injective _ _ is
+nothing-filled (_ ∷ rest) old new is = nothing-filled rest old new is
+
+-- `rest` are those of the call's buffers that are left.
+pub reply-written : (fills rest : List Range) (got : List (List ℕ)) (old new : Bytes)
+    → ((a : ℕ) → is_among rest a ≡ true → is_among fills a ≡ true)
+    → AreShort rest
+    → filled_in rest got old ≡ some new
+    → (writes : List (ℕ × ℕ)) × AreWritten fills old new writes
+unfolding filled_in
+reply-written _ [] _ old new _ _ is =
+    ([], record { are_inside = refl; end_as = λ a. ap (λ (it : Bytes). it a) (some-injective _ _ is) })
+reply-written _ (fill ∷ rest) [] old new _ _ is =
+    ([], record { are_inside = refl; end_as = λ a. ap (λ (it : Bytes). it a) (nothing-filled rest old new is) })
+reply-written fills (fill ∷ rest) (one ∷ more) old new among (AreShort.one_more short others) is =
+    cond-split (ltb fill.size (length one))
+      (λ long. absurd (none-ne-some new (sym (cond-true long) ∙ is)))
+      (λ isn't.
+        let fits : length one ≤ fill.size = (ltb-eq-false_iff _ _).0 isn't in
+        let there : (i : ℕ) → i < length one → is_among fills (fill.start + i) ≡ true = λ i within.
+          among (fill.start + i)
+            (ap (λ b. b || is_among rest (fill.start + i))
+              (inside fill.start fill.size (fill.start + i) omega (omega only (within, fits)))) in
+        let (first, is_first) = list-written fills one fill.start old there (still_short short fits) in
+        let (last, is_last) =
+          reply-written fills rest more (written one fill.start old) new
+            (λ a is. among a (or-second (in_range fill a) is)) others (sym (cond-false isn't) ∙ is) in
+        (first ++ last, both-written fills old (written one fill.start old) new first last is_first is_last))
+  where
+    still_short : IsShort fill → length one ≤ fill.size → IsShort (range fill.start (length one))
+    still_short (inl empty) fits = inl (omega only (empty, fits))
+    still_short (inr short) fits = inr (omega only (short, fits))

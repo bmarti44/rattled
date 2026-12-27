@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! While a process of ARM64 Linux has one thread, the model with threads (`os/linux/threads`) and the one without
+//! (`os/linux/process`) say the same of it. `specs/Alone.antt` has the statement. Both models are trusted, and this shows that
+//! they agree. There is no Rattle code.
+
+#![total]
