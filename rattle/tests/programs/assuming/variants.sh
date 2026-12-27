@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: what is refused before a verdict, since a clause's variables need names of their own.
-# Its slice of core takes the place of a link.
+# Its slice of core takes the place of a link. On ARM64 nothing calls such a program's proofs a verdict.
 
 # The cases of variants.sh for foreign functions.
 
@@ -17,6 +17,11 @@ check_assuming() {
     edit $source 'second(7, 84)' 'second(8, 85)'
     proves assuming 'another dividend'
     grep -q 'axiom numbers::last' "$out/assuming.verdict.axioms"
+    # No program with foreign code has a verdict on ARM64, so nothing may call it one.
+    if [ "$(uname -m)" = aarch64 ]; then
+        grep -q 'this is no verdict' "$work/errors"
+        if grep 'this verdict is' "$work/errors" "$out/assuming.verdict.axioms"; then return 1; fi
+    fi
     grep -qF "// Its type is \`fn(&'0 mut u32, &'1 mut u32) -> ()\`." "$out/assuming.verdict.axioms"
     grep -A2 -F '// Drops a `std::string::String`.' "$out/assuming.verdict.axioms" | grep -qF 'fn drop(&mut self);'
     grep -qF '// `assuming::text::Text` is a handle to a `std::string::String`' "$out/assuming.verdict.axioms"

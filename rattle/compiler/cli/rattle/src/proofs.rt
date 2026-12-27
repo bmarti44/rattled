@@ -559,12 +559,12 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let described = prover
         .describe_axioms(verdict.axioms())
         .map_err(without_sources)?;
-    note_limits(verdict.limits())?;
+    note_limits(runtime::HAS_VERDICT, verdict.limits())?;
     note_processor(&verdict)?;
     let config = arguments.runtime();
     if !arguments.writes_mir {
         note_target()?;
-        note_space(config)?;
+        note_space(runtime::HAS_VERDICT, config)?;
     }
 
     list_axioms(arguments.output, &described)?;
@@ -632,8 +632,8 @@ pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(),
         .describe_axioms(verdict.axioms())
         .map_err(without_sources)?;
     note_foreign()?;
-    note_limits(verdict.limits())?;
-    note_space(arguments.runtime())?;
+    note_limits(plain::WITH_FOREIGN, verdict.limits())?;
+    note_space(plain::WITH_FOREIGN, arguments.runtime())?;
     crate::hosted::write_executable(arguments, &verdict, ids, &described, pool)
 }
 
@@ -644,7 +644,7 @@ fn list_axioms(executable: &str, descriptions: &[String]) -> Result<(), String> 
     if descriptions.is_empty() {
         return Ok(());
     }
-    let list = axioms::list_of_logic(descriptions);
+    let list = axioms::list_of_logic(runtime::HAS_VERDICT, descriptions);
     disk::write(&disk::axioms_beside(executable), list.as_bytes())?;
     disk::note(list.trim_end())
 }
@@ -675,13 +675,13 @@ fn note_foreign() -> Result<(), String> {
 /// A contract allows a program to abort at its limits, so smaller ones make the verdict say less.
 #[never_panics]
 #[unconfined]
-fn note_limits(limits: CompilationConfig) -> Result<(), String> {
+fn note_limits(is_verdict: bool, limits: CompilationConfig) -> Result<(), String> {
     if limits.is_same(CompilationConfig::default()) {
         return Ok(());
     }
     disk::note(&format!(
         "{} for {}, and the program may abort where it exceeds that",
-        axioms::subject(),
+        axioms::subject(is_verdict),
         messages::limits(limits)
     ))
 }
@@ -706,7 +706,7 @@ fn note_processor(verdict: &prover::Verdict) -> Result<(), String> {
 /// It may also abort where the stack or the tables are full.
 #[never_panics]
 #[unconfined]
-fn note_space(config: RuntimeConfig) -> Result<(), String> {
+fn note_space(is_verdict: bool, config: RuntimeConfig) -> Result<(), String> {
     if config.stack_size() >= DEFAULT_STACK_BYTES
         && config.table_space() >= DEFAULT_TABLE_SPACE_BYTES
     {
@@ -714,7 +714,7 @@ fn note_space(config: RuntimeConfig) -> Result<(), String> {
     }
     disk::note(&format!(
         "{} for `--stack-size {} --table-space {}`, and the program may abort where it needs more",
-        axioms::subject(),
+        axioms::subject(is_verdict),
         config.stack_size(),
         config.table_space()
     ))

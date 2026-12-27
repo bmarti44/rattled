@@ -17,6 +17,10 @@ pub const IS_THERE: bool = !IS_LINKERS || IS_BASELINE;
 /// theorem about a whole executable is of this build.
 pub const IS_ONLY: bool = !IS_LINKERS || (IS_BASELINE && runtime::HAS_VERDICT);
 
+/// Whether a program with foreign code gets a verdict, which is about its MIR alone. It gets none where the
+/// theorem is about a whole executable, since nothing proves that one.
+pub const WITH_FOREIGN: bool = runtime::HAS_VERDICT && !IS_THERE;
+
 /// A compiler for ARM64 Linux that orders loads has no verdict, and makes it only with `--baseline`.
 #[never_panics]
 pub fn is_due(arguments: &Arguments<'_>) -> bool {

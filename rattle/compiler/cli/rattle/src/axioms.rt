@@ -5,6 +5,7 @@
 //! The axioms of a program: one contract for each import of foreign code, and those of the logic that its
 //! build accepts.
 
+use crate::plain;
 use cli::render::printable;
 use prover::Import;
 
@@ -16,8 +17,8 @@ const TRUSTED: &str =
 
 /// What there is of a program. Where no theorem covers an executable, that is no verdict.
 #[never_panics]
-pub fn subject() -> &'static str {
-    if runtime::HAS_VERDICT { "this verdict is" } else { "these proofs are" }
+pub fn subject(is_verdict: bool) -> &'static str {
+    if is_verdict { "this verdict is" } else { "these proofs are" }
 }
 
 /// One of the paths has to allow each import.
@@ -57,22 +58,22 @@ fn allows(path: &str, name: &str) -> bool {
 
 #[never_panics]
 pub fn list(imports: &[Import], of_logic: &[String]) -> String {
-    let mut text = format!("{} {HEADING}\n\n", subject());
+    let mut text = format!("{} {HEADING}\n\n", subject(plain::WITH_FOREIGN));
     for import in imports {
         describe(import, &mut text);
     }
     text.push_str(TRUSTED);
     if !of_logic.is_empty() {
         text.push('\n');
-        text.push_str(&list_of_logic(of_logic));
+        text.push_str(&list_of_logic(plain::WITH_FOREIGN, of_logic));
     }
     text
 }
 
 #[never_panics]
-pub fn list_of_logic(descriptions: &[String]) -> String {
-    let its_proofs = if runtime::HAS_VERDICT { "its proofs" } else { "they" };
-    let mut text = format!("{} conditional: {its_proofs} may use these axioms\n", subject());
+pub fn list_of_logic(is_verdict: bool, descriptions: &[String]) -> String {
+    let its_proofs = if is_verdict { "its proofs" } else { "they" };
+    let mut text = format!("{} conditional: {its_proofs} may use these axioms\n", subject(is_verdict));
     for description in descriptions {
         text.push('\n');
         text.push_str(description.as_str());
