@@ -21,6 +21,7 @@ from Rattle.runtime.specs.Object use breakpoint, ignore_action
 from Rattle.runtime.specs.Routines use CallsMain, IgnoresBrokenPipes, RunsMain
 from Rattle.runtime_routines.specs.Lemmas.Entering use HasRecorded, runs_start
 pub from Rattle.runtime_routines.specs.Lemmas.Filled use launched_ram, main_region
+from Rattle.runtime_routines.specs.Lemmas.Requests use CallForm
 from Rattle.runtime_theory.specs.Built use first_local, region_size_for, settings_address
 from Rattle.runtime_theory.specs.Lemmas.Asking use shows_resumed
 from Rattle.runtime_theory.specs.Lemmas.Bounds use Bounds, beside_bounds, with_bounds
@@ -29,8 +30,9 @@ from Rattle.runtime_theory.specs.Lemmas.Bridge use
     still_bytes, still_holds
 from Rattle.runtime_theory.specs.Lemmas.Claiming use
     AfterProbe, HasSize, IsAsking, IsMeasuring, IsOverflow, IsProbing, IsTrying, Loop, accepts,
-    finds_top, picks_most, picks_sizes, probe_for, probes, retries, top_above, usual_size
+    asks_linux, finds_top, picks_most, picks_sizes, probe_for, probes, retries, top_above, usual_size
 from Rattle.runtime_theory.specs.Lemmas.Environment use HasStrings
+from Rattle.runtime_theory.specs.Lemmas.Kernel use IsSystemCall
 from Rattle.runtime_theory.specs.Lemmas.Regions use IsOnStack, Stack
 from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, resume, site_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, Site
@@ -181,6 +183,9 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
     abbrev site : Site
     site = site_of host.image can.has_code can.start
 
+    abbrev IsCall : CallForm
+    IsCall = IsSystemCall host.image
+
     abbrev Safe : (given : Option Range) → Cpu chip.Registers → Type 0
     Safe = Prepares host Then
 
@@ -293,11 +298,11 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
 
     mod _ (finishes : (space : Space) → IsClaimed space → CanFinish Then space) (told : ℕ → ℕ)
         (is_told : HasAnswer host memory_size (settings_address linked) ram told)
-        (holds_clock : HoldsClock told) (is_low : top < 2 ^ 48)
-        (loop : Loop site main Fills default tables reserve rsp top)
+        (holds_clock : HoldsClock told) (is_low : top < 2 ^ 49)
+        (loop : Loop site IsCall main Fills default tables reserve rsp top)
         (is_usual : loop.others ≤ usual_size host.stack_limit default) where
       abbrev Trying : (size : ℕ) → Goal
-      Trying = IsTrying site main Fills default tables reserve rsp top loop
+      Trying = IsTrying site IsCall main Fills default tables reserve rsp top loop
 
       is_granted : (size : ℕ) (bytes : ℕ → ℕ) (pc to : ℕ) (s : Core)
           → let probe = probe_for top size in
@@ -305,9 +310,9 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
             probe + 4096 + reserve + 16 ≤ rsp
             → AreFree host pages bytes
             → s.bytes ≡ with_bytes pages bytes told
-            → AfterProbe site main Fills default tables reserve rsp top loop.again loop.claimed
+            → AfterProbe site IsCall main Fills default tables reserve rsp top loop.again loop.claimed
                 loop.failed site.at pc to
-            → HasSize site main Fills default tables reserve rsp top loop size s
+            → HasSize site IsCall main Fills default tables reserve rsp top loop size s
             → (s.register Rbx ≡ probe + 4096) × (s.register Rax ≡ 2 ^ 64 - 22)
             → At chip (Safe (some pages)) pc s
       is_granted size bytes pc _ s fits free has_bytes code has words =
@@ -342,7 +347,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
               ∙ fun_ext λ address.
                 grind_qf only (is_told.keeps_rest address, is_told.has_bytes address)) in
           let runs =
-            (accepts site main Fills default tables reserve rsp top loop size
+            (accepts site IsCall main Fills default tables reserve rsp top loop size
                 (in_range (range at 112)) s space
                 (record {
                   each = λ _ above below. grind_qf only (above, below);
@@ -365,7 +370,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
       asks : (size pc : ℕ) (s : Core)
           → size ≤ most
           → s.bytes ≡ told
-          → IsProbing site main Fills default tables reserve rsp top loop size pc s
+          → IsProbing site IsCall main Fills default tables reserve rsp top loop size pc s
           → ((smaller end : ℕ) (last : Core)
               → smaller < size
               → last.bytes ≡ told
@@ -379,16 +384,16 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
           let resumed = λ (after : Cpu chip.Registers).
             resume (chip.register after.registers Rax) (core_of chip after) s in
           asks_for_stack probe
-            (can.is_linux.serves waiting pc _ _ request.call shows.is_at
-              (subst⁻¹ (Names [ 14, 3, probe, 0, 8 ]) shows.register request.names)
+            (can.is_linux.serves waiting pc _ _ request.call.call shows.is_at
+              (subst⁻¹ (Names [ 14, 3, probe, 0, 8 ]) shows.register request.call.names)
               (to_claim_stack (omega only (bounds.0, can.has_room.1))))
             (grind_qf only (bounds.0, request.has_room, can.has_room.0))
             (λ after resumes.
               let cpu : Cpu chip.Registers = record { registers = after; bytes = s.bytes } in
               let (is_next, has_result, keeps) =
-                can.is_linux.resumes waiting after pc _ request.call shows.is_at resumes in
+                can.is_linux.resumes waiting after pc _ request.call.call shows.is_at resumes in
               runs_safely _ (λ _ never. cc only never) (λ _ never. cc only never)
-                ((retries site main Fills default tables reserve rsp top loop size (resumed cpu)
+                ((retries site IsCall main Fills default tables reserve rsp top loop size (resumed cpu)
                     request.has_size
                     (has_error _ 13 (can.follows.are_words after Rax) has_result)).from
                   request.code)
@@ -396,7 +401,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                 (λ end last (smaller, is_half, trying) changes.
                   again smaller end last (omega only (is_half, bounds.1))
                     (fun_ext (λ address. grind_qf only (changes address)) ∙ has_bytes) trying)
-                after (shows_resumed cpu can.follows shows is_next keeps))
+                after (shows_resumed cpu can.follows shows (is_next ∙ request.call.ends) keeps))
             λ bytes after free resumes.
               let pages = stack_above host probe in
               let cpu : Cpu chip.Registers = record {
@@ -404,11 +409,11 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                 bytes = with_bytes pages bytes s.bytes;
               } in
               let (is_next, has_result, keeps) =
-                can.is_linux.resumes waiting after pc _ request.call shows.is_at resumes in
+                can.is_linux.resumes waiting after pc _ request.call.call shows.is_at resumes in
               is_granted size bytes _ request.to (resumed cpu) request.has_room free
                 (ap (with_bytes pages bytes) has_bytes) request.code request.has_size
                 (request.has_base, has_error _ 21 (can.follows.are_words after Rax) has_result)
-                after (shows_resumed cpu can.follows shows is_next keeps)
+                after (shows_resumed cpu can.follows shows (is_next ∙ request.call.ends) keeps)
 
       tries : (bound size pc : ℕ) (s : Core)
           → (size < bound) × (size ≤ most)
@@ -418,7 +423,8 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
       tries zero _ _ _ never _ _ = absurd (omega only never)
       tries (suc bound) size _ s sizes has_bytes (is_at, has) =
           let runs =
-            (probes site main Fills default tables reserve rsp top loop size s has
+            (probes site IsCall main Fills default tables reserve rsp top loop size
+                (asks_linux host.image) s has
                 (omega only (sizes, can.has_room), is_low, can.has_sizes.0)).from
               loop.code in
           runs_safely none (λ _ never. cc only never) (λ _ never. cc only never)
@@ -437,27 +443,27 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
       learns_limit : (pc : ℕ) (s : Core)
           → HasAnswer host memory_size (settings_address linked) ram s.bytes
           → HoldsClock s.bytes
-          → top < 2 ^ 48
-          → IsAsking site main Fills default tables reserve rsp top pc s
+          → top < 2 ^ 49
+          → IsAsking site IsCall main Fills default tables reserve rsp top pc s
           → At chip (Safe none) pc s
       learns_limit pc s was_told held is_low request waiting shows =
           let at = settings_address linked in
           asks_for_size stack_limit at
             (λ address inside. grind_qf only (inside, can.has_settings.1.each address))
-            (can.is_linux.serves waiting pc _ _ request.call shows.is_at
-              (subst⁻¹ (Names [ 97, 3, at ]) shows.register request.names)
+            (can.is_linux.serves waiting pc _ _ request.call.call shows.is_at
+              (subst⁻¹ (Names [ 97, 3, at ]) shows.register request.call.names)
               (to_read_limit can.has_sizes.1))
             λ after resumes has_limit.
               let (is_next, has_result, keeps) =
-                can.is_linux.resumes waiting after.registers pc _ request.call shows.is_at
+                can.is_linux.resumes waiting after.registers pc _ request.call.call shows.is_at
                   resumes in
               let now = resume (chip.register after.registers Rax) (core_of chip after) s in
               let runs =
-                (picks_sizes site main Fills default tables reserve rsp top request.failed
+                (picks_sizes site IsCall main Fills default tables reserve rsp top request.failed
                     host.is_loaded now host.stack_limit can.has_settings.0
                     (load_is_long after.bytes at has_limit.has_bytes ∙ has_limit.is_answer)
                     ((sign_of _ (can.follows.are_words after.registers Rax) _ has_result).0,
-                      ap (λ words. get_or words 2 0) request.names)
+                      ap (λ words. get_or words 2 0) request.call.names)
                     request.has_words request.has_sizes).from
                   request.code in
               let is_told : HasAnswer host memory_size at ram after.bytes = record {
@@ -477,18 +483,19 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                   tries finishes after.bytes is_told holds is_low loop is_usual (suc most) _ end
                     last (omega only request.has_sizes)
                     (fun_ext λ address. grind_qf only (changes address)) trying)
-                after.registers (shows_resumed after can.follows shows is_next keeps)
+                after.registers (shows_resumed after can.follows shows (is_next ∙ request.call.ends) keeps)
 
       uses_memory : (failed : Label) (pc : ℕ) (s : Core)
           → HasAnswer host memory_size (settings_address linked) ram s.bytes
-          → top < 2 ^ 48
+          → top < 2 ^ 49
           → HasLookedUp site IsClock
               (UsesMemory main default tables (pos reserve) Fills failed)
               top rsp pc s
           → At chip (Safe none) pc s
       uses_memory failed _ s is_told is_low it =
           let runs =
-            (picks_most site main Fills default tables reserve rsp top failed host.is_loaded s
+            (picks_most site IsCall main Fills default tables reserve rsp top (asks_linux host.image)
+                failed host.is_loaded s
                 can.has_settings.0 it.has_settings it.has_words).from
               it.code in
           runs_safely none (λ _ may. may) (λ _ never. cc only never) runs (still_there is_told)
@@ -499,18 +506,18 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
 
       learns_memory : (pc : ℕ) (s : Core)
           → s.bytes ≡ ram
-          → IsMeasuring site main Fills default tables reserve rsp top can.has_clock pc s
+          → IsMeasuring site IsCall main Fills default tables reserve rsp top can.has_clock pc s
           → At chip (Safe none) pc s
       learns_memory pc s has_bytes request waiting shows =
           let at = settings_address linked in
           asks_for_size memory_size at
             (λ address inside. grind_qf only (inside, can.has_settings.1.each address))
-            (can.is_linux.serves waiting pc _ _ request.call shows.is_at
-              (subst⁻¹ (Names [ 99, at ]) shows.register request.names)
+            (can.is_linux.serves waiting pc _ _ request.call.call shows.is_at
+              (subst⁻¹ (Names [ 99, at ]) shows.register request.call.names)
               (to_read_memory can.has_sizes.1))
             λ after resumes is_told.
               let (is_next, _, keeps) =
-                can.is_linux.resumes waiting after.registers pc _ request.call shows.is_at
+                can.is_linux.resumes waiting after.registers pc _ request.call.call shows.is_at
                   resumes in
               let now = resume (chip.register after.registers Rax) (core_of chip after) s in
               let settings = in_range (range at 112) in
@@ -528,7 +535,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                       each = λ _ above below. grind_qf only (above, below);
                       is_low = omega only can.has_settings.0.is_low;
                     })
-                    (ap (λ words. get_or words 1 0) request.names) request.has_words).from
+                    (ap (λ words. get_or words 1 0) request.call.names) request.has_words).from
                   request.code in
               runs_safely none (λ _ it. it)
                 (λ address inside. grind_qf only (inside, can.has_settings.1.each address)) runs
@@ -544,7 +551,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
                           rw has_bytes at (is_told.keeps_rest address outside));
                     })
                     request.is_low recorded)
-                after.registers (shows_resumed after can.follows shows is_next keeps)
+                after.registers (shows_resumed after can.follows shows (is_next ∙ request.call.ends) keeps)
 
       pub prepares : Prepares host Then none (record { registers = first; bytes = loaded })
       prepares =

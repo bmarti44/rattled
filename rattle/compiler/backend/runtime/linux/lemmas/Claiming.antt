@@ -1,0 +1,427 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it was a part of `runtime_theory`'s Claiming.antt. How the code makes a call is a parameter,
+-- and the top may lie above the last address, as it can on ARM64.
+
+-- Finding the top of the stack and its size, and claiming it.
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Label, When, label_address, ◌▹◌
+from Rattle.assembler.specs.Follows use AllPass, Allows
+from Rattle.assembler.specs.Lemmas.Runs use
+    Performs, Runs, Site, Task, adds, branches, branches_to, clears_low_bits, finds, goes_on, halves,
+    here, jumps, labeled, labeled_first, later, loads, looking_ahead, plainly, regroups, selects,
+    stops, subtracts, takes_address, within, ◌◁◌
+from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Machine use Core, access_of, load, set_register, wrap
+from Rattle.assembler.types use
+    R12, R13, R14, Rax, Rbp, Rbx, Rdi, Rsi, Rsp, instruction-Register as Register
+from Rattle.linux_routines.specs.Lemmas.FirstStack use HasStrings, finds_strings, top_above
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime.specs.Inputs use RecordsBounds, bounds_symbol
+from Rattle.runtime.specs.Launch use
+    FindsTop, GivesUp, Probes, Retries, RunsProgram, UsesLimit, UsesMemory, UsesStack, max_stack
+from Rattle.runtime.specs.Routines use Calls, RunsMain
+from Rattle.runtime.specs.Vdso use RecordsClock
+from Rattle.runtime_routines.specs.Kernel use Names, survives_call
+from Rattle.runtime_routines.specs.Layout use settings_address
+from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds, with_bounds
+from Rattle.runtime_routines.specs.Lemmas.Bridge use passes_more
+from Rattle.runtime_routines.specs.Lemmas.Entering use
+    HasRecorded, IsOverflow, overflows, records_settings, word_passes
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space, with_settings
+from Rattle.runtime_routines.specs.Lemmas.Requests use CallForm, GetsToCall, Goal, and_then, task_of
+from RattleFunction.Processor use Access, Image, plain
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use range
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The most that a thread gets if it names no size.
+abbrev pub usual_size : (limit default : ℕ) → ℕ
+usual_size limit default = cond (leb limit max_stack) limit (min default max_stack)
+
+abbrev pub probe_for : (top size : ℕ) → ℕ
+probe_for top size = top - size / 4096 * 4096
+
+-- The code of each call that the start makes gets to its request. The numbers are x86-64 Linux's.
+pub record AsksLinux (image : Image) (IsCall : CallForm) : Type 0 where
+  pub for_memory : GetsToCall image IsCall 99 (Calls 99)
+  pub for_limit : GetsToCall image IsCall 97 (Calls 97)
+  pub for_stack : GetsToCall image IsCall 14 (Calls 14)
+
+-- The code may have put the call's number in `rax`.
+pub record IsLike (s now : Core) : Type 0 where
+  pub keeps : (r : Register) → survives_call r ≡ true → now.register r ≡ s.register r
+  pub bytes : now.bytes ≡ s.bytes
+
+is_like : (number : ℕ) (s now : Core) → (now ≡ s) ⊎ (now ≡ set_register Rax number s) → IsLike s now
+is_like _ _ _ (inl same) = record {
+  keeps = λ r _. ap (λ (core : Core). core.register r) same;
+  bytes = ap (λ (core : Core). core.bytes) same;
+}
+is_like number s _ (inr same) =
+    let beside : (r : Register)
+          → survives_call r ≡ true
+          → (set_register Rax number s).register r ≡ s.register r =
+      elim [ | Rax ↦ λ never. absurd (cc only never) | r ↦ λ _. refl ] in
+    record {
+      keeps = λ r survives. ap (λ (core : Core). core.register r) same ∙ beside r survives;
+      bytes = ap (λ (core : Core). core.bytes) same;
+    }
+
+may_touch : (readable writable : ℕ → Bool) (access : Option Access)
+    → Allows (plain (λ _. false) (λ _. false)) access
+    → Allows (plain readable writable) access
+may_touch _ _ none _ = tt
+may_touch readable _ (some (Access.reads _)) all =
+    passes_more readable (λ _ never. absurd (cc only never)) all
+may_touch _ writable (some (Access.writes _)) all =
+    passes_more writable (λ _ never. absurd (cc only never)) all
+may_touch _ _ (some (Access.updates _)) never = absurd never
+
+-- A run that touches no memory has whatever rights there are.
+touches_more : {image : Image} {readable writable : ℕ → Bool} {Then : Goal} {pc : ℕ} {s : Core}
+    → Runs image (λ _. false) (λ _. false) Then pc s
+    → Runs image readable writable Then pc s
+touches_more (stops done) = stops done
+touches_more {readable} {writable} (goes_on {i} {s} has_code is can allowed rest) =
+    goes_on has_code is can (may_touch readable writable (access_of i s) allowed)
+      λ result. touches_more (rest result)
+
+mod _ (site : Site) (IsCall : CallForm) (main : Symbol) (Fills : Fragment)
+    (default tables reserve rsp top : ℕ) where
+  abbrev reading : (readable : ℕ → Bool) → Goal → Task
+  reading readable Then = record {
+    site = site;
+    readable = readable;
+    writable = λ _. false;
+    Then = Then;
+  }
+
+  -- The code is at its request.
+  asks_with :
+      {number : ℕ} {readable writable : ℕ → Bool} {Then : Goal} {Rest : Fragment} {s : Core}
+      (words : List ℕ)
+      → GetsToCall site.image IsCall number (Calls number)
+      → Names words (set_register Rax number s).register
+      → ((pc next to : ℕ) (now : Core)
+          → IsCall words pc next now.register
+          → Rest site.at next to
+          → IsLike s now
+          → Then pc now)
+      → Performs
+          (record { site = site; readable = readable; writable = writable; Then = Then })
+          (Calls number ▹ Rest)
+          s
+  asks_with {number} {s} words gets names next = record {
+    from = λ code.
+        and_then
+          (touches_more (gets site.at (λ _. false) _ _ words s site.has_code code.first names))
+          λ pc now (call, same).
+            stops (next pc _ _ now call code.rest (is_like number s now same));
+  }
+
+  pub record IsMeasuring (has_clock : Bool) (pc : ℕ) (s : Core) : Type 0 where
+    pub next : ℕ
+    pub call : IsCall [ 99, settings_address site.at.image ] pc next s.register
+    pub failed : Label
+    pub to : ℕ
+    pub code :
+        (When has_clock RecordsClock ▹ UsesMemory main default tables (pos reserve) Fills failed)
+          site.at next to
+    pub has_words : (s.register Rbp ≡ top) × (s.register Rsp ≡ rsp) × (s.register Rbx ≡ rsp)
+    pub is_low : top < 2 ^ 49
+
+  -- From the first stack pointer in RBX to the request for the machine's memory.
+  pub measures :
+      (asks : AsksLinux site.image IsCall) (has_clock : Bool) (readable writable : ℕ → Bool)
+      (s : Core) (bounds : Bounds) (end : ℕ)
+      → let at = site.at.image.address bounds_symbol in
+        HasStrings readable s.bytes rsp bounds end
+        → AllPass writable (range at 48)
+        → (s.register Rbx ≡ rsp)
+          × (s.register Rsp ≡ rsp)
+          × IsUserAddress rsp
+          × (top_above end ≡ top)
+        → Performs
+            (record (reading readable λ pc last.
+              IsMeasuring has_clock pc last × (last.bytes ≡ with_bounds at bounds s.bytes)) {
+                writable = writable;
+              })
+            (FindsTop
+              ▹ RecordsBounds
+              ▹ RunsProgram has_clock main default tables (pos reserve) Fills)
+            s
+  measures asks _ _ _ s bounds end it may_write has =
+      finds_strings rsp s bounds end it may_write (has.0, has.1, has.2) λ last found.
+        labeled λ failed.
+          regroups
+          ◁ takes_address
+          ◁ asks_with [ 99, settings_address site.at.image ] asks.for_memory refl
+              λ _ next to now call code like.
+                (record {
+                  next = next;
+                  call = call;
+                  failed = failed;
+                  to = to;
+                  code = code;
+                  has_words =
+                      (like.keeps Rbp refl ∙ found.top ∙ has.3, like.keeps Rsp refl ∙ found.sp,
+                        like.keeps Rbx refl ∙ found.start);
+                  is_low = omega only (found.is_low, has);
+                },
+                  like.bytes ∙ found.bytes)
+
+  pub record IsAsking (pc : ℕ) (s : Core) : Type 0 where
+    pub next : ℕ
+    pub call : IsCall [ 97, 3, settings_address site.at.image ] pc next s.register
+    pub failed : Label
+    pub to : ℕ
+    pub code : UsesLimit main tables (pos reserve) Fills failed site.at next to
+    pub has_words : (s.register Rbp ≡ top) × (s.register Rsp ≡ rsp)
+    pub has_sizes :
+        (s.register R13 ≡ min default max_stack)
+        × (s.register R13 ≤ s.register R14)
+        × (s.register R14 ≤ max_stack)
+
+  pub picks_most : (asks : AsksLinux site.image IsCall) (failed : Label) (readable : ℕ → Bool) (s : Core)
+      → AllPass readable (range (settings_address site.at.image) 112)
+      → s.register Rdi ≡ settings_address site.at.image
+      → (s.register Rbp ≡ top) × (s.register Rsp ≡ rsp)
+      → Performs
+          (reading readable IsAsking)
+          (UsesMemory main default tables (pos reserve) Fills failed)
+          s
+  picks_most asks failed _ s may_read is_at has =
+      let at = settings_address site.at.image in
+      let total = wrap (load 8 (at + 32) s.bytes + load 8 (at + 64) s.bytes) in
+      let enough = max total (min default max_stack) in
+      regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ loads (at + 32) (omega only (is_at, may_read.is_low)) (word_passes may_read _ omega) refl
+      ◁ regroups
+      ◁ loads (at + 64) (omega only (is_at, may_read.is_low)) (word_passes may_read _ omega) refl
+      ◁ regroups
+      ◁ adds total refl (omega only) λ _.
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ selects enough refl (grind_qf only tt)
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ selects (min enough max_stack) refl (grind_qf only tt)
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ takes_address
+        ◁ asks_with [ 97, 3, at ] asks.for_limit refl λ _ next to now call code like. record {
+          next = next;
+          call = call;
+          failed = failed;
+          to = to;
+          code = code;
+          has_words = (like.keeps Rbp refl ∙ has.0, like.keeps Rsp refl ∙ has.1);
+          has_sizes =
+              let most = like.keeps R14 refl in
+              let least = like.keeps R13 refl in
+              (least, omega only (least, most), omega only most);
+        }
+
+  abbrev pub AfterProbe : (again claimed failed : Label) → Fragment
+  AfterProbe again claimed failed =
+      Retries again claimed ▹ UsesStack main tables (pos reserve) Fills failed
+
+  abbrev pub Tries : (again claimed failed : Label) → Fragment
+  Tries again claimed failed =
+      (Probes (pos reserve) failed ▹ Retries again claimed)
+      ▹ UsesStack main tables (pos reserve) Fills failed
+
+  pub record Loop : Type 0 where
+    pub again : Label
+    pub claimed : Label
+    pub failed : Label
+    pub to : ℕ
+    pub code : Tries again claimed failed site.at (label_address site.at again) to
+    pub others : ℕ  -- the size for other threads
+
+  abbrev pub HasSize : Loop → (size : ℕ) → Core → Type 0
+  HasSize loop size s =
+      (s.register R12 ≡ size)
+      × (s.register Rbp ≡ top)
+      × (s.register Rsp ≡ rsp)
+      × (s.register R14 ≡ loop.others)
+
+  abbrev pub IsTrying : Loop → (size : ℕ) → Goal
+  IsTrying loop size pc s = (pc ≡ label_address site.at loop.again) × HasSize loop size s
+
+  pub picks_sizes : (failed : Label) (readable : ℕ → Bool) (s : Core) (limit : ℕ)
+      → let at = settings_address site.at.image in
+        AllPass readable (range at 112)
+        → load 8 at s.bytes ≡ limit
+        → (s.register Rax ≡ 0) × (s.register Rsi ≡ at)
+        → (s.register Rbp ≡ top) × (s.register Rsp ≡ rsp)
+        → (s.register R13 ≡ min default max_stack)
+          × (s.register R13 ≤ s.register R14)
+          × (s.register R14 ≤ max_stack)
+        → Performs
+            (reading readable λ pc last.
+              (loop : Loop) × loop.others ≤ usual_size limit default
+              × IsTrying loop (min limit (s.register R14)) pc last)
+            (UsesLimit main tables (pos reserve) Fills failed)
+            s
+  picks_sizes failed _ s limit may_read holds told has sizes =
+      let others = cond (leb limit (s.register R14)) limit (s.register R13) in
+      regroups
+      ◁ loads _ (omega only (told.1, may_read.is_low)) (word_passes may_read _ omega) holds
+      ◁ regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ selects limit refl (grind_qf only told.0)
+      ◁ regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ selects (min limit (s.register R14)) refl (grind_qf only tt)
+      ◁ regroups
+      ◁ plainly
+      ◁ selects others refl (grind_qf only tt)
+      ◁ labeled_first λ again. labeled_first λ claimed. regroups ◁ record {
+        from = λ code.
+            stops
+              (record {
+                again = again;
+                claimed = claimed;
+                failed = failed;
+                to = _;
+                code = (here {label = again}).find code;
+                others = others;
+              },
+                grind_qf only sizes, (sym code.first.1, (refl, has.0, has.1, refl)));
+      }
+
+  mod _ (loop : Loop) (size : ℕ) where
+    pub record IsProbing (pc : ℕ) (s : Core) : Type 0 where
+      pub next : ℕ
+      pub call : IsCall [ 14, 3, probe_for top size, 0, 8 ] pc next s.register
+      pub to : ℕ
+      pub code : AfterProbe loop.again loop.claimed loop.failed site.at next to
+      pub has_size : HasSize loop size s
+      pub has_base : s.register Rbx ≡ probe_for top size + 4096
+      pub has_room : probe_for top size + 4096 + reserve + 16 ≤ rsp
+
+    pub probes : (asks : AsksLinux site.image IsCall) (s : Core)
+        → HasSize loop size s
+        → (size / 4096 * 4096 ≤ top) × (top < 2 ^ 49) × (reserve < 2 ^ 31)
+        → Performs
+            (task_of site (λ _. false) λ pc last. IsOverflow site pc ⊎ IsProbing pc last)
+            (Tries loop.again loop.claimed loop.failed)
+            s
+    probes asks _ has bounds =
+        let probe = probe_for top size in
+        looking_ahead (later (later (later here))) λ there.
+          regroups
+          ◁ regroups
+          ◁ plainly
+          ◁ regroups
+          ◁ clears_low_bits (size / 4096 * 4096) (omega only (has, bounds))
+          ◁ regroups
+          ◁ plainly
+          ◁ regroups
+          ◁ subtracts probe refl (omega only (has, bounds)) λ _.
+            regroups
+            ◁ plainly
+            ◁ regroups
+            ◁ adds (probe + 4096) refl (omega only bounds) λ _.
+              regroups
+              ◁ finds (probe + 4096 + reserve) (omega only bounds)
+              ◁ regroups
+              ◁ adds (probe + 4096 + reserve + 16) refl (omega only bounds) λ _.
+                regroups
+                ◁ plainly
+                ◁ regroups
+                ◁ branches_to loop.failed refl (λ _. there _ (overflows λ _ _ it. inl it))
+                    λ not_above.
+                      regroups
+                      ◁ plainly
+                      ◁ regroups
+                      ◁ plainly
+                      ◁ regroups
+                      ◁ plainly
+                      ◁ asks_with [ 14, 3, probe, 0, 8 ] asks.for_stack refl
+                          λ _ next to now call code like. inr (record {
+                            next = next;
+                            call = call;
+                            to = to;
+                            code = code;
+                            has_size =
+                                (like.keeps R12 refl ∙ has.0, like.keeps Rbp refl ∙ has.1,
+                                  like.keeps Rsp refl ∙ has.2, like.keeps R14 refl ∙ has.3);
+                            has_base = like.keeps Rbx refl;
+                            has_room = grind_qf only (not_above, has.2);
+                          })
+
+    pub retries : (s : Core)
+        → HasSize loop size s
+        → s.register Rax ≡ 2 ^ 64 - 14
+        → Performs
+            (task_of site
+              (λ _. false)
+              λ pc last. (smaller : ℕ) × smaller ≤ size / 2 × IsTrying loop smaller pc last)
+            (AfterProbe loop.again loop.claimed loop.failed)
+            s
+    retries s has is_refused =
+        let smaller = min (size / 2) (s.register R13) in
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ branches_to loop.claimed refl (λ never. absurd (grind_qf only (never, is_refused)))
+            λ _.
+              regroups
+              ◁ halves
+              ◁ regroups
+              ◁ plainly
+              ◁ regroups
+              ◁ selects smaller refl (grind_qf only has.0)
+              ◁ regroups
+              ◁ jumps loop.again
+              ◁ stops (smaller, omega only, (refl, (refl, has.1, has.2, has.3)))
+
+    pub accepts : (writable : ℕ → Bool) (s : Core) (space : Space)
+        → let at = settings_address site.at.image in
+          AllPass writable (range at 112)
+          → (at + 128 ≡ space.start)
+            × (tables ≡ space.table_size)
+            × (min size loop.others ≡ space.stack_size)
+          → HasSize loop size s
+          → s.register Rax ≡ 2 ^ 64 - 22
+          → Performs
+              (task_of site writable (
+                HasRecorded site (RunsMain main (pos reserve) Fills)
+                  [ s.register Rbx, s.register Rsp ]
+                  (with_settings at space s.bytes)))
+              (AfterProbe loop.again loop.claimed loop.failed)
+              s
+    accepts writable _ space may_write is_space has is_granted =
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ branches (within (later (within (later (within (later (within (later (within here)))))))))
+            refl
+            (λ _.
+              regroups
+              ◁ plainly
+              ◁ regroups
+              ◁ plainly
+              ◁ selects space.stack_size refl (grind_qf only (has.0, has.3, is_space.2))
+              ◁ rw is_space.1 (
+                  records_settings site (RunsMain main (pos reserve) Fills)
+                    (Binds loop.failed ▹ GivesUp) writable _ space may_write
+                    (is_space.0, refl)))
+            λ never. absurd (grind_qf only (never, is_granted))
