@@ -161,16 +161,13 @@ This comes before ARM64 Linux because the port that Phase 6 brings in is further
 3. Prove that our file writer, start-up code and calls to Apple's library provide the services that programs can see. Whatever isn't covered is refused.
 4. Prove the runtime's own routines on ARM64, such as those that map memory, wait and report a panic. Their proof for x86-64 Linux (`rattle/compiler/backend/runtime/theory`) has 17,000 lines. By our reading, more than half of them can serve every target once they stop naming x86 and Linux, so they move into a crate of their own. What macOS needs besides is written for it, by the same estimate 2,500 to 4,000 lines.
 5. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
-6. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them. Name the two points below there too.
+6. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them. Name the point below there too.
 
-**Exit test:** a proved build for Apple Silicon gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, but for the two points below, with no hole and no unlisted axiom. It is proved that at least one start fits the description, so the theorem can't hold only because no process does. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers. This is also the real test of the system adapter.
+**Exit test:** a proved build for Apple Silicon gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, but for the point below, with no hole and no unlisted axiom. It is proved that a start fits the description for each file that we build and each launch that the system takes, so the theorem can't hold only because no process does. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers. This is also the real test of the system adapter.
 
-On x86-64 Linux the theorem also says two things that it doesn't say on macOS and ARM64 Linux:
+On x86-64 Linux the theorem also says one thing that it doesn't say on macOS and ARM64 Linux, about **open files**: the system never gives a program the number of a file that is still open, unless it asked to replace that file. Upstream's model of Linux keeps a table of open files, and our two models have none. So a proof about one program can't use that fact there. Each verdict for these targets says so, and Phase 11 decides whether 1.0 needs it.
 
-- **Open files.** The system never gives a program the number of a file that is still open, unless it asked to replace that file. Upstream's model of Linux keeps a table of open files, and our two models have none. So a proof about one program can't use that fact there.
-- **Loading.** The system, as modelled, loads the file for each valid start. For our two targets the theorem says only that our model accepts the file, and what a process does if it starts as the model describes. No proof shows that there is such a start for each file and each launch. Instead a test compares real processes with the description, as far as it can be seen from outside: on ARM64 Linux one program, started in many ways, and on macOS a single start.
-
-Each verdict for these targets names both. Phase 11 decides whether 1.0 needs them.
+That a start exists is proved beside the theorem, as upstream does on x86-64 Linux. A test compares real processes with the description, as far as it can be seen from outside: one program, started in many ways on ARM64 Linux and in five on macOS. Upstream also proves there that each state that a process can reach lies on a fair run. What the theorem says of a program's end speaks only of those, so that has to be proved for our two models too before their phases end.
 
 ### Phase 8: Programs proved on ARM64 Linux. Release 0.5
 
@@ -178,9 +175,9 @@ Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 
 
 The proofs also ask that every address is below 2^47, as on x86-64 Linux and macOS. ARM64 Linux usually has addresses up to 2^48, and puts a program's code and stack near the top. So until this bound is the target's own, no theorem covers an ordinary process there.
 
-Each verdict for ARM64 Linux names the two points of Phase 7.
+Each verdict for ARM64 Linux names the point on open files of Phase 7.
 
-**Exit test:** as in Phase 7, with the same two points, on ARM64 Linux. That at least one start fits the description is proved there too.
+**Exit test:** as in Phase 7, with the same point left out, on ARM64 Linux. That a start fits the description is proved there too.
 
 ### Phase 9: Threads proved on ARM64. Release 0.6
 
@@ -189,9 +186,9 @@ ARM may reorder memory accesses that x86 keeps in order, and upstream's thread p
 1. In a program that can start a thread, put a barrier behind each plain load (`LDR`, then `DMB ISHLD`), and a full one (`DMB ISH`) in front of each compare-exchange, since one that fails doesn't wait for earlier stores, and of each system call. ARM then keeps the order that the proof needs, and the proof stays as it is: it already lets a plain store pass older ones. The loads and stores that ARM orders by themselves (`LDAPR`, `STLR`) stay for atomic accesses, which are aligned. At some unaligned addresses they stop a program, and Linux doesn't turn that off. In three small loops on one Mac, the barrier behind loads cost between nothing measurable and about 9 times the time. Time real programs first. A program with one thread keeps the plain accesses, and so does a build without proofs.
 2. Model and prove for both systems what a second thread adds: starting it, waiting, waking and ending, and accesses that have to be split.
 3. Prove from Arm's own model of memory that the instructions that we really emit keep the order that `refinement/threads` asks for, atomic updates included, and that each store becomes visible in the end. That is x86's order, except that a plain store may pass older ones. Until then that is an assumption, and each verdict names it. [A machine-checked proof](https://github.com/sourcedennis/armed-proofs) for another mapping, in which every load and store is an ordered one, is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
-4. Give programs with threads their verdict on both ARM64 targets. Of the two points of Phase 7, the one on open files weighs more here, since all threads of a program share them. Each verdict names both.
+4. Give programs with threads their verdict on both ARM64 targets. The point on open files of Phase 7 weighs more here, since all threads of a program share them. Each verdict names it.
 
-**Exit test:** upstream's proved threaded programs get the same theorem on all three targets, but for the two points of Phase 7, and pass repeated runs on real ARM machines.
+**Exit test:** upstream's proved threaded programs get the same theorem on all three targets, but for the point on open files of Phase 7, and pass repeated runs on real ARM machines.
 
 ### Phase 10: Fast proved ARM64 code. Release 0.7
 
@@ -213,7 +210,7 @@ This phase adds no features. First it tries to show that the claim is wrong, whi
 2. **New programs.** Fresh agents get only the install command and the guide. They write, prove and run a command-line tool, a network service and a program with threads. The last two then run under load for 5 hours on each target (free machines stop at 6), with no crash, no wrong answer, and memory below a limit set after the first minutes.
 3. **Faults.** Take away memory and disk space, kill builds, interrupt an update, damage a cache, and flip a bit in an executable. Each has to end in a clear error, never in a wrong result. Then plant small bugs in every stage of the compiler, report how many the checks catch, and add a test for each real one that they miss.
 4. **Maintenance.** Stop the session halfway, and file a bug the way a stranger would. With nobody present, the work has to go on, and the fix has to be found, tested and put out as a prerelease. A repeated agent mistake has to open a lesson, which closes only once the mistake is gone.
-5. **An attack.** Astra looks for a program that is compiled wrongly, safe code that corrupts memory, a verdict that is false, or a claim that says too much. It searches the proof checker again too, because upstream's lists of its faults aren't public. It also judges whether the two points that macOS's and ARM64 Linux's theorems leave out (Phase 7) have to be proved before 1.0.
+5. **An attack.** Astra looks for a program that is compiled wrongly, safe code that corrupts memory, a verdict that is false, or a claim that says too much. It searches the proof checker again too, because upstream's lists of its faults aren't public. It also judges whether what macOS's and ARM64 Linux's theorems leave out about open files (Phase 7) has to be proved before 1.0.
 
 **Then prove it**
 
