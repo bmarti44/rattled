@@ -4,8 +4,9 @@
 -- How ARM64 Linux answers a call, and how it starts a program. A program names the calls of x86-64 Linux, and
 -- `src/kernel.rt` says how ARM64's gives each one.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌*◌
 from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.object.specs.Code use Code
 from std.List use [], ◌∷◌
 
@@ -16,8 +17,22 @@ Unsaid _ _ _ = Unit
 abbrev pub Calls : (number : ℕ) → Fragment
 Calls _ = Unsaid
 
+abbrev pub StartsThread : Fragment
+StartsThread = Unsaid
+
 abbrev pub KeepsFirstStack : Fragment
 KeepsFirstStack = Unsaid
+
+-- The code of a call takes at most this much room.
+abbrev pub call_bytes : ℕ
+call_bytes = 32 * SIZE_FACTOR
+
+-- A page has two to this many bytes, and `page_rest` is one less than its size.
+abbrev pub page_bits : ℕ
+page_bits = 12
+
+abbrev pub page_rest : ℕ
+page_rest = 4095
 
 abbrev pub breakpoint : Code
 breakpoint = record { bytes = [ 0x00, 0x00, 0x20, 0xD4, 0, 0, 0, 0 ]; relocations = [] }

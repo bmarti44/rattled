@@ -11,7 +11,7 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core, set_register
 from Rattle.assembler.types use Rax, Rdi, Rsi
 from Rattle.linux.specs.Lemmas.Services use process_start
-from Rattle.runtime.specs.Routines use LeavesChild, StartProcessCode
+from Rattle.runtime.specs.Process use LeavesChild, StartProcessCode
 from Rattle.runtime_theory.specs.Built use IsBuilt
 from Rattle.runtime_theory.specs.Lemmas.Asking use asks, on_result
 from Rattle.runtime_theory.specs.Lemmas.Bridge use At, shows_itself

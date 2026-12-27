@@ -1,11 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `run_program` is in this file's module now.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Launch {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
-from Rattle.assembler.specs.Lemmas.Appends use ◌▸◌
+from Rattle.assembler.specs.Assembler use Appends, When
+from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, with_label, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
+from Rattle.runtime.specs.Vdso use RecordsClock
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
 
 pub launch-find_top-returns-clause-appends : goal.launch-find_top-returns-clause-appends-goal
 launch-find_top-returns-clause-appends known =
@@ -26,3 +31,23 @@ launch-find_top-returns-clause-appends known =
     ▸ known.emit-10.ensures.appends
     ▸ known.round_down_to_pages.ensures.appends
     ▸ known.emit-11.ensures.appends
+
+pub launch-run_program-returns-clause-appends : goal.launch-run_program-returns-clause-appends-goal
+launch-run_program-returns-clause-appends known =
+    let looks_up : Appends known.borrow-ask_for_memory.new known.if-has_clock.asm
+        (When known.args.has_clock RecordsClock) =
+      elim known.if-has_clock.branch [
+        | inl w ↦ rw (w.asm-is, w.if-has_clock.is) w.record_clock.ensures.appends
+        | inr w ↦ rw (w.asm-is, w.if-has_clock.is) appends_nothing
+      ] in
+    with_label _ known.label-to_failed.result known.new_label-failed.ensures.appends (
+      known.ask_for_memory.ensures.appends
+      ▸ looks_up
+      ▸ known.pick_most.ensures.appends
+      ▸ known.ask_for_limit.ensures.appends
+      ▸ known.pick_sizes.ensures.appends
+      ▸ (known.claim_stack.ensures.appends)
+      ▸ known.record_settings.ensures.appends
+      ▸ (known.run_main.ensures.appends)
+      ▸ (rw (← known.label-to_failed.ensures.value) at known.bind.ensures.appends)
+      ▸ known.refer.ensures.appends)

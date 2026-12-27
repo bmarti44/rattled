@@ -1,22 +1,35 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target's file makes the call.
+-- Changed by the Rattled project: the target's file makes the call, a call's code has a function of its own, and
+-- `CALLS` is compared here.
 
 from RattleGenerated.Prelude use ThisTarget
-mod SystemCall {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
+mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.assembler.specs.Assembler use Appends, When
 from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Vdso use CallCode, TriesClock
+from RattleLinux.Proofs use call_table
 from native.Bool use eqb
 from std.Bool use false, true
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
-pub system_call-returns : goal.system_call-returns-goal
-system_call-returns known =
+-- `CALLS` is the logic's table.
+pub with_start-system_calls-requires : goal.with_start-system_calls-requires-goal
+unfolding call_table
+with_start-system_calls-requires known = refl
+
+pub calls-clear_if_odd-returns-clause-appends : goal.calls-clear_if_odd-returns-clause-appends-goal
+calls-clear_if_odd-returns-clause-appends known = elim known.if-bits-eq1.branch [
+  | inl way ↦ grind_qf
+  | inr way ↦ grind_qf
+]
+
+pub calls-code-returns : goal.calls-code-returns-goal
+calls-code-returns known =
     let Code = CallCode known.args.number known.args.narrow in
     let is_clock = eqb known.args.number 228 in
     let tries : Appends known.new-asm.result known.if-number-eq228.asm (When is_clock TriesClock) =
@@ -28,11 +41,10 @@ system_call-returns known =
             let is_not : is_clock ≡ false = grind_qf only w.if-number-eq228.is in
             rw (w.asm-is, is_not) appends_nothing
       ] in
-    let meets = known.finish_short.ensures.meets Code (
+    known.finish_short.ensures.meets Code (
       rw (← known.new-asm.ensures.value) (
         tries ▸ known.clear_if_odd.ensures.appends ▸ known.clear_if_odd-2.ensures.appends
         ▸ known.clear_if_odd-3.ensures.appends ▸ known.clear_if_odd-4.ensures.appends
         ▸ known.clear_if_odd-5.ensures.appends ▸ known.clear_if_odd-6.ensures.appends
         ▸ known.emit.ensures.appends ▸ known.call_by_name.ensures.appends
-        ▸ known.emit-2.ensures.appends)) in
-    rw known.root.ensures.value at (known.routine.ensures.value Code meets)
+        ▸ known.emit-2.ensures.appends))

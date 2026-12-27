@@ -1,11 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Kernel` is new.
+-- Changed by the Rattled project: `Calls`, `Futex`, `Kernel` and `Process` are new.
 
+pub mod Calls
+pub mod Futex
 pub mod Inputs
 pub mod Kernel
 pub mod Launch
 pub mod Object
+pub mod Process
 pub mod Routines
 pub mod Vdso
 pub mod Allows

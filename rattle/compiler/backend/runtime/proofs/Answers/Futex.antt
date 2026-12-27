@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the specs have a file of their own.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Futex {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.assembler.specs.Lemmas.Appends use with_label, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Routines use WaitCode, WakeCode
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
 
 pub futex-wait-returns : goal.futex-wait-returns-goal
 futex-wait-returns known = known.finish_short.ensures.meets WaitCode (

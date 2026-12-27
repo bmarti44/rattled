@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem first checks what it needs, and one that
-// libc starts asks libc where its stack ends. The bounds on code and the first instruction are the target's.
+// libc starts asks libc where its stack ends. The bounds on code, the first instruction, how the
+// first stack is claimed and how a thread is started are the target's.
 
 //! Starting the process, and starting a thread.
 //!
@@ -12,12 +13,12 @@
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
-ghost { from Rattle.runtime.specs.Launch use RecordsSettings, RunsProgram, StartCode };
+ghost { from Rattle.runtime.specs.Launch use RecordsSettings, StartCode };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
-use crate::linux::{self, SYS_CLONE, SYS_EXIT, SYS_EXIT_GROUP, SYS_MUNMAP, SYS_RT_SIGACTION};
+use crate::linux::{self, SYS_EXIT, SYS_EXIT_GROUP, SYS_MUNMAP, SYS_RT_SIGACTION};
 use crate::{
-    Fills, Starter, at, checks, descriptors, inputs, kernel, launch, overflow, pages, slots, vdso,
+    Fills, Starter, at, checks, descriptors, inputs, kernel, launch, overflow, pages, slots,
 };
 use assembler::AluOp::{Add, And, Cmp, Sub};
 use assembler::Instruction::{Alu, CallIndirect, Cmov, Div, Lea, Mov, MovAbs, Ret, Store};
@@ -70,7 +71,7 @@ pub fn start(
     kernel::keep_first_stack(&mut asm);
     launch::find_top(&mut asm);
     inputs::record_bounds(&mut asm);
-    run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
+    launch::run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
     asm.finish_short()
 }
 
@@ -111,44 +112,8 @@ pub fn start_unproved(
         }
     }
     inputs::record_bounds(&mut asm);
-    run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
+    launch::run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
     asm.finish_short()
-}
-
-/// `rbp` is at or above the top of the stack, which is free below `rsp`. That is a multiple of 16.
-fn run_program(
-    asm: &mut Assembler,
-    has_clock: bool,
-    main: Symbol,
-    stack: u64,
-    tables: u64,
-    reserve: i32,
-    fills: &Fills,
-)
-    requires few { spec.AreFew fills.now.ids fills.now.holes }
-    ensures appends {
-        Appends asm.old asm.new (
-          RunsProgram has_clock main stack tables reserve
-            (spec.FillsTables fills.now.ids fills.now.holes))
-    }
-    ensures settles { SettlesWithin asm.old asm.new (2 ^ 30 + 16384 * SIZE_FACTOR) }
-{
-    let failed = asm.new_label();
-    let to_failed = failed.label();
-
-    launch::ask_for_memory(asm);
-    if has_clock {
-        vdso::record_clock(asm);
-    }
-    launch::pick_most(asm, stack);
-    launch::ask_for_limit(asm);
-    launch::pick_sizes(asm);
-    launch::claim_stack(asm, reserve, to_failed);
-    record_settings(asm, tables);
-    run_main(asm, main, reserve, fills);
-
-    asm.bind(failed);
-    asm.refer(Jump, Symbol::Runtime(Runtime::Overflow));
 }
 
 pub fn record_settings(asm: &mut Assembler, tables: u64)
@@ -164,7 +129,7 @@ pub fn record_settings(asm: &mut Assembler, tables: u64)
 }
 
 /// `r13` has the stack's lowest address.
-fn run_main(asm: &mut Assembler, main: Symbol, reserve: i32, fills: &Fills)
+pub fn run_main(asm: &mut Assembler, main: Symbol, reserve: i32, fills: &Fills)
     requires few { spec.AreFew fills.now.ids fills.now.holes }
     ensures appends {
         Appends asm.old asm.new
@@ -268,7 +233,7 @@ pub fn spawn(reserve: i32) -> Code
 
     asm.emit(Mov(Rdi, Imm(CLONE_FLAGS)));
     find_stack_end(&mut asm, Rdx);
-    linux::call(&mut asm, SYS_CLONE);
+    kernel::start_thread(&mut asm);
     linux::jump_if_failed(&mut asm, to_clone_failed);
 
     // The flags still compare the result with 0, which is what the child gets.

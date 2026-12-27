@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process; the breakpoint is in the target's
--- file.
+-- Changed by the Rattled project: a routine starts a process; the target's files have the breakpoint
+-- and the calls.
 
 -- What the runtime's object defines.
 
@@ -17,20 +17,21 @@ from Rattle.object.types use
     IgnoreAction, MapPages, Overflow, Panic, RemapPages, Settings, Spawn, Start, SystemCall,
     UnmapPages, Wait, Wake, contents-Contents as Kinds, symbol-Runtime as Runtime,
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
+pub from Rattle.runtime.specs.Calls use allowed, routine_for
 from Rattle.runtime.specs.Inputs use IsInputBounds
 pub from Rattle.runtime.specs.Kernel use breakpoint
 from Rattle.runtime.specs.Launch use StartCode
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.specs.Process use StartProcessCode
 from Rattle.runtime.specs.Routines use
-    FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode,
-    WaitCode, WakeCode
+    FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime.types use wanted-Calls as Calls
 from RattleBehavior.Budget use RuntimeConfig
 from RattleIntegers.Integer use pos
 from RattleLemmas.Quantifiers use All, Any
 from RattleLemmas.Text use codes
-from RattleLinux.Row use routine_of
-from RattleLinux.SystemCalls use Entry, allowed
+from RattleTarget.Target use page_size
 from native.Bool use eqb
 from native.List use replicate
 from std.Bool use Bool, cond, false, true
@@ -51,9 +52,6 @@ Provides object name fragment = Any (IsRoutineOf name fragment) object.definitio
 
 abbrev pub IsCall : Text × ℕ × ℕ → Definition → Type 0
 IsCall call = IsRoutineOf (call_named call.0) (CallCode call.1 call.2)
-
-abbrev pub routine_for : Entry → Text × ℕ × ℕ
-routine_for it = (codes it.0, (routine_of it).1, (routine_of it).2)
 
 abbrev pub every_call : (id : ℕ) → Bool
 every_call _ = true
@@ -106,7 +104,7 @@ CountsReserve config reserve = config.thread_overhead ≡ reserve + 16
 pub record IsRuntime (wanted : ℕ → Bool) (main : Symbol) (defaults : RuntimeConfig) (reserve : ℕ)
     (object : Object) : Type 0 where
   pub tables : ℕ
-  pub has_page : 4096 ≤ tables
+  pub has_page : page_size ≤ tables
   pub ids : List ℕ
   pub holes : List Hole
   pub start : Provides object Start (

@@ -3,6 +3,7 @@
 -- Changed by the Rattled project: `Kernel` is new, for ARM64 Linux.
 
 pub mod Root
+pub mod Calls
 pub mod Fills
 pub mod Futex
 pub mod Inputs

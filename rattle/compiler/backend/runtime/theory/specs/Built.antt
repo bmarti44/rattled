@@ -19,8 +19,10 @@ from Rattle.object.types use
     FirstLocal, LoadAddress, LocalsAlign, LocalsEnd, LocalsStart, symbol-Runtime as Runtime,
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Object use breakpoint
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.specs.Process use StartProcessCode
 from Rattle.runtime.specs.Routines use
-    MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode, WaitCode, WakeCode
+    MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_theory.specs.Linux use HasClock, IsLinux
 from Rattle.x64_refinement.specs.Convention use CountsAgree, HasDescriptor, reserved_stack

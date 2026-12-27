@@ -1,0 +1,53 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was a part of `Routines`. Another target may have a file of its own.
+
+-- The code that sleeps and wakes.
+
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, RefersToLabel, WithLabel, ◌▹◌
+from Rattle.assembler.types use
+    Alu, BelowOrEqual, Bits32, Bits64, Bits8, Cmp, Div, Equal, Imm, JumpIf, Lea, Mov, R10, Rax, Rcx, Rdx, Reg,
+    Ret, Rsi, Rsp, Store, ZeroExtend
+from Rattle.runtime.specs.Routines use Calls, offset_from
+from RattleIntegers.Integer use negsuc, pos
+
+abbrev pub StoresTimeout : Fragment
+StoresTimeout =
+    Is (Mov Rax (Reg Rcx))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ Is (Mov Rcx (Imm (pos 1_000_000_000)))
+    ▹ Is (Div Rcx)
+    ▹ Is (Lea R10 (offset_from Rsp (negsuc 15)))
+    ▹ Is (Store Bits64 (offset_from R10 (pos 0)) Rax)
+    ▹ Is (Store Bits64 (offset_from R10 (pos 8)) Rdx)
+
+abbrev pub WaitCode : Fragment
+WaitCode = WithLabel λ sleep. WithLabel λ no_time.
+    Is (Mov R10 (Imm (pos 0)))
+    ▹ Is (ZeroExtend Rdx Bits8)
+    ▹ Is (Alu Cmp Rdx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) sleep
+    ▹ Is (Alu Cmp Rcx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) no_time
+    ▹ StoresTimeout
+    ▹ Binds sleep
+    ▹ Is (Mov Rdx (Reg Rsi))
+    ▹ Is (ZeroExtend Rdx Bits32)
+    ▹ Is (Mov Rsi (Imm (pos 128)))
+    ▹ Calls 202
+    ▹ Is Ret
+    ▹ Binds no_time
+    ▹ Calls 24
+    ▹ Is Ret
+
+abbrev pub WakeCode : Fragment
+WakeCode = WithLabel λ clamped.
+    Is (Mov Rdx (Reg Rsi))
+    ▹ Is (ZeroExtend Rdx Bits32)
+    ▹ Is (Alu Cmp Rdx (Imm (pos 0x7fff_ffff)))
+    ▹ RefersToLabel (JumpIf BelowOrEqual) clamped
+    ▹ Is (Mov Rdx (Imm (pos 0x7fff_ffff)))
+    ▹ Binds clamped
+    ▹ Is (Mov Rsi (Imm (pos 129)))
+    ▹ Calls 202
+    ▹ Is Ret

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the specs of sleeping and waking have a file of their own.
 
 -- The routines that make one system call and return.
 
@@ -10,9 +11,10 @@ from Rattle.assembler.types use
     Bits32, Imm, Mov, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Ret, Rsi,
     Rsp, ZeroExtend, instruction-Register as Register
 from Rattle.linux.specs.Observe use is_page_advice
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
 from Rattle.runtime.specs.Routines use
     AdvisesOnHugePages, AtLeastOneByte, Calls, CallsMmap, ClearsIfOdd, RemapCode, SystemCallCode,
-    UnmapCode, WaitCode, WakeCode
+    UnmapCode
 from Rattle.runtime_theory.specs.Lemmas.Requests use
     CallsLinux, Goal, HasFrame, IsBack, IsIntact, IsRequest, Returning, SameOn, checks, in_frame,
     mmap_words, other_word, requests, requests_with, resume, returns, returns_last, same_word,

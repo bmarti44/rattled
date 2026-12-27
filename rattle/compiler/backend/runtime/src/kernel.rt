@@ -9,6 +9,7 @@ ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Kernel as spec };
 
+use crate::linux::SYS_CLONE;
 use assembler::Assembler;
 use assembler::Instruction::{Mov, Syscall};
 use assembler::Register::{Rax, Rbx, Rsp};
@@ -17,6 +18,12 @@ use object::Code;
 
 /// Its name, as `--version` says it.
 pub const TARGET: &str = "x86_64-linux";
+
+/// The functions that a program's file asks the system's loader for. On Linux it asks for none.
+pub const IMPORTS: &[&str] = &[];
+
+/// A page has two to this many bytes. The target's `page_size` says the same.
+pub const PAGE_BITS: u8 = 12;
 
 /// Whether a program may have foreign code.
 pub const HAS_FOREIGN_CODE: bool = true;
@@ -60,6 +67,16 @@ pub fn keep_first_stack(asm: &mut Assembler)
     ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rbx, Reg(Rsp)));
+}
+
+/// Starts a thread at the next instruction, as `clone` does. `rdi` has the flags, `rsi` the end of its stack and
+/// `rdx` its region. In `rax` the thread gets 0, and the one that starts it more than that or an error. Both keep
+/// `rdx`, `r8` and `r9`.
+pub fn start_thread(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.StartsThread }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+{
+    call(asm, SYS_CLONE);
 }
 
 /// `int3` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A `ud2`

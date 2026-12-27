@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that a program may make, and what a routine has for each of them. Another target may have a file of its own.
+
+from Prim.Native.Nat use ℕ
+from Rattle.base.specs.Text use Text
+from RattleLemmas.Text use codes
+from RattleLinux.Row use routine_of
+pub from RattleLinux.SystemCalls use Entry, allowed
+
+-- The call's name and number, and which of its arguments are `u32`s.
+abbrev pub routine_for : Entry → Text × ℕ × ℕ
+routine_for it = (codes it.0, (routine_of it).1, (routine_of it).2)

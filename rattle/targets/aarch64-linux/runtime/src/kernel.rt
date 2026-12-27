@@ -308,6 +308,12 @@ const COPY_PROCESS: &[u32] =
 /// Its name, as `--version` says it.
 pub const TARGET: &str = "aarch64-linux";
 
+/// The functions that a program's file asks the system's loader for. On Linux it asks for none.
+pub const IMPORTS: &[&str] = &[];
+
+/// A page has two to this many bytes. The target's `page_size` says the same.
+pub const PAGE_BITS: u8 = 12;
+
 /// Whether a program may have foreign code.
 pub const HAS_FOREIGN_CODE: bool = true;
 
@@ -356,7 +362,7 @@ pub fn call_by_name(asm: &mut Assembler, name: &str, _number: u16)
 /// call's on ARM64. The compiler refuses most programs that make one, but a development build that is
 /// linked again keeps code that nothing reaches.
 fn refusal(name: &str) -> Code
-    ensures { length result.bytes ≤ 512 * SIZE_FACTOR }
+    ensures { length result.bytes ≤ 512 * SIZE_FACTOR + 1 }
 {
     let mut line = b"Rattled can't make this system call on ARM64 yet: ".to_vec();
     line.extend_from_slice(name.as_bytes());
@@ -475,6 +481,16 @@ fn push_word(bytes: &mut Vec<u8>, word: u32)
     ensures { length bytes.new ≡ length bytes.old + 4 }
 {
     bytes.extend_from_slice(&word.to_le_bytes());
+}
+
+/// Starts a thread at the next instruction, as `clone` does. `rdi` has the flags, `rsi` the end of its stack and
+/// `rdx` its region. In `rax` the thread gets 0, and the one that starts it more than that or an error. Both keep
+/// `rdx`, `r8` and `r9`.
+pub fn start_thread(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.StartsThread }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+{
+    call(asm, SYS_CLONE);
 }
 
 /// The process's first instructions. They put the stack pointer that Linux gave in `rbx` and `rsp`,

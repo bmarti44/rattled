@@ -13,8 +13,18 @@ from std.List use [], ◌∷◌
 abbrev pub Calls : (number : ℕ) → Fragment
 Calls number = Is (Mov Rax (Imm (pos number))) ▹ Is Syscall
 
+abbrev pub StartsThread : Fragment
+StartsThread = Calls 56
+
 abbrev pub KeepsFirstStack : Fragment
 KeepsFirstStack = Is (Mov Rbx (Reg Rsp))
+
+-- A page has two to this many bytes, and `page_rest` is one less than its size.
+abbrev pub page_bits : ℕ
+page_bits = 12
+
+abbrev pub page_rest : ℕ
+page_rest = 4095
 
 abbrev pub breakpoint : Code
 breakpoint = record { bytes = [ 0xCC, 0x0F, 0x0B ]; relocations = [] }

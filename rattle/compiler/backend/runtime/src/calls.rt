@@ -1,8 +1,21 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program may wait for one child, and kill a process.
+// Changed by the Rattled project: a program may wait for one child, and kill a process. A call's routine is
+// here too, since a target with other calls has a file of its own.
 
 //! The system calls that a program may make. The proof checks these against the logic's `allowed`.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { from Rattle.runtime.specs.Routines use ClearsIfOdd };
+ghost { from Rattle.runtime.specs.Vdso use CallCode };
+
+use crate::{kernel, linux, vdso};
+use assembler::Instruction::{Mov, Ret, ZeroExtend};
+use assembler::Register::{R8, R9, R10, Rcx, Rdi, Rdx, Rsi};
+use assembler::{Assembler, Register, Source, Width};
+use object::Code;
 
 /// Each has a name, a number, and a bit for each argument, which is set if that is a `u32`.
 pub const CALLS: &[(&str, u16, u8)] = &[
@@ -312,3 +325,37 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("exit_group", 231, 0),
     // End of the generated lines.
 ];
+
+/// The routine for one of them.
+pub fn code(name: &str, number: u16, narrow: u8) -> Code
+    ensures { Meets result (CallCode number narrow) }
+{
+    let mut asm = Assembler::new();
+
+    if number == linux::SYS_CLOCK_GETTIME {
+        vdso::try_clock(&mut asm);
+    }
+
+    // A seccomp filter sees the upper half of a `u32`'s register, which a caller may leave dirty.
+    clear_if_odd(&mut asm, narrow, Rdi);
+    clear_if_odd(&mut asm, narrow / 2, Rsi);
+    clear_if_odd(&mut asm, narrow / 4, Rdx);
+    clear_if_odd(&mut asm, narrow / 8, Rcx);
+    clear_if_odd(&mut asm, narrow / 16, R8);
+    clear_if_odd(&mut asm, narrow / 32, R9);
+
+    // The kernel takes its fourth argument in another register than a function does.
+    asm.emit(Mov(R10, Source::Reg(Rcx)));
+    kernel::call_by_name(&mut asm, name, number);
+    asm.emit(Ret);
+    asm.finish_short()
+}
+
+fn clear_if_odd(asm: &mut Assembler, bits: u8, register: Register)
+    ensures appends { Appends asm.old asm.new (ClearsIfOdd bits register) }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    if bits % 2 == 1 {
+        asm.emit(ZeroExtend(register, Width::Bits32));
+    }
+}

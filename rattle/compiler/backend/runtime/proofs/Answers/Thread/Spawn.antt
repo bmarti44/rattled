@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target's file starts the thread.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Spawn {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
@@ -30,7 +31,7 @@ thread-spawn-returns known = known.finish_short.ensures.meets (SpawnCode known.a
               ▸ known.emit-10.ensures.appends
               ▸ known.emit-11.ensures.appends
               ▸ known.find_stack_end.ensures.appends
-              ▸ known.call.ensures.appends
+              ▸ known.start_thread.ensures.appends
               ▸ known.jump_if_failed-2.ensures.appends
               ▸ known.jump.ensures.appends
               ▸ known.emit-12.ensures.appends

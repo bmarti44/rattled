@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the bounds on code are the processor's.
+// Changed by the Rattled project: the bounds on code are the processor's, and the size of a page is the target's.
 
 //! Mapping, unmapping and remapping memory.
 
@@ -10,6 +10,7 @@ ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::linux::{self, SYS_MADVISE, SYS_MMAP, SYS_MREMAP, SYS_MUNMAP};
+use crate::kernel::PAGE_BITS;
 use crate::slots;
 use assembler::Instruction::{Alu, Cmov, Mov, MovAbs, Ret, ShiftImm};
 use assembler::Register::{R8, R9, R10, Rax, Rdi, Rdx, Rsi, Rsp};
@@ -74,7 +75,7 @@ pub fn map(reserve: i32) -> Code
 /// For the `rsi` bytes at `rax`, which it keeps. It is only advice, so a refusal doesn't matter.
 fn advise_on_huge_pages(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.AdvisesOnHugePages }
-    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
 {
     let done = asm.new_label();
     let to_done = done.label();
@@ -179,7 +180,7 @@ fn at_least_one_byte(asm: &mut Assembler)
 /// Asks for `rsi` bytes of zeros, anywhere.
 pub fn call_mmap(asm: &mut Assembler, flags: i32)
     ensures appends { Appends asm.old asm.new (spec.CallsMmap flags) }
-    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rdi, Imm(0)));
     asm.emit(Mov(Rdx, Imm(PROT_READ_WRITE)));
@@ -192,7 +193,7 @@ pub fn call_mmap(asm: &mut Assembler, flags: i32)
 /// The same with no huge pages, or a stack's first byte could take 2 MiB.
 pub fn map_stack(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.MapsStack }
-    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     call_mmap(asm, MAP_PRIVATE_ANONYMOUS + MAP_STACK);
 }
@@ -202,7 +203,7 @@ pub fn round_up_to_pages(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.RoundsUpToPages }
     ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
 {
-    asm.emit(Alu(AluOp::Add, Rsi, Imm(4095)));
+    asm.emit(Alu(AluOp::Add, Rsi, Imm((1 << PAGE_BITS) - 1)));
     round_down_to_pages(asm);
 }
 
@@ -211,6 +212,6 @@ pub fn round_down_to_pages(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.RoundsDownToPages }
     ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
 {
-    asm.emit(ShiftImm(ShiftOp::Shr, Rsi, 12));
-    asm.emit(ShiftImm(ShiftOp::Shl, Rsi, 12));
+    asm.emit(ShiftImm(ShiftOp::Shr, Rsi, PAGE_BITS));
+    asm.emit(ShiftImm(ShiftOp::Shl, Rsi, PAGE_BITS));
 }

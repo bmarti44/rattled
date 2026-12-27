@@ -11,7 +11,7 @@
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
-ghost { use Rattle.runtime.specs.Routines as spec };
+ghost { use Rattle.runtime.specs.Process as spec };
 
 use crate::at;
 use crate::linux::{

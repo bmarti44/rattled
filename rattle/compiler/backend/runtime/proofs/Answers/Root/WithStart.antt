@@ -12,11 +12,10 @@ from Rattle.object.specs.Object use Definition
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Lemmas.Lists use any_back, any_front
 from Rattle.runtime.specs.Object use
-    HasAllowedCalls, IsCall, IsNamed, breakpoint, ignore_action, routine_for, wanted_by
-from Rattle.runtime.specs.Routines use ReportCode, StartProcessCode
+    HasAllowedCalls, IsCall, IsNamed, allowed, breakpoint, ignore_action, routine_for, wanted_by
+from Rattle.runtime.specs.Process use StartProcessCode
+from Rattle.runtime.specs.Routines use ReportCode
 from RattleLemmas.Proofs.Rules use elements
-from RattleLinux.Proofs use call_table
-from RattleLinux.SystemCalls use allowed
 from native.List use get_or
 from std.Bool use Bool
 from std.List use List, ◌++◌
@@ -36,10 +35,6 @@ after_others : (wanted : ℕ → Bool) (first calls : List Definition)
 after_others _ first calls each k default inside is_wanted =
     any_back (IsCall (routine_for (get_or allowed k default))) first calls
       (each k default inside is_wanted)
-
-pub with_start-system_calls-requires : goal.with_start-system_calls-requires-goal
-unfolding call_table
-with_start-system_calls-requires known = refl
 
 pub with_start-returns : goal.with_start-returns-goal
 with_start-returns known = λ _ meets is_breakpoint counts.

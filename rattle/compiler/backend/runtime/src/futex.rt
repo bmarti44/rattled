@@ -1,13 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the bounds on code are the processor's.
+// Changed by the Rattled project: the bounds on code are the processor's, and the specs have a file of their own.
 
 //! Sleeping and waking.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
-ghost { use Rattle.runtime.specs.Routines as spec };
+ghost { use Rattle.runtime.specs.Futex as spec };
 
 use crate::at;
 use crate::linux::{self, SYS_FUTEX, SYS_SCHED_YIELD};

@@ -6,8 +6,7 @@ mod Process {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, with_label, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Routines use StartProcessCode
-from std.Path use refl
+from Rattle.runtime.specs.Process use StartProcessCode
 
 pub process-copy_descriptors-returns-clause-appends :
     goal.process-copy_descriptors-returns-clause-appends-goal
@@ -67,9 +66,3 @@ process-start-returns known = known.finish_short.ensures.meets StartProcessCode 
         ▸ known.emit-2.ensures.appends
         ▸ (rw (← known.label-to_child.ensures.value) at known.bind.ensures.appends)
         ▸ known.run_child.ensures.appends)))
-
-pub process_if_wanted-returns : goal.process_if_wanted-returns-goal
-process_if_wanted-returns known = λ _. rw known.vec!from_array.ensures.value (0,
-    known.vec!routine.result, omega, refl,
-    rw known.root-id.ensures.value at
-      (known.vec!routine.ensures.value StartProcessCode known.vec!start.ensures.value))

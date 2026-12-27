@@ -6,15 +6,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod Thread {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Spawn
 from Prim.Native.Nat use ◌-◌
-from Rattle.assembler.specs.Assembler use Appends, When
 from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, with_label, ◌▸◌
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Launch use StartCode
 from Rattle.runtime.specs.Routines use FillsTables
-from Rattle.runtime.specs.Vdso use RecordsClock
 from std.List use [], ◌∷◌
-from std.Logic use inl, inr
 
 pub thread-end_child-returns-clause-appends : goal.thread-end_child-returns-clause-appends-goal
 thread-end_child-returns-clause-appends known =
@@ -80,26 +77,6 @@ thread-run_main-returns-clause-appends known =
     ▸ known.refer.ensures.appends
     ▸ known.emit-5.ensures.appends
     ▸ known.call.ensures.appends
-
-pub thread-run_program-returns-clause-appends : goal.thread-run_program-returns-clause-appends-goal
-thread-run_program-returns-clause-appends known =
-    let looks_up : Appends known.borrow-ask_for_memory.new known.if-has_clock.asm
-        (When known.args.has_clock RecordsClock) =
-      elim known.if-has_clock.branch [
-        | inl w ↦ rw (w.asm-is, w.if-has_clock.is) w.record_clock.ensures.appends
-        | inr w ↦ rw (w.asm-is, w.if-has_clock.is) appends_nothing
-      ] in
-    with_label _ known.label-to_failed.result known.new_label-failed.ensures.appends (
-      known.ask_for_memory.ensures.appends
-      ▸ looks_up
-      ▸ known.pick_most.ensures.appends
-      ▸ known.ask_for_limit.ensures.appends
-      ▸ known.pick_sizes.ensures.appends
-      ▸ (known.claim_stack.ensures.appends)
-      ▸ known.record_settings.ensures.appends
-      ▸ (known.run_main.ensures.appends)
-      ▸ (rw (← known.label-to_failed.ensures.value) at known.bind.ensures.appends)
-      ▸ known.refer.ensures.appends)
 
 pub thread-start-returns : goal.thread-start-returns-goal
 thread-start-returns known =

@@ -25,11 +25,11 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Options use all, any, bind, only_if
 from RattleLemmas.Text use codes
 from RattleLinux.SystemCalls use Entry, allowed
+from RattleListing.Futex use WaitCode, WakeCode
 from RattleListing.Launch use StartCode
 from RattleListing.Listing use Fragment, Is
-from RattleListing.Routines use
-    FillsTables, MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode, WaitCode,
-    WakeCode
+from RattleListing.Process use StartProcessCode
+from RattleListing.Routines use FillsTables, MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode
 from RattleListing.Vdso use CallCode
 from RattleMini.Runtime.Drafts use assembled
 from native.Bool use eqb, ltb
