@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A service that comes back with a result.** The process has done it at its `svc`, and threads' machine does it in one go
+-- when the process is there. Then both go on with the program.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Activity, Process
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Following use machine-does
+from Rattle.linux_join.specs.Lemmas.Through use Follows, agrees-told, comes-back, on-the-way, resumes-by, then-goes, through
+from Rattle.linux_join.specs.Pieces use IsLinux, IsLow
+from Rattle.linux_join.specs.Relation use Agrees
+from Rattle.linux_kernel.specs.Kernel use call, service_of
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from Rattle.linux_serving.specs.Lemmas.Replying use goes-on
+from Rattle.linux_serving.specs.Lemmas.Stepping use still-holds
+from Rattle.linux_serving.specs.Serving use Does, Holds, IsBack, Permits, WordsRun, status_place
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleThreads.Kernel use Service, finds_transfer, found_in
+from RattleThreads.Machine use Host, Process as Middle, entered, in_kernel
+from RattleThreads.Runs use IsSound
+from std.Bool use false
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- ## A service that does something finds no transfer
+
+abbrev IsNoRequest : Service → Type 0
+IsNoRequest = elim [ finds_transfer _ ↦ ⊥ | _ ↦ Unit ]
+
+record IsPlain (p : Process) (service : Service) (effect : Process) : Type 0 where
+  same_activity : effect.activity ≡ p.activity
+  no_request : IsNoRequest service
+  finds : (bytes : ℕ → ℕ) → found_in bytes service ≡ service
+
+is-plain : {p effect : Process} {service : Service} {result : ℤ} → Does p service result effect → IsPlain p service effect
+is-plain (Does.maps_pages _ _ _ _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.refuses_pages _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.removes_pages _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.keeps_pages _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.moves_pages _ _ _ _ _ _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.refuses_move _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.takes_advice _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.discards_bytes _ _ _ _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.stops_waiting _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.wakes_nobody _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain Does.has_yielded = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain Does.sets_signals = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain Does.tells_limit = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.tells_memory _ _ _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.has_stack _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain (Does.grows_stack _) = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+is-plain Does.refuses_stack = record { same_activity = refl; no_request = tt; finds = λ _. refl }
+
+-- Only two calls that ask the world give a status.
+own-gives-none : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number
+    → status_place number s ≡ none
+own-gives-none (IsOwn.is_map _) = refl
+own-gives-none (IsOwn.is_unmap _) = refl
+own-gives-none (IsOwn.is_ignore _) = refl
+own-gives-none (IsOwn.is_claim _ _) = refl
+own-gives-none (IsOwn.is_yield _) = refl
+own-gives-none (IsOwn.is_remap _) = refl
+own-gives-none (IsOwn.is_advice _) = refl
+own-gives-none (IsOwn.is_limit _) = refl
+own-gives-none (IsOwn.is_memory _) = refl
+own-gives-none (IsOwn.is_futex _) = refl
+own-gives-none (IsOwn.is_exit _) = refl
+
+asked-finds : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → IsNoRequest service → ⊥
+asked-finds (IsAsked.is_report is) never = subst⁻¹ IsNoRequest (only-some _ is).1 never
+asked-finds (IsAsked.is_row _ same) never = subst⁻¹ IsNoRequest same never
+
+gives-none : (image : Image) (s : Registers) (number : ℕ) {service : Service}
+    → service_of image (call number) s ≡ some service
+    → IsNoRequest service
+    → status_place number s ≡ none
+gives-none image s number is no_request = elim (which image s number is) [
+  | inl own ↦ own-gives-none own
+  | inr asked ↦ absurd (asked-finds asked no_request)
+]
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
+    {p : Process} (is_linux : IsLinux host) (is_low : IsLow) (words : WordsRun host.image) (sound : IsSound host inner 0)
+    (it : Agrees host inner p) (is_running : p.activity ≡ Activity.running) where
+  pub returns : {seen : ℕ → ℕ} {number : ℕ} {service : Service} {result : ℤ} {effect r : Process}
+      → pieces_in host.image p.registers.pc ≡ some (call number)
+      → service_of host.image (call number) p.registers ≡ some service
+      → inner.tasks 0 ≡ in_kernel p.registers (found_in seen service) entered
+      → Permits p service
+      → Does p service result effect
+      → r ≡ record effect { registers = r.registers }
+      → IsBack words number p result r
+      → Holds host.image r
+      → r.killed ≡ false
+      → Follows host inner r
+  returns {seen} {number} {service} {result} {effect} {r} is_piece is_service at permits did same back holds alive =
+      let plain = is-plain did in
+      let at_service : inner.tasks 0 ≡ in_kernel p.registers service entered =
+            at ∙ ap (λ (service : Service). in_kernel p.registers service entered) (plain.finds seen) in
+      let holds_effect : Holds host.image effect = still-holds effect.registers (subst (Holds host.image) same holds) in
+      let (next, labels, steps, there, agrees) =
+            machine-does host inner p effect p.registers service result is_low at_service sound it permits did holds_effect in
+      let effect_runs : effect.activity ≡ Activity.running = plain.same_activity ∙ is_running in
+      let runs : r.activity ≡ Activity.running = ap (λ (x : Process). x.activity) same ∙ effect_runs in
+      let from_effect : (f : Process) → f ≡ record r { registers = f.registers }
+            → f ≡ record effect { registers = f.registers } = λ f only.
+            only ∙ ap (λ (x : Process). record x { registers = f.registers }) same in
+      then-goes steps
+        (through
+          (λ f only. on-the-way agrees effect_runs (from_effect f only))
+          (λ f (only, holds_f, resumes) _.
+            let is_f = from_effect f only in
+            let agrees_f : Agrees host next f =
+                  subst⁻¹ (Agrees host next) is_f
+                    (agrees-told agrees next.tasks next.memory next.trace agrees.alone agrees.drained f.registers effect.bytes
+                      agrees.trace effect.activity agrees.bytes (still-holds f.registers agrees.holds)) in
+            comes-back f there (resumes-by is_linux is_piece resumes)
+              (ap (λ (x : Process). x.activity) is_f ∙ effect_runs) agrees_f)
+          (goes-on words p r number result holds runs
+            (gives-none host.image p.registers number is_service plain.no_request) back)
+          alive)

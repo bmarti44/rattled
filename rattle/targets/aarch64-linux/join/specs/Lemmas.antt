@@ -17,4 +17,10 @@ pub mod Ordinary
 pub mod Killed
 pub mod WholeRuns
 pub mod Starting
+pub mod Through
+pub mod Returns
 pub mod Machine
+pub mod Ending
+pub mod World
+pub mod Serves
+pub mod Whole

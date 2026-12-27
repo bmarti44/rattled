@@ -1,0 +1,206 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A wait that nothing ends, and the program's end.** The process can take no step after either, but for the world's kill.
+
+from Arm64.Execute use load
+from Arm64.State use Registers
+from LinuxProcess.Process use Activity, Process, Step, shown_as
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Stands
+from Rattle.linux_join.specs.Lemmas.Machine use ends-there, falls-asleep
+from Rattle.linux_join.specs.Lemmas.Through use Follows, goes-inside, is_undefined
+from Rattle.linux_join.specs.Machine use IsQuiet
+from Rattle.linux_join.specs.Relation use Agrees, is_known
+from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, call, service_of, trap
+from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from RattleBehavior.Behavior use Status
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use only_if
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, advises, discards, ends_process, waits, wakes
+from RattleThreads.Machine use
+    Host, Process as Middle, Task, entered, in_kernel, word_at
+from RattleThreads.Runs use HasStatus, IsSound, is_stuck, is_waiting_on
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## A word in both
+
+word-of : (one other : ℕ → ℕ) (a : ℕ)
+    → ((b : ℕ) → a ≤ b → b < a + 4 → one b ≡ other b)
+    → ((b : ℕ) → other b < 256)
+    → word_at one a ≡ load 4 a other
+unfolding load
+word-of one other a same small =
+    let b0 : one a ≡ other a = same a omega omega in
+    let b1 : one (a + 1) ≡ other (a + 1) = same (a + 1) omega omega in
+    let b2 : one (a + 2) ≡ other (a + 1 + 1) = same (a + 2) omega omega ∙ ap other omega in
+    let b3 : one (a + 3) ≡ other (a + 1 + 1 + 1) = same (a + 3) omega omega ∙ ap other omega in
+    omega (b0, b1, b2, b3, small a, small (a + 1), small (a + 1 + 1), small (a + 1 + 1 + 1))
+
+-- ## Asleep
+
+abbrev is_stuck_now : Activity → Bool
+is_stuck_now = elim [ Activity.stuck ↦ true | _ ↦ false ]
+
+stuck-is-killed : {r q : Process} → r.activity ≡ Activity.stuck → Step r q → q.killed ≡ true
+stuck-is-killed is (Step.goes_on active _) = absurd (false≢true (sym (ap is_stuck_now active) ∙ ap is_stuck_now is))
+stuck-is-killed is (Step.is_lost active _) = absurd (false≢true (sym (ap is_stuck_now active) ∙ ap is_stuck_now is))
+stuck-is-killed is (Step.replies _ _ calling _ _) = absurd (false≢true (sym (ap is_stuck_now calling) ∙ ap is_stuck_now is))
+stuck-is-killed is (Step.breaks_pipe _ calling _) = absurd (false≢true (sym (ap is_stuck_now calling) ∙ ap is_stuck_now is))
+stuck-is-killed _ (Step.is_killed _ _) = refl
+
+-- ## The end
+
+-- How a piece can end the process.
+abbrev IsItsEnd : Status → Type 0
+IsItsEnd = elim [
+  | Status.panicked ↦ Unit
+  | Status.overflowed ↦ Unit
+  | Status.exited _ ↦ Unit
+  | _ ↦ ⊥
+]
+
+abbrev EndsWell : Service → Type 0
+EndsWell = elim [ ends_process status ↦ IsItsEnd status | _ ↦ Unit ]
+
+advice-ends : (test : Bool) (part : Range) → EndsWell (cond test (discards part) (advises part))
+advice-ends true _ = tt
+advice-ends false _ = tt
+
+futex-ends : (is_wait is_wake : Bool) (address expected : ℕ) (timeout : Option Range) (count : Option ℕ) {service : Service}
+    → cond is_wait (some (waits address expected timeout)) (only_if is_wake (wakes address count)) ≡ some service
+    → EndsWell service
+futex-ends true _ _ _ _ _ is = subst EndsWell (some-injective _ _ is) tt
+futex-ends false is_wake address _ _ count is = subst EndsWell (only-some is_wake {a = wakes address count} is).1 tt
+
+own-ends : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number → EndsWell service
+own-ends (IsOwn.is_map is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_unmap is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_ignore is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_claim _ is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_yield is) = subst EndsWell (some-injective _ _ is) tt
+own-ends (IsOwn.is_remap is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_advice is) = subst EndsWell (only-some _ is).1 (advice-ends _ _)
+own-ends (IsOwn.is_limit is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_memory is) = subst EndsWell (only-some _ is).1 tt
+own-ends (IsOwn.is_futex is) = futex-ends _ _ _ _ _ _ is
+own-ends (IsOwn.is_exit is) = subst EndsWell (some-injective _ _ is) tt
+
+asked-ends : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → EndsWell service
+asked-ends (IsAsked.is_report is) = subst EndsWell (only-some _ is).1 tt
+asked-ends (IsAsked.is_row _ same) = subst EndsWell same tt
+
+-- No other trap has a word.
+trap-ends : {image : Image} {address : ℕ} (status : Status) → IsThere image address (trap status) → IsItsEnd status
+trap-ends Status.panicked _ = tt
+trap-ends Status.overflowed _ = tt
+trap-ends (Status.exited _) _ = tt
+trap-ends Status.running there = absurd (omega (there.has_words))
+trap-ends Status.deadlocked there = absurd (omega (there.has_words))
+trap-ends Status.crashed there = absurd (omega (there.has_words))
+
+ends-well : (image : Image) (s : Registers) (piece : Piece) {service : Service}
+    → service_of image piece s ≡ some service
+    → IsThere image s.pc piece
+    → EndsWell service
+ends-well image s (call number) is _ = elim (which image s number is) [
+  | inl own ↦ own-ends own
+  | inr asked ↦ asked-ends asked
+]
+ends-well _ _ (trap status) is there = subst EndsWell (some-injective _ _ is) (trap-ends status there)
+
+shown-lost : (p : Process) → p.activity ≡ Activity.undefined → shown_as p ≡ Status.crashed
+shown-lost _ is = rw is refl
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host inner p) where
+  abbrev pub quiet : IsQuiet host inner
+  quiet = record { goes_on = it.goes_on; drained = it.drained }
+
+  has-status : (now : Middle (processor_of arm64_program abi)) (status : Status) → IsItsEnd status → now.ended ≡ some status
+      → HasStatus now status
+  has-status _ Status.panicked _ is = is
+  has-status _ Status.overflowed _ is = is
+  has-status _ (Status.exited _) _ is = is
+  has-status _ Status.running never _ = absurd never
+  has-status _ Status.deadlocked never _ = absurd never
+  has-status _ Status.crashed never _ = absurd never
+
+  pub sleeps : {address expected : ℕ} {r : Process}
+      → IsSound host inner 0
+      → inner.tasks 0 ≡ in_kernel p.registers (waits address expected none) entered
+      → load 4 address p.bytes ≡ expected
+      → r ≡ record p { registers = r.registers; activity = Activity.stuck }
+      → Follows host inner r
+  sleeps {address} {expected} {r} sound at word same =
+      let known : (a : ℕ) → address ≤ a → a < address + 4 → is_known host inner a ≡ true = λ a above below.
+            (sound.futex a (ap (λ task. is_waiting_on task a) at ∙ in-part address 4 a above below)).is_mapped in
+      let holds : word_at inner.memory.ram address ≡ expected =
+            word-of inner.memory.ram p.bytes address (λ a above below. it.bytes a (known a above below)) it.holds.are_bytes
+            ∙ word in
+      let there = falls-asleep host inner p.registers address expected quiet at holds in
+      let next = there.next in
+      let alone : (n : ℕ) → next.tasks (suc n) ≡ Task.absent = λ n. there.others n ∙ it.alone n in
+      let all_stuck : (id : ThreadId) → is_stuck (next.tasks id) ≡ true = elim [
+            | zero ↦ ap is_stuck there.is_there
+            | suc n ↦ ap is_stuck (alone n)
+          ] in
+      let stands : Stands (record inner { tasks = next.tasks; memory = next.memory; trace = next.trace })
+              (record p { registers = r.registers; activity = Activity.stuck }) = record {
+            looks = record {
+              status = (it.goes_on, all_stuck);
+              trace = there.has_trace ∙ it.trace;
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            is_defined = λ never. false≢true (ap is_undefined never);
+            is_alive = it.is_alive;
+            alone = alone;
+            drained = there.drained;
+            waits = λ may_hang _. rw (it.goes_on, there.is_there) refl;
+          } in
+      (next, there.labels, there.steps,
+        goes-inside (subst⁻¹ (λ now. Stands now r) there.rest (subst⁻¹ (Stands _) same stands))
+          λ q step alive.
+            absurd (false≢true (sym alive ∙ stuck-is-killed (ap (λ (x : Process). x.activity) same) step)))
+
+  pub ends : {piece : Piece} {status : Status} {r : Process}
+      → service_of host.image piece p.registers ≡ some (ends_process status)
+      → IsThere host.image p.registers.pc piece
+      → inner.tasks 0 ≡ in_kernel p.registers (ends_process status) entered
+      → r ≡ record p { registers = r.registers; activity = r.activity }
+      → shown_as r ≡ status
+      → ((q : Process) → Step r q → ⊥)
+      → Follows host inner r
+  ends {piece} {status} {r} is_service there at same shown no_step =
+      let well : IsItsEnd status = ends-well host.image p.registers piece is_service there in
+      let (next, labels, steps, shape, others) = ends-there host inner p.registers status quiet at in
+      let end : Process = record p { registers = r.registers; activity = r.activity } in
+      let shown_end : shown_as end ≡ status = sym (ap shown_as same) ∙ shown in
+      let last : Middle (processor_of arm64_program abi) = record inner { tasks = next.tasks; ended = some status } in
+      let stands : Stands last end = record {
+            looks = record {
+              status = subst⁻¹ (HasStatus last) shown_end (has-status last status well refl);
+              trace = it.trace;
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            is_defined = λ lost. subst IsItsEnd (sym shown_end ∙ shown-lost end lost) well;
+            is_alive = it.is_alive;
+            alone = λ n. others n ∙ it.alone n;
+            drained = it.drained;
+            waits = λ _ _. refl;
+          } in
+      (next, labels, steps,
+        goes-inside (subst⁻¹ (λ now. Stands now r) shape (subst⁻¹ (Stands last) same stands))
+          λ q step _. absurd (no_step q step))

@@ -1,0 +1,182 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From a run through a piece, as E's `Goes` has it, to a step of the relation. Threads' machine enters its kernel at the piece's
+-- first step. Its other steps come where the process shows something, or where the piece ends.
+--
+-- It goes as macOS's `join/lemmas/Through.antt`.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use Activity, Process, Step
+from Prim.Native.Nat use suc, ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Beside, Stands
+from Rattle.linux_join.specs.Lemmas.Agreeing use at-phase
+from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
+from Rattle.linux_join.specs.Pieces use IsLinux
+from Rattle.linux_join.specs.Relation use Agrees, Matches, is_known
+from Rattle.linux_kernel.specs.Kernel use Resumes, ResumesFrom, call
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_serving.specs.Serving use Goes, Holds
+from RattleDenotation.Platform use Event
+from RattleIntegers.Integer use ℤ
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered
+from RattleThreads.Kernel use Kernel, Service
+from RattleThreads.Machine use
+    Host, Label, Process as Middle, ProcessStep, Task, UserStep, answered, in_kernel, ready, with_task
+from RattleThreads.Runs use ProcessSteps
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub is_undefined : Activity → Bool
+is_undefined = elim [ Activity.undefined ↦ true | _ ↦ false ]
+
+-- Threads' machine takes some steps, or none, and stands beside the process.
+abbrev pub Follows : {abi : Abi arm64_program} → Host (processor_of arm64_program abi)
+    → Middle (processor_of arm64_program abi) → Process → Type 0
+Follows {abi} host now q =
+    (next : Middle (processor_of arm64_program abi)) × (labels : List Label) × ProcessSteps host now labels next
+    × Beside host (Matches host) next q
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
+  pub goes-inside : {now : Middle (processor_of arm64_program abi)} {p : Process}
+      → Stands now p
+      → ((q : Process) → Step p q → q.killed ≡ false → Follows host now q)
+      → Beside host (Matches host) now p
+  goes-inside stands rest =
+      Beside.inside stands (λ q step alive. (rest q step alive).0) (λ q step alive. (rest q step alive).1)
+        (λ q step alive. (rest q step alive).2) (λ q step alive. (rest q step alive).3)
+
+  pub then-goes : {one two : Middle (processor_of arm64_program abi)} {labels : List Label} {q : Process}
+      → ProcessSteps host one labels two
+      → Follows host two q
+      → Follows host one q
+  then-goes {labels = labels} steps (next, more, rest, beside) = (next, labels ++ more, steps-append steps rest, beside)
+
+  -- Threads' machine waits in `inner` until the process has come to `Then`, and goes on from there.
+  pub through : {inner : Middle (processor_of arm64_program abi)} {Along Then : Process → Type 0}
+      → ((f : Process) → Along f → Stands inner f)
+      → ((f : Process) → Then f → f.killed ≡ false → Follows host inner f)
+      → {q : Process}
+      → Goes Along Then q
+      → q.killed ≡ false
+      → Follows host inner q
+  through _ ends (Goes.arrives {p} there) alive = ends p there alive
+  through _ _ (Goes.is_killed dead) alive = absurd (false≢true (sym alive ∙ dead))
+  through {inner} stands ends (Goes.goes_on {p} along _ rest) _ =
+      (inner, [], ProcessSteps.stays,
+        goes-inside (stands p along) λ q step alive. through stands ends (rest q step) alive)
+
+  -- ## What changes on the way
+
+  mod _ {now : Middle (processor_of arm64_program abi)} {p : Process} (it : Agrees host now p)
+      (tasks : ThreadId → Task (processor_of arm64_program abi)) (memory : Buffered) (trace : List Event)
+      (alone : (n : ℕ) → tasks (suc n) ≡ Task.absent) (drained : (id : ThreadId) → memory.buffers id ≡ [])
+      (registers : Registers) (bytes : Bytes) {shown : List Event} (same_trace : trace ≡ shown) where
+    -- They still agree, if they do on the bytes and the process still holds the image.
+    pub agrees-told : (activity : Activity)
+        → ((a : ℕ) → is_known host now a ≡ true → memory.ram a ≡ bytes a)
+        → Holds host.image (record p { registers = registers; bytes = bytes; activity = activity; trace = shown })
+        → Agrees host (record now { tasks = tasks; memory = memory; trace = trace })
+            (record p { registers = registers; bytes = bytes; activity = activity; trace = shown })
+    agrees-told _ same holds = record {
+      alone = alone;
+      drained = drained;
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = same_trace;
+      ledger = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      bytes = same;
+      readable = it.readable;
+      writable = it.writable;
+      writable_loaded = it.writable_loaded;
+      low = it.low;
+      loaded_stays = it.loaded_stays;
+      can_unmap = it.can_unmap;
+      leaving = it.leaving;
+      holds = holds;
+      image_is_loaded = it.image_is_loaded;
+      unclaimed = λ before.
+          let own = it.unclaimed before in
+          record {
+            floor = own.floor;
+            top = own.top;
+            sp = own.sp;
+            can = record {
+              has_pages = own.can.has_pages;
+              is_high = own.can.is_high;
+              is_low = own.can.is_low;
+              is_free = own.can.is_free;
+              is_stack = own.can.is_stack;
+            };
+            is_room = own.is_room;
+            is_in_stack = own.is_in_stack;
+            nothing_yet = own.nothing_yet;
+            is_elsewhere = own.is_elsewhere;
+          };
+      ignores_pipes = it.ignores_pipes;
+      limit = it.limit;
+    }
+
+    -- While it runs, nobody sees its registers or its memory.
+    pub shows-running : Stands (record now { tasks = tasks; memory = memory; trace = trace })
+        (record p { registers = registers; bytes = bytes; activity = Activity.running; trace = shown })
+    shows-running = record {
+      looks = record {
+        status = it.goes_on;
+        trace = same_trace;
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      is_defined = λ never. false≢true (ap is_undefined never);
+      is_alive = it.is_alive;
+      alone = alone;
+      drained = drained;
+      waits = λ _ never. absurd never;
+    }
+
+  -- Only registers have changed.
+  pub on-the-way : {now : Middle (processor_of arm64_program abi)} {r f : Process}
+      → Agrees host now r
+      → r.activity ≡ Activity.running
+      → f ≡ record r { registers = f.registers }
+      → Stands now f
+  on-the-way {now} {r} {f} it is_running only =
+      subst⁻¹ (Stands now)
+        (only ∙ ap (λ (activity : Activity). record r { registers = f.registers; activity = activity }) is_running)
+        (shows-running it now.tasks now.memory now.trace it.alone it.drained f.registers r.bytes it.trace)
+
+  -- ## Back to the program
+
+  -- What `Resumes` says of the piece is what threads' machine asks of its kernel.
+  pub resumes-by : {before after : Registers} {number : ℕ} {result : ℤ}
+      → IsLinux host
+      → pieces_in host.image before.pc ≡ some (call number)
+      → Resumes (call number) before result after
+      → host.kernel.Resumes before result after
+  resumes-by {before} {after} {number} {result} is_linux is_piece resumes =
+      subst⁻¹ (λ (kernel : Kernel (processor_of arm64_program abi)). kernel.Resumes before result after) is_linux.kernel
+        (subst⁻¹ (λ there. ResumesFrom there before result after) is_piece resumes)
+
+  pub comes-back : {now : Middle (processor_of arm64_program abi)} {before : Registers} {service : Service} {result : ℤ}
+      (f : Process)
+      → now.tasks 0 ≡ in_kernel before service (answered result)
+      → host.kernel.Resumes before result f.registers
+      → f.activity ≡ Activity.running
+      → Agrees host now f
+      → Follows host now f
+  comes-back {now} f at resumes is_running it =
+      let task = ready f.registers in
+      (with_task now 0 task, Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 it.goes_on (ProcessStep.by_user at (UserStep.resumes resumes)) ProcessSteps.stays,
+        Beside.matched (record { ready = refl; is_running = is_running; agrees = at-phase it task }))

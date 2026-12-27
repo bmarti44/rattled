@@ -1,0 +1,316 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call that asks the world.** Threads' machine asks where the process does, and with the same request, since both find the
+-- same transfer and the same bytes. It takes the reply where the process has it, and then both have the same bytes again.
+
+from LinuxProcess.Process use Activity, MayReply, Process
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Stands
+from Rattle.linux_join.specs.Lemmas.Ending use quiet
+from Rattle.linux_join.specs.Lemmas.Known use writable-known
+from Rattle.linux_join.specs.Lemmas.Machine use asks-there, copies-there, is-replied
+from Rattle.linux_join.specs.Lemmas.Pages use or-left, or-right
+from Rattle.linux_join.specs.Lemmas.Permitting use reads-known, seen-through, writes-known
+from Rattle.linux_join.specs.Lemmas.Rows use requests-have-rows
+from Rattle.linux_join.specs.Lemmas.Through use
+    Follows, agrees-told, comes-back, goes-inside, is_undefined, resumes-by, shows-running, then-goes, through
+from Rattle.linux_join.specs.Machine use IsQuiet, Reaches
+from Rattle.linux_join.specs.Pieces use IsLinux
+from Rattle.linux_join.specs.Relation use Agrees, is_known
+from Rattle.linux_kernel.specs.Kernel use IsThere, call, service_of
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
+from Rattle.linux_serving.specs.Lemmas.Fills use filled-bytes, filled_with-outside
+from Rattle.linux_serving.specs.Lemmas.Replying use takes-the-reply
+from Rattle.linux_serving.specs.Serving use Asks, CanLend, Holds, IsReplied, WordsRun
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleLinux.SystemCalls use linux_calls
+from RattleThreads.Kernel use
+    Transfer, bytes_in, filled_with, finds_transfer, found_in, in_lent, in_ranges, request_for, sent_from,
+    transfers
+from RattleThreads.Machine use Host, Process as Middle, Task, answered, asking, copying, entered, in_kernel
+from RattleThreads.Runs use IsSound, may_stay, service_of as task_service
+from native.List use get_or, length
+from std.Bool use cond, false, false≢true, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+use std.Option
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The same bytes
+
+bytes-same : (one other : ℕ → ℕ) (start size : ℕ)
+    → ((a : ℕ) → start ≤ a → a < start + size → one a ≡ other a)
+    → bytes_in one start size ≡ bytes_in other start size
+bytes-same _ _ _ zero _ = refl
+bytes-same one other start (suc size) same = λ i.
+    same start omega omega i
+    ∷ bytes-same one other (suc start) size (λ a above below. same a (omega (above)) (omega (below))) i
+
+parts-same : (one other : ℕ → ℕ) (parts : List Range)
+    → ((a : ℕ) → in_ranges parts a ≡ true → one a ≡ other a)
+    → map (λ (part : Range). bytes_in one part.start part.size) parts
+      ≡ map (λ (part : Range). bytes_in other part.start part.size) parts
+parts-same _ _ [] _ = refl
+parts-same one other (part ∷ rest) same = λ i.
+    bytes-same one other part.start part.size
+      (λ a above below. same a (or-left (in_range part a) (in_ranges rest a) (in-part part.start part.size a above below))) i
+    ∷ parts-same one other rest (λ a inside. same a (or-right (in_range part a) (in_ranges rest a) inside)) i
+
+-- What a reply leaves at an address depends on nothing else that was there.
+filled-same : (parts : List Range) (received : List (List ℕ)) (one other : ℕ → ℕ) (a : ℕ)
+    → one a ≡ other a
+    → filled_with parts received one a ≡ filled_with parts received other a
+filled-same [] _ _ _ _ same = same
+filled-same (_ ∷ _) [] _ _ _ same = same
+filled-same (part ∷ parts) (first ∷ rest) one other a same =
+    filled-same parts rest
+      (λ a. cond (in_range (range part.start (length first)) a) (get_or first (a - part.start) 0) (one a))
+      (λ a. cond (in_range (range part.start (length first)) a) (get_or first (a - part.start) 0) (other a)) a
+      (ap (λ old. cond (in_range (range part.start (length first)) a) (get_or first (a - part.start) 0) old) same)
+
+-- ## What the world may reply
+
+may-allows : (request : SystemRequest) (trace : List Event) (reply : Exchange) (its_call : SystemCall)
+    → linux_calls request.name ≡ some its_call
+    → its_call.accepts request.sent ≡ true
+    → MayReply request trace reply
+    → its_call.allows trace reply ≡ true
+may-allows _ _ _ _ is_call accepts may = rw (is_call, accepts) at may
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
+    {p : Process} (is_linux : IsLinux host) (words : WordsRun host.image) (sound : IsSound host inner 0)
+    (it : Agrees host inner p) {number : ℕ} {find : (ℕ → ℕ) → Option Transfer}
+    (is_piece : pieces_in host.image p.registers.pc ≡ some (call number))
+    (is_service : service_of host.image (call number) p.registers ≡ some (finds_transfer find))
+    (is_asked : host.kernel.service_at p.registers ≡ some (finds_transfer find))
+    (at : inner.tasks 0 ≡ in_kernel p.registers (found_in inner.memory.ram (finds_transfer find)) entered)
+    (lends : CanLend p find) where
+  abbrev asked_for : Transfer
+  asked_for = lends.transfer
+
+  own : Transfer
+  own =
+      Option.get_or (find inner.memory.ram)
+        (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none })
+
+  abbrev ram : ℕ → ℕ
+  ram = inner.memory.ram
+
+  -- ## The same request
+
+  same-own : own ≡ asked_for
+  unfolding own
+  same-own =
+      let own_at : inner.tasks 0 ≡ in_kernel p.registers (transfers own) entered = at in
+      let found : find p.bytes ≡ some own = sound.is_found p.registers own find own_at is_asked p.bytes λ a inside.
+            sym (it.bytes a (reads-known sound it {service = transfers own} own_at a inside))
+            ∙ sym (seen-through (inner.memory.buffers 0) ram a (it.drained 0)) in
+      some-injective _ _ (sym found ∙ lends.is_found)
+
+  is-there : inner.tasks 0 ≡ in_kernel p.registers (transfers asked_for) entered
+  unfolding own
+  is-there = at ∙ ap (λ (own : Transfer). in_kernel p.registers (transfers own) entered) same-own
+
+  sent-known : (a : ℕ) → in_ranges asked_for.sent a ≡ true → is_known host inner a ≡ true
+  sent-known = reads-known sound it {service = transfers asked_for} is-there
+
+  filled-known : (a : ℕ) → in_ranges asked_for.filled a ≡ true → is_known host inner a ≡ true
+  filled-known a inside =
+      writable-known it a
+        (writes-known sound it {service = transfers asked_for} is-there a (or-right (in_lent asked_for.lent a) _ inside))
+
+  abbrev sent : List (List ℕ)
+  sent = sent_from ram asked_for
+
+  same-request : request_for asked_for sent ≡ request_for asked_for (sent_from p.bytes asked_for)
+  same-request =
+      ap (request_for asked_for) (parts-same ram p.bytes asked_for.sent λ a inside. it.bytes a (sent-known a inside))
+
+  -- ## Threads' machine asks
+
+  one : Reaches host inner p.registers (transfers asked_for) (asking sent) ram
+      (inner.trace ++ [ Event.requested 0 (request_for asked_for sent) ])
+  one = asks-there host inner p.registers asked_for (quiet it) is-there
+
+  one-quiet : IsQuiet host one.next
+  one-quiet = record {
+    goes_on = ap (λ (now : Middle (processor_of arm64_program abi)). now.ended) one.rest ∙ it.goes_on;
+    drained = one.drained;
+  }
+
+  one-alone : (n : ℕ) → one.next.tasks (suc n) ≡ Task.absent
+  one-alone n = one.others n ∙ it.alone n
+
+  mod _ {w : Process} (asks : Asks words number p asked_for w) where
+    abbrev shown : List Event
+    shown = p.trace ++ [ Event.requested 0 asks.asked.request ]
+
+    one-request : request_for asked_for sent ≡ asks.asked.request
+    one-request = same-request ∙ sym asks.is_request
+
+    one-trace : one.next.trace ≡ shown
+    one-trace = one.has_trace ∙ (λ i. it.trace i ++ [ Event.requested 0 (one-request i) ])
+
+    abbrev waiting : Process
+    waiting = record p { registers = asks.now; activity = Activity.calling asks.asked; trace = shown }
+
+    -- Both wait for the reply to the same call.
+    one-stands : Stands one.next w
+    one-stands =
+        let stands : Stands
+                (record inner { tasks = one.next.tasks; memory = one.next.memory; trace = one.next.trace }) waiting = record {
+              looks = record {
+                status = it.goes_on;
+                trace = one-trace;
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              };
+              is_defined = λ never. false≢true (ap is_undefined never);
+              is_alive = it.is_alive;
+              alone = one-alone;
+              drained = one.drained;
+              waits = λ may_hang hangs. or-right (is_some inner.ended) _
+                  (ap (may_stay may_hang) one.is_there
+                    ∙ ap (λ (request : SystemRequest). may_hang request.name request.arguments) one-request ∙ hangs);
+            } in
+        subst⁻¹ (λ now. Stands now w) one.rest (subst⁻¹ (Stands _) asks.is_after stands)
+
+    -- ## It takes the reply
+
+    mod _ {q : Process} (replied : IsReplied words number p asked_for w q) where
+      abbrev reply : Exchange
+      reply = replied.reply
+
+      abbrev wanted : ℕ → ℕ
+      wanted = filled_with asked_for.filled reply.received one.next.memory.ram
+
+      w-trace : w.trace ≡ shown
+      w-trace = ap (λ (x : Process). x.trace) asks.is_after
+
+      two : Reaches host one.next p.registers (transfers asked_for) (copying wanted reply.result) one.next.memory.ram
+          (one.next.trace ++ [ Event.replied 0 reply ])
+      two =
+          let (its_call, is_call, accepts) =
+            requests-have-rows host.image (call number) p.registers find p.bytes asked_for is_service lends.is_found in
+          let allowed : its_call.allows w.trace reply ≡ true =
+            may-allows reply.request w.trace reply its_call
+              (ap (λ (request : SystemRequest). linux_calls request.name) replied.is_its_reply ∙ is_call)
+              (ap (λ (request : SystemRequest). its_call.accepts request.sent) replied.is_its_reply ∙ accepts)
+              replied.is_allowed in
+          is-replied host one.next p.registers asked_for sent reply its_call one-quiet one.is_there
+            (replied.is_its_reply ∙ sym same-request)
+            (ap (λ calls. calls asked_for.name) is_linux.calls ∙ is_call)
+            (subst (λ (trace : List Event). its_call.allows trace reply ≡ true) (w-trace ∙ sym one-trace) allowed)
+            replied.result_fits replied.fits
+
+      two-quiet : IsQuiet host two.next
+      two-quiet = record {
+        goes_on = ap (λ (now : Middle (processor_of arm64_program abi)). now.ended) two.rest ∙ one-quiet.goes_on;
+        drained = two.drained;
+      }
+
+      -- Where the program may look, both have the same bytes.
+      wanted-same : (a : ℕ) → is_known host inner a ≡ true
+          → wanted a ≡ filled_with asked_for.filled reply.received p.bytes a
+      wanted-same a known =
+          filled-same asked_for.filled reply.received one.next.memory.ram p.bytes a (one.has_ram a ∙ it.bytes a known)
+
+      three : Reaches host two.next p.registers (transfers asked_for) (answered reply.result) wanted two.next.trace
+      three =
+          copies-there host two.next p.registers asked_for wanted reply.result two-quiet two.is_there
+            (λ a inside.
+              subst⁻¹ (λ (byte : ℕ). byte < 256) (wanted-same a (filled-known a inside))
+                (filled-bytes asked_for.filled reply.received p.bytes replied.fits it.holds.are_bytes a))
+            (λ a outside.
+              filled_with-outside asked_for.filled reply.received one.next.memory.ram a replied.fits outside
+              ∙ sym (two.has_ram a))
+
+      abbrev last : Middle (processor_of arm64_program abi)
+      last = three.next
+
+      abbrev all_shown : List Event
+      all_shown = shown ++ [ Event.replied 0 reply ]
+
+      last-is : last ≡ record inner { tasks = last.tasks; memory = last.memory; trace = last.trace }
+      last-is =
+          three.rest
+          ∙ ap
+              (λ (now : Middle (processor_of arm64_program abi)).
+                record now { tasks = last.tasks; memory = last.memory; trace = last.trace })
+              (two.rest
+                ∙ ap
+                    (λ (now : Middle (processor_of arm64_program abi)).
+                      record now { tasks = two.next.tasks; memory = two.next.memory; trace = two.next.trace })
+                    one.rest)
+
+      last-trace : last.trace ≡ all_shown
+      last-trace =
+          three.has_trace ∙ two.has_trace ∙ ap (λ (trace : List Event). trace ++ [ Event.replied 0 reply ]) one-trace
+
+      last-alone : (n : ℕ) → last.tasks (suc n) ≡ Task.absent
+      last-alone n = three.others n ∙ two.others n ∙ one-alone n
+
+      -- What the process is while the piece goes on, and at its end.
+      abbrev replied_with : Process → Process
+      replied_with f = record p {
+        registers = f.registers;
+        bytes = f.bytes;
+        activity = Activity.running;
+        trace = all_shown;
+      }
+
+      is-replied-with : (f : Process) → f ≡ record q { registers = f.registers; bytes = f.bytes } → f ≡ replied_with f
+      is-replied-with f only =
+          only
+          ∙ ap (λ (x : Process). record x { registers = f.registers; bytes = f.bytes }) replied.shows
+          ∙ ap
+              (λ (x : Process). record x {
+                registers = f.registers;
+                bytes = f.bytes;
+                activity = Activity.running;
+                trace = x.trace ++ [ Event.replied 0 reply ];
+              })
+              asks.is_after
+
+      replies : q.killed ≡ false → Follows host one.next q
+      replies alive =
+          then-goes two.steps (then-goes three.steps
+            (through
+              (λ f only.
+                subst⁻¹ (λ now. Stands now f) last-is
+                  (subst⁻¹ (Stands _) (is-replied-with f only.same)
+                    (shows-running it last.tasks last.memory last.trace last-alone three.drained f.registers f.bytes last-trace)))
+              (λ f (only, holds_f, filled, resumes) _.
+                let is_f = is-replied-with f only.same in
+                let agrees : Agrees host last f =
+                  subst⁻¹ (λ now. Agrees host now f) last-is
+                    (subst⁻¹ (Agrees host _) is_f
+                      (agrees-told it last.tasks last.memory last.trace last-alone three.drained f.registers f.bytes last-trace
+                        Activity.running
+                        (λ a known. three.has_ram a ∙ wanted-same a known ∙ sym (filled a))
+                        (subst (Holds host.image) is_f holds_f))) in
+                comes-back f three.is_there (resumes-by is_linux is_piece resumes)
+                  (ap (λ (x : Process). x.activity) is_f) agrees)
+              replied.goes_on alive))
+
+    -- **The whole call,** from where the process asks.
+    pub asks-world : ORDERS_LOADS ≡ false → IsThere host.image p.registers.pc (call number) → Follows host inner w
+    asks-world plainly there =
+        (one.next, one.labels, one.steps,
+          goes-inside one-stands λ q step alive.
+            elim (takes-the-reply words plainly p w q number find it.holds there is_service lends asks step) [
+              | inl dead ↦ absurd (false≢true (sym alive ∙ dead))
+              | inr (inl breaks) ↦
+                  absurd (false≢true (sym breaks
+                    ∙ it.ignores_pipes (sound.is_set_up asked_for (ap task_service is-there))))
+              | inr (inr replied) ↦ replies replied alive
+            ])

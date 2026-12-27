@@ -3,6 +3,9 @@
 
 //! That a process of ARM64 Linux does what the machine with threads allows, so what MIR allows.
 //!
-//! **It isn't proved yet.** `specs/` has the statements, and `lemmas/` the proofs that are there so far.
+//! **It says nothing about a program yet, even if its test passes.** `programs-run` in `lemmas/Whole.antt` takes `IsLow`, which is
+//! false: threads' machine knows only memory below 2^47, and Linux gives memory up to 2^48. It also takes `IsGiven`, which
+//! nothing gives yet for a linked file. `PREMISES.md` lists each part. Until then the crate stays out of
+//! `//targets/aarch64-linux:proofs`.
 
 #![total]
