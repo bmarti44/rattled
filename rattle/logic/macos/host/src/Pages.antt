@@ -1,0 +1,115 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Proofs` proves of a call for `x86_64` holds with pages of any size too, since no signature is about pages. Its
+-- definitions take the whole target, though, so each that stops at a variable needs its cases here.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RattleDenotation.Platform use Buffer, SystemCall
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Target use Target, x86_64
+from RattleSpecs.SystemCalls use
+    Argument, Attribute, CallSignature, HasAddress, HasCallAs, HoldsAttribute, IsHeader, IsList,
+    LoadsList, Message, Position, at_cursor, at_offset, filling_items, filling_none, first_operands,
+    fixed_size, last_operands, operands_of, option_operands, sending_items, sending_none,
+    sending_string, starts_process, takes_attribute, takes_buffers, takes_header, with_flags
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ (page : ℕ) where
+  abbrev paged : Target
+  paged = record x86_64 { page_size = page }
+
+  same_first : (arguments : List Argument)
+      → first_operands paged arguments ≡ first_operands x86_64 arguments
+  same_first [] = refl
+  same_first (sending_items (fixed_size _) _ _ ∷ rest) = rw (same_first rest) refl
+  same_first (filling_items (fixed_size _) _ _ _ ∷ rest) = rw (same_first rest) refl
+  same_first (sending_none (fixed_size _) ∷ rest) = rw (same_first rest) refl
+  same_first (filling_none (fixed_size _) ∷ rest) = rw (same_first rest) refl
+  same_first (_ ∷ rest) = rw (same_first rest) refl
+
+  same_last : (arguments : List Argument)
+      → last_operands paged arguments ≡ last_operands x86_64 arguments
+  same_last [] = refl
+  same_last (sending_string _ _ ∷ rest) = rw (same_last rest) refl
+  same_last (_ ∷ rest) = rw (same_last rest) refl
+
+  same_operands : (arguments : List Argument)
+      → operands_of paged arguments ≡ operands_of x86_64 arguments
+  same_operands arguments = rw (same_first arguments, same_last arguments) refl
+
+  same_options : (position : Position) (offset flags : ℕ)
+      → option_operands paged position offset flags ≡ option_operands x86_64 position offset flags
+  same_options at_cursor _ _ = refl
+  same_options at_offset _ _ = refl
+  same_options with_flags _ _ = refl
+
+  as_list : (buffers : List Buffer) (bytes : Bytes)
+      → IsList paged buffers bytes
+      → IsList x86_64 buffers bytes
+  as_list [] _ it = it
+  as_list (_ ∷ rest) _ it = (it.0, it.1, it.2, as_list rest _ it.3)
+
+  as_address : (address : Option Buffer) (bytes : Bytes)
+      → HasAddress paged bytes address
+      → HasAddress x86_64 bytes address
+  as_address none _ it = it
+  as_address (some _) _ it = it
+
+  as_header : (message : Message) (bytes : Bytes)
+      → IsHeader paged message bytes
+      → IsHeader x86_64 message bytes
+  as_header message bytes it = record {
+    address = as_address message.address bytes it.address;
+    list = it.list;
+    count = it.count;
+    control = it.control;
+    control_size = it.control_size;
+  }
+
+  as_attribute : (attribute : Attribute) (header : Bytes)
+      → HoldsAttribute paged attribute header
+      → HoldsAttribute x86_64 attribute header
+  as_attribute _ _ it = record { start = it.start; size = it.size; flags = it.flags }
+
+  loads_too : (row : SystemCall) (signature : CallSignature)
+      → LoadsList x86_64 row signature
+      → LoadsList paged row signature
+  loads_too _ (takes_buffers _ position) it = λ descriptor start buffers offset flags are_options.
+      let found = it descriptor start buffers offset flags are_options in
+      rw (same_options position offset flags)
+        (found.0,
+          λ header.
+            let listed = found.1 header in
+            (listed.0, λ bytes is_list. listed.1 bytes (as_list buffers bytes is_list)))
+  loads_too _ (takes_header _ _) it = λ descriptor start flags message.
+      let found = it descriptor start flags message in
+      (found.0,
+        λ header is_header.
+          let listed = found.1 header (as_header message header is_header) in
+          (listed.0, λ bytes is_list. listed.1 bytes (as_list message.buffers bytes is_list)))
+  loads_too _ (takes_attribute _) it = λ attribute start header is_attribute holds.
+      it attribute start header is_attribute (as_attribute attribute header holds)
+  loads_too _ starts_process it = it
+  loads_too _ _ it = it
+
+  pub with_pages :
+      {reports : Bool} {table : String → Option SystemCall} {name : String} {signature : CallSignature}
+      → HasCallAs reports x86_64 table name signature
+      → HasCallAs reports (record x86_64 { page_size = page }) table name signature
+  with_pages {signature = signature} it = record {
+    row = it.row;
+    listed = it.listed;
+    kind = it.kind;
+    loads = loads_too it.row signature it.loads;
+    has_footprint = λ arguments are may_lend is_defined header list.
+        ap (it.row.footprint header list) (same_operands arguments)
+        ∙ it.has_footprint arguments are may_lend is_defined header list;
+    accepts = it.accepts;
+    stops = it.stops;
+    answers = it.answers;
+  }

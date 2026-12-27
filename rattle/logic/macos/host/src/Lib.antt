@@ -2,4 +2,5 @@
 -- Changed by the Rattled project: the host itself comes with macOS's target.
 
 pub mod Agrees
+pub mod Pages
 pub mod Proofs
