@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the bounds on code are the processor's, and copying the strings has a contract
-// for its code.
+// Changed by the Rattled project: the bounds on code are the processor's, copying the strings has a contract for its
+// code, and macOS has another place for the copy.
 
 //! The program's arguments and environment, which stay where Linux left them on the first stack.
 //! MIR finds them through a static.
@@ -70,6 +70,15 @@ pub fn copy_strings(asm: &mut Assembler)
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.refer(JumpIf(Condition::Less), Symbol::Runtime(Runtime::Overflow));
 
+    fill_copy(asm);
+}
+
+/// The copy's place is at `rax`, where memory is zero. Its list takes the first `r12` bytes. `rbx` and `r13` have what
+/// [`copy_strings`] says.
+pub fn fill_copy(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.FillsCopy }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
     asm.emit(Mov(R9, Reg(Rax)));
     asm.emit(Mov(R11, Reg(Rax)));
     asm.emit(Alu(Add, Rax, Reg(R12)));
@@ -90,7 +99,7 @@ pub fn copy_strings(asm: &mut Assembler)
 /// Moves `rdi` to the null that ends the list after it. It adds to `r11` the size of the list, and
 /// to `rsi` the size of its strings with their zeros. If it `copies`, it stores each byte at `rsi`
 /// first, and makes a new list at `r11`, where memory is zero.
-fn pass_list(asm: &mut Assembler, copies: bool)
+pub fn pass_list(asm: &mut Assembler, copies: bool)
     ensures appends { Appends asm.old asm.new (spec.PassesList copies) }
     ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {

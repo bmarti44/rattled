@@ -25,6 +25,8 @@ fn main() -> u8 {
             }
             println!("{}", env::var("RATTLED_TEST").unwrap_or_default());
         }
+        "inputs" => add_inputs(arguments),
+        "lists" => count_lists(),
         "status" => return 7,
         "memory" => println!("{}", fill()),
         "panic" => panic!("as asked"),
@@ -33,6 +35,49 @@ fn main() -> u8 {
         _ => println!("Hello from Rattled"),
     }
     0
+}
+
+/// Says how many addresses are in the list of variables, and whether the list of arguments begins where it should. Both
+/// lists lie just before the first string, and a null ends each one. It counts to the nulls, as C would.
+#[allow(unproved_code)]
+fn count_lists() {
+    let first = env::args().next_bytes().unwrap().as_ptr();
+    let end = first as *const *const u8;
+    if !unsafe { *end.sub(1) }.is_null() {
+        return println!("no null after the variables");
+    }
+    let mut variables = 0;
+    while !unsafe { *end.sub(variables + 2) }.is_null() {
+        variables += 1;
+    }
+    let start = end.wrapping_sub(variables + 2 + env::args().count());
+    println!("{variables} {}", unsafe { *start } == first);
+}
+
+/// Says how many arguments there are, and how many of the variables V0, V1 and so on, each with a sum over all their
+/// bytes.
+fn add_inputs(arguments: env::Args) {
+    let (mut count, mut sum) = (0, 0);
+    for argument in arguments {
+        count += 1;
+        sum = add_text(sum, &argument);
+    }
+    println!("{count} {sum}");
+
+    (count, sum) = (0, 0);
+    while let Ok(value) = env::var(format!("V{count}")) {
+        count += 1;
+        sum = add_text(sum, &value);
+    }
+    println!("{count} {sum}");
+}
+
+fn add_text(sum: u64, text: &str) -> u64 {
+    text.bytes().fold(sum, add_byte).wrapping_mul(31).wrapping_add(1)
+}
+
+fn add_byte(sum: u64, byte: u8) -> u64 {
+    sum.wrapping_mul(31).wrapping_add(byte as u64)
 }
 
 /// Grows a vector byte by byte, twice, so that memory is mapped, moved and given back.

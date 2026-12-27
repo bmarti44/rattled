@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The first thread's stack, which is a part of the one that macOS gave it. This file is from roscopeco's port,
-//! but for the page between the two parts.
+//! but for the copy of the strings and the page between the two parts.
 //!
 //! macOS maps the whole stack before the process starts, as large as the soft `RLIMIT_STACK` then says. From its
-//! top down it has: what macOS put there; the room for libSystem's functions, below SP; a page that nobody can
-//! use; and the program's stack. So a function that needed more than its room would end the process, and couldn't
-//! reach the program's stack.
+//! top down it has: what macOS put there; our copy of the arguments and the environment; the room for libSystem's
+//! functions, below SP; a page that nobody can use; and the program's stack. So a function that needed more than its
+//! room would normally end the process, and not reach the program's stack. Only a frame larger than the page could step
+//! over it.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
@@ -19,11 +20,11 @@ use crate::kernel::{Answer, MPROTECT, PTHREAD_SELF, STACK_ADDRESS, STACK_SIZE, c
 use crate::linux::{self, SYS_GETRLIMIT};
 use crate::{Fills, at, inputs, pages, thread};
 use assembler::AluOp::{Add, Cmp, Sub};
-use assembler::Instruction::{Alu, Cmov, Lea, Mov, MovAbs};
-use assembler::Register::{R12, R13, Rax, Rcx, Rdi, Rdx, Rsi, Rsp};
+use assembler::Instruction::{Alu, Cmov, Lea, Mov, MovAbs, ShiftImm};
+use assembler::Register::{R11, R12, R13, R14, Rax, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Jump, JumpIf};
 use assembler::Source::{Imm, Mem, Reg};
-use assembler::{Assembler, Condition, Label};
+use assembler::{Assembler, Condition, Label, ShiftOp};
 use object::{Runtime, Symbol};
 
 /// The same as on Linux: about 21 TiB.
@@ -36,6 +37,16 @@ const PAGE_BYTES: i32 = 0x4000;
 
 const NO_RIGHTS: i32 = 0;
 
+/// What the stack has to have below the copy, at the least: the room for libSystem's functions, the page below that,
+/// and what rounding takes. [`claim_stack`] asks for more, so this refuses no program that it would let start.
+const LEAST_BYTES: i32 = 0x8000 + 2 * PAGE_BYTES + 16;
+
+/// `mov x0, sp`
+const FIND_COPY: &[u32] = &[0x9100_03E0];
+
+/// `str xzr, [sp, #-16]!`, `str xzr, [sp, #8]`. The first moves SP by two words and fills only the lower one.
+const PUSH_ZEROS: &[u32] = &[0xF81F_0FFF, 0xF900_07FF];
+
 /// libc starts no program here, since none may have foreign code yet.
 pub const GETAUXVAL: &str = "getauxval";
 
@@ -44,13 +55,70 @@ pub fn ask_for_top(_asm: &mut Assembler)
 {
 }
 
-/// Copies the arguments and the environment, and leaves their bounds for `record_bounds`. On macOS nothing says
-/// that the strings lie one after another, and other code of the process may change them.
+/// Copies the arguments and the environment to just below SP, moves SP below the copy, and leaves their bounds for
+/// `record_bounds`. On macOS nothing says that the strings lie one after another, and other code of the process may
+/// change them. A mapping for the copy would count as the program's own, which may ask for none.
+///
+/// `rbx` has the word before the list of arguments, and `r13` the list of variables. This leaves the stack's lowest
+/// address in `r14`. If the stack has too little room, the program says so and ends, before anything is copied.
 pub fn find_top(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.FindsTop }
-    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (3072 * SIZE_FACTOR) }
 {
-    inputs::copy_strings(asm);
+    find_stack(asm);
+    measure_strings(asm);
+    make_room(asm);
+    inputs::fill_copy(asm);
+}
+
+/// Puts the lowest address of the thread's stack in `r14`.
+fn find_stack(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.FindsStack }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    call_host(asm, PTHREAD_SELF, &[], Answer::Any);
+    asm.emit(Mov(Rdi, Reg(Rax)));
+    call_host(asm, STACK_ADDRESS, &[], Answer::Any);
+    asm.emit(Mov(R14, Reg(Rax)));
+    call_host(asm, STACK_SIZE, &[], Answer::Any);
+    asm.emit(Alu(Sub, R14, Reg(Rax)));
+}
+
+/// Puts in `r12` how many bytes the two lists take, and in `rsi` how many the copy does. macOS gives a program at most
+/// 2^20 bytes of these, so no sum wraps.
+fn measure_strings(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.MeasuresStrings }
+    ensures settles { SettlesWithin asm.old asm.new (768 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(Rsi, Imm(0)));
+    asm.emit(Mov(R11, Imm(0)));
+    asm.emit(Mov(Rdi, Reg(Rbx)));
+    inputs::pass_list(asm, false);
+    asm.emit(Lea(Rdi, at(R13, -8)));
+    inputs::pass_list(asm, false);
+    asm.emit(Mov(R12, Reg(R11)));
+    asm.emit(Alu(Add, Rsi, Reg(R12)));
+}
+
+/// Moves SP down by `rsi` bytes, rounded up to a multiple of 16, and leaves it in `rax` too. All that it passes is
+/// zero then, as the nulls that end the lists have to be. The proofs' model moves SP only with a store or a load.
+fn make_room(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.MakesRoom }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+{
+    raw(asm, FIND_COPY);
+    asm.emit(Lea(Rcx, at(R14, LEAST_BYTES)));
+    asm.emit(Alu(Add, Rcx, Reg(Rsi)));
+    asm.emit(Alu(Cmp, Rcx, Reg(Rax)));
+    asm.refer(JumpIf(Condition::Above), Symbol::Runtime(Runtime::Overflow));
+
+    asm.emit(Alu(Add, Rsi, Imm(15)));
+    asm.emit(ShiftImm(ShiftOp::Shr, Rsi, 4));
+    let next = asm.label_here();
+    raw(asm, PUSH_ZEROS);
+    asm.emit(Alu(Sub, Rsi, Imm(1)));
+    asm.jump(JumpIf(Condition::NotEqual), next);
+    raw(asm, FIND_COPY);
 }
 
 /// Picks the stacks' size, claims this thread's, and runs `main`.
@@ -102,19 +170,15 @@ fn pick_size(asm: &mut Assembler, default: u64)
     asm.emit(Cmov(Condition::Above, R12, R13));
 }
 
-/// Puts the lowest address of the thread's stack in `r13`, and the top of the program's part in `rsp`. It jumps to
-/// `failed` if that leaves no room for a call above the lowest page, or if macOS can't protect the page between.
+/// Puts the lowest address of the thread's stack, which is in `r14`, in `r13`, and the top of the program's part in
+/// `rsp`. It jumps to `failed` if that leaves no room for a call above the lowest page, or if macOS can't protect the
+/// page between.
 fn claim_stack(asm: &mut Assembler, reserve: i32, failed: Label)
     requires { IsMade asm.old failed }
     ensures appends { Appends asm.old asm.new (spec.ClaimsStack reserve failed) }
     ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
-    call_host(asm, PTHREAD_SELF, &[], Answer::Any);
-    asm.emit(Mov(Rdi, Reg(Rax)));
-    call_host(asm, STACK_ADDRESS, &[], Answer::Any);
-    asm.emit(Mov(R13, Reg(Rax)));
-    call_host(asm, STACK_SIZE, &[], Answer::Any);
-    asm.emit(Alu(Sub, R13, Reg(Rax)));
+    asm.emit(Mov(R13, Reg(R14)));
 
     // `mov x6, sp`, `sub x6, x6, #8, lsl #12`: 32 KiB for libSystem's functions and the runtime's saves.
     raw(asm, &[0x9100_03E6, 0xD140_20C6]);

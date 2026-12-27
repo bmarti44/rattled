@@ -7,22 +7,64 @@ from Prim.Native.Nat use min, ℕ
 from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Is, Label, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
 from Rattle.assembler.types use
-    Above, Add, Alu, Bits64, Cmov, Cmp, Imm, Jump, JumpIf, Lea, Mem, Mov, MovAbs, NotEqual, R12, R13, Rax,
-    Rcx, Rdi, Rdx, Reg, Rsi, Rsp, Store, Sub
+    Above, Add, Alu, Bits64, Cmov, Cmp, Imm, Jump, JumpIf, Lea, Mem, Mov, MovAbs, NotEqual, R11, R12, R13,
+    R14, Rax, Rbx, Rcx, Rdi, Rdx, Reg, Rsi, Rsp, ShiftImm, Shr, Store, Sub
 from Rattle.object.types use Overflow, symbol-Symbol as Symbol, symbol-Symbol as Symbols
-from Rattle.runtime.specs.Inputs use CopiesStrings, RecordsBounds
+from Rattle.runtime.specs.Inputs use FillsCopy, PassesList, RecordsBounds
 from Rattle.runtime.specs.Kernel use CallsHost, KeepsFirstStack, Words
 from Rattle.runtime.specs.Routines use Calls, LoadsSettings, RoundsDownToPages, RunsMain, offset_from
 from Rattle.runtime.types use Any, Int
 from RattleIntegers.Integer use negsuc, pos, ℤ
-from std.Bool use Bool
+from std.Bool use Bool, false
 from std.List use [], ◌∷◌
 
 abbrev pub max_stack : ℕ
 max_stack = 23_437_993_394_858
 
+abbrev pub FindsStack : Fragment
+FindsStack =
+    CallsHost 15 [] Any
+    ▹ Is (Mov Rdi (Reg Rax))
+    ▹ CallsHost 16 [] Any
+    ▹ Is (Mov R14 (Reg Rax))
+    ▹ CallsHost 17 [] Any
+    ▹ Is (Alu Sub R14 (Reg Rax))
+
+-- The lists' bytes in R12, and those with the strings' in RSI.
+abbrev pub MeasuresStrings : Fragment
+MeasuresStrings =
+    Is (Mov Rsi (Imm (pos 0)))
+    ▹ Is (Mov R11 (Imm (pos 0)))
+    ▹ Is (Mov Rdi (Reg Rbx))
+    ▹ PassesList false
+    ▹ Is (Lea Rdi (offset_from R13 (negsuc 7)))
+    ▹ PassesList false
+    ▹ Is (Mov R12 (Reg R11))
+    ▹ Is (Alu Add Rsi (Reg R12))
+
+-- Two words of zeros at a time.
+abbrev pub PushesZeros : Fragment
+PushesZeros = WithLabel λ next.
+    Binds next
+    ▹ Words [ 0xF81F_0FFF, 0xF900_07FF ]
+    ▹ Is (Alu Sub Rsi (Imm (pos 1)))
+    ▹ RefersToLabel (JumpIf NotEqual) next
+
+-- If less than 64 KiB would be left of the stack, it gives up before it writes anything.
+abbrev pub MakesRoom : Fragment
+MakesRoom =
+    Words [ 0x9100_03E0 ]
+    ▹ Is (Lea Rcx (offset_from R14 (pos 65552)))
+    ▹ Is (Alu Add Rcx (Reg Rsi))
+    ▹ Is (Alu Cmp Rcx (Reg Rax))
+    ▹ RefersToSymbol (JumpIf Above) (Symbols.Runtime Overflow)
+    ▹ Is (Alu Add Rsi (Imm (pos 15)))
+    ▹ Is (ShiftImm Shr Rsi 4)
+    ▹ PushesZeros
+    ▹ Words [ 0x9100_03E0 ]
+
 abbrev pub FindsTop : Fragment
-FindsTop = CopiesStrings
+FindsTop = FindsStack ▹ MeasuresStrings ▹ MakesRoom ▹ FillsCopy
 
 abbrev pub PicksSize : (default : ℕ) → Fragment
 PicksSize default =
@@ -36,15 +78,6 @@ PicksSize default =
     ▹ Is (MovAbs Rcx max_stack)
     ▹ Is (Alu Cmp R12 (Reg Rcx))
     ▹ Is (Cmov Above R12 R13)
-
-abbrev pub FindsStack : Fragment
-FindsStack =
-    CallsHost 15 [] Any
-    ▹ Is (Mov Rdi (Reg Rax))
-    ▹ CallsHost 16 [] Any
-    ▹ Is (Mov R13 (Reg Rax))
-    ▹ CallsHost 17 [] Any
-    ▹ Is (Alu Sub R13 (Reg Rax))
 
 -- 32 KiB below SP, and then a page.
 abbrev pub LeavesRoom : (reserve : ℤ) (failed : Label) → Fragment
@@ -67,7 +100,8 @@ ProtectsPage failed =
     ▹ RefersToLabel (JumpIf NotEqual) failed
 
 abbrev pub ClaimsStack : (reserve : ℤ) (failed : Label) → Fragment
-ClaimsStack reserve failed = FindsStack ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
+ClaimsStack reserve failed =
+    Is (Mov R13 (Reg R14)) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
 abbrev pub RecordsSettings : (tables : ℕ) → Fragment
 RecordsSettings tables =

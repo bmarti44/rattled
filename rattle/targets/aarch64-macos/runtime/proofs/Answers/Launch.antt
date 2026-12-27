@@ -4,8 +4,52 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Launch {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
-from Rattle.assembler.specs.Lemmas.Appends use with_label, ◌▸◌
+from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, with_label, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
+
+pub launch-find_top-returns-clause-appends : goal.launch-find_top-returns-clause-appends-goal
+launch-find_top-returns-clause-appends known =
+    known.find_stack.ensures.appends
+    ▸ known.measure_strings.ensures.appends
+    ▸ known.make_room.ensures.appends
+    ▸ known.fill_copy.ensures.appends
+
+pub launch-find_stack-returns-clause-appends : goal.launch-find_stack-returns-clause-appends-goal
+launch-find_stack-returns-clause-appends known =
+    known.call_host.ensures.appends
+    ▸ known.emit.ensures.appends
+    ▸ known.call_host-2.ensures.appends
+    ▸ known.emit-2.ensures.appends
+    ▸ known.call_host-3.ensures.appends
+    ▸ known.emit-3.ensures.appends
+
+pub launch-measure_strings-returns-clause-appends :
+    goal.launch-measure_strings-returns-clause-appends-goal
+launch-measure_strings-returns-clause-appends known =
+    known.emit.ensures.appends
+    ▸ known.emit-2.ensures.appends
+    ▸ known.emit-3.ensures.appends
+    ▸ known.pass_list.ensures.appends
+    ▸ (rw known.at.ensures.value at known.emit-4.ensures.appends)
+    ▸ known.pass_list-2.ensures.appends
+    ▸ known.emit-5.ensures.appends
+    ▸ known.emit-6.ensures.appends
+
+pub launch-make_room-returns-clause-appends : goal.launch-make_room-returns-clause-appends-goal
+launch-make_room-returns-clause-appends known =
+    known.raw.ensures.appends
+    ▸ (rw known.at.ensures.value at known.emit.ensures.appends)
+    ▸ known.emit-2.ensures.appends
+    ▸ known.emit-3.ensures.appends
+    ▸ known.refer.ensures.appends
+    ▸ known.emit-4.ensures.appends
+    ▸ known.emit-5.ensures.appends
+    ▸ with_label _ known.label_here-next.result appends_nothing (
+        known.label_here-next.ensures.appends
+        ▸ known.raw-2.ensures.appends
+        ▸ known.emit-6.ensures.appends
+        ▸ known.jump.ensures.appends)
+    ▸ known.raw-3.ensures.appends
 
 pub launch-pick_size-returns-clause-appends : goal.launch-pick_size-returns-clause-appends-goal
 launch-pick_size-returns-clause-appends known =
@@ -22,24 +66,19 @@ launch-pick_size-returns-clause-appends known =
 
 pub launch-claim_stack-returns-clause-appends : goal.launch-claim_stack-returns-clause-appends-goal
 launch-claim_stack-returns-clause-appends known =
-    (known.call_host.ensures.appends
-      ▸ known.emit.ensures.appends
-      ▸ known.call_host-2.ensures.appends
-      ▸ known.emit-2.ensures.appends
-      ▸ known.call_host-3.ensures.appends
-      ▸ known.emit-3.ensures.appends)
+    known.emit.ensures.appends
     ▸ (known.raw.ensures.appends
       ▸ known.round_down_to_pages.ensures.appends
-      ▸ (rw known.at.ensures.value at known.emit-4.ensures.appends)
-      ▸ (rw known.at-2.ensures.value at known.emit-5.ensures.appends)
-      ▸ known.emit-6.ensures.appends
-      ▸ known.emit-7.ensures.appends
+      ▸ (rw known.at.ensures.value at known.emit-2.ensures.appends)
+      ▸ (rw known.at-2.ensures.value at known.emit-3.ensures.appends)
+      ▸ known.emit-4.ensures.appends
+      ▸ known.emit-5.ensures.appends
       ▸ known.jump.ensures.appends)
+    ▸ known.emit-6.ensures.appends
+    ▸ known.emit-7.ensures.appends
     ▸ known.emit-8.ensures.appends
+    ▸ known.call_host.ensures.appends
     ▸ known.emit-9.ensures.appends
-    ▸ known.emit-10.ensures.appends
-    ▸ known.call_host-4.ensures.appends
-    ▸ known.emit-11.ensures.appends
     ▸ known.jump-2.ensures.appends
 
 pub launch-run_program-returns-clause-appends : goal.launch-run_program-returns-clause-appends-goal

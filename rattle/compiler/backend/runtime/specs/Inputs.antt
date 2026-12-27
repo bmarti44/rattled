@@ -54,6 +54,23 @@ PassesList copies = WithLabel λ done. WithLabel λ next_string.
       ▹ RefersToLabel Jump next_string
       ▹ Binds done
 
+-- `inputs::fill_copy`
+abbrev pub FillsCopy : Fragment
+FillsCopy =
+    Is (Mov R9 (Reg Rax))
+    ▹ Is (Mov R11 (Reg Rax))
+    ▹ Is (Alu Add Rax (Reg R12))
+    ▹ Is (Mov Rdx (Reg Rax))
+    ▹ Is (Mov Rsi (Reg Rax))
+    ▹ Is (Mov Rdi (Reg Rbx))
+    ▹ PassesList true
+    ▹ Is (Mov Rcx (Reg Rsi))
+    ▹ Is (Mov R10 (Reg R11))
+    ▹ Is (Lea Rdi (offset_from R13 (negsuc 7)))
+    ▹ PassesList true
+    ▹ Is (Mov R8 (Reg Rsi))
+    ▹ Is (Mov Rdi (Reg R11))
+
 -- `inputs::copy_strings`
 abbrev pub CopiesStrings : Fragment
 CopiesStrings =
@@ -70,16 +87,4 @@ CopiesStrings =
     ▹ CallsMmap (pos 34)
     ▹ Is (Alu Cmp Rax (Imm (pos 0)))
     ▹ RefersToSymbol (JumpIf Less) (Symbols.Runtime Overflow)
-    ▹ Is (Mov R9 (Reg Rax))
-    ▹ Is (Mov R11 (Reg Rax))
-    ▹ Is (Alu Add Rax (Reg R12))
-    ▹ Is (Mov Rdx (Reg Rax))
-    ▹ Is (Mov Rsi (Reg Rax))
-    ▹ Is (Mov Rdi (Reg Rbx))
-    ▹ PassesList true
-    ▹ Is (Mov Rcx (Reg Rsi))
-    ▹ Is (Mov R10 (Reg R11))
-    ▹ Is (Lea Rdi (offset_from R13 (negsuc 7)))
-    ▹ PassesList true
-    ▹ Is (Mov R8 (Reg Rsi))
-    ▹ Is (Mov Rdi (Reg R11))
+    ▹ FillsCopy
