@@ -120,7 +120,7 @@ mod _ (at : Layout) where
 
 pub record Mapped : Type 0 where
   pub layout : Layout
-  -- The first and the last page are never mapped.
+  -- The first page is never mapped.
   pub is_low : (4096 ≤ layout.base) × (layout.end ≤ user_end)
   -- A program counter, or a symbol such as that of empty code, may stand at the end. Below the stack there is room for it.
   pub ends_low : IsUserAddress layout.end

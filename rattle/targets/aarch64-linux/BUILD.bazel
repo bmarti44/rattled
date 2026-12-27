@@ -37,6 +37,7 @@ test_suite(
         "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
         "//targets/aarch64-linux/answers:linux_answers_test",
+        "//targets/aarch64-linux/routines:arm64_linux_routines_test",
     ],
 )
 

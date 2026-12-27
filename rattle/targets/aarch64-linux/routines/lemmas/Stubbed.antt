@@ -2,8 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- **The runtime's routines do what MIR asks of them** in every program for ARM64 Linux that the linker makes of its code and the
--- runtime's object, that asks only for what the model of a process has, and that lies below 2^47. **An ordinary kernel puts it
--- higher,** which `Linked` and `HasRegions` don't take yet. It is what the theorem about threads wants of a target's runtime.
+-- runtime's object, and that asks only for what the model of a process has. It is what the theorem about threads wants of a
+-- target's runtime.
 --
 -- `is_runtime` is the contract of the crate that writes the object. The premises before it are the linker's and the backend's,
 -- and those after it are what a build tests of the pruned program.
