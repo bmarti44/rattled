@@ -196,6 +196,7 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
     unread _ _ held zero stop is_end _ _ _ _ _ _ _ _ made is_new =
         let at_end : (traces held).len ≡ stop = omega is_end in
         is_new (subst (λ x. (at held x).made _ ≡ true) at_end made)
+    unread zero _ _ (suc _) _ _ _ _ _ _ _ acquired _ _ _ _ = elim acquired [ ]
     unread (suc last) calm held (suc left) stop is_end no_release id i differs below acquired chosen low made is_new =
         let limit = suc last in
         let stops_early : stop < (traces held).len = omega is_end in
