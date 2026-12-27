@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What Linux loaded is what the program runs with,** at the first instruction: its code is in memory, on pages that it can read
+-- and run and never write, and that the thread can't unmap. `Holds` says so of a process, and the runtime's start takes it too.
+--
+-- The image has only the code here. The start fills in the pointers and the settings later.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    code_and_table, code_image, image-cases, loaded_first, no_space, written_first
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_loads.specs.Lemmas.Program use cannot_change
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Lemmas.Bridge use HoldsImage
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstImage use text_is_held
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use is_present, linked_of, may_be_written, text_range
+from RattleFunction.Processor use Routine
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use is_some
+from RattleThreads.Start use no_pages
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+is-there : (byte : Option ℕ) → is_some byte ≡ true → (n : ℕ) × (byte ≡ some n)
+is-there (some n) _ = (n, refl)
+is-there none never = absurd (false≢true never)
+
+mod _ (own : LinuxProgram) where
+  -- Linux fills in no table for the program, so the image has nothing but its text.
+  is-text : (address n : ℕ)
+      → code_and_table (mapped_of own) no_pages address ≡ some n
+      → (in_range (text_range (mapped_of own)) address ≡ true) × ((linked_of (mapped_of own)).text address ≡ some n)
+  is-text address n found =
+      elim (image-cases (mapped_of own) no_pages address n found) [
+        | inl text ↦ text
+        | inr never ↦ absurd (grind_qf only never.0)
+      ]
+
+  -- The program's text is in the code segment.
+  in-segment : (address : ℕ)
+      → in_range (text_range (mapped_of own)) address ≡ true
+      → (own.starts.base ≤ address) × (own.loaded.has_segments.code_start ≤ address)
+        × (address < own.loaded.has_segments.code_end)
+  in-segment address inside =
+      let image = own.loaded.image in
+      let there : (image.base + image.has_text.start ≤ address) × (address < image.base + image.has_text.end) =
+        grind_qf only inside in
+      omega only (there, own.loaded.has_segments.has_code)
+
+  mod _ (symbol_for : Routine → Option Symbol) where
+    pub holds : Holds (code_image (mapped_of own) no_pages symbol_for) own.process
+    holds = record {
+      are_bytes = own.starts.holds_bytes;
+      has_byte = λ address byte found.
+          let text = is-text address byte found in
+          let there = in-segment address text.0 in
+          let kept = cannot_change own.loaded address there.0 there.2 in
+          let held = text_is_held (mapped_of own) no_space symbol_for address byte text.1 in
+          (held.0, kept.0, kept.1, kept.2, kept.3);
+      is_code = λ address inside.
+          let there = in-segment address inside in
+          let kept = cannot_change own.loaded address there.0 there.2 in
+          (kept.4 there.1, kept.2, kept.3);
+    }
+
+    pub image-is-fixed : (address n : ℕ)
+        → (code_image (mapped_of own) no_pages symbol_for).bytes address ≡ some n
+        → (loaded_first (mapped_of own) no_pages address ≡ true) × (written_first (mapped_of own) address ≡ false)
+    image-is-fixed address n found =
+        let held = text_is_held (mapped_of own) no_space symbol_for address n (is-text address n found).1 in
+        let present : is_present (mapped_of own) address ≡ true = held.1 in
+        let unwritten : may_be_written (mapped_of own) address ≡ false = held.2 in
+        let apart : in_range (mapped_of own).also_written address ≡ false = held.3 in
+        (rw (present, apart) refl, rw unwritten refl)
+
+    pub image-is-loaded : (address : ℕ)
+        → is_some ((code_image (mapped_of own) no_pages symbol_for).bytes address) ≡ true
+        → (loaded_first (mapped_of own) no_pages address ≡ true) × (written_first (mapped_of own) address ≡ false)
+    image-is-loaded address has =
+        let there = is-there ((code_image (mapped_of own) no_pages symbol_for).bytes address) has in
+        image-is-fixed address there.0 there.1
+
+    pub holds-image : HoldsImage (code_image (mapped_of own) no_pages symbol_for) own.process.bytes
+    holds-image = (own.starts.holds_bytes, λ address n found. (holds.has_byte address n found).0)

@@ -1,0 +1,40 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The image that the backend's theorem is about is the program that Linux loaded. Nothing changed its memory: where Linux put the
+-- strings, they stay.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use IsSameImage
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use bounds_are, lists_at
+from Rattle.arm64_loading.specs.Image use Image, Inputs
+from Rattle.object.types use symbol-Symbol as Symbol
+from std.Path use ap, refl, ◌∙◌
+
+mod _ (own : LinuxProgram) where
+  abbrev pub inputs_there : Inputs
+  inputs_there = record {
+    strings = own.starts.inputs.strings;
+    lists = lists_at own.starts;
+    are_low =
+        omega only
+          (own.is_low, own.starts.has_stack, own.starts.stack_is_above, own.starts.is_above_null, own.starts.is_end,
+            own.starts.inputs.lists_end, own.starts.inputs.path_ends, bounds_are own.starts);
+  }
+
+  abbrev pub image_from : Image own.objects
+  image_from = own.loaded.image_for inputs_there
+
+  pub is_same_image : IsSameImage (mapped_of own) image_from own.can_start
+  is_same_image =
+      let (inputs, base, offset, ram, text_start, text_end, cache_start, cache_end) = own.loaded.is_image inputs_there in
+      record {
+        same_base = base;
+        same_offset = λ symbol is_linked. ap (λ (at : Symbol → ℕ). at symbol) offset ∙ rw is_linked refl;
+        same_inputs = (ap (λ (it : Inputs). it.strings) inputs, ap (λ (it : Inputs). it.lists) inputs);
+        same_text = (text_start, text_end);
+        same_cache = (cache_start, cache_end);
+        same_ram = λ _ address _. ap (λ (bytes : ℕ → ℕ). bytes address) ram;
+        same_tables = refl;
+      }

@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that a program of ours in a process on ARM64 Linux is one that the machine with threads takes. It joins what
+//! Linux loads (`../../os/linux/{loads,loaded}`) to what holds of any system (`../../cpu/arm64/backed`). There is no Rattle
+//! code, and only a compiler for ARM64 Linux needs it.
+//!
+//! **It says nothing about an ordinary start yet, even if its test passes.** `program_there` in `lemmas/Backed.antt` takes
+//! `IsStackLowEnough`: the stack ends below 2^47. Linux puts it above that on most machines. The `IsLoaded` that it takes rests
+//! on the same bound for the file, `IsLowEnough` in `../../os/linux/loads`. Until both are gone, the crate stays out of
+//! `//targets/aarch64-linux:proofs`.
+
+#![total]

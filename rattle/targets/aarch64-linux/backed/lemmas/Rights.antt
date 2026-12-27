@@ -1,0 +1,163 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the program may use from the start is really there:** each address that counts as loaded is on a page that it can read,
+-- below the end of a program's addresses, and each that counts as writable is on a page that it can write. That is the file, and
+-- the stack from SP up. What the start claims of the stack is free.
+
+from LinuxProcess.Process use Pages, Rights as PageRights, has_right, page_bytes, read_write
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use loaded_first, written_first
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_loads.specs.Lemmas.Program use cannot_change
+from Rattle.arm64_linux_loads.specs.Program use page_rights
+from Rattle.link.specs.Memory use initial_bytes, rights_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, cache_range, has_item, in_an_item, is_from_file, locals_range, place_of, which_item
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use file_is_below, writable_is_present
+from RattleFunction.Proofs.Blocks use by_test
+from RattleLanguage.Bytes use in_range
+from RattleTarget.Target use user_end
+from RattleThreads.Start use no_pages
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- What a page with these rights allows.
+allowed : (right : PageRights → Bool) (pages : Pages) (address : ℕ) (rights : PageRights)
+    → pages (address / page_bytes) ≡ some rights
+    → has_right right pages address ≡ right rights
+allowed right _ _ _ has = ap (λ found. elim found [ some it ↦ right it | none ↦ false ]) has
+
+file-is-above : (mapped : Mapped) (address : ℕ)
+    → is_from_file mapped address ≡ true
+    → mapped.program.base ≤ address
+file-is-above mapped address in_file =
+    let in_item : in_an_item mapped (λ _. true) address ≡ true → mapped.program.base ≤ address =
+      λ found.
+        let owns = (which_item mapped (λ _. true) address found).1 in
+        omega only owns.is_inside in
+    grind_qf only (in_file, in_item)
+
+mod _ (own : LinuxProgram) where
+  -- ## The file
+
+  -- Past the code everything can be written.
+  past-code : (address : ℕ)
+      → own.loaded.has_segments.code_end ≤ address
+      → address < own.starts.end
+      → own.process.pages (address / page_bytes) ≡ some read_write
+  past-code address after before = own.loaded.has_segments.variables_rights address after before
+
+  file-reads : (address : ℕ)
+      → own.starts.base ≤ address
+      → address < own.starts.end
+      → has_right (λ it. it.read) own.process.pages address ≡ true
+  file-reads address after before =
+      let code_end : ℕ = own.loaded.has_segments.code_end in
+      by_test (ltb address code_end)
+        (λ early. (cannot_change own.loaded address after (grind_qf only early)).0)
+        (λ late.
+          allowed (λ it. it.read) own.process.pages address read_write (past-code address (grind_qf only late) before))
+
+  in-file : (address : ℕ)
+      → is_from_file (mapped_of own) address ≡ true
+      → (own.starts.base ≤ address) × (address < own.starts.end)
+  in-file address found =
+      omega only
+        (file-is-above (mapped_of own) address found, file_is_below (mapped_of own) address found, own.loaded.is_at,
+          own.loaded.is_whole)
+
+  -- Linux gave each item the rights that the linker asks for.
+  item-writes : (address : ℕ)
+      → in_an_item (mapped_of own) (λ it. (rights_of it).may_write) address ≡ true
+      → has_right (λ it. it.write) own.process.pages address ≡ true
+  item-writes address found =
+      let mapped = mapped_of own in
+      let (it, owns, may) = which_item mapped (λ it. (rights_of it).may_write) address found in
+      let item = has_item mapped owns.is_item in
+      let start : ℕ = (place_of mapped it).start in
+      let i : ℕ = address - start in
+      let here : start + i ≡ address = omega only owns.is_inside in
+      let inside : i < length (initial_bytes mapped.program.offset it) = omega only (owns.is_inside, item.has_size) in
+      let there : own.process.pages (address / page_bytes) ≡ some (page_rights (rights_of it.contents)) =
+        ap (λ (at : ℕ). own.process.pages (at / page_bytes)) (sym here) ∙ (item.has_bytes i inside).1 in
+      allowed (λ it. it.write) own.process.pages address (page_rights (rights_of it.contents)) there ∙ may
+
+  -- The cache and the thread locals are past the code.
+  rest-is-past : (address : ℕ)
+      → (in_range (cache_range (mapped_of own)) address ≡ true) ⊎ (in_range (locals_range (mapped_of own)) address ≡ true)
+      → (own.loaded.has_segments.code_end ≤ address) × (address < own.starts.end)
+  rest-is-past address (inl cache) =
+      let start : (cache_range (mapped_of own)).start ≤ address = grind_qf only cache in
+      omega only (start, own.loaded.has_segments.has_variables, in-file address (grind_qf only cache))
+  rest-is-past address (inr locals) =
+      let start : (locals_range (mapped_of own)).start ≤ address = grind_qf only locals in
+      omega only (start, own.loaded.has_segments.has_variables, in-file address (grind_qf only locals))
+
+  -- ## The stack
+
+  stack-page : (address : ℕ)
+      → own.process.registers.sp ≤ address
+      → address < own.starts.stack_top
+      → own.process.pages (address / page_bytes) ≡ some read_write
+  stack-page address above below =
+      own.starts.is_stack (address / page_bytes) (omega only (own.starts.has_stack, above))
+        (omega only (own.starts.has_pages, below))
+
+  -- ## Both
+
+  on-stack : (address : ℕ)
+      → loaded_first (mapped_of own) no_pages address ≡ true
+      → is_from_file (mapped_of own) address ≡ false
+      → (own.process.registers.sp ≤ address) × (address < own.starts.stack_top)
+  on-stack address loaded other = grind_qf only (loaded, other)
+
+  -- The part of the stack that the start claims is free.
+  pub is-elsewhere : (address : ℕ)
+      → loaded_first (mapped_of own) no_pages address ≡ true
+      → (address < own.process.stack_start) ⊎ (own.process.registers.sp ≤ address)
+  is-elsewhere address loaded =
+      by_test (is_from_file (mapped_of own) address)
+        (λ found. inl (omega only ((in-file address found).1, own.starts.stack_is_above)))
+        (λ other. inr (on-stack address loaded other).0)
+
+  pub is-readable : (address : ℕ)
+      → loaded_first (mapped_of own) no_pages address ≡ true
+      → (has_right (λ it. it.read) own.process.pages address ≡ true) × (address < user_end)
+  is-readable address loaded =
+      by_test (is_from_file (mapped_of own) address)
+        (λ found.
+          let there = in-file address found in
+          (file-reads address there.0 there.1, (own.loaded.is_kept address there.0 there.1).1))
+        (λ other.
+          let there = on-stack address loaded other in
+          (allowed (λ it. it.read) own.process.pages address read_write (stack-page address there.0 there.1),
+            omega only (there, own.starts.has_stack)))
+
+  pub is-writable : (address : ℕ)
+      → written_first (mapped_of own) address ≡ true
+      → (loaded_first (mapped_of own) no_pages address ≡ true)
+        × (has_right (λ it. it.write) own.process.pages address ≡ true)
+  is-writable address writable =
+      let mapped = mapped_of own in
+      let writes_past : (own.loaded.has_segments.code_end ≤ address) × (address < own.starts.end)
+          → has_right (λ it. it.write) own.process.pages address ≡ true =
+        λ past. allowed (λ it. it.write) own.process.pages address read_write (past-code address past.0 past.1) in
+      (grind_qf only (writable, writable_is_present mapped address),
+        by_test (in_an_item mapped (λ it. (rights_of it).may_write) address)
+          (λ found. item-writes address found)
+          (λ no_item.
+            by_test (in_range (cache_range mapped) address)
+              (λ cache. writes_past (rest-is-past address (inl cache)))
+              (λ no_cache.
+                by_test (in_range (locals_range mapped) address)
+                  (λ locals. writes_past (rest-is-past address (inr locals)))
+                  -- Only the byte at SP is left.
+                  (λ no_locals.
+                    let there : (own.process.registers.sp ≤ address) × (address < own.starts.stack_top) =
+                      grind_qf only (writable, no_item, no_cache, no_locals) in
+                    allowed (λ it. it.write) own.process.pages address read_write (stack-page address there.0 there.1)))))

@@ -1,0 +1,93 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A program that Linux loaded for ARM64, as the machine with threads takes it.** The build's contract, the file in memory and
+-- the shared proofs give all of it, but for what the runtime's routines do and what its start prepares.
+
+from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Process use Process
+from LinuxProcess.Theorem use launched, stack_size_at
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    Fits, IsBacked, Place, System, base_host, build_at, cache_at, cached, layouts
+from Rattle.arm64_backed.specs.Lemmas.ByArm64 use backed
+from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runtime, needed, room-fits
+from Rattle.arm64_linking.specs.Objects use FitsBackend
+from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.linux_kernel.specs.Kernel use linux_kernel
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in, same-kernel
+from Rattle.linux_routines.specs.Lemmas.Refusals use rows_ignore_trace
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
+from Rattle.x64_refinement.specs.Interface use abi_for
+use RattleBehavior.Behavior
+from RattleBehavior.Budget use bytes_for
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use Range
+from RattleLinux.SystemCalls use linux_calls
+from RattleThreads.Start use no_pages
+from std.List use List
+from std.Path use ap, sym, ◌≡◌
+
+-- Linux finds a service by the words that are at the instruction, so its kernel depends on the image.
+abbrev pub linux : System
+linux = record {
+  calls = linux_calls;
+  kernel = λ abi image. linux_kernel {abi = abi} image (pieces_in image);
+  ignores_trace = rows_ignore_trace;
+  above = 0;
+}
+
+-- Wherever the start has claimed the stack, the kernel is the one for the image that the build has there.
+pub is-linux : {source : Behavior.Source} {mapped : Mapped} (backs : IsBacked linux source mapped) (stack_limit : ℕ)
+    (room : Range) (place : Place backs no_pages stack_limit room)
+    → let host = (build_at backs no_pages stack_limit room place).host in
+      host.kernel ≡ linux_kernel host.image (pieces_in host.image)
+is-linux backs stack_limit room place =
+    let build = build_at backs no_pages stack_limit room place in
+    sym
+      (same-kernel {old = (base_host backs no_pages stack_limit room).image} {new = build.host.image}
+        ((layouts backs no_pages stack_limit room).has_same_code place).bytes
+        {abi = abi_for arm64_program (cached backs.interface (cache_at backs no_pages stack_limit room place))})
+
+is-low-stack : (launch : Launch) (default : ℕ) → stack_size_at launch default ≤ 2 ^ 46
+is-low-stack launch default = grind_qf
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
+    (loaded : IsLoaded it.objects p starts.base starts.end) (is_low : IsStackLowEnough starts.stack_top) where
+  abbrev pub program_there : LinuxProgram
+  program_there = record {
+    objects = it.objects;
+    file = file;
+    launch = launch;
+    process = p;
+    starts = starts;
+    loaded = loaded;
+    is_low = is_low;
+    can_start = can_start it;
+    input_bounds = input_bounds it;
+    instances = instances;
+  }
+
+  -- The program with the sizes and the inputs of this launch.
+  abbrev pub source_there : Behavior.Source
+  source_there = launched launch (needed it).0 given
+
+  abbrev pub backed_there : IsBacked linux source_there (mapped_of program_there)
+  backed_there =
+      let fits : FitsBackend source_there =
+        record { is_for_x86 = it.fits.is_for_x86; depth_fits = it.fits.depth_fits } in
+      backed linux (is_same_image program_there) source_there it.program.choices it.program.code fits it.program.foreign
+        it.has_copies it.program.fits.has_calls
+
+  pub fits_there : Fits source_there (mapped_of program_there) no_pages
+  fits_there =
+      let size = needed it in
+      room-fits source_there (mapped_of program_there) no_pages size.0 size.2 size.3 (is_runtime it).reserve_fits
+        (ap (λ (n : ℕ). bytes_for n + bytes_for size.0) (is_runtime it).counts_reserve)
+        (is-low-stack launch given.config.stack_size)
+        (λ _ never. absurd (grind_qf only never))
