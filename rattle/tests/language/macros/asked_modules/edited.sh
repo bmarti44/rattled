@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
 
 # A theorem covers the files that only an expansion names, so an edit of one puts it out of date.
 set -euo pipefail
@@ -33,12 +34,12 @@ echo 'pub const SEVEN: u8 = 7;' > "$work/there.rs"
 step logic "${logic[@]}"
 proving_step contracts "$work/app.rt"
 proving_step theorem "$work/app.rt" --contracts "$work/app.contracts"
-proving_step verdict --fuel 0 --no-fallback "$work/app.theorem"
+proving_step verdict --baseline "$work/app.theorem"
 
 for file in top/named.rs there.rs; do
   cp "$work/$file" "$work/kept"
   echo '// edited' >> "$work/$file"
-  if proving_step verdict --fuel 0 --no-fallback "$work/app.theorem" 2> "$work/errors" ||
+  if proving_step verdict --baseline "$work/app.theorem" 2> "$work/errors" ||
     ! grep -qF "$file has changed" "$work/errors"; then
     echo "an edit of $file went unseen"
     cat "$work/errors"

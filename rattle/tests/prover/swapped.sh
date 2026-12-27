@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
 
 # Saves a file while a step of proving runs, after the step has read it. The proof mustn't pass for the new text.
 source "$(dirname "$0")/steps.sh"
@@ -35,7 +36,7 @@ unproved='fn main() -> u8 ensures { result ≡ 3 } { 9 }'
 # With the same text, all is well.
 echo 'fn main() -> u8 { 7 }' > "$work/app.rt"
 during app.rt 'fn main() -> u8 { 7 }' theorem app "$work/app.rt"
-prove verdict app --fuel 0 --no-fallback "$work/app.theorem"
+prove verdict app --baseline "$work/app.theorem"
 
 # A file's checksum is of its own text, and not of what was parsed.
 main='fn main() -> u8 { 0 }'
@@ -43,7 +44,7 @@ for text in 'fn main() -> u8 { let r#gen = 1; r#gen }' "$main // "$'\xe2\x80\x8b
   "#[cfg(test)] fn left_out() {} $main" $'#!/bin/sh\n'"$main"; do
   echo "$text" > "$work/other.rs"
   prove theorem other "$work/other.rs"
-  prove verdict other --fuel 0 --no-fallback "$work/other.theorem"
+  prove verdict other --baseline "$work/other.theorem"
 done
 
 # A theorem reads its crate twice.

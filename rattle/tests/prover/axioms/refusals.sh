@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
 
 # A proof uses only the axioms that its step names, every step above has to name them, and the verdict lists them.
 source "$(dirname "$0")/../steps.sh"
@@ -54,7 +55,7 @@ program() {
 }
 
 verdict() {
-  proving_step verdict app --fuel 0 "$work"/{lib,app}.theorem "$@"
+  proving_step verdict app --baseline "$work"/{lib,app}.theorem "$@"
 }
 
 echo '#[lang = "prelude"] pub mod prelude {}

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof, and the verdict takes the baseline generator.
 
 # Editing a proof that a crate's contracts rest on changes nothing that another crate reads. In return, the
 # verdict has to refuse steps from two builds.
@@ -56,7 +56,7 @@ prove() {
 
 # Takes theorems, each as BUILD/CRATE.
 verdict() {
-  proving_step first verdict app --fuel 0 --no-fallback $(printf "$work/%s.theorem " "$@")
+  proving_step first verdict app --baseline $(printf "$work/%s.theorem " "$@")
 }
 
 # refused MESSAGE COMMAND...

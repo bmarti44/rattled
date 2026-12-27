@@ -2,7 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, a mark on a
-# default body, the names of unproved modules, a missing file of contracts, and ARM64's refusal of machine code.
+# default body, the names of unproved modules, a missing file of contracts, ARM64's refusal of machine code, and verdicts
+# from the baseline generator.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -30,7 +31,7 @@ prove() {
 
 # verdict DEPENDENCY...
 verdict() {
-  proving_step verdict app --fuel 0 --no-fallback $(printf "$work/%s.typing " "$@" app)
+  proving_step verdict app --baseline $(printf "$work/%s.typing " "$@" app)
 }
 
 # refused DEPENDENCIES WORDS...

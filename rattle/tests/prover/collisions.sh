@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
 
 # Each odd name here is chosen so that two paths have the same hash. The program is then refused for that,
 # or is proved as under any other name.
@@ -28,7 +29,7 @@ prove() {
 
 # verdict DEPENDENCY...
 verdict() {
-  proving_step verdict app --fuel 0 --no-fallback $(printf "$work/%s.theorem " "$@" app)
+  proving_step verdict app --baseline $(printf "$work/%s.theorem " "$@" app)
 }
 
 refused() {

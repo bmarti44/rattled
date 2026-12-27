@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict takes the baseline generator, since ARM64 allows no other.
 
 # Edits what a proof was made from, after its step has ended. The next step has to notice.
 source "$(dirname "$0")/steps.sh"
@@ -11,7 +12,7 @@ prove() {
 }
 
 verdict() {
-  prove verdict app --fuel 0 --no-fallback "$work/app.theorem"
+  prove verdict app --baseline "$work/app.theorem"
 }
 
 # refused TEXT COMMAND...

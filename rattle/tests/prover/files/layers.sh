@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step says that its crate has a proof.
+# Changed by the Rattled project: a step says that its crate has a proof, and the verdict takes the baseline generator.
 
 # A crate with so many contracts that they are checked in pieces hides and passes on what a small one does.
 set -euo pipefail
@@ -91,7 +91,7 @@ from Rattle.low.crate.private use Holder-variants
 $tactic" lib
 prove mid '' lib low
 prove app '' lib mid
-proving_step first verdict app --fuel 0 "$work"/first/{lib,low,mid,app}.theorem
+proving_step first verdict app --baseline "$work"/first/{lib,low,mid,app}.theorem
 
 # Nothing private is in a piece, and an author can't name the pieces.
 if grep -qa -e 'secret-ensures' -e 'Holder-variants' "$work/first/low.contracts"; then
