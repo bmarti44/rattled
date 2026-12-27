@@ -6,7 +6,7 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use access_of, execute, holds, is_predictable
 from Arm64.State use Registers, reg, with_pc, with_reg
-from Arm64.Traps use base_of, has_stack, takes_any_address
+from Arm64.Traps use base_of, has_stack, names, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
     HasWord, IsNext, IsOrdered, MayAccess, arm64_chip, cpu_of, is_ordered, machine_of
@@ -132,16 +132,32 @@ pub on : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {no
     → Runs arm64_chip image rights Then now
 on goes = advances goes.0 goes.1
 
+-- What the chip asks of an instruction, wherever it runs.
+abbrev pub can_use : Instr → Bool
+can_use i = is_predictable i && not (names 18 i)
+
+pub is_below_x18 : {n : ℕ} → n < 18 → eqb n 18 ≡ false
+is_below_x18 is_low = grind_qf only is_low
+
+pub isn't_x18 : (r : Register) → eqb (number r) 18 ≡ false
+isn't_x18 r = is_below_x18 (omega only (number-lt r))
+
+both_hold : {a b : Bool} → a && not b ≡ true → (a ≡ true) × (b ≡ false)
+both_hold {a = true} {b = false} _ = (refl, refl)
+both_hold {a = true} {b = true} never = absurd (cc only never)
+both_hold {a = false} never = absurd (cc only never)
+
 mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
     (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
-    (means : decode word ≡ some i) (can_predict : is_predictable i ≡ true) where
+    (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
   is_next : IsNext image now.registers i
   is_next = record {
     word = word;
     is_aligned = is_aligned;
     has_word = has_word;
     means = means;
-    is_predictable = can_predict;
+    is_predictable = (both_hold {a = is_predictable i} {b = names 18 i} is_usable).0;
+    leaves_x18 = (both_hold {a = is_predictable i} {b = names 18 i} is_usable).1;
   }
 
   pub goes_one_way : (after : Cpu Registers)

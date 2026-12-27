@@ -5,7 +5,7 @@
 
 from Arm64.Decode use Instr, decode, hint, umov_d
 use Arm64.Execute
-from Arm64.Execute use access_of, execute, is_predictable, same_halves, wrap
+from Arm64.Execute use access_of, execute, same_halves, wrap
 from Arm64.State use Registers, reg, vector, with_pc, with_reg, with_vector
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip, cpu_of, machine_of
@@ -18,8 +18,8 @@ from Rattle.arm64_theory.specs.Lemmas.Operands use moves_on, run_address, same_l
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, after_write, sets
 use Rattle.arm64_theory.specs.Lemmas.Steps
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    Goes, HasWords, Stands, ends, fills, first_step, is_no_hole, is_no_stack, no_hole, on, opens, reads_register,
-    register-lt, shows, word_at
+    Goes, HasWords, Stands, can_use, ends, fills, first_step, is_below_x18, is_no_hole, is_no_stack,
+    isn't_x18, no_hole, on, opens, reads_register, register-lt, shows, word_at
 from Rattle.assembler.specs.Encoding use
     IsI32, address_words, is_near_wide, low_bits, number, part_word, three_registers, top_word, wide_access, wide_place, wide_word, words_of, xmm_number
 from Rattle.assembler.specs.Follows use AllPass, HasExecuted, Runs
@@ -353,7 +353,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       {rest : List ℕ} (d value : ℕ)
       → 8 ≤ d
       → decode code ≡ some j
-      → is_predictable j ≡ true
+      → can_use j ≡ true
       → MayAccess (plain readable writable) j now.registers (access_of j now.registers)
       → cpu_of (execute j (machine_of now)) ≡ vector_aside d value now
       → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
@@ -445,7 +445,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc (words_of (ToXmm x r)) → Does (ToXmm x r) to s now
       by_words (Steps.then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes))
-            (is_to_xmm (xmm_number x) (number r) (omega only (xmm-lt x, number-lt r))) refl tt
+            (is_to_xmm (xmm_number x) (number r) (omega only (xmm-lt x, number-lt r))) (rw (isn't_x18 r) refl) tt
             (done (ToXmm x r) to s 0 tt (refl, refl) refl (record {
               is_at = omega only (site.stands.is_at, site.ends, site.sizes);
               register = site.stands.register;
@@ -463,12 +463,12 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   does_from_xmm Single r x pc to s now site =
       last_sets (FromXmm Single r x) 0 s s _ r (s.xmm x % 2 ^ 32) (vector now.registers (xmm_number x) % 2 ^ 32)
         tt (refl, refl) (λ _ it. it) (is_from_single (number r) (xmm_number x) (omega only (xmm-lt x, number-lt r)))
-        (refl, refl) refl (omega only (site.stands.xmm x)) (omega only (site.ends, site.sizes)) site.words
+        (rw (isn't_x18 r) refl, refl) refl (omega only (site.stands.xmm x)) (omega only (site.ends, site.sizes)) site.words
         site.stands
   does_from_xmm Double r x pc to s now site =
       last_sets (FromXmm Double r x) 0 s s _ r (s.xmm x) (vector now.registers (xmm_number x) % 2 ^ 64)
         tt (refl, refl) (λ _ it. it) (is_from_double (number r) (xmm_number x) (omega only (xmm-lt x, number-lt r)))
-        (refl, refl) refl (omega only (site.stands.xmm x)) (omega only (site.ends, site.sizes)) site.words
+        (rw (isn't_x18 r) refl, refl) refl (omega only (site.stands.xmm x)) (omega only (site.ends, site.sizes)) site.words
         site.stands
 
   -- ## 32 bytes
@@ -498,7 +498,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       (base low high pc code other : ℕ) (now : Cpu Registers)
       → (decode code ≡ decode (opcode + low * 2 ^ 12 + base * 2 ^ 5 + first))
         × (decode other ≡ decode (opcode + high * 2 ^ 12 + base * 2 ^ 5 + second))
-      → (base < 31) × (low < 512) × (high < 512)
+      → (base < 18) × (low < 512) × (high < 512)
       → Halves a s base low high pc to more now
       → HasWords image pc (code ∷ other ∷ rest)
       → Does i to s now
@@ -563,10 +563,10 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
         let first_is : first ≡ load 16 place s.bytes =
           reads_half it.low_at it.stands.bytes ∙ ap (λ at. load 16 at s.bytes) (add-zero place) in
         let second_is : second ≡ load 16 (place + 16) s.bytes = reads_half it.high_at it.stands.bytes in
-        goes_vector 16 first (omega only) (means.0 ∙ load_q 16 base low (omega only numbers)) refl
-          (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base numbers.0, tt) refl (omega only it.sizes) words it.stands λ words half.
-        on (goes_vector 17 second (omega only) (means.1 ∙ load_q 17 base high (omega only numbers)) refl
-          (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base numbers.0, tt) refl (omega only it.sizes) words half λ _ last.
+        goes_vector 16 first (omega only) (means.0 ∙ load_q 16 base low (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+          (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt) refl (omega only it.sizes) words it.stands λ words half.
+        on (goes_vector 17 second (omega only) (means.1 ∙ load_q 17 base high (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+          (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt) refl (omega only it.sizes) words half λ _ last.
           done (LoadWide a) to s 0 tt (refl, refl) (omega only it.sizes)
             (wide_is s (joined first_is second_is (load-lt 16 place s.bytes) (load-lt 16 (place + 16) s.bytes)
                 ∙ sym (both_loads place s.bytes)) last))
@@ -591,11 +591,11 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             record { registers = with_pc (wrap (now.registers.pc + 4)) now.registers; bytes = bytes } in
           let here = it.stands.is_at in
           let next_at : wrap (now.registers.pc + 4) ≡ pc + 4 = omega only (here, it.sizes) in
-          first_step (word_at here first) (omega only (here, it.sizes)) (means.0 ∙ store_q 16 base low (omega only numbers)) refl
-            (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base numbers.0, tt)
+          first_step (word_at here first) (omega only (here, it.sizes)) (means.0 ∙ store_q 16 base low (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+            (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt)
             (on (first_step {now = next} (word_at next_at second) (omega only (next_at, it.sizes))
-              (means.1 ∙ store_q 17 base high (omega only numbers)) refl
-              (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base numbers.0, tt)
+              (means.1 ∙ store_q 17 base high (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+              (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt)
               (done (StoreWide a) to s 0 tt (refl, refl) refl (record {
                 is_at = omega only (next_at, it.sizes);
                 register = it.stands.register;
@@ -622,10 +622,10 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
         let second_is : second ≡ load 16 (place + 16) s.bytes = reads_half it.high_at it.stands.bytes in
         let low_same = same_halves (vector now.registers 16) (first % 2 ^ 128) in
         let high_same = same_halves (vector now.registers 17) (second % 2 ^ 128) in
-        goes_vector 18 first (omega only) (means.0 ∙ load_q 18 base low (omega only numbers)) refl
-          (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base numbers.0, tt) refl (omega only it.sizes) words it.stands λ words stands.
-        on (goes_vector 19 second (omega only) (means.1 ∙ load_q 19 base high (omega only numbers)) refl
-          (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base numbers.0, tt) refl (omega only it.sizes) words stands λ words stands.
+        goes_vector 18 first (omega only) (means.0 ∙ load_q 18 base low (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+          (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt) refl (omega only it.sizes) words it.stands λ words stands.
+        on (goes_vector 19 second (omega only) (means.1 ∙ load_q 19 base high (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+          (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt) refl (omega only it.sizes) words stands λ words stands.
         on (goes_vector 16 low_same (omega only) (is_cmeq 16 16 18 (omega only)) refl tt refl (omega only it.sizes)
           words stands λ words stands.
         on (goes_vector 17 high_same (omega only) (is_cmeq 17 17 19 (omega only)) refl tt refl (omega only it.sizes)
@@ -670,7 +670,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let no_zero : eqb (number r) 31 ≡ false = grind_qf only (number-lt r) in
       first_step (word_at old.is_at first) (omega only (old.is_at, sizes)) means refl tt (on (
         first_step (word_at moved.is_at second) (omega only (moved.is_at, sizes))
-          (is_extr (number r) (number r) 16 (omega only (number-lt r))) refl tt
+          (is_extr (number r) (number r) 16 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
           (rest _ more doubled (rw (no_zero, own, rw no_zero at still) (shifts_in word k (omega only) sizes.2)) refl)))
 
   pub does_signs : (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)
@@ -701,7 +701,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let own : eqb (number r) (number r) ≡ true = grind_qf only in
           let no_zero : eqb (number r) 31 ≡ false = grind_qf only (number-lt r) in
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, sizes))
-            (is_movz (number r) 0 is_number) refl tt (on (
+            (is_movz (number r) 0 is_number) (rw (isn't_x18 r) refl) tt (on (
               adds_sign r 0x4E183C00 17 1 (pc + 4) 0 (is_umov 16 17 (omega only)).1 (omega only sizes)
                 (rw (no_zero, own) refl) more one λ n2 more two k2 q2.
               on (adds_sign r 0x4E083C00 17 0 (pc + 4 + 4 + 4) (top 17 1 + 2 * 0) (is_umov 16 17 (omega only)).0

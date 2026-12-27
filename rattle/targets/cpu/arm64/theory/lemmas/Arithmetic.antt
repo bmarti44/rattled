@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it is in another folder.
+-- Changed by the Rattled project: it is in another folder, and no instruction uses X18.
 
 -- Constants, and arithmetic with the flags that it leaves.
 
@@ -16,8 +16,8 @@ from Rattle.arm64_theory.specs.Lemmas.Operands use
     immediate_is, moves_on, run_constant, run_source, scratch_isn't_ours
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, after_write, is_done, sets
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    Goes, HasWords, Stands, ends, fills, first_step, forgets_flags, is_no_hole, no_hole, on, opens,
-    reads_register, register-lt, then, word_at, writes_aside
+    Goes, HasWords, Stands, ends, fills, first_step, forgets_flags, is_no_hole, isn't_x18, no_hole,
+    on, opens, reads_register, register-lt, then, word_at, writes_aside
 from Rattle.assembler.specs.Encoding use
     FitsTypes, IsI32, SourceFitsTypes, alu_words, condition_code, constant_words, number,
     sign_extended, source_words, three_registers, supports, words_of
@@ -228,7 +228,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           → Does (Lea r a) to s after
       adds after last is_last stands has (then first _) =
           first_step (word_at stands.is_at first) (omega only (stands.is_at, is_last, site.sizes))
-            (is_add (number r) (number a.base) 16 (omega only (number-lt r, number-lt a.base))) refl tt
+            (is_add (number r) (number a.base) 16 (omega only (number-lt r, number-lt a.base))) (rw (isn't_x18 r, isn't_x18 a.base) refl) tt
             (is_done (Lea r a) to s tt refl
               (sets r (effective a s)
                 (wrap (total (reg after.registers (number a.base)) (after.registers.x 16 % 2 ^ 64) 0))
@@ -333,7 +333,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let sizes : (s.register r < 2 ^ 64) × (source_word from s < 2 ^ 64) =
             (register-lt r ready.stands, omega only ready.has_right) in
           first_step (word_at ready.stands.is_at first) (omega only (ready.stands.is_at, is_aligned))
-            (is_subs (number r) (number r) 17 (omega only (number-lt r))) refl tt
+            (is_subs (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (sets_flags (Alu Sub r from) r (Small.wrap (s.register r + Small.negate (source_word from s + 0))) _ _ _ _ _
               (carried (ltb (s.register r) (source_word from s + 0))) tt (refl, refl)
               (is_end, site.sizes.1)
@@ -368,7 +368,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let sizes : (s.register r < 2 ^ 64) × (source_word from s < 2 ^ 64) =
             (register-lt r ready.stands, omega only ready.has_right) in
           first_step (word_at ready.stands.is_at first) (omega only (ready.stands.is_at, is_aligned))
-            (is_subs 31 (number r) 17 (omega only (number-lt r))) refl tt
+            (is_subs 31 (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (is_done (Alu Cmp r from) to s tt refl
               (has_flags _ _ _ _ (compared (s.register r) (source_word from s))
                 (λ condition is_known.
@@ -396,7 +396,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let sizes : (s.register r < 2 ^ 64) × (source_word from s < 2 ^ 64) =
             (register-lt r ready.stands, omega only ready.has_right) in
           first_step (word_at ready.stands.is_at first) (omega only (ready.stands.is_at, is_aligned))
-            (is_ands (number r) (number r) 17 (omega only (number-lt r))) refl tt
+            (is_ands (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (sets_flags (Alu And r from) r (bit_and (s.register r) (source_word from s)) _ _ _ _ _
               (exchanged (eqb (bit_and (s.register r) (source_word from s)) 0)) tt (refl, refl)
               (is_end, site.sizes.1)
@@ -424,7 +424,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             (register-lt r ready.stands, omega only ready.has_right) in
           let here = ready.stands.is_at in
           first_step (word_at here first) (omega only (here, is_aligned))
-            (is_eor (number r) (number r) 17 (omega only (number-lt r))) refl tt
+            (is_eor (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (is_done (Alu Xor r from) to s tt refl (forgets_flags (
               sets r (bit_xor (s.register r) (source_word from s))
                 (bit_xor (reg after.registers (number r)) (after.registers.x 17 % 2 ^ 64)) is_end site.sizes.1
@@ -450,7 +450,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             (register-lt r ready.stands, omega only ready.has_right) in
           let here = ready.stands.is_at in
           first_step (word_at here first) (omega only (here, is_aligned))
-            (is_mul (number r) (number r) 17 (omega only (number-lt r))) refl tt
+            (is_mul (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (is_done (Imul r from) to s tt refl (forgets_flags (
               sets r (Small.wrap (s.register r * source_word from s))
                 (wrap (0 + reg after.registers (number r) * (after.registers.x 17 % 2 ^ 64))) is_end site.sizes.1
@@ -482,7 +482,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let added : Stands no_hole (set_register r (Small.wrap sum) s) (last + 4) (after_write r raw after) =
             sets r (Small.wrap sum) raw refl (omega only (is_end, site.sizes)) same ready.stands in
           first_step (word_at here first) (omega only (here, is_aligned))
-            (is_adds (number r) (number r) 17 (omega only (number-lt r))) refl tt (on (
+            (is_adds (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
               first_step (word_at is_next second) (omega only (is_next, is_aligned)) is_cfinv refl tt (
                 is_done (Alu Add r from) to s tt refl (
                   moves_flags _ _ _ _ to (carried (leb (2 ^ 64) sum)) (omega only (is_next, is_end, site.sizes))
@@ -521,9 +521,9 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             reads_register r (is_no_hole r) joined ∙ own_register r word s in
           let aside = moves_on 31 _ (scratch_isn't_ours (omega only)) (omega only (is_end, site.sizes)) joined in
           first_step (word_at here first) (omega only (here, is_aligned))
-            (is_orr (number r) (number r) 17 (omega only (number-lt r))) refl tt (on (
+            (is_orr (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
               first_step (word_at is_next second) (omega only (is_next, is_aligned))
-                (is_ands 31 (number r) (number r) (omega only (number-lt r))) refl tt (
+                (is_ands 31 (number r) (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (
                 is_done (Alu Or r from) to s tt refl (
                   subst (λ at. Stands no_hole (Small.join_with r (source_word from s) s) at _)
                     {x = last + 4 + 4} (omega only is_end)
@@ -566,7 +566,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let added = sets r (Small.wrap sum) raw refl (omega only (is_end, site.sizes)) same one in
           first_step (word_at here first) (omega only (here, is_aligned)) is_cfinv refl tt (on (
             first_step (word_at one.is_at second) (omega only (one.is_at, is_aligned))
-              (is_adcs (number r) (number r) 17 (omega only (number-lt r))) refl tt (on (
+              (is_adcs (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
                 first_step (word_at added.is_at third) (omega only (added.is_at, is_aligned)) is_cfinv refl tt (
                   is_done (Alu Adc r from) to s tt refl (
                     moves_flags _ _ _ _ to (carried (leb (2 ^ 64) sum)) (omega only (added.is_at, is_end, site.sizes))
@@ -595,7 +595,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             (register-lt r ready.stands, omega only ready.has_right) in
           let borrow = borrow_is (test Below s.flags) after.registers.c (ready.stands.flags Below site.can_execute) in
           first_step (word_at ready.stands.is_at first) (omega only (ready.stands.is_at, is_aligned))
-            (is_sbcs (number r) (number r) 17 (omega only (number-lt r))) refl tt
+            (is_sbcs (number r) (number r) 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (sets_flags (Alu Sbb r from) r
               (Small.wrap (s.register r + Small.negate (source_word from s + Small.bit (test Below s.flags)))) _ _ _ _ _
               _ tt (refl, refl) (is_end, site.sizes.1)

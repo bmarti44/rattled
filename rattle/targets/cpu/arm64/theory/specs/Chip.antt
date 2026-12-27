@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
--- it is atomic.
+-- it is atomic, and no instruction uses X18.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
@@ -10,7 +10,7 @@ from Arm64.Decode use Instr, casal, decode, ldaddal, richer, swpal
 from Arm64.Execute use Access, Machine, access_of, execute, holds, is_predictable, reads, updates, writes
 from Arm64.Richer use load_acquire, store_release
 from Arm64.State use Registers
-from Arm64.Traps use aligns
+from Arm64.Traps use aligns, names
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.assembler.specs.Encoding use condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, Chip
@@ -37,6 +37,9 @@ pub record IsNext (image : Image) (registers : Registers) (i : Instr) : Type 0 w
   pub has_word : HasWord image registers.pc word
   pub means : decode word ≡ some i
   pub is_predictable : is_predictable i ≡ true
+  -- X18 belongs to the system. macOS changes it at any time, so what an instruction finds or leaves there is open.
+  -- Nothing needs it on Linux either, so every ARM64 system has the same promise.
+  pub leaves_x18 : names 18 i ≡ false
 
 abbrev pub wanted : Option Access → Option Processor.Access
 wanted none = none

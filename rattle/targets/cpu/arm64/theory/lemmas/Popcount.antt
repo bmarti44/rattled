@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it is in another folder.
+-- Changed by the Rattled project: it is in another folder, and no instruction uses X18.
 
 -- The count of ones, which the processor takes byte by byte in a vector register.
 
@@ -9,7 +9,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌
 from Rattle.arm64_theory.specs.Lemmas.Decoding use is_count_by_byte, is_from_double, is_to_xmm, number-lt
 from Rattle.arm64_theory.specs.Lemmas.More use last_sets
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site
-from Rattle.arm64_theory.specs.Lemmas.Steps use forgets_flags, is_no_hole, on, reads_register, register-lt
+from Rattle.arm64_theory.specs.Lemmas.Steps use forgets_flags, is_no_hole, isn't_x18, on, reads_register, register-lt
 from Rattle.arm64_theory.specs.Lemmas.Vectors use goes_vector, vector_aside, wide_is
 from Rattle.assembler.specs.Encoding use number
 from Rattle.assembler.specs.Instructions use Bits, Popcnt, Register
@@ -73,13 +73,13 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let by_byte = ones_by_byte 8 (word % 2 ^ 128) in
       let total = sum_bytes 8 (by_byte % 2 ^ 128) % 256 in
       let count = count_low_ones 64 (s.register from) in
-      goes_vector 18 word (omega only) (is_to_xmm 18 (number from) (omega only (number-lt from))) refl tt refl
+      goes_vector 18 word (omega only) (is_to_xmm 18 (number from) (omega only (number-lt from))) (rw (isn't_x18 from) refl) tt refl
         (omega only sizes) site.words site.stands λ words stands.
       on (goes_vector 18 by_byte (omega only) is_count_by_byte.0 refl tt refl (omega only sizes) words
         (wide_is s site.stands.wide stands) λ words stands.
       on (goes_vector 18 total (omega only) is_count_by_byte.1 refl tt refl (omega only sizes) words
         (wide_is s site.stands.wide stands) λ words stands.
       on (last_sets (Bits Popcnt r from) count s s _ r count (total % 2 ^ 128 % 2 ^ 64) refl (refl, refl)
-        (λ _. forgets_flags) (is_from_double (number r) 18 (omega only (number-lt r))) (refl, refl) refl
+        (λ _. forgets_flags) (is_from_double (number r) 18 (omega only (number-lt r))) (rw (isn't_x18 r) refl, refl) refl
         (rw same (counts (s.register from) (register-lt from site.stands)))
         (omega only sizes) words (wide_is s site.stands.wide stands))))

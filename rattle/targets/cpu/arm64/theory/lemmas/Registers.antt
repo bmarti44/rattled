@@ -5,7 +5,7 @@
 
 from Arm64.Decode use Instr, asrv, decode, lslv, lsrv
 use Arm64.Execute
-from Arm64.Execute use access_of, execute, is_predictable, signed, wrap
+from Arm64.Execute use access_of, execute, signed, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Prim.Native.Nat use
     bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -16,8 +16,8 @@ from Rattle.arm64_theory.specs.Lemmas.Decoding use
 from Rattle.arm64_theory.specs.Lemmas.Operands use
     immediate_is, moves_on, run_constant, run_source, scratch_isn't_ours
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    Goes, HasWords, Stands, ends, fills, first_step, forgets_flags, is_no_hole, no_access, no_hole, on, opens, reads_register,
-    register-lt, shows, then, word_at, writes_aside
+    Goes, HasWords, Stands, can_use, ends, fills, first_step, forgets_flags, is_no_hole, isn't_x18,
+    no_access, no_hole, on, opens, reads_register, register-lt, shows, then, word_at, writes_aside
 from Rattle.assembler.specs.Encoding use
     FitsTypes, IsI32, SourceFitsTypes, constant_words, condition_code, last_bit, number,
     sign_extended, source_words, words_of
@@ -130,7 +130,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       (keeps : Bool) (r : Register) (word value code : ℕ)
       → words_of i ≡ [ code ]
       → decode code ≡ some j
-      → (is_predictable j ≡ true) × (access_of j now.registers ≡ none)
+      → (can_use j ≡ true) × (access_of j now.registers ≡ none)
       → cpu_of (execute j (machine_of now)) ≡ after_write r value now
       → value % 2 ^ 64 ≡ word
       → Small.MayGive i s 0
@@ -163,7 +163,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Does (Mov r (Reg from)) to s now
   does_move r from pc to s now site =
       does_one true r (s.register from) (bit_or 0 (reg now.registers (number from))) _ refl
-        (is_orr (number r) 31 (number from) (omega only (number-lt r, number-lt from))) (refl, refl) refl
+        (is_orr (number r) 31 (number from) (omega only (number-lt r, number-lt from))) (rw (isn't_x18 r, isn't_x18 from) refl, refl) refl
         (rw (zero-bit_or (reg now.registers (number from)),
             reads_register from (is_no_hole from) site.stands)
           (omega only (register-lt from site.stands)))
@@ -174,7 +174,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Does (ZeroExtend r w) to s now
   does_zero_extend r w pc to s now site =
       does_one true r (s.register r % 2 ^ bit_count w) (reg now.registers (number r) % 2 ^ (last_bit w + 1)) _
-        refl (is_ubfm w (number r) (omega only (number-lt r))) (refl, refl) refl (value w) tt (refl, refl)
+        refl (is_ubfm w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl, refl) refl (value w) tt (refl, refl)
         site
     where
       value : (w : Width)
@@ -190,7 +190,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   does_sign_extend r w pc to s now site =
       does_one true r (sign_extend (bit_count w) (s.register r))
         (signed (last_bit w + 1) (reg now.registers (number r))) _ refl
-        (is_sbfm w (number r) (omega only (number-lt r))) (refl, refl) refl
+        (is_sbfm w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl, refl) refl
         (rw (reads_register r (is_no_hole r) site.stands) (signs w (s.register r))) tt (refl, refl) site
 
   pub does_shift : (op : ShiftOp) (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)
@@ -199,19 +199,19 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   does_shift Shl r pc to s now site =
       does_one false r (Small.wrap (s.register r * 2 ^ (s.register Rcx % 64)))
         (Execute.shifted lslv (reg now.registers (number r)) (reg now.registers 1 % 64)) _ refl
-        (is_shift (number r) (number r) 1 (omega only (number-lt r))).0 (refl, refl) refl
+        (is_shift (number r) (number r) 1 (omega only (number-lt r))).0 (rw (isn't_x18 r) refl, refl) refl
         (rw (reads_register r (is_no_hole r) site.stands, reads_register Rcx refl site.stands)
           (omega only)) tt (refl, refl) site
   does_shift Shr r pc to s now site =
       does_one false r (s.register r / 2 ^ (s.register Rcx % 64))
         (Execute.shifted lsrv (reg now.registers (number r)) (reg now.registers 1 % 64)) _ refl
-        (is_shift (number r) (number r) 1 (omega only (number-lt r))).1 (refl, refl) refl
+        (is_shift (number r) (number r) 1 (omega only (number-lt r))).1 (rw (isn't_x18 r) refl, refl) refl
         (rw (reads_register r (is_no_hole r) site.stands, reads_register Rcx refl site.stands)
           (is_fitting (div-le_self (s.register r) (2 ^ (s.register Rcx % 64))) (register-lt r site.stands))) tt (refl, refl) site
   does_shift Sar r pc to s now site =
       does_one false r (Small.signed_shr (s.register r) (s.register Rcx % 64))
         (Execute.shifted asrv (reg now.registers (number r)) (reg now.registers 1 % 64)) _ refl
-        (is_shift (number r) (number r) 1 (omega only (number-lt r))).2 (refl, refl) refl
+        (is_shift (number r) (number r) 1 (omega only (number-lt r))).2 (rw (isn't_x18 r) refl, refl) refl
         (rw (reads_register r (is_no_hole r) site.stands, reads_register Rcx refl site.stands)
           (shifts_sign (s.register r) (s.register Rcx % 64) (register-lt r site.stands)))
         tt (refl, refl) site
@@ -222,7 +222,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   does_choose c r from pc to s now site =
       does_one true r (cond (test c s.flags) (s.register from) (s.register r)) _ _ refl
         (is_csel (number r) (number from) (number r) (omega only (number-lt r, number-lt from))
-          (condition_code c) (code-lt c)) (refl, refl) refl
+          (condition_code c) (code-lt c)) (rw (isn't_x18 r, isn't_x18 from) refl, refl) refl
         (rw (site.stands.flags c site.can_execute, reads_register r (is_no_hole r) site.stands,
             reads_register from (is_no_hole from) site.stands)
           (chosen (test c s.flags) (register-lt from site.stands) (register-lt r site.stands)))

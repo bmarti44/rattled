@@ -16,8 +16,8 @@ from Rattle.arm64_theory.specs.Lemmas.Memory use finished
 from Rattle.arm64_theory.specs.Lemmas.Operands use moves_on, same_load, same_store, scratch_isn't_ours
 from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, is_done, sets
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    Goes, HasWords, Stands, ends, fills, first_step, is_no_hole, no_hole, on, opens, reads_register,
-    register-lt, then, word_at, writes_aside
+    Goes, HasWords, Stands, ends, fills, first_step, is_no_hole, isn't_x18, no_hole, on, opens,
+    reads_register, register-lt, then, word_at, writes_aside
 from Rattle.assembler.specs.Encoding use
     condition_code, distance_words, inverted_code, jump_word, next_word, number, push_word, relative_words,
     three_registers, words_of
@@ -256,7 +256,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let summed : Stands no_hole (set_register r (displace to distance) s) (pc + 4 + 4 + 4) _ =
             sets r (displace to distance) sum refl (omega only sizes) is_target stands in
           first_step (word_at stands.is_at third) (omega only (stands.is_at, sizes))
-            (is_add (number r) 16 17 (omega only (number-lt r))) refl tt (on (
+            (is_add (number r) 16 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
               first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes)) is_skip refl tt
                 (arrives_at (Relative (LoadAddress r) distance) to s tt refl (
                   goes_to to (wrap (wrap (after.registers.pc + 4) + signed 28 (4 * 2)))
@@ -315,7 +315,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc (words_of (JumpIndirect r)) → Goings (JumpIndirect r) to s now
       by_words (then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes))
-            (is_br (number r) (omega only (number-lt r))) refl tt
+            (is_br (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
             (arrives_at (JumpIndirect r) to s tt refl
               (goes_to (s.register r) (reg now.registers (number r))
                 (reads_register r (is_no_hole r) site.stands) site.stands))
@@ -430,7 +430,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let has_room = site.can_execute.1 in
           let called = pushes to (omega only sizes) (omega only (is_next, sizes)) has_room two in
           first_step (word_at here first) (omega only (here, sizes))
-            (is_orr 17 31 (number r) (omega only (number-lt r))) refl tt (on (
+            (is_orr 17 31 (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
               first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_next_word.0 refl tt (on (
                 first_step (word_at two.is_at third) (omega only (two.is_at, sizes)) is_push refl
                   (subst⁻¹ (λ at. Allows (plain readable writable) (some (writes (range at 8))))

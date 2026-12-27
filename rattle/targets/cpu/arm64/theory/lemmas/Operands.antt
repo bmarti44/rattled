@@ -12,8 +12,9 @@ from Rattle.arm64_theory.specs.Chip use arm64_chip
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_add, is_load, is_load_there, is_movk, is_movz, is_orr, number-lt, size_for
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    AreWords, Goes, HasWords, Stands, and_word, ends, first_step, is_no_hole, is_no_stack, no_hole, no_words, on, reads_register, register-lt, then,
-    word_at, writes_aside
+    AreWords, Goes, HasWords, Stands, and_word, ends, first_step, is_below_x18, is_no_hole,
+    is_no_stack, isn't_x18, no_hole, no_words, on, reads_register, register-lt, then, word_at,
+    writes_aside
 from Rattle.assembler.specs.Encoding use
     IsI32, SourceFitsTypes, access_words, address_words, constant_words, memory_word, place_word, three_registers, is_near_base, load_word, low_bits, move_word, number,
     sign_extended, source_words
@@ -110,7 +111,7 @@ pub run_constant :
     {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu Registers → Type 0}
     {hole : ℕ} {s : Core} {now : Cpu Registers} {more : List ℕ}
     (d n pc : ℕ)
-    → d < 31
+    → d < 18
     → ((r : Register) → eqb (number r) hole ≡ false → eqb (number r) d ≡ false)
     → (n < 2 ^ 64) × (pc % 4 ≡ 0) × (pc + 16 < 2 ^ 64)
     → HasWords image pc (constant_words d n ++ more)
@@ -130,13 +131,14 @@ run_constant {image} {readable} {writable} {Then} {hole} {s} {now} d n pc is_num
     let three = moves_on d _ is_aside (omega only sizes) two in
     let four = moves_on d _ is_aside (omega only sizes) three in
     first_step (word_at at_first first) (omega only (at_first, sizes))
-      (is_movz d n (omega only is_number)) refl tt (on (
+      (is_movz d n (omega only is_number)) (rw (is_below_x18 is_number) refl) tt (on (
         first_step (word_at one.is_at second) (omega only (one.is_at, sizes))
-          (is_movk d n 1 (omega only is_number) (omega only)) refl tt (on (
+          (is_movk d n 1 (omega only is_number) (omega only)) (rw (is_below_x18 is_number) refl) tt (on (
             first_step (word_at two.is_at third) (omega only (two.is_at, sizes))
-              (is_movk d n 2 (omega only is_number) (omega only)) refl tt (on (
+              (is_movk d n 2 (omega only is_number) (omega only)) (rw (is_below_x18 is_number) refl) tt (on (
                 first_step (word_at three.is_at fourth)
-                  (omega only (three.is_at, sizes)) (is_movk d n 3 (omega only is_number) (omega only)) refl tt
+                  (omega only (three.is_at, sizes)) (is_movk d n 3 (omega only is_number) (omega only))
+                  (rw (is_below_x18 is_number) refl) tt
                   (rest _ _ (omega only) four (grind_qf only (is_number, sizes)) more)))))))
 
 -- ## Addresses
@@ -187,7 +189,7 @@ run_address {image} {readable} {writable} {Then} {s} {now} {more} a pc fits size
         → Runs arm64_chip image (plain readable writable) Then after
     adds after last is_last stands has (then sum more_words) =
         on (first_step (word_at stands.is_at sum) (omega only (stands.is_at, is_last, sizes))
-          (is_add 16 (number a.base) 16 (omega only (number-lt a.base))) refl tt
+          (is_add 16 (number a.base) 16 (omega only (number-lt a.base))) (rw (isn't_x18 a.base) refl) tt
           (rest _ _ (omega only is_last) (moves_on 16 _ (scratch_isn't_ours (omega only)) (omega only (is_last, sizes)) stands)
             (added (reads_register a.base (is_no_hole a.base) stands) has same.0) more_words))
 
@@ -211,7 +213,7 @@ pub run_source :
     → Goes image (plain readable writable) Then now
 run_source {s} {now} (Reg r) pc _ _ sizes (then first more) old rest =
     first_step (word_at old.is_at first) (omega only (old.is_at, sizes))
-      (is_orr 17 31 (number r) (omega only (number-lt r))) refl tt
+      (is_orr 17 31 (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
       (rest _ _ refl (moves_on 17 _ (scratch_isn't_ours (omega only)) (omega only sizes) old)
         (moved r) more)
   where
@@ -230,7 +232,7 @@ run_source {image} {readable} {writable} {Then} {s} {now} {more} (Mem a) pc fits
 
     -- The load itself, from wherever its address is.
     loads : {now : Cpu Registers} (n imm9 code at : ℕ)
-        → (at % 4 ≡ 0) × (at + 4 < 2 ^ 64) × (n < 31)
+        → (at % 4 ≡ 0) × (at + 4 < 2 ^ 64) × (n < 18)
         → decode code ≡ some (ldr bits64 unscaled 17 n imm9)
         → Execute.access_address unscaled n imm9 now.registers ≡ effective a s
         → HasWords image at (code ∷ more)
@@ -242,9 +244,9 @@ run_source {image} {readable} {writable} {Then} {s} {now} {more} (Mem a) pc fits
             → Runs arm64_chip image (plain readable writable) Then after)
         → Goes image (plain readable writable) Then now
     loads {now} n imm9 code at fits means address (then first more) old rest =
-        first_step (word_at old.is_at first) (omega only (old.is_at, fits)) means refl
+        first_step (word_at old.is_at first) (omega only (old.is_at, fits)) means (rw (is_below_x18 fits.2) refl)
           (subst⁻¹ (λ it. Allows (plain readable writable) (some (reads (range it 8)))) address allowed,
-            is_no_stack n fits.2, tt)
+            is_no_stack n (omega only fits.2), tt)
           (rest _ (moves_on 17 _ (scratch_isn't_ours (omega only)) (omega only fits) old)
             (ap (◌% 2 ^ 64) (
                 ap (λ it. Execute.load 8 it now.bytes) address
