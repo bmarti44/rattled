@@ -48,7 +48,7 @@ refused() {
 # A verdict on a program with an `asm fn`. ARM64 checks the program too, and then refuses the machine code.
 verdict_with_code() {
   if [ "$(uname -m)" = aarch64 ]; then
-    refused "$*" "the machine code of an \`asm fn\` is x86-64's"
+    refused "$*" "the machine code of the \`asm fn\` \`app::idle\` is x86-64's, and this verdict is for \`aarch64-linux\`"
   else
     verdict "$@"
   fi
