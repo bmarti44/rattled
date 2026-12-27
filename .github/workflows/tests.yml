@@ -252,7 +252,9 @@ jobs:
         run: |
           targets=(//targets/cpu/arm64/... //targets/aarch64-linux:proofs)
           tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=aarch64-linux "${targets[@]}"
-          macos=(//targets/os/macos/macho/reads:arm64_macho_reads_test //compiler/proving/prover:prover_test)
+          macos=(//targets/aarch64-macos:proofs //targets/os/macos/macho/reads:arm64_macho_reads_test
+            //targets/cpu/arm64/linking:arm64_linking_test //targets/cpu/arm64/loading:arm64_loading_test
+            //targets/cpu/arm64/witness:arm64_witness_test)
           tools/ci/measure.py arm64-macos tools/ci/tests.py 2 2 --define=target=aarch64-macos "${macos[@]}"
 
       - name: Keep the results
