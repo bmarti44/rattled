@@ -312,10 +312,13 @@ esac
         # In brackets, since Bazel's `a except b + c` has all of `c`. And last, since a test_suite may name some of them.
         left_out = f") except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64])})"
         self.assertEqual([call.args[0].endswith(left_out) for call in query.call_args_list], [True, False])
-        job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
+        words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
+        jobs = dict(zip(words[1::2], words[2::2]))
+        needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests"})
+        run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
-            self.assertIn(targets, job)  # the whole folder, so that no later test in it is forgotten
-        self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\bmacos-std, arm64\]")
+            self.assertIn(targets, run)  # the whole folder, so that no later test in it is forgotten
 
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""

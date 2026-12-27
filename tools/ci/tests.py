@@ -32,7 +32,7 @@ LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tes
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
 # These crates hold only in a compiler for ARM64, and all but the first only in one for one of its systems. The job `arm64`
-# of tests.yml proves them, in each run of all tests.
+# of tests.yml proves them, in each run of all tests, and `small-compiler` the last.
 OTHER_TARGETS = (
     "//targets/cpu/arm64/...",
     "//targets/aarch64-linux/answers/...",
@@ -55,6 +55,7 @@ OTHER_TARGETS = (
     "//targets/aarch64-macos/loaded/...",
     "//targets/aarch64-macos/program/...",
     "//targets/aarch64-macos/routines/...",
+    "//targets/aarch64-macos/verified/...",
 )
 # These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them. It takes only
 # tests, so anything else that needs such a machine stays in the list here, where Bazel says that it can't build it.
