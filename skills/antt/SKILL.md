@@ -4,7 +4,7 @@ description: Write, check and fix definitions and proofs in AnTT, a cubical type
 license: Apache-2.0
 ---
 
-<!-- Changed by the Rattled project: the folder mathlib/ is gone. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, and three more habits are named. -->
 
 # AnTT
 
@@ -165,7 +165,9 @@ Prefer the native one. Match on `zero` and `suc n` in both. Write an index as `s
 | `f {A : Type 0} : A → A` | `f : {A : Type 0} → A → A`; only levels follow the name |
 | `elim f x [ … ]`, two scrutinees | `elim (f x) [ … ]`; one scrutinee, so use a helper with clauses for two |
 | `data pub T`, use before definition | `pub data T`, `abbrev pub f`; a name is visible only below its declaration |
-| `variable`, `section` | `mod _ {A : Type 0} (f : A → A) where`, indented |
+| `variable`, `section` | `mod _ {A : Type 0} (f : A → A) where`, indented; outside it, its names take `f` as an argument |
+| `open M args` | `from a.B x use c`, only if all of the file `B` stands under one line `mod B (x : A) where` |
+| `({x : A} → B x) → C` | `((x : A) → B x) → C`: implicit binders stand only in a declared type's own arrows, not inside another type |
 | `termination_by` | structural recursion only: add fuel, or `WellFounded.fix` |
 | `example`, `theorem`, `def` | a named signature, then clauses |
 | `postulate` | `axiom`, refused unless the project lists it under `"axioms"` |
