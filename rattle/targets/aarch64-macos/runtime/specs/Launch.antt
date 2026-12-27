@@ -100,9 +100,12 @@ ProtectsPage failed =
     ▹ Is (Alu Cmp Rax (Imm (pos 0)))
     ▹ RefersToLabel (JumpIf NotEqual) failed
 
+-- The first word moves SP, so no instruction of the program's can be taken for the claim, which starts there. The second
+-- takes that back.
 abbrev pub ClaimsStack : (reserve : ℤ) (failed : Label) → Fragment
 ClaimsStack reserve failed =
-    Is (Mov R13 (Reg R14)) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
+    Words [ 0xF81F_0FF0, 0xF841_07F0 ]
+    ▹ Is (Mov R13 (Reg R14)) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
 abbrev pub RecordsSettings : (tables : ℕ) → Fragment
 RecordsSettings tables =
