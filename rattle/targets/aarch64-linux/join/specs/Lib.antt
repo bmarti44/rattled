@@ -3,6 +3,7 @@
 
 pub mod Beside
 pub mod Relation
+pub mod Memory
 pub mod Runs
 pub mod AnyThread
 pub mod Machine

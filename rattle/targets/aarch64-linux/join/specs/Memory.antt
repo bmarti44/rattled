@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The part of `Agrees` that is about the program's memory. It names no thread, so a process with threads shares it.
+
+from LinuxProcess.Process use Process, has_right, page_bytes
+from Prim.Native.Nat use ℕ, ◌/◌, ◌<◌
+from RattleFunction.Processor use Processor
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use is_some
+from RattleTarget.Target use user_end
+from RattleThreads.Machine use Host
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use ◌≡◌
+
+-- `stack`, `mapped`, `leaving` and `ram` are fields of threads' machine.
+pub record SameMemory {processor : Processor} (host : Host processor) (stack : Range) (mapped leaving : ℕ → Bool) (ram : ℕ → ℕ)
+    (p : Process) : Type 0 where
+  pub bytes : (a : ℕ) → host.is_loaded a || mapped a ≡ true → ram a ≡ p.bytes a
+  pub readable : (a : ℕ) → host.is_loaded a || mapped a ≡ true → has_right (λ it. it.read) p.pages a ≡ true
+  pub writable : (a : ℕ) → host.is_loaded_writable a || mapped a ≡ true → has_right (λ it. it.write) p.pages a ≡ true
+  pub writable_loaded : (a : ℕ) → host.is_loaded_writable a ≡ true → host.is_loaded a ≡ true
+  pub low : (a : ℕ) → host.is_loaded a || mapped a ≡ true → a < user_end
+  pub loaded_stays : (a : ℕ) → host.is_loaded a ≡ true → (mapped a ≡ false) × (leaving a ≡ false)
+  pub can_unmap : (a : ℕ)
+      → mapped a || leaving a ≡ true
+      → in_range stack a ≡ false
+      → p.can_unmap (a / page_bytes) ≡ true
+  pub leaves : (a : ℕ)
+      → leaving a ≡ true
+      → (mapped a ≡ false) × (is_some (p.pages (a / page_bytes)) ≡ true)

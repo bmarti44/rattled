@@ -4,6 +4,7 @@
 pub mod Agreeing
 pub mod Pages
 pub mod Quiet
+pub mod Memory
 pub mod Changing
 pub mod Growing
 pub mod Following
