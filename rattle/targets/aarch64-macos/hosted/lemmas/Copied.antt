@@ -1,0 +1,194 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the copy of a list of strings holds: the address of each, a null, and the strings with their zeros.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Lemmas.Bytes use load-stored, load_cong, stored_writes
+from Rattle.assembler.specs.Machine use load, stored
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Strings use HasText, HasTexts, put_text, put_texts, size_of_texts
+from Rattle.macos_hosted.specs.Start use HasStrings, addresses_from
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use is_string, terminated
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length, length-append
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- How many bytes the strings take, by either count.
+pub same_size : (strings : List (List ℕ)) → length (terminated strings) ≡ size_of_texts strings
+same_size [] = refl
+same_size (text ∷ rest) =
+    length-append text (0 ∷ terminated rest) ∙ omega only (same_size rest)
+
+-- ## One string
+
+stored_here : (address word : ℕ) (bytes : ℕ → ℕ) (at : ℕ) → at ≡ address → stored 1 address word bytes at ≡ word % 256
+unfolding stored
+stored_here address word bytes at same = grind_qf only same
+
+pub text_outside : (text : List ℕ) (address : ℕ) (bytes : ℕ → ℕ) (at : ℕ)
+    → (at < address) ⊎ (address + length text + 1 ≤ at)
+    → put_text address text bytes at ≡ bytes at
+text_outside [] address bytes at apart = (stored_writes 1 address 0 bytes).keeps at (omega only apart)
+text_outside (code ∷ text) address bytes at apart =
+    text_outside text (address + 1) (stored 1 address code bytes) at (omega only apart)
+    ∙ (stored_writes 1 address code bytes).keeps at (omega only apart)
+
+text_there : (text : List ℕ) (address : ℕ) (bytes : ℕ → ℕ) (more : List ℕ) (i : ℕ)
+    → is_string text ≡ true
+    → i < length text + 1
+    → put_text address text bytes (address + i) ≡ get_or (text ++ 0 ∷ more) i 0
+text_there [] address bytes more zero _ _ = stored_here address 0 bytes (address + 0) (omega only)
+text_there [] address bytes more (suc i) _ inside = absurd (omega only inside)
+text_there (code ∷ text) address bytes more zero is _ =
+    text_outside text (address + 1) (stored 1 address code bytes) (address + 0) (inl (omega only))
+    ∙ stored_here address code bytes (address + 0) (omega only)
+    ∙ grind_qf only is
+text_there (code ∷ text) address bytes more (suc i) is inside =
+    let onward : address + suc i ≡ address + 1 + i = omega only in
+    ap (put_text (address + 1) text (stored 1 address code bytes)) onward
+    ∙ text_there text (address + 1) (stored 1 address code bytes) more i (grind_qf only is) (omega only inside)
+
+get_past : (text more : List ℕ) (i j : ℕ) → i ≡ length text + 1 + j → get_or (text ++ 0 ∷ more) i 0 ≡ get_or more j 0
+get_past [] more zero j is = absurd (omega only is)
+get_past [] more (suc i) j is = ap (λ k. get_or more k 0) (omega only is)
+get_past (_ ∷ text) more zero j is = absurd (omega only is)
+get_past (_ ∷ text) more (suc i) j is = get_past text more i j (omega only is)
+
+-- ## All of them
+
+pub texts_outside : (strings : List (List ℕ)) (list address : ℕ) (bytes : ℕ → ℕ) (at : ℕ)
+    → (at < list) ⊎ (list + 8 * length strings ≤ at)
+    → (at < address) ⊎ (address + size_of_texts strings ≤ at)
+    → put_texts list address strings bytes at ≡ bytes at
+texts_outside [] list address bytes at _ _ = refl
+texts_outside (text ∷ rest) list address bytes at off_list off_texts =
+    texts_outside rest (list + 8) (address + length text + 1) (put_text address text (stored 8 list address bytes)) at
+      (omega only off_list) (omega only off_texts)
+    ∙ text_outside text address (stored 8 list address bytes) at (omega only off_texts)
+    ∙ (stored_writes 8 list address bytes).keeps at (omega only off_list)
+
+texts_there : (strings : List (List ℕ)) (list address : ℕ) (bytes : ℕ → ℕ) (i : ℕ)
+    → all is_string strings ≡ true
+    → list + 8 * length strings ≤ address
+    → i < size_of_texts strings
+    → put_texts list address strings bytes (address + i) ≡ get_or (terminated strings) i 0
+texts_there [] list address bytes i _ _ inside = absurd (omega only inside)
+texts_there (text ∷ rest) list address bytes i are below inside =
+    let next = address + length text + 1 in
+    let first = put_text address text (stored 8 list address bytes) in
+    cond-split (ltb i (length text + 1))
+      (λ own.
+        let is_own : i < length text + 1 = (ltb-eq-true_iff i (length text + 1)).0 own in
+        texts_outside rest (list + 8) next first (address + i) (inr (omega only below)) (inl (omega only is_own))
+        ∙ text_there text address (stored 8 list address bytes) (terminated rest) i (grind_qf only are) is_own)
+      (λ later.
+        let is_later : length text + 1 ≤ i = (ltb-eq-false_iff i (length text + 1)).0 later in
+        let j = i - (length text + 1) in
+        let there : address + i ≡ next + j = omega only is_later in
+        ap (put_texts (list + 8) next rest first) there
+        ∙ texts_there rest (list + 8) next first j (grind_qf only are) (omega only below) (omega only (is_later, inside))
+        ∙ sym (get_past text (terminated rest) i j (omega only is_later)))
+
+words_there : (strings : List (List ℕ)) (list address : ℕ) (bytes : ℕ → ℕ) (i : ℕ)
+    → load 8 (list + 8 * length strings) bytes ≡ 0
+    → list + 8 * length strings + 8 ≤ address
+    → address + size_of_texts strings < 2 ^ 64
+    → i < length strings + 1
+    → load 8 (list + 8 * i) (put_texts list address strings bytes) ≡ get_or (addresses_from address strings) i 0
+words_there [] list address bytes zero is_null _ _ _ = is_null
+words_there [] list address bytes (suc i) _ _ _ inside = absurd (omega only inside)
+words_there (text ∷ rest) list address bytes zero _ below fits _ =
+    let next = address + length text + 1 in
+    let own = stored 8 list address bytes in
+    let first = put_text address text own in
+    load_cong 8 list (list + 8 * 0) own (put_texts (list + 8) next rest first) (λ k inside.
+      let here : list + 8 * 0 + k ≡ list + k = omega only in
+      ap (◌% 256) (
+        ap (put_texts (list + 8) next rest first) here
+        ∙ texts_outside rest (list + 8) next first (list + k) (inl (omega only inside)) (inl (omega only (below, inside)))
+        ∙ text_outside text address own (list + k) (inl (omega only (below, inside)))))
+    ∙ load-stored 8 list address bytes
+    ∙ omega only fits
+words_there (text ∷ rest) list address bytes (suc i) is_null below fits inside =
+    let next = address + length text + 1 in
+    let own = stored 8 list address bytes in
+    let first = put_text address text own in
+    let onward : list + 8 * suc i ≡ list + 8 + 8 * i = omega only in
+    let end : list + 8 * length (text ∷ rest) ≡ list + 8 + 8 * length rest = omega only in
+    let still_null : load 8 (list + 8 + 8 * length rest) first ≡ 0 =
+      load_cong 8 (list + 8 * length (text ∷ rest)) (list + 8 + 8 * length rest) bytes first (λ k in_word.
+        ap (◌% 256) (
+          text_outside text address own (list + 8 + 8 * length rest + k) (inl (omega only (below, in_word)))
+          ∙ (stored_writes 8 list address bytes).keeps (list + 8 + 8 * length rest + k) (inr (omega only))
+          ∙ ap (λ a. bytes (a + k)) (sym end)))
+      ∙ is_null in
+    ap (λ at. load 8 at (put_texts (list + 8) next rest first)) onward
+    ∙ words_there rest (list + 8) next first i still_null (omega only below) (omega only fits) (omega only inside)
+
+pub has_strings : (strings : List (List ℕ)) (list address : ℕ) (bytes : ℕ → ℕ)
+    → all is_string strings ≡ true
+    → load 8 (list + 8 * length strings) bytes ≡ 0
+    → list + 8 * length strings + 8 ≤ address
+    → address + size_of_texts strings < 2 ^ 64
+    → HasStrings (put_texts list address strings bytes) list address strings
+has_strings strings list address bytes are is_null below fits = record {
+  words = λ i inside. words_there strings list address bytes i is_null below fits inside;
+  texts = λ i inside.
+      texts_there strings list address bytes i are (omega only below) (omega only (inside, same_size strings));
+}
+
+-- Other bytes may change.
+pub still_strings : {old new : ℕ → ℕ} {list address : ℕ} (strings : List (List ℕ))
+    → ((at : ℕ) → list ≤ at → at < list + 8 * length strings + 8 → new at ≡ old at)
+    → ((at : ℕ) → address ≤ at → at < address + size_of_texts strings → new at ≡ old at)
+    → HasStrings old list address strings
+    → HasStrings new list address strings
+still_strings {old} {new} {list} {address} strings same_list same_texts it = record {
+  words = λ i inside.
+      load_cong 8 (list + 8 * i) (list + 8 * i) old new
+        (λ k in_word. ap (◌% 256) (same_list (list + 8 * i + k) (omega only) (omega only (inside, in_word))))
+      ∙ it.words i inside;
+  texts = λ i inside. same_texts (address + i) (omega only) (omega only (inside, same_size strings)) ∙ it.texts i inside;
+}
+
+-- ## The strings of a list, in another memory that has the same bytes there
+
+text_still : {fixed : ℕ → Bool} {old new : ℕ → ℕ} → ((at : ℕ) → fixed at ≡ true → new at ≡ old at)
+    → (text : List ℕ) (address : ℕ)
+    → HasText fixed old address text
+    → HasText fixed new address text
+text_still {old = old} {new = new} same [] address (all, is_zero) =
+    (all,
+     load_cong 1 address address old new
+       (λ k inside. ap (◌% 256) (same (address + k) (all.each _ (omega only) (omega only inside))))
+     ∙ is_zero)
+text_still {fixed} {old} {new} same (code ∷ text) address (all, is_code, not_zero, rest) =
+    (all,
+     load_cong 1 address address old new
+       (λ k inside. ap (◌% 256) (same (address + k) (all.each _ (omega only) (omega only inside))))
+     ∙ is_code,
+     not_zero,
+     text_still {fixed = fixed} {old = old} {new = new} same text (address + 1) rest)
+
+pub texts_still : {fixed : ℕ → Bool} {old new : ℕ → ℕ} → ((at : ℕ) → fixed at ≡ true → new at ≡ old at)
+    → (strings : List (List ℕ)) (address : ℕ)
+    → HasTexts fixed old address strings
+    → HasTexts fixed new address strings
+texts_still {old = old} {new = new} same [] address (all, is_zero) =
+    (all,
+     load_cong 8 address address old new
+       (λ k inside. ap (◌% 256) (same (address + k) (all.each _ (omega only) (omega only inside))))
+     ∙ is_zero)
+texts_still {fixed} {old} {new} same (text ∷ rest) address (all, not_zero, there, others) =
+    let word : load 8 address new ≡ load 8 address old =
+        load_cong 8 address address old new
+          (λ k inside. ap (◌% 256) (same (address + k) (all.each _ (omega only) (omega only inside)))) in
+    (all,
+     (λ is_zero. not_zero (sym word ∙ is_zero)),
+     subst (λ at. HasText fixed new at text) (sym word) (text_still {fixed = fixed} {old = old} {new = new} same text (load 8 address old) there),
+     texts_still {fixed = fixed} {old = old} {new = new} same rest (address + 8) others)

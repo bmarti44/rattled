@@ -1,0 +1,133 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two parts of the start that pass over the arguments and the environment, on the assembler's small machine.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Fragment, ◌▹◌
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Task, adds, finds, plainly, ◌◀◌, ◌◁◌
+from Rattle.assembler.specs.Machine use Core, set_register
+from Rattle.assembler.types use R10, R11, R12, R13, R14, R8, R9, Rax, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
+from Rattle.macos_hosted.specs.Lemmas.Strings use HasTexts, copies_list, counts_list, put_texts, size_of_texts
+from Rattle.runtime.specs.Inputs use FillsCopy
+from Rattle.runtime.specs.Launch use MeasuresStrings
+from native.List use length
+from std.Bool use Bool, true
+from std.List use List
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- What the two lists take, with their nulls.
+abbrev pub lists_size : (arguments environment : List (List ℕ)) → ℕ
+lists_size arguments environment = 8 * (length arguments + 1 + length environment + 1)
+
+abbrev pub texts_size : (arguments environment : List (List ℕ)) → ℕ
+texts_size arguments environment = size_of_texts arguments + size_of_texts environment
+
+-- What the first part leaves in the registers. The two records name no task, since a task can say that it ends in them.
+pub record HasMeasured (arguments environment : List (List ℕ)) (s last : Core) : Type 0 where
+  pub bytes : last.bytes ≡ s.bytes
+  pub lists : last.register R12 ≡ lists_size arguments environment
+  pub all : last.register Rsi ≡ lists_size arguments environment + texts_size arguments environment
+  pub keeps :
+      (last.register Rbx ≡ s.register Rbx) × (last.register R13 ≡ s.register R13) × (last.register R14 ≡ s.register R14)
+      × (last.register Rsp ≡ s.register Rsp)
+
+-- What the second leaves, with the lists at `list`, and nothing written from `top` on.
+pub record HasFilled (arguments environment : List (List ℕ)) (list top : ℕ) (s last : Core) : Type 0 where
+  pub bytes : last.bytes
+      ≡ put_texts (list + 8 * length arguments + 8)
+          (list + lists_size arguments environment + size_of_texts arguments) environment
+          (put_texts list (list + lists_size arguments environment) arguments s.bytes)
+  pub above : (address : ℕ) → top ≤ address → last.bytes address ≡ s.bytes address
+  pub start : last.register Rdx ≡ list + lists_size arguments environment
+  pub middle : last.register Rcx ≡ list + lists_size arguments environment + size_of_texts arguments
+  pub end : last.register R8
+      ≡ list + lists_size arguments environment + size_of_texts arguments + size_of_texts environment
+  pub has_argv : last.register R9 ≡ list
+  pub has_envp : last.register R10 ≡ list + 8 * length arguments + 8
+  pub after_envp : last.register Rdi ≡ list + lists_size arguments environment
+  pub keeps : last.register R14 ≡ s.register R14
+
+mod _ (task : Task) (fixed : ℕ → Bool)
+    (may_read : (address : ℕ) → fixed address ≡ true → task.readable address ≡ true)
+    (arguments environment : List (List ℕ)) (argv envp : ℕ) (s : Core)
+    (has_arguments : HasTexts fixed s.bytes argv arguments) (has_environment : HasTexts fixed s.bytes envp environment)
+    (is_argv : (8 ≤ argv) × (argv < 2 ^ 47) × (s.register Rbx + 8 ≡ argv))
+    (is_envp : (8 ≤ envp) × (envp < 2 ^ 47) × (s.register R13 ≡ envp)) where
+  pub measures : {Rest : Fragment}
+      → lists_size arguments environment + texts_size arguments environment < 2 ^ 47
+      → ((last : Core) → HasMeasured arguments environment s last → Performs task Rest last)
+      → Performs task (MeasuresStrings ▹ Rest) s
+  measures are_few afterwards =
+      plainly
+      ◀ plainly
+      ◀ plainly
+      ◀ counts_list task s fixed may_read arguments argv 0 0 has_arguments refl (omega only is_argv) refl refl
+          (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl) (omega only are_few) (omega only are_few)
+      ◀ λ one same reached.
+          finds (envp - 8) (omega only (is_envp, reached.3.8))
+          ◀ counts_list task s fixed may_read environment envp (0 + 8 * length arguments + 8) (0 + size_of_texts arguments)
+              has_environment same (omega only is_envp) reached.1 reached.2 reached.3 (omega only are_few)
+              (omega only are_few)
+          ◀ λ two still there.
+              plainly
+              ◀ adds (lists_size arguments environment + texts_size arguments environment) refl
+                  (omega only (there.1, there.2, are_few))
+              ◁ λ _. afterwards _ (record {
+                  bytes = still;
+                  lists = omega only there.1;
+                  all = refl;
+                  keeps = (there.3.0, there.3.8, there.3.9, there.3.3);
+                })
+
+  -- The copy: the lists at `list`, and the strings right after them.
+  mod _ (list bottom top : ℕ) (is_low : top < 2 ^ 47)
+      (is_apart : (address : ℕ) → fixed address ≡ true → top ≤ address)
+      (may_write : (address : ℕ) → bottom ≤ address → address < top → task.writable address ≡ true)
+      (fits : (bottom ≤ list) × (list + lists_size arguments environment + texts_size arguments environment ≤ top)) where
+    abbrev texts : ℕ
+    texts = list + lists_size arguments environment
+
+    pub fills : {Rest : Fragment}
+        → s.register Rax ≡ list
+        → s.register R12 ≡ lists_size arguments environment
+        → ((last : Core) → HasFilled arguments environment list top s last → Performs task Rest last)
+        → Performs task (FillsCopy ▹ Rest) s
+    fills is_list are_lists afterwards =
+        let ready = set_register Rdi (s.register Rbx) (set_register Rsi texts (set_register Rdx texts (set_register Rax texts
+              (set_register R11 (s.register Rax) (set_register R9 (s.register Rax) s))))) in
+        plainly
+        ◀ plainly
+        ◀ adds texts refl (omega only (is_list, are_lists, fits, is_low))
+        ◀ λ _. plainly
+        ◀ plainly
+        ◀ plainly
+        ◀ copies_list task ready fixed may_read bottom top is_low is_apart may_write arguments argv list texts has_arguments
+            (λ _ _. refl) (omega only is_argv) is_list refl
+            (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl) (omega only fits) (omega only fits)
+        ◀ λ one wrote still reached.
+            plainly
+            ◀ plainly
+            ◀ finds (envp - 8) (omega only (is_envp, reached.3.8))
+            ◀ copies_list task (record (set_register R10 (one.register R11) (set_register Rcx (one.register Rsi) one)) {
+                  bytes = s.bytes;
+                })
+                fixed may_read bottom top is_low is_apart may_write environment envp (list + 8 * length arguments + 8)
+                (texts + size_of_texts arguments) has_environment still (omega only is_envp) reached.1 reached.2
+                (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl) (omega only fits) (omega only fits)
+            ◀ λ two wrote_rest kept there.
+                plainly
+                ◀ plainly
+                ◁ afterwards _ (record {
+                    bytes =
+                        wrote_rest
+                        ∙ ap (put_texts (list + 8 * length arguments + 8) (texts + size_of_texts arguments) environment) wrote;
+                    above = kept;
+                    start = there.3.2 ∙ reached.3.2;
+                    middle = there.3.1 ∙ reached.2;
+                    end = there.2;
+                    has_argv = there.3.5 ∙ reached.3.5 ∙ is_list;
+                    has_envp = there.3.6 ∙ reached.1;
+                    after_envp = omega only there.1;
+                    keeps = there.3.9 ∙ reached.3.9;
+                  })

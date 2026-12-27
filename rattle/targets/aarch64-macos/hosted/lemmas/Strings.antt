@@ -1,0 +1,380 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `PassesList` does, on the assembler's small machine: it counts the bytes of a list's strings, or copies them too.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use
+    Binds, Fragment, Is, Label, RefersToLabel, When, WithLabel, label_address, ◌▹◌
+from Rattle.assembler.specs.Follows use AllPass
+from Rattle.assembler.specs.Lemmas.Bytes use load_cong, stored_writes
+from Rattle.assembler.specs.Lemmas.Runs use
+    Has, Performs, RunsFrom, Task, adds, branches_to, does_nothing, goes_on, here, jumps, labeled_first, later, loads,
+    loads_part, looking_ahead, marks, plainly, stores, within, ◌◀◌
+from Rattle.assembler.specs.Machine use Core, load, set_bytes, stored, wrap
+from Rattle.assembler.types use
+    Add, Alu, Bits64, Bits8, Cmp, Equal, Imm, Jump, JumpIf, Load, Mem, Mov, NotEqual, R10, R11, R12, R13, R14, R15, R8, R9,
+    Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Store
+from Rattle.runtime.specs.Inputs use PassesList
+from Rattle.runtime.specs.Routines use offset_from
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use range
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ## Lists of strings
+
+mod _ (fixed : ℕ → Bool) (ram : ℕ → ℕ) where
+  -- A zero byte ends it.
+  abbrev pub HasText : (address : ℕ) → List ℕ → Type 0
+  HasText address [] = AllPass fixed (range address 1) × (load 1 address ram ≡ 0)
+  HasText address (code ∷ rest) =
+      AllPass fixed (range address 1) × (load 1 address ram ≡ code) × ¬ (code ≡ 0) × HasText (address + 1) rest
+
+  -- A null pointer ends it.
+  abbrev pub HasTexts : (address : ℕ) → List (List ℕ) → Type 0
+  HasTexts address [] = AllPass fixed (range address 8) × (load 8 address ram ≡ 0)
+  HasTexts address (text ∷ rest) =
+      AllPass fixed (range address 8)
+      × ¬ (load 8 address ram ≡ 0)
+      × HasText (load 8 address ram) text
+      × HasTexts (address + 8) rest
+
+-- How many bytes the strings take, each with its zero.
+abbrev pub size_of_texts : List (List ℕ) → ℕ
+size_of_texts [] = 0
+size_of_texts (text ∷ rest) = length text + 1 + size_of_texts rest
+
+-- ## What a copy leaves in memory
+
+-- The string, with its zero.
+abbrev pub put_text : (address : ℕ) → List ℕ → (ℕ → ℕ) → ℕ → ℕ
+put_text address [] bytes = stored 1 address 0 bytes
+put_text address (code ∷ rest) bytes = put_text (address + 1) rest (stored 1 address code bytes)
+
+-- Each string's address at `list`, and the strings at `address`. The null that ends the list has to be there already.
+abbrev pub put_texts : (list address : ℕ) → List (List ℕ) → (ℕ → ℕ) → ℕ → ℕ
+put_texts _ _ [] bytes = bytes
+put_texts list address (text ∷ rest) bytes =
+    put_texts (list + 8) (address + length text + 1) rest (put_text address text (stored 8 list address bytes))
+
+-- ## The code
+
+abbrev EachByte : (copies : Bool) (done next next_byte : Label) → Fragment
+EachByte copies done next next_byte =
+    Is (Load Rax Bits8 (offset_from R8 (pos 0)))
+    ▹ When copies (Is (Store Bits8 (offset_from Rsi (pos 0)) Rax))
+    ▹ Is (Alu Add R8 (Imm (pos 1)))
+    ▹ Is (Alu Add Rsi (Imm (pos 1)))
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf NotEqual) next_byte
+    ▹ RefersToLabel Jump next
+    ▹ Binds done
+
+abbrev EachString : (copies : Bool) (done next : Label) → Fragment
+EachString copies done next =
+    Is (Alu Add Rdi (Imm (pos 8)))
+    ▹ Is (Alu Add R11 (Imm (pos 8)))
+    ▹ Is (Mov R8 (Mem (offset_from Rdi (pos 0))))
+    ▹ Is (Alu Cmp R8 (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ When copies (Is (Store Bits64 (offset_from R11 (negsuc 7)) Rsi))
+    ▹ WithLabel λ next_byte. Binds next_byte ▹ EachByte copies done next next_byte
+
+under_label : {Code : Label → Fragment} {Rest Other : Fragment} {label : Label}
+    → ((inner : Label) → Has (Code inner ▹ Rest) label Other)
+    → Has (WithLabel Code ▹ Rest) label Other
+under_label has = record {
+  find = λ code. (has code.first.label).find (record { middle = _; first = code.first.code; rest = code.rest });
+}
+
+past : {First Second Rest Other : Fragment} {label : Label}
+    → Has (Second ▹ Rest) label Other
+    → Has ((First ▹ Second) ▹ Rest) label Other
+past has = within (later has)
+
+finds_done : {copies : Bool} {Rest : Fragment} (done next : Label) → Has (EachString copies done next ▹ Rest) done Rest
+finds_done done next =
+    past (past (past (past (past (past (under_label λ next_byte.
+      past (past (past (past (past (past (past (past here)))))))))))))
+
+mod _ (task : Task) (first : Core) (fixed : ℕ → Bool)
+    (may_read : (address : ℕ) → fixed address ≡ true → task.readable address ≡ true) where
+  reads : {address size : ℕ} → AllPass fixed (range address size) → AllPass task.readable (range address size)
+  reads inside = record {
+    each = λ address above below. may_read address (inside.each address above below);
+    is_low = inside.is_low;
+  }
+
+  -- The registers that it leaves alone.
+  abbrev pub KeepsOthers : Core → Type 0
+  KeepsOthers s =
+      (s.register Rbx ≡ first.register Rbx)
+      × (s.register Rcx ≡ first.register Rcx)
+      × (s.register Rdx ≡ first.register Rdx)
+      × (s.register Rsp ≡ first.register Rsp)
+      × (s.register Rbp ≡ first.register Rbp)
+      × (s.register R9 ≡ first.register R9)
+      × (s.register R10 ≡ first.register R10)
+      × (s.register R12 ≡ first.register R12)
+      × (s.register R13 ≡ first.register R13)
+      × (s.register R14 ≡ first.register R14)
+      × (s.register R15 ≡ first.register R15)
+
+  -- Where it stands in the list, in the copy of the list, and in the copy of the strings.
+  abbrev pub Reaches : (list copied text : ℕ) → Core → Type 0
+  Reaches list copied text s =
+      (s.register Rdi ≡ list) × (s.register R11 ≡ copied) × (s.register Rsi ≡ text) × KeepsOthers s
+
+  -- The code after a label goes on as this does.
+  abbrev Repeats : Label → Fragment → Type 0
+  Repeats label Code = (s : Core) → Performs task Code s → RunsFrom task (label_address task.site.at label) s
+
+  -- ## Counting
+
+  counts_text : {Rest : Fragment} (done next next_byte : Label)
+      → Repeats next_byte (EachByte false done next next_byte ▹ Rest)
+      → (text : List ℕ) (address list copied counted : ℕ) {s : Core}
+      → HasText fixed first.bytes address text
+      → s.bytes ≡ first.bytes
+      → Reaches list copied counted s
+      → s.register R8 ≡ address
+      → counted + length text + 1 < 2 ^ 64
+      → ((last : Core)
+          → last.bytes ≡ first.bytes
+          → Reaches list copied (counted + length text + 1) last
+          → Performs task ((RefersToLabel Jump next ▹ Binds done) ▹ Rest) last)
+      → Performs task (EachByte false done next next_byte ▹ Rest) s
+  counts_text done next next_byte _ [] address list copied counted {s} it same reached is_at fits afterwards =
+      loads_part address (omega only (is_at, it.0.is_low)) (reads it.0)
+        (ap (λ (bytes : ℕ → ℕ). load 1 address bytes) same ∙ it.1)
+      ◀ does_nothing
+      ◀ adds (address + 1) refl (omega only (is_at, it.0.is_low))
+      ◀ λ _. adds (counted + 0 + 1) refl (omega only (reached.2, fits))
+      ◀ λ _. plainly
+      ◀ branches_to next_byte refl (λ more. absurd (cc only more))
+      ◀ λ _. afterwards _ same (reached.0, reached.1, refl, reached.3)
+  counts_text done next next_byte again (code ∷ text) address list copied counted {s} it same reached is_at fits afterwards =
+      loads_part address (omega only (is_at, it.0.is_low)) (reads it.0)
+        (ap (λ (bytes : ℕ → ℕ). load 1 address bytes) same ∙ it.1)
+      ◀ does_nothing
+      ◀ adds (address + 1) refl (omega only (is_at, it.0.is_low))
+      ◀ λ _. adds (counted + 1) refl (omega only (reached.2, fits))
+      ◀ λ _. plainly
+      ◀ branches_to next_byte refl
+          (λ _. again _ (
+            counts_text done next next_byte again text (address + 1) list copied (counted + 1) it.3 same
+              (reached.0, reached.1, refl, reached.3) refl (omega only fits)
+              λ last still there. afterwards last still (there.0, there.1, omega only there.2, there.3)))
+      ◀ λ ended. absurd (grind_qf only (ended, it.2))
+
+  counts_strings : {Rest : Fragment} (done next : Label)
+      → Repeats next (EachString false done next ▹ Rest)
+      → ((s : Core) → Performs task Rest s → RunsFrom task (label_address task.site.at done) s)
+      → (strings : List (List ℕ)) (list copied counted : ℕ) {s : Core}
+      → HasTexts fixed first.bytes list strings
+      → s.bytes ≡ first.bytes
+      → wrap (s.register Rdi + 8) ≡ list
+      → s.register R11 ≡ copied
+      → s.register Rsi ≡ counted
+      → KeepsOthers s
+      → copied + 8 * length strings + 8 < 2 ^ 64
+      → counted + size_of_texts strings < 2 ^ 64
+      → ((last : Core)
+          → last.bytes ≡ first.bytes
+          → Reaches (list + 8 * length strings) (copied + 8 * length strings + 8) (counted + size_of_texts strings) last
+          → Performs task Rest last)
+      → Performs task (EachString false done next ▹ Rest) s
+  counts_strings done next _ leaves [] list copied counted {s} it same is_at has_copied has_counted keeps fits _ afterwards =
+      adds list refl (omega only is_at)
+      ◀ λ _. adds (copied + 8) refl (omega only (has_copied, fits))
+      ◀ λ _. loads list (omega only it.0.is_low) (reads it.0)
+        (ap (λ (bytes : ℕ → ℕ). load 8 list bytes) same ∙ it.1)
+      ◀ plainly
+      ◀ branches_to done refl
+          (λ _. leaves _ (afterwards _ same (omega only, omega only, omega only has_counted, keeps)))
+      ◀ λ more. absurd (cc only more)
+  counts_strings done next again leaves (text ∷ rest) list copied counted {s} it same is_at has_copied has_counted keeps
+        fits counts_fit afterwards =
+      adds list refl (omega only is_at)
+      ◀ λ _. adds (copied + 8) refl (omega only (has_copied, fits))
+      ◀ λ _. loads list (omega only it.0.is_low) (reads it.0)
+        (ap (λ (bytes : ℕ → ℕ). load 8 list bytes) same)
+      ◀ plainly
+      ◀ branches_to done refl (λ ended. absurd (grind_qf only (ended, it.1)))
+      ◀ λ _. does_nothing
+      ◀ labeled_first λ next_byte. marks next_byte ◀ λ again_byte.
+          counts_text done next next_byte again_byte text (load 8 list first.bytes) list (copied + 8) counted it.2 same
+            (refl, refl, has_counted, keeps) refl (omega only counts_fit)
+            λ last still there.
+              jumps next ◀ again last (
+                counts_strings done next again leaves rest (list + 8) (copied + 8) (counted + length text + 1) it.3 still
+                  (omega only (there.0, it.0.is_low)) there.1 there.2 there.3 (omega only fits) (omega only counts_fit)
+                  λ end kept reached.
+                    afterwards end kept
+                      (omega only reached.0, omega only reached.1, omega only reached.2, reached.3))
+
+  pub counts_list : {Rest : Fragment} (strings : List (List ℕ)) (list copied counted : ℕ) {s : Core}
+      → HasTexts fixed first.bytes list strings
+      → s.bytes ≡ first.bytes
+      → wrap (s.register Rdi + 8) ≡ list
+      → s.register R11 ≡ copied
+      → s.register Rsi ≡ counted
+      → KeepsOthers s
+      → copied + 8 * length strings + 8 < 2 ^ 64
+      → counted + size_of_texts strings < 2 ^ 64
+      → ((last : Core)
+          → last.bytes ≡ first.bytes
+          → Reaches (list + 8 * length strings) (copied + 8 * length strings + 8) (counted + size_of_texts strings) last
+          → Performs task Rest last)
+      → Performs task (PassesList false ▹ Rest) s
+  counts_list strings list copied counted it same is_at has_copied has_counted keeps fits counts_fit afterwards =
+      labeled_first λ done. labeled_first λ next. marks next ◀ λ again.
+        looking_ahead (finds_done {copies = false} done next) λ leaves.
+          counts_strings done next again leaves strings list copied counted it same is_at has_copied has_counted keeps
+            fits counts_fit afterwards
+
+  -- ## Copying
+
+  mod _ (bottom top : ℕ) (is_low : top < 2 ^ 47) (is_apart : (address : ℕ) → fixed address ≡ true → top ≤ address)
+      (may_write : (address : ℕ) → bottom ≤ address → address < top → task.writable address ≡ true) where
+    writes : {address size : ℕ} → (bottom ≤ address) × (address + size ≤ top) → AllPass task.writable (range address size)
+    writes inside = record {
+      each = λ address above below. may_write address (omega only (inside.0, above)) (omega only (inside.1, below));
+      is_low = omega only (inside.1, is_low);
+    }
+
+    -- What it copies is where it was.
+    abbrev pub KeepsAbove : (bytes : ℕ → ℕ) → Type 0
+    KeepsAbove bytes = (address : ℕ) → top ≤ address → bytes address ≡ first.bytes address
+
+    still_loads : {address size : ℕ} {bytes : ℕ → ℕ}
+        → AllPass fixed (range address size)
+        → KeepsAbove bytes
+        → load size address bytes ≡ load size address first.bytes
+    still_loads {address} {size} {bytes} inside same = load_cong size address address first.bytes bytes λ i below.
+        ap (◌% 256) (same (address + i) (is_apart _ (inside.each (address + i) (omega only) (omega only below))))
+
+    keeps_above : {address size word : ℕ} {bytes : ℕ → ℕ}
+        → address + size ≤ top
+        → KeepsAbove bytes
+        → KeepsAbove (stored size address word bytes)
+    keeps_above {address} {size} {word} {bytes} is_below same other above =
+        (stored_writes size address word bytes).keeps other (inr (omega only (is_below, above))) ∙ same other above
+
+    stores_byte : {Rest : Fragment} {s : Core} (address : ℕ)
+        → wrap (s.register Rsi + 0) ≡ address
+        → AllPass task.writable (range address 1)
+        → Performs task Rest (set_bytes 1 address (s.register Rax) s)
+        → Performs task (Is (Store Bits8 (offset_from Rsi (pos 0)) Rax) ▹ Rest) s
+    stores_byte _ is_at allowed next = record {
+      from = λ code. goes_on task.site.has_code code.first tt (rw is_at allowed) λ _. rw is_at (next.from code.rest);
+    }
+
+    copies_text : {Rest : Fragment} (done next next_byte : Label)
+        → Repeats next_byte (EachByte true done next next_byte ▹ Rest)
+        → (text : List ℕ) (address list copied put : ℕ) {s : Core}
+        → HasText fixed first.bytes address text
+        → KeepsAbove s.bytes
+        → Reaches list copied put s
+        → s.register R8 ≡ address
+        → (bottom ≤ put) × (put + length text + 1 ≤ top)
+        → ((last : Core)
+            → last.bytes ≡ put_text put text s.bytes
+            → KeepsAbove last.bytes
+            → Reaches list copied (put + length text + 1) last
+            → Performs task ((RefersToLabel Jump next ▹ Binds done) ▹ Rest) last)
+        → Performs task (EachByte true done next next_byte ▹ Rest) s
+    copies_text done next next_byte _ [] address list copied put {s} it same reached is_at fits afterwards =
+        loads_part address (omega only (is_at, it.0.is_low)) (reads it.0) (still_loads it.0 same ∙ it.1)
+        ◀ stores_byte put (omega only (reached.2, fits, is_low)) (writes (omega only fits))
+        ◀ adds (address + 1) refl (omega only (is_at, it.0.is_low))
+        ◀ λ _. adds (put + 0 + 1) refl (omega only (reached.2, fits, is_low))
+        ◀ λ _. plainly
+        ◀ branches_to next_byte refl (λ more. absurd (cc only more))
+        ◀ λ _.
+            afterwards _ refl (keeps_above (omega only fits) same) (reached.0, reached.1, refl, reached.3)
+    copies_text done next next_byte again (code ∷ text) address list copied put {s} it same reached is_at fits afterwards =
+        loads_part address (omega only (is_at, it.0.is_low)) (reads it.0) (still_loads it.0 same ∙ it.1)
+        ◀ stores_byte put (omega only (reached.2, fits, is_low)) (writes (omega only fits))
+        ◀ adds (address + 1) refl (omega only (is_at, it.0.is_low))
+        ◀ λ _. adds (put + 1) refl (omega only (reached.2, fits, is_low))
+        ◀ λ _. plainly
+        ◀ branches_to next_byte refl
+            (λ _. again _ (
+              copies_text done next next_byte again text (address + 1) list copied (put + 1) it.3
+                (keeps_above (omega only fits) same) (reached.0, reached.1, refl, reached.3) refl (omega only fits)
+                λ last wrote still there. afterwards last wrote still (there.0, there.1, omega only there.2, there.3)))
+        ◀ λ ended. absurd (grind_qf only (ended, it.2))
+
+    copies_strings : {Rest : Fragment} (done next : Label)
+        → Repeats next (EachString true done next ▹ Rest)
+        → ((s : Core) → Performs task Rest s → RunsFrom task (label_address task.site.at done) s)
+        → (strings : List (List ℕ)) (list copied put : ℕ) {s : Core}
+        → HasTexts fixed first.bytes list strings
+        → KeepsAbove s.bytes
+        → wrap (s.register Rdi + 8) ≡ list
+        → s.register R11 ≡ copied
+        → s.register Rsi ≡ put
+        → KeepsOthers s
+        → (bottom ≤ copied) × (copied + 8 * length strings + 8 ≤ top)
+        → (bottom ≤ put) × (put + size_of_texts strings ≤ top)
+        → ((last : Core)
+            → last.bytes ≡ put_texts copied put strings s.bytes
+            → KeepsAbove last.bytes
+            → Reaches (list + 8 * length strings) (copied + 8 * length strings + 8) (put + size_of_texts strings) last
+            → Performs task Rest last)
+        → Performs task (EachString true done next ▹ Rest) s
+    copies_strings done next _ leaves [] list copied put {s} it same is_at has_copied has_put keeps fits _ afterwards =
+        adds list refl (omega only is_at)
+        ◀ λ _. adds (copied + 8) refl (omega only (has_copied, fits, is_low))
+        ◀ λ _. loads list (omega only it.0.is_low) (reads it.0) (still_loads it.0 same ∙ it.1)
+        ◀ plainly
+        ◀ branches_to done refl
+            (λ _. leaves _ (afterwards _ refl same (omega only, omega only, omega only has_put, keeps)))
+        ◀ λ more. absurd (cc only more)
+    copies_strings done next again leaves (text ∷ rest) list copied put {s} it same is_at has_copied has_put keeps fits
+          texts_fit afterwards =
+        adds list refl (omega only is_at)
+        ◀ λ _. adds (copied + 8) refl (omega only (has_copied, fits, is_low))
+        ◀ λ _. loads list (omega only it.0.is_low) (reads it.0) (still_loads it.0 same)
+        ◀ plainly
+        ◀ branches_to done refl (λ ended. absurd (grind_qf only (ended, it.1)))
+        ◀ λ _. stores copied (omega only (fits, is_low)) (writes (omega only fits))
+        ◀ labeled_first λ next_byte. marks next_byte ◀ λ again_byte.
+            copies_text done next next_byte again_byte text (load 8 list first.bytes) list (copied + 8) put it.2
+              (keeps_above (omega only fits) same) (refl, refl, has_put, keeps) refl (omega only texts_fit)
+              λ last wrote still there.
+                jumps next ◀ again last (
+                  copies_strings done next again leaves rest (list + 8) (copied + 8) (put + length text + 1) it.3 still
+                    (omega only (there.0, it.0.is_low)) there.1 there.2 there.3 (omega only fits) (omega only texts_fit)
+                    λ end wrote_rest kept reached.
+                      afterwards end
+                        (wrote_rest
+                          ∙ ap (put_texts (copied + 8) (put + length text + 1) rest)
+                              (wrote ∙ ap (λ word. put_text put text (stored 8 copied word s.bytes)) has_put))
+                        kept (omega only reached.0, omega only reached.1, omega only reached.2, reached.3))
+
+    pub copies_list : {Rest : Fragment} (strings : List (List ℕ)) (list copied put : ℕ) {s : Core}
+        → HasTexts fixed first.bytes list strings
+        → KeepsAbove s.bytes
+        → wrap (s.register Rdi + 8) ≡ list
+        → s.register R11 ≡ copied
+        → s.register Rsi ≡ put
+        → KeepsOthers s
+        → (bottom ≤ copied) × (copied + 8 * length strings + 8 ≤ top)
+        → (bottom ≤ put) × (put + size_of_texts strings ≤ top)
+        → ((last : Core)
+            → last.bytes ≡ put_texts copied put strings s.bytes
+            → KeepsAbove last.bytes
+            → Reaches (list + 8 * length strings) (copied + 8 * length strings + 8) (put + size_of_texts strings) last
+            → Performs task Rest last)
+        → Performs task (PassesList true ▹ Rest) s
+    copies_list strings list copied put it same is_at has_copied has_put keeps fits texts_fit afterwards =
+        labeled_first λ done. labeled_first λ next. marks next ◀ λ again.
+          looking_ahead (finds_done {copies = true} done next) λ leaves.
+            copies_strings done next again leaves strings list copied put it same is_at has_copied has_put keeps fits
+              texts_fit afterwards
