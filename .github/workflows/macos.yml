@@ -159,7 +159,7 @@ jobs:
           path: |
             rattle/build/rattle
             rattle/build/rattle.dylib
-            rattle/build/whole/hello
+            rattle/build/whole
 
   itself:
     needs: library
@@ -180,6 +180,15 @@ jobs:
         run: |
           time bazelisk test --noshow_progress --output_groups=+verdict //tests/programs/hello:hello //tests/programs/hello:hello_test
           cmp bazel-bin/tests/programs/hello/hello build/whole/hello
+      - name: Have it build itself, which has to give the same files
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: |
+          mv build/whole build/first
+          time targets/aarch64-macos/tests/whole.sh build
+          rm build/first/hello
+          shasum -a 256 build/first/* build/rattle.dylib
+          diff -r build/first build/whole
 
   # Programs that call C and Rust.
   foreign:
