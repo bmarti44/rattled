@@ -7,10 +7,10 @@
 -- It is `refinement/linux/specs/Claim.antt`'s `MeetsClaim` for the files, launches and processes of `Theorem`, with what is
 -- assumed there and in `Loading`.
 --
--- It says less than Linux's in one point, as `Theorem` does. There a file's number that the system gives is never one that
--- is still open (`follows_table`). macOS keeps to that too, but nothing here says so. `loads` covers Linux's
--- `no_writable_code`: `executable_of` accepts only our writer's segments, and none of them can be both written and run.
--- Linux's `keeps_to_subset`, `has_rights` and `waits_for_return` are about the model of x86-64 and Linux.
+-- It says less than x86-64 Linux's in the two points that `Theorem` names: that a file's number is never one that is still
+-- open (`follows_table`), and that there is a start for each launch. `loads` covers Linux's `no_writable_code`:
+-- `executable_of` accepts only our writer's segments, and none of them can be both written and run. Linux's
+-- `keeps_to_subset`, `has_rights` and `waits_for_return` are about the model of x86-64 and Linux.
 
 from MacosProcess.Loading use Executable, Launch, Starts, all_named, executable_of
 from MacosProcess.Process use Activity, Process, snapshot

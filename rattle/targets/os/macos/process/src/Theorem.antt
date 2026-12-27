@@ -9,8 +9,11 @@
 -- process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is one that
 -- MIR allows. It covers programs with one thread, and with no foreign code.
 --
--- It says less than Linux's in one point. There a file's number that the system gives is never one that is still open
--- (`IsRunFrom`). macOS keeps to that too, but nothing here says so.
+-- It says less than x86-64 Linux's in two points:
+-- - There a file's number that the system gives is never one that is still open (`IsRunFrom`). macOS keeps to that too, but
+--   nothing here says so.
+-- - There `loads` says that Linux loads the file for each valid launch. Here it says that `executable_of` accepts the file.
+--   That there is a start for each launch isn't proved.
 
 from MacosProcess.Loading use Launch, Starts, all_named, executable_of
 from MacosProcess.Process use Process, page_bytes, snapshot
