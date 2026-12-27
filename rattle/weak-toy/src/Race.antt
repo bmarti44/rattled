@@ -13,7 +13,7 @@ from RattleThreads.Proofs.Landing.Facts use
 from WeakToy.Buffer use grown, is_waiting, none_made, sane_at
 from WeakToy.Code use Code, value_of
 from WeakToy.Order use
-    IsSorted, loaded, read_is_known, starts_sorted, stays_sorted, stored, storing, value_agrees
+    Grows, Sane, loaded, read_is_known, stored, storing, value_agrees
 from WeakToy.Ordered use Ordered, Reaches, Touches, begins, next_load, next_store, waiting
 from WeakToy.Replay use World, is_kept
 from WeakToy.Statement use HasNoRace
@@ -80,8 +80,11 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
       (no_race : HasNoRace writes.start codes)
       (sweep : (cap : ThreadId → ℕ) (cap_low : (id : ThreadId) → cap id ≤ (traces id).len) (limit : ℕ)
           → Sweeps cap cap_low limit) where
-    grows_to = λ (id : ThreadId). grown writes id (traces id) (codes id) (begin id)
-    sane_to = λ (id : ThreadId). sane_at writes id (traces id) (codes id) (begin id)
+    grows_to : (id : ThreadId) (i j : ℕ) → i ≤ j → j ≤ (traces id).len → Grows writes id (at id i) (at id j)
+    grows_to id = grown writes id (traces id) (codes id) (begin id)
+
+    sane_to : (id : ThreadId) (i : ℕ) → i ≤ (traces id).len → Sane writes id (at id i)
+    sane_to id = sane_at writes id (traces id) (codes id) (begin id)
 
     is_other : (id : ThreadId) (n : ℕ)
         → is_own writes id n ≡ false

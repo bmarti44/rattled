@@ -412,7 +412,7 @@ mod _ (writes : Writes) (id : ThreadId) where
                 | inr high ↦ absurd (omega (high, chosen, larger-right now.chosen (bound_of place now.bounds)))
               ]);
         }, λ _. inl omega)
-  stays_sorted {limit} {now} {next} {read} sorted (reads acquires into place _ _ _ _ _) _ chosen early =
+  stays_sorted {limit} {now} {read} {next} sorted (reads acquires into place _ _ _ _ _) _ chosen early =
       let at_place = bound_splits place now.bounds sorted.bounds in
       let own_part = sorted.handed (value_of place now.registers) in
       let bound = load_bound writes id now place read in

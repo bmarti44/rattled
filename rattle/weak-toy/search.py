@@ -785,7 +785,7 @@ def litmus(program, name, rng, kinds):
     shows = "".join("%d:X%d; " % (t, r) for t in range(len(program)) for r in range(REGISTERS))
     return "AArch64 %s\n{\n%s\n}\n %s ;\n%s\nlocations [%s%s]\nexists (true)\n" % (
         name, start, " | ".join("P%d" % t for t in range(len(program))), "".join(" %s ;\n" % row for row in rows),
-        shows, " ".join("[%s];" % n for n in NAMES[:PLACES]))
+        shows, " ".join("%s;" % n for n in NAMES[:PLACES]))
 
 
 def depends_by_value(code):

@@ -6,7 +6,7 @@ name: Weak toy herd
 on:
   push:
     branches: [weak-toy]
-    paths: [.github/workflows/weak-toy-herd.yml]
+    paths: [.github/workflows/weak-toy-herd.yml, rattle/weak-toy/search.py]
 permissions:
   contents: read
 concurrency:
