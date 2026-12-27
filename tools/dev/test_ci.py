@@ -368,11 +368,15 @@ esac
             shutil.copytree(store / "1.0.0", store / "6.0.0")
             (store / "6.0.0/rattle/build/VERSION").write_text("rattled 6.0.0 for vax-linux, commit x\n")
 
-            def use(version):
+            def call(version):
                 command = ["bash", CI / "install.sh", "--use", version]
                 settings = {"PATH": os.environ["PATH"], "HOME": folder, "XDG_DATA_HOME": f"{folder}/share"}
                 done = subprocess.run(command, env=settings, capture_output=True, text=True)
-                return done.returncode == 0, os.readlink(store / "current"), done.stdout + done.stderr
+                return done.returncode == 0, done.stdout + done.stderr
+
+            def use(version):
+                worked, said = call(version)
+                return worked, os.readlink(store / "current"), said
 
             self.assertEqual(use("1.0.0")[:2], (True, "1.0.0"))
             self.assertIn("Installed: rattled 2.0.0", use("2.0.0")[2])
@@ -388,7 +392,7 @@ esac
             self.assertEqual(use("1.0.0")[:2], (False, "2.0.0"))
             (home / ".local/bin/antt").unlink()
             with concurrent.futures.ThreadPoolExecutor(8) as pool:
-                self.assertEqual([it[2] for it in pool.map(use, ["1.0.0", "2.0.0"] * 20) if not it[0]], [])
+                self.assertEqual([said for worked, said in pool.map(call, ["1.0.0", "2.0.0"] * 20) if not worked], [])
             self.assertEqual(len(list((home / ".local/bin").iterdir())), 4)
 
     def test_no_crate_reads_what_the_image_leaves_out(self):
