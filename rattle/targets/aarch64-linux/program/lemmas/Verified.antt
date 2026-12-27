@@ -17,15 +17,17 @@
 -- - **`max_atomic_size`:** every atomic access is an `LDAR`, `STLR`, `SWPAL`, `LDADDAL` or `CASAL` of at most 8 bytes, on an
 --   aligned address (`words_of` in `targets/cpu/arm64/assembler/specs/Encoding.antt`). Arm's manual (DDI 0487, B2.2.1,
 --   "Requirements for single-copy atomicity") makes one step of an aligned load or store of one general-purpose register,
---   and of what an atomic instruction reads and writes. It is assumed, since no proof here has two threads.
+--   and of what an atomic instruction reads and writes. It is assumed. Only the theorem for programs
+--   with threads needs it, and `targets/os/linux/threads/src/Order.antt`, which is trusted, says it for that one.
 -- - **`has_fetch`:** it is false for all, which claims nothing: a `fetch` may be a loop.
 -- - **`has_system_calls`:** `linux_calls` says what each means, and `Table.antt` which request of ARM64 Linux it is. Both are
 --   trusted. A program that can reach a call that isn't in `Table.antt` has no theorem, and the plain build, which each
 --   build with a verdict takes, refuses it.
 -- - **`has_mapping`:** `maps`, `unmaps`, `remaps` and their refusals in `Process.antt`, which are trusted.
 -- - **`has_thread_locals`:** they are the compiler's own. The first thread's are in the program's image.
--- - **`has_threads`:** **not claimed before Phase 9.** The runtime uses `clone` and `futex`, but `Process.antt` has no step that
---   starts a thread. So the field is about MIR, and the plain build refuses a program that starts one.
+-- - **`has_threads`:** `clone` and `futex` in `targets/os/linux/threads/src/Process.antt`, which is trusted. It counts only for a
+--   compiler whose loads are ordered (`WithThreads`). Otherwise the field is about MIR, and the plain build refuses a program
+--   that starts a thread.
 
 from LinuxProcess.Claim use MeetsClaim
 from LinuxProcess.Loading use File

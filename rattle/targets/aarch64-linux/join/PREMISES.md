@@ -34,7 +34,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `are_linked` | see below | | same |
 | `is_start` | see below | | same |
 | `StandsFor new old` | shared | macOS's `program/lemmas/Theorem.antt`: `stands`, for a pruned program | same |
-| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build. A build with `--define=loads=ordered` gets no theorem, and `Builds` doesn't say which of the two it is. The theorem is also only about the plain build. So `HAS_VERDICT` in [the runtime's file for the target](../runtime/src/kernel.rt) is `!ORDERS_LOADS`, and where it is true, every build with a verdict takes the plain build and refuses `-O3` and `--fuel`, by the same `check_level` as for macOS | no |
+| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build, and a premise of `verified_meets_claim`. A build with `--define=loads=ordered` gets the theorem for threads, `verified_with_threads_meets_claim`, which takes `ORDERS_LOADS ≡ true` and covers programs with one thread too. No verdict cites that one yet. Both are only about the plain build. So `HAS_VERDICT` in [the runtime's file for the target](../runtime/src/kernel.rt) is `!ORDERS_LOADS`, and where it is true, every build with a verdict takes the plain build and refuses `-O3` and `--fuel`, by the same `check_level` as for macOS | no |
 
 `are_linked`, for each place of the stack:
 

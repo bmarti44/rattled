@@ -1,0 +1,49 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process with threads that ARM64 Linux starts of a linked program runs as the program's source says,** in a build whose
+-- loads are ordered. The theorem about threads says that their machine does. The process goes beside that machine, from the
+-- first instruction on. It is `aarch64-linux/join/lemmas/Whole.antt` for threads.
+
+from LinuxProcess.Loading use File, Launch
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Process, snapshot
+from LinuxThreads.Proofs.Claim use RunsAs
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.linux_join.specs.Lemmas.WholeRuns use shows-no-more
+from Rattle.linux_join.specs.Runs use StandsFor
+from Rattle.linux_threads.specs.Lemmas.Beginning use starts-matching
+from Rattle.linux_threads.specs.Lemmas.Joined use joins
+from Rattle.linux_threads.specs.Lemmas.WholeRuns use followers-run
+from Rattle.linux_threads.specs.Relation use Agrees
+from Rattle.linux_threads.specs.Started use IsGiven, first_of
+use RattleBehavior.Behavior as Given
+from RattleBehavior.Behavior use HangingCalls
+from RattleInstances.Behavior use Source
+from RattleThreads.Machine use Process as Middle
+from RattleThreads.Proofs.Theorem use threads_are_correct
+from RattleThreads.Runs use FollowsSource
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+pub programs-run : {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (new : Source)
+    (old : Given.Source) (may_hang : HangingCalls)
+    → StandsFor new old
+    → IsGiven starts new
+    → ORDERS_LOADS ≡ true
+    → RunsAs old may_hang p
+programs-run {p = p} starts new old may_hang stands given ordered =
+    let first : Middle (processor_of arm64_program given.abi) = first_of p in
+    let follows : FollowsSource given.host new first =
+      threads_are_correct (processor_of arm64_program given.abi) given.host new given.program.layouts first
+        given.program.are_linked given.program.is_start stands.is_safe in
+    let runs =
+      followers-run given.host first (Agrees given.host) p new may_hang follows
+        (joins given.is_linux.kernel given.is_linux.calls follows ordered refl) (starts-matching starts new given) in
+    record {
+      is_defined = runs.is_defined;
+      is_explained = λ now reached. shows-no-more stands (snapshot now) (runs.is_explained now reached);
+      is_allowed = λ run fair unkilled. stands.allows_no_more may_hang _ (runs.is_allowed run fair unkilled);
+    }

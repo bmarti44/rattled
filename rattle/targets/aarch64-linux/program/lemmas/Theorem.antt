@@ -9,7 +9,7 @@
 -- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
 -- nothing that this theorem doesn't cover (`asks_only_served`).
 --
--- This theorem is about a process with one thread, of a compiler whose loads are plain.
+-- This theorem is about a process with one thread, of a compiler whose loads are plain. `WithThreads` has the one for ordered loads.
 
 from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Process

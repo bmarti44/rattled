@@ -8,3 +8,4 @@ pub mod Together
 pub mod Given
 pub mod Theorem
 pub mod Verified
+pub mod WithThreads

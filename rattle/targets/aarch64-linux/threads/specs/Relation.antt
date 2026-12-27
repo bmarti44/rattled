@@ -115,7 +115,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (
     pub calls : (id : ThreadId) → is_calling (doing_of p id) ≡ true → now.is_set_up ≡ true
     pub limit : (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64) × (p.stack_limit.1 < 2 ^ 64)
 
--- **What is still to be proved, for each kind of step.**
+-- **That each step of the process goes beside the machine.** `joins` in `lemmas/Joined.antt` proves it for ordered loads.
 abbrev pub Follows : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     → Middle (processor_of arm64_program abi) → Type 0
 Follows host first = Simulates host first (Agrees host)

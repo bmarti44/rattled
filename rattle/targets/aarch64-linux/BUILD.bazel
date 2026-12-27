@@ -53,6 +53,7 @@ test_suite(
         "//compiler/backend/x86/assembler:assembler_test",
         "//targets/aarch64-linux/answers:linux_answers_test",
         "//targets/aarch64-linux/kernel:linux_kernel_test",
+        "//targets/aarch64-linux/program:linux_program_test",
         "//targets/aarch64-linux/serving:linux_serving_test",
         "//targets/aarch64-linux/thread_calls:linux_thread_calls_test",
         "//targets/aarch64-linux/threads:linux_threads_test",

@@ -12,6 +12,7 @@
     "RattleLanguage": "../../../../logic/semantics/language",
     "RattleLinux": "../../../../logic/linux/calls",
     "RattleLinuxInputs": "../../../../logic/linux/inputs",
+    "RattleMachine": "../../../../logic/semantics/machine",
     "RattleMemory": "../../../../logic/semantics/memory",
     "RattleThreads": "../../../../compiler/backend/refinement/threads",
     "native": "../../../../antt/lib/native",

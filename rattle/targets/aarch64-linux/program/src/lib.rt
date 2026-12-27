@@ -5,6 +5,9 @@
 //! together what the build ensures, what Linux makes of the file, and what `../join` proves of a process. There is no Rattle
 //! code, and only a compiler for ARM64 Linux needs it.
 //!
+//! A compiler whose loads are ordered has the same for a process with threads (`WithThreads`), with the text of
+//! `../../os/linux/threads`.
+//!
 //! It is about each process that meets `Starts`, and `Proofs/Exists.antt` there shows one for each file that the model of Linux
 //! accepts. Its test proves every crate below it.
 
