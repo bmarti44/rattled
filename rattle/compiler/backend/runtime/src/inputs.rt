@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the bounds on code are the processor's.
+// Changed by the Rattled project: the bounds on code are the processor's, and copying the strings has a contract
+// for its code.
 
 //! The program's arguments and environment, which stay where Linux left them on the first stack.
 //! MIR finds them through a static.
@@ -49,7 +50,8 @@ pub fn record_bounds(asm: &mut Assembler)
 /// C may write to them. `rbx` has the first stack pointer, and `r13` has the list of variables that
 /// libc gave `main`, which may be null.
 pub fn copy_strings(asm: &mut Assembler)
-    ensures { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+    ensures appends { Appends asm.old asm.new spec.CopiesStrings }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rsi, Imm(0)));
     asm.emit(Mov(R11, Imm(0)));
@@ -89,7 +91,8 @@ pub fn copy_strings(asm: &mut Assembler)
 /// to `rsi` the size of its strings with their zeros. If it `copies`, it stores each byte at `rsi`
 /// first, and makes a new list at `r11`, where memory is zero.
 fn pass_list(asm: &mut Assembler, copies: bool)
-    ensures { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+    ensures appends { Appends asm.old asm.new (spec.PassesList copies) }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     let done = asm.new_label();
     let to_done = done.label();

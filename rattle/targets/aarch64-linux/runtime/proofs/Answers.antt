@@ -5,6 +5,7 @@
 pub mod Root
 pub mod Fills
 pub mod Futex
+pub mod Inputs
 pub mod Kernel
 pub mod Launch
 pub mod Pages
