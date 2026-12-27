@@ -1,0 +1,209 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was in `../theory`, and takes the way to a request from the processor now.
+
+-- The code of the routines for system calls, and of those that sleep and wake, on the assembler's small machine.
+
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.assembler.specs.Assembler use Fragment, Is, When, ◌▹◌
+from Rattle.assembler.specs.Lemmas.Runs use
+    Performs, Site, Task, branches, divides, does_nothing, finds, here, labeled, later, passes,
+    plainly, regroups, stores, ◌◁◌
+from Rattle.assembler.specs.Machine use Core, register_number, set_register
+from Rattle.assembler.types use
+    Bits32, Mov, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret,
+    Rsi, Rsp, ZeroExtend, instruction-Register as Register
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.specs.Routines use Calls, ClearsIfOdd
+from Rattle.runtime_routines.specs.Kernel use Names
+from Rattle.runtime_routines.specs.Lemmas.Pages use Once, still_intact
+from Rattle.runtime_routines.specs.Lemmas.Requests use
+    CallForm, GetsToCall, HasFrame, IsIntact, in_frame, other_word, requests, resume, returns, returns_last
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `SystemCallCode`, with code of any form for the call itself.
+abbrev pub SystemCallBy : (narrow : ℕ) → Fragment → Fragment
+SystemCallBy narrow Call =
+    ClearsIfOdd narrow Rdi
+    ▹ ClearsIfOdd (narrow / 2) Rsi
+    ▹ ClearsIfOdd (narrow / 4) Rdx
+    ▹ ClearsIfOdd (narrow / 8) Rcx
+    ▹ ClearsIfOdd (narrow / 16) R8
+    ▹ ClearsIfOdd (narrow / 32) R9
+    ▹ Is (Mov R10 (Reg Rcx))
+    ▹ Call
+    ▹ Is Ret
+
+-- Where `wait` stores its timeout, or 0 if it has none.
+abbrev pub timeout_address : (start : Core) → ℕ
+timeout_address start = cond (eqb (start.register Rdx % 256) 0) 0 (start.register Rsp - 16)
+
+abbrev pub has_no_time : (start : Core) → Bool
+has_no_time start = not (eqb (start.register Rdx % 256) 0) && eqb (start.register Rcx) 0
+
+abbrev pub cleared : (bits word : ℕ) → ℕ
+cleared bits word = cond (eqb (bits % 2) 1) (word % 2 ^ 32) word
+
+abbrev pub passed_words : (narrow : ℕ) → Core → List ℕ
+passed_words narrow s = [ cleared narrow (s.register Rdi), cleared (narrow / 2) (s.register Rsi),
+    cleared (narrow / 4) (s.register Rdx), cleared (narrow / 8) (s.register Rcx),
+    cleared (narrow / 16) (s.register R8), cleared (narrow / 32) (s.register R9) ]
+
+abbrev all_registers : List Register
+all_registers = [ Rax, Rcx, Rdx, Rbx, Rsp, Rbp, Rsi, Rdi, R8, R9, R10, R11, R12, R13, R14, R15 ]
+
+is_numbered : (r : Register) → get_or all_registers (register_number r) Rax ≡ r
+is_numbered Rax = refl
+is_numbered _ = refl
+
+set_to_itself : (r : Register) (s : Core) → set_register r (s.register r) s ≡ s
+set_to_itself r s = λ i. record s { register = λ other. same other _ refl i }
+  where
+    same : (other : Register) (b : Bool)
+        → eqb (register_number other) (register_number r) ≡ b
+        → cond b (s.register r) (s.register other) ≡ s.register other
+    same _ false _ = refl
+    same other true is_it =
+        let numbers : register_number r ≡ register_number other = grind_qf only is_it in
+        ap s.register
+          (sym (is_numbered r) ∙ ap (λ n. get_or all_registers n Rax) numbers ∙ is_numbered other)
+
+mod _ {task : Task} {Rest : Fragment} {s : Core} where
+  clears : (bits : ℕ) (r : Register)
+      → Performs task Rest (set_register r (cleared bits (s.register r)) s)
+      → Performs task (ClearsIfOdd bits r ▹ Rest) s
+  clears bits r =
+      elim (eqb (bits % 2) 1)
+        as (λ b.
+          Performs task Rest (set_register r (cond b (s.register r % 2 ^ 32) (s.register r)) s)
+          → Performs task (When b (Is (ZeroExtend r Bits32)) ▹ Rest) s) [
+            | true ↦ λ next. plainly next
+            | false ↦ λ next. does_nothing (subst (Performs task Rest) (set_to_itself r s) next)
+          ]
+
+mod _ (site : Site) {scratch : ℕ → Bool} {start : Core} (frame : HasFrame scratch start)
+    {IsCall : CallForm} where
+  abbrev AsksOnce :
+      (words : List ℕ) (Result : (result returned : ℕ) → Type 0) → Fragment → Core → Type 0
+  AsksOnce = Once site frame IsCall
+
+  finishes : {s : Core} {number : ℕ} {Call : Fragment} {words : List ℕ}
+      → GetsToCall site.image IsCall number Call
+      → IsIntact start s
+      → Names words (set_register Rax number s).register
+      → AsksOnce words (λ result returned. returned ≡ result) (Call ▹ Is Ret) s
+  finishes {s} gets intact names = requests gets names λ result other _ same.
+      returns_last frame (still_intact site frame s intact (resume result other s) refl refl same)
+        refl
+
+  finishes_early : {s : Core} {number : ℕ} {Call : Fragment} {words : List ℕ} {Rest : Fragment}
+      → GetsToCall site.image IsCall number Call
+      → IsIntact start s
+      → Names words (set_register Rax number s).register
+      → AsksOnce words (λ result returned. returned ≡ result) (Call ▹ Is Ret ▹ Rest) s
+  finishes_early {s} gets intact names = requests gets names λ result other _ same.
+      returns frame (still_intact site frame s intact (resume result other s) refl refl same) refl
+
+  pub runs_system_call : {s : Core} (number narrow : ℕ) {Call : Fragment}
+      → GetsToCall site.image IsCall number Call
+      → IsIntact start s
+      → AsksOnce
+          (number ∷ passed_words narrow s)
+          (λ result returned. returned ≡ result)
+          (SystemCallBy narrow Call)
+          s
+  runs_system_call _ narrow gets intact =
+      clears narrow Rdi
+      ◁ clears (narrow / 2) Rsi
+      ◁ clears (narrow / 4) Rdx
+      ◁ clears (narrow / 8) Rcx
+      ◁ clears (narrow / 16) R8
+      ◁ clears (narrow / 32) R9
+      ◁ plainly
+      ◁ finishes gets intact refl
+
+  pub runs_wake :
+      GetsToCall site.image IsCall 202 (Calls 202)
+      → AsksOnce
+          [ 202, start.register Rdi, 129, min (start.register Rsi % 2 ^ 32) 0x7fff_ffff ]
+          (λ result returned. returned ≡ result)
+          WakeCode start
+  runs_wake gets = labeled λ _. plainly (plainly (plainly (
+        branches (later here) refl
+          (λ small. plainly (
+            finishes gets (refl, refl, refl)
+              (ap (λ count. [ 202, start.register Rdi, 129, count ]) (grind_qf only small))))
+          λ large. plainly (
+            passes _ (
+              plainly (
+                finishes gets (refl, refl, refl)
+                  (ap (λ count. [ 202, start.register Rdi, 129, count ])
+                    (grind_qf only large))))))))
+
+  pub runs_yield :
+      GetsToCall site.image IsCall 24 (Calls 24)
+      → has_no_time start ≡ true
+      → AsksOnce [ 24 ] (λ result returned. returned ≡ result) WaitCode start
+  runs_yield gets no_time = labeled λ _. labeled λ _.
+      plainly
+      ◁ plainly
+      ◁ plainly
+      ◁ branches (later (later (later here))) refl
+          (λ no_timeout. absurd (grind_qf only (no_timeout, no_time)))
+          λ _.
+            plainly
+            ◁ branches (later (later (later (later (later (later (later here))))))) refl
+                (λ _. finishes gets (refl, refl, refl) refl)
+                λ not_zero. absurd (grind_qf only (not_zero, no_time))
+
+  pub runs_wait :
+      GetsToCall site.image IsCall 202 (Calls 202)
+      → has_no_time start ≡ false
+      → AsksOnce
+          [ 202, start.register Rdi, 128, start.register Rsi % 2 ^ 32, timeout_address start ]
+          (λ result returned. returned ≡ result)
+          WaitCode start
+  runs_wait gets has_time =
+      let top = start.register Rsp in
+      let words =
+        λ (timeout : ℕ). [ 202, start.register Rdi, 128, start.register Rsi % 2 ^ 32, timeout ] in
+      labeled λ _. labeled λ _.
+        plainly
+        ◁ plainly
+        ◁ plainly
+        ◁ branches (later (later (later here))) refl
+            (λ no_timeout.
+              plainly
+              ◁ plainly
+              ◁ plainly
+              ◁ finishes_early gets (refl, refl, refl) (ap words (grind_qf only no_timeout)))
+            λ has_timeout.
+              plainly
+              ◁ branches (later (later (later (later (later (later (later here))))))) refl
+                  (λ is_zero. absurd (grind_qf only (has_timeout, is_zero, has_time)))
+                  λ _.
+                    regroups
+                    ◁ plainly
+                    ◁ regroups
+                    ◁ plainly
+                    ◁ regroups
+                    ◁ plainly
+                    ◁ regroups
+                    ◁ divides (refl, omega)
+                    ◁ regroups
+                    ◁ finds (top - 16) (omega only frame.is_low)
+                    ◁ regroups
+                    ◁ stores (top - 16) (omega only frame.is_low) (in_frame frame _ omega)
+                    ◁ stores (top - 8) (omega only frame.is_low) (in_frame frame _ omega)
+                    ◁ passes _
+                    ◁ plainly
+                    ◁ plainly
+                    ◁ plainly
+                    ◁ finishes_early gets (refl, refl,
+                          other_word top (top - 8) _ _ (omega only frame.is_low)
+                            ∙ other_word top (top - 16) _ _ (omega only frame.is_low))
+                        (ap words (grind_qf only has_timeout))

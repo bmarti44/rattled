@@ -25,13 +25,13 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Bytes, Range, range
 from RattleLanguage.Options use all, any, bind, only_if
 from RattleLanguage.Proofs.Options use only_if_found
-from RattleLanguage.Syntax use IntTy, u32, u64, u8
+from RattleLanguage.Syntax use IntTy, u32, u64
 from RattleLanguage.Value use Pointer, Value, int, ptr
 from RattleLemmas.Quantifiers use All
 from RattleLemmas.Text use codes
 from RattleLinux.Proofs use Row, all_rows, call_of, call_table, kinds_of, rows
 from RattleLinux.Row use narrow_bits, routine_of
-from RattleLinux.SystemCalls use address_at, allowed, exit_operands, is_joined, may_take
+from RattleLinux.SystemCalls use address_at, allowed, is_joined, may_take
 from RattleLinux.Translation use
     Form, Kind, add_operand, add_operands, any_bytes, buffer_at, ends_at_first_zero, has_forms,
     input, is_missing, keeps_apart, may_be_null, may_lend, narrow, number_at, output, path, size_of,
@@ -41,7 +41,7 @@ from RattleThreads.Kernel use bytes_in, sent_from
 from RattleThreads.Stubs use AllShared, transfer_of
 from X86.Std.List use ◌∈◌
 from native.Bool use eqb, ltb
-from native.List use get_elem?, get_or, length, take
+from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, drop, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
@@ -98,16 +98,6 @@ is_cleared {row} word member =
       (λ it. are_clear (kinds_of it) (lowered (kinds_of it) words)) refl
     ∙ all_lowered (kinds_of row) words
 
-pub data IsExit : (operands : List Value) → Footprint → Type 0 where
-  is_exit : (code : ℕ)
-      → IsExit [ int u8 (pos code) ] (record { arguments = [ code ]; sent = []; filled = [] })
-
-pub which_exit : (operands : List Value) (footprint : Footprint)
-    → exit_operands operands ≡ some footprint
-    → IsExit operands footprint
-which_exit [ int u8 (pos code) ] _ found = subst (IsExit _) (cc only found) (is_exit code)
-which_exit _ _ found = cc only found
-
 abbrev no_footprint : Footprint
 no_footprint = record { arguments = []; sent = []; filled = [] }
 
@@ -131,10 +121,6 @@ was_checked : (test : Footprint → Bool) (it : Footprint) (found : Option Footp
 was_checked _ it none never = absurd (none-ne-some it never)
 was_checked test it (some own) same =
     let (passes, is_it) = only_if_found (test own) own same in (ap some is_it, rw is_it at passes)
-
-pub still_exits :
-    {operands : List Value} {it : Footprint} → IsExit operands it → IsExit (take 6 operands) it
-still_exits (is_exit code) = is_exit code
 
 abbrev is_checked : Kind → Bool
 is_checked path = true

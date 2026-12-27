@@ -1,21 +1,23 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a routine may use what its call allows as an answer, and one
--- starts a process.
+-- starts a process. What holds on other targets too is in crates of its own.
 
 -- Each routine does what its MIR operation needs.
 
 pub mod Regions
-from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.assembler.specs.Follows use Chip
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use Linked
-from Rattle.assembler.types use Rdi, Rdx, Rsi, Rsp
+from Rattle.assembler.types use Rsp
 from Rattle.linux.specs.Lemmas.Listed use find_indirect
 from Rattle.linux.specs.Lemmas.Operands use
     IsListed, counts_in, find_transfer, for_rows, is_a_row, is_indirect, is_the_exit, is_the_report,
     is_the_start, itself, service_for, which_row
+from Rattle.linux_routines.specs.Lemmas.Futexes use
+    IsExit, does_exit, does_wait, does_wake, still_exits, which_exit
 from Rattle.runtime_routines.specs.Lemmas.Mapping use does_map
 from Rattle.runtime_routines.specs.Lemmas.Operands use
     IsAnswered, gives_word, has_whole_frame, held as held_by, holds_operands, same_six
@@ -29,50 +31,42 @@ from Rattle.runtime_theory.specs.Lemmas.Messages use
     at_back, header_is_shared, in_front, indirect_is_named, never_exits, own_list_is_shared,
     uses_list
 from Rattle.runtime_theory.specs.Lemmas.Process use does_start
-from Rattle.runtime_theory.specs.Lemmas.Requests use site_of
+from Rattle.runtime_theory.specs.Lemmas.Requests use gets_to_call, site_of
 from Rattle.runtime_theory.specs.Lemmas.Routines.Regions use does_spawn
 from Rattle.runtime_theory.specs.Lemmas.Runs use does_nothing
-from Rattle.runtime_theory.specs.Lemmas.Simple use
-    has_no_time, passed_words, runs_system_call, runs_wait, runs_wake, runs_yield, timeout_address
-from Rattle.runtime_theory.specs.Lemmas.SystemCalls use
-    AreHeld, IsExit, are_passed, is_a_transfer, is_cleared, is_exit, still_exits, which_exit
+from Rattle.runtime_theory.specs.Lemmas.Simple use passed_words, runs_system_call
+from Rattle.runtime_theory.specs.Lemmas.SystemCalls use AreHeld, are_passed, is_a_transfer, is_cleared
 from Rattle.runtime_theory.specs.Lemmas.Vdso.Routine use clock_request, falls_through, reads_clock
 from Rattle.runtime_theory.specs.Lemmas.Vdso.Row use
     clock_row, finds_clock_transfer, is_clock_row, is_not_clock, is_usual_clock
-from Rattle.runtime_theory.specs.Lemmas.Vectored use is_shared
-from Rattle.runtime_theory.specs.Lemmas.Words use read_bool, read_u8, times_out, wakes_enough
-from Rattle.runtime_theory.specs.Linux use Means, to_exit, to_transfer, to_wait, to_wake, to_yield
-from Rattle.x64_refinement.specs.Convention use in_word
+from Rattle.runtime_theory.specs.Linux use Means, to_transfer, to_wait, to_wake, to_yield
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Intrinsics use waiting
 from RattleDenotation.Operations use Builtin, call
-from RattleDenotation.Platform use Footprint, SystemCall
-from RattleFunction.Operations use IsRoutine, wake_count
+from RattleDenotation.Platform use SystemCall
+from RattleFunction.Operations use IsRoutine
 from RattleFunction.Processor use Cpu, Routine
 use RattleFunction.Proofs.Blocks
 from RattleInstances.Behavior use MayReach
-from RattleIntegers.Integer use pos, ℤ
-from RattleLanguage.Bytes use range
+from RattleIntegers.Integer use ℤ
 from RattleLanguage.Options use is_some, only_if
-from RattleLanguage.Syntax use i64, u32, u64
-from RattleLanguage.Value use Pointer, Value, bool, int, ptr, unit
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use Value, int
 from RattleLinux.Proofs use Row, all_rows, call_of, indirect_call, indirect_row, kinds_of, rows
 from RattleLinux.Row use narrow_bits
 from RattleLinux.SystemCalls use exit_group, same_name
 from RattleThreads.Build use Build, IsRegion, Region, setting_of, source_in
-from RattleThreads.Kernel use IsEnough, Service, Transfer, finds_transfer, wakes
+from RattleThreads.Kernel use Service, Transfer, finds_transfer
 use RattleThreads.Stubs
 from RattleThreads.Stubs use
-    Does, DoesCall, DoesExit, DoesWait, HasBuilt, IsCalled, Knowledge, MayAnswer, Requests,
-    RequestsOnly, ReturnsOn
-from X86.Proofs.Basics use by_cases
+    Does, DoesCall, HasBuilt, IsCalled, Knowledge, MayAnswer, Requests, ReturnsOn
 from X86.Std.List use ◌∈◌
-from native.Bool use eqb, leb, ltb
+from native.Bool use eqb, ltb
 from native.List use get_or, take
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some, some-injective
+from std.Option use none, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from text.TextEquality use path_by_compare
 
@@ -86,63 +80,10 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     (built : IsBuilt chip interface linked build) (region : Region) (known : Knowledge build)
     (start : Cpu chip.Registers) (is_region : IsRegion build region) where
   from Rattle.runtime_routines.specs.Lemmas.Calling (supplied_by built) region known start is_region use
-      Described, IsCalledAs, begins_with, first, gives, gives_bool, gives_pages, gives_unit,
-      has_frame, has_pointer, has_u32, has_u64, scratch, starts
+      Described, IsCalledAs, first, has_frame, starts
 
   abbrev held : (index : ℕ) → ℕ
   held = held_by (supplied_by built) region known start is_region
-
-  does_wait : (p : Pointer) (expected : ℕ) (has_timeout : Bool) (nanoseconds : ℕ)
-      → let arguments =
-          [ ptr p, int u32 (pos expected), bool has_timeout, int u64 (pos nanoseconds) ] in
-        IsCalledAs Routine.wait arguments
-        → DoesWait build region known Routine.wait arguments start p expected has_timeout
-  does_wait p _ has_timeout _ (is_at, passed) =
-      let frame = has_frame passed refl in
-      let (has_word, is_public) = has_pointer Rdi passed.has_arguments.0 in
-      let has_expected = has_u32 Rsi passed.has_arguments.1.0 in
-      let has_flag =
-        read_bool (Described known) known.memory _ built.is_for_x86 has_timeout (first.register Rdx)
-          passed.has_arguments.1.1.0 in
-      let timeout = timeout_address first in
-      let is_there = sym (built.entry Routine.wait refl) ∙ is_at in
-      (is_shared (Described known) known.memory p is_public,
-        by_cases (has_no_time first)
-          (λ no_time.
-            let runs = starts built.routines.wait is_there (runs_yield _ frame no_time) in
-            inr (grind_qf only (no_time, has_flag),
-              begins_with _ runs to_yield λ _. gives_unit [ in_word, in_word, in_word, in_word ]))
-          λ has_time.
-            let runs = starts built.routines.wait is_there (runs_wait _ frame has_time) in
-            inl (only_if (ltb 0 timeout) (range timeout 16),
-              rw has_flag (
-                times_out has_timeout (first.register Rsp - 16)
-                  (omega only (passed.has_limit, passed.is_above_limit))),
-              λ address is_read.
-                let inside : (first.register Rsp - 16 ≤ address)
-                    × (address < first.register Rsp + 8) =
-                  grind_qf only is_read in
-                frame.is_scratch address inside.0 inside.1,
-              begins_with _ (rw (has_word, has_expected) at runs)
-                (to_wait (omega only has_expected))
-                λ _. gives_unit [ in_word, in_word, in_word, in_word ]))
-
-  does_wake : (address : ℕ) (count : Option ℕ)
-      → let arguments = [ int u64 (pos address), int u32 (pos (wake_count count)) ] in
-        IsCalledAs Routine.wake arguments
-        → (asked : Option ℕ) × IsEnough count asked
-          × RequestsOnly build region known Routine.wake arguments start
-              (wakes address asked)
-              unit start
-  does_wake _ count (is_at, passed) =
-      let most = min (wake_count count) 0x7fff_ffff in
-      let runs =
-        starts built.routines.wake (sym (built.entry Routine.wake refl) ∙ is_at)
-          (runs_wake _ (has_frame passed refl)) in
-      (only_if (leb most (2 ^ 22)) most, wakes_enough count,
-        begins_with _
-          (rw (has_u64 Rdi passed.has_arguments.0, has_u32 Rsi passed.has_arguments.1.0) at runs)
-          (to_wake omega) λ _. gives_unit [ in_word, in_word ])
 
   asks_to_transfer : {row : Row} {service : Service} (call : SystemCall) (values : List Value)
       → row ∈ all_rows
@@ -234,23 +175,6 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                 (λ result word pc s may.
                   gives_word (supplied_by built) region known start is_region "clock_gettime" values
                     result word pc s may.0))))
-
-  does_exit : {operands : List Value} {footprint : Footprint}
-      → built.routines.has_call "exit_group" ≡ true
-      → IsExit operands footprint
-      → IsCalledAs (Routine.system_call "exit_group") operands
-      → DoesExit build region known
-          (Routine.system_call "exit_group")
-          operands start exit_group footprint
-  does_exit has (is_exit code) (is_at, passed) =
-      let runs =
-        starts (built.routines.exit_group has)
-          (sym (built.entry (Routine.system_call "exit_group") refl) ∙ is_at)
-          (does_nothing (runs_system_call _ (has_frame passed refl) 231 0 (refl, refl, refl))) in
-      let has_code : code % 256 ≡ first.register Rdi % 256 = omega only (
-        read_u8 (Described known) known.memory _ built.is_for_x86 code (first.register Rdi)
-          passed.has_arguments.0) in
-      (refl, code, refl, begins_with _ runs (rw has_code to_exit) λ _ _. tt)
 
   does_row : {row : Row} (operands values : List Value)
       → row ∈ rows
@@ -354,7 +278,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         λ _ footprint _ found.
           let it = which_exit operands footprint found in
           inl (refl,
-            does_exit {operands = values} has
+            does_exit (supplied_by built) region known start is_region {operands = values}
+              (starts (built.routines.exit_group has)
+                (sym (built.entry (Routine.system_call "exit_group") refl) ∙ called.0)
+                (does_nothing (
+                    runs_system_call _ (has_frame called.1 refl) 231 0 (refl, refl, refl))))
               (elim passes [
                 | inl same ↦ subst (λ own. IsExit own footprint) same it
                 | inr same ↦ subst (λ own. IsExit own footprint) same (still_exits it)
@@ -391,8 +319,12 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         (λ _. refl) _ _ _
   does (IsRoutine.spawns {asked}) = λ called.
       inl (does_spawn built region known start is_region _ _ _ asked called)
-  does IsRoutine.waits = does_wait _ _ _ _
-  does (IsRoutine.wakes {count}) = does_wake _ count
+  does IsRoutine.waits =
+      does_wait (supplied_by built) region known start is_region built.routines.wait gets_to_call
+        gets_to_call to_yield (λ _ _ _ fits. to_wait fits) _ _ _ _
+  does (IsRoutine.wakes {count}) =
+      does_wake (supplied_by built) region known start is_region built.routines.wake gets_to_call
+        (λ _ _ fits. to_wake fits) _ count
   does (IsRoutine.calls_system {name} {operands}) = λ called.
       if_linked name operands λ has row has_row.
         does_call operands operands (which_row name row (rw built.has_calls at has_row)) has

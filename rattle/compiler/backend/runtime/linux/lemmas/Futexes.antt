@@ -1,0 +1,156 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: these were in `../theory/lemmas/Routines.antt` and `SystemCalls.antt`, and hold for each
+-- processor now.
+
+-- The routines that sleep, wake and exit do what their MIR operations need.
+
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.types use Rdi, Rdx, Rsi, Rsp
+from Rattle.linux_routines.specs.Lemmas.Simple use
+    has_no_time, runs_wait, runs_wake, runs_yield, timeout_address
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Futex use WaitCode, WakeCode
+from Rattle.runtime.specs.Routines use Calls
+from Rattle.runtime_routines.specs.Kernel use to_exit
+from Rattle.runtime_routines.specs.Lemmas.Operands use is_shared
+from Rattle.runtime_routines.specs.Lemmas.Requests use CallsKernel, GetsToCall, Returning, by_answer
+from Rattle.runtime_routines.specs.Lemmas.Words use read_bool, read_u8, times_out, wakes_enough
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Convention use in_word
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Operations use wake_count
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use only_if
+from RattleLanguage.Syntax use u32, u64, u8
+from RattleLanguage.Value use Pointer, Value, bool, int, ptr, unit
+from RattleLinux.SystemCalls use exit_group, exit_operands
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Kernel use IsEnough, waits, wakes, yields
+from RattleThreads.Stubs use DoesExit, DoesWait, Knowledge, RequestsOnly
+from native.Bool use leb, ltb
+from native.List use take
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data IsExit : (operands : List Value) → Footprint → Type 0 where
+  is_exit : (code : ℕ)
+      → IsExit [ int u8 (pos code) ] (record { arguments = [ code ]; sent = []; filled = [] })
+
+pub which_exit : (operands : List Value) (footprint : Footprint)
+    → exit_operands operands ≡ some footprint
+    → IsExit operands footprint
+which_exit [ int u8 (pos code) ] _ found = subst (IsExit _) (cc only found) (is_exit code)
+which_exit _ _ found = cc only found
+
+pub still_exits :
+    {operands : List Value} {it : Footprint} → IsExit operands it → IsExit (take 6 operands) it
+still_exits (is_exit code) = is_exit code
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu chip.Registers) (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, IsCalledAs, begins_with, first, gives_unit, has_frame, has_pointer, has_u32,
+      has_u64, scratch, starts
+
+  abbrev GetsTo : (number : ℕ) → Type 0
+  GetsTo number = GetsToCall build.host.image supplied.kernel.IsCall number (Calls number)
+
+  pub does_wait :
+      HasFragment linked (linked.address (Symbols.Runtime Runtime.Wait)) WaitCode
+      → GetsTo 202
+      → GetsTo 24
+      → supplied.kernel.Means [ 24 ] yields
+      → ((address expected timeout : ℕ)
+          → expected < 2 ^ 32
+          → supplied.kernel.Means [ 202, address, 128, expected, timeout ]
+              (waits address expected (only_if (ltb 0 timeout) (range timeout 16))))
+      → (p : Pointer) (expected : ℕ) (has_timeout : Bool) (nanoseconds : ℕ)
+      → let arguments =
+          [ ptr p, int u32 (pos expected), bool has_timeout, int u64 (pos nanoseconds) ] in
+        IsCalledAs Routine.wait arguments
+        → DoesWait build region known Routine.wait arguments start p expected has_timeout
+  does_wait code asks yields_here to_yield to_wait p _ has_timeout _ (is_at, passed) =
+      let frame = has_frame passed refl in
+      let (has_word, is_public) = has_pointer Rdi passed.has_arguments.0 in
+      let has_expected = has_u32 Rsi passed.has_arguments.1.0 in
+      let has_flag =
+        read_bool (Described known) known.memory _ supplied.is_for_target has_timeout (first.register Rdx)
+          passed.has_arguments.1.1.0 in
+      let timeout = timeout_address first in
+      let is_there = sym (supplied.entry Routine.wait refl) ∙ is_at in
+      (is_shared (Described known) known.memory p is_public,
+        by_answer (has_no_time first)
+          (λ no_time.
+            let runs = starts code is_there (runs_yield _ frame yields_here no_time) in
+            inr (grind_qf only (no_time, has_flag),
+              begins_with _ runs to_yield λ _. gives_unit [ in_word, in_word, in_word, in_word ]))
+          λ has_time.
+            let runs = starts code is_there (runs_wait _ frame asks has_time) in
+            inl (only_if (ltb 0 timeout) (range timeout 16),
+              rw has_flag (
+                times_out has_timeout (first.register Rsp - 16)
+                  (omega only (passed.has_limit, passed.is_above_limit))),
+              λ address is_read.
+                let inside : (first.register Rsp - 16 ≤ address)
+                    × (address < first.register Rsp + 8) =
+                  grind_qf only is_read in
+                frame.is_scratch address inside.0 inside.1,
+              begins_with _ (rw (has_word, has_expected) at runs)
+                (to_wait _ _ _ (omega only has_expected))
+                λ _. gives_unit [ in_word, in_word, in_word, in_word ]))
+
+  pub does_wake :
+      HasFragment linked (linked.address (Symbols.Runtime Runtime.Wake)) WakeCode
+      → GetsTo 202
+      → ((address count : ℕ)
+          → count < 2 ^ 31
+          → supplied.kernel.Means [ 202, address, 129, count ]
+              (wakes address (only_if (leb count (2 ^ 22)) count)))
+      → (address : ℕ) (count : Option ℕ)
+      → let arguments = [ int u64 (pos address), int u32 (pos (wake_count count)) ] in
+        IsCalledAs Routine.wake arguments
+        → (asked : Option ℕ) × IsEnough count asked
+          × RequestsOnly build region known Routine.wake arguments start
+              (wakes address asked)
+              unit start
+  does_wake code asks to_wake _ count (is_at, passed) =
+      let most = min (wake_count count) 0x7fff_ffff in
+      let runs =
+        starts code (sym (supplied.entry Routine.wake refl) ∙ is_at)
+          (runs_wake _ (has_frame passed refl) asks) in
+      (only_if (leb most (2 ^ 22)) most, wakes_enough count,
+        begins_with _
+          (rw (has_u64 Rdi passed.has_arguments.0, has_u32 Rsi passed.has_arguments.1.0) at runs)
+          (to_wake _ _ omega) λ _. gives_unit [ in_word, in_word ])
+
+  -- The code asks once, with the operand as the status.
+  pub does_exit : {operands : List Value} {footprint : Footprint} {rest : List ℕ}
+      → CallsKernel build.host.image supplied.kernel.IsCall scratch
+          (231 ∷ first.register Rdi ∷ rest)
+          (λ result. Returning build.host.image scratch first λ returned. returned ≡ result)
+          (chip.program_counter start.registers)
+          first
+      → IsExit operands footprint
+      → IsCalledAs (Routine.system_call "exit_group") operands
+      → DoesExit build region known
+          (Routine.system_call "exit_group")
+          operands start exit_group footprint
+  does_exit runs (is_exit code) (_, passed) =
+      let has_code : code % 256 ≡ first.register Rdi % 256 = omega only (
+        read_u8 (Described known) known.memory _ supplied.is_for_target code (first.register Rdi)
+          passed.has_arguments.0) in
+      (refl, code, refl,
+        begins_with _ runs (rw has_code (supplied.kernel.knows to_exit)) λ _ _. tt)
