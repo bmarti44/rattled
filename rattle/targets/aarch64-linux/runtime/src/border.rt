@@ -5,7 +5,7 @@
 //!
 //! Rattle's stack pointer is X4, and C's is SP. Both use one stack, so each side starts below what the
 //! other has there. While Rattle's code runs, SP lies far below X4, since Linux puts a signal handler's
-//! frame below SP, and that code doesn't move it.
+//! frame below SP, and that code moves it only for a call of Linux, by 16 bytes and back.
 //!
 //! [C keeps X19 to X29](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#general-purpose-registers),
 //! SP and the lower halves of V8 to V15. Rattle's code uses none of these but X19 to X27, and only as

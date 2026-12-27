@@ -3,16 +3,28 @@
 
 -- On ARM64 Linux, reading a clock is a system call like any other.
 
-from Prim.Native.Nat use ℕ
-from Rattle.assembler.specs.Assembler use Fragment, Nothing, When, ◌▹◌
-from Rattle.runtime.specs.Routines use SystemCallCode
+from Prim.Native.Nat use ℕ, ◌/◌
+from Rattle.assembler.specs.Assembler use Fragment, Is, Nothing, When, ◌▹◌
+from Rattle.assembler.types use Mov, R10, R8, R9, Rcx, Rdi, Rdx, Reg, Ret, Rsi
+from Rattle.runtime.specs.Kernel use CallsNamed
+from Rattle.runtime.specs.Routines use ClearsIfOdd
 from native.Bool use eqb
 
 abbrev pub TriesClock : Fragment
 TriesClock = Nothing
 
 abbrev pub CallCode : (number narrow : ℕ) → Fragment
-CallCode number narrow = When (eqb number 228) TriesClock ▹ SystemCallCode number narrow
+CallCode number narrow =
+    When (eqb number 228) TriesClock
+    ▹ ClearsIfOdd narrow Rdi
+    ▹ ClearsIfOdd (narrow / 2) Rsi
+    ▹ ClearsIfOdd (narrow / 4) Rdx
+    ▹ ClearsIfOdd (narrow / 8) Rcx
+    ▹ ClearsIfOdd (narrow / 16) R8
+    ▹ ClearsIfOdd (narrow / 32) R9
+    ▹ Is (Mov R10 (Reg Rcx))
+    ▹ CallsNamed number
+    ▹ Is Ret
 
 abbrev pub RecordsClock : Fragment
 RecordsClock = Nothing

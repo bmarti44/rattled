@@ -1,64 +1,99 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
+-- What `raw` and `bytes_of` need is from roscopeco's port.
+
 from RattleGenerated.Prelude use ThisTarget
 mod Kernel {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌-◌
-from Rattle.assembler.specs.Assembler use Appends, Draft, Fragment
-from Rattle.assembler.specs.Lemmas.Appends use weaken
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Lemmas.Appends use code_bytes-append, length-code_bytes, weaken, ◌▸◌
+from Rattle.assembler.specs.Lemmas.Words use length-words
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.object.specs.Code use little_endian
+from Rattle.object.specs.Lemmas.Bytes use little_endian-4
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Kernel use Unsaid
-from std.List use [], ◌∷◌
+from Rattle.runtime.specs.Kernel use number_in, same
+from native.List use length
+from std.List use [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
-unsaid : {old new : Draft} {fragment : Fragment}
-    → Appends old new fragment
-    → Appends old new Unsaid
-unsaid appends = weaken appends λ _ _ _ _. tt
+one_word : (word : ℕ) → code_bytes [ word ] ≡ little_endian 4 word
+unfolding code_bytes
+one_word word = append-nil _
 
-pub kernel-call-returns-clause-appends : goal.kernel-call-returns-clause-appends-goal
-kernel-call-returns-clause-appends known = elim known.match-own_call.branch [
-  | inl way ↦ unsaid way.append.ensures.appends
-  | inr way ↦ unsaid way.append-in-None.ensures.appends
-]
+pub kernel-bytes_of-loop-word-init : goal.kernel-bytes_of-loop-word-init-goal
+unfolding code_bytes
+kernel-bytes_of-loop-word-init known =
+    record { yielded = []; whole = refl; holds = known.with_capacity-bytes.ensures.value }
 
-pub kernel-call_by_name-returns-clause-appends :
-    goal.kernel-call_by_name-returns-clause-appends-goal
-kernel-call_by_name-returns-clause-appends known = elim known.match-named_call.branch [
-  | inl way ↦ unsaid way.append.ensures.appends
-  | inr way ↦ unsaid way.append-in-None.ensures.appends
-]
-
-pub kernel-keep_first_stack-returns-clause-appends :
-    goal.kernel-keep_first_stack-returns-clause-appends-goal
-kernel-keep_first_stack-returns-clause-appends known = unsaid known.append.ensures.appends
-
-pub kernel-code-loop-word-preserved : goal.kernel-code-loop-word-preserved-goal
-kernel-code-loop-word-preserved known =
-    let word-loop = known.loop-word.invariant in
-    let word-steps : known.loop-word.word-iterator ≡ known.in-Some.field-0.now
+pub kernel-bytes_of-loop-word-preserved : goal.kernel-bytes_of-loop-word-preserved-goal
+unfolding code_bytes
+kernel-bytes_of-loop-word-preserved known =
+    let loop = known.loop-word.invariant in
+    let steps : known.loop-word.word-iterator ≡ known.in-Some.field-0.now
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
-    loops.counted_step word-loop word-steps
-      (omega only (word-loop.holds, known.push_word.ensures.value))
+    loops.yielded_step loop steps (
+      rw (code_bytes-append, one_word, little_endian-4,
+        bridge.appended known.extend_from_slice.ensures.value,
+        bridge.as_bytes_4 known.to_le_bytes.ensures.value, loop.holds) refl)
+
+pub kernel-bytes_of-returns : goal.kernel-bytes_of-returns-goal
+kernel-bytes_of-returns known =
+    let loop = known.loop-word.invariant in
+    let whole : known.into_iter.result ≡ known.args.words.now = grind_qf in
+    let ended : known.loop-word.word-iterator ≡ [] =
+      (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    rw (← whole, loop.whole, ended, append-nil) loop.holds
+
+pub kernel-raw-returns-clause-settles : goal.kernel-raw-returns-clause-settles-goal
+kernel-raw-returns-clause-settles known =
+    let words = known.args.words.now in
+    let grows = rw (known.new-2.ensures.value, known.bytes_of.ensures.value) at known.append.ensures.exact in
+    (known.append.ensures.labels, omega only (grows (length-code_bytes words), length-words words))
 
 pub kernel-code-returns : goal.kernel-code-returns-goal
 kernel-code-returns known =
-    let word-same : known.into_iter.result ≡ known.args.words.now = grind_qf in
-    let word-loop = known.loop-word.invariant in
-    let word-steps : known.loop-word.word-iterator ≡ [] =
-      (rw known.in-None.is at known.next.ensures.value.lower).0 in
-    let word-test = loops.counted_ended word-loop word-same word-steps in
-    let word-fits = loops.counted_fits word-loop word-same in
-    let all = word-loop.holds in
-    rw known.new-2.ensures.value (omega only (word-test, word-fits, all))
+    rw (known.new-2.ensures.value, known.bytes_of.ensures.value) (length-words known.args.words.now)
 
-pub kernel-named_call-loop-call-preserved : goal.kernel-named_call-loop-call-preserved-goal
-kernel-named_call-loop-call-preserved known =
-    let call-loop = known.loop-call.invariant in
-    let call-steps : known.loop-call.call-iterator ≡ known.in-Some.field-0.now
+pub kernel-ask-returns-clause-appends : goal.kernel-ask-returns-clause-appends-goal
+kernel-ask-returns-clause-appends known =
+    known.raw.ensures.appends
+    ▸ known.raw-2.ensures.appends
+    ▸ known.raw-3.ensures.appends
+    ▸ known.raw-4.ensures.appends
+    ▸ known.raw-5.ensures.appends
+    ▸ known.raw-6.ensures.appends
+
+pub kernel-call_by_name-returns-clause-appends :
+    goal.kernel-call_by_name-returns-clause-appends-goal
+kernel-call_by_name-returns-clause-appends known = elim known.if-has_call.branch [
+  | inl way ↦ weaken way.call.ensures.appends λ _ _ _ asks. inl asks
+  | inr way ↦
+      weaken (way.raw.ensures.appends ▸ weaken way.append.ensures.appends λ _ _ _ _. tt)
+        λ _ _ _ refuses. inr refuses
+]
+
+pub kernel-same_number-loop-call-init : goal.kernel-same_number-loop-call-init-goal
+unfolding same
+kernel-same_number-loop-call-init known = grind_qf
+
+pub kernel-same_number-loop-call-preserved : goal.kernel-same_number-loop-call-preserved-goal
+kernel-same_number-loop-call-preserved known =
+    let steps : known.loop-call.call-iterator ≡ known.in-Some.field-0.now
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
-    loops.counted_step call-loop call-steps grind_qf
+    let seen = rw steps at known.loop-call.invariant in
+    grind (usual, seen)
+
+pub kernel-has_call-loop-known-preserved : goal.kernel-has_call-loop-known-preserved-goal
+kernel-has_call-loop-known-preserved known =
+    let known-loop = known.loop-known.invariant in
+    let known-steps : known.loop-known.known-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step known-loop known-steps grind_qf

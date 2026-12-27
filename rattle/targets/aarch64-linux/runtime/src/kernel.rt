@@ -5,162 +5,266 @@
 //! code is this target's.
 //!
 //! **A program names the calls of x86-64 Linux, and its contracts speak of those.** This file says how
-//! ARM64's kernel gives each one, whose numbers, flags and structures partly differ. The theorem doesn't
-//! cover that yet. Tests on a real machine check it.
+//! ARM64's kernel gives each one, whose numbers, flags and structures partly differ. The proofs know the words of
+//! each call, but no theorem says yet what Linux does with them. Tests on a real machine check that.
+//!
+//! **A call begins with a word that moves SP, which no instruction of a program does.** So a program can't come upon
+//! a call by running into one, and the proofs know a call by its first word. SP is no register of the small
+//! machine. It moves back with the call's last word.
 //!
 //! A call is in a list here only if its arguments, flags, structures and answer were compared in the
 //! sources of Linux 6.18. The compiler refuses a program that names another.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Encoding use code_bytes };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Kernel as spec };
 
-use crate::linux::{
-    SYS_CHDIR, SYS_CLOCK_GETTIME, SYS_CLONE, SYS_DUP3, SYS_EXECVE, SYS_EXIT, SYS_EXIT_GROUP,
-    SYS_FCNTL, SYS_FORK, SYS_FUTEX, SYS_GETRLIMIT, SYS_MADVISE, SYS_MMAP, SYS_MREMAP, SYS_MUNMAP,
-    SYS_OPEN, SYS_PWRITEV2, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SCHED_YIELD, SYS_SETPGID,
-    SYS_SYSINFO, SYS_WRITE,
-};
+use crate::linux::{SYS_CLONE, SYS_FORK, SYS_OPEN};
 use crate::report;
 use assembler::Assembler;
 use object::Code;
 
-/// Calls that only have another number. Both processors take the kernel's generic headers for their
-/// constants and structures: `arch/{arm64,x86}/include/uapi/asm` has none of its own for these, but for a
-/// `signal.h` each, which agree in all that `rt_sigprocmask_block` uses.
-const SAME: &[(&str, u16)] = &[
-    ("read", 63),
-    ("write", 64),
-    ("close", 57),
-    ("close_range_cloexec", 436),
-    ("lseek", 62),
-    ("readv", 65),
-    ("writev", 66),
-    ("preadv", 69),
-    ("pwritev", 70),
-    ("preadv2", 286),
-    ("pwritev2", 287),
-    ("pread64", 67),
-    ("pwrite64", 68),
-    ("copy_file_range", 285),
-    ("statx", 291),
-    ("readlinkat", 78),
-    ("getcwd", 17),
-    ("getdents64", 61),
-    ("mkdirat", 34),
-    ("unlinkat", 35),
-    ("linkat", 37),
-    ("symlinkat", 36),
-    ("renameat2", 276),
-    ("ftruncate", 46),
-    ("fchmod", 52),
-    ("fchmodat", 53),
-    ("fchown", 55),
-    ("fchownat", 54),
-    ("utimensat", 88),
-    ("fsync", 82),
-    ("fdatasync", 83),
-    ("chdir", 49),
-    ("flock", 32),
-    ("getxattrat", 464),
-    ("setxattrat", 463),
-    ("fcntl_dupfd_cloexec", 25),
-    ("ioctl_tcgets", 29),
-    ("ioctl_fionread", 29),
-    ("ioctl_fionbio", 29),
-    ("ioctl_tiocoutq", 29),
-    ("rt_sigprocmask_block", 135),
-    ("signalfd4", 74),
-    ("socket", 198),
-    ("socketpair", 199),
-    ("bind", 200),
-    ("listen", 201),
-    ("connect", 203),
-    ("accept", 202),
-    ("accept4", 242),
-    ("accept4_no_address", 242),
-    ("getsockname", 204),
-    ("getpeername", 205),
-    ("sendto", 206),
-    ("recvfrom", 207),
-    ("recvfrom_no_address", 207),
-    ("recvmsg", 212),
-    ("sendmsg", 211),
-    ("shutdown", 210),
-    ("setsockopt_reuseaddr", 208),
-    ("setsockopt_broadcast", 208),
-    ("setsockopt_keepalive", 208),
-    ("setsockopt_rcvtimeo", 208),
-    ("setsockopt_sndtimeo", 208),
-    ("setsockopt_nodelay", 208),
-    ("setsockopt_sndbuf", 208),
-    ("setsockopt_rcvbuf", 208),
-    ("setsockopt_reuseport", 208),
-    ("setsockopt_keepidle", 208),
-    ("setsockopt_keepintvl", 208),
-    ("setsockopt_keepcnt", 208),
-    ("setsockopt_quickack", 208),
-    ("setsockopt_user_timeout", 208),
-    ("setsockopt_rto_max_ms", 208),
-    ("setsockopt_rto_min_us", 208),
-    ("setsockopt_ip_ttl", 208),
-    ("setsockopt_ip_multicast_ttl", 208),
-    ("setsockopt_ip_multicast_loop", 208),
-    ("setsockopt_ip_add_membership", 208),
-    ("setsockopt_ip_drop_membership", 208),
-    ("setsockopt_ipv6_unicast_hops", 208),
-    ("setsockopt_ipv6_multicast_hops", 208),
-    ("setsockopt_ipv6_multicast_loop", 208),
-    ("setsockopt_ipv6_add_membership", 208),
-    ("setsockopt_ipv6_drop_membership", 208),
-    ("setsockopt_ipv6_v6only", 208),
-    ("setsockopt_linger", 208),
-    ("getsockopt_reuseaddr", 209),
-    ("getsockopt_type", 209),
-    ("getsockopt_error", 209),
-    ("getsockopt_broadcast", 209),
-    ("getsockopt_keepalive", 209),
-    ("getsockopt_peercred", 209),
-    ("getsockopt_rcvtimeo", 209),
-    ("getsockopt_sndtimeo", 209),
-    ("getsockopt_nodelay", 209),
-    ("getsockopt_sndbuf", 209),
-    ("getsockopt_rcvbuf", 209),
-    ("getsockopt_linger", 209),
-    ("getsockopt_reuseport", 209),
-    ("getsockopt_keepidle", 209),
-    ("getsockopt_keepintvl", 209),
-    ("getsockopt_keepcnt", 209),
-    ("getsockopt_tcp_info", 209),
-    ("getsockopt_quickack", 209),
-    ("getsockopt_user_timeout", 209),
-    ("getsockopt_rto_max_ms", 209),
-    ("getsockopt_rto_min_us", 209),
-    ("getsockopt_ip_ttl", 209),
-    ("getsockopt_ip_multicast_ttl", 209),
-    ("getsockopt_ip_multicast_loop", 209),
-    ("getsockopt_ipv6_unicast_hops", 209),
-    ("getsockopt_ipv6_multicast_hops", 209),
-    ("getsockopt_ipv6_multicast_loop", 209),
-    ("getsockopt_ipv6_v6only", 209),
-    ("ppoll", 73),
-    ("getrandom", 278),
-    ("clock_gettime", 113),
-    ("nanosleep", 101),
-    ("clock_nanosleep", 115),
-    ("getuid", 174),
-    ("getpid", 172),
-    ("gettid", 178),
-    ("prctl_get_name", 167),
-    ("prctl_set_name", 167),
-    ("sched_getattr", 275),
-    ("sched_getaffinity", 123),
-    ("exit_group", 94),
-    ("waitid", 95),
-    ("pidfd_open", 434),
-    ("pidfd_send_signal_kill", 424),
-    ("pidfd_send_signal_term", 424),
+/// Calls that only have another number: x86-64's, and then ARM64's. Both processors take the kernel's generic
+/// headers for their constants and structures: `arch/{arm64,x86}/include/uapi/asm` has none of its own for these,
+/// but for a `signal.h` each, which agree in all that `rt_sigprocmask` uses here.
+const SAME: &[(u16, u16)] = &[
+    (0, 63), // read
+    (1, 64), // write
+    (3, 57), // close
+    (8, 62), // lseek
+    (9, 222), // mmap
+    (11, 215), // munmap
+    (13, 134), // rt_sigaction
+    (14, 135), // rt_sigprocmask
+    (16, 29), // ioctl
+    (17, 67), // pread64
+    (18, 68), // pwrite64
+    (19, 65), // readv
+    (20, 66), // writev
+    (24, 124), // sched_yield
+    (25, 216), // mremap
+    (28, 233), // madvise
+    (35, 101), // nanosleep
+    (39, 172), // getpid
+    (41, 198), // socket
+    (42, 203), // connect
+    (43, 202), // accept
+    (44, 206), // sendto
+    (45, 207), // recvfrom
+    (46, 211), // sendmsg
+    (47, 212), // recvmsg
+    (48, 210), // shutdown
+    (49, 200), // bind
+    (50, 201), // listen
+    (51, 204), // getsockname
+    (52, 205), // getpeername
+    (53, 199), // socketpair
+    (54, 208), // setsockopt
+    (55, 209), // getsockopt
+    (59, 221), // execve
+    (60, 93), // exit
+    (72, 25), // fcntl
+    (73, 32), // flock
+    (74, 82), // fsync
+    (75, 83), // fdatasync
+    (77, 46), // ftruncate
+    (79, 17), // getcwd
+    (80, 49), // chdir
+    (91, 52), // fchmod
+    (93, 55), // fchown
+    (97, 163), // getrlimit
+    (99, 179), // sysinfo
+    (102, 174), // getuid
+    (109, 154), // setpgid
+    (157, 167), // prctl
+    (186, 178), // gettid
+    (202, 98), // futex
+    (204, 123), // sched_getaffinity
+    (217, 61), // getdents64
+    (228, 113), // clock_gettime
+    (230, 115), // clock_nanosleep
+    (231, 94), // exit_group
+    (247, 95), // waitid
+    (258, 34), // mkdirat
+    (260, 54), // fchownat
+    (263, 35), // unlinkat
+    (265, 37), // linkat
+    (266, 36), // symlinkat
+    (267, 78), // readlinkat
+    (268, 53), // fchmodat
+    (271, 73), // ppoll
+    (280, 88), // utimensat
+    (288, 242), // accept4
+    (289, 74), // signalfd4
+    (292, 24), // dup3
+    (295, 69), // preadv
+    (296, 70), // pwritev
+    (315, 275), // sched_getattr
+    (316, 276), // renameat2
+    (318, 278), // getrandom
+    (326, 285), // copy_file_range
+    (327, 286), // preadv2
+    (328, 287), // pwritev2
+    (332, 291), // statx
+    (424, 424), // pidfd_send_signal
+    (434, 434), // pidfd_open
+    (436, 436), // close_range
+    (463, 463), // setxattrat
+    (464, 464), // getxattrat
+];
+
+/// What a program may name. A number says less: ARM64 has every command of `fcntl` and `ioctl` under one, and only
+/// those were compared whose names are here. **The number of each has to have an answer, in `call` or in `SAME`.** No
+/// proof says so, and a call without one ends the program like an overflow, with no message.
+const NAMES: &[&str] = &[
+    "read",
+    "write",
+    "close",
+    "close_range_cloexec",
+    "lseek",
+    "readv",
+    "writev",
+    "preadv",
+    "pwritev",
+    "preadv2",
+    "pwritev2",
+    "pread64",
+    "pwrite64",
+    "copy_file_range",
+    "statx",
+    "readlinkat",
+    "getcwd",
+    "getdents64",
+    "mkdirat",
+    "unlinkat",
+    "linkat",
+    "symlinkat",
+    "renameat2",
+    "ftruncate",
+    "fchmod",
+    "fchmodat",
+    "fchown",
+    "fchownat",
+    "utimensat",
+    "fsync",
+    "fdatasync",
+    "chdir",
+    "flock",
+    "getxattrat",
+    "setxattrat",
+    "fcntl_dupfd_cloexec",
+    "ioctl_tcgets",
+    "ioctl_fionread",
+    "ioctl_fionbio",
+    "ioctl_tiocoutq",
+    "rt_sigprocmask_block",
+    "signalfd4",
+    "socket",
+    "socketpair",
+    "bind",
+    "listen",
+    "connect",
+    "accept",
+    "accept4",
+    "accept4_no_address",
+    "getsockname",
+    "getpeername",
+    "sendto",
+    "recvfrom",
+    "recvfrom_no_address",
+    "recvmsg",
+    "sendmsg",
+    "shutdown",
+    "setsockopt_reuseaddr",
+    "setsockopt_broadcast",
+    "setsockopt_keepalive",
+    "setsockopt_rcvtimeo",
+    "setsockopt_sndtimeo",
+    "setsockopt_nodelay",
+    "setsockopt_sndbuf",
+    "setsockopt_rcvbuf",
+    "setsockopt_reuseport",
+    "setsockopt_keepidle",
+    "setsockopt_keepintvl",
+    "setsockopt_keepcnt",
+    "setsockopt_quickack",
+    "setsockopt_user_timeout",
+    "setsockopt_rto_max_ms",
+    "setsockopt_rto_min_us",
+    "setsockopt_ip_ttl",
+    "setsockopt_ip_multicast_ttl",
+    "setsockopt_ip_multicast_loop",
+    "setsockopt_ip_add_membership",
+    "setsockopt_ip_drop_membership",
+    "setsockopt_ipv6_unicast_hops",
+    "setsockopt_ipv6_multicast_hops",
+    "setsockopt_ipv6_multicast_loop",
+    "setsockopt_ipv6_add_membership",
+    "setsockopt_ipv6_drop_membership",
+    "setsockopt_ipv6_v6only",
+    "setsockopt_linger",
+    "getsockopt_reuseaddr",
+    "getsockopt_type",
+    "getsockopt_error",
+    "getsockopt_broadcast",
+    "getsockopt_keepalive",
+    "getsockopt_peercred",
+    "getsockopt_rcvtimeo",
+    "getsockopt_sndtimeo",
+    "getsockopt_nodelay",
+    "getsockopt_sndbuf",
+    "getsockopt_rcvbuf",
+    "getsockopt_linger",
+    "getsockopt_reuseport",
+    "getsockopt_keepidle",
+    "getsockopt_keepintvl",
+    "getsockopt_keepcnt",
+    "getsockopt_tcp_info",
+    "getsockopt_quickack",
+    "getsockopt_user_timeout",
+    "getsockopt_rto_max_ms",
+    "getsockopt_rto_min_us",
+    "getsockopt_ip_ttl",
+    "getsockopt_ip_multicast_ttl",
+    "getsockopt_ip_multicast_loop",
+    "getsockopt_ipv6_unicast_hops",
+    "getsockopt_ipv6_multicast_hops",
+    "getsockopt_ipv6_multicast_loop",
+    "getsockopt_ipv6_v6only",
+    "ppoll",
+    "getrandom",
+    "clock_gettime",
+    "nanosleep",
+    "clock_nanosleep",
+    "getuid",
+    "getpid",
+    "gettid",
+    "prctl_get_name",
+    "prctl_set_name",
+    "sched_getattr",
+    "sched_getaffinity",
+    "exit_group",
+    "waitid",
+    "pidfd_open",
+    "pidfd_send_signal_kill",
+    "pidfd_send_signal_term",
+    "dup2",
+    "open",
+    "openat",
+    "pipe2",
+    "fstat",
+    "newfstatat",
+    "lstat",
+    "readlink",
+    "mkdir",
+    "chmod",
+    "chown",
+    "lchown",
+    "rmdir",
+    "symlink",
+    "poll",
 ];
 
 // ARM64's own numbers, for calls that need more than that.
@@ -191,17 +295,32 @@ const FSTAT: u16 = 80;
 /// Also how a thread starts. What a thread does with atomics is ordered here (`LDAR`, `STLR`, and updates that acquire
 /// and release), and that is enough for a program without data races. x86-64 also keeps each thread's plain loads
 /// and stores in order, which this target doesn't, so no theorem covers a whole program with threads yet.
+///
+/// A thread shares so much with its parent that `clone` looks at neither of its last two arguments, which change
+/// places on ARM64.
 const CLONE: u16 = 220;
 
 // The small machine's registers are X0 to X15, in the order of x86-64's numbers: `rax`, `rcx`, `rdx`, `rbx`, `rsp`,
 // `rbp`, `rsi`, `rdi`, `r8` to `r15`. No other code uses X19 to X27, and Linux keeps them.
 
-/// `rdx`, `rbx`, `rsp`, `rbp` and `r8`, which a call keeps, and which Linux wants for arguments:
-/// `mov x19, x2`, `mov x20, x3`, `mov x21, x4`, `mov x22, x5`, `mov x23, x8`.
-const SAVE: &[u32] = &[0xAA02_03F3, 0xAA03_03F4, 0xAA04_03F5, 0xAA05_03F6, 0xAA08_03F7];
+/// Moves SP, and saves `rdx`, `rbx`, `rsp`, `rbp` and `r8`, which a call keeps, and which Linux wants for arguments.
+const ENTER: &[u32] = &[
+    0xD100_43FF, // sub sp, sp, #16
+    0xAA02_03F3, // mov x19, x2
+    0xAA03_03F4, // mov x20, x3
+    0xAA04_03F5, // mov x21, x4
+    0xAA05_03F6, // mov x22, x5
+    0xAA08_03F7, // mov x23, x8
+];
 
-/// The other way: `mov x2, x19`, `mov x3, x20`, `mov x4, x21`, `mov x5, x22`, `mov x8, x23`.
-const RESTORE: &[u32] = &[0xAA13_03E2, 0xAA14_03E3, 0xAA15_03E4, 0xAA16_03E5, 0xAA17_03E8];
+const LEAVE: &[u32] = &[
+    0xAA13_03E2, // mov x2, x19
+    0xAA14_03E3, // mov x3, x20
+    0xAA15_03E4, // mov x4, x21
+    0xAA16_03E5, // mov x5, x22
+    0xAA17_03E8, // mov x8, x23
+    0x9100_43FF, // add sp, sp, #16
+];
 
 /// `movz x8, #0`, which takes the number in its bits from the fifth on.
 const NUMBER: u32 = 0xD280_0008;
@@ -210,7 +329,10 @@ const NUMBER: u32 = 0xD280_0008;
 const CALL_LINUX: u32 = 0xD400_0001;
 
 /// `brk #0`, for a call of the runtime's own that has no answer here. There is none.
-const STOP: u32 = 0xD420_0000;
+const STOP: &[u32] = &[0xD420_0000];
+
+/// `nop`, the first word of a routine that only refuses. No call begins with it.
+const REFUSES: &[u32] = &[0xD503_201F];
 
 /// Each argument in the register where Linux takes it:
 /// `mov x0, x7`, `mov x1, x6`, `mov x3, x10`, `mov x4, x8`, `mov x5, x9`.
@@ -220,8 +342,12 @@ const IN_ORDER: &[u32] = &[0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3, 0xAA08_03E4, 0
 /// `mov x0, #-100`, `mov x1, x7`, `mov x3, x2`, `mov x2, x6`.
 const FROM_HERE: &[u32] = &[0x9280_0C60, 0xAA07_03E1, 0xAA02_03E3, 0xAA06_03E2];
 
+/// `sub x1, x1, #16`, for `clone`. A new thread starts with SP at the address in X1, and it too runs the call's last word,
+/// which adds 16. Without this its SP would be 16 bytes above its stack's end.
+const BELOW_END: &[u32] = &[0xD100_4021];
+
 /// `mov x2, #0`, for `dup3`'s flags.
-const NO_FLAGS: u32 = 0xD280_0002;
+const NO_FLAGS: &[u32] = &[0xD280_0002];
 
 /// `dup2(old, new)` is `dup3(old, new, 0)`, but for two equal descriptors, where `dup3` gives EINVAL. With no
 /// flags it gives that for nothing else. `dup2` then gives the descriptor if it is open and EBADF otherwise,
@@ -238,10 +364,10 @@ const SAME_DESCRIPTOR: &[u32] = &[
 ];
 
 /// `mov x4, #0`, for `fchownat`'s flags.
-const FOLLOW: u32 = 0xD280_0004;
+const FOLLOW: &[u32] = &[0xD280_0004];
 
 /// `mov x4, #0x100`, which is `AT_SYMLINK_NOFOLLOW`.
-const DONT_FOLLOW: u32 = 0xD280_2004;
+const DONT_FOLLOW: &[u32] = &[0xD280_2004];
 
 /// `rmdir(path)` as `unlinkat(AT_FDCWD, path, AT_REMOVEDIR)`:
 /// `mov x0, #-100`, `mov x1, x7`, `mov x2, #0x200`.
@@ -257,10 +383,10 @@ const STATUS_FROM_HERE: &[u32] =
     &[0xAA06_03F8, 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003];
 
 /// `mov x24, x6`, for `fstat`'s second argument.
-const KEEP_SECOND: u32 = 0xAA06_03F8;
+const KEEP_SECOND: &[u32] = &[0xAA06_03F8];
 
 /// `mov x24, x2`, for `newfstatat`'s third argument.
-const KEEP_THIRD: u32 = 0xAA02_03F8;
+const KEEP_THIRD: &[u32] = &[0xAA02_03F8];
 
 /// A file's flags in X2. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY`
 /// and `O_NOFOLLOW` in bits 16 and 17. For ARM64 the two pairs change places. All others are the same.
@@ -333,36 +459,83 @@ pub const HAS_ASM_FN: bool = false;
 /// Whether a theorem can cover a whole executable here.
 pub const HAS_VERDICT: bool = false;
 
-/// How Linux gives a call: its number, what puts the arguments in place, and what changes the answer.
-#[derive(Drop)]
-struct Answer {
-    number: u16,
-    before: Vec<u32>,
-    after: &'static [u32],
-}
-
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.
 pub fn call(asm: &mut Assembler, number: u16)
     ensures appends { Appends asm.old asm.new (spec.Calls number) }
     ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
 {
-    match own_call(number) {
-        Some(answer) => asm.append(&code_for(answer)),
-        None => asm.append(&code(&[STOP])),
+    match number {
+        SYS_CLONE => ask(asm, CLONE, IN_ORDER, BELOW_END, &[]),
+        SYS_FORK => ask(asm, CLONE, COPY_PROCESS, &[], &[]),
+        SYS_OPEN => ask(asm, OPENAT, FROM_HERE, FLAGS_IN_THIRD, &[]),
+        257 => ask(asm, OPENAT, IN_ORDER, FLAGS_IN_THIRD, &[]), // openat
+        293 => ask(asm, PIPE2, IN_ORDER, FLAGS_IN_SECOND, &[]), // pipe2
+        5 => ask(asm, FSTAT, IN_ORDER, KEEP_SECOND, STATUS), // fstat
+        262 => ask(asm, NEWFSTATAT, IN_ORDER, KEEP_THIRD, STATUS), // newfstatat
+        6 => ask(asm, NEWFSTATAT, STATUS_FROM_HERE, &[], STATUS), // lstat
+        33 => ask(asm, DUP3, IN_ORDER, NO_FLAGS, SAME_DESCRIPTOR), // dup2
+        89 => ask(asm, READLINKAT, FROM_HERE, &[], &[]), // readlink
+        83 => ask(asm, MKDIRAT, FROM_HERE, &[], &[]), // mkdir
+        90 => ask(asm, FCHMODAT, FROM_HERE, &[], &[]), // chmod
+        92 => ask(asm, FCHOWNAT, FROM_HERE, FOLLOW, &[]), // chown
+        94 => ask(asm, FCHOWNAT, FROM_HERE, DONT_FOLLOW, &[]), // lchown
+        84 => ask(asm, UNLINKAT, REMOVE_DIRECTORY, &[], &[]), // rmdir
+        88 => ask(asm, SYMLINKAT, LINK_FROM_HERE, &[], &[]), // symlink
+        7 => ask(asm, PPOLL, TIMEOUT, &[], &[]), // poll
+        _ => call_same(asm, same_number(number)),
     }
 }
 
-/// The same for a call of the logic's table. A name there says more than a number: which command of
-/// `fcntl`, say.
-pub fn call_by_name(asm: &mut Assembler, name: &str, _number: u16)
-    ensures appends { Appends asm.old asm.new (spec.Calls _number) }
+/// The same for a call of the logic's table, which may have a name that isn't in `NAMES`.
+pub fn call_by_name(asm: &mut Assembler, name: &str, number: u16)
+    ensures appends { Appends asm.old asm.new (spec.CallsNamed number) }
     ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
-    match named_call(name) {
-        Some(answer) => asm.append(&code_for(answer)),
-        None => asm.append(&refusal(name)),
+    if has_call(name) {
+        call(asm, number);
+    } else {
+        raw(asm, REFUSES);
+        asm.append(&refusal(name));
     }
+}
+
+fn call_same(asm: &mut Assembler, own: u16)
+    ensures appends { Appends asm.old asm.new (spec.CallsSame own) }
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    if own == 0 {
+        raw(asm, STOP);
+    } else {
+        ask(asm, own, IN_ORDER, &[], &[]);
+    }
+}
+
+/// ARM64's number for one of `SAME`, and 0 for any other. ARM64's call 0 is `io_setup`, which isn't there.
+fn same_number(number: u16) -> u16
+    ensures { result ≡ spec.number_in spec.same number }
+{
+    for call in SAME {
+        if call.0 == number {
+            return call.1;
+        }
+    }
+    0
+}
+
+/// Asks Linux by its own number, after `first` and `more`, which put the arguments in place. `after` changes the
+/// answer. All of it is at most 31 words.
+fn ask(asm: &mut Assembler, own: u16, first: &[u32], more: &[u32], after: &[u32])
+    requires { length first.now + length more.now + length after.now ≤ 17 }
+    ensures appends { Appends asm.old asm.new (spec.Asks own first.now more.now after.now) }
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    raw(asm, ENTER);
+    raw(asm, first);
+    raw(asm, more);
+    raw(asm, &[NUMBER + own as u32 * 32, CALL_LINUX]);
+    raw(asm, after);
+    raw(asm, LEAVE);
 }
 
 /// The routine of a call that has no answer here. Linux never sees it, since x86-64's number is another
@@ -382,113 +555,38 @@ fn refusal(name: &str) -> Code
 }
 
 /// Whether a program may make this call of the table. `report` and `start_process` aren't in it. Their
-/// routines are the runtime's, so `own_call` has what they need.
+/// routines are the runtime's, so `SAME` has what they need.
 pub fn has_call(name: &str) -> bool {
-    named_call(name).is_some()
-}
-
-/// The runtime's own calls. A thread shares so much with its parent that `clone` looks at neither of
-/// its last two arguments, which change places on ARM64.
-fn own_call(number: u16) -> Option<Answer> {
-    let own = match number {
-        SYS_OPEN => return Some(from_here(OPENAT, FLAGS_IN_THIRD)),
-        SYS_FORK => return Some(answer(CLONE, COPY_PROCESS, &[], &[])),
-        SYS_WRITE => 64,
-        SYS_MMAP => 222,
-        SYS_MUNMAP => 215,
-        SYS_RT_SIGACTION => 134,
-        SYS_RT_SIGPROCMASK => 135,
-        SYS_SCHED_YIELD => 124,
-        SYS_MREMAP => 216,
-        SYS_MADVISE => 233,
-        SYS_CLONE => CLONE,
-        SYS_CHDIR => 49,
-        SYS_SETPGID => 154,
-        SYS_DUP3 => DUP3,
-        SYS_EXECVE => 221,
-        SYS_EXIT => 93,
-        SYS_FCNTL => 25,
-        SYS_GETRLIMIT => 163,
-        SYS_SYSINFO => 179,
-        SYS_FUTEX => 98,
-        SYS_CLOCK_GETTIME => 113,
-        SYS_EXIT_GROUP => 94,
-        SYS_PWRITEV2 => 287,
-        _ => return None,
-    };
-    Some(answer(own, IN_ORDER, &[], &[]))
-}
-
-fn named_call(name: &str) -> Option<Answer> {
-    for call in SAME {
-        if call.0 == name {
-            return Some(answer(call.1, IN_ORDER, &[], &[]));
+    for known in NAMES {
+        if *known == name {
+            return true;
         }
     }
-    match name {
-        "dup2" => Some(answer(DUP3, IN_ORDER, &[NO_FLAGS], SAME_DESCRIPTOR)),
-        "open" => Some(from_here(OPENAT, FLAGS_IN_THIRD)),
-        "openat" => Some(answer(OPENAT, IN_ORDER, FLAGS_IN_THIRD, &[])),
-        "pipe2" => Some(answer(PIPE2, IN_ORDER, FLAGS_IN_SECOND, &[])),
-        "fstat" => Some(answer(FSTAT, IN_ORDER, &[KEEP_SECOND], STATUS)),
-        "newfstatat" => Some(answer(NEWFSTATAT, IN_ORDER, &[KEEP_THIRD], STATUS)),
-        "lstat" => Some(answer(NEWFSTATAT, STATUS_FROM_HERE, &[], STATUS)),
-        "readlink" => Some(from_here(READLINKAT, &[])),
-        "mkdir" => Some(from_here(MKDIRAT, &[])),
-        "chmod" => Some(from_here(FCHMODAT, &[])),
-        "chown" => Some(from_here(FCHOWNAT, &[FOLLOW])),
-        "lchown" => Some(from_here(FCHOWNAT, &[DONT_FOLLOW])),
-        "rmdir" => Some(answer(UNLINKAT, REMOVE_DIRECTORY, &[], &[])),
-        "symlink" => Some(answer(SYMLINKAT, LINK_FROM_HERE, &[], &[])),
-        "poll" => Some(answer(PPOLL, TIMEOUT, &[], &[])),
-        _ => None,
-    }
+    false
 }
 
-fn from_here(number: u16, more: &[u32]) -> Answer {
-    answer(number, FROM_HERE, more, &[])
-}
-
-fn answer(number: u16, first: &[u32], more: &[u32], after: &'static [u32]) -> Answer {
-    let mut before = first.to_vec();
-    before.extend_from_slice(more);
-    Answer {
-        number,
-        before,
-        after,
-    }
-}
-
-/// At most 31 words. All answers above are shorter.
-fn code_for(answer: Answer) -> Code
-    ensures { length result.bytes ≤ 124 }
+/// Words that the runtime can't say in the assembler's instructions. The comment at each says what it is.
+fn raw(asm: &mut Assembler, words: &[u32])
+    ensures appends { Appends asm.old asm.new (spec.Words words.now) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * length words.now) }
 {
-    let mut words = SAVE.to_vec();
-    words.extend_from_slice(answer.before.as_slice());
-    words.push(NUMBER | (answer.number as u32) << 5);
-    words.push(CALL_LINUX);
-    words.extend_from_slice(answer.after);
-    words.extend_from_slice(RESTORE);
-    if words.len() > 31 {
-        return code(&[STOP]);
-    }
-    code(words.as_slice())
+    asm.append(&Code::new(bytes_of(words), Vec::new()));
 }
 
 pub fn code(words: &[u32]) -> Code
     ensures { length result.bytes ≡ 4 * length words.now }
 {
-    let mut bytes = Vec::with_capacity(words.len());
-    for word in words {
-        push_word(&mut bytes, *word);
-    }
-    Code::new(bytes, Vec::new())
+    Code::new(bytes_of(words), Vec::new())
 }
 
-fn push_word(bytes: &mut Vec<u8>, word: u32)
-    ensures { length bytes.new ≡ length bytes.old + 4 }
+fn bytes_of(words: &[u32]) -> Vec<u8>
+    ensures { result ≡ code_bytes words.now }
 {
-    bytes.extend_from_slice(&word.to_le_bytes());
+    let mut bytes = Vec::with_capacity(words.len());
+    for word in words {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes
 }
 
 /// Starts a thread at the next instruction, as `clone` does. `rdi` has the flags, `rsi` the end of its stack and
@@ -503,12 +601,12 @@ pub fn start_thread(asm: &mut Assembler)
 
 /// The process's first instructions. They put the stack pointer that Linux gave in `rbx` and `rsp`,
 /// which are registers like others here: `mov x3, sp`, `mov x4, sp`. A program's own instructions
-/// never move ARM64's again. A call of foreign code does, and puts it back.
+/// never move ARM64's again. A call does, and puts it back.
 pub fn keep_first_stack(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.KeepsFirstStack }
     ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
 {
-    asm.append(&code(&[0x9100_03E3, 0x9100_03E4]));
+    raw(asm, &[0x9100_03E3, 0x9100_03E4]);
 }
 
 /// `brk` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A word that is no

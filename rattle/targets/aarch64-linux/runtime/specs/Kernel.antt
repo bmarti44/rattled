@@ -2,26 +2,136 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- How ARM64 Linux answers a call, and how it starts a program. A program names the calls of x86-64 Linux, and
--- `src/kernel.rt` says how ARM64's gives each one.
+-- `src/kernel.rt` says how ARM64's gives each one, and what each word is.
 
-from Prim.Native.Nat use ℕ, ◌*◌
-from Rattle.assembler.specs.Assembler use Fragment
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Rattle.assembler.specs.Assembler use Contains, Fragment, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes
 from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.object.specs.Code use Code
-from std.List use [], ◌∷◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
 
--- Some code. No theorem says yet what it does, only tests do.
-abbrev pub Unsaid : Fragment
-Unsaid _ _ _ = Unit
+-- The words, which refer to nothing, and the fragment ends after them.
+abbrev pub Words : List ℕ → Fragment
+Words words at from to =
+    Contains (record { bytes = code_bytes words; relocations = [] }) at from to
+    × (to ≡ from + length (code_bytes words))
 
+abbrev pub enter : List ℕ
+enter = [ 0xD100_43FF, 0xAA02_03F3, 0xAA03_03F4, 0xAA04_03F5, 0xAA05_03F6, 0xAA08_03F7 ]
+
+abbrev pub leave : List ℕ
+leave = [ 0xAA13_03E2, 0xAA14_03E3, 0xAA15_03E4, 0xAA16_03E5, 0xAA17_03E8, 0x9100_43FF ]
+
+abbrev pub in_order : List ℕ
+in_order = [ 0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3, 0xAA08_03E4, 0xAA09_03E5 ]
+
+abbrev pub from_here : List ℕ
+from_here = [ 0x9280_0C60, 0xAA07_03E1, 0xAA02_03E3, 0xAA06_03E2 ]
+
+abbrev pub flags_in_third : List ℕ
+flags_in_third = [ 0xD34E_3C50, 0xD350_4451, 0xB372_0622, 0xB370_0602 ]
+
+abbrev pub flags_in_second : List ℕ
+flags_in_second = [ 0xD34E_3C30, 0xD350_4431, 0xB372_0621, 0xB370_0601 ]
+
+abbrev pub status : List ℕ
+status = [
+  0xB500_0160, 0x2942_4710, 0x2943_6B19, 0xF940_131B, 0xF900_0B11, 0x2903_6710, 0x2904_7F1A, 0xF900_171B,
+  0xB980_3B10, 0xF900_1F10, 0xA908_7F1F
+]
+
+abbrev pub status_from_here : List ℕ
+status_from_here = [ 0xAA06_03F8, 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003 ]
+
+abbrev pub same_descriptor : List ℕ
+same_descriptor = [
+  0x9100_5810, 0xB500_00F0, 0xAA07_03E0, 0xD280_0021, 0xD280_0328, 0xD400_0001, 0xB7F8_0040, 0x2A07_03E0
+]
+
+abbrev pub remove_directory : List ℕ
+remove_directory = [ 0x9280_0C60, 0xAA07_03E1, 0xD280_4002 ]
+
+abbrev pub link_from_here : List ℕ
+link_from_here = [ 0xAA07_03E0, 0x9280_0C61, 0xAA06_03E2 ]
+
+abbrev pub timeout : List ℕ
+timeout = [
+  0xAA07_03E0, 0xAA06_03E1, 0x9340_7C50, 0xD280_0002, 0xB7F8_0130, 0xD280_7D11, 0x9AD1_0A18, 0x9B11_C319,
+  0x5288_4811, 0x72A0_01F1, 0x9B11_7F39, 0xD100_4082, 0xA900_6458, 0xD280_0003
+]
+
+abbrev pub copy_process : List ℕ
+copy_process = [ 0xD280_0220, 0xD280_0001, 0xD280_0002, 0xD280_0003, 0xD280_0004 ]
+
+-- Asks Linux by ARM64's number. The first word moves SP, which no instruction of a program does.
+abbrev pub Asks : (own : ℕ) (first more after : List ℕ) → Fragment
+Asks own first more after =
+    Words enter ▹ Words first ▹ Words more ▹ Words [ 0xD280_0008 + own * 32, 0xD400_0001 ] ▹ Words after ▹ Words leave
+
+-- x86-64's number and ARM64's, for calls that differ in nothing else.
+unfoldable pub same : List (ℕ × ℕ)
+same = [
+  (0, 63), (1, 64), (3, 57), (8, 62), (9, 222), (11, 215), (13, 134), (14, 135),
+  (16, 29), (17, 67), (18, 68), (19, 65), (20, 66), (24, 124), (25, 216), (28, 233),
+  (35, 101), (39, 172), (41, 198), (42, 203), (43, 202), (44, 206), (45, 207), (46, 211),
+  (47, 212), (48, 210), (49, 200), (50, 201), (51, 204), (52, 205), (53, 199), (54, 208),
+  (55, 209), (59, 221), (60, 93), (72, 25), (73, 32), (74, 82), (75, 83), (77, 46),
+  (79, 17), (80, 49), (91, 52), (93, 55), (97, 163), (99, 179), (102, 174), (109, 154),
+  (157, 167), (186, 178), (202, 98), (204, 123), (217, 61), (228, 113), (230, 115), (231, 94), (247, 95),
+  (258, 34), (260, 54), (263, 35), (265, 37), (266, 36), (267, 78), (268, 53), (271, 73), (280, 88), (288, 242),
+  (289, 74), (292, 24), (295, 69), (296, 70), (315, 275), (316, 276), (318, 278), (326, 285), (327, 286), (328, 287),
+  (332, 291),
+  (424, 424), (434, 434), (436, 436), (463, 463), (464, 464)
+]
+
+abbrev pub number_in : List (ℕ × ℕ) → (number : ℕ) → ℕ
+number_in [] _ = 0
+number_in (call ∷ rest) number = cond (eqb call.0 number) call.1 (number_in rest number)
+
+abbrev pub CallsSame : (own : ℕ) → Fragment
+CallsSame own = cond (eqb own 0) (Words [ 0xD420_0000 ]) (Asks own in_order [] [])
+
+-- By the number of x86-64 Linux's call.
 abbrev pub Calls : (number : ℕ) → Fragment
-Calls _ = Unsaid
+Calls number =
+    cond (eqb number 56) (Asks 220 in_order [ 0xD100_4021 ] []) (
+    cond (eqb number 57) (Asks 220 copy_process [] []) (
+    cond (eqb number 2) (Asks 56 from_here flags_in_third []) (
+    cond (eqb number 257) (Asks 56 in_order flags_in_third []) (
+    cond (eqb number 293) (Asks 59 in_order flags_in_second []) (
+    cond (eqb number 5) (Asks 80 in_order [ 0xAA06_03F8 ] status) (
+    cond (eqb number 262) (Asks 79 in_order [ 0xAA02_03F8 ] status) (
+    cond (eqb number 6) (Asks 79 status_from_here [] status) (
+    cond (eqb number 33) (Asks 24 in_order [ 0xD280_0002 ] same_descriptor) (
+    cond (eqb number 89) (Asks 78 from_here [] []) (
+    cond (eqb number 83) (Asks 34 from_here [] []) (
+    cond (eqb number 90) (Asks 53 from_here [] []) (
+    cond (eqb number 92) (Asks 54 from_here [ 0xD280_0004 ] []) (
+    cond (eqb number 94) (Asks 54 from_here [ 0xD280_2004 ] []) (
+    cond (eqb number 84) (Asks 35 remove_directory [] []) (
+    cond (eqb number 88) (Asks 36 link_from_here [] []) (
+    cond (eqb number 7) (Asks 73 timeout [] []) (
+    CallsSame (number_in same number))))))))))))))))))
+
+-- A routine that prints that ARM64 has no such call yet, and stops. No call begins with its first word, a `nop`.
+abbrev pub Refuses : Fragment
+Refuses = Words [ 0xD503_201F ] ▹ λ _ _ _. Unit
+
+-- A name says more than a number: `fcntl` has one number, and only some of its commands have a routine that asks.
+abbrev pub CallsNamed : (number : ℕ) → Fragment
+CallsNamed number at from to = Calls number at from to ⊎ Refuses at from to
 
 abbrev pub StartsThread : Fragment
-StartsThread = Unsaid
+StartsThread = Calls 56
 
 abbrev pub KeepsFirstStack : Fragment
-KeepsFirstStack = Unsaid
+KeepsFirstStack = Words [ 0x9100_03E3, 0x9100_03E4 ]
 
 -- The code of a call takes at most this much room.
 abbrev pub call_bytes : ℕ
