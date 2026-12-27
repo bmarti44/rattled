@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that a loaded program for ARM64 is one that the machine with threads takes, whichever system loaded it. It joins
+//! what the backend promises of its code (`../loading`) to the shared proofs about a loaded program, for each place where the
+//! start may put the stack. The system gives its list of calls and its kernel. There is no Rattle code here.
+
+#![total]

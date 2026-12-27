@@ -1,0 +1,152 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a build's contract gives of a loaded program,** whichever system loads it: how the start leaves its settings, where the
+-- runtime's routines are, and that the theorem's configuration has room for a thread's region.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use Fits
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use listed
+from Rattle.arm64_backed.specs.Lemmas.Regions use in_whole_pages
+from Rattle.arm64_loading.specs.Lemmas.Lists use at_index
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment
+from Rattle.link.specs.Link use definitions_of, locals_footprint
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.specs.Symbol use entry_of
+from Rattle.object.types use
+    LocalsEnd, LocalsStart, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime.specs.Object use IsRuntime, Provides
+from Rattle.runtime_routines.specs.Layout use locals_size
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, has_fragment, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn, index_is_in, part_is_in
+from Rattle.runtime_routines.specs.Lemmas.Memory.Locals use needed_size
+from Rattle.static_linking.specs.Lemmas.Locals use locals_fit
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+use RattleBehavior.Behavior
+from RattleBehavior.Budget use bytes_for
+from RattleBehavior.Locals use LocalsNeed
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use Range, in_range
+use RattleTables.Table as Tables
+from RattleTarget.Target use page_size
+from native.List use get_or, length
+from std.Bool use true
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The locals' room
+
+-- MIR's need is a byte count, and the linker's room is whole pages. Rounded up, the two are the same.
+rounds-to : (footprint size : ℕ)
+    → footprint ≤ 2 ^ 43
+    → size ≤ footprint + 1
+    → (footprint ≡ 0) ⊎ (footprint < size)
+    → bytes_for ((footprint / page_size + 1) * page_size) ≡ bytes_for size
+rounds-to footprint size small most enough = grind_qf only (small, most, enough)
+
+-- A configuration counts the overhead and the locals in whole pages each, which covers the two together.
+whole-covers : (locals reserve : ℕ)
+    → (reserve < 2 ^ 31) × (locals < 2 ^ 43)
+    → in_whole_pages (locals + reserve + 16) ≤ bytes_for (reserve + 16) + bytes_for locals
+whole-covers locals reserve small = grind_qf only small
+
+-- The theorem's configuration has room for the locals, the reserve and the first call's 16 bytes. `size` is what MIR needs
+-- of the locals.
+pub room-fits : (source : Behavior.Source) (mapped : Mapped) (table : Range) (size : ℕ)
+    → size ≤ locals_footprint (definitions_of mapped.objects) + 1
+    → (locals_footprint (definitions_of mapped.objects) ≡ 0) ⊎ (locals_footprint (definitions_of mapped.objects) < size)
+    → reserved_stack source.program < 2 ^ 31
+    → source.config.thread_overhead ≡ bytes_for (reserved_stack source.program + 16) + bytes_for size
+    → source.config.stack_size ≤ 2 ^ 46
+    → ((address : ℕ) → in_range table address ≡ true → (4096 ≤ address) × (address + 4096 < 2 ^ 47))
+    → Fits source mapped table
+room-fits source mapped table size most enough is_low counts small_stack table_low =
+    let footprint : ℕ = locals_footprint (definitions_of mapped.objects) in
+    let reserve : ℕ = reserved_stack source.program in
+    let locals : ℕ = locals_size (linked_of mapped) in
+    let start : ℕ = mapped.program.offset (Symbols.Marker LocalsStart) in
+    let end : ℕ = mapped.program.offset (Symbols.Marker LocalsEnd) in
+    let is_size : locals ≡ end - start = omega in
+    let whole : locals ≡ (footprint / page_size + 1) * page_size =
+      omega only (is_size, mapped.program.locals_are_tight) in
+    let small : locals < 2 ^ 43 = omega only (is_size, mapped.program.is_small) in
+    let same : bytes_for locals ≡ bytes_for size =
+      ap bytes_for whole ∙ rounds-to footprint size (omega only (whole, small)) most enough in
+    record {
+      covers = omega only (whole-covers locals reserve (is_low, small), same, counts);
+      is_small = (small_stack, omega only (small, is_low));
+      table_is_low = table_low;
+    }
+
+-- ## What the linker was given
+
+-- The two words for being in a list.
+pub listed-back : (one : Definition) (all : List Definition) → IsIn all one → Tables.IsIn one all
+listed-back one all inside =
+    subst (λ own. Tables.IsIn own all) (inside.is_at one) (at_index all inside.index one inside.is_index)
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes) where
+  abbrev pub objects : List Object
+  objects = it.objects
+
+  abbrev pub reserve : ℕ
+  reserve = reserved_stack given.program
+
+  abbrev pub main : Symbol
+  main = entry_of it.program.by_thunk it.program.main
+
+  abbrev pub runtime : Object
+  runtime = it.program.has_runtime.0
+
+  abbrev pub is_runtime : IsRuntime it.program.wanted main given.config reserve runtime
+  is_runtime = it.program.has_runtime.2
+
+  pub linked-item : (index : ℕ) (one : Definition)
+      → index < length runtime.definitions
+      → get_or runtime.definitions index one ≡ one
+      → IsIn (definitions_of objects) one
+  linked-item index one is_index is_one =
+      part_is_in (λ (object : Object). object.definitions) objects (listed runtime objects it.program.has_runtime.1)
+        (subst (IsIn runtime.definitions) is_one (index_is_in runtime.definitions index one is_index))
+
+  -- The start's code and its proof take the tables' size from the same place.
+  abbrev pub can_start : CanStart objects
+  can_start =
+      let (index, settings, inside, is_there, is_settings) = is_runtime.settings in
+      record {
+        can_link = it.can_start.can_link;
+        tables = is_runtime.tables;
+        has_room = is_runtime.has_page;
+        settings = settings;
+        has_settings =
+            (listed-back settings (definitions_of objects) (linked-item index settings inside is_there), is_settings.0,
+              is_settings.1);
+      }
+
+  abbrev pub input_bounds : (one : Definition) × IsIn (definitions_of objects) one × IsInputBounds one
+  input_bounds =
+      let (index, one, inside, is_there, holds) = is_runtime.input_bounds in
+      (one, linked-item index one inside is_there, holds)
+
+  -- A routine of the runtime's object is in the program at its symbol's address.
+  pub is-placed : (mapped : Mapped) → mapped.objects ≡ objects
+      → (name : Runtime) (Code : Fragment)
+      → Provides runtime name Code
+      → HasFragment (linked_of mapped) ((linked_of mapped).address (Symbols.Runtime name)) Code
+  is-placed mapped same name Code provides =
+      has_fragment mapped {name = name} {Code = Code}
+        (subst (λ all. IsIn all runtime) (sym same) (listed runtime objects it.program.has_runtime.1))
+        provides
+
+  -- The size of the locals that the theorem about the file names.
+  abbrev pub needed : (size : ℕ) × LocalsNeed given.program.declarations size
+      × (size ≤ locals_footprint (definitions_of objects) + 1)
+      × ((locals_footprint (definitions_of objects) ≡ 0) ⊎ (locals_footprint (definitions_of objects) < size))
+  needed =
+      let can_link = it.can_start.can_link in
+      needed_size given.program.declarations (definitions_of objects) can_link.can_lay_out.are_distinct
+        (locals_fit given.program objects can_link it.program.code.thread_local it.program.locals)

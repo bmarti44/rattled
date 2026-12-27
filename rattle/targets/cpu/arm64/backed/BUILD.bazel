@@ -1,0 +1,37 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# It holds only for a compiler for ARM64, with `--define=target=aarch64-linux` or `aarch64-macos`.
+rattle_library(
+    name = "arm64_backed",
+    proves_on_build = False,
+    logic = "//compiler:backend_logic",
+    tags = ["manual"],
+    threads = 8,
+    deps = [
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
+        "//compiler/backend/codegen/common/linked",
+        "//compiler/backend/codegen/common/statics:static_linking",
+        "//compiler/backend/link",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/backend/runtime/routines:runtime_routines",
+        "//compiler/backend/x86/assembler",
+        "//compiler/base",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//library/std",
+        "//targets/cpu/arm64/linking:arm64_linking",
+        "//targets/cpu/arm64/loading:arm64_loading",
+        "//targets/cpu/arm64/theory:arm64_theory",
+    ],
+)
+
+theorem_test(
+    name = "arm64_backed_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":arm64_backed",
+)

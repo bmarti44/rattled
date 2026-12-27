@@ -1,0 +1,53 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What ARM64's build holds is all that `IsBacked` asks. `cache` and `image` compute, since the start's theorem is about them.
+
+from Rattle.arm64_linking.specs.Lemmas.Tables use symbols_in
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsForeign
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, System
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use
+    IsSameImage, arm64_mapped, code_is_same, has_settings_too, is_part, text_is_same
+from Rattle.arm64_backed.specs.Lemmas.Backend use
+    cache_at, has_entry, image_at, implements, interface, names_calls
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, items
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace
+from Rattle.x64_refinement.specs.Interface use symbol_in
+use RattleBehavior.Behavior
+from RattleFunction.Processor use Routine
+from std.Bool use Bool
+from std.Option use Option
+from std.Path use ◌≡◌
+
+mod _ (system : System) {mapped : Mapped} {image : Image mapped.objects} {can : CanStart mapped.objects}
+    (same : IsSameImage mapped image can) (source : Behavior.Source) (choices : Choices)
+    (code : HoldsCode source.program choices (items mapped)) (fits : FitsBackend source)
+    {uses_avx512 : Bool} (foreign : HoldsForeign uses_avx512 source.program.foreign (items mapped))
+    (has_copies : choices.tables.copies ≡ mapped.instances)
+    (has_calls : source.program.system_calls ≡ system.calls) where
+  abbrev symbols : {space : Space} → IsSpace mapped space → Routine → Option Symbol
+  symbols is_space = symbols_in choices (arm64_mapped same is_space choices.tables.copies)
+
+  abbrev pub backed : IsBacked system source mapped
+  backed =
+      let copies = choices.tables.copies in
+      record {
+        interface = interface same source choices code fits;
+        cache = λ _ is_space. cache_at same source choices code fits is_space;
+        image = λ _ is_space. image_at same source choices code fits is_space;
+        is_part = λ _ is_space. is_part same is_space copies
+            (symbol_in (interface same source choices code fits)) (symbols is_space);
+        has_settings = λ _ is_space. has_settings_too same is_space copies (symbols is_space);
+        same_code = λ _ is_space. code_is_same same is_space copies (symbols is_space);
+        same_range = λ _ is_space. text_is_same same is_space copies;
+        same_instances = λ _ _. has_copies;
+        has_entry = λ _ is_space. has_entry same source choices code fits is_space;
+        names_calls = names_calls same source choices code fits;
+        is_for_target = fits.is_for_x86;
+        has_calls = has_calls;
+        implements = λ _ is_space. implements same source choices code fits is_space foreign;
+      }

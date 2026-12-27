@@ -1,0 +1,43 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a thread's stack and locals take, for `IsLinked.region_fits`.
+--
+-- No program starts a thread here yet. So a size that a spawn names counts for nothing, and only the default size does, by
+-- which the map routine gives back the two regions that may wait for a thread. x86-64's rule for the other sizes wouldn't do
+-- with larger pages: just below 2^47 there are a few for which the region is too large to ask for, and the size with the
+-- overhead isn't.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleBehavior.Budget use RuntimeConfig, bytes_for, thread_size
+from RattleTarget.Target use page_size
+from native.Bool use eqb
+from std.Bool use cond, false
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev pub in_whole_pages : (size : ℕ) → ℕ
+in_whole_pages size = (size + (page_size - 1)) / page_size * page_size
+
+-- `default` is what the settings hold, and `least` counts the locals, the reserve and the first call's 16 bytes.
+abbrev pub region_size_for : (default least asked : ℕ) → ℕ
+region_size_for default least asked =
+    cond (eqb asked 0) (in_whole_pages (min default (2 ^ 47) + least)) (in_whole_pages least)
+
+pub regions-fit : (config : RuntimeConfig) (default least asked : ℕ)
+    → in_whole_pages least ≤ config.thread_overhead
+    → 0 < least
+    → (default ≤ config.stack_size) × (config.stack_size ≤ 2 ^ 46) × (least ≤ 2 ^ 45)
+    → let size = region_size_for default least asked in
+      ((size % page_size ≡ 0) × least ≤ size)
+      × bytes_for size ≤ thread_size config asked
+      × (bytes_for size ≡ 0 → bytes_for (asked + config.thread_overhead) ≡ 0)
+regions-fit config default least zero covers _ fits =
+    ((omega, omega), grind_qf only (covers, fits), λ never. absurd (grind_qf only (fits, never)))
+regions-fit config default least (suc n) covers some_need fits =
+    let whole = in_whole_pages least in
+    let is_named : eqb (suc n) 0 ≡ false = grind_qf in
+    let same : region_size_for default least (suc n) ≡ whole =
+      ap (λ test. cond test (in_whole_pages (min default (2 ^ 47) + least)) whole) is_named in
+    let taken : bytes_for whole ≡ whole = grind_qf only (some_need, fits) in
+    let sized : bytes_for (region_size_for default least (suc n)) ≡ whole = ap bytes_for same ∙ taken in
+    ((omega only same, omega only same), omega only (sized, covers), λ never. absurd (omega only (never, sized, some_need)))
