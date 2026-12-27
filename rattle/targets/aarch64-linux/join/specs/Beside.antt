@@ -1,0 +1,62 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which state of the machine with threads stands beside each state of a process on ARM64 Linux.
+--
+-- It is `aarch64-macos/join/lemmas/Beside.antt` word for word, but for what it imports of the process. The two can become one
+-- file over any model of a process.
+
+from LinuxProcess.Process use Activity, Process, Step, snapshot
+from LinuxProcess.Runs use MayWait
+from Prim.Native.Nat use suc, ℕ
+from RattleBehavior.Behavior use HangingCalls
+from RattleFunction.Processor use Processor
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Label, Process as Middle, Task
+from RattleThreads.Runs use LooksLike, ProcessSteps, is_advance_of, may_stay
+from std.Bool use false, true, ◌||◌
+from std.List use List, []
+from std.Path use ◌≡◌
+
+-- What each such pair has in common.
+pub record Stands {processor : Processor} (now : Middle processor) (p : Process) : Type 0 where
+  pub looks : LooksLike now (snapshot p)
+  pub is_defined : p.activity ≡ Activity.undefined → ⊥
+  pub is_alive : p.killed ≡ false
+  pub alone : (n : ℕ) → now.tasks (suc n) ≡ Task.absent
+  pub drained : (id : ThreadId) → now.memory.buffers id ≡ []
+  -- Where the process may stand still for ever, so may threads' machine: it has ended, its thread sleeps for good, or it
+  -- waits for the reply to the same call.
+  pub waits : (may_hang : HangingCalls) → MayWait may_hang p
+      → is_some now.ended || may_stay may_hang (now.tasks 0) ≡ true
+
+mod _ {processor : Processor} (host : Host processor) (Matched : Middle processor → Process → Type 0) where
+  -- From a state inside a piece, whatever the process does next, threads' machine takes some steps, or none, and stands
+  -- beside it again. Each piece ends, so this is a finite tree. A state that the world killed isn't in it.
+  pub data Beside : Middle processor → Process → Type 0 where
+    matched : {now : Middle processor} {p : Process} → Matched now p → Beside now p
+    inside : {now : Middle processor} {p : Process}
+        → Stands now p
+        → (next : (q : Process) → Step p q → q.killed ≡ false → Middle processor)
+        → (labels : (q : Process) → Step p q → q.killed ≡ false → List Label)
+        → ((q : Process) (step : Step p q) (alive : q.killed ≡ false)
+            → ProcessSteps host now (labels q step alive) (next q step alive))
+        → ((q : Process) (step : Step p q) (alive : q.killed ≡ false) → Beside (next q step alive) q)
+        → Beside now p
+
+  -- Threads' one thread retires an instruction or enters its kernel, and the two stand beside each other again.
+  abbrev pub Advances : Middle processor → Process → Type 0
+  Advances now q =
+      (next : Middle processor) × (labels : List Label) × ProcessSteps host now labels next × Beside next q
+      × (any (is_advance_of 0) labels ≡ true)
+
+  -- What makes the two follow each other, from this first state of threads' machine.
+  pub record Simulates (first : Middle processor) : Type 0 where
+    pub stands : {now : Middle processor} {p : Process} → Matched now p → Stands now p
+    pub moves : {labels : List Label} {now : Middle processor} {p q : Process}
+        → ProcessSteps host first labels now
+        → Matched now p
+        → Step p q
+        → q.killed ≡ false
+        → Advances now q

@@ -1,0 +1,119 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the program's own instructions and the runtime's pieces owe, so that a process of ARM64 Linux follows threads' machine.
+--
+-- `FollowsWhere`, `InstructionsFollow` and `PiecesFollow` are macOS's (`join/lemmas/Pieces.antt`), but for `bound`. The rest is
+-- how a piece's proof falls apart here: `Serving.antt` says what the process does, and these say that threads' machine can do the
+-- same. No service has a statement of its own. A wait without an end, the program's end and the calls that ask the world are in
+-- `Machine.antt`, which names no process.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use Process, Step
+from Prim.Native.Nat use ◌+◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Advances
+from Rattle.linux_join.specs.Relation use Agrees, Matches
+from Rattle.linux_kernel.specs.Kernel use Piece, linux_kernel, service_of
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_serving.specs.Serving use Does, Holds, Permits
+from RattleDenotation.Platform use SystemCall
+from RattleFunction.Processor use Image
+from RattleInstances.Behavior use Source
+from RattleIntegers.Integer use ℤ
+from RattleLinux.SystemCalls use linux_calls
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service, Transfer, finds_transfer, found_in, request_for, sent_from
+from RattleThreads.Machine use
+    Host, Label, Phase, Process as Middle, answered, entered, in_kernel
+from RattleThreads.Runs use FollowsSource, IsSound, ProcessSteps
+from std.Bool use false, true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- **TEMPORARY, and false:** `user_end` is 2^48. Threads' machine has 2^47 written into the steps that give pages. Once it says
+-- `user_end` there, this goes.
+abbrev pub IsLow : Type 0
+IsLow = user_end + 4096 ≤ 2 ^ 47
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) where
+  -- The host's kernel is Linux's, for the pieces that its own image has.
+  pub record IsLinux : Type 1 where
+    pub kernel : host.kernel ≡ linux_kernel host.image (pieces_in host.image)
+    pub calls : host.system_calls ≡ linux_calls
+
+  mod _ (first : Middle (processor_of arm64_program abi)) where
+    -- Where the two match and `Asks` holds of the service that starts here, any step of the process keeps threads' machine
+    -- beside it.
+    abbrev pub FollowsWhere : (Asks : Option Service → Type 0) → Type 0
+    FollowsWhere Asks =
+        (labels : List Label) (now : Middle (processor_of arm64_program abi)) (p q : Process)
+        → ProcessSteps host first labels now
+        → Matches host now p
+        → Asks (host.kernel.service_at p.registers)
+        → Step p q
+        → q.killed ≡ false
+        → Advances host (Matches host) now q
+
+    -- For an instruction of the program's own.
+    abbrev pub InstructionsFollow : Type 0
+    InstructionsFollow = FollowsWhere λ asked. asked ≡ none
+
+    -- For all pieces.
+    abbrev pub PiecesFollow : Type 0
+    PiecesFollow = FollowsWhere λ asked. (service : Service) × (asked ≡ some service)
+
+    -- **What F has to prove, in two parts.** `FollowsSource` says that each state that threads' machine reaches is sound.
+    abbrev pub OwesInstructions : Source → Type 1
+    OwesInstructions source =
+        IsLinux → FollowsSource host source first → IsLow → ORDERS_LOADS ≡ false → InstructionsFollow
+
+    abbrev pub OwesPieces : Source → Type 1
+    OwesPieces source =
+        IsLinux → FollowsSource host source first → IsLow → ORDERS_LOADS ≡ false → PiecesFollow
+
+-- ## Inside a piece
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) where
+  -- Threads' machine goes on from `now` until its thread is at this phase of this service, and agrees with `q` there.
+  abbrev pub ReachesWith : (now : Middle (processor_of arm64_program abi)) → Registers → Service → Phase → Process → Type 0
+  ReachesWith now before service phase q =
+      (next : Middle (processor_of arm64_program abi)) × (labels : List Label) × ProcessSteps host now labels next
+      × (next.tasks 0 ≡ in_kernel before service phase) × Agrees host next q
+
+  -- **A sound thread gives what the process needs for the service.**
+  abbrev pub SoundPermits : Type 1
+  SoundPermits =
+      (now : Middle (processor_of arm64_program abi)) (p : Process) (before : Registers) (service : Service)
+      → IsLinux host
+      → host.kernel.service_at before ≡ some service
+      → now.tasks 0 ≡ in_kernel before (found_in now.memory.ram service) entered
+      → IsSound host now 0
+      → Agrees host now p
+      → Permits p service
+
+  -- **What the process did, threads' machine can do.** Each of `Does`'s cases is a step or two of `KernelStep`. That the
+  -- process still holds the image is `Served.returns`'s.
+  abbrev pub MachineDoes : Type 0
+  MachineDoes =
+      (now : Middle (processor_of arm64_program abi)) (p effect : Process) (before : Registers) (service : Service) (result : ℤ)
+      → IsLow
+      → now.tasks 0 ≡ in_kernel before service entered
+      → IsSound host now 0
+      → Agrees host now p
+      → Permits p service
+      → Does p service result effect
+      → Holds host.image effect
+      → ReachesWith now before service (answered result) effect
+
+-- **Each request that a program can make has a row, which accepts it.** So the world replies only what that row allows.
+abbrev pub RequestsHaveRows : Type 0
+RequestsHaveRows =
+    (image : Image) (piece : Piece) (s : Registers) (find : Bytes → Option Transfer) (bytes : Bytes) (it : Transfer)
+    → service_of image piece s ≡ some (finds_transfer find)
+    → find bytes ≡ some it
+    → (call : SystemCall) × (linux_calls it.name ≡ some call) × (call.accepts (request_for it (sent_from bytes it)).sent ≡ true)

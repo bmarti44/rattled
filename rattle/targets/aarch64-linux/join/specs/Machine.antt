@@ -1,0 +1,99 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How threads' machine goes on inside a service, where it has one thread and all its stores have reached memory: a wait that
+-- nothing ends, the program's end, and the three parts of a call that asks the world.
+--
+-- **Nothing here names a system, a processor or a process,** so macOS's `join` can use the same.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from RattleBehavior.Behavior use Status
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleFunction.Processor use Processor
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use
+    Service, Transfer, ends_process, filled_with, fits_buffers, kernel_fills, request_for, sent_from, transfers, waits
+from RattleThreads.Machine use
+    Host, Label, Phase, Process, answered, asking, asleep, copying, entered, in_kernel, word_at
+from RattleThreads.Runs use ProcessSteps
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+mod _ {processor : Processor} (host : Host processor) where
+  -- It goes on.
+  pub record IsQuiet (now : Process processor) : Type 0 where
+    pub goes_on : now.ended ≡ none
+    pub drained : (id : ThreadId) → now.memory.buffers id ≡ []
+
+  -- In some steps the thread gets to this phase of its service. Memory then holds `ram`, the trace is `trace`, and all else is
+  -- as it was.
+  pub record Reaches (now : Process processor) (before : processor.Registers) (service : Service) (phase : Phase)
+      (ram : (address : ℕ) → ℕ) (trace : List Event) : Type 0 where
+    pub next : Process processor
+    pub labels : List Label
+    pub steps : ProcessSteps host now labels next
+    pub is_there : next.tasks 0 ≡ in_kernel before service phase
+    pub others : (n : ℕ) → next.tasks (suc n) ≡ now.tasks (suc n)
+    pub drained : (id : ThreadId) → next.memory.buffers id ≡ []
+    pub has_ram : (address : ℕ) → next.memory.ram address ≡ ram address
+    pub has_trace : next.trace ≡ trace
+    pub rest : next ≡ record now { tasks = next.tasks; memory = next.memory; trace = next.trace }
+
+  -- A wait that nothing ends.
+  abbrev pub Sleeps : Type 0
+  Sleeps =
+      (now : Process processor) (before : processor.Registers) (address expected : ℕ)
+      → IsQuiet now
+      → now.tasks 0 ≡ in_kernel before (waits address expected none) entered
+      → word_at now.memory.ram address ≡ expected
+      → Reaches now before (waits address expected none) (asleep false) now.memory.ram now.trace
+
+  abbrev pub Ends : Type 0
+  Ends =
+      (now : Process processor) (before : processor.Registers) (status : Status)
+      → IsQuiet now
+      → now.tasks 0 ≡ in_kernel before (ends_process status) entered
+      → (next : Process processor) × (labels : List Label) × ProcessSteps host now labels next
+        × (next ≡ record now { tasks = next.tasks; ended = some status })
+        × ((n : ℕ) → next.tasks (suc n) ≡ now.tasks (suc n))
+
+  -- ## A call that asks the world
+
+  abbrev pub Requests : Type 0
+  Requests =
+      (now : Process processor) (before : processor.Registers) (it : Transfer)
+      → IsQuiet now
+      → now.tasks 0 ≡ in_kernel before (transfers it) entered
+      → let sent = sent_from now.memory.ram it in
+        Reaches now before (transfers it) (asking sent) now.memory.ram
+          (now.trace ++ [ Event.requested 0 (request_for it sent) ])
+
+  abbrev pub IsReplied : Type 0
+  IsReplied =
+      (now : Process processor) (before : processor.Registers) (it : Transfer) (sent : List (List ℕ)) (reply : Exchange)
+      (call : SystemCall)
+      → IsQuiet now
+      → now.tasks 0 ≡ in_kernel before (transfers it) (asking sent)
+      → reply.request ≡ request_for it sent
+      → host.system_calls it.name ≡ some call
+      → call.allows now.trace reply ≡ true
+      → fits i64 reply.result ≡ true
+      → fits_buffers it.filled reply.received ≡ true
+      → Reaches now before (transfers it) (copying (filled_with it.filled reply.received now.memory.ram) reply.result)
+          now.memory.ram (now.trace ++ [ Event.replied 0 reply ])
+
+  -- Every byte that the call fills in gets what is wanted there. With `filled_with` the last premise holds, and the one before
+  -- it if the process holds the reply, since its memory holds bytes.
+  abbrev pub Copies : Type 0
+  Copies =
+      (now : Process processor) (before : processor.Registers) (it : Transfer) (wanted : (address : ℕ) → ℕ) (result : ℤ)
+      → IsQuiet now
+      → now.tasks 0 ≡ in_kernel before (transfers it) (copying wanted result)
+      → ((address : ℕ) → kernel_fills (transfers it) address ≡ true → wanted address < 256)
+      → ((address : ℕ) → kernel_fills (transfers it) address ≡ false → wanted address ≡ now.memory.ram address)
+      → Reaches now before (transfers it) (answered result) wanted now.trace

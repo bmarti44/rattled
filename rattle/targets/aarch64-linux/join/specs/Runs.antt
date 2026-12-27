@@ -1,0 +1,75 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From the relation to the theorem about a program: `RunsAs`, if the process follows threads' machine from its start.
+--
+-- macOS has the same with one part more: there threads' machine starts only once the arguments are copied. On Linux it starts
+-- with the process, whose arguments stay where they are. `StandsFor`, `nothing` and `first_with` name no system.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use Process
+from LinuxProcess.Theorem use RunsAs
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Simulates
+use RattleBehavior.Behavior as Given
+from RattleBehavior.Behavior use Behavior, HangingCalls, Snapshot, Status
+from RattleFunction.Processor use Processor
+from RattleInstances.Behavior use Allows, IsSafe, Source
+from RattleLanguage.Bytes use range
+from RattleThreads.Buffers use assigned
+from RattleThreads.Machine use Host, Process as Middle, Task
+from RattleThreads.Runs use FollowsSource, LooksLike
+from std.Bool use false
+from std.List use []
+from std.Option use none
+
+-- What it shows at its start.
+abbrev pub nothing : Snapshot
+nothing = record {
+  status = Status.running;
+  trace = [];
+  ledger = record { asked = λ _. 0; refused_maps = λ _. 0; refused_threads = 0 };
+}
+
+-- A program that the backend was given in place of another, such as one without what nobody calls.
+pub record StandsFor (new : Source) (old : Given.Source) : Type 0 where
+  pub is_safe : IsSafe new
+  pub allows_no_more : (may_hang : HangingCalls) (behavior : Behavior)
+      → Allows new may_hang behavior
+      → Given.Allows old may_hang behavior
+
+-- Threads' machine as it starts.
+abbrev pub first_with : {abi : Abi arm64_program} → Registers → Bytes → Middle (processor_of arm64_program abi)
+first_with registers bytes = record {
+  tasks = assigned (λ _. Task.absent) 0 (Task.ready registers);
+  task_count = 1;
+  memory = record { ram = bytes; buffers = λ _. [] };
+  mapped = λ _. false;
+  leaving = λ _. false;
+  stable = λ _ _. false;
+  trace = [];
+  ledger = nothing.ledger;
+  is_set_up = false;
+  has_stack = false;
+  main_stack = range 0 0;
+  ended = none;
+}
+
+pub record Underway {processor : Processor} (source : Source) (start : Process) : Type 1 where
+  pub host : Host processor
+  pub Matched : Middle processor → Process → Type 0
+  pub first : Middle processor
+  pub follows : FollowsSource host source first
+  pub simulates : Simulates host Matched first
+  pub shows_nothing : LooksLike first nothing
+  pub begins : Matched first start
+
+-- **For any relation that keeps the two beside each other.**
+abbrev pub FollowersRun : Type 1
+FollowersRun =
+    (processor : Processor) (new : Source) (old : Given.Source) (may_hang : HangingCalls) (start : Process)
+    → StandsFor new old
+    → Underway {processor = processor} new start
+    → RunsAs old may_hang start

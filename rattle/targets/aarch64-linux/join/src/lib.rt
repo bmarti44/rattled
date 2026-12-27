@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! That a process of ARM64 Linux does what the machine with threads allows, so what MIR allows.
+//!
+//! **It isn't proved yet.** `specs/` has the statements, and `lemmas/` the proofs that are there so far.
+
+#![total]

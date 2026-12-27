@@ -1,0 +1,79 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process that ARM64 Linux starts of a linked program runs as the program's source says.** This is the statement, and all
+-- that it still takes. `../PREMISES.md` says who gives each part, and by which lemma. **It says nothing about a program yet,**
+-- since `IsLow` is false.
+--
+-- It speaks of any host with these fields. The one that the backend and the linker give is built of the linked program in
+-- memory (`Mapped`), as macOS's `join/lemmas/{Backed,Following,Supplied}.antt` build theirs.
+
+from LinuxProcess.Loading use File, Launch, Starts, largest_stack
+from LinuxProcess.Process use Process, has_right
+from LinuxProcess.Proofs.Stack use lowest_probe, room
+from LinuxProcess.Theorem use RunsAs
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Pieces use IsLinux, IsLow
+from Rattle.linux_join.specs.Relation use Matches
+from Rattle.linux_join.specs.Runs use StandsFor, first_with
+from Rattle.linux_serving.specs.Serving use Holds
+use RattleBehavior.Behavior as Given
+from RattleBehavior.Behavior use HangingCalls
+from RattleInstances.Behavior use Source
+from RattleLanguage.Options use is_some
+from RattleTarget.Target use user_end
+from RattleThreads.Machine use Host
+from RattleThreads.Start use IsStart, Layouts
+from RattleThreads.Theorem use IsLinked
+from std.Bool use false, true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (source : Source) where
+  pub record IsGiven : Type 1 where
+    pub abi : Abi arm64_program
+    pub host : Host (processor_of arm64_program abi)
+    pub is_linux : IsLinux host
+    pub has_limit : host.stack_limit ≡ p.stack_limit.0
+
+    -- ## The claim. `most` is the size that the build's configuration names.
+    pub most : ℕ
+    pub is_most : most ≤ largest_stack
+    pub has_room : host.stack_room ≡ room (lowest_probe starts most is_most) p.registers.sp
+
+    -- ## What Linux loaded
+    pub holds : Holds host.image p
+    pub image_is_loaded : (a : ℕ)
+        → is_some (host.image.bytes a) ≡ true
+        → (host.is_loaded a ≡ true) × (host.is_loaded_writable a ≡ false)
+    pub is_readable : (a : ℕ)
+        → host.is_loaded a ≡ true
+        → (has_right (λ it. it.read) p.pages a ≡ true) × (a < user_end)
+    pub is_writable : (a : ℕ)
+        → host.is_loaded_writable a ≡ true
+        → (host.is_loaded a ≡ true) × (has_right (λ it. it.write) p.pages a ≡ true)
+    -- The file, and the arguments from SP up.
+    pub is_elsewhere : (a : ℕ) → host.is_loaded a ≡ true → (a < p.stack_start) ⊎ (p.registers.sp ≤ a)
+
+    -- ## The program, wherever the claim puts its stack. `are_linked` has the backend's proof of each function, and that the
+    -- runtime's routines do what MIR asks of them. `is_start` has what the runtime's start does.
+    pub layouts : Layouts host source
+    pub are_linked : (place : layouts.Place) → IsLinked (layouts.build place)
+    pub is_start : IsStart host layouts (first_with p.registers p.bytes)
+
+  -- The two match at the process's first instruction.
+  abbrev pub StartsMatching : Type 1
+  StartsMatching = (it : IsGiven) → Matches it.host (first_with p.registers p.bytes) p
+
+abbrev pub ProgramsRun : Type 1
+ProgramsRun =
+    (file : File) (launch : Launch) (p : Process) (starts : Starts file launch p) (new : Source) (old : Given.Source)
+    (may_hang : HangingCalls)
+    → StandsFor new old
+    → IsGiven starts new
+    → IsLow
+    → ORDERS_LOADS ≡ false
+    → RunsAs old may_hang p

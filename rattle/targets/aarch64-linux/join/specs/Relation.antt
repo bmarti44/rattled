@@ -1,0 +1,103 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When a process on ARM64 Linux and one of the machine with threads are the same process: between two instructions of the
+-- program, or at the start of a piece of the runtime.
+--
+-- It is `aarch64-macos/join/lemmas/Relation.antt` for Linux. There is no table of the system's functions, and the pieces use no
+-- memory of their own, so nothing is said of `errno`, of the system's pages or of a room below SP. Two things are new: pages
+-- that the thread discarded wait to be unmapped, and the first stack grows.
+
+from LinuxProcess.Process use Activity, Process, has_right, ledger_of, page_bytes
+from LinuxProcess.Proofs.Stack use CanClaim, room
+from Prim.Native.Nat use suc, ℕ, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Beside use Stands
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleBehavior.Budget use Resource
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Machine use Host, Process as Middle, Task
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+-- The process asked for no more than threads' machine has counted, and was refused no less.
+pub record IsWithin {abi : Abi arm64_program} (p : Process) (now : Middle (processor_of arm64_program abi)) : Type 0 where
+  pub asked : (resource : Resource) → (ledger_of p).asked resource ≤ now.ledger.asked resource
+  pub refused_maps : (has_size : ℕ → Bool) → now.ledger.refused_maps has_size ≤ (ledger_of p).refused_maps has_size
+  pub refused_threads : now.ledger.refused_threads ≤ (ledger_of p).refused_threads
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (now : Middle (processor_of arm64_program abi)) where
+  -- The memory that the program may use: what was loaded, and what it mapped or claimed since.
+  abbrev pub is_known : (address : ℕ) → Bool
+  is_known a = host.is_loaded a || now.mapped a
+
+  abbrev pub is_known_writable : (address : ℕ) → Bool
+  is_known_writable a = host.is_loaded_writable a || now.mapped a
+
+  -- Until the claim, nothing of the first stack below its first SP is known, nor any page but the file's. The arguments'
+  -- strings and lists are loaded memory too, from that SP up.
+  pub record Unclaimed (p : Process) : Type 0 where
+    pub floor : ℕ
+    pub top : ℕ
+    pub sp : ℕ
+    pub can : CanClaim p floor top
+    pub is_room : host.stack_room ≡ room floor sp
+    pub is_in_stack : (p.stack_start ≤ sp) × (sp < top)
+    pub nothing_yet : (a : ℕ) → (now.mapped a ≡ false) × (now.leaving a ≡ false)
+    pub is_elsewhere : (a : ℕ) → host.is_loaded a ≡ true → (a < p.stack_start) ⊎ (sp ≤ a)
+
+  -- All but where the thread is. It holds inside a service too.
+  pub record Agrees (p : Process) : Type 0 where
+    -- ## Threads' machine: one thread, whose stores have all reached memory
+    pub alone : (n : ℕ) → now.tasks (suc n) ≡ Task.absent
+    pub drained : (id : ThreadId) → now.memory.buffers id ≡ []
+    pub goes_on : now.ended ≡ none
+
+    -- ## What both show
+    pub is_alive : p.killed ≡ false
+    pub trace : now.trace ≡ p.trace
+    pub ledger : IsWithin p now
+
+    -- ## The program's memory
+    pub bytes : (a : ℕ) → is_known a ≡ true → now.memory.ram a ≡ p.bytes a
+    pub readable : (a : ℕ) → is_known a ≡ true → has_right (λ it. it.read) p.pages a ≡ true
+    pub writable : (a : ℕ) → is_known_writable a ≡ true → has_right (λ it. it.write) p.pages a ≡ true
+    pub writable_loaded : (a : ℕ) → host.is_loaded_writable a ≡ true → host.is_loaded a ≡ true
+    pub low : (a : ℕ) → is_known a ≡ true → a < user_end
+    -- So an unmap takes nothing that was loaded.
+    pub loaded_stays : (a : ℕ) → host.is_loaded a ≡ true → (now.mapped a ≡ false) × (now.leaving a ≡ false)
+    -- Only the first stack is on pages that the thread didn't map itself.
+    pub can_unmap : (a : ℕ)
+        → now.mapped a || now.leaving a ≡ true
+        → in_range now.main_stack a ≡ false
+        → p.can_unmap (a / page_bytes) ≡ true
+    -- What was discarded has its pages still, so Linux puts nothing else there.
+    pub leaving : (a : ℕ)
+        → now.leaving a ≡ true
+        → (now.mapped a ≡ false) × (is_some (p.pages (a / page_bytes)) ≡ true)
+
+    -- ## The image's code
+    pub holds : Holds host.image p
+    pub image_is_loaded : (a : ℕ)
+        → is_some (host.image.bytes a) ≡ true
+        → (host.is_loaded a ≡ true) × (host.is_loaded_writable a ≡ false)
+
+    -- ## What the start does
+    pub unclaimed : now.has_stack ≡ false → Unclaimed p
+    pub ignores_pipes : now.is_set_up ≡ true → p.ignores_broken_pipes ≡ true  -- before the first call that could break one
+    pub limit : (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64) × (p.stack_limit.1 < 2 ^ 64)
+
+  pub record Matches (p : Process) : Type 0 where
+    pub ready : now.tasks 0 ≡ Task.ready p.registers
+    pub is_running : p.activity ≡ Activity.running
+    pub agrees : Agrees p
+
+abbrev pub MatchesStands : {abi : Abi arm64_program} → Host (processor_of arm64_program abi) → Type 0
+MatchesStands {abi} host = (now : Middle (processor_of arm64_program abi)) (p : Process) → Matches host now p → Stands now p
