@@ -1,9 +1,10 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! The build of a proved program for a target that isn't Linux. It drops what `main` can't reach, tests which system
-//! calls are left, compiles the rest without optimizing, links it, and compares the result with the program. It names no
-//! system: the target's files say what its calls are. No theorem says yet what such an executable does as a process.
+//! The build of a proved program for a target other than x86-64 Linux. It drops what `main` can't reach, tests which
+//! system calls are left, compiles the rest without optimizing, links it, and compares the result with the program. It
+//! names no system: the target's files say what its calls are. No theorem says yet what such an executable does as a
+//! process.
 
 #![targets("64-bit")]
 #![total(derives)]

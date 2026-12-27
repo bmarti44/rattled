@@ -5,8 +5,10 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
 
-# The table of the calls that a program may make on macOS. Linux's is in the common logic.
-_MACOS = select({
+# The table of the calls that a program may make on macOS, and which of Linux's calls ARM64 has. What Linux's do is in the
+# common logic.
+_SYSTEM = select({
+    "//targets:arm64_linux": {"//targets/os/linux/calls": "LinuxCalls"},
     "//targets:macos": {"//logic/macos/calls": "RattleMacos"},
     "//conditions:default": {},
 })
@@ -33,7 +35,7 @@ rattle_logic(
         "//compiler/backend/abi/tables/cache": "RattleTableCache",
         "//compiler/base/lists": "RattleLists",
         "//compiler/lemmas": "RattleLemmas",
-    } | _MACOS,
+    } | _SYSTEM,
     visibility = ["//visibility:public"],
 )
 
@@ -65,7 +67,7 @@ rattle_logic(
     name = "backend_logic",
     tags = ["manual"],
     # In the order that the logic of //targets/cpu/arm64/theory has, whose files the generator's proofs use.
-    libraries = _BACKEND | _MACOS | _ARM64,
+    libraries = _BACKEND | _SYSTEM | _ARM64,
     visibility = ["//visibility:public"],
 )
 
@@ -102,7 +104,7 @@ rattle_logic(
         "//compiler/backend/refinement/model/execution": "RattleX86Execution",
         "//compiler/backend/refinement/model/instructions": "RattleX86Instructions",
         "//compiler/backend/refinement/model/process": "RattleX86Process",
-    } | _MACOS | _ARM64,
+    } | _SYSTEM | _ARM64,
     visibility = ["//visibility:public"],
 )
 

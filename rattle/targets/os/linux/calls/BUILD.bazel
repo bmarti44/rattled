@@ -8,3 +8,9 @@ load("//bazel:antt.bzl", "antt_library")
 antt_library(
     name = "calls",
 )
+
+# A proved program may name these calls (../../../aarch64-linux/plain-build).
+exports_files(
+    ["src/Table.antt"],
+    visibility = ["//targets/aarch64-linux/plain-build:__pkg__"],
+)

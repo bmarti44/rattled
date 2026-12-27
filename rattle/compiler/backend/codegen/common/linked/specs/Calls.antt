@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- The system that programs are compiled for: what its calls do, and which programs the proof of an ARM64 build takes. macOS
--- has a file of its own.
+-- The system that programs are compiled for, which is Linux on x86-64: what its calls do, and which programs the proof of a
+-- build takes. ARM64 Linux and macOS have files of their own.
 
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall

@@ -10,7 +10,8 @@ built for that.
 """
 
 def _path(file):
-    return file.short_path.removeprefix(file.owner.package + "/")
+    # A rule's own output can't lie where the crate's file will, so it lies in `generated/`.
+    return file.short_path.removeprefix(file.owner.package + "/").removeprefix("generated/")
 
 def _laid_out_impl(ctx):
     chosen = {_path(file): file for file in ctx.files.shared if _path(file).startswith(tuple(ctx.attr.folders))}
@@ -22,7 +23,8 @@ def _laid_out_impl(ctx):
     for file in ctx.files.own:
         if _path(file) in ctx.attr.without:
             fail("%s has %s, and leaves it out" % (ctx.label, _path(file)))
-        chosen[_path(file)] = file
+        if _path(file).startswith(tuple(ctx.attr.folders)):
+            chosen[_path(file)] = file
     for file in ctx.files.choice:
         if _path(file) in chosen:
             chosen[_path(file)] = file
@@ -53,7 +55,7 @@ def _root_impl(ctx):
 
 _root = rule(implementation = _root_impl, attrs = {"srcs": attr.label()})
 
-def files_instead(crate, over = None, without = [], only = None, choice = []):
+def files_instead(crate, over = None, without = [], only = None, choice = [], generated = []):
     """This package's files, and beside them those of the crate at other paths.
 
     Args:
@@ -63,6 +65,7 @@ def files_instead(crate, over = None, without = [], only = None, choice = []):
       without: the paths in the crate's folder that this processor or system has no use for.
       choice: files that come in place of this package's own, if a `select` takes them.
       only: the only paths there that it does have a use for, if it does the whole crate in another way.
+      generated: rules that make more of this package's files, each at its path below `generated/`.
     """
     label = native.package_relative_label(over or crate)
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
@@ -72,7 +75,7 @@ def files_instead(crate, over = None, without = [], only = None, choice = []):
             folders = folders,
             is_other = only != None,
             only = only or [],
-            own = native.glob([folder + "**" for folder in folders], allow_empty = True),
+            own = native.glob([folder + "**" for folder in folders], allow_empty = True) + generated,
             shared = label.same_package_label(name if over else label.name + "_files"),
             visibility = ["//visibility:public"],
             without = without,

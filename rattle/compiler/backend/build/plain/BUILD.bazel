@@ -11,6 +11,7 @@ load("//tests:defs.bzl", "theorem_test")
 # `passes/statics`, `passes/common` and `passes/quick-specialize`. That leaves out every pass but pruning.
 rattle_library(
     name = "plain_build",
+    arm64 = "//targets/aarch64-linux/plain-build",
     macos = "//targets/aarch64-macos/plain-build",
     proves_on_build = False,
     const_eval = True,

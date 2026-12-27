@@ -1,8 +1,8 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which system calls a proved program may name, and whether it may start a thread. On Linux nothing is left out. macOS
-//! has a file of its own.
+//! Which system calls a proved program may name, and whether it may start a thread. On x86-64 Linux nothing is left
+//! out. The other targets have files of their own.
 
 ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
 ghost { from Rattle.mir.specs.Meaning use name_of };

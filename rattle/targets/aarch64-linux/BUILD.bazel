@@ -5,11 +5,13 @@ load("//bazel:antt.bzl", "antt_library")
 
 # The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, `expand` and
 # `prover`. Each run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of
-# //targets/cpu/arm64. Twelve more rest on them: `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`,
-# `driver`, `cli`, `lanes`, `pruned`, `pruning`, `plain_build` and `plain_executable`. They are proved only for x86-64,
-# but for the last six on macOS, since a compiler that runs on ARM64 is built without proofs. `flat` has files of its own
-# too, but its proof needs what a build ensures of a whole process, and ARM64 has no such statement yet. The same goes for
-# `specializing`, `objects`, `beside`, `assembled`, `backend` and `rattle`: they rest on `flat` or on that.
+# //targets/cpu/arm64. `plain_build` is here for its own files. `lanes`, `pruned` and `pruning`, which it calls, are left
+# out on purpose: no compiler for ARM64 Linux uses it yet, so they come in with the theorem about a process there.
+# Eleven more rest on the crates here: those three, `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`,
+# `driver`, `cli` and `plain_executable`. They are proved only for x86-64, but for those three and the last two on macOS,
+# since a compiler that runs on ARM64 is built without proofs. `flat` has files of its own too, but its proof needs what a
+# build ensures of a whole process, and ARM64 has no such statement yet. The same goes for `specializing`, `objects`,
+# `beside`, `assembled`, `backend` and `rattle`: they rest on `flat` or on that.
 test_suite(
     name = "proofs",
     tests = [
@@ -18,6 +20,7 @@ test_suite(
         "//compiler/backend/abi/tables/linking:table_linking_test",
         "//compiler/backend/abi/tables/recipes:recipes_test",
         "//compiler/backend/abi/tables:tables_test",
+        "//compiler/backend/build/plain:plain_build_test",
         "//compiler/backend/codegen/baseline/refinement:x64_refinement_test",
         "//compiler/backend/codegen/baseline:x64_backend_test",
         "//compiler/backend/codegen/common/graph:o3_graph_test",
