@@ -1,12 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: loaded_mach_header and memory are new.
+// Changed by the Rattled project: loaded_mach_header, own_mach_header and memory are new.
 
 //! The process-level system calls that std does not offer safely: an exit status in place of an abort where memory runs out
 //! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), an exit that runs nothing more ([`exit_now`]), two
-//! questions about processes, and on macOS the header of the running executable ([`loaded_mach_header`]) and what the
-//! system says about memory ([`memory`]), where Linux has `/proc`. Each unsafe block carries its safety argument; nothing
+//! questions about processes, and on macOS the headers of the running executable and of the file that this code is in
+//! ([`loaded_mach_header`], [`own_mach_header`]) and what the system says about memory ([`memory`]), where Linux has `/proc`. Each unsafe block carries its safety argument; nothing
 //! here touches antt's own data.
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
@@ -112,27 +112,53 @@ pub fn pid_alive(pid: u32) -> bool {
 /// `current_exe` can't promise. `None` if the first loaded image is not a 64-bit executable.
 #[cfg(target_os = "macos")]
 pub fn loaded_mach_header() -> Option<&'static [u8]> {
-    const MH_MAGIC_64: u32 = 0xfeed_facf;
     const MH_EXECUTE: u32 = 2;
-    const HEADER: usize = 32;
     unsafe extern "C" {
         // <mach-o/dyld.h>. The type of what it points to is told by its first four bytes.
         safe fn _dyld_get_image_header(image_index: u32) -> *const u8;
     }
-    let image = _dyld_get_image_header(0);
+    // SAFETY: this is null or a loaded image, and the main executable is never unloaded.
+    let header = unsafe { mach_header_at(_dyld_get_image_header(0)) }?;
+    (header.get(12..16)? == MH_EXECUTE.to_ne_bytes()).then_some(header)
+}
+
+/// The same of the file that this code was linked into. That is the executable, or a dynamic library that has antt.
+#[cfg(target_os = "macos")]
+pub fn own_mach_header() -> Option<&'static [u8]> {
+    let here: *const () = (own_mach_header as fn() -> Option<&'static [u8]>) as *const ();
+    let mut found = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
+    // SAFETY: `dladdr` only compares the address with where the loaded images lie, and `found` has room for its answer.
+    // Zeros are a value of each of its fields.
+    let image = unsafe {
+        let is_known = libc::dladdr(here.cast(), found.as_mut_ptr()) != 0;
+        is_known.then(|| found.assume_init().dli_fbase)
+    }?;
+    // SAFETY: this is the start of the loaded image that has this code, and is there for as long as the code is.
+    unsafe { mach_header_at(image.cast::<u8>().cast_const()) }
+}
+
+/// The header of a 64-bit image and its load commands. `None` for null and for another kind of file.
+///
+/// # Safety
+///
+/// `image` is null, or where a loaded image begins that stays loaded for as long as the result is used.
+#[cfg(target_os = "macos")]
+unsafe fn mach_header_at(image: *const u8) -> Option<&'static [u8]> {
+    const MH_MAGIC_64: u32 = 0xfeed_facf;
+    const HEADER: usize = 32;
     if image.is_null() {
         return None;
     }
     // SAFETY: a loaded image begins with its header, whose 32-bit form has 28 bytes and then load commands, so 32 bytes
-    // are there to read. The main executable is never unloaded, and its header is mapped for reading alone.
+    // are there to read. The header is mapped for reading alone.
     let header = unsafe { std::slice::from_raw_parts(image, HEADER) };
     let word = |at: usize| u32::from_ne_bytes([0, 1, 2, 3].map(|i| header[at + i]));
-    if word(0) != MH_MAGIC_64 || word(12) != MH_EXECUTE {
+    if word(0) != MH_MAGIC_64 {
         return None;
     }
     let commands = usize::try_from(word(20)).ok()?;
     // SAFETY: as above. The load commands follow the header in the same segment, and the header gives their size, by
-    // which the system has read them to start this process.
+    // which the system has read them to load this image.
     Some(unsafe { std::slice::from_raw_parts(image, HEADER + commands) })
 }
 
