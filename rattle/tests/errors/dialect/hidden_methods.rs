@@ -165,3 +165,53 @@ mod of_a_child {
         child.wait_timeout(Duration::ZERO);
     }
 }
+
+/// Rust has `ChildExt` only in unstable Rust, so on a stable one nothing hides this.
+mod of_an_unstable_trait {
+    use std::os::unix::process::*;
+    use std::process::Child;
+
+    trait Stop {
+        fn send_signal(&mut self, signal: i32) -> u8;
+    }
+
+    impl Stop for Child {
+        fn send_signal(&mut self, _: i32) -> u8 {
+            6
+        }
+    }
+
+    fn hidden(mut child: Child) {
+        child.send_signal(15);
+    }
+
+    /// `<Child>::send_signal` could mean either trait's.
+    fn told_apart(mut child: Child) {
+        Stop::send_signal(&mut child, 15);
+        ChildExt::send_signal(&child, 15);
+    }
+}
+
+/// Rust's `std::fs` has no `AsBytes`, and a glob brings the library's.
+mod of_a_glob {
+    use std::fs::*;
+
+    trait Drain {
+        fn as_bytes(&mut self) -> u8;
+    }
+
+    impl Drain for Vec<u8> {
+        fn as_bytes(&mut self) -> u8 {
+            7
+        }
+    }
+
+    fn hidden(mut list: Vec<u8>) {
+        list.as_bytes();
+    }
+
+    fn told_apart(mut list: Vec<u8>) {
+        Drain::as_bytes(&mut list);
+        AsBytes::as_bytes(&list);
+    }
+}

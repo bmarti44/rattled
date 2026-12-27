@@ -41,7 +41,8 @@ jobs:
 
       - name: Ask Rust which methods it lacks, if our library's change
         run: |
-          read=(rattle/library rattle/compiler/typeck/src/checker/methods/extras.rt tools/ci/library_methods.py)
+          read=(rattle/library rattle/compiler/typeck/src/checker/methods/extras.rt tools/ci/library_methods.py
+            .github/workflows/random-tests.yml)
           git diff --quiet origin/main...HEAD -- "${read[@]}" && exit
           rust=$(sed -n 's/^  RUST: \([0-9.]*\) .*/\1/p' .github/workflows/random-tests.yml)
           rustup toolchain install --profile minimal "$rust"

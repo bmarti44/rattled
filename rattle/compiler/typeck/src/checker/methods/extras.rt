@@ -8,9 +8,11 @@
 
 /// Types and traits that Rust's library lacks, or has only in unstable Rust. All of their methods count.
 const OURS: &[&str] = &[
-    "Arena", "Brand", "Deferred", "Element", "ExtendZeroed", "Gap", "KeyedCell", "KeyedMutex",
-    "KeyedOnce", "Lent", "LeveledGuard", "Listener", "Mask", "Promise", "SetOnce", "Signal",
-    "Signals", "Simd", "Slot", "Slots", "StdinSession", "StdoutSession", "TakeOnce", "Waiter",
+    "Arena", "AsBytes", "Brand", "ChildExt", "Deferred", "DerefMove", "Element", "ExtendZeroed",
+    "Gap", "GetDisjointMutIndex", "HashQuery", "IntoOsStr", "IntoOwned", "KeyedCell", "KeyedMutex",
+    "KeyedOnce", "Lent", "LeveledGuard", "Listener", "Literal", "Mask", "OneSidedRange",
+    "OrdQuery", "Promise", "Reference", "Separator", "SetOnce", "Signal", "Signals", "Simd",
+    "Slot", "Slots", "StdinSession", "StdoutSession", "TakeOnce", "Task", "ToUnpin", "Waiter",
 ];
 
 /// The methods of each other type or trait that Rust has only in unstable Rust or not at all. A type's

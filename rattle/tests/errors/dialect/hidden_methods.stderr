@@ -70,4 +70,16 @@ error: the library has a method of this name too, so write `WaitAtMost::wait_tim
 165 |         child.wait_timeout(Duration::ZERO);
     |               ^^^^^^^^^^^^
 
-found 12 errors
+error: the library has a method of this name too, so write `Stop::send_signal` or `ChildExt::send_signal`
+   --> hidden_methods.rs:185:15
+    |
+185 |         child.send_signal(15);
+    |               ^^^^^^^^^^^
+
+error: the library has a method of this name too, so write `Drain::as_bytes` or `AsBytes::as_bytes`
+   --> hidden_methods.rs:210:14
+    |
+210 |         list.as_bytes();
+    |              ^^^^^^^^
+
+found 14 errors

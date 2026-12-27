@@ -94,12 +94,19 @@ impl<'src> Checker<'src> {
     }
 }
 
-pub(super) fn hidden_method(hiding: Pick, own: Pick, trait_id: Option<ItemId>) -> Error
+/// The traits are those that a path can name the methods by.
+pub(super) fn hidden_method(
+    hiding: Pick,
+    own: Pick,
+    library_trait: Option<ItemId>,
+    own_trait: Option<ItemId>,
+) -> Error
     ensures { (table : _) → HasPick table hiding → HasPick table own → HasError table result }
 {
     Error::HiddenMethod {
         library: hiding.self_ty,
         own: own.self_ty,
-        trait_id,
+        library_trait,
+        own_trait,
     }
 }

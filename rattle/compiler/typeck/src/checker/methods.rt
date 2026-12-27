@@ -136,8 +136,9 @@ impl<'src> Checker<'src> {
                         continue;
                     }
                     (Some((hiding, _)), _) if passing == Passing::Library => {
-                        let trait_id = self.trait_of_method(found.0.method);
-                        let error = hidden_method(hiding, found.0, trait_id);
+                        let library_trait = self.trait_of_method(hiding.method);
+                        let own_trait = self.trait_of_method(found.0.method);
+                        let error = hidden_method(hiding, found.0, library_trait, own_trait);
                         return done(self.reject(name_span, error));
                     }
                     _ => return self.call_found(site, found, method),

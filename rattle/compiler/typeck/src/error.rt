@@ -100,7 +100,8 @@ pub enum Error {
     HiddenMethod {
         library: Ty,
         own: Ty,
-        trait_id: Option<ItemId>,
+        library_trait: Option<ItemId>,
+        own_trait: Option<ItemId>,
     },
 
     NoSuchField(Ty),

@@ -100,7 +100,8 @@ impl Error {
                 names.trait_of(bound),
                 names.reason(cause)
             ),
-            Error::HiddenMethod { library, own, trait_id } => names.rivals(library, own, trait_id, name),
+            Error::HiddenMethod { library, own, library_trait, own_trait } =>
+                names.rivals(library, own, library_trait, own_trait, name),
             Error::NoSuchField(ty) =>
                 format!("`{}` has no visible field {}", names.of(ty), quoted(name)),
             Error::CannotTry(ty) => format!(
@@ -470,13 +471,20 @@ impl Names<'_> {
         }
     }
 
-    /// The paths that tell two methods apart.
-    fn rivals(self, library: Ty, own: Ty, trait_id: Option<ItemId>, name: &Option<Name>) -> String
+    /// The paths that tell two methods apart. If each is a trait's, the type could mean either.
+    fn rivals(
+        self,
+        library: Ty,
+        own: Ty,
+        library_trait: Option<ItemId>,
+        own_trait: Option<ItemId>,
+        name: &Option<Name>,
+    ) -> String
         requires {
             CanName self × Has self.inference.now.table library × Has self.inference.now.table own
         }
     {
-        let owner = match trait_id {
+        let owner = match own_trait {
             Some(id) => self.name_of(id),
             None => format!("<{}>", self.of(own)),
         };
@@ -484,14 +492,20 @@ impl Names<'_> {
             Some(it) => it.as_str(),
             None => FLAW,
         };
-        let whole = self.of(library);
-        let shown = match self.inference.head(library) {
-            Head::Reference(_) => whole.as_str(),
-            // Text, a slice, a path or a `dyn`, whose reference is a type of the library's.
-            _ => whole.trim_start_matches('&').trim_start_matches("mut "),
+        let hiding = match library_trait {
+            Some(id) if own_trait.is_some() => self.name_of(id),
+            _ => {
+                let whole = self.of(library);
+                let shown = match self.inference.head(library) {
+                    Head::Reference(_) => whole.as_str(),
+                    // Text, a slice, a path or a `dyn`, whose reference is a type of the library's.
+                    _ => whole.trim_start_matches('&').trim_start_matches("mut "),
+                };
+                format!("<{shown}>")
+            }
         };
         format!(
-            "the library has a method of this name too, so write `{owner}::{name}` or `<{shown}>::{name}`"
+            "the library has a method of this name too, so write `{owner}::{name}` or `{hiding}::{name}`"
         )
     }
 
