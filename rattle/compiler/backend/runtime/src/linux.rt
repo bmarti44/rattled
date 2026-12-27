@@ -50,6 +50,8 @@ pub const SYS_GETRLIMIT: u16 = 97;
 
 pub const SYS_SYSINFO: u16 = 99;
 
+pub const SYS_SETPGID: u16 = 109;
+
 pub const SYS_FUTEX: u16 = 202;
 
 pub const SYS_CLOCK_GETTIME: u16 = 228;

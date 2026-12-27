@@ -39,16 +39,30 @@ process-enter_folder-returns-clause-appends known =
       ▸ known.jump_if_failed.ensures.appends
       ▸ (rw (← known.label-to_done.ensures.value) at known.bind.ensures.appends))
 
+pub process-lead_group-returns-clause-appends : goal.process-lead_group-returns-clause-appends-goal
+process-lead_group-returns-clause-appends known =
+    with_label _ known.label-to_done.result known.new_label-done.ensures.appends (
+      known.load.ensures.appends
+      ▸ known.emit.ensures.appends
+      ▸ known.jump.ensures.appends
+      ▸ known.emit-2.ensures.appends
+      ▸ known.emit-3.ensures.appends
+      ▸ known.call.ensures.appends
+      ▸ known.jump_if_failed.ensures.appends
+      ▸ (rw (← known.label-to_done.ensures.value) at known.bind.ensures.appends))
+
 pub process-run_child-returns-clause-appends : goal.process-run_child-returns-clause-appends-goal
 process-run_child-returns-clause-appends known =
     with_label _ known.label-to_failed.result known.new_label-failed.ensures.appends (
       known.emit.ensures.appends
       ▸ known.reset_signals.ensures.appends
       ▸ known.emit-2.ensures.appends
-      ▸ known.copy_descriptors.ensures.appends
+      ▸ known.lead_group.ensures.appends
       ▸ known.emit-3.ensures.appends
-      ▸ known.enter_folder.ensures.appends
+      ▸ known.copy_descriptors.ensures.appends
       ▸ known.emit-4.ensures.appends
+      ▸ known.enter_folder.ensures.appends
+      ▸ known.emit-5.ensures.appends
       ▸ known.load.ensures.appends
       ▸ known.load-2.ensures.appends
       ▸ known.load-3.ensures.appends

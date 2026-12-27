@@ -54,6 +54,17 @@ EntersFolder failed = WithLabel λ done.
     ▹ JumpsIfFailed failed
     ▹ Binds done
 
+abbrev pub LeadsGroup : (failed : Label) → Fragment
+LeadsGroup failed = WithLabel λ done.
+    LoadsWord Rdi (pos 88)
+    ▹ Is (Alu Cmp Rdi (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Is (Mov Rdi (Imm (pos 0)))
+    ▹ Is (Mov Rsi (Imm (pos 0)))
+    ▹ Calls 109
+    ▹ JumpsIfFailed failed
+    ▹ Binds done
+
 abbrev pub ReportsError : Fragment
 ReportsError =
     Is (Store Bits32 (offset_from Rsp (negsuc 7)) Rax)
@@ -70,6 +81,8 @@ abbrev pub BecomesProgram : Fragment
 BecomesProgram = WithLabel λ failed.
     Is (Mov Rbx (Reg Rdi))
     ▹ ResetsSignals
+    ▹ Is (Mov R14 (Imm (pos 4)))
+    ▹ LeadsGroup failed
     ▹ Is (Mov R14 (Imm (pos 1)))
     ▹ CopiesDescriptors failed
     ▹ Is (Mov R14 (Imm (pos 2)))

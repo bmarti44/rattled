@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may kill a process.
+-- Changed by the Rattled project: a program may stop processes.
 
 -- The names that stand for one command of a call, with where it starts among the arguments.
 
@@ -110,6 +110,7 @@ commands = [
   ("getsockopt_ipv6_multicast_loop", (1, [ 41, 19 ])),
   ("getsockopt_ipv6_v6only", (1, [ 41, 26 ])),
   ("pidfd_send_signal_kill", (1, [ 9 ])),
+  ("pidfd_send_signal_term", (1, [ 15 ])),
   ("prctl_get_dumpable", (0, [ 3 ])),
   ("prctl_set_dumpable", (0, [ 4 ])),
   ("prctl_get_name", (0, [ 16 ])),

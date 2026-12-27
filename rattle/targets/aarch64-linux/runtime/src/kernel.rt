@@ -19,8 +19,8 @@ ghost { use Rattle.runtime.specs.Kernel as spec };
 use crate::linux::{
     SYS_CHDIR, SYS_CLOCK_GETTIME, SYS_CLONE, SYS_DUP3, SYS_EXECVE, SYS_EXIT, SYS_EXIT_GROUP,
     SYS_FCNTL, SYS_FORK, SYS_FUTEX, SYS_GETRLIMIT, SYS_MADVISE, SYS_MMAP, SYS_MREMAP, SYS_MUNMAP,
-    SYS_OPEN, SYS_PWRITEV2, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SCHED_YIELD, SYS_SYSINFO,
-    SYS_WRITE,
+    SYS_OPEN, SYS_PWRITEV2, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SCHED_YIELD, SYS_SETPGID,
+    SYS_SYSINFO, SYS_WRITE,
 };
 use crate::report;
 use assembler::Assembler;
@@ -155,6 +155,7 @@ const SAME: &[(&str, u16)] = &[
     ("waitid", 95),
     ("pidfd_open", 434),
     ("pidfd_send_signal_kill", 424),
+    ("pidfd_send_signal_term", 424),
 ];
 
 // ARM64's own numbers, for calls that need more than that.
@@ -397,6 +398,7 @@ fn own_call(number: u16) -> Option<Answer> {
         SYS_MADVISE => 233,
         SYS_CLONE => CLONE,
         SYS_CHDIR => 49,
+        SYS_SETPGID => 154,
         SYS_DUP3 => DUP3,
         SYS_EXECVE => 221,
         SYS_EXIT => 93,

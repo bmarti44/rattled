@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may start a process, wait for one child, and kill a
--- process.
+-- Changed by the Rattled project: a program may start a process, wait for one child, and stop
+-- processes.
 
 -- Linux's system calls, as MIR sees them. The linker has to prove that Linux does no more.
 
@@ -126,9 +126,9 @@ may_pass Sysno.waitid (kind ∷ _ ∷ has_room ∷ options ∷ usage ∷ _) =
     && (eqb options 4 || eqb options 5)
     && eqb usage 0
 -- With no details the model may give the signal in the reply, which the claim doesn't cover. A flag
--- could name a group.
+-- of 4 sends it to the group that the process leads or led. Linux before 6.9 refuses that.
 may_pass Sysno.pidfd_send_signal (descriptor ∷ _ ∷ has_details ∷ flags ∷ _) =
-    leb descriptor 0x7fff_ffff && eqb has_details 1 && eqb flags 0
+    leb descriptor 0x7fff_ffff && eqb has_details 1 && (eqb flags 0 || eqb flags 4)
 -- These can't change the signal mask.
 may_pass Sysno.ppoll (_ ∷ _ ∷ mask ∷ _) = eqb mask 0
 may_pass Sysno.epoll_pwait (_ ∷ _ ∷ _ ∷ mask ∷ _) = eqb mask 0
@@ -299,7 +299,7 @@ sample (_, Sysno.prlimit64) = [ 0, 0 ]
 sample (_, Sysno.getrandom) = [ 0, 0, 1 ]
 sample (_, Sysno.clock_nanosleep) = [ 2, 1 ]
 sample (_, Sysno.waitid) = [ 0, 0, 0, 1 ]
-sample (_, Sysno.pidfd_send_signal) = [ 0, 9, 1 ]
+sample (name, Sysno.pidfd_send_signal) = [ 0 ] ++ command_of name ++ [ 1 ]
 sample it = repeat (command_index it.1) 0 ++ command_of it.0
 
 -- The model answers these three itself, so its table has no rows for them.

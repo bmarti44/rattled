@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may start a process, wait for one child, and kill a
--- process.
+-- Changed by the Rattled project: a program may start a process, wait for one child, and stop
+-- processes.
 
 -- Every call that the x86 model knows, and whether a program may make it.
 --
@@ -356,9 +356,11 @@ vetted = [
   -- It waits for the end of one child, which a descriptor or a number names, and then collects it.
   -- It sends no signal, and writes only the details. A child from before `exec` is one too.
   ("waitid", Sysno.waitid, tested),
-  -- It kills a process that a descriptor names, by SIGKILL and nothing else. If that is the program
-  -- itself, the signal is like one from outside, which may come at any time.
+  -- These send SIGKILL or SIGTERM, and nothing else, to a process that a descriptor names or to the
+  -- group that it leads or led. If the program itself is among them, the signal is like one from
+  -- outside, which may come at any time.
   ("pidfd_send_signal_kill", Sysno.pidfd_send_signal, tested),
+  ("pidfd_send_signal_term", Sysno.pidfd_send_signal, tested),
   -- These only wait for descriptors.
   ("poll", Sysno.poll, any_arguments),
   ("ppoll", Sysno.ppoll, tested),
@@ -494,6 +496,7 @@ commands = [
   ("prctl_set_no_new_privs", [ Abi.PR_SET_NO_NEW_PRIVS ]),
   ("prctl_get_no_new_privs", [ Abi.PR_GET_NO_NEW_PRIVS ]),
   ("pidfd_send_signal_kill", [ 9 ]),
+  ("pidfd_send_signal_term", [ 15 ]),
   ("semctl_rmid", [ Abi.IPC_RMID ]),
   ("semctl_stat", [ Abi.IPC_STAT ]),
   ("semctl_getval", [ Abi.GETVAL ]),

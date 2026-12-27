@@ -9,8 +9,8 @@
 
 use crate::vec::Vec;
 
-/// The words before the pairs: seven that the routine names, and 32 bytes of zeros.
-const HEAD_WORDS: usize = 11;
+/// The words before the pairs: seven that the routine names, 32 bytes of zeros, and whether the child leads a group.
+const HEAD_WORDS: usize = 12;
 
 /// What the child does. No string has a zero byte.
 #[derive(Clone, Copy, Drop)]
@@ -53,6 +53,7 @@ pub(super) fn block(orders: &Orders<'_>) -> Option<Vec<u8>> {
     push_word(&mut bytes, orders.pairs.len());
     push_word(&mut bytes, orders.errors as usize);
     bytes.extend_from_bytes(&[0; 32]);
+    push_word(&mut bytes, 0);
     for pair in orders.pairs {
         push_word(&mut bytes, pair.0 as usize);
         push_word(&mut bytes, pair.1 as usize);
