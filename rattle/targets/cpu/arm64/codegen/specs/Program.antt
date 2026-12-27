@@ -24,8 +24,7 @@ from std.Path use ◌≡◌
 -- On x86-64 Linux this says what the process does, and so that `main`'s contract holds of it. For ARM64 it only says
 -- what each function's code does, which objects that code comes from, where the file has them, and that `main` takes no
 -- arguments and returns a `u8`. It says nothing of a process, nothing of `main`'s contract, and not that the start code
--- leaves memory as the functions need it. It is about addresses below 2^47 only, which leaves out Linux's usual layout
--- with addresses of 48 bits. `Runs.antt` in `arm64_loading` says more on what it covers, and
+-- leaves memory as the functions need it. `Runs.antt` in `arm64_loading` says more on what it covers, and
 -- `docs/THREAT_MODEL_DETAILS.md` what the processor needs.
 pub record IsBuiltFrom (limits : CompilationConfig) (config : RuntimeConfig)
     (crates : List CrateCode) (main : ℕ) (bytes : List ℕ) : Type 1 where

@@ -17,6 +17,7 @@ from Rattle.object.specs.Contents use align_of, relocations_of, size_of
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.types use LocalsEnd, Marker, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from RattleLemmas.Quantifiers use All, AllPairs
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use cond, true
@@ -43,7 +44,7 @@ pub record HoldsItem (base : ℕ) (offset : Symbol → ℕ) (ram : (address : �
 pub record Inputs : Type 0 where
   pub strings : ℕ
   pub lists : ℕ
-  pub are_low : (4096 ≤ strings) × (strings < 2 ^ 47) × (4096 ≤ lists) × (lists < 2 ^ 47)
+  pub are_low : (4096 ≤ strings) × (strings < address_end) × (4096 ≤ lists) × (lists < address_end)
 
 abbrev pub input_at : Inputs → Symbol → ℕ
 input_at inputs (Symbols.Static id) = cond (eqb id input_bytes_id) inputs.strings inputs.lists

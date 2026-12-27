@@ -12,7 +12,7 @@ from LinuxProcess.Process use Process
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_linux_loaded.specs.Lemmas.Held use list_held, texts_held
 from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use bounds_are, lists_at, strings_end
-from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough, LinuxHas
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded, LinuxHas
 from Rattle.arm64_loading.specs.Lemmas.Lists use index_of
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.link.specs.Link use definitions_of
@@ -39,7 +39,6 @@ pub record LinuxProgram : Type 0 where
   pub process : Process
   pub starts : Starts file launch process
   pub loaded : IsLoaded objects process starts.base starts.end
-  pub is_low : IsStackLowEnough starts.stack_top
   pub can_start : CanStart objects
   pub input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it
   pub instances : Instances
@@ -125,7 +124,7 @@ mod _ (own : LinuxProgram) where
         has_strings = omega only (moved.1, moved.2);
         has_lists = omega only (moved.1, moved.3);
         stack_is_above = omega only (moved.1, ends, stack_is_beyond);
-        stack_is_low = omega only (own.is_low, starts.has_stack);
+        stack_is_low = omega only starts.has_stack;
         strings_are_low = omega only (starts.has_stack, inputs.path_ends, bounds);
         inputs_fit =
             omega only (starts.stack_aligned, starts.has_stack, inputs.lists_end, inputs.path_ends, bounds);

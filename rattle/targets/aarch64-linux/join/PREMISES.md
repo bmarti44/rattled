@@ -44,7 +44,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 
 | Field of `IsLinked` | By | Lemma | macOS |
 |---|---|---|---|
-| `implements` | the backend, the bound | `IsBacked.implements`, from `arm64_implements`. It speaks only of memory below 2^47 until the bound | same |
+| `implements` | the backend | `IsBacked.implements`, from `arm64_implements` | same |
 | `stubs` | `routines`, `linux_routines` | The shared `does_map`, `does_unmap`, `does_remap` and `does_report` over `linux_has_kernel` of `routines`. Wait and wake: `Futexes` of `linux_routines`. Calls and exit: `routines`. The whole: `has-stubs` | same frame |
 | `is_laid_out`, `region_fits` | shared | `is_laid_out`, `regions-fit`, with `Fits` | same |
 | `is_x86`, `same_calls` | the backend | `IsBacked.is_for_target`, `has_calls` | same |
@@ -65,7 +65,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 
 It is proved by run 52151184336 at `b0a5b0ccf3`: `linux_start_test`, and `arm64_backed_test` for the part that any system shares. That part passed for macOS too, in 52151189470. x86-64's `Prepare.antt` proved `Prepares` for any chip, but for how a call looks: that is now `Preparing.antt` of `linux_routines`, with the calls as a parameter. From the claimed stack to `main` it is `Prepared.antt` of `targets/cpu/arm64/backed`, for any system. `../start` has ARM64 Linux's own part: the two first words, what the start's calls ask for, and `prepares` in `Prepared.antt`.
 
-It takes the build's contract (`HasCodeOf`), `Starts`, `IsLoaded`, that the source is safe, and `IsStackLowEnough`. The last is false on an ordinary kernel until the bound. The real case is always the first program that the tests start: "hello" on ARM64 Linux, with an 8 MB limit.
+It takes the build's contract (`HasCodeOf`), `Starts` and `IsLoaded`, and that the source is safe. The real case is always the first program that the tests start: "hello" on ARM64 Linux, with an 8 MB limit.
 
 What the shared proof takes (`CanPrepare`):
 

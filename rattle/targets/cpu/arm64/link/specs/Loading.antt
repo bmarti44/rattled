@@ -7,10 +7,10 @@
 -- and put zeros after them, as the headers ask. It says nothing of the headers themselves, of who reads them, of what
 -- may be written or executed, or of the first instruction. Tests on real machines check those.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Text use Bytes
 from RattleLemmas.Lists use get_or_zero
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from native.List use length
 from std.Bool use Bool, false, true
 from std.Path use ◌≡◌
@@ -26,7 +26,7 @@ pub record ProcessImage : Type 0 where
 pub record IsLaidOut (bytes : Bytes) (copied size align : ℕ) (process : ProcessImage) : Type 0 where
   pub is_aligned : (process.base % page_size ≡ 0) × (process.base % align ≡ 0)
   pub is_above_null : page_size ≤ process.base
-  pub in_user_space : process.base + size + page_size ≤ 2 ^ 47
+  pub in_user_space : process.base + size + page_size ≤ address_end
   pub has_copy : (i : ℕ)
       → page_size ≤ i
       → i < copied

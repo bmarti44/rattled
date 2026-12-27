@@ -19,7 +19,7 @@ mod _ (own : LinuxProgram) where
     lists = lists_at own.starts;
     are_low =
         omega only
-          (own.is_low, own.starts.has_stack, own.starts.stack_is_above, own.starts.is_above_null, own.starts.is_end,
+          (own.starts.has_stack, own.starts.stack_is_above, own.starts.is_above_null, own.starts.is_end,
             own.starts.inputs.lists_end, own.starts.inputs.path_ends, bounds_are own.starts);
   }
 

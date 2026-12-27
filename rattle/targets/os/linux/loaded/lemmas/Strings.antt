@@ -7,7 +7,6 @@
 from LinuxProcess.Loading use HoldsString, HoldsStrings, Launch, Starts
 from LinuxProcess.Process use Process
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.arm64_linux_loads.specs.Program use IsStackLowEnough
 from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
 from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Loaded use IsUserAddress
@@ -133,14 +132,13 @@ mod _ {file : List ℕ} {launch : Launch} {p : Process} (starts : Starts file la
       (omega only, omega only middle, omega only (placed, middle, end), omega only,
         omega only (list_length 0 launch.arguments), omega only placed)
 
-  pub inputs_are_low : IsStackLowEnough starts.stack_top → IsUserAddress path_end
-  inputs_are_low low = omega only (low, starts.inputs.path_ends)
+  pub inputs_are_low : IsUserAddress path_end
+  inputs_are_low = omega only (starts.has_stack, starts.inputs.path_ends)
 
-  pub has_strings : IsStackLowEnough starts.stack_top
-      → (readable : ℕ → Bool)
+  pub has_strings : (readable : ℕ → Bool)
       → ((address : ℕ) → p.registers.sp ≤ address → address < starts.stack_top → readable address ≡ true)
       → HasStrings readable p.bytes p.registers.sp bounds_of path_end
-  has_strings low readable may_read =
+  has_strings readable may_read =
       let inputs = starts.inputs in
       let sp = p.registers.sp in
       let ram = p.bytes in
@@ -151,12 +149,12 @@ mod _ {file : List ℕ} {launch : Launch} {p : Process} (starts : Starts file la
       let middle = strings_end inputs.arguments in
       let end = strings_end inputs.environment in
       let (last_argument, has_arguments, first_ends) =
-        rises readable ram sp path_end (inputs_are_low low) within 0 inputs.arguments
+        rises readable ram sp path_end inputs_are_low within 0 inputs.arguments
           (omega only (inputs.lists_end, middle, end))
           (omega only (inputs.lists_end, middle, end)) (omega only inputs.lists_end)
           (λ never. absurd (omega only (ap length never, inputs.has_name))) in
       let (last, has_variables, last_ends) =
-        rises readable ram sp path_end (inputs_are_low low) within last_argument inputs.environment
+        rises readable ram sp path_end inputs_are_low within last_argument inputs.environment
           (omega only (inputs.lists_end, middle, end))
           (omega only (inputs.lists_end, middle, end)) (omega only first_ends.2) (λ _. first_ends) in
       let list : lists_at + 8 * (arguments + 1) ≡ sp + 8 + 8 * arguments + 8 = omega only in
@@ -166,7 +164,7 @@ mod _ {file : List ℕ} {launch : Launch} {p : Process} (starts : Starts file la
         last_argument = last_argument;
         last = last;
         has_first =
-            (passes readable ram sp path_end (inputs_are_low low) within (sp + 8) 8 (omega only)
+            (passes readable ram sp path_end inputs_are_low within (sp + 8) 8 (omega only)
                 (omega only (inputs.lists_end, middle, end)),
               omega only (points_there inputs.arguments inputs.has_name));
         has_arguments = has_arguments;
@@ -175,7 +173,7 @@ mod _ {file : List ℕ} {launch : Launch} {p : Process} (starts : Starts file la
         has_last = subst⁻¹ (EndsAt readable ram last) bounds_are.2 last_ends;
         has_path =
             subst⁻¹ (λ at. EndsAt readable ram at path_end) bounds_are.2
-              (ends_at readable ram sp path_end (inputs_are_low low) within
+              (ends_at readable ram sp path_end inputs_are_low within
                 (omega only (inputs.lists_end, middle, end)) refl (omega only) inputs.is_path);
         has_lists = omega only bounds_are;
       }

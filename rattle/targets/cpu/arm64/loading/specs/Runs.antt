@@ -14,9 +14,8 @@
 --
 -- And it is only about a state like this:
 --
--- - The program, the stacks and all that MIR can reach lie below 2^47 (`IsWellFormed` and `HasBounds`). macOS keeps to
---   that, and so does Linux with addresses of 39 bits. The usual Linux has 48, and is left out: the stack always lies
---   above 2^47 there, and the program usually does.
+-- - The program, the stacks and all that MIR can reach lie below the target's `address_end` (`IsWellFormed` and
+--   `HasBounds`): 2^48 for Linux, and 2^47 for macOS. Both systems keep to that.
 -- - Code can be read as data, and its pages aren't guarded: with BTI, an indirect branch could trap. Data is ordinary
 --   memory, not a device's.
 -- - Whatever the code calls of the runtime and the system does what `refinement` asks of it. Of ARM64's system calls

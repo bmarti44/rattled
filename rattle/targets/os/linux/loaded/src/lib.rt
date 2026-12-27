@@ -3,8 +3,3 @@
 
 //! A program that ARM64 Linux has loaded, as the shared proofs about the runtime take it.
 //! There is no Rattle code, and only a compiler for ARM64 Linux needs it.
-//!
-//! **It says nothing about an ordinary start yet, even if its test passes.** `LinuxProgram` in `lemmas/Mapped.antt` and
-//! `has_strings` in `lemmas/Strings.antt` take `IsStackLowEnough`: the stack ends below 2^47. Linux puts it above that on most
-//! machines. The `IsLoaded` in `LinuxProgram` rests on the same bound for the file, `IsLowEnough` in `../loads`. Until both are
-//! gone, the crate stays out of `//targets/aarch64-linux:proofs`.

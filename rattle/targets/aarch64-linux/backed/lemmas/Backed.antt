@@ -15,7 +15,7 @@ from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runt
 from Rattle.arm64_linking.specs.Objects use FitsBackend
 from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
 from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
-from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.linux_kernel.specs.Kernel use linux_kernel
@@ -58,7 +58,7 @@ is-low-stack launch default = grind_qf
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
-    (loaded : IsLoaded it.objects p starts.base starts.end) (is_low : IsStackLowEnough starts.stack_top) where
+    (loaded : IsLoaded it.objects p starts.base starts.end) where
   abbrev pub program_there : LinuxProgram
   program_there = record {
     objects = it.objects;
@@ -67,7 +67,6 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     process = p;
     starts = starts;
     loaded = loaded;
-    is_low = is_low;
     can_start = can_start it;
     input_bounds = input_bounds it;
     instances = instances;

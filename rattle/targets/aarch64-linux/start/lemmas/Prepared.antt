@@ -26,7 +26,7 @@ from Rattle.arm64_linux_backed.specs.Lemmas.Kept use holds-image, image-is-fixed
 from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
 from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
 from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use has_strings, path_end
-from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_linux_routines.specs.Lemmas.Provided use overflow-word
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use exits, linux_has_kernel
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
@@ -71,6 +71,7 @@ from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleMachine.Machine use State, faulted, halted, start
 from RattleMachine.Statics use Placement as StaticPlacement, initial_memory
 from RattleMemory.Result use undefined
+from RattleTarget.Target use user_end
 from RattleThreads.Machine use Host
 from RattleThreads.Start use IsPreparedIn, Prepares, no_pages, prepares_more, rights_with
 from native.List use get_elem?, length, replicate
@@ -127,9 +128,9 @@ is-defined source _ safe placement never =
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
-    (loaded : IsLoaded it.objects p starts.base starts.end) (is_low : IsStackLowEnough starts.stack_top) where
+    (loaded : IsLoaded it.objects p starts.base starts.end) where
   abbrev own : LinuxProgram
-  own = program_there it starts loaded is_low
+  own = program_there it starts loaded
 
   abbrev mapped : Mapped
   mapped = mapped_of own
@@ -138,10 +139,10 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   linked = linked_of mapped
 
   abbrev source : Behavior.Source
-  source = source_there it starts loaded is_low
+  source = source_there it starts loaded
 
   abbrev backs : IsBacked linux source mapped
-  backs = backed_there it starts loaded is_low
+  backs = backed_there it starts loaded
 
   abbrev sp : ℕ
   sp = p.registers.sp
@@ -244,8 +245,8 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   same-limit : limit ≡ launch.stack_limit.0
   same-limit = ap (λ (limits : ℕ × ℕ). limits.0) starts.has_limit.0
 
-  is-below : sp + 4096 < 2 ^ 47
-  is-below = omega only (is_low, starts.has_stack)
+  is-below : sp < user_end
+  is-below = omega only starts.has_stack
 
   -- From SP up to its top, the first stack counts as loaded.
   stack-loaded : (a : ℕ) → sp ≤ a → a < starts.stack_top → loaded_first mapped no_pages a ≡ true
@@ -277,7 +278,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     has_bounds = bounds-written mapped no_pages;
     has_sizes = ((is_runtime it).reserve_fits, is-above-null.1);
     end = path_end starts;
-    has_strings = has_strings starts is_low (loaded_first mapped no_pages) stack-loaded;
+    has_strings = has_strings starts (loaded_first mapped no_pages) stack-loaded;
     has_room =
         let high = (claims_from starts max_stack is-most).is_high in
         let above = tops starts max_stack is-most in
@@ -373,7 +374,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
             elim (image-cases mapped no_pages a n found) [
               | inl text ↦
                   Shared.text-is-prepared (is_same_image own) source it.program.choices it.program.code fits
-                    it.program.statics fills-there backs ours no_pages limit room_there (fits_there it starts loaded is_low) place
+                    it.program.statics fills-there backs ours no_pages limit room_there (fits_there it starts loaded) place
                     space.stack same-pages is-fixed none-above a n text.1
               | inr never ↦ absurd (grind_qf only never.0)
             ])
@@ -412,7 +413,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     is-final : IsSafe (declaring source instances) → (t : Core)
         → HoldsImage image t.bytes
         → Shared.Made (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there backs ours
-            no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed none-above
+            no_pages limit room_there (fits_there it starts loaded) place space.stack same-pages is-fixed none-above
             t.bytes
         → Final t.bytes
     is-final safe t still_image made = record {
@@ -420,7 +421,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
       is_prepared = λ there to registers is_ours calls on_stack.
           let (way, is_way) = entry it.program.by_thunk it.program.has_entry in
           Shared.is-prepared (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there
-            backs ours no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed
+            backs ours no_pages limit room_there (fits_there it starts loaded) place space.stack same-pages is-fixed
             none-above refl (is-defined source instances safe) way it.program.main it.program.has_main is_way
             (omega only (claimed.has_stack, starts.stack_aligned)) place_kernel there is_ours
             (subst⁻¹ (HasCode place_image) is_ours place-code) (record { registers = registers; bytes = t.bytes }) to
@@ -441,7 +442,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
       fills = λ there from to s is_ours code on_stack has_bytes rest.
           let same : s.bytes ≡ prepared_ram mapped space = has_bytes ∙ is-prepared-ram in
           Shared.fills-tables (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there
-            backs ours no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed
+            backs ours no_pages limit room_there (fits_there it starts loaded) place space.stack same-pages is-fixed
             none-above kernel there is_ours (subst⁻¹ (HasCode image) is_ours first-code) from to s code on_stack
             (subst⁻¹ (HoldsImage image) same prepared-image) (λ a _. ap (λ (ram : ℕ → ℕ). ram a) same)
             λ t still_on still_image made. rest t still_on (is-final safe t still_image made);

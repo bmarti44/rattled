@@ -6,7 +6,7 @@
 from LinuxProcess.Loading use Executable, Launch, Starts, executable_of
 from LinuxProcess.Process use Process, Rights as PageRights, has_right, page_bytes, read_write
 from Arm64.Execute use wrap
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.arm64_loading.specs.Image use Image, Inputs
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Link use CanLink, definitions_of
@@ -17,7 +17,7 @@ from Rattle.object.specs.Code use Code, relocate
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start, contents-Contents as Kind
 from RattleLemmas.Quantifiers use Contains
-from RattleTarget.Target use page_size, user_end
+from RattleTarget.Target use user_end
 from native.List use get_or, length
 from std.Bool use false, true
 from std.List use List
@@ -102,8 +102,6 @@ pub record IsLoaded (objects : List Object) (p : Process) (base end : ℕ) : Typ
       → address < end
       → (p.can_unmap (address / page_bytes) ≡ false) × (address < user_end)
   -- The same image, as the theorem about the compiled code takes it, wherever the arguments' strings and lists are.
-  -- **It says nothing of a real start yet:** `Inputs.are_low` wants both below 2^47, and with addresses of 48 bits Linux's
-  -- stack, where they are, is always above that.
   pub image_for : Inputs → Image objects
   pub is_image : (inputs : Inputs)
       → ((image_for inputs).inputs ≡ inputs) × ((image_for inputs).base ≡ image.base)
@@ -114,25 +112,12 @@ pub record IsLoaded (objects : List Object) (p : Process) (base end : ℕ) : Typ
         × ((image_for inputs).has_cache.end ≡ image.has_cache.end)
   pub starts_in_code : StartsInCode p objects image
 
--- **TEMPORARY, and false on ordinary kernels,** which put the file above 2^47. The linker's `HasBounds` asks for this. Once
--- it says `≤ user_end` instead, `Starts.fits` is the proof, and this goes. Until then `LoadsAs` proves nothing of real use.
--- It isn't the only such bound: `Inputs.are_low`, which `image_for` takes, has to change with it.
-abbrev pub IsLowEnough : (end : ℕ) → Type 0
-IsLowEnough end = end + page_size ≤ 2 ^ 47
-
--- The same for the stack, **as temporary, and as false on ordinary kernels.** The shared `Mapped` and each address of the
--- assembler's proofs ask for it. Once they say `user_end`, `Starts.has_stack` and `HoldsInputs.path_ends` are the proof.
-abbrev pub IsStackLowEnough : (stack_top : ℕ) → Type 0
-IsStackLowEnough stack_top = stack_top + page_size ≤ 2 ^ 47
-
 -- **ARM64 Linux loads this file as these objects:** the model of Linux takes the file, and whatever process it starts of
 -- it has the program as `IsLoaded` says. It rests on `Starts`, which is what we trust Linux to do.
 abbrev pub LoadsAs : List Object → (file : List ℕ) → Type 0
 LoadsAs objects file =
     (it : Executable) × (executable_of file ≡ some it)
-    × ((launch : Launch) (p : Process) (st : Starts file launch p)
-        → IsLowEnough st.end
-        → IsLoaded objects p st.base st.end)
+    × ((launch : Launch) (p : Process) (st : Starts file launch p) → IsLoaded objects p st.base st.end)
 
 -- **What it proves of a program,** as `program_as_meant` in `../lemmas/Program.antt`. `link` promises the first two of what
 -- it returns, and `Rope` that it holds bytes.
