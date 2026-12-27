@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌
+use Rattle.store.crate.given as given
+use Rattle.store.specs as specs
+from native.List use length
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub later : ℕ → Option ℕ → Option ℕ
+later _ none = none
+later n (some at) = some (n + at)
+
+-- `at` bytes were passed, and none of them was a space.
+abbrev pub command-first_space {𝓁} : given.command-first_space-given {𝓁, _}
+command-first_space = record {
+  loop-byte = λ now.
+      (later now.at (specs.first_space now.byte-iterator) ≡ specs.first_space now.text.now)
+      × (now.at + length now.byte-iterator ≡ length now.text.now);
+}

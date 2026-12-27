@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contracts in src/store.rt say of a store.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+pub from Rattle.std.specs.Collections.Hashed use referent
+from std.Bool use Bool
+from std.List use List
+from std.Option use Option
+
+abbrev pub Entries : Type 0
+Entries = Map (List ℕ) (List ℕ)
+
+-- How the map compares two keys: byte by byte.
+abbrev pub same : List ℕ → List ℕ → Bool
+same = list_eq (λ x y. is_eq (nat_cmp x y))
+
+abbrev pub value_at : Entries → List ℕ → Option (List ℕ)
+value_at entries key = lookup entries (same key)

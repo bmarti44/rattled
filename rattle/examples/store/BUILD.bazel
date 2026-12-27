@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+exports_files(["expected.txt"])
+
+program_test(
+    name = "store",
+    output = "expected.txt",
+    deps = ["//library/std"],
+)

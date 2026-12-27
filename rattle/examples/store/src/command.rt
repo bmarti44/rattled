@@ -1,0 +1,32 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A parser over bytes, for lines such as `SET tea green`. `specs/Command.antt` says how a command is written.
+
+/// Where the first space is.
+#[total]
+fn first_space(text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.first_space text.now }
+{
+    let mut at = 0;
+    for &byte in text {
+        if byte == b' ' {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The key and the value of the command that is written so, or `None` if none is. The key ends at the first space.
+#[total]
+pub fn parse(line: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>
+    ensures { specs.Reads line.now result }
+{
+    let rest = line.strip_prefix(b"SET ")?;
+    prove! { line.now ≡ specs.word ++ rest.now };
+    match first_space(rest) {
+        Some(at) => Some((rest[..at].to_vec(), rest[at + 1..].to_vec())),
+        None => None,
+    }
+}

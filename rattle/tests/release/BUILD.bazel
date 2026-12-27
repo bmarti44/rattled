@@ -10,6 +10,8 @@ logic_test(
     data = [
         "//:rattle-run",
         "//bazel:release",
+        "//examples/store:expected.txt",
+        "//examples/store:store_files",
         "//tests/programs/cat",
         "//tests/programs/cat:cat_files",
     ],

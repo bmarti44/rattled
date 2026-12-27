@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contracts in src/command.rt say of a line.
+from Prim.Native.Nat use suc, ℕ
+from RattleGenerated.Prelude use cond, eqb, ◌≢◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+abbrev pub word : List ℕ
+word = bytes "SET "
+
+-- 32 is a space.
+abbrev pub written : (key value : List ℕ) → List ℕ
+written key value = word ++ key ++ 32 ∷ value
+
+abbrev pub one_later : Option ℕ → Option ℕ
+one_later none = none
+one_later (some at) = some (suc at)
+
+abbrev pub first_space : List ℕ → Option ℕ
+first_space [] = none
+first_space (byte ∷ rest) = cond (eqb byte 32) (some 0) (one_later (first_space rest))
+
+-- With an answer, the line is how that is written, and the key has no space, so there is just one such answer.
+-- Without one, no key and value are written so.
+abbrev pub Reads : (line : List ℕ) → Option (List ℕ × List ℕ) → Type 0
+Reads line (some (key, value)) = (line ≡ written key value) × (first_space key ≡ none)
+Reads line none = (key value : List ℕ) → line ≢ written key value

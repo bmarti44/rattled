@@ -1,0 +1,40 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Spaces
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+use Rattle.store.crate.needs as needs
+from Rattle.store.crate.proofs.Spaces use cut, first_within, has_space, no_space_before
+use Rattle.store.specs as specs
+from Prim.Native.Nat use ◌+◌
+from RattleGenerated.Prelude use drop, take, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_maps, first_within)
+
+-- Each arm of the `match` needs its own lemmas.
+pub command-parse-returns {𝓁} : needs.command-parse-returns-goal {𝓁}
+command-parse-returns known =
+    let line = known.args.line.now in
+    let rest = known.in_ok-rest.field-0.now in
+    let found = known.first_space.ensures.value in
+    elim known.match-first_space.branch [
+      | inl way ↦
+          let at = way.in-Some.field-0 in
+          let ends : specs.first_space rest ≡ some at = sym found ∙ way.in-Some.is in
+          let key : way.to_vec.result ≡ take at rest = grind (default_tactic, way.to_vec, way.index) in
+          let value : way.to_vec-in-Some.result ≡ drop (at + 1) rest =
+            grind (default_tactic, way.to_vec-in-Some, way.index-in-Some) in
+          subst (specs.Reads line) (sym way.value-is)
+            (known.prove ∙ ap (λ it. specs.word ++ it) (cut rest at ends ∙ λ i. sym key i ++ 32 ∷ sym value i),
+              ap specs.first_space key ∙ no_space_before rest at ends)
+      | inr way ↦ subst (specs.Reads line) (sym way.value-is) λ key value is.
+          has_space key value
+            (subst (λ it. specs.first_space it ≡ none) (ap (drop 4) (sym known.prove ∙ is))
+              (sym found ∙ way.in-None.is))
+    ]

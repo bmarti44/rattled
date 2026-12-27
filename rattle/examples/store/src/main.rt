@@ -1,0 +1,25 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A store of texts, which commands fill.
+
+mod command;
+mod store;
+
+use command::parse;
+use store::Store;
+
+#[unconfined]
+fn main() {
+    let mut store = Store::new();
+    for line in ["SET tea green", "SET tea black, no milk", "SET coffee", "GET tea"] {
+        match parse(line.as_bytes()) {
+            Some((key, value)) => store.set(key, value),
+            None => println!("no command: {line}"),
+        }
+    }
+    match store.get(&b"tea".to_vec()) {
+        Some(value) => println!("tea: {}", String::from_utf8_lossy(value)),
+        None => println!("no tea"),
+    }
+}

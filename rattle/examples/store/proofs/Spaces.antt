@@ -1,0 +1,50 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `first_space` says of a text. `cut` and `no_space_before` are for the first arm of the `match` in `parse`, and
+-- `has_space` for the other.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from Rattle.store.specs.Command use first_space
+from RattleGenerated.Prelude use drop, eqb, take, ◌≢◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use subst, ◌≡◌
+
+pub first_within : (text : List ℕ) (at : ℕ) → first_space text ≡ some at → at < length text
+first_within [] _ is = absurd (grind only is)
+first_within (x ∷ rest) at is = elim (by_option (first_space rest)) [
+    | inl e ↦ grind (is, e)
+    | inr (k, e) ↦ grind (is, e, first_within rest k e)
+  ]
+
+cut_after : (text : List ℕ) (at : ℕ) → first_space text ≡ some at
+    → text ≡ take at text ++ 32 ∷ drop (suc at) text
+cut_after [] _ is = absurd (grind only is)
+cut_after (x ∷ rest) at is = elim (by_option (first_space rest)) [
+    | inl e ↦ grind (is, e)
+    | inr (k, e) ↦ grind (is, e, cut_after rest k e)
+  ]
+
+pub cut : (text : List ℕ) (at : ℕ) → first_space text ≡ some at
+    → text ≡ take at text ++ 32 ∷ drop (at + 1) text
+cut text at is =
+    let next : suc at ≡ at + 1 = omega in
+    subst (λ n. text ≡ take at text ++ 32 ∷ drop n text) next (cut_after text at is)
+
+pub no_space_before : (text : List ℕ) (at : ℕ) → first_space text ≡ some at → first_space (take at text) ≡ none
+no_space_before [] _ is = absurd (grind only is)
+no_space_before (x ∷ rest) at is = elim (by_option (first_space rest)) [
+    | inl e ↦ grind (is, e)
+    | inr (k, e) ↦ grind (is, e, no_space_before rest k e)
+  ]
+
+pub has_space : (key value : List ℕ) → first_space (key ++ 32 ∷ value) ≢ none
+has_space [] _ is = absurd (grind only is)
+has_space (x ∷ key) value is = elim (by_option (first_space (key ++ 32 ∷ value))) [
+    | inl e ↦ absurd (has_space key value e)
+    | inr (_, e) ↦ absurd (grind only (is, e))
+  ]

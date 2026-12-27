@@ -1,0 +1,45 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A struct around a `HashMap`. Its contracts say what each key has, and nothing of how the map keeps it.
+
+use std::collections::HashMap;
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Store {
+    map: HashMap<Vec<u8>, Vec<u8>>,
+}
+
+// In a contract, a store is its entries.
+impl Model for Store {
+    ghost Value = { specs.Entries };
+    ghost Store = { λ map. map };
+}
+
+impl Store {
+    #[total]
+    pub fn new() -> Store
+        ensures { (key : List ℕ) → specs.value_at result key ≡ None }
+    {
+        Store { map: HashMap::new() }
+    }
+
+    #[total]
+    pub fn get(&self, key: &Vec<u8>) -> Option<&Vec<u8>>
+        ensures { specs.referent result ≡ specs.value_at self.now key.now }
+    {
+        self.map.get(key)
+    }
+
+    /// This key has the value now, and each other key has what it had.
+    #[total]
+    pub fn set(&mut self, key: Vec<u8>, value: Vec<u8>)
+        ensures {
+            (other : List ℕ)
+            → specs.value_at self.new other ≡ cond (specs.same key other) (Some value) (specs.value_at self.old other)
+        }
+    {
+        self.map.insert(key, value);
+    }
+}

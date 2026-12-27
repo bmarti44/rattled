@@ -146,6 +146,15 @@ if rattle-run --only parts-wrong halves 2> err > out || grep -q "after its folde
   fails "halves: its name isn't what is wrong"
 fi
 
+# The example does what docs/RELEASE_ALONE.md says of it, and without its proofs it asks for the permission first.
+cp -RL "$top/examples/store" store
+runs 0 "$(< store/expected.txt)" "$(proved store)" rattle-run store
+passes="store passes its trial, given --only command-parse --only store-impl-Store-set. Only a run without --only checks the rest."
+runs 0 "" "rattle-run: $passes" rattle-run --only command-parse --only store-impl-Store-set store
+refuses "its unsafe code and contracts need \`#[allow(unproved_code)]\`" rattle-run --unproved store
+sed -i '1i #![allow(unproved_code)]' store/src/main.rt
+runs 0 "$(< store/expected.txt)" "$note" rattle-run --unproved store
+
 cat > sleeps.rt << 'END'
 #[unconfined]
 fn main() { rest(); }
