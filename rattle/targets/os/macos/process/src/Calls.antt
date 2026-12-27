@@ -189,6 +189,9 @@ filled_in (range ∷ ranges) [] bytes = filled_in ranges [] bytes
 filled_in (range ∷ ranges) (got ∷ rest) bytes =
     cond (ltb range.size (length got)) none (filled_in ranges rest (written got range.start bytes))
 
+-- A reply lists all that the function wrote into a buffer, up to the last byte, as MIR's rules ask: also what a call wrote
+-- that then failed, or that counts fewer bytes in its result.
+--
 -- The world's lists fit the buffers that the call fills: no more lists than buffers, none longer than its buffer, and
 -- each of bytes.
 abbrev pub received_fit : List Range → List (List ℕ) → Bool
@@ -196,17 +199,6 @@ received_fit _ [] = true
 received_fit [] (_ ∷ _) = false
 received_fit (range ∷ ranges) (got ∷ rest) =
     leb (length got) range.size && all got (λ n. ltb n 256) && received_fit ranges rest
-
--- In a buffer that the call may fill, but not among the bytes that the reply counts. A call that fails, or that stops
--- halfway, may have written there.
-abbrev pub in_rest : Range → (count address : ℕ) → Bool
-in_rest range count address = leb (range.start + count) address && ltb address (range.start + range.size)
-
-unfoldable pub is_left_open : List Range → List (List ℕ) → (address : ℕ) → Bool
-is_left_open [] _ _ = false
-is_left_open (range ∷ ranges) [] address = in_rest range 0 address || is_left_open ranges [] address
-is_left_open (range ∷ ranges) (got ∷ rest) address =
-    in_rest range (length got) address || is_left_open ranges rest address
 
 -- `errno`'s four bytes, as the function leaves them.
 abbrev pub with_errno : (errno_at errno : ℕ) → Bytes → Bytes
@@ -242,11 +234,10 @@ pub record Answers (row : Row) (it : Reading) (reply : Exchange) (is_described :
   pub fills : filled_in it.fills reply.received bytes ≡ some filled
   -- The world's bytes fit the buffers. **Assumed**, of the world, as `fills` assumes each list fits its buffer.
   pub received_fit : received_fit it.fills reply.received ≡ true
-  -- Nothing else that is described changed, but in the function's frame and in the rest of the buffers.
+  -- Nothing else that is described changed, but in the function's frame.
   pub memory : (address : ℕ)
       → is_described address ≡ true
       → in_frame (before.sp % 2 ^ 64) room address ≡ false
-      → is_left_open it.fills reply.received address ≡ false
       → now address ≡ with_errno errno_at errno filled address
   -- Memory holds bytes, whatever the function wrote and the world sent. **Assumed**, as of any machine.
   pub are_bytes : (address : ℕ) → now address < 256

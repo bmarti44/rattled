@@ -440,7 +440,9 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → Returns p p.bytes none after
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p yield after
-  exits : OwnStep p exit (with_activity p (exited (reg p.registers 0 % 256)))
+  -- A parent sees 8 bits of the status through `wait`, but more of them through `waitid`. So only a status of 8 bits is
+  -- described.
+  exits : (reg p.registers 0 % 2 ^ 32 < 256) → OwnStep p exit (with_activity p (exited (reg p.registers 0 % 2 ^ 32)))
   -- `signal(SIGPIPE, SIG_IGN)`. A write to a closed pipe then fails with EPIPE.
   ignores : {after : Process}
       → (reg p.registers 0 % 2 ^ 32 ≡ 13) → (reg p.registers 1 ≡ 1)
