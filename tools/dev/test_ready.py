@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,13 @@ def zipped(files):
         for name, content in files.items():
             file.writestr(name, content if isinstance(content, str) else json.dumps(content))
     return kept.getvalue()
+
+
+def step(workflow, name):
+    """What a step of a workflow runs."""
+    text = (ROOT / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
+    text = text.partition(f"- name: {name}\n")[2].partition("        run: |\n")[2]
+    return re.match(r"(?: {10}.*\n|\n)+", text)[0]
 
 
 def night():
@@ -328,12 +336,6 @@ class Ready(unittest.TestCase):
                 self.assertEqual(ready.status(), wanted)
 
     def test_when_the_workflow_is_red(self):
-        workflow = (ROOT / ".github/workflows/ready.yml").read_text(encoding="utf-8")
-
-        def step(name):
-            text = workflow.partition(f"- name: {name}\n")[2].partition("        run: |\n")[2]
-            return re.match(r"(?: {10}.*\n|\n)+", text)[0]
-
         for version, status, page, red in [
             ("0.2.0", 0, True, False),
             ("0.2.0", 1, True, False),
@@ -355,7 +357,7 @@ class Ready(unittest.TestCase):
                 given = {"PATH": os.environ["PATH"], "VERSION": version, "COMMIT": COMMIT, "RUNS": "1 2", "ISSUE": ""} | files
 
                 def ran(name, given=given, folder=folder, **more):
-                    command = ["bash", "-e", "-o", "pipefail", "-c", step(name)]  # as GitHub starts it
+                    command = ["bash", "-e", "-o", "pipefail", "-c", step("ready", name)]  # as GitHub starts it
                     return subprocess.run(command, cwd=folder, env=given | more, capture_output=True).returncode == 0
 
                 green = ran("Compute the page")
@@ -371,6 +373,63 @@ class Ready(unittest.TestCase):
             done = mock.Mock(returncode=1, stderr=said.encode())
             with mock.patch.object(ready.subprocess, "run", return_value=done), self.assertRaises(error):
                 ready.GitHub().get("actions/runs/1")
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_a_published_release_needs_its_own_page(self):
+        since = re.search(
+            r"^  PAGE_SINCE: (\S+)", (ROOT / ".github/workflows/published.yml").read_text(encoding="utf-8"), re.MULTILINE
+        )[1]
+        both, none = {"READY.md", "evidence.tar.gz"}, set()
+        for version, there, title, commit, unsigned, wanted in [
+            ("0.1.0", none, "", "", none, ""),
+            ("0.1.0", none, "", "", {"other"}, "no signature covers other"),
+            ("0.2.0", none, "", "", none, "has no READY.md"),
+            ("0.2.0", {"READY.md"}, "0.2.0: not ready", COMMIT, none, "has no evidence.tar.gz"),
+            ("0.2.0", {"evidence.tar.gz"}, "", "", none, "has no READY.md"),
+            ("0.2.0", both, "0.2.0: not ready", COMMIT, none, ""),
+            ("0.2.0", both, "0.2.0: ready", COMMIT, none, ""),
+            ("0.10.0", none, "", "", none, "has no READY.md"),
+            ("1.0.0", none, "", "", none, "has no READY.md"),
+            ("1.0.0", both, "1.0.0: ready", COMMIT, none, ""),
+            ("1.0.0", both, "1.0.0: not ready", COMMIT, none, "isn't one that this version may have"),
+            ("1.0.0", both, "0.9.0: ready", COMMIT, none, "isn't one that this version may have"),
+            ("1.0.0", both, "1.0.0: ready", OTHER, none, "of another commit"),
+            ("1.0.0", both, "1.0.0: ready", COMMIT, {"signed"}, "no signature covers signed"),
+            ("1.0.0", both, "1.0.0: ready", COMMIT, {"READY.md"}, "refused READY.md"),
+            ("1.0.0", both, "1.0.0: ready", COMMIT, {"evidence.tar.gz"}, "refused evidence.tar.gz"),
+            ("1.0.0", both, "1.0.0: ready", COMMIT, {"antt"}, "refused antt"),
+        ]:
+            with self.subTest(version=version, title=title, unsigned=unsigned), tempfile.TemporaryDirectory() as folder:
+                files = Path(folder, "files")
+                files.mkdir()
+                names = ["antt", "antt-core", "checked.tar.gz", "install.sh", "rattled.tar.zst"]
+                for name in {*names, *there, *unsigned}:
+                    (files / name).write_text("x", encoding="utf-8")
+                sums = "".join(f"{hashlib.sha256(b'x').hexdigest()}  ./{name}\n" for name in names)
+                (files / "SHA256SUMS").write_text(sums, encoding="utf-8")
+                if "READY.md" in there:
+                    page = f"# Rattled {title} for production\n\nIt made this page for commit `{commit}`.\n"
+                    (files / "READY.md").write_text(page, encoding="utf-8")
+                refused = "|".join(unsigned) or "nothing"
+                # Each file has to be verified with the workflow that made it.
+                gh = f"""#!/bin/bash
+case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) by=ready ;; *) by=release ;; esac
+[[ "$*" = *"/$by.yml" ]] || {{ echo "$3 isn't by $by"; exit 1; }}
+"""
+                Path(folder, "gh").write_text(gh, encoding="utf-8")
+                Path(folder, "gh").chmod(0o755)
+                given = {"PATH": f"{folder}:{os.environ['PATH']}", "GITHUB_REPOSITORY": ready.REPOSITORY}
+                given |= {"VERSION": version, "COMMIT": COMMIT, "PAGE_SINCE": since}
+                command = ["bash", "-e", "-o", "pipefail", "-c", step("published", "Check each file and its signature")]
+                done = subprocess.run(command, cwd=folder, env=given, capture_output=True, text=True)
+                self.assertEqual(done.returncode == 0, not wanted, done.stdout + done.stderr)
+                self.assertIn(wanted, done.stdout)
+
+    def test_the_evidence_has_what_github_deletes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [TESTS])
+            kept = json.loads(Path(folder, f"evidence/{TESTS}/run.json").read_text(encoding="utf-8"))
+        self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):
         with mock.patch.object(ready.Report, "row_8", lambda self, row: None):

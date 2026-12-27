@@ -23,6 +23,7 @@ defaults:
 
 env:
   VERSION: ${{ inputs.version }}
+  PAGE_SINCE: 0.2.0 # from this version on, a release has to have the page and the evidence of the workflow Ready
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -44,15 +45,28 @@ jobs:
         run: |
           cd files
           sha256sum --check --strict SHA256SUMS
-          sed 's|.*  \(\./\)\?||' SHA256SUMS > signed
-          echo SHA256SUMS >> signed
-          [ "$(wc -l < signed)" -ge 6 ]
+          sed -E 's|^[0-9a-f]+ [ *](\./)?||' SHA256SUMS > ../signed # not among the files, or it would hide one of that name
+          echo SHA256SUMS >> ../signed
+          [ "$(wc -l < ../signed)" -ge 6 ]
           while read -r file; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
               --source-digest "$COMMIT" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
-          done < signed
-          # Only these two may be there without a signature. The workflow Ready made them.
-          unsigned=$(find . -type f -printf '%P\n' | grep -vxF -f signed | grep -vxE 'signed|READY\.md|evidence\.tar\.gz' || true)
+          done < ../signed
+          if printf '%s\n' "$PAGE_SINCE" "$VERSION" | sort -VC; then # this version is that one or a later one
+            for file in READY.md evidence.tar.gz; do
+              [ -f "$file" ] || { echo "error: the release has no $file, so the workflow Ready didn't attach it"; exit 1; }
+              gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ready.yml"
+              echo "$file" >> ../signed
+            done
+            # The signature says who made a page, and not for which release.
+            title=$(head -n 1 READY.md)
+            [[ $title = "# Rattled $VERSION: ready for production" ||
+              $VERSION = 0.* && $title = "# Rattled $VERSION: not ready for production" ]] ||
+              { echo "error: the page isn't one that this version may have: $title"; exit 1; }
+            grep -F "made this page for commit \`$COMMIT\`" READY.md || { echo "error: the page is of another commit"; exit 1; }
+          fi
+          unsigned=$(find . -type f | sed 's|^\./||' | grep -vxF -f ../signed || true)
           [ -z "$unsigned" ] || { echo "error: no signature covers $unsigned"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -172,7 +172,8 @@ class Report:
                 continue
             self.runs.append(run)
             run.folder.mkdir(parents=True)  # GitHub forgets a run after 90 days
-            (run.folder / "run.json").write_text(json.dumps(run.said, indent=1), encoding="utf-8")
+            kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers)}
+            (run.folder / "run.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
         # Those that nobody gave are named, so that none can be left out in silence.
         self.others = [it for it in github.all(f"actions/runs?head_sha={commit}", "workflow_runs") if it["id"] not in numbers]
         source = [run.compilers for run in self.runs if run.file == "compiler.yml" and not run.wrong]
