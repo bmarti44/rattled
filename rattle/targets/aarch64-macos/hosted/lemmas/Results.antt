@@ -1,0 +1,146 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the words after a call make of X0 and `errno`, as the integers that the model of macOS makes of them.
+
+from Arm64.Execute use signed
+from Arm64.RicherRuns use extended
+from MacosProcess.Calls use Answer, result_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Steps use and-false
+from RattleIntegers.Integer use neg_ℤ, negsuc, pos
+from RattleLanguage.Syntax use i32, i64
+from RattleLanguage.Value use fits, from_bits
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff,
+    ltb-eq-true_iff
+from std.Bool use cond, false, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Two's complement, by the top bit
+
+pub i64-low : (v : ℕ) → v < 2 ^ 63 → from_bits i64 v ≡ pos v
+i64-low v low =
+    let over : leb (0 + 0) (v + 2 ^ 63) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let under : leb (v + 0) (2 ^ 63 - 1 + 0) ≡ true = (leb-eq-true_iff _ _).1 (omega low) in
+    let fit : fits i64 (pos v) ≡ true = ap (λ b. b && leb (v + 0) (2 ^ 63 - 1 + 0)) over ∙ under in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 64) v) (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v)))) fit
+
+pub i64-high : (v : ℕ) → 2 ^ 63 ≤ v → v < 2 ^ 64 → from_bits i64 v ≡ negsuc (2 ^ 64 - suc v)
+i64-high v high low =
+    let past : leb (v + 0) (2 ^ 63 - 1 + 0) ≡ false = (leb-eq-false_iff _ _).1 (omega high) in
+    let fit : fits i64 (pos v) ≡ false = ap (λ b. leb (0 + 0) (v + 2 ^ 63) && b) past ∙ and-false _ in
+    let below : leb (2 ^ 64) v ≡ false = (leb-eq-false_iff _ _).1 (omega low) in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 64) v) (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v)))) fit
+    ∙ ap (λ b. cond b (pos (v - 2 ^ 64)) (negsuc (2 ^ 64 - suc v))) below
+
+i32-low : (v : ℕ) → v < 2 ^ 31 → from_bits i32 v ≡ pos v
+i32-low v low =
+    let over : leb (0 + 0) (v + 2 ^ 31) ≡ true = (leb-eq-true_iff _ _).1 omega in
+    let under : leb (v + 0) (2 ^ 31 - 1 + 0) ≡ true = (leb-eq-true_iff _ _).1 (omega low) in
+    let fit : fits i32 (pos v) ≡ true = ap (λ b. b && leb (v + 0) (2 ^ 31 - 1 + 0)) over ∙ under in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 32) v) (pos (v - 2 ^ 32)) (negsuc (2 ^ 32 - suc v)))) fit
+
+i32-high : (v : ℕ) → 2 ^ 31 ≤ v → v < 2 ^ 32 → from_bits i32 v ≡ negsuc (2 ^ 32 - suc v)
+i32-high v high low =
+    let past : leb (v + 0) (2 ^ 31 - 1 + 0) ≡ false = (leb-eq-false_iff _ _).1 (omega high) in
+    let fit : fits i32 (pos v) ≡ false = ap (λ b. leb (0 + 0) (v + 2 ^ 31) && b) past ∙ and-false _ in
+    let below : leb (2 ^ 32) v ≡ false = (leb-eq-false_iff _ _).1 (omega low) in
+    ap (λ b. cond b (pos v) (cond (leb (2 ^ 32) v) (pos (v - 2 ^ 32)) (negsuc (2 ^ 32 - suc v)))) fit
+    ∙ ap (λ b. cond b (pos (v - 2 ^ 32)) (negsuc (2 ^ 32 - suc v))) below
+
+-- ## Minus `errno`
+
+-- `LDRSW X0, [X0]` and `NEG X0, X0`, from the 32 bits in memory.
+abbrev pub minus_errno : (errno : ℕ) → ℕ
+minus_errno errno = (0 + (2 ^ 64 - 1 - extended 32 64 errno % 2 ^ 64) + 1) % 2 ^ 64
+
+pub minus_errno-is : (e : ℕ) → e < 2 ^ 32 → from_bits i64 (minus_errno e) ≡ neg_ℤ (from_bits i32 e)
+minus_errno-is zero _ = i64-low (minus_errno 0) omega ∙ sym (ap neg_ℤ (i32-low 0 omega))
+minus_errno-is (suc n) small =
+    let e = suc n in
+    cond-split (leb (2 ^ 31) e)
+      (λ top.
+        let high = (leb-eq-true_iff _ _).0 top in
+        let word : minus_errno e ≡ suc (2 ^ 32 - suc e) =
+            ap (λ b. (0 + (2 ^ 64 - 1 - cond b (e + (2 ^ 64 - 2 ^ 32)) e % 2 ^ 64) + 1) % 2 ^ 64) top ∙ omega (high, small) in
+        ap (from_bits i64) word ∙ i64-low (suc (2 ^ 32 - suc e)) (omega high) ∙ sym (ap neg_ℤ (i32-high e high small)))
+      (λ bottom.
+        let low = (leb-eq-false_iff _ _).0 bottom in
+        let word : minus_errno e ≡ 2 ^ 64 - e =
+            ap (λ b. (0 + (2 ^ 64 - 1 - cond b (e + (2 ^ 64 - 2 ^ 32)) e % 2 ^ 64) + 1) % 2 ^ 64) bottom ∙ omega low in
+        let same : 2 ^ 64 - suc (2 ^ 64 - e) ≡ n = omega low in
+        ap (from_bits i64) word ∙ i64-high (2 ^ 64 - e) (omega low) omega ∙ ap negsuc same
+        ∙ sym (ap neg_ℤ (i32-low e (omega low))))
+
+-- ## A `long`
+
+pub long-failed : (x0 errno : ℕ) → eqb (x0 % 2 ^ 64) (2 ^ 64 - 1) ≡ true
+    → from_bits i64 (minus_errno (errno % 2 ^ 32)) ≡ result_of Answer.long x0 errno
+long-failed x0 errno failed =
+    minus_errno-is (errno % 2 ^ 32) omega
+    ∙ sym (ap (λ b. cond b (neg_ℤ (from_bits i32 (errno % 2 ^ 32))) (from_bits i64 (x0 % 2 ^ 64))) failed)
+
+pub long-passed : (x0 errno : ℕ) → eqb (x0 % 2 ^ 64) (2 ^ 64 - 1) ≡ false
+    → from_bits i64 (x0 % 2 ^ 64) ≡ result_of Answer.long x0 errno
+long-passed x0 errno passed =
+    sym (ap (λ b. cond b (neg_ℤ (from_bits i32 (errno % 2 ^ 32))) (from_bits i64 (x0 % 2 ^ 64))) passed)
+
+-- ## An `int`, which `SXTW X0, W0` makes a `long` first
+
+abbrev pub widened : (x0 : ℕ) → ℕ
+widened x0 = signed 32 (x0 % 2 ^ 64)
+
+pub int-as-long : (x0 errno : ℕ) → result_of Answer.long (widened x0) errno ≡ result_of Answer.int x0 errno
+int-as-long x0 errno =
+    let y = x0 % 2 ^ 32 in
+    let error = neg_ℤ (from_bits i32 (errno % 2 ^ 32)) in
+    let same : x0 % 2 ^ 64 % 2 ^ 32 ≡ y = omega in
+    let wide : widened x0 ≡ cond (ltb y (2 ^ 31)) y (y + (2 ^ 64 - 2 ^ 32)) =
+        ap (λ v. cond (ltb v (2 ^ 31)) v (v + (2 ^ 64 - 2 ^ 32))) same in
+    cond-split (ltb y (2 ^ 31))
+      (λ bottom.
+        let low = (ltb-eq-true_iff _ _).0 bottom in
+        let word : widened x0 % 2 ^ 64 ≡ y =
+            ap (λ v. v % 2 ^ 64) (wide ∙ ap (λ b. cond b y (y + (2 ^ 64 - 2 ^ 32))) bottom) ∙ omega low in
+        let passed : eqb y (2 ^ 64 - 1) ≡ false = (eqb-eq-false_iff _ _).1 (omega low) in
+        let passed' : eqb y (2 ^ 32 - 1) ≡ false = (eqb-eq-false_iff _ _).1 (omega low) in
+        ap (λ v. cond (eqb v (2 ^ 64 - 1)) error (from_bits i64 v)) word
+        ∙ ap (λ b. cond b error (from_bits i64 y)) passed
+        ∙ i64-low y (omega low) ∙ sym (i32-low y low)
+        ∙ sym (ap (λ b. cond b error (from_bits i32 y)) passed'))
+      (λ top.
+        let high = (ltb-eq-false_iff _ _).0 top in
+        let w = y + (2 ^ 64 - 2 ^ 32) in
+        let small : y < 2 ^ 32 = omega in
+        let word : widened x0 % 2 ^ 64 ≡ w =
+            ap (λ v. v % 2 ^ 64) (wide ∙ ap (λ b. cond b y w) top) ∙ omega small in
+        ap (λ v. cond (eqb v (2 ^ 64 - 1)) error (from_bits i64 v)) word
+        ∙ cond-split (eqb y (2 ^ 32 - 1))
+          (λ last.
+            let is_last = (eqb-eq-true_iff _ _).0 last in
+            let last' : eqb w (2 ^ 64 - 1) ≡ true = (eqb-eq-true_iff _ _).1 (omega is_last) in
+            ap (λ b. cond b error (from_bits i64 w)) last' ∙ sym (ap (λ b. cond b error (from_bits i32 y)) last))
+          (λ other.
+            let isn't_last = (eqb-eq-false_iff _ _).0 other in
+            let other' : eqb w (2 ^ 64 - 1) ≡ false = (eqb-eq-false_iff _ _).1 (omega (isn't_last, small)) in
+            let as_far : 2 ^ 64 - suc w ≡ 2 ^ 32 - suc y = omega small in
+            ap (λ b. cond b error (from_bits i64 w)) other'
+            ∙ i64-high w (omega high) (omega small) ∙ ap negsuc as_far ∙ sym (i32-high y high small)
+            ∙ sym (ap (λ b. cond b error (from_bits i32 y)) other)))
+
+-- ## What never fails
+
+pub unsigned-is : (x0 errno : ℕ) → from_bits i64 (x0 % 2 ^ 32) ≡ result_of Answer.unsigned x0 errno
+unsigned-is x0 errno = i64-low (x0 % 2 ^ 32) omega
+
+-- Only the low 32 bits of `errno` count.
+pub result-low : (kind : Answer) (x0 errno : ℕ) → result_of kind x0 (errno % 2 ^ 32) ≡ result_of kind x0 errno
+result-low Answer.long x0 errno =
+    let same : errno % 2 ^ 32 % 2 ^ 32 ≡ errno % 2 ^ 32 = omega in
+    ap (λ e. cond (eqb (x0 % 2 ^ 64) (2 ^ 64 - 1)) (neg_ℤ (from_bits i32 e)) (from_bits i64 (x0 % 2 ^ 64))) same
+result-low Answer.int x0 errno =
+    let same : errno % 2 ^ 32 % 2 ^ 32 ≡ errno % 2 ^ 32 = omega in
+    ap (λ e. cond (eqb (x0 % 2 ^ 32) (2 ^ 32 - 1)) (neg_ℤ (from_bits i32 e)) (from_bits i32 (x0 % 2 ^ 32))) same
+result-low Answer.unsigned x0 errno = refl

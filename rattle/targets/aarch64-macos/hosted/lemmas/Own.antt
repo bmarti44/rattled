@@ -1,0 +1,448 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: our model's functions, and one shape for all that change only registers and memory.
+
+-- What each of the runtime's own functions does with the process: for each, that the model describes a step, and what any
+-- step leaves. `Answer` then gives what the process agrees with.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use reg
+from MacosProcess.Process use
+    Activity, AreFree, Own, OwnStep, Process, Readable, Returns, Writable, in_pages, int_from, is_apart, is_own, map_pages,
+    page_bytes, pages_for, running, trap_signals, unmap_pages, with_activity, without_rights, word_from, zeroed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.macos_hosted.specs.Lemmas.Answer use Same, back, nothing_gone, plain-return, returned-as
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-bytes
+from RattleBehavior.Budget use bytes_for
+from RattleLanguage.Bytes use range
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst⁻¹, ◌≡◌
+
+-- Each of them by a number, to tell them apart.
+abbrev pub own_code : Own → ℕ
+own_code Own.error_address = 0
+own_code Own.map = 1
+own_code Own.unmap = 2
+own_code Own.protect = 3
+own_code Own.wait = 4
+own_code Own.wait_at_most = 5
+own_code Own.wake_one = 6
+own_code Own.wake_all = 7
+own_code Own.yield = 8
+own_code Own.exit = 9
+own_code Own.spawn = 10
+own_code Own.detach = 11
+own_code Own.end_thread = 12
+own_code Own.handle = 13
+own_code Own.unblock = 14
+own_code Own.write = 15
+own_code Own.stack_limit = 16
+own_code Own.self = 17
+own_code Own.stack_address = 18
+own_code Own.stack_size = 19
+own_code Own.undescribed = 20
+
+-- Two of the model's steps are each for two functions, so they match every other one too, and don't fit it.
+other-one : {it a b : Own} → (it ≡ a) ⊎ (it ≡ b) → (own_code it ≡ own_code a) ⊎ (own_code it ≡ own_code b)
+other-one (inl is) = inl (ap own_code is)
+other-one (inr is) = inr (ap own_code is)
+
+-- It returns after a success, with memory as expected, and only registers and memory change.
+abbrev pub Plain : (q : Process) (expected : Bytes) (a : Process) → Type 0
+Plain q expected a =
+    Returns q expected none a × (a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running })
+
+-- What a step leaves of the process, from the record that the model gives. Registers and memory are in no field of `Same`.
+pub same-as : {gone : ℕ → Bool} {q a b : Process} → a ≡ b → Same gone q b → Same gone q a
+same-as {gone} {q} is same = subst⁻¹ (Same gone q) is same
+
+pub same-of-plain : {q a : Process} {expected : Bytes} → Plain q expected a → Same nothing_gone q a
+same-of-plain plain = same-as plain.1 (record {
+  is_running = refl;
+  system = refl;
+  bound = refl;
+  errno_at = refl;
+  frame_room = refl;
+  pages = λ _ _ _. refl;
+})
+
+-- ## Those that change nothing else
+
+pub yield-leaves : {q a : Process} → OwnStep q Own.yield a → Plain q q.bytes a
+yield-leaves (OwnStep.yields returned same) = (returned, same)
+yield-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+yield-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub wake-one-leaves : {q a : Process} → OwnStep q Own.wake_one a → Plain q q.bytes a
+wake-one-leaves (OwnStep.wakes _ returned same) = (returned, same)
+wake-one-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub wake-all-leaves : {q a : Process} → OwnStep q Own.wake_all a → Plain q q.bytes a
+wake-all-leaves (OwnStep.wakes _ returned same) = (returned, same)
+wake-all-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub wait-at-most-leaves : {q a : Process} → OwnStep q Own.wait_at_most a → Plain q q.bytes a
+wait-at-most-leaves (OwnStep.stops_waiting _ returned same) = (returned, same)
+wait-at-most-leaves (OwnStep.wakes which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+-- The word that a wait at `reg 0` compares, and the value.
+abbrev pub HoldsValue : Process → Type 0
+HoldsValue q =
+    load (reg q.registers 2) (reg q.registers 0) q.bytes ≡ reg q.registers 1 % 2 ^ (8 * reg q.registers 2)
+
+-- With one thread, a wait may last forever if the word holds the value.
+pub wait-leaves : {q a : Process} → OwnStep q Own.wait a
+    → Plain q q.bytes a ⊎ (HoldsValue q × (a ≡ with_activity q Activity.stuck))
+wait-leaves (OwnStep.stops_waiting _ returned same) = inl (returned, same)
+wait-leaves (OwnStep.waits_on holds is) = inr (holds, is)
+wait-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+mod _ (q : Process) (bytes : (c : ℕ) → q.bytes c < 256) where
+  abbrev success : Process
+  success = back q 0 0 q.bytes
+
+  pub yield-step : (after : Process) × OwnStep q Own.yield after
+  yield-step = (success, OwnStep.yields (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+  pub wake-one-step : (after : Process) × OwnStep q Own.wake_one after
+  wake-one-step = (success, OwnStep.wakes (inl refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+  pub wake-all-step : (after : Process) × OwnStep q Own.wake_all after
+  wake-all-step = (success, OwnStep.wakes (inr refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+  pub wait-step : (after : Process) × OwnStep q Own.wait after
+  wait-step = (success, OwnStep.stops_waiting (inl refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+  pub wait-at-most-step : (after : Process) × OwnStep q Own.wait_at_most after
+  wait-at-most-step = (success, OwnStep.stops_waiting (inr refl) (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+-- ## Those that give a word
+
+pub error-leaves : {q a : Process} → OwnStep q Own.error_address a
+    → Returns q q.bytes (some (load 4 q.errno_at q.bytes)) a × (word_from a ≡ q.errno_at)
+      × (a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running })
+error-leaves (OwnStep.gives_errno returned is same) = (returned, is, same)
+error-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+error-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub self-leaves : {q a : Process} → OwnStep q Own.self a → Plain q q.bytes a × (word_from a ≡ q.thread_self)
+self-leaves (OwnStep.names_self returned is same) = ((returned, same), is)
+self-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+self-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub stack-address-leaves : {q a : Process} → OwnStep q Own.stack_address a → Plain q q.bytes a × (word_from a ≡ q.stack_top)
+stack-address-leaves (OwnStep.gives_stack_top _ returned is same) = ((returned, same), is)
+stack-address-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+stack-address-leaves (OwnStep.wakes which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub stack-size-leaves : {q a : Process} → OwnStep q Own.stack_size a → Plain q q.bytes a × (word_from a ≡ q.stack_bytes)
+stack-size-leaves (OwnStep.gives_stack_size _ returned is same) = ((returned, same), is)
+stack-size-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+stack-size-leaves (OwnStep.wakes which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+mod _ (q : Process) (bytes : (c : ℕ) → q.bytes c < 256) where
+  pub error-step : q.errno_at < 2 ^ 64 → (after : Process) × OwnStep q Own.error_address after
+  error-step small =
+      let now = load 4 q.errno_at q.bytes in
+      (back q q.errno_at now q.bytes,
+       OwnStep.gives_errno (plain-return q q.errno_at now (some now) q.bytes refl bytes) (omega small) refl)
+
+  pub self-step : q.thread_self < 2 ^ 64 → (after : Process) × OwnStep q Own.self after
+  self-step small =
+      (back q q.thread_self 0 q.bytes,
+       OwnStep.names_self (plain-return q q.thread_self 0 none q.bytes tt bytes) (omega small) refl)
+
+  pub stack-address-step : reg q.registers 0 ≡ q.thread_self → q.stack_top < 2 ^ 64
+      → (after : Process) × OwnStep q Own.stack_address after
+  stack-address-step is_self small =
+      (back q q.stack_top 0 q.bytes,
+       OwnStep.gives_stack_top is_self (plain-return q q.stack_top 0 none q.bytes tt bytes) (omega small) refl)
+
+  pub stack-size-step : reg q.registers 0 ≡ q.thread_self → q.stack_bytes < 2 ^ 64
+      → (after : Process) × OwnStep q Own.stack_size after
+  stack-size-step is_self small =
+      (back q q.stack_bytes 0 q.bytes,
+       OwnStep.gives_stack_size is_self (plain-return q q.stack_bytes 0 none q.bytes tt bytes) (omega small) refl)
+
+-- ## `getrlimit(RLIMIT_STACK, limits)`
+
+abbrev pub with_limits : Process → Bytes
+with_limits q =
+    stored 8 (wrap (reg q.registers 1 + 8)) q.stack_limit.1 (stored 8 (reg q.registers 1) q.stack_limit.0 q.bytes)
+
+pub stack-limit-leaves : {q a : Process} → OwnStep q Own.stack_limit a → Plain q (with_limits q) a × (int_from a ≡ 0)
+stack-limit-leaves (OwnStep.sizes_stack _ _ _ returned is same) = ((returned, same), is)
+stack-limit-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+stack-limit-leaves (OwnStep.wakes which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub stack-limit-step : (q : Process) → ((c : ℕ) → q.bytes c < 256)
+    → reg q.registers 0 % 2 ^ 32 ≡ 3
+    → Writable q.pages (range (reg q.registers 1) 16)
+    → is_apart q [ range (reg q.registers 1) 16 ] ≡ true
+    → (after : Process) × OwnStep q Own.stack_limit after
+stack-limit-step q bytes is_stack room apart =
+    let all_bytes : (c : ℕ) → with_limits q c < 256 = λ c.
+        stored-bytes 8 (wrap (reg q.registers 1 + 8)) q.stack_limit.1
+          (stored 8 (reg q.registers 1) q.stack_limit.0 q.bytes) c
+          (λ b. stored-bytes 8 (reg q.registers 1) q.stack_limit.0 q.bytes b bytes) in
+    (back q 0 0 (with_limits q),
+     OwnStep.sizes_stack is_stack room apart (plain-return q 0 0 none (with_limits q) tt all_bytes) refl refl)
+
+-- ## Signals
+
+pub handle-leaves : {q a : Process} → OwnStep q Own.handle a
+    → Returns q q.bytes none a
+      × (a ≡ record q { registers = a.registers; bytes = a.bytes; ignores_broken_pipes = true; activity = running })
+handle-leaves (OwnStep.ignores _ _ returned same) = (returned, same)
+handle-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+handle-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub handle-step : (q : Process) → ((c : ℕ) → q.bytes c < 256)
+    → reg q.registers 0 % 2 ^ 32 ≡ 13 → reg q.registers 1 ≡ 1
+    → (after : Process) × OwnStep q Own.handle after
+handle-step q bytes is_pipe is_ignore =
+    (record (back q 0 0 q.bytes) { ignores_broken_pipes = true },
+     OwnStep.ignores is_pipe is_ignore (plain-return q 0 0 none q.bytes tt bytes) refl)
+
+pub unblock-leaves : {q a : Process} → OwnStep q Own.unblock a
+    → Returns q q.bytes none a
+      × (a ≡ record q { registers = a.registers; bytes = a.bytes; blocks_traps = false; activity = running })
+unblock-leaves (OwnStep.unblocks _ _ _ _ _ returned _ same) = (returned, same)
+unblock-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+unblock-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub unblock-step : (q : Process) → ((c : ℕ) → q.bytes c < 256)
+    → reg q.registers 0 % 2 ^ 32 ≡ 2 → reg q.registers 2 ≡ 0
+    → Readable q.pages (range (reg q.registers 1) 4)
+    → is_apart q [ range (reg q.registers 1) 4 ] ≡ true
+    → load 4 (reg q.registers 1) q.bytes ≡ trap_signals
+    → (after : Process) × OwnStep q Own.unblock after
+unblock-step q bytes is_unblock no_old readable apart signals =
+    (record (back q 0 0 q.bytes) { blocks_traps = false },
+     OwnStep.unblocks is_unblock no_old readable apart signals (plain-return q 0 0 none q.bytes tt bytes) refl refl)
+
+-- ## `_exit`
+
+pub exit-leaves : {q a : Process} → OwnStep q Own.exit a
+    → a ≡ with_activity q (Activity.exited (reg q.registers 0 % 2 ^ 32))
+exit-leaves (OwnStep.exits _) = refl
+exit-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+exit-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub exit-step : (q : Process) → reg q.registers 0 % 2 ^ 32 < 256 → (after : Process) × OwnStep q Own.exit after
+exit-step q small = (with_activity q (Activity.exited (reg q.registers 0 % 2 ^ 32)), OwnStep.exits small)
+
+-- ## Pages
+
+-- Its arguments are those of a private map of memory, to read and write.
+pub record AsksMap (q : Process) : Type 0 where
+  pub protection : reg q.registers 2 % 2 ^ 32 ≡ 3
+  pub flags : reg q.registers 3 % 2 ^ 32 ≡ 0x1002
+  pub file : reg q.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1
+  pub offset : reg q.registers 5 ≡ 0
+
+pub record MapGranted (q a : Process) : Type 0 where
+  pub first : ℕ
+  pub not_zero : 0 < first
+  pub free : AreFree q.pages first (pages_for (reg q.registers 1))
+  pub not_system : (page : ℕ) → in_pages first (pages_for (reg q.registers 1)) page ≡ true → q.system page ≡ false
+  pub is_low : (first + pages_for (reg q.registers 1)) * page_bytes < 2 ^ 47
+  pub returned : Returns q (zeroed q.bytes (first * page_bytes) (pages_for (reg q.registers 1) * page_bytes)) none a
+  pub address : word_from a ≡ first * page_bytes
+  pub same : a ≡ record q {
+    registers = a.registers;
+    bytes = a.bytes;
+    pages = map_pages q.pages first (pages_for (reg q.registers 1));
+    can_unmap = λ page. in_pages first (pages_for (reg q.registers 1)) page || q.can_unmap page;
+    activity = running;
+    mapped = q.mapped + bytes_for (reg q.registers 1);
+  }
+
+pub record MapRefused (q a : Process) : Type 0 where
+  pub error : ℕ
+  pub is_error : 0 < error
+  pub is_small : error < 4096
+  pub returned : Returns q q.bytes (some error) a
+  pub failed : word_from a ≡ 2 ^ 64 - 1
+  pub same : a ≡ record q {
+    registers = a.registers;
+    bytes = a.bytes;
+    activity = running;
+    mapped = q.mapped + bytes_for (reg q.registers 1);
+    refused = q.refused ++ [ reg q.registers 1 ];
+  }
+
+pub map-leaves : {q a : Process} → OwnStep q Own.map a → MapGranted q a ⊎ MapRefused q a
+map-leaves (OwnStep.maps first _ _ _ _ _ not_zero free not_system is_low returned address same) = inl (record {
+  first = first;
+  not_zero = not_zero;
+  free = free;
+  not_system = not_system;
+  is_low = is_low;
+  returned = returned;
+  address = address;
+  same = same;
+})
+map-leaves (OwnStep.refuses_map error _ _ _ _ is_error is_small returned failed same) = inr (record {
+  error = error;
+  is_error = is_error;
+  is_small = is_small;
+  returned = returned;
+  failed = failed;
+  same = same;
+})
+map-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+map-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+-- macOS may refuse any map, so the model always describes a step.
+pub map-step : (q : Process) → ((c : ℕ) → q.bytes c < 256) → AsksMap q → (after : Process) × OwnStep q Own.map after
+map-step q bytes asks =
+    let after = record (back q (2 ^ 64 - 1) 12 q.bytes) {
+      mapped = q.mapped + bytes_for (reg q.registers 1);
+      refused = q.refused ++ [ reg q.registers 1 ];
+    } in
+    (after,
+     OwnStep.refuses_map 12 asks.protection asks.flags asks.file asks.offset omega omega
+       (plain-return q (2 ^ 64 - 1) 12 (some 12) q.bytes refl bytes) refl refl)
+
+-- The new pages were free, so every other keeps its rights and its bytes.
+pub fresh-kept : {q a : Process} → MapGranted q a → Same nothing_gone q a
+fresh-kept {q} granted = same-as granted.same (record {
+  is_running = refl;
+  system = refl;
+  bound = refl;
+  errno_at = refl;
+  frame_room = refl;
+  pages = λ page _ mapped. cond-split (in_pages granted.first (pages_for (reg q.registers 1)) page)
+      (λ fresh. absurd (mapped (granted.free page fresh)))
+      (λ old. rw old refl);
+})
+
+pub zeroed-kept : {q a : Process} (granted : MapGranted q a) (c : ℕ) → (q.pages (c / page_bytes) ≡ none → ⊥)
+    → zeroed q.bytes (granted.first * page_bytes) (pages_for (reg q.registers 1) * page_bytes) c ≡ q.bytes c
+zeroed-kept {q} granted c mapped =
+    let first = granted.first in
+    let count = pages_for (reg q.registers 1) in
+    cond-split (ltb c (first * page_bytes))
+      (λ below. rw below refl)
+      (λ above. cond-split (ltb c (first * page_bytes + count * page_bytes))
+        (λ inside.
+          let low : ltb (c / page_bytes) first ≡ false =
+              (ltb-eq-false_iff _ _).1 (omega ((ltb-eq-false_iff _ _).0 above)) in
+          let high : ltb (c / page_bytes) (first + count) ≡ true =
+              (ltb-eq-true_iff _ _).1 (omega ((ltb-eq-true_iff _ _).0 inside)) in
+          absurd (mapped (granted.free (c / page_bytes) (rw (low, high) refl))))
+        (λ past. rw (above, past) refl))
+
+pub same-of-refused : {q a : Process} → MapRefused q a → Same nothing_gone q a
+same-of-refused refused = same-as refused.same (record {
+  is_running = refl;
+  system = refl;
+  bound = refl;
+  errno_at = refl;
+  frame_room = refl;
+  pages = λ _ _ _. refl;
+})
+
+-- `munmap`'s pages.
+abbrev pub unmapped : Process → (page : ℕ) → Bool
+unmapped q page = in_pages (reg q.registers 0 / page_bytes) (pages_for (reg q.registers 1)) page
+
+pub record AsksUnmap (q : Process) : Type 0 where
+  pub is_aligned : reg q.registers 0 % page_bytes ≡ 0
+  pub has_bytes : 0 < reg q.registers 1
+  pub is_apart : is_apart q [ range (reg q.registers 0) (pages_for (reg q.registers 1) * page_bytes) ] ≡ true
+  pub is_ours : (page : ℕ) → unmapped q page ≡ true → q.can_unmap page ≡ true
+
+abbrev pub after_unmap : (q a : Process) → Process
+after_unmap q a = record q {
+  registers = a.registers;
+  bytes = a.bytes;
+  pages = unmap_pages q.pages (reg q.registers 0 / page_bytes) (pages_for (reg q.registers 1));
+  can_unmap = λ page. q.can_unmap page && not (unmapped q page);
+  activity = running;
+  unmappings = q.unmappings + 1;
+}
+
+pub unmap-leaves : {q a : Process} → OwnStep q Own.unmap a
+    → Returns q q.bytes none a × (int_from a ≡ 0) × (a ≡ after_unmap q a)
+unmap-leaves (OwnStep.unmaps _ _ _ _ returned is same) = (returned, is, same)
+unmap-leaves (OwnStep.stops_waiting which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+unmap-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub unmap-step : (q : Process) → ((c : ℕ) → q.bytes c < 256) → AsksUnmap q → (after : Process) × OwnStep q Own.unmap after
+unmap-step q bytes asks =
+    (after_unmap q (back q 0 0 q.bytes),
+     OwnStep.unmaps asks.is_aligned asks.has_bytes asks.is_apart asks.is_ours
+       (returned-as q (after_unmap q (back q 0 0 q.bytes)) 0 0 none q.bytes tt bytes refl refl refl) refl refl)
+
+pub same-of-unmap : {q a : Process} → a ≡ after_unmap q a → Same (unmapped q) q a
+same-of-unmap is = same-as is (record {
+  is_running = refl;
+  system = refl;
+  bound = refl;
+  errno_at = refl;
+  frame_room = refl;
+  pages = λ page here _. rw here refl;
+})
+
+-- `mprotect`'s one page, which nothing may touch from then on.
+abbrev pub protected : Process → (page : ℕ) → Bool
+protected q page = eqb page (reg q.registers 0 / page_bytes)
+
+pub record AsksProtect (q : Process) : Type 0 where
+  pub is_aligned : reg q.registers 0 % page_bytes ≡ 0
+  pub is_page : reg q.registers 1 ≡ page_bytes
+  pub no_rights : reg q.registers 2 % 2 ^ 32 ≡ 0
+  pub is_apart : is_apart q [ range (reg q.registers 0) page_bytes ] ≡ true
+  pub is_ours : is_own q (reg q.registers 0 / page_bytes) ≡ true
+
+abbrev pub after_protect : (q a : Process) → Process
+after_protect q a = record q {
+  registers = a.registers;
+  bytes = a.bytes;
+  pages = without_rights q.pages (reg q.registers 0 / page_bytes);
+  activity = running;
+}
+
+pub protect-leaves : {q a : Process} → OwnStep q Own.protect a
+    → (Returns q q.bytes none a × (int_from a ≡ 0) × (a ≡ after_protect q a))
+      ⊎ ((error : ℕ) × (0 < error) × (error < 4096) × Returns q q.bytes (some error) a × (int_from a ≡ 2 ^ 32 - 1)
+        × (a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }))
+protect-leaves (OwnStep.protects _ _ _ _ _ returned is same) = inl (returned, is, same)
+protect-leaves (OwnStep.refuses_protect error _ _ _ _ _ is_error small returned is same) =
+    inr (error, is_error, small, returned, is, same)
+protect-leaves (OwnStep.stops_waiting which _ _) =
+    absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+protect-leaves (OwnStep.wakes which _ _) = absurd (elim (other-one which) [ inl is ↦ omega is | inr is ↦ omega is ])
+
+pub protect-step : (q : Process) → ((c : ℕ) → q.bytes c < 256) → AsksProtect q
+    → (after : Process) × OwnStep q Own.protect after
+protect-step q bytes asks =
+    (after_protect q (back q 0 0 q.bytes),
+     OwnStep.protects asks.is_aligned asks.is_page asks.no_rights asks.is_apart asks.is_ours
+       (returned-as q (after_protect q (back q 0 0 q.bytes)) 0 0 none q.bytes tt bytes refl refl refl) refl refl)
+
+pub same-of-protect : {q a : Process} → a ≡ after_protect q a → Same (protected q) q a
+same-of-protect is = same-as is (record {
+  is_running = refl;
+  system = refl;
+  bound = refl;
+  errno_at = refl;
+  frame_room = refl;
+  pages = λ page here _. rw here refl;
+})

@@ -1,0 +1,319 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a function's memory is promised only for the process's own pages, and a call may change pages.
+
+-- What a function of libSystem's leaves: the buffers that it fills are where the pages let the thread write. So a byte that
+-- the thread can't write, outside the function's frame and `errno`, is as it was, and the process agrees with the image again.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers, with_pc, with_reg
+from MacosProcess.Calls use Answers, Keeps, Reading, filled_in, in_frame, with_errno, written
+from MacosProcess.Process use
+    AllWritable, CanLend, Pages, Process, Returns, Writable, can_execute, can_read, can_write, in_system,
+    is_described, page_bytes, running
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, answered, may_read, may_write
+from RattleDenotation.Platform use Exchange
+from RattleFunction.Processor use Image, Rights
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMacos.Calls use Row
+from native.Bool use eqb, eqb-eq-false_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- A write of bytes from an address reaches only the bytes it writes.
+pub written-outside : (got : List ℕ) (address : ℕ) (bytes : Bytes) (a : ℕ) → a < 2 ^ 64
+    → ((j : ℕ) → j < length got → wrap (address + j) ≡ a → ⊥)
+    → written got address bytes a ≡ bytes a
+unfolding written
+written-outside [] address bytes a _ _ = refl
+written-outside (byte ∷ more) address bytes a small apart =
+    written-outside more (wrap (address + 1)) (stored 1 address byte bytes) a small
+      (λ j short hits. apart (suc j) (omega short) (omega hits))
+    ∙ stored-outside 1 address byte bytes a
+        (cond-split (ltb a address) (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+          (λ above.
+            let not_same : a ≡ address → ⊥ = λ same. apart 0 (omega) (omega (same, small)) in
+            inr (omega ((ltb-eq-false_iff _ _).0 above, not_same))))
+
+-- A byte that no buffer covers.
+pub data Misses (a : ℕ) : List Range → Type 0 where
+  none_left : Misses a []
+  one_more : {part : Range} {rest : List Range}
+      → ((j : ℕ) → j < part.size → wrap (part.start + j) ≡ a → ⊥) → Misses a rest → Misses a (part ∷ rest)
+
+-- `filled_in` with one more buffer, where the reply's bytes for it fit.
+fits-of : (part : Range) (ranges : List Range) (got : List ℕ) (more : List (List ℕ)) (bytes filled : Bytes)
+    → cond (ltb part.size (length got)) none (filled_in ranges more (written got part.start bytes)) ≡ some filled
+    → (length got ≤ part.size) × (filled_in ranges more (written got part.start bytes) ≡ some filled)
+fits-of part ranges got more bytes filled is =
+    let rest = filled_in ranges more (written got part.start bytes) in
+    cond-split (ltb part.size (length got))
+      (λ long. absurd (none-ne-some filled (subst (λ b. cond b none rest ≡ some filled) long is)))
+      (λ fits. (omega ((ltb-eq-false_iff _ _).0 fits), subst (λ b. cond b none rest ≡ some filled) fits is))
+
+-- A byte that no buffer covers is as it was.
+pub filled-misses : (fills : List Range) (got : List (List ℕ)) (bytes filled : Bytes) (a : ℕ)
+    → filled_in fills got bytes ≡ some filled → Misses a fills → a < 2 ^ 64
+    → filled a ≡ bytes a
+unfolding filled_in
+filled-misses [] got bytes filled a is _ _ = ap (λ f. f a) (sym (some-injective _ _ is))
+filled-misses (part ∷ ranges) [] bytes filled a is (Misses.one_more _ rest) small =
+    filled-misses ranges [] bytes filled a is rest small
+filled-misses (part ∷ ranges) (got ∷ more) bytes filled a is (Misses.one_more apart rest) small =
+    let (fits, inner) = fits-of part ranges got more bytes filled is in
+    filled-misses ranges more (written got part.start bytes) filled a inner rest small
+    ∙ written-outside got part.start bytes a small (λ j short hits. apart j (omega (fits, short)) hits)
+
+-- Every buffer that a call fills is writable, so a byte that isn't is as it was.
+pub filled-outside : {pages : Pages} (fills : List Range) (got : List (List ℕ)) (bytes filled : Bytes) (a : ℕ)
+    → filled_in fills got bytes ≡ some filled → AllWritable pages fills
+    → can_write pages a ≡ false → a < 2 ^ 64
+    → filled a ≡ bytes a
+unfolding filled_in
+filled-outside [] got bytes filled a is _ _ _ = ap (λ f. f a) (sym (some-injective _ _ is))
+filled-outside (part ∷ ranges) [] bytes filled a is (AllWritable.one_more _ rest) fixed small =
+    filled-outside ranges [] bytes filled a is rest fixed small
+filled-outside {pages} (part ∷ ranges) (got ∷ more) bytes filled a is (AllWritable.one_more room rest) fixed small =
+    let (fits, inner) = fits-of part ranges got more bytes filled is in
+    filled-outside ranges more (written got part.start bytes) filled a inner rest fixed small
+    ∙ written-outside got part.start bytes a small (λ j short hits.
+        false≢true (sym fixed ∙ ap (can_write pages) (sym hits) ∙ room j (omega (fits, short))))
+
+-- `errno`'s four bytes, and no others.
+pub with-errno-outside : (errno_at errno : ℕ) (bytes : Bytes) (a : ℕ)
+    → (a < errno_at) ⊎ (errno_at + 4 ≤ a) → with_errno errno_at errno bytes a ≡ bytes a
+with-errno-outside errno_at errno bytes a apart = stored-outside 4 errno_at errno bytes a apart
+
+-- ## The process's own pages, of which alone the model speaks
+
+pub own-if : {A : Type 0} (right : A → Bool) (page : Option A)
+    → elim page [ some it ↦ right it | none ↦ false ] ≡ true
+    → elim page [ some _ ↦ true | none ↦ false ] ≡ true
+own-if _ (some _) _ = refl
+own-if _ none never = never
+
+-- A page that the thread may read or write is one of them.
+pub readable-described : (p : Process) (a : ℕ) → can_read p.pages a ≡ true → is_described p a ≡ true
+readable-described p a can = rw (own-if (λ it. it.read) (p.pages (a / page_bytes)) can) refl
+
+pub writable-described : (p : Process) (a : ℕ) → can_write p.pages a ≡ true → is_described p a ≡ true
+writable-described p a can = rw (own-if (λ it. it.write) (p.pages (a / page_bytes)) can) refl
+
+-- An image byte isn't in a function's frame, whose pages the thread may write.
+pub image-outside-frame : {image : Image} {rights : Rights} {p : Process} (a x : ℕ)
+    → Agrees image rights p
+    → HasRoom p
+    → image.bytes a ≡ some x
+    → in_frame (p.registers.sp % 2 ^ 64) p.frame_room a ≡ false
+image-outside-frame {image} {rights} {p} a x agrees room holds =
+    let (unwritable, small, _, _) = agrees.fixed a x holds in
+    let sp = p.registers.sp % 2 ^ 64 in
+    let inside : ltb a sp ≡ true → ltb a (sp - p.frame_room) ≡ false → ⊥ = λ below above.
+        let at : a ≡ wrap (sp - p.frame_room + (a - (sp - p.frame_room))) =
+            omega ((ltb-eq-true_iff _ _).0 below, (ltb-eq-false_iff _ _).0 above, small) in
+        false≢true (sym unwritable
+          ∙ ap (can_write p.pages) at
+          ∙ room.0 (a - (sp - p.frame_room))
+              (omega ((ltb-eq-true_iff _ _).0 below, (ltb-eq-false_iff _ _).0 above))) in
+    cond-split (ltb a sp)
+      (λ below. cond-split (ltb a (sp - p.frame_room))
+        (λ deeper. rw (below, deeper) refl)
+        (λ above. absurd (inside below above)))
+      (λ above. rw above refl)
+
+-- After the world answers a call made where the process agreed, it agrees again: the image's bytes are on pages the thread
+-- can't write, so they are outside the call's frame and buffers, and apart from `errno`.
+pub answered-agrees : {image : Image} {rights : Rights} {p : Process} (r : Row) (it : Reading) (reply : Exchange)
+    (registers : Registers) (bytes : Bytes)
+    → Agrees image rights p
+    → HasRoom p
+    → CanLend p it
+    → Answers r it reply (is_described p) p.errno_at p.frame_room p.registers p.bytes registers bytes
+    → Agrees image rights (answered p r it reply registers bytes)
+answered-agrees {image} {rights} {p} r it reply registers bytes agrees room lends answers = record {
+  is_running = refl;
+  holds_bytes = answers.are_bytes;
+  code = λ a x holds.
+      let (unwritable, small, apart, readable) = agrees.fixed a x holds in
+      let same : bytes a ≡ p.bytes a =
+          answers.memory a (readable-described p a readable) (image-outside-frame a x agrees room holds)
+          ∙ with-errno-outside p.errno_at answers.errno answers.filled a apart
+          ∙ filled-outside it.fills reply.received p.bytes answers.filled a answers.fills lends.1 unwritable small in
+      ap (λ b. b % 256) same ∙ agrees.code a x holds;
+  fetch = agrees.fetch;
+  reads = agrees.reads;
+  writes = agrees.writes;
+  fixed = agrees.fixed;
+  errno_apart = agrees.errno_apart;
+  errno_low = agrees.errno_low;
+}
+
+-- ## After one of the runtime's own functions
+--
+-- Two of them take pages, or their rights, from the thread, and the rights of its next steps leave those pages out.
+
+-- Every page that was mapped keeps its rights, but for those that are gone.
+abbrev pub KeepsPages : (gone : ℕ → Bool) (old new : Pages) → Type 0
+KeepsPages gone old new = (page : ℕ) → gone page ≡ false → (old page ≡ none → ⊥) → new page ≡ old page
+
+abbrev pub nothing_gone : ℕ → Bool
+nothing_gone _ = false
+
+-- The image is on none of the pages that are gone, and `after` lets the thread do no more than `before`, and nothing there.
+pub record Leaves (image : Image) (gone : ℕ → Bool) (before after : Rights) : Type 0 where
+  pub code : (a : ℕ) → in_range image.code a ≡ true → gone (wrap a / page_bytes) ≡ false
+  pub holds : (a x : ℕ) → image.bytes a ≡ some x → gone (a / page_bytes) ≡ false
+  pub reads : (a : ℕ) → may_read after a ≡ true → (may_read before a ≡ true) × (gone (wrap a / page_bytes) ≡ false)
+  pub writes : (a : ℕ) → may_write after a ≡ true → (may_write before a ≡ true) × (gone (wrap a / page_bytes) ≡ false)
+
+pub leaves-all : {image : Image} {rights : Rights} → Leaves image nothing_gone rights rights
+leaves-all = record {
+  code = λ _ _. refl;
+  holds = λ _ _ _. refl;
+  reads = λ _ may. (may, refl);
+  writes = λ _ may. (may, refl);
+}
+
+-- What such a call keeps of the process, beyond its registers and memory.
+pub record Same (gone : ℕ → Bool) (q a : Process) : Type 0 where
+  pub is_running : a.activity ≡ running
+  pub system : a.system ≡ q.system
+  pub bound : a.bound ≡ q.bound
+  pub errno_at : a.errno_at ≡ q.errno_at
+  pub frame_room : a.frame_room ≡ q.frame_room
+  pub pages : KeepsPages gone q.pages a.pages
+
+-- A page with a right is mapped.
+mapped-if : {A : Type 0} (right : A → Bool) (page : Option A)
+    → elim page [ some it ↦ right it | none ↦ false ] ≡ true → page ≡ none → ⊥
+mapped-if right page can none_there =
+    false≢true (subst (λ o. elim o [ some it ↦ right it | none ↦ false ] ≡ true) none_there can)
+
+mod _ {gone : ℕ → Bool} {old new : Pages} (keep : KeepsPages gone old new) (a : ℕ)
+    (stays_here : gone (a / page_bytes) ≡ false) where
+  pub kept-read : (old (a / page_bytes) ≡ none → ⊥) → can_read new a ≡ can_read old a
+  kept-read mapped = ap (λ o. elim o [ some it ↦ it.read | none ↦ false ]) (keep _ stays_here mapped)
+
+  pub kept-write : (old (a / page_bytes) ≡ none → ⊥) → can_write new a ≡ can_write old a
+  kept-write mapped = ap (λ o. elim o [ some it ↦ it.write | none ↦ false ]) (keep _ stays_here mapped)
+
+  pub kept-execute : (old (a / page_bytes) ≡ none → ⊥) → can_execute new a ≡ can_execute old a
+  kept-execute mapped = ap (λ o. elim o [ some it ↦ it.execute | none ↦ false ]) (keep _ stays_here mapped)
+
+  pub still-reads : can_read old a ≡ true → can_read new a ≡ true
+  still-reads can = kept-read (mapped-if (λ it. it.read) _ can) ∙ can
+
+  pub still-writes : can_write old a ≡ true → can_write new a ≡ true
+  still-writes can = kept-write (mapped-if (λ it. it.write) _ can) ∙ can
+
+  pub still-executes : can_execute old a ≡ true → can_execute new a ≡ true
+  still-executes can = kept-execute (mapped-if (λ it. it.execute) _ can) ∙ can
+
+-- What `Returns` says of a byte that the process may read or write, outside the function's frame and `errno`.
+pub returned-byte : {q a : Process} {expected : Bytes} {error : Option ℕ} (c : ℕ)
+    → Returns q expected error a
+    → is_described a c ≡ true
+    → in_frame (q.registers.sp % 2 ^ 64) q.frame_room c ≡ false
+    → (c < q.errno_at) ⊎ (q.errno_at + 4 ≤ c)
+    → a.bytes c ≡ expected c
+returned-byte {q} c returned described outside apart =
+    let (errno, _, memory) = returned.1 in
+    memory c described outside ∙ stored-outside 4 q.errno_at errno _ c apart
+
+-- After it returns, with the image's bytes as they were, the process agrees with the rights that are left.
+pub returned-agrees : {image : Image} {gone : ℕ → Bool} {before after : Rights} {q a : Process} {expected : Bytes}
+    {error : Option ℕ}
+    → Agrees image before q
+    → HasRoom q
+    → Leaves image gone before after
+    → Same gone q a
+    → Returns q expected error a
+    → ((c x : ℕ) → image.bytes c ≡ some x → expected c ≡ q.bytes c)
+    → Agrees image after a
+returned-agrees {image} {gone} {before} {after} {q} {a} {expected} agrees room leaves same returned unwritten =
+    let system_at : (b : ℕ) → in_system a b ≡ in_system q b = λ b. ap (λ f. f (b / page_bytes)) same.system in
+    let keep = same.pages in
+    let fixed : (c x : ℕ) → image.bytes c ≡ some x
+          → (can_write a.pages c ≡ false) × (c < 2 ^ 64) × ((c < a.errno_at) ⊎ (a.errno_at + 4 ≤ c))
+            × (can_read a.pages c ≡ true) =
+        λ c x holds.
+          let (unwritable, small, apart, readable) = agrees.fixed c x holds in
+          let here = leaves.holds c x holds in
+          let mapped = mapped-if (λ it. it.read) (q.pages (c / page_bytes)) readable in
+          (kept-write keep c here mapped ∙ unwritable, small,
+           subst (λ e. (c < e) ⊎ (e + 4 ≤ c)) (sym same.errno_at) apart, still-reads keep c here readable) in
+    record {
+      is_running = same.is_running;
+      holds_bytes = returned.3;
+      code = λ c x holds.
+          let byte : a.bytes c ≡ q.bytes c =
+              returned-byte {q = q} {a = a} c returned (readable-described a c (fixed c x holds).3)
+                (image-outside-frame c x agrees room holds) (agrees.fixed c x holds).2
+              ∙ unwritten c x holds in
+          ap (λ b. b % 256) byte ∙ agrees.code c x holds;
+      fetch = λ b inside.
+          let (can, s0, s1, unbound, small) = agrees.fetch b inside in
+          (still-executes keep (wrap b) (leaves.code b inside) can, system_at b ∙ s0, system_at (wrap b) ∙ s1,
+           ap (λ f. f b) same.bound ∙ unbound, small);
+      reads = λ b may.
+          let (had, here) = leaves.reads b may in
+          let (can, s0, s1) = agrees.reads b had in
+          (still-reads keep (wrap b) here can, system_at b ∙ s0, system_at (wrap b) ∙ s1);
+      writes = λ b may.
+          let (had, here) = leaves.writes b may in
+          let (can, s0, s1, none_image) = agrees.writes b had in
+          (still-writes keep (wrap b) here can, system_at b ∙ s0, system_at (wrap b) ∙ s1, none_image);
+      fixed = fixed;
+      errno_apart = λ b may.
+          subst (λ e. (b < e) ⊎ (e + 4 ≤ b)) (sym same.errno_at) (agrees.errno_apart b (leaves.writes b may).0);
+      errno_low = subst (λ e. e + 4 ≤ 2 ^ 47) (sym same.errno_at) agrees.errno_low;
+    }
+
+-- ## A return that the model allows
+--
+-- `own-call` asks for one step that the model describes, and this is the plainest: X0 as given, PC from X30, and all else as
+-- it was.
+
+abbrev pub returning : Registers → ℕ → Registers
+returning s x0 = with_pc (s.x 30 % 2 ^ 64) (with_reg 0 x0 s)
+
+pub return-keeps : (s : Registers) (x0 : ℕ) → Keeps s (returning s x0)
+return-keeps s x0 = record {
+  saved = λ n inside.
+      let low : 18 < n = (ltb-eq-true_iff 18 n).0 ((and-eq-true_iff (ltb 18 n) (ltb n 30)).0 inside).0 in
+      rw ((eqb-eq-false_iff _ _).1 (omega low)) refl;
+  stack = refl;
+  vectors = λ _ _. refl;
+  returns_to = refl;
+}
+
+abbrev pub back : Process → (x0 errno : ℕ) → Bytes → Process
+back q x0 errno expected =
+    record q { registers = returning q.registers x0; bytes = stored 4 q.errno_at errno expected; activity = running }
+
+-- `errno` may have any number after a success, and has the error's after a failure. The process may also have changed in what
+-- `Returns` doesn't speak of, such as its pages.
+pub returned-as : (q a : Process) (x0 errno : ℕ) (error : Option ℕ) (expected : Bytes)
+    → elim error [ some number ↦ errno ≡ number | none ↦ Unit ]
+    → ((c : ℕ) → expected c < 256)
+    → a.registers ≡ returning q.registers x0
+    → a.bytes ≡ stored 4 q.errno_at errno expected
+    → a.activity ≡ running
+    → Returns q expected error a
+returned-as q a x0 errno error expected is_error bytes registers memory active =
+    (subst⁻¹ (Keeps q.registers) registers (return-keeps q.registers x0),
+     (errno, is_error, λ c _ _. ap (λ f. f c) memory), active,
+     λ c. subst⁻¹ (λ f. f c < 256) memory (stored-bytes 4 q.errno_at errno expected c bytes))
+
+pub plain-return : (q : Process) (x0 errno : ℕ) (error : Option ℕ) (expected : Bytes)
+    → elim error [ some number ↦ errno ≡ number | none ↦ Unit ]
+    → ((c : ℕ) → expected c < 256)
+    → Returns q expected error (back q x0 errno expected)
+plain-return q x0 errno error expected is_error bytes =
+    returned-as q (back q x0 errno expected) x0 errno error expected is_error bytes refl refl refl

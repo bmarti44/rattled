@@ -1,0 +1,411 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: one shape for all of the runtime's own functions, and those of our model.
+
+-- A call, from the function's first word to where it has returned. Where the process stands at a function that dyld bound, with
+-- room for its frame, it goes on from each state that the function may leave, and agrees with the image there.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use Answers, Keeps, Reading, in_frame
+from MacosProcess.Process use
+    Activity, Callee, CanLend, MayReply, Own, OwnStep, Process, Readable, Returns, Step, Writable, call_for, can_read, can_write, int_from,
+    is_apart, is_described, page_bytes, pages_for, report_reading, report_row, running, trap_signals, with_activity,
+    word_from, zeroed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.macos_hosted.specs.Lemmas.Answer use
+    Leaves, Misses, Same, answered-agrees, filled-misses, leaves-all, nothing_gone, returned-agrees, returned-byte,
+    readable-described, with-errno-outside, writable-described
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Own use
+    AsksMap, AsksProtect, AsksUnmap, HoldsValue, MapGranted, MapRefused, Plain, after_protect, after_unmap, error-leaves,
+    error-step, exit-leaves, exit-step, fresh-kept, handle-leaves, handle-step, map-leaves, map-step, own_code,
+    protect-leaves, protect-step, protected, same-as, same-of-plain, same-of-protect, same-of-refused, same-of-unmap,
+    self-leaves, self-step, stack-address-leaves, stack-address-step, stack-limit-leaves, stack-limit-step,
+    stack-size-leaves, stack-size-step, unblock-leaves, unblock-step, unmap-leaves, unmap-step, unmapped,
+    wait-at-most-leaves, wait-at-most-step, wait-leaves, wait-step, wake-all-leaves, wake-all-step, wake-one-leaves,
+    wake-one-step, with_limits, yield-leaves, yield-step, zeroed-kept
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Agrees, HasRoom, ProcRuns, answered, answers-cases, asked, may_read, may_write, own-call, reports-cases,
+    system-call
+from RattleDenotation.Platform use Exchange
+from RattleFunction.Processor use Image, Rights
+from RattleLanguage.Bytes use range
+from RattleMacos.Calls use Row
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Where one of the runtime's own functions has returned
+
+-- What a function leaves alone outside its frame: what the thread may write, and what it may read but `errno`.
+abbrev pub Stays : Rights → (errno_at address : ℕ) → Type 0
+Stays rights errno_at address =
+    (may_write rights address ≡ true)
+    ⊎ ((may_read rights address ≡ true) × ((address < errno_at) ⊎ (errno_at + 4 ≤ address)))
+
+-- `after` is what the thread may do from here on, and `expected` the memory that the function leaves.
+pub record Came (image : Image) (gone : ℕ → Bool) (after : Rights) (q : Process) (expected : Bytes) (a : Process)
+    : Type 0 where
+  pub agrees : Agrees image after a
+  pub keeps : Keeps q.registers a.registers
+  pub same : Same gone q a
+  -- This memory is as expected, but in the function's frame.
+  pub memory : (c : ℕ) → c < 2 ^ 64
+      → Stays after q.errno_at c
+      → in_frame (q.registers.sp % 2 ^ 64) q.frame_room c ≡ false
+      → a.bytes c ≡ expected c
+
+came : {image : Image} {gone : ℕ → Bool} {before after : Rights} {q a : Process} {expected : Bytes} {error : Option ℕ}
+    → Agrees image before q
+    → HasRoom q
+    → Leaves image gone before after
+    → Same gone q a
+    → Returns q expected error a
+    → ((c x : ℕ) → image.bytes c ≡ some x → expected c ≡ q.bytes c)
+    → Came image gone after q expected a
+came {image} {gone} {before} {after} {q} {a} {expected} {error} agrees room leaves same returned unwritten =
+    let now : Agrees image after a = returned-agrees agrees room leaves same returned unwritten in
+    record {
+      agrees = now;
+      keeps = returned.0;
+      same = same;
+      memory = λ c small stays outside.
+          let same_place : wrap c ≡ c = omega only small in
+          elim stays [
+            | inl may ↦
+                returned-byte {q = q} {a = a} c returned
+                  (writable-described a c (subst (λ at. can_write a.pages at ≡ true) same_place (now.writes c may).0)) outside
+                  (agrees.errno_apart c (leaves.writes c may).0)
+            | inr (may, apart) ↦
+                returned-byte {q = q} {a = a} c returned
+                  (readable-described a c (subst (λ at. can_read a.pages at ≡ true) same_place (now.reads c may).0)) outside
+                  apart
+          ];
+    }
+
+-- `write` alone shows what it does, and has a step of its own.
+abbrev pub is_silent : Own → Type 0
+is_silent which = own_code which ≡ 15 → ⊥
+
+not-write : (which : Own) → is_silent which → which ≡ Own.write → ⊥
+not-write which silent is = silent (ap own_code is)
+
+mod _ {image : Image} {rights : Rights} {Along P : Process → Type 0} {q : Process} (agrees : Agrees image rights q)
+    (room : HasRoom q) (along : Along q) where
+  -- One that changes only registers and memory.
+  plain : (which : Own) {expected : Bytes}
+      → is_silent which
+      → q.bound q.registers.pc ≡ some (Callee.own which)
+      → (after : Process) × OwnStep q which after
+      → ((a : Process) → OwnStep q which a → Plain q expected a)
+      → ((c x : ℕ) → image.bytes c ≡ some x → expected c ≡ q.bytes c)
+      → ((a : Process) → OwnStep q which a → Plain q expected a → Came image nothing_gone rights q expected a
+          → ProcRuns Along P a)
+      → ProcRuns Along P q
+  plain which silent bound some_step leaves unwritten rest =
+      own-call which agrees.is_running bound room along (not-write which silent) some_step λ a step.
+        let done = leaves a step in
+        rest a step done (came {error = none} agrees room leaves-all (same-of-plain done) done.0 unwritten)
+
+  pub calls-yield : q.bound q.registers.pc ≡ some (Callee.own Own.yield)
+      → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-yield bound rest =
+      plain Own.yield (λ is. omega is) bound (yield-step q agrees.holds_bytes) (λ _ step. yield-leaves step) (λ _ _ _. refl)
+        λ a _ done here. rest a done here
+
+  pub calls-wake-one : q.bound q.registers.pc ≡ some (Callee.own Own.wake_one)
+      → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-wake-one bound rest =
+      plain Own.wake_one (λ is. omega is) bound (wake-one-step q agrees.holds_bytes) (λ _ step. wake-one-leaves step)
+        (λ _ _ _. refl) λ a _ done here. rest a done here
+
+  pub calls-wake-all : q.bound q.registers.pc ≡ some (Callee.own Own.wake_all)
+      → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-wake-all bound rest =
+      plain Own.wake_all (λ is. omega is) bound (wake-all-step q agrees.holds_bytes) (λ _ step. wake-all-leaves step)
+        (λ _ _ _. refl) λ a _ done here. rest a done here
+
+  pub calls-wait-at-most : q.bound q.registers.pc ≡ some (Callee.own Own.wait_at_most)
+      → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-wait-at-most bound rest =
+      plain Own.wait_at_most (λ is. omega is) bound (wait-at-most-step q agrees.holds_bytes)
+        (λ _ step. wait-at-most-leaves step) (λ _ _ _. refl) λ a _ done here. rest a done here
+
+  -- With one thread, it may also never return, if the word holds the value.
+  pub calls-wait : q.bound q.registers.pc ≡ some (Callee.own Own.wait)
+      → ((a : Process) → Plain q q.bytes a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → (HoldsValue q → ProcRuns Along P (with_activity q Activity.stuck))
+      → ProcRuns Along P q
+  calls-wait bound rest stuck =
+      own-call Own.wait agrees.is_running bound room along (not-write Own.wait (λ is. omega is)) (wait-step q agrees.holds_bytes)
+        λ a step. elim (wait-leaves step) [
+          | inl done ↦ rest a done (came {error = none} agrees room leaves-all (same-of-plain done) done.0 (λ _ _ _. refl))
+          | inr (holds, is) ↦ subst (ProcRuns Along P) (sym is) (stuck holds)
+        ]
+
+  pub calls-self : q.thread_self < 2 ^ 64
+      → q.bound q.registers.pc ≡ some (Callee.own Own.self)
+      → ((a : Process) → Plain q q.bytes a → word_from a ≡ q.thread_self → Came image nothing_gone rights q q.bytes a
+          → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-self small bound rest =
+      plain Own.self (λ is. omega is) bound (self-step q agrees.holds_bytes small) (λ _ step. (self-leaves step).0)
+        (λ _ _ _. refl) λ a step done here. rest a done (self-leaves step).1 here
+
+  pub calls-stack-address : reg q.registers 0 ≡ q.thread_self → q.stack_top < 2 ^ 64
+      → q.bound q.registers.pc ≡ some (Callee.own Own.stack_address)
+      → ((a : Process) → Plain q q.bytes a → word_from a ≡ q.stack_top → Came image nothing_gone rights q q.bytes a
+          → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-stack-address is_self small bound rest =
+      plain Own.stack_address (λ is. omega is) bound (stack-address-step q agrees.holds_bytes is_self small)
+        (λ _ step. (stack-address-leaves step).0) (λ _ _ _. refl)
+        λ a step done here. rest a done (stack-address-leaves step).1 here
+
+  pub calls-stack-size : reg q.registers 0 ≡ q.thread_self → q.stack_bytes < 2 ^ 64
+      → q.bound q.registers.pc ≡ some (Callee.own Own.stack_size)
+      → ((a : Process) → Plain q q.bytes a → word_from a ≡ q.stack_bytes → Came image nothing_gone rights q q.bytes a
+          → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-stack-size is_self small bound rest =
+      plain Own.stack_size (λ is. omega is) bound (stack-size-step q agrees.holds_bytes is_self small)
+        (λ _ step. (stack-size-leaves step).0) (λ _ _ _. refl)
+        λ a step done here. rest a done (stack-size-leaves step).1 here
+
+  -- It gives `errno`'s address, and leaves the number there.
+  pub calls-error : q.bound q.registers.pc ≡ some (Callee.own Own.error_address)
+      → ((a : Process) → Returns q q.bytes (some (load 4 q.errno_at q.bytes)) a → word_from a ≡ q.errno_at
+          → a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }
+          → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-error bound rest =
+      own-call Own.error_address agrees.is_running bound room along (not-write Own.error_address (λ is. omega is))
+        (error-step q agrees.holds_bytes (omega only agrees.errno_low)) λ a step.
+          let (returned, is, same) = error-leaves step in
+          rest a returned is same (came {error = some (load 4 q.errno_at q.bytes)} agrees room leaves-all
+            (same-as same (record {
+              is_running = refl;
+              system = refl;
+              bound = refl;
+              errno_at = refl;
+              frame_room = refl;
+              pages = λ _ _ _. refl;
+            }))
+            returned (λ _ _ _. refl))
+
+  -- The limits' 16 bytes are where the thread may write, so no byte of the image's is there.
+  pub calls-stack-limit : reg q.registers 0 % 2 ^ 32 ≡ 3
+      → reg q.registers 1 + 16 < 2 ^ 47
+      → Writable q.pages (range (reg q.registers 1) 16)
+      → is_apart q [ range (reg q.registers 1) 16 ] ≡ true
+      → q.bound q.registers.pc ≡ some (Callee.own Own.stack_limit)
+      → ((a : Process) → Plain q (with_limits q) a → int_from a ≡ 0 → Came image nothing_gone rights q (with_limits q) a
+          → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-stack-limit is_stack low can apart bound rest =
+      let at = reg q.registers 1 in
+      let outside : (c x : ℕ) → image.bytes c ≡ some x → (c < at) ⊎ (at + 16 ≤ c) = λ c x holds.
+          cond-split (ltb c at)
+            (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+            (λ above. cond-split (ltb c (at + 16))
+              (λ inside.
+                let hits : wrap (at + (c - at)) ≡ c =
+                    omega ((ltb-eq-false_iff _ _).0 above, (ltb-eq-true_iff _ _).0 inside, low) in
+                absurd (false≢true (sym (agrees.fixed c x holds).0 ∙ ap (can_write q.pages) (sym hits)
+                  ∙ can (c - at) (omega ((ltb-eq-false_iff _ _).0 above, (ltb-eq-true_iff _ _).0 inside)))))
+              (λ past. inr (omega ((ltb-eq-false_iff _ _).0 past)))) in
+      plain Own.stack_limit (λ is. omega is) bound (stack-limit-step q agrees.holds_bytes is_stack can apart)
+        (λ _ step. (stack-limit-leaves step).0)
+        (λ c x holds.
+          let far = outside c x holds in
+          stored-outside 8 (wrap (at + 8)) _ _ c (omega (far, low)) ∙ stored-outside 8 at _ _ c (omega far))
+        λ a step done here. rest a done (stack-limit-leaves step).1 here
+
+  pub calls-handle : reg q.registers 0 % 2 ^ 32 ≡ 13 → reg q.registers 1 ≡ 1
+      → q.bound q.registers.pc ≡ some (Callee.own Own.handle)
+      → ((a : Process)
+          → a ≡ record q { registers = a.registers; bytes = a.bytes; ignores_broken_pipes = true; activity = running }
+          → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-handle is_pipe is_ignore bound rest =
+      own-call Own.handle agrees.is_running bound room along (not-write Own.handle (λ is. omega is))
+        (handle-step q agrees.holds_bytes is_pipe is_ignore) λ a step.
+          let (returned, same) = handle-leaves step in
+          rest a same (came {error = none} agrees room leaves-all
+            (same-as same (record {
+              is_running = refl;
+              system = refl;
+              bound = refl;
+              errno_at = refl;
+              frame_room = refl;
+              pages = λ _ _ _. refl;
+            }))
+            returned (λ _ _ _. refl))
+
+  pub calls-unblock : reg q.registers 0 % 2 ^ 32 ≡ 2 → reg q.registers 2 ≡ 0
+      → Readable q.pages (range (reg q.registers 1) 4)
+      → is_apart q [ range (reg q.registers 1) 4 ] ≡ true
+      → load 4 (reg q.registers 1) q.bytes ≡ trap_signals
+      → q.bound q.registers.pc ≡ some (Callee.own Own.unblock)
+      → ((a : Process)
+          → a ≡ record q { registers = a.registers; bytes = a.bytes; blocks_traps = false; activity = running }
+          → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-unblock is_unblock no_old readable apart signals bound rest =
+      own-call Own.unblock agrees.is_running bound room along (not-write Own.unblock (λ is. omega is))
+        (unblock-step q agrees.holds_bytes is_unblock no_old readable apart signals) λ a step.
+          let (returned, same) = unblock-leaves step in
+          rest a same (came {error = none} agrees room leaves-all
+            (same-as same (record {
+              is_running = refl;
+              system = refl;
+              bound = refl;
+              errno_at = refl;
+              frame_room = refl;
+              pages = λ _ _ _. refl;
+            }))
+            returned (λ _ _ _. refl))
+
+  pub calls-exit : reg q.registers 0 % 2 ^ 32 < 256
+      → q.bound q.registers.pc ≡ some (Callee.own Own.exit)
+      → ProcRuns Along P (with_activity q (Activity.exited (reg q.registers 0 % 2 ^ 32)))
+      → ProcRuns Along P q
+  calls-exit small bound rest =
+      own-call Own.exit agrees.is_running bound room along (not-write Own.exit (λ is. omega is)) (exit-step q small)
+        λ a step. subst (ProcRuns Along P) (sym (exit-leaves step)) rest
+
+  -- A byte of the image's is on a page that is mapped, so it is on none of the new ones.
+  pub calls-map : AsksMap q
+      → q.bound q.registers.pc ≡ some (Callee.own Own.map)
+      → ((a : Process) (granted : MapGranted q a)
+          → Came image nothing_gone rights q
+              (zeroed q.bytes (granted.first * page_bytes) (pages_for (reg q.registers 1) * page_bytes)) a
+          → ProcRuns Along P a)
+      → ((a : Process) → MapRefused q a → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-map asks bound granted_so refused_so =
+      own-call Own.map agrees.is_running bound room along (not-write Own.map (λ is. omega is))
+        (map-step q agrees.holds_bytes asks) λ a step. elim (map-leaves step) [
+          | inl granted ↦ granted_so a granted (came {error = none} agrees room leaves-all (fresh-kept granted) granted.returned
+              λ c x holds. zeroed-kept granted c λ free.
+                false≢true (subst (λ page. elim page [ some it ↦ it.read | none ↦ false ] ≡ true) free
+                  (agrees.fixed c x holds).3))
+          | inr refused ↦ refused_so a refused
+              (came {error = some refused.error} agrees room leaves-all (same-of-refused refused) refused.returned (λ _ _ _. refl))
+        ]
+
+  -- Nothing may touch the pages from here on, so the thread's rights leave them out.
+  pub calls-unmap : {after : Rights} → AsksUnmap q → Leaves image (unmapped q) rights after
+      → q.bound q.registers.pc ≡ some (Callee.own Own.unmap)
+      → ((a : Process) → int_from a ≡ 0 → a ≡ after_unmap q a → Came image (unmapped q) after q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-unmap asks leaves bound rest =
+      own-call Own.unmap agrees.is_running bound room along (not-write Own.unmap (λ is. omega is))
+        (unmap-step q agrees.holds_bytes asks) λ a step.
+          let (returned, is, same) = unmap-leaves step in
+          rest a is same (came {error = none} agrees room leaves (same-of-unmap same) returned (λ _ _ _. refl))
+
+  pub calls-protect : {after : Rights} → AsksProtect q → Leaves image (protected q) rights after
+      → q.bound q.registers.pc ≡ some (Callee.own Own.protect)
+      → ((a : Process) → int_from a ≡ 0 → a ≡ after_protect q a → Came image (protected q) after q q.bytes a → ProcRuns Along P a)
+      → ((a : Process) (error : ℕ) → 0 < error → error < 4096 → Returns q q.bytes (some error) a
+          → int_from a ≡ 2 ^ 32 - 1
+          → a ≡ record q { registers = a.registers; bytes = a.bytes; activity = running }
+          → Came image nothing_gone rights q q.bytes a → ProcRuns Along P a)
+      → ProcRuns Along P q
+  calls-protect asks leaves bound granted_so refused_so =
+      own-call Own.protect agrees.is_running bound room along (not-write Own.protect (λ is. omega is))
+        (protect-step q agrees.holds_bytes asks) λ a step. elim (protect-leaves step) [
+          | inl (returned, is, same) ↦
+              granted_so a is same (came {error = none} agrees room leaves (same-of-protect same) returned (λ _ _ _. refl))
+          | inr (error, is_error, small, returned, is, same) ↦
+            refused_so a error is_error small returned is same (came {error = some error} agrees room leaves-all
+              (same-as same (record {
+                is_running = refl;
+                system = refl;
+                bound = refl;
+                errno_at = refl;
+                frame_room = refl;
+                pages = λ _ _ _. refl;
+              }))
+              returned (λ _ _ _. refl))
+        ]
+
+  -- ## A call that the program sees
+
+  -- What the thread may write is as it was, but in the function's frame and in the buffers that the call filled.
+  pub reply-keeps : (r : Row) (it : Reading) (reply : Exchange) (registers : Registers) (bytes : Bytes)
+      → Answers r it reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes
+      → (c : ℕ) → c < 2 ^ 64
+      → may_write rights c ≡ true
+      → in_frame (q.registers.sp % 2 ^ 64) q.frame_room c ≡ false
+      → Misses c it.fills
+      → bytes c ≡ q.bytes c
+  reply-keeps r it reply registers bytes answers c small may outside misses =
+      let can : can_write q.pages c ≡ true =
+          subst (λ at. can_write q.pages at ≡ true) (omega only small) (agrees.writes c may).0 in
+      answers.memory c (writable-described q c can) outside
+      ∙ with-errno-outside q.errno_at answers.errno answers.filled c (agrees.errno_apart c may)
+      ∙ filled-misses it.fills reply.received q.bytes answers.filled c answers.fills misses small
+
+  pub calls-row : (symbol : String) (r : Row) (it : Reading)
+      → q.bound q.registers.pc ≡ some (Callee.system symbol)
+      → call_for symbol q.registers q.bytes ≡ some (r, it)
+      → CanLend q it
+      → Along (asked q r it)
+      → ((reply : Exchange) (registers : Registers) (bytes : Bytes)
+          → MayReply r (asked q r it).trace reply
+          → Answers r it reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes
+          → Agrees image rights (answered q r it reply registers bytes)
+          → ProcRuns Along P (answered q r it reply registers bytes))
+      → (q.ignores_broken_pipes ≡ false → ProcRuns Along P (with_activity (asked q r it) (Activity.signalled 13)))
+      → ProcRuns Along P q
+  calls-row symbol r it bound found lends asking rest pipe =
+      system-call symbol r it agrees.is_running bound found lends room along asking
+        (λ reply registers bytes may answers.
+          rest reply registers bytes may answers (answered-agrees r it reply registers bytes agrees room lends answers))
+        pipe
+
+  -- `write` to the standard error comes in two parts, since a proof has to stop where the request shows: first the
+  -- request.
+  pub report-asks : (it : Reading)
+      → q.bound q.registers.pc ≡ some (Callee.own Own.write)
+      → reg q.registers 0 % 2 ^ 32 ≡ 2
+      → report_reading q.registers q.bytes ≡ some it
+      → CanLend q it
+      → ProcRuns Along P (asked q report_row it)
+      → ProcRuns Along P q
+  report-asks it bound two reading lends waits =
+      ProcRuns.advances along (asked q report_row it, Step.reports it agrees.is_running bound two reading lends)
+        (λ t step. reports-cases it agrees.is_running bound two reading lends room waits step)
+
+-- And then the world's answer.
+pub report-hears : {image : Image} {rights : Rights} {Along P : Process → Type 0} {q : Process} (it : Reading)
+    → Agrees image rights q
+    → HasRoom q
+    → CanLend q it
+    → Along (asked q report_row it)
+    → ((reply : Exchange) (registers : Registers) (bytes : Bytes)
+        → MayReply report_row (asked q report_row it).trace reply
+        → Answers report_row it reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes
+        → Agrees image rights (answered q report_row it reply registers bytes)
+        → ProcRuns Along P (answered q report_row it reply registers bytes))
+    → (q.ignores_broken_pipes ≡ false → ProcRuns Along P (with_activity (asked q report_row it) (Activity.signalled 13)))
+    → ProcRuns Along P (asked q report_row it)
+report-hears {Along} {P} {q} it agrees room lends asking rest pipe =
+    ProcRuns.advances asking
+      (record (asked q report_row it) { activity = Activity.signalled 9; killed = true },
+       Step.is_killed 9 (inr (inl (report_row, it, refl))))
+      (λ t step. answers-cases {Along = Along} {P = P} {q = asked q report_row it} report_row it refl
+        (λ reply registers bytes may answers.
+          rest reply registers bytes may answers (answered-agrees report_row it reply registers bytes agrees room lends answers))
+        pipe step)
