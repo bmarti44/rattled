@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Image::new` takes the path too.
 
 //! A library's image has to stay loaded.
 
@@ -89,7 +90,7 @@ fn read(kind: u64, other: u64, dynamic: [u64; 4]) -> Result<Image, Error> {
     push(&mut file, &dynamic);
     file.extend_from_slice(b".rattle.imports\0");
     file.extend_from_slice(&table);
-    Image::new(file)
+    Image::new("image", file)
 }
 
 fn push(file: &mut Vec<u8>, words: &[u64]) {

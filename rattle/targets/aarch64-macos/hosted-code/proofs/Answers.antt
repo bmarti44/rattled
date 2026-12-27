@@ -1,0 +1,8 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: macOS has no ELF file here.
+
+pub mod Boundary
+pub mod Image
+pub mod Routines
+pub mod Table

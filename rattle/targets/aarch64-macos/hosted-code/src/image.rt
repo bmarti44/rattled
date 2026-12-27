@@ -1,0 +1,87 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names a dynamic library, and reads no ELF file.
+
+//! The library that has a program's foreign code, and the program that names it.
+
+use crate::table;
+use crate::{Boundary, Error, enter, routines};
+use assembler::Assembler;
+use assembler::Instruction::Mov;
+use assembler::Register::R11;
+use assembler::RelativeOp::LoadAddress;
+use assembler::Source::Mem;
+use base::Name;
+use object::{Declaration, Definition, Marker, Object, Rope, Symbol};
+use runtime::{IMPORTS, border};
+
+/// The table of pointers takes one of macOS's pages.
+const TABLE_BYTES: i32 = 16384;
+
+#[derive(Drop)]
+pub struct Image {
+    /// The name of the library's file, which macOS's loader looks for in the executable's folder.
+    file: String,
+    /// What the program takes from it, in the order of the slots. They follow those of the runtime's own functions.
+    functions: Vec<Name>,
+}
+
+impl Image {
+    /// Nothing reads the library, so it needn't be there yet.
+    pub fn new(path: &str, _file: Vec<u8>) -> Result<Image, Error> {
+        Ok(Image { file: last_part(path), functions: Vec::new() })
+    }
+
+    /// Returns an object with a jump into the library for each function.
+    pub fn stubs(&mut self, boundary: &Boundary, objects: &[Object]) -> Result<Object, Error> {
+        let functions = table::functions(boundary);
+        let mut definitions = Vec::new();
+        let mut slot = (IMPORTS.len() as i32).wrapping_mul(8);
+        for name in &functions {
+            if slot >= TABLE_BYTES {
+                return Err(Error::TooMany);
+            }
+            definitions.push(stub(name.as_str(), slot));
+            slot += 8;
+        }
+        self.functions = functions;
+        definitions.push(enter::define_drop_locals(boundary.destroy_all));
+        definitions.push(routines::refuse());
+        Ok(Object::new(definitions, boundary.declare_roots(objects)))
+    }
+
+    /// `program` is what our linker made with this library's stubs. Returns the executable, which goes to `path`. The
+    /// last part of that names the signature.
+    pub fn join(self, program: Rope, path: &str) -> Result<Rope, Error> {
+        let mut names = Vec::new();
+        for function in &self.functions {
+            names.push(function.as_str());
+        }
+
+        let library = format!("@loader_path/{}", self.file);
+        let made = arm64_macho::with_library(
+            &program.to_vec(),
+            IMPORTS,
+            Some(library.as_str()),
+            &names,
+            &last_part(path),
+        );
+        match made {
+            Some(file) => Ok(Rope::from_vec(file)),
+            None => Err(Error::Unfit),
+        }
+    }
+}
+
+fn last_part(path: &str) -> String {
+    String::from(path.rsplit('/').next().unwrap_or(path))
+}
+
+/// Defines a foreign function as a jump to what the table has at `slot`. C's arguments aren't in `r11`.
+fn stub(name: &str, slot: i32) -> Definition {
+    let mut asm = Assembler::new();
+    asm.refer(LoadAddress(R11), Symbol::Marker(Marker::LocalsEnd));
+    asm.emit(Mov(R11, Mem(routines::at(R11, slot))));
+    border::jump_to_pointer(&mut asm);
+    routines::define(Declaration::foreign(name), asm.finish_short())
+}

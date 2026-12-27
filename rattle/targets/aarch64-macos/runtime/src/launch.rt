@@ -53,7 +53,7 @@ const PUSH_ZEROS: &[u32] = &[0xF81F_0FFF, 0xF900_07FF];
 /// since it moves SP, which no instruction of the program's does.
 const START_CLAIM: &[u32] = &[0xF81F_0FF0, 0xF841_07F0];
 
-/// libc starts no program here, since none may have foreign code yet.
+/// Nothing calls it here, since macOS's loader starts a program with foreign code as it does any other.
 pub const GETAUXVAL: &str = "getauxval";
 
 pub fn ask_for_top(_asm: &mut Assembler)

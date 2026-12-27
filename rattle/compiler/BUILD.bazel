@@ -895,6 +895,7 @@ sh_test(
         "//targets/aarch64-macos/expand:files",
         "//targets/aarch64-macos/foreign:files",
         "//targets/aarch64-macos/hosted:macos_hosted_files",
+        "//targets/aarch64-macos/hosted-code:files",
         "//targets/aarch64-macos/join:macos_join_files",
         "//targets/aarch64-macos/link:files",
         "//targets/aarch64-macos/linked:files",

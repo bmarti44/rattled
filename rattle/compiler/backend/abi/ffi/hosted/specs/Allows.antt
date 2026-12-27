@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Error` is in a module of its own.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -11,13 +12,13 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
-  ("Error::impl-Drop::drop", fallible_allocations),
   ("boundary::Boundary::impl-Drop::drop", fallible_allocations),
   ("boundary::ExportError::impl-Drop::drop", fallible_allocations),
   ("elf::Header::impl-Clone::clone", no_more),
   ("elf::Section::impl-Clone::clone", no_more),
   ("elf::Segment::impl-Clone::clone", no_more),
   ("elf::Symbol::impl-Clone::clone", no_more),
+  ("error::Error::impl-Drop::drop", fallible_allocations),
   ("image::Image::impl-Drop::drop", fallible_allocations),
   ("program::Program::impl-Drop::drop", fallible_allocations),
   ("symbols::SymbolTable::impl-Drop::drop", fallible_allocations),

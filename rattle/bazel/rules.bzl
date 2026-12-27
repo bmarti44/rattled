@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
-# before 2021 is taken, a rattle_test takes data, a crate can have other files for ARM64, and
-# a program for another target than x86-64 needs a compiler for that one.
+# before 2021 is taken, a rattle_test takes data, a crate can have other files for ARM64,
+# a program for another target than x86-64 needs a compiler for that one, and macOS has foreign code in a library.
 
 """Rules for the crates that this compiler builds.
 
@@ -205,10 +205,19 @@ def _runtime_options(ctx):
             words += ["--" + name.replace("_", "-"), str(getattr(ctx.attr, name))]
     return words
 
-def _link(ctx, step, extension, objects, images = []):
-    arguments = ctx.actions.args().add_all(images, before_each = "--image").add_all(objects)
+def _link(ctx, step, extension, objects, options = [], images = []):
+    arguments = ctx.actions.args().add_all(options).add_all(objects)
     arguments.add_all(_runtime_options(ctx))
     return _run_step(ctx, _mode(ctx), step, extension, arguments, depset(images, transitive = [objects]))
+
+def _image(ctx):
+    """The options that name a program's foreign code, and the files that those need.
+
+    On macOS that is a library beside the program, which has the crate's name. The compiler doesn't read it, and no rule
+    makes it yet.
+    """
+    image = ctx.executable.image
+    return ["--image", image.path if image else crate_name(ctx) + ".dylib"], [image] if image else []
 
 def _check_level(ctx):
     if ctx.attr.o3 and ctx.attr.baseline:
@@ -345,7 +354,7 @@ def _imports_impl(ctx):
 
 def _hosted_binary_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
-    executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), [ctx.executable.image])
+    executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), *_image(ctx))
     return [crate, DefaultInfo(executable = _publish(ctx, executable)), OutputGroupInfo(mir = crate.mir)]
 
 def _check_axioms(ctx):
@@ -357,11 +366,12 @@ def _check_axioms(ctx):
 
 def _conditional_binary_impl(ctx):
     _check_axioms(ctx)
-    crate, proof, image = _compiled_in(_UNCHECKED, ctx.attr.crate[CrateInfo]), ctx.attr.crate[ProofInfo], ctx.executable.image
-    options = ["--image", image.path] + _level_options(ctx) + _runtime_options(ctx)
+    crate, proof = _compiled_in(_UNCHECKED, ctx.attr.crate[CrateInfo]), ctx.attr.crate[ProofInfo]
+    options, images = _image(ctx)
+    options += _level_options(ctx) + _runtime_options(ctx)
 
     listed = ctx.actions.declare_file(ctx.label.name + ".verdict.axioms")
-    executable, rests_on = prove_and_compile(ctx, proof, options, _hints(ctx, crate), [image] + _profile(ctx), [listed])
+    executable, rests_on = prove_and_compile(ctx, proof, options, _hints(ctx, crate), images + _profile(ctx), [listed])
     published = _publish(ctx, executable)
     files = depset([published, listed])
     return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]))]
@@ -597,6 +607,7 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
     image = _identifier(name) + "_image"
     link_image(image, crate, name + ".imports")
+    image = select({Label("//targets:runs_on_macos"): None, "//conditions:default": image})
     if foreign:
         proving = _among(attributes, ["large", "logic", "proof_megabytes"])
         _conditional_binary(name = name, axioms = axioms, crate = crate, fallback = fallback, image = image, profile = profile, **(common | level | config | proving))

@@ -1,0 +1,16 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: macOS has no ELF file here.
+
+mod invariants {𝓁} where
+pub mod Table
+pub mod Routines
+pub mod Image
+pub mod Boundary
+pub from Rattle.hosted.crate.invariants.Boundary {𝓁} use
+    boundary-find_functions, boundary-find_in, boundary-impl-Boundary-check_exports,
+    boundary-impl-Boundary-is_reserved, boundary-impl-Boundary-roots
+pub from Rattle.hosted.crate.invariants.Image {𝓁} use image-impl-Image-join, image-impl-Image-stubs
+pub from Rattle.hosted.crate.invariants.Routines {𝓁} use
+    routines-close_frame, routines-convert, routines-open_frame
+pub from Rattle.hosted.crate.invariants.Table {𝓁} use table-functions, table-imports

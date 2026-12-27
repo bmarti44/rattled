@@ -1,0 +1,37 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the foreign code is in a dynamic library.
+
+//! Linking a program that calls foreign code, for macOS. Its loader starts the program as it does any other, and
+//! loads a dynamic library with the foreign code beside it.
+//!
+//! 1. [`imports`] writes the arguments that have Apple's linker export what the program calls.
+//! 2. That linker makes a library of the foreign code. It takes libSystem's functions from macOS, and exports them too.
+//! 3. Our linker links the program with [`runtime`] and [`Image::stubs`], which jump through the table of pointers
+//!    that macOS's loader fills in.
+//! 4. [`Image::join`] makes the executable, which names the library and those functions.
+//!
+//! The two files belong together, and have to lie in one folder. If the library lacks a function that the program names,
+//! macOS doesn't start it. Who replaces the library replaces a part of the program.
+//!
+//! Foreign code can't have the `main`, or call a program's function by name, since the executable exports none.
+//!
+//! This crate has no spec, and the theorem about executables doesn't cover what it makes.
+
+#![targets("64-bit")]
+#![total]
+
+mod boundary;
+mod enter;
+mod error;
+mod image;
+mod routines;
+mod system;
+mod table;
+
+pub use boundary::{Boundary, ExportError};
+pub use error::Error;
+pub use image::Image;
+pub use routines::{entry, library_runtime, runtime};
+pub use system::{HAS_VERDICT, READS_IMAGE, STARTER};
+pub use table::imports;

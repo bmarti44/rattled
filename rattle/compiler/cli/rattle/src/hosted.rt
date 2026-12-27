@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an adapter's error can name a type.
+// Changed by the Rattled project: an adapter's error can name a type, and a target may only name its image.
 
 //! Makes the executable of a conditional verdict. The proved backend builds and checks it, with the adapters
 //! and the image's stubs as code that has no MIR. No theorem covers those, or the second link, which gives
@@ -10,10 +10,10 @@ use crate::ids::Ids;
 use crate::{axioms, bodies, config, proved};
 use backend::Program;
 use cli::arguments::Arguments;
-use cli::steps::{image_error, link_error};
+use cli::steps::{image_error, link_error, open_image};
 use cli::{disk, messages};
 use codegen::Unlinked;
-use hosted::{Boundary, Image};
+use hosted::Boundary;
 use layout::{ItemMap, Types};
 use object::{Definition, Object, Rope};
 use pool::Pool;
@@ -36,7 +36,7 @@ pub fn write_executable(
     let list = axioms::list(verdict.imports(), logic_axioms);
     disk::note(list.trim_end())?;
     disk::write(&disk::axioms_beside(arguments.output), list.as_bytes())?;
-    if let Err(message) = disk::write_executable(arguments.output, &bytes) {
+    if let Err(message) = disk::write_joined(arguments.output, &bytes) {
         disk::remove_old(&disk::axioms_beside(arguments.output))?;
         return Err(message);
     }
@@ -53,7 +53,7 @@ fn executable(
     let Some(path) = arguments.image else {
         return Err(String::from("error: expected an `--image`"));
     };
-    let mut image = Image::new(disk::read(path)?).map_err(|error| image_error(path, &error))?;
+    let mut image = open_image(path)?;
 
     // No type is aligned to more than a page, so the stubs don't depend on the program's code.
     let symbols = verdict.imports().iter().map(|it| it.symbol().clone());
@@ -70,7 +70,7 @@ fn executable(
         )
         .map_err(|error| link_error(arguments, &error))?;
     image
-        .join(program)
+        .join(program, arguments.output)
         .map_err(|error| image_error(path, &error))
 }
 

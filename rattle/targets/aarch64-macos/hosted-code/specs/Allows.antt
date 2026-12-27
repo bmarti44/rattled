@@ -1,0 +1,18 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: macOS has no ELF file here.
+
+-- What each function may do beyond its bounds' methods. The longest path that it is in decides.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, fallible_allocations
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", allocations),
+  ("boundary::Boundary::impl-Drop::drop", fallible_allocations),
+  ("boundary::ExportError::impl-Drop::drop", fallible_allocations),
+  ("image::Image::impl-Drop::drop", fallible_allocations),
+]

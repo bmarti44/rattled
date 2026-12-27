@@ -1,31 +1,21 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the runtime also calls `getauxval`.
+// Changed by the Rattled project: what the runtime calls is in `system.rt`, and not every system has exports.
 
 //! The names that a program and its image know each other by.
 
+use crate::system::{HAS_EXPORTS, LIBC};
 use base::{ItemId, Name};
 use object::{Batch, Declaration, Object, Symbol};
 use std::collections::BTreeSet;
-
-/// What the hosted runtime calls.
-pub const LIBC: [&str; 9] = [
-    "exit",
-    "getauxval",
-    "mprotect",
-    "pthread_create",
-    "pthread_detach",
-    "pthread_getspecific",
-    "pthread_key_create",
-    "pthread_self",
-    "pthread_setspecific",
-];
 
 #[derive(Debug, Drop)]
 pub enum ExportError {
     Repeated(Name),
     /// The runtime needs this name.
     Reserved(Name),
+    /// This target has no exports.
+    NotHere(Name),
 }
 
 /// What some objects import and export.
@@ -43,6 +33,9 @@ pub struct Boundary {
 impl Boundary {
     pub fn of(objects: &[Object], main_crate: &str) -> Result<Boundary, ExportError> {
         let exports = adapters::exports(objects);
+        if !HAS_EXPORTS && let Some((name, _)) = exports.first() {
+            return Err(ExportError::NotHere(name.clone()));
+        }
         let main = ItemId::root(main_crate).child("main");
 
         let is_library = !exports.is_empty() && !defines(objects, main);

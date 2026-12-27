@@ -1,0 +1,61 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it has the errors of `lib.rt`, and what `cli` says of each.
+
+//! Why a program can't be joined to its foreign code. macOS has errors of its own.
+
+use base::Name;
+use limits::MAX_IMAGE_BYTES;
+
+#[derive(Debug, Drop)]
+pub enum Error {
+    /// The image isn't an ELF executable for x86-64.
+    Malformed,
+    /// The image wasn't linked with the output of `imports`, or already holds a program.
+    NoImports,
+    /// The image was linked for a program that didn't import or export this function.
+    Lacks(Name),
+    /// The image was linked for a program that exported this function.
+    NotExported(Name),
+    /// A shared library that the image was linked with has or needs a function of this export's name.
+    Taken(Name),
+    /// The image was linked for a library and this isn't one, or the other way around.
+    OtherMain,
+    /// The image takes more than `MAX_IMAGE_BYTES`, on disk or in memory.
+    TooLarge,
+    /// The image is a shared object that may be unloaded, though threads run our code as they end.
+    MayBeUnloaded,
+}
+
+impl Error {
+    /// What to tell the user. `path` is the image's.
+    pub fn describe(&self, path: &str) -> String {
+        match self {
+            Error::Malformed => format!("{path} isn't a valid ELF executable for x86-64"),
+            Error::NoImports => format!(
+                "{path} wasn't linked with the `imports` step's output, or already holds a program"
+            ),
+            Error::Lacks(name) => format!(
+                "{path} lacks `{}`, so link it again with this program's imports",
+                name.as_str()
+            ),
+            Error::NotExported(name) => format!(
+                "{path} expects an export `{}`, so link it again with this program's imports",
+                name.as_str()
+            ),
+            Error::Taken(name) => {
+                let name = name.as_str();
+                format!(
+                    "a shared library that {path} was linked with has or needs a function `{name}`, and would call the export of that name instead, so export it under another, as with `#[unsafe(export_name = \"my_{name}\")]`"
+                )
+            }
+            Error::OtherMain => format!(
+                "exactly one of the crate and the foreign code in {path} must have a `main`, so link it again with this program's imports"
+            ),
+            Error::TooLarge => format!("{path} takes more than {} bytes", MAX_IMAGE_BYTES),
+            Error::MayBeUnloaded => format!(
+                "{path} is a shared object that has to stay loaded, so link it again with `-z nodelete`"
+            ),
+        }
+    }
+}

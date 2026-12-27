@@ -1,0 +1,36 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what macOS decides is in a file of its own.
+
+//! What macOS decides about a hosted program.
+
+use runtime::Starter;
+
+/// What the hosted runtime calls in the library.
+pub const LIBC: [&str; 8] = [
+    "exit",
+    "mprotect",
+    "pthread_create",
+    "pthread_detach",
+    "pthread_getspecific",
+    "pthread_key_create",
+    "pthread_self",
+    "pthread_setspecific",
+];
+
+/// Whether [`crate::Image`] reads the library, and doesn't only name it. macOS's loader checks that the library has
+/// what the program calls.
+pub const READS_IMAGE: bool = false;
+
+/// Who calls `_start`: the system, as it does without foreign code. Its loader sets up libSystem first.
+pub const STARTER: Starter = Starter::Linux;
+
+/// The system call by which a program ends its process.
+pub const EXIT: &str = "exit";
+
+/// Whether a program with foreign code can get a conditional verdict. macOS runs code of Apple's in every process, which
+/// only the theorem about a program without foreign code speaks of.
+pub const HAS_VERDICT: bool = false;
+
+/// Whether foreign code can call an export by its name.
+pub const HAS_EXPORTS: bool = false;

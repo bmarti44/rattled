@@ -1,14 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it is from roscopeco's port, what reads the linker's file has a file of its own, and
-// `from_linked` is new.
+// `from_linked` and `with_library` are new.
 
 //! Makes the executable of what the linker wrote.
 //!
 //! The linker lays a program out as an ELF file with three loaded segments, and its proof is about those. The Mach-O
 //! file has the same three, with the same bytes at the same distances, a page past its own headers.
 
-ghost { from Rattle.arm64_macho.specs.Linked use IsMadeOf, aligns_fit, between, get_or, loads_of, read_le };
+ghost { from Rattle.arm64_macho.specs.Linked use IsMadeOf, IsMadeWith, aligns_fit, between, get_or, loads_of, read_le };
+ghost { from Rattle.arm64_macho.specs use text_of, texts };
 
 use crate::{Image, PAGE, Placed, Segment, in_pages, write};
 
@@ -30,6 +31,23 @@ const PT_LOAD: u64 = 1;
 pub fn from_linked(program: &[u8], imports: &[&str], name: &str) -> Option<Vec<u8>>
     ensures {
         (file : List ℕ) → result ≡ Some file → IsMadeOf program.now imports.now (length name.now) file
+    }
+{
+    with_library(program, imports, None, &[], name)
+}
+
+/// The same for a program that also calls the functions `foreign` of the library at this path.
+#[total]
+pub fn with_library(
+    program: &[u8],
+    imports: &[&str],
+    library: Option<&str>,
+    foreign: &[&str],
+    name: &str,
+) -> Option<Vec<u8>>
+    ensures {
+        (file : List ℕ) → result ≡ Some file
+        → IsMadeWith program.now imports.now (text_of library) (texts foreign.now) (length name.now) file
     }
 {
     let parts = loads_of(program)?;
@@ -56,8 +74,8 @@ pub fn from_linked(program: &[u8], imports: &[&str], name: &str) -> Option<Vec<u
         variables: Segment { bytes: bytes_of(program, v)?, size: v.size },
         entry,
         imports,
-        library: None,
-        foreign: &[],
+        library,
+        foreign,
         name,
     };
     write(&image)

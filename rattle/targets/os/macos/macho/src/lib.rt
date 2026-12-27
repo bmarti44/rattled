@@ -30,7 +30,7 @@
 mod linked;
 mod sha256;
 
-pub use linked::from_linked;
+pub use linked::{from_linked, with_library};
 
 /// macOS's pages.
 pub const PAGE: u64 = 0x4000;

@@ -1,0 +1,47 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: macOS has no ELF file here.
+
+from Prim.Native.Nat use ℕ
+
+abbrev pub image-TABLE_BYTES : ℕ
+image-TABLE_BYTES = 16384
+
+abbrev pub enter-LOCALS : ℕ
+enter-LOCALS = 0
+
+abbrev pub enter-STACK : ℕ
+enter-STACK = 8
+
+abbrev pub enter-SPARE : ℕ
+enter-SPARE = 16
+
+abbrev pub enter-MAPPED : ℕ
+enter-MAPPED = 24
+
+abbrev pub enter-OWN_STACK : ℕ
+enter-OWN_STACK = 32
+
+abbrev pub enter-OPEN : ℕ
+enter-OPEN = 40
+
+abbrev pub enter-PUSHED_BYTES : ℕ
+enter-PUSHED_BYTES = 64
+
+abbrev pub enter-RECORD_PAGE : ℕ
+enter-RECORD_PAGE = 4096
+
+abbrev pub enter-PUSHED : ℕ
+enter-PUSHED = 1
+
+abbrev pub enter-STACK_ARGUMENTS : ℕ
+enter-STACK_ARGUMENTS = 192
+
+abbrev pub routines-GUARD : ℕ
+routines-GUARD = 1048576
+
+abbrev pub routines-PROT_NONE : ℕ
+routines-PROT_NONE = 0
+
+abbrev pub routines-FRAME_BYTES : ℕ
+routines-FRAME_BYTES = 56
