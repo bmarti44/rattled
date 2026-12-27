@@ -426,7 +426,7 @@ A loop's invariant goes in [`proofs/Invariants.antt`](../tests/programs/vec/app/
 
 A recursive `f` that has to end gives a size there, as `abbrev pub f-size`.
 
-That file also gives a call's ghost arguments. If the caller has parameters whose types have no lifetime or type parameter, they are a function of those. Where a call passes `Brand` for a trait with no methods, it gives that trait's members in [the same way](../compiler/proving/proof-terms/tests/examples/ghosts/proofs/Invariants.antt).
+That file also gives a call's ghost arguments. If the caller has parameters whose types have no lifetime or type parameter, they are a function of one record that holds those, as in `λ args. record { limit = args.value + 1 }`, or `λ _.` if it needs none of them. Where a call passes `Brand` for a trait with no methods, it gives that trait's members in [the same way](../compiler/proving/proof-terms/tests/examples/ghosts/proofs/Invariants.antt).
 
 Code that uses raw pointers is [proved by hand](BY_HAND.md) in separation logic, which is much more work. For now, [so is some safe code](../compiler/proving/derivation/README.md#when-you-prove-by-hand), such as [a `join` that has to end](../library/std/README.md#threads-and-locks).
 
@@ -584,7 +584,7 @@ A `&[T]` or a `Box<dyn Trait>` is a library struct of two words. `str`, `[T]` an
 
 ### Threads
 
-- A plain `Mutex` needs no proof, and may deadlock. A `Mutex<T, Leveled>` may be given a number, its level, which is a ghost argument of `Mutex::with_level`. [`Invariants.antt`](../tests/programs/counter/proofs/Invariants.antt) gives it, as in `with_level-locked-ghosts = record { level = some 0 }`. You prove that such locks are taken from the highest level to the lowest, and that each guard is dropped or unlocked. Only a program whose `main` is `#[total]` is proved free of deadlock. Such a `main` can't read or write, so its only output is its exit status.
+- A plain `Mutex` needs no proof, and may deadlock. A `Mutex<T, Leveled>` may be given a number, its level, which is a ghost argument of `Mutex::with_level`. [`Invariants.antt`](../tests/programs/counter/proofs/Invariants.antt) gives it, as in `with_level-locked-ghosts = record { level = some 0 }`. In a function with parameters it is `λ _. record { level = some 0 }`. You prove that such locks are taken from the highest level to the lowest, and that each guard is dropped or unlocked. Only a program whose `main` is `#[total]` is proved free of deadlock. Such a `main` can't read or write, so its only output is its exit status.
 - Levels help in partial and async code too. While a lock with a level is held, every call must be total, so the proof catches taking it again, or waking or dropping a `Waker` under it.
 - Dropping a `JoinHandle` detaches its thread.
 - A `Relaxed` atomic acts as an acquire or a release.

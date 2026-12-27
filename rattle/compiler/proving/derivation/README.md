@@ -1,6 +1,6 @@
 # Derivations
 
-<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`, and a function's `NAME-size-settled` takes the declarations. -->
+<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`, a function's `NAME-size-settled` takes the declarations, and what a return's goal and a closure's size are called and take. -->
 
 A derivation lists the typing rules that prove a typed body. This crate chooses one from the borrow checker's answer, and `../proof-terms` turns it into goals and a proof. A function's theorem mentions neither, so nothing here is trusted.
 
@@ -42,7 +42,7 @@ The invariants may import definitions and lemmas from any module below `proofs/L
 - A `for` that is given no measure ends by how many items it has left, and still has the goal `loop-x-smaller`, which the default tactic answers. Unless it is over `a..b`, that count is its iterator's `remaining`: `loop-x-finite` asks that it start out finite, and each turn knows that as `loop-x.is-finite`. A function that has only such loops, and needs no invariant, is left out of `Invariants.antt`. Otherwise write its record in its own definition, without `loop-x-measure`. See `../proof-terms/tests/examples/recursion/for_loops`.
 - A total recursive function needs `f-size`, which mustn't depend on a `&mut`'s last value. If computing doesn't show that, as for a generic recursive type, `Invariants.antt` says so once for the type, as `X-size-settled {𝓁} : X-size-settled-goal {𝓁} size`. The logic's `by_induction` leaves a case for each variant. A function uses the lemma of its first parameter that has one, unless it has its own `f-size-settled`, which takes the generics and the build's declarations first, and a loop's `-settled` can cite it. See `../proof-terms/tests/examples/recursion/forests`.
 - `f-size` is an `abbrev pub` in `Invariants.antt`. It takes the generics and the arguments as a clause sees them, so for `fn f(n: &u8)` it is a `RefValue ℕ → ℕ`. `given.f-size-type {𝓁}` is that type, and it takes `f`'s further levels too. Calling a method directly doesn't count as calling its impl's others.
-- A recursion through a closure needs a size for that closure too. There its value has the type `crate.closures.f-closure-1-Value`, applied to its captures' types.
+- A recursion through a closure needs a size for that closure too. There its value has the type `crate.closures.f-closure-1-Value`, applied to its captures' types. The size takes a `Unit` before that value, also where nothing is generic, and the closure's arguments after it, as in `f-closure-1-FnOnce-call_once-size _ it _ = 2 * it.depth`. See `../../../tests/programs/forks/proofs/Invariants.antt`.
 - An integer operator or an `as` has a goal, such as `overflow_add-sum`, `nonzero_div-q` or `cast-small`, named after the variable that gets its value. Arithmetic on floats has one like `not_nan_add-x`, and an index has `in_bounds-a`.
 - A checked operator, as in the dialect, has no such goal. Its statements are one step, which is named as a call of its method would be, such as `add-sum`.
 - An unsigned division by a nonzero literal has no goal, nor does a literal shift by less than a fixed width, or a literal index below an array's literal length. So an array's pattern has none, but for `as_array-rest-allowed` where a function that mustn't panic binds `rest @ ..`. A signed division always has `overflow_div`.
@@ -141,7 +141,7 @@ When an array's `&mut`s end, `end-a` is an `ItemsEnded`. That computes if the el
 
 A join or a loop that only writes through a `&mut` names what it points to, so its last value stays the same. For a `&mut [T]` that is the list of elements, with `x-keeps_length`. A statement that is proved by hand counts as changing all of each variable that it writes to.
 
-A return and a drop always add their arm, as in `returns-in-None`. Where another name repeats, the first keeps it, and the others add their arm and then a count. So editing other statements renames a goal only if it changes the goal's arm or its loop's first exit, or adds or removes an earlier step of the same name. Writing `i < n` as `n > i` does rename `loop-i`. A constant goes by its value, so changing `LIMIT` in `y > LIMIT` renames `if-y-gt100`.
+A return and a drop always add the innermost arm that they stand in. For a `match` that is its variant, as in `returns-in-None`. For an `if` it is the condition, as in `returns-then-not-is_done` under `if !is_done(x)`, also if that `if` is inside a `for` or a `match`. A name that you guessed wrong is an error that lists the open goals, so copy it from there. Where another name repeats, the first keeps it, and the others add their arm and then a count. So editing other statements renames a goal only if it changes the goal's arm or its loop's first exit, or adds or removes an earlier step of the same name. Writing `i < n` as `n > i` does rename `loop-i`. A constant goes by its value, so changing `LIMIT` in `y > LIMIT` renames `if-y-gt100`.
 
 ## A closure's inferred contract
 
