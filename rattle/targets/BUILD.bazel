@@ -17,6 +17,18 @@ choice(
     ],
 )
 
+# `target` is what the compiler being built makes programs for. `library` is the system that the code being built now
+# runs on: a compiler for macOS still runs on Linux while it is built, with Linux's `std`. Only a program that such a
+# compiler then builds takes macOS's.
+choice(
+    name = "library",
+    needs = {"macos": "target=aarch64-macos"},
+    values = [
+        "linux",
+        "macos",
+    ],
+)
+
 config_setting(
     name = "x86_64_linux",
     flag_values = {":target": "x86_64-linux"},
@@ -33,6 +45,16 @@ config_setting(
 config_setting(
     name = "macos",
     flag_values = {":target": "aarch64-macos"},
+    visibility = ["//visibility:public"],
+)
+
+# The code being built runs on macOS. It says more than `macos`, so a `select` with both takes this one.
+config_setting(
+    name = "runs_on_macos",
+    flag_values = {
+        ":library": "macos",
+        ":target": "aarch64-macos",
+    },
     visibility = ["//visibility:public"],
 )
 

@@ -1,16 +1,26 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+# Changed by the Rattled project: a value can need one of another choice.
+
 """A `--define` that takes only the listed values, so that a misspelled one doesn't build the default."""
 
 def _choice_impl(ctx):
     value = ctx.var.get(ctx.label.name, ctx.attr.values[0])
     if value not in ctx.attr.values:
         fail("--define=%s=%s is unknown. The values are: %s" % (ctx.label.name, value, ", ".join(ctx.attr.values)))
+    needed = ctx.attr.needs.get(value)
+    if needed:
+        name, _, other = needed.partition("=")
+        if ctx.var.get(name) != other:
+            fail("--define=%s=%s needs --define=%s" % (ctx.label.name, value, needed))
     return config_common.FeatureFlagInfo(value = value)
 
 choice = rule(
     doc = "Reads `--define=NAME=VALUE`, for a `config_setting`'s `flag_values`. The first value is the default.",
     implementation = _choice_impl,
-    attrs = {"values": attr.string_list(mandatory = True, allow_empty = False)},
+    attrs = {
+        "needs": attr.string_dict(doc = "The `NAME=VALUE` of another `--define` that a value can't do without."),
+        "values": attr.string_list(mandatory = True, allow_empty = False),
+    },
 )

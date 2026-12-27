@@ -71,18 +71,23 @@ def files_instead(crate, over = None, without = [], only = None):
         )
     _root(name = "root", srcs = ":src", visibility = ["//visibility:public"])
 
-def with_files_instead(attributes, arm64, macos, every_target = False):
+def with_files_instead(attributes, arm64, macos, macos_by = "target", every_target = False):
     """The crate's attributes, which take the files of one of those packages when the compiler is built for that.
 
     A Mac's processor is an ARM64 one too, so a crate that names both takes only the files of `macos` there.
+    With `macos_by = "library"` it takes those when its own code runs on macOS (../targets/BUILD.bazel). Only `std` says so.
     With `every_target` the crate's own files are for x86-64 Linux alone, and `arm64` is for ARM64 Linux alone. Then a
     target that has no package here can't be built, instead of taking another one's files.
     """
+    if macos_by not in ["target", "library"]:
+        fail("`macos_by` is %s, and can be target or library" % macos_by)
+    by_library = macos and macos_by == "library"
     chosen = {}
     if macos:
-        chosen[Label("//targets:macos")] = native.package_relative_label(macos)
+        chosen[Label("//targets:runs_on_macos" if by_library else "//targets:macos")] = native.package_relative_label(macos)
     if arm64:
-        chosen[Label("//targets:arm64_linux" if macos or every_target else "//targets:arm64")] = native.package_relative_label(arm64)
+        for setting in ["arm64_linux", "macos"] if by_library else ["arm64_linux"] if macos or every_target else ["arm64"]:
+            chosen[Label("//targets:" + setting)] = native.package_relative_label(arm64)
     if not chosen and not every_target:
         return attributes
 
