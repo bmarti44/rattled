@@ -2,12 +2,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- **What the proofs about the runtime's routines take of a loaded program,** wherever the start has claimed its stack: its
--- code, its entries, its settings and its two slots. The system gives its kernel, for the image that the place has.
+-- code, its entries, its settings and its two slots, and how a new thread's region is laid out. The system gives its kernel,
+-- for the image that the place has.
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Rattle.arm64_backed.specs.Lemmas.Backed use
     IsBacked, Place, System, build_at, cache_at, cached, code-image-has, layouts, least_size, symbols
-from Rattle.arm64_backed.specs.Lemmas.Regions use region_size_for
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
 from Rattle.assembler.specs.Follows use HasCode
@@ -15,8 +15,11 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.runtime_routines.specs.Kernel use HasKernel
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.runtime_routines.specs.Layout use region_size_for
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use has_align, locals_bounds
 from Rattle.runtime_routines.specs.Lemmas.Memory.Regions use has_regions
 from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_routines.specs.Threads use HasStarts
 from Rattle.x64_refinement.specs.Convention use reserved_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 use RattleBehavior.Behavior
@@ -24,7 +27,7 @@ from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Range, in_range
 from RattleThreads.Build use Build
 from std.Option use Option
-from std.Path use ap, refl
+from std.Path use ap, refl, ◌≡◌
 
 mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked system source mapped)
     (table : Range) (stack_limit : ℕ) (room : Range) (place : Place backed table stack_limit room) where
@@ -65,5 +68,22 @@ mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : I
   pub regions-are : reserved_stack source.program < 2 ^ 31 → HasRegions linked build
   regions-are is_small =
       has_regions mapped place.0 place.1.is_space (symbols backed table stack_limit room) build.host
-        (region_size_for place.0.stack_size (least_size source mapped)) source
-        (backed.is_part place.0 place.1.is_space) (backed.has_settings place.0 place.1.is_space) is_small refl
+        (system.region_size_for place.0.stack_size (least_size source mapped)) source
+        (backed.is_part place.0 place.1.is_space) (backed.has_settings place.0 place.1.is_space) is_small
+        (system.has_default place.0.stack_size (least_size source mapped))
+
+  -- ## A new thread's region
+
+  -- The system has to map what the code asks for.
+  pub starts-are : ((default least asked : ℕ) → system.region_size_for default least asked ≡ region_size_for default least asked)
+      → (is_small : reserved_stack source.program < 2 ^ 31)
+      → HasStarts arm64_program interface_at linked build (regions-are is_small)
+  unfolding regions-are has_regions
+  starts-are is_rule _ = record {
+    locals = (refl, omega only (locals_bounds mapped));
+    has_align = (refl, rw (has_align mapped) mapped.program.has_bounds.has_first_local.0);
+    least_region_size = refl;
+    region_size = is_rule place.0.stack_size (least_size source mapped);
+    thread_pointer_offset = refl;
+    has_descriptors = backed.has_descriptors place.0 place.1.is_space build.host build.region_size;
+  }

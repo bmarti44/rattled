@@ -1,0 +1,22 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A spawn asks Linux for no more than the budget counts,** whatever size it names for the stack.
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌^◌
+from Rattle.arm64_backed.specs.Lemmas.Regions use RegionsFit
+from Rattle.runtime_routines.specs.Layout use region_size_for
+from RattleBehavior.Budget use bytes_for
+from std.Path use refl, ◌≡◌
+
+pub regions-fit : RegionsFit region_size_for
+regions-fit _ _ _ _ covers _ fits =
+    ((omega, omega), grind_qf only (covers, fits), λ is_huge. grind_qf only (covers, fits, is_huge))
+
+-- Two sizes above 2^47, with a page beside the stack. Linux can give the first region, so the budget counts it. The second
+-- stack ends too high, so the budget counts nothing, and Linux refuses the region.
+pub counts-a-large-one : bytes_for (region_size_for 0 4096 (2 ^ 47 + 4096)) ≡ 2 ^ 47 + 8192
+counts-a-large-one = refl
+
+pub refuses-a-huge-one : bytes_for (region_size_for 0 4096 (2 ^ 48 - 4095)) ≡ 0
+refuses-a-huge-one = refl

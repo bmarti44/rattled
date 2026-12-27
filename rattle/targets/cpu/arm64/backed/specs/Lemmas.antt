@@ -5,6 +5,7 @@ pub mod OfArm64
 pub mod Backend
 pub mod SameCode
 pub mod Regions
+pub mod Descriptors
 pub mod Backed
 pub mod ByArm64
 pub mod AtPlace
