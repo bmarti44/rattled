@@ -158,14 +158,15 @@ This comes before ARM64 Linux because the port that Phase 6 brings in is further
 1. Test the ARM model harder, since every ARM proof trusts it. Run random instructions through it, and compare with a Mac's processor, GitHub's ARM machines and [Arm's own specification in Sail](https://github.com/rems-project/sail-arm).
 2. Bring in the port's model and proofs of a macOS process, in which a program calls Apple's library directly, by a table of those calls. Finish what is missing. If its proofs of loading, relocation and start-up fall short, take them from [`eugenebokhan/rattle`](https://github.com/anthropics/rattle/pull/3), where they were made for the small bootstrap compiler and with an ARM model of their own.
 3. Prove that our file writer, start-up code and calls to Apple's library provide the services that programs can see. Whatever isn't covered is refused.
-4. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
-5. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them.
+4. Prove the runtime's own routines on ARM64, such as those that map memory, wait and report a panic. Their proof for x86-64 Linux (`rattle/compiler/backend/runtime/theory`) has 17,000 lines. By our reading, more than half of them can serve every target once they stop naming x86 and Linux, so they move into a crate of their own. What macOS needs besides is written for it, by the same estimate 2,500 to 4,000 lines.
+5. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
+6. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them.
 
 **Exit test:** a proved build for Apple Silicon gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, with no hole and no unlisted axiom. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers. This is also the real test of the system adapter.
 
 ### Phase 8: Programs proved on ARM64 Linux. Release 0.5
 
-Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process (`rattle/compiler/backend/runtime/theory`, where five modules still assume x86).
+Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process. Phase 7 shares part of the routines' proof. The part that is Linux's own, its clock included, still has to hold on ARM64.
 
 The proofs also ask that every address is below 2^47, as on x86-64 Linux and macOS. ARM64 Linux usually has addresses up to 2^48, and puts a program's code and stack near the top. So until this bound is the target's own, no theorem covers an ordinary process there.
 
