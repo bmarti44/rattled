@@ -77,6 +77,9 @@ END
 refuses "goal overflow_add-n, line 4" rattle-run double.rt
 refuses "goal overflow_add-n, line 4" rattle-run --output double double.rt
 if [ -e double ]; then fails "double: it was written without a proof"; fi
+echo old > double
+refuses "goal overflow_add-n, line 4" rattle-run --output double double.rt
+if [ -e double ]; then fails "double: the program before is still there after an error"; fi
 runs 132 "" "$note
 panicked at double.rt:4:9:
 attempt to add with overflow" rattle-run --unproved double.rt
@@ -180,14 +183,28 @@ refuses "there is no file none.rt" rattle-run none.rt
 echo kept | tee other.rt other.rs other.antt > /dev/null
 cp hello.rt linked.rt
 ln linked.rt same
-for it in ./hello.rt other.rt other.rs other.antt programs; do
-  refuses "$it is a folder or has the name of a source" rattle-run --output "$it" hello.rt
+for it in ./hello.rt other.rt other.rs other.antt programs /dev/null; do
+  refuses "$it isn't an ordinary file, or has the name of a source" rattle-run --output "$it" hello.rt
 done
-refuses "same is a folder or has the name of a source" rattle-run --output same linked.rt
+refuses "same isn't an ordinary file, or has the name of a source" rattle-run --output same linked.rt
 grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
 runs 0 hello "" ./-named
+# From another file system, `mv` would copy it, and if that is killed, half of it stays.
+mkdir moves
+cat > moves/mv << 'END'
+#!/bin/bash
+[ "$(stat -c %d -- "${@: -2:1}")" = "$(stat -c %d -- "$(dirname -- "${@: -1}")")" ] || { echo "it is copied"; exit 1; }
+exec /bin/mv "$@"
+END
+chmod +x moves/mv
+other=$(mktemp -d -p /dev/shm)
+trap 'rm -rf "${other:?}"' EXIT
+if [ "$(stat -c %d "$other")" = "$(stat -c %d .)" ]; then fails "there is only one file system"; fi
+if ! TMPDIR=$other PATH=$PWD/moves:$PATH rattle-run --output moved hello.rt > out 2> err; then fails "--output, from elsewhere"; fi
+runs 0 hello "" ./moved
+if compgen -G ".rattle-run.*"; then fails "its folder is still there"; fi
 refuses "usage: rattle-run" rattle-run
 refuses "usage: rattle-run" rattle-run --output
 refuses "usage: rattle-run" rattle-run --output "" hello.rt

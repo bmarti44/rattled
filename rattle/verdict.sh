@@ -28,7 +28,7 @@ until [ -f "$module/MODULE.bazel" ] || [ "$module" = / ]; do module=$(dirname "$
 [ "$module" != / ] || module=$here
 kept=$module/build/verdicts/${package:+$package/}$name.verdict
 rm -rf "$kept"
-work=$(realpath "$(mktemp -d)")
+work=$(realpath "$(mktemp -d)") beside=
 
 # No file of options counts, nor any cache but that of downloads, whose hashes Bazel checks.
 start=("$(command -v bazelisk || echo bazel)" --ignore_all_rc_files)
@@ -48,7 +48,7 @@ end() {
   [ ! -d "$work/checker" ] || "${checker[@]}" shutdown &> /dev/null || true
   { chmod -R u+w "$work" && rm -rf "$work"; } || true
   [ $status != 0 ] || exit 0
-  rm -rf "$kept"
+  rm -rf "$kept" ${beside:+"$beside"}
   echo "NO VERDICT for $target: $why"
   exit 1
 }
@@ -334,8 +334,15 @@ of=", if the machine does what docs/THREAT_MODEL.md assumes"
   [ -z "$notes" ] || sed -n '/^note: this verdict is conditional/d; /^note: /p' "$notes"
   echo "docs/THREAT_MODEL.md says what this means, and what it trusts."
 } > "$work/kept/$program.verdict.statement"
-mkdir -p "$(dirname "$kept")"
-echo '*' > "$module/build/verdicts/.gitignore" # or the next run would find a change
 statement=$(cat "$work/kept/$program.verdict.statement")
-mv -T "$work/kept" "$kept" || refuse "another run for it ended meanwhile"
+# First a copy beside it, since only a rename within one file system is all or nothing. Without the file .gitignore, the
+# next run would find a change.
+{
+  mkdir -p "$(dirname "$kept")" &&
+    echo '*' > "$module/build/verdicts/.gitignore" &&
+    beside=$(mktemp -d "$module/build/verdicts/.new.XXXXXX") &&
+    cp -R "$work/kept" "$beside/kept"
+} || refuse "it can't be written to $module/build/verdicts"
+mv -T "$beside/kept" "$kept" || refuse "another run for it ended meanwhile"
+rmdir "$beside"
 echo "$statement"

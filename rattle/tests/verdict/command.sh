@@ -63,6 +63,10 @@ git config --unset core.autocrlf
 other=$PWD/build/verdicts/$package/classical.verdict
 refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDICT > '$other/classical.verdict.statement'"
 
+# As with a full disk.
+refused "it can't be written to" "" "chmod a-w '$PWD/build/verdicts'"
+chmod u+w build/verdicts
+
 # An ELF file names its processor at byte 18, and ARM64 is 183.
 refused "its executable isn't one for x86_64-linux" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=classical"
 
@@ -102,7 +106,20 @@ refused "$unaccepted" "does not name them: \"Postulates.digit\"" "sed -i '/^axio
 refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -i '/^axiom Prim.Axiom.lem/,/^\$/d' $list"
 refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
 refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
+
+# The folder for verdicts is on another disk. A copy to there could be cut, so the last step has to be a rename.
+other=$(mktemp -d -p /dev/shm)
+trap 'rm -rf "${other:?}"; chmod -R u+w "$work"; rm -rf "${work:?}"' EXIT
+rm -r build/verdicts
+ln -s "$other" build/verdicts
+cat > "$work/bin/mv" << 'END'
+#!/bin/bash
+[ "$(stat -c %d -- "${@: -2:1}")" = "$(stat -c %d -- "$(dirname -- "${@: -1}")")" ] || { echo "it is copied"; exit 1; }
+exec /bin/mv "$@"
+END
+chmod +x "$work/bin/mv"
 passes
+rm "$work/bin/mv" build/verdicts
 
 gives //tests/prover/axioms/digits "executable: none"
 grep -qF "Only rely on them from a program with its own verdict." "$work/output"
