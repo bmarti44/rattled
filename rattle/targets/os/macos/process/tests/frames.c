@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it also calls what protects a page, and what waits. Each call has to succeed or to
-// fail as it is meant to, and none can reach past the bound, not even to read.
+// Changed by the Rattled project: it also calls what protects a page, what waits, and what starts and ends a thread. Each
+// call has to succeed or to fail as it is meant to, and none can reach past the bound, not even to read.
 //
 // How much stack each function of libSystem that a program may call uses below SP, and whether it keeps X19 to X29 and D8
 // to D15, and the floating-point mode, as `../src/Calls.antt` and `../src/Theorem.antt`'s `frame_room_bound` say. Each
@@ -40,12 +40,41 @@ int os_sync_wake_by_address_any(void *at, size_t size, uint32_t flags);
 int os_sync_wake_by_address_all(void *at, size_t size, uint32_t flags);
 
 long measure(void *function, const long arguments[8], void *stack_top, long *changed);
+void *note_start(void *noted);
 
 #define PAGE 16384
 #define BOUND 16384
 static unsigned char *stack;  // BOUND bytes, below them a page that can't be reached, and above them one for the trampoline
 static int failures = 0;
 static long deepest = 0;
+
+static long depth(const unsigned char *sp) {
+    for (const unsigned char *at = stack; at < sp; at++) {
+        if (*at != 0xa5) return sp - at;
+    }
+    return 0;
+}
+
+// A new thread's SP and floating-point mode at its first instruction, then where its stack ends, its size, where its record and
+// its `errno` are, and that it's done
+enum { SP, MODE, TOP, SIZE, RECORD, ERRNO, DONE, NOTES };
+
+// `note_start` goes on here.
+void *rest_of_thread(long *noted) {
+    noted[TOP] = (long)pthread_get_stackaddr_np(pthread_self());
+    noted[SIZE] = pthread_get_stacksize_np(pthread_self());
+    noted[RECORD] = (long)pthread_self();
+    noted[ERRNO] = (long)&errno;
+    __atomic_store_n(&noted[DONE], 1, __ATOMIC_RELEASE);
+    return 0;
+}
+
+static void *exit_on_stack(void *unused) {
+    (void)unused;
+    long arguments[8] = {0}, changed;
+    measure((void *)pthread_exit, arguments, stack + BOUND + 32, &changed);
+    return (void *)1;  // it came back
+}
 
 static void try(const char *name, int fails, void *function, long a0, long a1, long a2, long a3, long a4, long a5, long s0,
                 long s1) {
@@ -58,10 +87,7 @@ static void try(const char *name, int fails, void *function, long a0, long a1, l
     unsigned char *sp = stack + BOUND;
     long changed = 0;
     long result = measure(function, arguments, sp + 32, &changed);
-    long used = 0;
-    for (unsigned char *at = stack; at < sp; at++) {
-        if (*at != 0xa5) { used = sp - at; break; }
-    }
+    long used = depth(sp);
     if (used > deepest) deepest = used;
     // The arguments on the stack are the function's to change, by Apple's convention, but the model says that
     // nothing at SP or above changes.
@@ -222,7 +248,7 @@ int main(void) {
     FAILS("close fails", close, -1, 0, 0, 0, 0, 0, 0, 0);
     FAILS("mmap fails", mmap, 0, 1L << 60, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0, 0, 0);
 
-    // The runtime's own, but `_exit` and the threads'.
+    // The runtime's own, but `_exit`.
     T("__error", __error, 0, 0, 0, 0, 0, 0, 0, 0);
     T("mmap", mmap, 0, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0, 0, 0);
     void *mapped = mmap(0, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -244,6 +270,48 @@ int main(void) {
     T("pthread_self", pthread_self, 0, 0, 0, 0, 0, 0, 0, 0);
     T("pthread_get_stackaddr_np", pthread_get_stackaddr_np, L(pthread_self()), 0, 0, 0, 0, 0, 0, 0);
     T("pthread_get_stacksize_np", pthread_get_stacksize_np, L(pthread_self()), 0, 0, 0, 0, 0, 0, 0);
+
+    // Threads: one that is detached while it may still run, one that has ended before, and one that macOS has no room for.
+    static long noted[2][NOTES];
+    for (int i = 0; i < 2; i++) {
+        pthread_t thread;
+        T("pthread_create", pthread_create, L(&thread), 0, L(note_start), L(noted[i]), 0, 0, 0, 0);
+        if (i == 1) {
+            while (!__atomic_load_n(&noted[i][DONE], __ATOMIC_ACQUIRE)) sched_yield();
+            usleep(100000);
+        }
+        T(i ? "pthread_detach, ended" : "pthread_detach", pthread_detach, L(thread), 0, 0, 0, 0, 0, 0, 0);
+        while (!__atomic_load_n(&noted[i][DONE], __ATOMIC_ACQUIRE)) sched_yield();
+        // The model says that 256 KiB are left below SP, and the mode is 0.
+        long left = noted[i][SP] - (noted[i][TOP] - noted[i][SIZE]);
+        int is_right = left >= 1 << 18 && noted[i][SP] <= noted[i][TOP] && noted[i][SP] % 16 == 0 && noted[i][MODE] == 0;
+        if (!is_right) failures++;
+        printf("a new thread has %ld bytes below SP and %ld above, FPCR %ld%s\n", left, noted[i][TOP] - noted[i][SP],
+               noted[i][MODE], is_right ? "" : " NOT AS THE MODEL SAYS");
+        // The record's first page is the system's, with `errno` in it or above, and the stack's own pages end below it. SP
+        // starts at most a page above those, and with 256 KiB of them left.
+        long end = noted[i][RECORD] / PAGE * PAGE;
+        int is_placed = noted[i][ERRNO] >= end && noted[i][SP] <= end + PAGE && left >= (1 << 18) + PAGE;
+        if (!is_placed) failures++;
+        printf("in its page, SP is at %ld, the record at %ld and errno at %ld; from SP's page to theirs: %ld and %ld%s\n",
+               noted[i][SP] % PAGE, noted[i][RECORD] % PAGE, noted[i][ERRNO] % PAGE, noted[i][RECORD] / PAGE - noted[i][SP] / PAGE,
+               noted[i][ERRNO] / PAGE - noted[i][SP] / PAGE, is_placed ? "" : " NOT AS THE MODEL SAYS");
+    }
+    pthread_attr_t attributes_of_thread;
+    if (pthread_attr_init(&attributes_of_thread) || pthread_attr_setstacksize(&attributes_of_thread, 1L << 47)) return 2;
+    pthread_t none;
+    T("pthread_create refused", pthread_create, L(&none), L(&attributes_of_thread), L(note_start), L(noted[0]), 0, 0, 0, 0);
+    int refused = pthread_create(&none, &attributes_of_thread, note_start, noted[0]);
+    if (refused != EAGAIN) failures++, printf("it gave %d, NOT %d\n", refused, EAGAIN);
+    // It never returns, so this one has a thread of its own.
+    memset(stack, 0xa5, BOUND);
+    pthread_t last;
+    void *result;
+    if (pthread_create(&last, 0, exit_on_stack, 0) || pthread_join(last, &result)) return 2;
+    long used = depth(stack + BOUND);
+    if (used > deepest) deepest = used;
+    if (result || !used) failures++;
+    printf("%-22s %6ld bytes%s\n", "pthread_exit", used, result ? "  IT RETURNED" : "");
 
     printf("deepest: %ld bytes, of %d allowed; %d failed\n", deepest, BOUND, failures);
     return failures != 0;
