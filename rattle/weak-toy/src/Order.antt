@@ -1,0 +1,384 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How the bounds of a thread grow, step by step.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Proofs.Landing.Facts use assigned_at, assigned_off, either_true, same_or_not, true_or_false
+from WeakToy.Basics use assigned_all, larger-is, larger-left, larger-right, larger-splits, larger-within
+from WeakToy.Code use Code, Term, combines, number, register, value_of
+from WeakToy.Trace use Does, makes, picks, reads
+from WeakToy.Weak use IsNumber, Local, Write, Writes, begins_alone, bound_of, is_own, larger, load_bound, store_bound
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, not, true, true≢false, ◌&&◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+pub bound_within : (term : Term) (bounds : ℕ → ℕ) {limit : ℕ}
+    → ((r : ℕ) → bounds r ≤ limit)
+    → bound_of term bounds ≤ limit
+bound_within (number _) _ _ = omega
+bound_within (register r) _ all = all r
+bound_within (combines _ a b) bounds all = larger-within (bound_within a bounds all) (bound_within b bounds all)
+
+pub bound_splits : (term : Term) (bounds : ℕ → ℕ) {low high : ℕ}
+    → ((r : ℕ) → bounds r ≤ low ⊎ high ≤ bounds r)
+    → bound_of term bounds ≤ low ⊎ high ≤ bound_of term bounds
+bound_splits (number _) _ _ = inl omega
+bound_splits (register r) _ all = all r
+bound_splits (combines _ a b) bounds all =
+    larger-splits (bound_of a bounds) (bound_of b bounds) (bound_splits a bounds all) (bound_splits b bounds all)
+
+-- Registers that are right below a limit give terms that are.
+pub value_agrees : (term : Term) (bounds one two : ℕ → ℕ) {limit : ℕ}
+    → ((r : ℕ) → bounds r < limit → one r ≡ two r)
+    → bound_of term bounds < limit
+    → value_of term one ≡ value_of term two
+value_agrees (number _) _ _ _ _ _ = refl
+value_agrees (register r) _ _ _ same below = same r below
+value_agrees (combines f a b) bounds one two same below =
+    let left = value_agrees a bounds one two same (omega (below, larger-left (bound_of a bounds) (bound_of b bounds))) in
+    let right =
+      value_agrees b bounds one two same (omega (below, larger-right (bound_of a bounds) (bound_of b bounds))) in
+    ap (λ x. f x (value_of b one)) left ∙ ap (f (value_of a two)) right
+
+added : (test old : Bool) → old ≡ true → cond test true old ≡ true
+added true _ _ = refl
+added false _ is_old = is_old
+
+added_parts : (test old : Bool) → cond test true old ≡ true → (test ≡ true) ⊎ (old ≡ true)
+added_parts true _ _ = inl refl
+added_parts false _ is_old = inr is_old
+
+mod _ (writes : Writes) (id : ThreadId) where
+  abbrev place_of : ℕ → ℕ
+  place_of n = (writes.numbered n).place
+
+  pub record Grows (now next : Local) : Type 0 where
+    pub acquired : now.acquired ≤ next.acquired
+    pub chosen : now.chosen ≤ next.chosen
+    pub latest : now.latest ≤ next.latest
+    pub made : (m : ℕ) → now.made m ≡ true → next.made m ≡ true
+
+  pub grows : {now next : Local} {read : ℕ} → Does writes id now read next → Grows now next
+  grows {now} (reads acquires _ place _ n _ _ _) = record {
+    acquired = larger-left _ _;
+    chosen = larger-left _ _;
+    latest = larger-left _ _;
+    made = λ _ it. it;
+  }
+  grows {now} (makes _ _ _ _ n _ _) = record {
+    acquired = omega;
+    chosen = larger-left _ _;
+    latest = larger-left _ _;
+    made = λ m. added (eqb m n) (now.made m);
+  }
+  grows (picks _ _ _ _) = record {
+    acquired = omega;
+    chosen = larger-left _ _;
+    latest = omega;
+    made = λ _ it. it;
+  }
+
+  -- What holds of a thread at any time.
+  pub record Sane (now : Local) : Type 0 where
+    pub is_number : (m : ℕ) → now.made m ≡ true → IsNumber writes m
+    pub is_mine : (m : ℕ) → now.made m ≡ true → (writes.numbered m).writer ≡ id
+    pub is_met : (m : ℕ) → now.made m ≡ true → m ≤ now.latest
+    pub is_known : (m : ℕ) → now.made m ≡ true → m ≤ now.known (place_of m)
+    pub acquired : now.acquired ≤ writes.count
+    pub chosen : now.chosen ≤ writes.count
+    pub bounds : (r : ℕ) → now.bounds r ≤ writes.count
+    pub handed : (place : ℕ) → now.handed place ≤ writes.count
+
+  pub starts_sane : (code : Code) → Sane (begins_alone code)
+  starts_sane _ = record {
+    is_number = λ _ never. absurd (false≢true never);
+    is_mine = λ _ never. absurd (false≢true never);
+    is_met = λ _ never. absurd (false≢true never);
+    is_known = λ _ never. absurd (false≢true never);
+    acquired = omega;
+    chosen = omega;
+    bounds = λ _. omega;
+    handed = λ _. omega;
+  }
+
+  cond_within : (test : Bool) {a b limit : ℕ} → a ≤ limit → b ≤ limit → cond test a b ≤ limit
+  cond_within true one _ = one
+  cond_within false _ two = two
+
+  pub stays_sane : {now next : Local} {read : ℕ} → Sane now → Does writes id now read next → Sane next
+  stays_sane {now} sane (reads acquires into place _ n value _ may) =
+      let is_low : n ≤ writes.count = elim may.gives [ inl it ↦ omega it.0 | inr it ↦ it.0.1 ] in
+      let at = value_of place now.registers in
+      let is_bound : load_bound writes id now place n ≤ writes.count =
+        larger-within (larger-within sane.acquired (bound_within place now.bounds sane.bounds))
+          (cond_within (is_own writes id n) (sane.handed at) is_low) in
+      record {
+        is_number = sane.is_number;
+        is_mine = sane.is_mine;
+        is_met = λ m it. omega (sane.is_met m it, larger-left now.latest (load_bound writes id now place n));
+        is_known = λ m it. elim (same_or_not (place_of m) at) [
+          | inl same ↦
+              subst⁻¹ (λ x. m ≤ x) (assigned_at now.known (larger (now.known at) n) same)
+                (omega (subst (λ x. m ≤ now.known x) same (sane.is_known m it), larger-left (now.known at) n))
+          | inr differs ↦
+              subst⁻¹ (λ x. m ≤ x) (assigned_off now.known (larger (now.known at) n) differs) (sane.is_known m it)
+        ];
+        acquired = larger-within sane.acquired (cond_within (acquires && not (is_own writes id n)) is_low omega);
+        chosen =
+            larger-within sane.chosen (cond_within acquires is_bound (bound_within place now.bounds sane.bounds));
+        bounds = assigned_all (λ _ x. x ≤ writes.count) now.bounds into is_bound λ r _. sane.bounds r;
+        handed = sane.handed;
+      }
+  stays_sane {now} sane (makes _ place value _ n _ may) =
+      let at = value_of place now.registers in
+      let is_place : place_of n ≡ at = ap (λ (it : Write). it.place) may.is_write in
+      let split : (m : ℕ) → cond (eqb m n) true (now.made m) ≡ true → (m ≡ n) ⊎ (now.made m ≡ true) = λ m it.
+        elim (added_parts (eqb m n) (now.made m) it) [
+          | inl same ↦ inl ((eqb-eq-true_iff m n).0 same)
+          | inr is_old ↦ inr is_old
+        ] in
+      record {
+        is_number = λ m it. elim (split m it) [
+          | inl same ↦ subst⁻¹ (IsNumber writes) same may.is_number
+          | inr is_old ↦ sane.is_number m is_old
+        ];
+        is_mine = λ m it. elim (split m it) [
+          | inl same ↦
+              ap (λ x. (writes.numbered x).writer) same ∙ ap (λ (it : Write). it.writer) may.is_write
+          | inr is_old ↦ sane.is_mine m is_old
+        ];
+        is_met = λ m it. elim (split m it) [
+          | inl same ↦ omega (same, larger-right now.latest n)
+          | inr is_old ↦ omega (sane.is_met m is_old, larger-left now.latest n)
+        ];
+        is_known = λ m it. elim (same_or_not (place_of m) at) [
+          | inl same ↦
+              subst⁻¹ (λ x. m ≤ x) (assigned_at now.known n same)
+                (elim (split m it) [
+                  | inl is_new ↦ omega is_new
+                  | inr is_old ↦
+                      omega (subst (λ x. m ≤ now.known x) same (sane.is_known m is_old), may.after_known)
+                ])
+          | inr differs ↦
+              subst⁻¹ (λ x. m ≤ x) (assigned_off now.known n differs)
+                (elim (split m it) [
+                  | inl is_new ↦ absurd (differs (ap place_of is_new ∙ is_place))
+                  | inr is_old ↦ sane.is_known m is_old
+                ])
+        ];
+        acquired = sane.acquired;
+        chosen = larger-within sane.chosen (bound_within place now.bounds sane.bounds);
+        bounds = sane.bounds;
+        handed =
+            assigned_all (λ _ x. x ≤ writes.count) now.handed at
+              (larger-within (bound_within place now.bounds sane.bounds) (bound_within value now.bounds sane.bounds))
+              λ p _. sane.handed p;
+      }
+  stays_sane {now} sane (picks test _ _ _) = record {
+    is_number = sane.is_number;
+    is_mine = sane.is_mine;
+    is_met = sane.is_met;
+    is_known = sane.is_known;
+    acquired = sane.acquired;
+    chosen = larger-within sane.chosen (bound_within test now.bounds sane.bounds);
+    bounds = sane.bounds;
+    handed = sane.handed;
+  }
+
+  -- What a step says of a write that it makes.
+  pub record IsStored (now next : Local) (n : ℕ) : Type 0 where
+    pub is_number : IsNumber writes n
+    pub above_acquired : now.acquired < n
+    pub above_known : now.known (place_of n) < n
+    pub above_handed : next.handed (place_of n) < n
+    pub same_acquired : next.acquired ≡ now.acquired
+    pub chosen : next.chosen < n
+    pub others_handed : (place : ℕ) → place ≢ place_of n → next.handed place ≡ now.handed place
+    pub others_made : (m : ℕ) → next.made m ≡ true → (now.made m ≡ true) ⊎ (m ≡ n)
+
+  pub stored : {now next : Local} {read : ℕ}
+      → Does writes id now read next
+      → (n : ℕ) → next.made n ≡ true
+      → ¬ (now.made n ≡ true)
+      → IsStored now next n
+  stored (reads _ _ _ _ _ _ _ _) _ it is_new = absurd (is_new it)
+  stored (picks _ _ _ _) _ it is_new = absurd (is_new it)
+  stored {now} (makes releases place value _ n is_code may) m it is_new =
+      let at = value_of place now.registers in
+      let is_place : place_of n ≡ at = ap (λ (it : Write). it.place) may.is_write in
+      let same : m ≡ n =
+        elim (added_parts (eqb m n) (now.made m) it) [
+          | inl same ↦ (eqb-eq-true_iff m n).0 same
+          | inr is_old ↦ absurd (is_new is_old)
+        ] in
+      subst⁻¹ (IsStored now _) same (record {
+          is_number = may.is_number;
+          above_acquired = may.after_acquired;
+          above_known = subst⁻¹ (λ x. now.known x < n) is_place may.after_known;
+          above_handed =
+              subst⁻¹ (λ x. x < n) (assigned_at now.handed (store_bound writes id now place value) is_place)
+                may.after_bound;
+          same_acquired = refl;
+          chosen = elim (larger-is now.chosen (bound_of place now.bounds)) [
+            | inl is ↦ omega (is, may.after_chosen)
+            | inr is ↦
+                omega
+                  (is, may.after_bound, larger-left (bound_of place now.bounds) (bound_of value now.bounds))
+          ];
+          others_handed = λ p differs.
+              assigned_off now.handed (store_bound writes id now place value) λ is. differs (is ∙ sym is_place);
+          others_made = λ k made. elim (added_parts (eqb k n) (now.made k) made) [
+            | inl is ↦ inr ((eqb-eq-true_iff k n).0 is)
+            | inr is_old ↦ inl is_old
+          ];
+        })
+
+  -- Either the step leaves what the thread's last store to the place depends on, or it makes one there.
+  pub handed_or_stored : {now next : Local} {read : ℕ}
+      → Does writes id now read next
+      → Sane now
+      → (place : ℕ)
+      → (next.handed place ≡ now.handed place)
+        ⊎ ((n : ℕ) × (next.made n ≡ true) × ¬ (now.made n ≡ true) × (place_of n ≡ place))
+  handed_or_stored (reads _ _ _ _ _ _ _ _) _ _ = inl refl
+  handed_or_stored (picks _ _ _ _) _ _ = inl refl
+  handed_or_stored {now} (makes _ place value _ n _ may) sane other =
+      let is_place : place_of n ≡ value_of place now.registers = ap (λ (it : Write). it.place) may.is_write in
+      elim (same_or_not other (value_of place now.registers)) [
+        | inr differs ↦ inl (assigned_off now.handed (store_bound writes id now place value) differs)
+        | inl same ↦ inr (n,
+            ap (λ test. cond test true (now.made n)) ((eqb-eq-true_iff n n).1 refl),
+            (λ made.
+              let below = subst (λ x. n ≤ now.known x) is_place (sane.is_known n made) in
+              omega (below, may.after_known)),
+            is_place ∙ sym same)
+      ]
+
+  -- Below `limit`, a thread's bounds are all acquired, or not below it.
+  pub record IsSorted (limit : ℕ) (now : Local) : Type 0 where
+    pub bounds : (r : ℕ) → now.bounds r ≤ now.acquired ⊎ limit ≤ now.bounds r
+    pub handed : (place : ℕ) → now.handed place ≤ now.acquired ⊎ limit ≤ now.handed place
+    pub chosen : now.chosen ≤ now.acquired
+
+  pub starts_sorted : (limit : ℕ) (code : Code) → IsSorted limit (begins_alone code)
+  starts_sorted _ _ = record { bounds = λ _. inl omega; handed = λ _. inl omega; chosen = omega; }
+
+  raised : {a b limit x : ℕ} → a ≤ b → x ≤ a ⊎ limit ≤ x → x ≤ b ⊎ limit ≤ x
+  raised grows (inl it) = inl (omega (it, grows))
+  raised _ (inr it) = inr it
+
+  pub stays_sorted : {limit : ℕ} {now next : Local} {read : ℕ}
+      → IsSorted limit now
+      → Does writes id now read next
+      → next.acquired < limit
+      → next.chosen < limit
+      -- It doesn't read another's write early, unless that is late.
+      → ((next.acquired < read) → next.chosen < read → read < limit → is_own writes id read ≡ false → ⊥)
+      → IsSorted limit next × (is_own writes id read ≡ false → read ≤ next.acquired ⊎ limit ≤ read)
+  stays_sorted {limit} {now} sorted (picks test _ _ _) _ chosen _ =
+      (record {
+          bounds = sorted.bounds;
+          handed = sorted.handed;
+          chosen = larger-within sorted.chosen
+              (elim (bound_splits test now.bounds sorted.bounds) [
+                | inl low ↦ low
+                | inr high ↦ absurd (omega (high, chosen, larger-right now.chosen (bound_of test now.bounds)))
+              ]);
+        }, λ _. inl omega)
+  stays_sorted {limit} {now} sorted (makes _ place value _ n _ may) _ chosen _ =
+      let at_place = bound_splits place now.bounds sorted.bounds in
+      (record {
+          bounds = sorted.bounds;
+          handed =
+              assigned_all (λ _ x. x ≤ now.acquired ⊎ limit ≤ x) now.handed (value_of place now.registers)
+                (larger-splits (bound_of place now.bounds) (bound_of value now.bounds) at_place
+                  (bound_splits value now.bounds sorted.bounds))
+                λ p _. sorted.handed p;
+          chosen = larger-within sorted.chosen
+              (elim at_place [
+                | inl low ↦ low
+                | inr high ↦ absurd (omega (high, chosen, larger-right now.chosen (bound_of place now.bounds)))
+              ]);
+        }, λ _. inl omega)
+  stays_sorted {limit} {now} {next} {read} sorted (reads acquires into place _ _ _ _ _) _ chosen early =
+      let at_place = bound_splits place now.bounds sorted.bounds in
+      let own_part = sorted.handed (value_of place now.registers) in
+      let bound = load_bound writes id now place read in
+      let base = larger now.acquired (bound_of place now.bounds) in
+      let last = cond (is_own writes id read) (now.handed (value_of place now.registers)) read in
+      let grown : now.acquired ≤ next.acquired = larger-left _ _ in
+      let place_is_low : bound_of place now.bounds ≤ now.acquired =
+        elim at_place [
+          | inl low ↦ low
+          | inr high ↦
+              absurd (omega (high, chosen,
+                larger-right now.chosen (cond acquires bound (bound_of place now.bounds)),
+                chosen_has acquires (bound_of place now.bounds) bound
+                  (omega (larger-left base last, larger-right now.acquired (bound_of place now.bounds)))))
+        ] in
+      let base_is_low : base ≤ now.acquired = larger-within omega place_is_low in
+      let is_late : is_own writes id read ≡ false → read ≤ next.acquired ⊎ limit ≤ read = λ others.
+        late acquires (is_own writes id read) others chosen early base_is_low place_is_low sorted.chosen in
+      let is_split : bound ≤ next.acquired ⊎ limit ≤ bound =
+        larger-splits base last (inl (omega (base_is_low, grown)))
+          (last_splits (is_own writes id read) (now.handed (value_of place now.registers)) read
+            (raised grown own_part) is_late) in
+      (record {
+          bounds =
+              assigned_all (λ _ x. x ≤ next.acquired ⊎ limit ≤ x) now.bounds into is_split
+                λ r _. raised grown (sorted.bounds r);
+          handed = λ p. raised grown (sorted.handed p);
+          chosen = larger-within (omega (sorted.chosen, grown))
+              (chosen_is_low acquires bound (bound_of place now.bounds)
+                (omega (place_is_low, grown)) is_split
+                (omega (chosen, larger-right now.chosen (cond acquires bound (bound_of place now.bounds)))));
+        }, is_late)
+    where
+      chosen_has : (test : Bool) (b full : ℕ) → b ≤ full → b ≤ cond test full b
+      chosen_has true _ _ it = it
+      chosen_has false _ _ _ = omega
+
+      last_splits : (own : Bool) (handed read : ℕ) {low high : ℕ}
+          → handed ≤ low ⊎ high ≤ handed
+          → (own ≡ false → read ≤ low ⊎ high ≤ read)
+          → cond own handed read ≤ low ⊎ high ≤ cond own handed read
+      last_splits true _ _ it _ = it
+      last_splits false _ _ _ it = it refl
+
+      chosen_is_low : (test : Bool) (full b : ℕ) {low high : ℕ}
+          → b ≤ low
+          → full ≤ low ⊎ high ≤ full
+          → cond test full b < high
+          → cond test full b ≤ low
+      chosen_is_low true _ _ _ (inl it) _ = it
+      chosen_is_low true _ _ _ (inr high) below = absurd (omega (high, below))
+      chosen_is_low false _ _ it _ _ = it
+
+      late : (acquires own : Bool) {limit read acquired chosen b full : ℕ}
+          → own ≡ false
+          → larger chosen (cond acquires full b) < limit
+          → (larger acquired (cond (acquires && not own) read 0) < read
+              → larger chosen (cond acquires full b) < read
+              → read < limit
+              → own ≡ false
+              → ⊥)
+          → larger acquired b ≤ acquired
+          → b ≤ acquired
+          → chosen ≤ acquired
+          → read ≤ larger acquired (cond (acquires && not own) read 0) ⊎ limit ≤ read
+      late _ true never _ _ _ _ _ = absurd (true≢false never)
+      late true false {read} {acquired} _ _ _ _ _ _ = inl (larger-right acquired read)
+      late false false {limit} {read} {acquired} {chosen} {b} _ _ early _ low is_chosen =
+          let here : (read ≤ larger acquired 0) ⊎ (limit ≤ read) ⊎ ((larger acquired 0 < read) × read < limit) =
+            omega in
+          elim here [
+            | inl it ↦ inl it
+            | inr (inl it) ↦ inr it
+            | inr (inr it) ↦
+                absurd (early it.0
+                  (omega (larger-within is_chosen low, larger-left acquired 0, it.0)) it.1 refl)
+          ]

@@ -5,11 +5,12 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from RattleThreads.Buffers use assigned
+from RattleThreads.Proofs.Landing.Facts use eqb_differs, eqb_same, same_or_not
 from WeakToy.Weak use larger
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst⁻¹, ◌≡◌
 
 pub larger-left : (a b : ℕ) → a ≤ larger a b
 unfolding larger
@@ -27,22 +28,55 @@ larger-is a b = by_test (leb a b)
     by_test true = inr refl
     by_test false = inl refl
 
-pub larger-below : {a b limit : ℕ} → a < limit → b < limit → larger a b < limit
-larger-below {a} {b} first second = elim (larger-is a b) [ inl is ↦ omega (first, is) | inr is ↦ omega (second, is) ]
-
 pub larger-within : {a b limit : ℕ} → a ≤ limit → b ≤ limit → larger a b ≤ limit
 larger-within {a} {b} first second = elim (larger-is a b) [ inl is ↦ omega (first, is) | inr is ↦ omega (second, is) ]
 
+-- Each number is at most `low` or at least `high`, and so is the larger one.
+pub larger-splits : {low high : ℕ} (a b : ℕ)
+    → a ≤ low ⊎ high ≤ a
+    → b ≤ low ⊎ high ≤ b
+    → larger a b ≤ low ⊎ high ≤ larger a b
+larger-splits a b one two = elim (larger-is a b) [
+  | inl is ↦ elim one [ inl it ↦ inl (omega (it, is)) | inr it ↦ inr (omega (it, is)) ]
+  | inr is ↦ elim two [ inl it ↦ inl (omega (it, is)) | inr it ↦ inr (omega (it, is)) ]
+]
+
 -- What holds of the new entry and of all old ones holds of all.
-pub assigned_all : {A : Type 0} (P : ℕ → A → Type 0) (table : ℕ → A) (id : ℕ) (new : A)
+pub assigned_all : {A : Type 0} (P : ℕ → A → Type 0) (table : ℕ → A) (id : ℕ) {new : A}
     → P id new
     → ((other : ℕ) → other ≢ id → P other (table other))
     → (other : ℕ) → P other (assigned table id new other)
-assigned_all P table id new here elsewhere other =
-    let cases : (other ≡ id) ⊎ (other ≢ id) = grind in
-    elim cases [
-      | inl same ↦
-        std.Path.subst⁻¹ (λ it. P it (assigned table id new it)) same
-          (std.Path.subst⁻¹ (λ test. P id (cond test new (table id))) (std.Path.refl-eqb id) here)
-      | inr apart ↦ ?elsewhere
-    ]
+assigned_all P table id {new} here elsewhere other = elim (same_or_not other id) [
+  | inl same ↦
+      subst⁻¹ (λ test. P other (cond test new (table other))) (eqb_same same)
+        (subst⁻¹ (λ it. P it new) same here)
+  | inr differs ↦
+      subst⁻¹ (λ test. P other (cond test new (table other))) (eqb_differs differs) (elsewhere other differs)
+]
+
+pub assigned_both : {A B : Type 0} (P : ℕ → A → B → Type 0) (as : ℕ → A) (bs : ℕ → B) (id : ℕ) {a : A} {b : B}
+    → P id a b
+    → ((other : ℕ) → other ≢ id → P other (as other) (bs other))
+    → (other : ℕ) → P other (assigned as id a other) (assigned bs id b other)
+assigned_both P as bs id {a} {b} here elsewhere other = elim (same_or_not other id) [
+  | inl same ↦
+      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other))) (eqb_same same)
+        (subst⁻¹ (λ it. P it a b) same here)
+  | inr differs ↦
+      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other))) (eqb_differs differs)
+        (elsewhere other differs)
+]
+
+pub assigned_three : {A B C : Type 0} (P : ℕ → A → B → C → Type 0)
+    (as : ℕ → A) (bs : ℕ → B) (cs : ℕ → C) (id : ℕ) {a : A} {b : B} {c : C}
+    → P id a b c
+    → ((other : ℕ) → other ≢ id → P other (as other) (bs other) (cs other))
+    → (other : ℕ) → P other (assigned as id a other) (assigned bs id b other) (assigned cs id c other)
+assigned_three P as bs cs id {a} {b} {c} here elsewhere other = elim (same_or_not other id) [
+  | inl same ↦
+      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other)) (cond test c (cs other)))
+        (eqb_same same) (subst⁻¹ (λ it. P it a b c) same here)
+  | inr differs ↦
+      subst⁻¹ (λ test. P other (cond test a (as other)) (cond test b (bs other)) (cond test c (cs other)))
+        (eqb_differs differs) (elsewhere other differs)
+]

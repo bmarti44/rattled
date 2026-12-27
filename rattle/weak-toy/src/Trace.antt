@@ -1,0 +1,100 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A thread's run on `Weak` as a table: where it stands before each step, and which write each step reads.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Proofs.Landing.Facts use same_or_not
+from WeakToy.Code use Code, Term, chooses, loads, stores
+from WeakToy.Weak use
+    Local, MayMake, MayRead, Moves, Runs, Writes, after_choice, after_load, after_store, begins_alone,
+    begun, chooses_by, further, loads_from, stores_as
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+mod _ (writes : Writes) (id : ThreadId) where
+  -- The number is that of the write that a load reads, and 0 for the others.
+  pub data Does (now : Local) : ℕ → Local → Type 0 where
+    reads : (acquires : Bool) (into : ℕ) (place : Term) (rest : Code) (n value : ℕ)
+        → now.code ≡ loads acquires into place rest
+        → MayRead writes id now place n value
+        → Does now n (after_load writes id now acquires into place rest n value)
+    makes : (releases : Bool) (place value : Term) (rest : Code) (n : ℕ)
+        → now.code ≡ stores releases place value rest
+        → MayMake writes id now releases place value n
+        → Does now 0 (after_store writes id now place value rest n)
+    picks : (test : Term) (if_zero otherwise : Code)
+        → now.code ≡ chooses test if_zero otherwise
+        → Does now 0 (after_choice writes id now test if_zero otherwise)
+
+  pub record Trace : Type 0 where
+    pub first : Local
+    pub len : ℕ
+    pub at : ℕ → Local
+    pub read : ℕ → ℕ
+    pub starts : at 0 ≡ first
+    pub does : (i : ℕ) → i < len → Does (at i) (read i) (at (suc i))
+
+  does_as_move : {now next : Local} → Moves writes id now next → (n : ℕ) × Does now n next
+  does_as_move (loads_from acquires into place rest n value is_code may) =
+      (n, reads acquires into place rest n value is_code may)
+  does_as_move (stores_as releases place value rest n is_code may) =
+      (0, makes releases place value rest n is_code may)
+  does_as_move (chooses_by test if_zero otherwise is_code) = (0, picks test if_zero otherwise is_code)
+
+  does_equals : {now next now' next' : Local} {n n' : ℕ}
+      → now' ≡ now
+      → n' ≡ n
+      → next' ≡ next
+      → Does now n next
+      → Does now' n' next'
+  does_equals {now} {next} {now'} {n} one two three it =
+      subst⁻¹ (λ (x : ℕ). Does now' x _) two
+        (subst⁻¹ (λ (x : Local). Does now' n x) three (subst⁻¹ (λ (x : Local). Does x n next) one it))
+
+  extended : (t : Trace) {next : Local} {n : ℕ} → Does (t.at t.len) n next → Trace
+  extended t {next} {n} did = record {
+    first = t.first;
+    len = suc t.len;
+    at = λ i. cond (leb i t.len) (t.at i) next;
+    read = λ i. cond (eqb i t.len) n (t.read i);
+    starts = ap (λ test. cond test (t.at 0) next) ((leb-eq-true_iff 0 t.len).1 omega) ∙ t.starts;
+    does = λ i below. elim (same_or_not i t.len) [
+      | inl same ↦
+          does_equals
+            (ap (λ test. cond test (t.at i) next) ((leb-eq-true_iff i t.len).1 (omega same)) ∙ ap t.at same)
+            (ap (λ test. cond test n (t.read i)) ((eqb-eq-true_iff i t.len).1 same))
+            (ap (λ test. cond test (t.at (suc i)) next)
+              ((leb-eq-false_iff (suc i) t.len).1 (omega same)))
+            did
+      | inr differs ↦
+          does_equals
+            (ap (λ test. cond test (t.at i) next) ((leb-eq-true_iff i t.len).1 (omega below)))
+            (ap (λ test. cond test n (t.read i)) ((eqb-eq-false_iff i t.len).1 differs))
+            (ap (λ test. cond test (t.at (suc i)) next)
+              ((leb-eq-true_iff (suc i) t.len).1 (omega (below, differs))))
+            (t.does i (omega (below, differs)))
+    ];
+  }
+
+  pub trace_of : {first last : Local}
+      → Runs writes id first last
+      → (t : Trace) × (t.first ≡ first) × (t.at t.len ≡ last)
+  unfolding extended
+  trace_of {first} begun = (
+      record {
+        first = first;
+        len = 0;
+        at = λ _. first;
+        read = λ _. 0;
+        starts = refl;
+        does = λ i never. absurd (omega never);
+      }, refl, refl)
+  trace_of {last} (further runs move) =
+      let (t, is_first, is_last) = trace_of runs in
+      let (n, did) = does_as_move move in
+      (extended t (subst⁻¹ (λ (x : Local). Does x n last) is_last did), is_first,
+        ap (λ test. cond test (t.at (suc t.len)) last) ((leb-eq-false_iff (suc t.len) t.len).1 omega))
