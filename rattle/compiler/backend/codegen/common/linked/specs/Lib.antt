@@ -6,5 +6,6 @@ pub mod Objects
 pub mod Foreign
 pub mod Program
 pub mod Statics
+pub mod Calls
 pub mod Fills
 pub mod Lemmas

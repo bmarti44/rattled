@@ -12,6 +12,7 @@ test_suite(
         "//compiler/backend/abi/ffi/adapters:adapters_test",
         "//compiler/backend/abi/ffi/foreign:foreign_test",
         "//compiler/backend/abi/ffi/hosted:hosted_test",
+        "//compiler/backend/codegen/common/linked:linked_test",
         "//compiler/backend/codegen:codegen_test",
         "//compiler/backend/link:link_test",
         "//compiler/backend/runtime:runtime_test",

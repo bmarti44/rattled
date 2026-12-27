@@ -7,6 +7,7 @@
 from Prim.Native.Nat use ℕ
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.types use unit-Named as Named
+from Rattle.linked.specs.Calls use the_calls
 from Rattle.mir.specs.Items use function_of, impl_of, static_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
@@ -15,7 +16,6 @@ from RattleDenotation.Program use Program
 from RattleGuarantees.Crates use CrateCode, link
 from RattleLanguage.Limits use CompilationConfig
 use RattleLanguage.Syntax as Mir
-from RattleLinux.SystemCalls use linux_calls
 from RattleTarget.Target use the_target
 from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
@@ -61,4 +61,4 @@ code_of it = record {
 }
 
 abbrev pub program_of : CompilationConfig → List CrateCode → Program
-program_of limits = link the_target limits linux_calls
+program_of limits = link the_target limits the_calls
