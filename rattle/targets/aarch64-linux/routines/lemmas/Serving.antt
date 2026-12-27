@@ -10,7 +10,6 @@ from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_linux_routines.specs.Built use Own
 from Rattle.linux_kernel.specs.Answers use HasPieces
-from Rattle.linux_kernel.specs.Lemmas.Answering use one-thread
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, has_words, then
 from Rattle.arm64_theory.specs.Lemmas.Follows use are_words
@@ -23,8 +22,7 @@ from Rattle.assembler.specs.Machine use Core, load, set_register
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
-from Rattle.linux_kernel.specs.Kernel use
-    Piece, Resumes, ResumesFrom, call, keeps, linux_kernel, service_of, service_of_call, size_of
+from Rattle.linux_kernel.specs.Kernel use Piece, Resumes, ResumesFrom, call, keeps, service_of_call, size_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use finds-overflow, finds-panic, is-map
 from Rattle.linux_kernel.specs.Lemmas.Laying use on-map
 from Rattle.linux_kernel.specs.Lemmas.Unrunnable use no-piece-runs
@@ -39,7 +37,7 @@ from RattleBehavior.Behavior use exited, overflowed, panicked
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use range
-from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Options use only_if
 from RattleLinux.Translation use may_lend
 from RattleTarget.Target use page_size
 from RattleThreads.Kernel use
@@ -369,18 +367,3 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kern
     overflows = λ s at_pc.
         pieces.at_trap s overflowed (ap (pieces_in image) at_pc ∙ finds-overflow _ has_overflow is_aligned);
   }
-
--- With one thread.
-mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {kernel : Kernel (processor_of arm64_program abi)}
-    (is_linux : kernel ≡ linux_kernel image (pieces_in image)) where
-  pub finds-service : (s : Registers) (piece : Piece) → pieces_in image s.pc ≡ some piece
-      → kernel.service_at s ≡ service_of image piece s
-  finds-service s piece is =
-      ap (λ (own : Kernel (processor_of arm64_program abi)). own.service_at s) is_linux
-      ∙ ap (λ found. bind found (λ piece. service_of image piece s)) is
-
-  abbrev pub linux_has_kernel :
-      HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
-      → linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0
-      → HasKernel arm64_program abi kernel image linked
-  linux_has_kernel = kernel_by {linked = linked} (one-thread is_linux)

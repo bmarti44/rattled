@@ -41,7 +41,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | Field of `IsLinked` | By | Lemma | macOS |
 |---|---|---|---|
 | `implements` | the backend | `IsBacked.implements`, from `arm64_implements` | same |
-| `stubs` | `routines`, `linux_routines` | The shared `does_map`, `does_unmap`, `does_remap` and `does_report` over `linux_has_kernel` of `routines`. Wait and wake: `Futexes` of `linux_routines`. Calls and exit: `routines`. The whole: `has-stubs` | same frame |
+| `stubs` | `routines`, `linux_routines` | The shared `does_map`, `does_unmap`, `does_remap` and `does_report` over `kernel_by` of `routines`. Wait and wake: `Futexes` of `linux_routines`. Calls and exit: `routines`. The whole: `has-stubs` | same frame |
 | `is_laid_out`, `region_fits` | shared | `is_laid_out`, `regions-fit`, with `Fits` | same |
 | `is_x86`, `same_calls` | the backend | `IsBacked.is_for_target`, `has_calls` | same |
 | `ignores_refusals` | `linux_routines` | `rows_ignore_trace` | same but for the table |
@@ -53,7 +53,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `is_new`, `is_ready`, `no_stores`, `has_no_stack`, `none_leaving` | `program` | By the definition of `first_with` | same |
 | `has_bytes` | trusted | `Starts.holds_bytes` | same |
 | `has_code`, `code_is_fixed`, `writable_is_loaded` | `program` | From `holds`, `image_is_loaded`, `is_writable` | same |
-| `requests_are_not_run` | `kernel` | `requests-are-not-run`, with `is-map` | same frame |
+| `requests_are_not_run` | `kernel` | `no-piece-runs`, with `is-map` | same frame |
 | `placement`, `statics`, `is_initial` | `loaded`, `runtime_routines` | `has_first_memory` over the process's own `mapped_of`, as x86-64 has it. macOS invents an image, and needs a bound on the strings for it. Here the strings stay where Linux put them | no |
 | `prepares` | `start` | The strings: `keeps_first_stack` and `finds_strings`, with `has_strings` of `loaded`. The claim: `linux_routines`. The pointers and tables: `Prepared.antt` of `arm64_backed` | same frame |
 
@@ -68,7 +68,7 @@ What the shared proof takes (`CanPrepare`):
 | Field | By | From what | A real case that meets it |
 |---|---|---|---|
 | `follows` | theory | `arm64_follows` | any program |
-| `answers`: 99, 97, 14, 13 | `answers-start` | `linux_has_kernel` gives the record, and `MeansHere` of each of the four is proved beside it | the start makes all four |
+| `answers`: 99, 97, 14, 13 | `answers-start` | `kernel_by` gives the record, and `MeansHere` of each of the four is proved beside it | the start makes all four |
 | `has_code`, `holds_image`, `image_is_fixed` | `backed` | `IsBacked`, `IsGiven.holds`, `image_is_loaded` | the text and constants that Linux mapped |
 | `start` | `routines` | The runtime's contract, as `arm64_linux_routines` takes the routines from it. Its two first words by `keeps_first_stack` | `_start` in our file |
 | `is_at` | `start`, `process` | `Starts.pc` is the file's entry, and `keeps_first_stack` leaves the processor 8 bytes on | the same |
@@ -90,7 +90,7 @@ What it asks back once the claim has succeeded (`CanFinish`, `IsFinal`), and wha
 | `holds_image` after the tables | shared | `makes_tables` keeps it | |
 | `placement`, `statics`, `is_initial`, `is_first` | shared | `has_first_memory`, `statics_are_held` | |
 | `loaded` | shared | `is_loaded` | |
-| `begins` | shared, `routines` | `main_begins`, `calls_main` over `linux_has_kernel` | `main` starts with its stack |
+| `begins` | shared, `routines` | `main_begins`, `calls_main` over `kernel_by` | `main` starts with its stack |
 
 ## The relation: `Matches` and `Agrees`
 

@@ -12,12 +12,10 @@ from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Steps use behind_none, word_of
-from Rattle.assembler.specs.Running use Abi
-from Rattle.linux_kernel.specs.Kernel use IsMapOf, IsThere, Piece, Pieces, call, linux_kernel, service_of, trap, words_of
+from Rattle.linux_kernel.specs.Kernel use IsMapOf, IsThere, Piece, Pieces, call, trap, words_of
 from Rattle.runtime.specs.Kernel use number_in, same
 from RattleBehavior.Behavior use Status, overflowed, panicked
 from RattleFunction.Processor use Cpu, Image, Rights
-from RattleLanguage.Options use bind
 from native.Bool use eqb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true
@@ -122,12 +120,3 @@ no-piece-runs {image = image} pieces is_map rights cpu may = no-piece (pieces cp
         let there : IsThere image cpu.registers.pc it = is_map cpu.registers.pc it is in
         let (_, so, has) = first-word (words_of it) there.has_words (begins-so it) there.is_word in
         absurd (may-not-run {image = image} {rights = rights} {cpu = cpu} so has may)
-
--- **As the machine with threads asks for it at its start.**
-pub requests-are-not-run : {abi : Abi arm64_program} {image : Image} (pieces : Pieces) → IsMapOf image pieces
-    → (rights : Rights) (cpu : Cpu Registers)
-    → arm64_program.MayRun image rights cpu
-    → (linux_kernel {abi = abi} image pieces).service_at cpu.registers ≡ none
-requests-are-not-run {image = image} pieces is_map rights cpu may =
-    ap (λ found. bind found (λ piece. service_of image piece cpu.registers))
-      (no-piece-runs {image = image} pieces is_map rights cpu may)

@@ -20,3 +20,4 @@ pub mod Deriving
 pub mod Passing
 pub mod Cloning
 pub mod Answering
+pub mod Images

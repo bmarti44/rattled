@@ -1,0 +1,40 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the proof about the runtime's start takes of a kernel for ARM64 Linux, whether it starts threads or not. Nothing here is
+-- trusted.
+--
+-- The start fills in pointers and settings, so the image of a build at a place has more bytes than the first one. Its code is
+-- the same, and by that alone a kernel finds the runtime's pieces.
+
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Answers use HasPieces
+from Rattle.linux_kernel.specs.Kernel use linux_kernel
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use threads_kernel
+from RattleFunction.Processor use Image
+from RattleThreads.Kernel use Kernel
+from RattleThreads.Machine use code_bytes
+from std.Path use ◌≡◌
+
+abbrev pub KernelFor : Type 1
+KernelFor = (abi : Abi arm64_program) → Image → Kernel (processor_of arm64_program abi)
+
+-- With one thread, and with more.
+abbrev pub alone : KernelFor
+alone abi image = linux_kernel {abi = abi} image (pieces_in image)
+
+abbrev pub together : KernelFor
+together abi image = threads_kernel {abi = abi} image (pieces_in image)
+
+-- The same kernel for routines with other tables, as `with_pages` has it. No kernel looks at those.
+abbrev pub moved : {from to : Abi arm64_program} → Kernel (processor_of arm64_program from) → Kernel (processor_of arm64_program to)
+moved kernel = record { service_at = kernel.service_at; Resumes = kernel.Resumes; Forks = kernel.Forks }
+
+pub record ServesImages (kernel : KernelFor) : Type 1 where
+  pub first : (abi : Abi arm64_program) (image : Image) → HasPieces {abi = abi} image (kernel abi image)
+  -- And in any other image with the same code.
+  pub later : (from to : Abi arm64_program) (old new : Image)
+      → code_bytes new ≡ code_bytes old
+      → HasPieces {abi = to} new (moved {from = from} {to = to} (kernel from old))

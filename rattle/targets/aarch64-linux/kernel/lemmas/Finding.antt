@@ -236,7 +236,7 @@ mod _ {image : Image} where
 -- ## The code decides the kernel
 
 mod _ {old new : Image} (same_code : code_bytes new ≡ code_bytes old) where
-  same-service : (piece : Piece) (s : Registers) → service_of new piece s ≡ service_of old piece s
+  pub same-service : (piece : Piece) (s : Registers) → service_of new piece s ≡ service_of old piece s
   same-service (call number) s = ap (λ code. service_by code number s) same_code
   same-service (trap _) _ = refl
 

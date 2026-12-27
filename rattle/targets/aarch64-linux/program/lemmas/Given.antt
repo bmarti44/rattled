@@ -6,7 +6,7 @@
 from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Process
 from LinuxProcess.Proofs.Stack use lowest_probe, room
-from Prim.Native.Nat use suc, ℕ
+from Prim.Native.Nat use ℕ
 from Rattle.arm64_backed.specs.Lemmas.Backed use
     IsBacked, are-linked, base_abi, base_host, layouts, source_with, symbols
 from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_there, fits_there, linux, program_there, source_there
@@ -18,14 +18,11 @@ from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linked.specs.Calls use is_served, may_spawn
-from Rattle.linux_join.specs.Runs use first_with
 from Rattle.linux_join.specs.Theorem use IsGiven
-from Rattle.linux_kernel.specs.Lemmas.Finding use is-map
-from Rattle.linux_kernel.specs.Lemmas.Unrunnable use requests-are-not-run
-from Rattle.linux_kernel.specs.Map use pieces_in
-from Rattle.linux_program.specs.Lemmas.Memory use has-memory
+from Rattle.linux_kernel.specs.Lemmas.Images use serves-alone
+from Rattle.linux_program.specs.Lemmas.Started use is-start
 from Rattle.linux_program.specs.Lemmas.Stubbed use stubs-there
-from Rattle.linux_start.specs.Lemmas.Prepared use is-most, prepares
+from Rattle.linux_start.specs.Lemmas.Prepared use is-most
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.runtime.specs.Launch use max_stack
 use RattleBehavior.Behavior
@@ -36,13 +33,11 @@ from RattleInstances.Calls use CallOnly
 from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range
-from RattleThreads.Machine use Host, Task
-from RattleThreads.Start use IsNew, IsStart, Layouts, no_pages
-from native.Bool use eqb
-from std.Bool use cond, false
+from RattleThreads.Machine use Host
+from RattleThreads.Start use Layouts, no_pages
 from std.List use List
 from std.Option use Option
-from std.Path use ap, refl, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
@@ -75,40 +70,6 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   abbrev symbol_for : Routine → Option Symbol
   symbol_for = symbols backs no_pages p.stack_limit.0 free
 
-  is-new : IsNew (first_with {abi = abi} p.registers p.bytes)
-  is-new = record {
-    one_task = refl;
-    no_others = λ n.
-        let is_later : eqb (suc n) 0 ≡ false = grind_qf in
-        ap (λ test. cond test (Task.ready p.registers) Task.absent) is_later;
-    no_other_stores = λ _. refl;
-    no_trace = refl;
-    is_running = refl;
-    asks_nothing = λ _. refl;
-  }
-
-  is-start : IsSafe (declaring source instances) → IsStart host places (first_with p.registers p.bytes)
-  is-start safe =
-      let (placement, statics, is_initial) = has-memory it starts loaded safe in
-      record {
-        registers = p.registers;
-        is_new = is-new;
-        is_ready = refl;
-        no_stores = refl;
-        has_no_stack = refl;
-        none_leaving = λ _. refl;
-        has_bytes = starts.holds_bytes;
-        has_code = λ address n found. ((holds own symbol_for).has_byte address n (grind_qf only found)).0;
-        code_is_fixed = λ address has. image-is-loaded own symbol_for address (grind_qf only has);
-        writable_is_loaded = λ address writable. (is-writable own address writable).0;
-        requests_are_not_run =
-            requests-are-not-run {abi = abi} {image = host.image} (pieces_in host.image) (is-map {image = host.image});
-        placement = placement;
-        statics = statics;
-        is_initial = is_initial;
-        prepares = prepares it starts loaded safe;
-      }
-
   pub given-there : CallOnly is_served may_spawn given.program.functions
       → given.program.foreign ≡ no_foreign_code
       → IsSafe (declaring source instances)
@@ -130,5 +91,5 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     are_linked =
         are-linked backs no_pages p.stack_limit.0 free (fits_there it starts loaded)
           (stubs-there it asks has_no_foreign starts loaded p.stack_limit.0 free);
-    is_start = is-start safe;
+    is_start = is-start serves-alone it starts loaded safe;
   }

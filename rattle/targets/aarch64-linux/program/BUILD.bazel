@@ -31,6 +31,7 @@ rattle_library(
         "//compiler/backend/codegen",
         "//compiler/backend/codegen/common/linked",
         "//compiler/backend/codegen/common/statics:static_linking",
+        "//compiler/backend/object",
         "//compiler/backend/passes/prune/executable:pruned",
         "//compiler/backend/runtime",
         "//compiler/backend/runtime/routines:runtime_routines",
