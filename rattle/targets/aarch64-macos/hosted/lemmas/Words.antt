@@ -11,7 +11,7 @@ from Arm64.State use Registers, reg, with_pc
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip
 from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, can_use, then
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_allowed, then
 from Rattle.assembler.specs.Follows use Runs
 from Rattle.macos_hosted.specs.Lemmas.Calling use left
 from Rattle.macos_hosted.specs.Lemmas.Memory use richer-load8
@@ -67,7 +67,7 @@ pub data Stores (room : ℕ) : List ℕ → List (ℕ × ℕ) → Type 0 where
   no_store : Stores room [] []
   and_store : {word offset r : ℕ} {words : List ℕ} {slots : List (ℕ × ℕ)}
       → decode word ≡ some (store_at offset r)
-      → can_use (store_at offset r) ≡ true
+      → is_allowed (store_at offset r) ≡ true
       → eqb r 31 ≡ false
       → offset + 8 ≤ room
       → Stores room words slots
@@ -134,7 +134,7 @@ pub data Loads (room : ℕ) : List ℕ → List (ℕ × ℕ) → Type 0 where
   no_load : Loads room [] []
   and_load : {word offset r : ℕ} {words : List ℕ} {slots : List (ℕ × ℕ)}
       → decode word ≡ some (load_at offset r)
-      → can_use (load_at offset r) ≡ true
+      → is_allowed (load_at offset r) ≡ true
       → offset + 8 ≤ room
       → Loads room words slots
       → Loads room (word ∷ words) ((offset, r) ∷ slots)
@@ -191,7 +191,7 @@ pub data Moves : List ℕ → List (ℕ × ℕ) → Type 0 where
   no_move : Moves [] []
   and_move : {word d m : ℕ} {words : List ℕ} {pairs : List (ℕ × ℕ)}
       → decode word ≡ some (move_to d m)
-      → can_use (move_to d m) ≡ true
+      → is_allowed (move_to d m) ≡ true
       → eqb m 31 ≡ false
       → Moves words pairs
       → Moves (word ∷ words) ((d, m) ∷ pairs)

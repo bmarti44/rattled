@@ -3,16 +3,16 @@
 
 -- Running a sequence of words, and what is known between two of them.
 
-from Arm64.Decode use Instr, decode, ldapur, richer
-from Arm64.Execute use access_of, execute, holds, is_predictable
+from Arm64.Decode use Instr, casal, decode, dmb_ish, ldapur, richer
+from Arm64.Execute use access_of, execute, holds, is_predictable, wrap
 from Arm64.Richer use load_acquire
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Arm64.Traps use base_of, has_stack, names, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, cpu_of, is_in_build,
-    is_ordered, machine_of
-from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
+    HasWord, IsNext, IsNextStep, IsInOrder, KeepsOrder, MayAccessInOrder, acquires, arm64_program, behind, cpu_of,
+    has_barrier, is_in_build, is_ordered, machine_of, past
+from Rattle.arm64_theory.specs.Lemmas.Decoding use is_full_barrier, number-lt
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
 from Rattle.assembler.specs.Lemmas.Appends use split_text
@@ -26,11 +26,11 @@ from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights, atomic, plain
 from RattleLanguage.Bytes use Range
-from native.Bool use eqb
+from native.Bool use eqb, leb
 from native.List use get_or, length, length-append
-from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -77,7 +77,7 @@ has_words image linked (word ∷ rest) address code text (and_word is_word are_w
       (has_words image linked rest (address + 4) code
         (subst (λ n. HasText linked.text (address + n) (code_bytes rest)) size others) are_words)
 
-some_same : {a b : ℕ} → some a ≡ some b → a ≡ b
+some_same : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
 some_same same = cc only same
 
 same_word : {image : Image} {address a b : ℕ}
@@ -120,12 +120,12 @@ pub ordered_by : (image : Image) (rights : Rights) {made : Processor.Access} (re
 ordered_by image (plain _ _) {made} registers i _ is_ordered_so = by_access made is_ordered_so
   where
     also_acquires : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → acquires i ≡ true
-    also_acquires (richer (load_acquire _ _ _)) so = so
+    also_acquires (richer (load_acquire log t _)) so = (both_are {a = leb log 3} {b = not (eqb t 31)} so).1
     also_acquires (ldapur _ t _ _) so = (both_are {a = ORDERS_LOADS} {b = not (eqb t 31)} so).1
     also_acquires _ never = absurd (cc only never)
 
     by_access : (made : Processor.Access) → is_ordered made i ≡ true → KeepsOrder image registers i made
-    by_access (Processor.reads place) so = inr (inl (also_acquires i {place = place} so))
+    by_access (Processor.reads place) so = inr (inl (inl (also_acquires i {place = place} so)))
     by_access (Processor.writes _) _ = tt
     by_access (Processor.updates _) _ = tt
 ordered_by _ (atomic only) _ i allowed is_ordered_so = subst (λ it. is_ordered it i ≡ true) allowed.0 is_ordered_so
@@ -155,8 +155,18 @@ pub on : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {no
 on goes = advances goes.0 goes.1
 
 -- What the chip asks of an instruction, wherever it runs.
+abbrev pub is_allowed : Instr → Bool
+is_allowed i = is_in_build i && (is_predictable i && not (names 18 i))
+
+-- Whether it is a step of a program's code by itself. `CASAL` may have its barrier before it, and `DMB ISH` a `CASAL`
+-- behind it.
+abbrev pub is_single : Instr → Bool
+is_single (casal _ _ _ _) = not ORDERS_LOADS
+is_single dmb_ish = false
+is_single _ = true
+
 abbrev pub can_use : Instr → Bool
-can_use i = is_in_build i && (is_predictable i && not (names 18 i))
+can_use i = is_single i && is_allowed i
 
 pub is_below_x18 : {n : ℕ} → n < 18 → eqb n 18 ≡ false
 is_below_x18 is_low = grind_qf only is_low
@@ -169,11 +179,110 @@ both_hold {a = true} {b = false} _ = (refl, refl)
 both_hold {a = true} {b = true} never = absurd (cc only never)
 both_hold {a = false} never = absurd (cc only never)
 
-mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
-    (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
-    (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
-  pub is_next : IsNext image now.registers i
-  is_next =
+is_off : (b : Bool) → not b ≡ true → b ≡ false
+is_off true never = absurd (cc only never)
+is_off false _ = refl
+
+has_none : (i : Instr) → is_single i ≡ true → has_barrier i ≡ false
+has_none (casal _ _ _ _) single = is_off ORDERS_LOADS single
+has_none _ _ = refl
+
+-- In a build with plain loads no instruction has one.
+pub no_barrier : (i : Instr) → ORDERS_LOADS ≡ false → has_barrier i ≡ false
+no_barrier (casal _ _ _ _) plainly = plainly
+no_barrier _ _ = refl
+
+-- Where the instruction itself runs from.
+pub past_none : (i : Instr) (registers : Registers) → has_barrier i ≡ false → past i registers ≡ registers
+past_none i registers none_there =
+    ap (λ has. cond has (with_pc (wrap (registers.pc + 4)) registers) registers) none_there
+
+pub past_barrier : (i : Instr) (registers : Registers)
+    → has_barrier i ≡ true
+    → past i registers ≡ with_pc (wrap (registers.pc + 4)) registers
+past_barrier i registers has_one =
+    ap (λ has. cond has (with_pc (wrap (registers.pc + 4)) registers) registers) has_one
+
+pub behind_none : (i : Instr) (now : Cpu Registers) → has_barrier i ≡ false → behind i now ≡ now
+behind_none i now none_there =
+    ap (λ registers. record { registers = registers; bytes = now.bytes }) (past_none i now.registers none_there)
+
+-- An instruction with no barrier of its own is the one at PC.
+pub at_itself : {image : Image} {registers : Registers} {i : Instr}
+    → IsNextStep image registers i
+    → has_barrier i ≡ false
+    → IsNext image registers i
+at_itself {image} {registers} {i} it none_there =
+    subst (λ at. IsNext image at i) (past_none i registers none_there) it.itself
+
+-- One with a barrier is the one behind it.
+pub at_barrier : {image : Image} {registers : Registers} {i : Instr}
+    → IsNextStep image registers i
+    → has_barrier i ≡ true
+    → IsNext image (with_pc (wrap (registers.pc + 4)) registers) i
+at_barrier {image} {registers} {i} it has_one =
+    subst (λ at. IsNext image at i) (past_barrier i registers has_one) it.itself
+
+-- The word at PC is a barrier's, or the instruction's own.
+pub word_of : {image : Image} {registers : Registers} {i : Instr} {word : ℕ}
+    → IsNextStep image registers i
+    → HasWord image registers.pc word
+    → (decode word ≡ some dmb_ish) ⊎ ((has_barrier i ≡ false) × (decode word ≡ some i))
+word_of {i = i} {word} it here = by_barrier (has_barrier i) refl
+  where
+    by_barrier : (has : Bool) → has_barrier i ≡ has
+        → (decode word ≡ some dmb_ish) ⊎ ((has_barrier i ≡ false) × (decode word ≡ some i))
+    by_barrier false none_there =
+        let itself = at_itself it none_there in
+        inr (none_there, ap decode (same_word here itself.has_word) ∙ itself.means)
+    by_barrier true has_one = inl (ap decode (same_word here (it.barrier has_one)) ∙ is_full_barrier)
+
+-- One word has one instruction.
+pub same_next : {image : Image} {registers : Registers} {i j : Instr}
+    → IsNext image registers i
+    → IsNext image registers j
+    → i ≡ j
+same_next one other =
+    some_same (sym one.means ∙ ap decode (same_word one.has_word other.has_word) ∙ other.means)
+
+-- Only one step starts here.
+pub same_step : {image : Image} {registers : Registers} {i j : Instr}
+    → IsNextStep image registers i
+    → IsNextStep image registers j
+    → i ≡ j
+same_step {image} {registers} {i} {j} one other = by_barrier (has_barrier i) (has_barrier j) refl refl
+  where
+    -- At a barrier the instruction behind it starts, so the barrier isn't a step by itself.
+    apart : {a b : Instr} → (it : IsNextStep image registers a) → (alone : IsNextStep image registers b)
+        → has_barrier a ≡ true
+        → has_barrier b ≡ false
+        → ⊥
+    apart {a} {b} it alone has_one none_there =
+        let itself = at_itself alone none_there in
+        let is_barrier : b ≡ dmb_ish = some_same (
+          sym itself.means ∙ ap decode (same_word itself.has_word (it.barrier has_one)) ∙ is_full_barrier) in
+        let next = at_barrier it has_one in
+        false≢true (sym (alone.is_alone is_barrier next.word a next.has_word next.means) ∙ has_one)
+
+    by_barrier : (a b : Bool) → has_barrier i ≡ a → has_barrier j ≡ b → i ≡ j
+    by_barrier true true mine others = same_next (at_barrier one mine) (at_barrier other others)
+    by_barrier false false mine others = same_next (at_itself one mine) (at_itself other others)
+    by_barrier true false mine others = absurd (apart one other mine others)
+    by_barrier false true mine others = absurd (apart other one others mine)
+
+-- So a program's step goes one way.
+pub one_step : {image : Image} {now after : Cpu Registers} {i j : Instr}
+    → IsNextStep image now.registers i
+    → IsNextStep image now.registers j
+    → after ≡ cpu_of (execute j (machine_of (behind j now)))
+    → after ≡ cpu_of (execute i (machine_of (behind i now)))
+one_step {now = now} next went same =
+    same ∙ ap (λ it. cpu_of (execute it (machine_of (behind it now)))) (same_step went next)
+
+mod _ {image : Image} {registers : Registers} {i : Instr} {word : ℕ}
+    (has_word : HasWord image registers.pc word) (is_aligned : registers.pc % 4 ≡ 0) (means : decode word ≡ some i) where
+  pub is_next : is_allowed i ≡ true → IsNext image registers i
+  is_next is_usable =
       let (is_here, others) = both_are {a = is_in_build i} {b = is_predictable i && not (names 18 i)} is_usable in
       record {
         word = word;
@@ -185,19 +294,38 @@ mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word 
         is_in_build = is_here;
       }
 
+  pub is_next_step : can_use i ≡ true → IsNextStep image registers i
+  is_next_step is_usable =
+      let (single, allowed) = both_are {a = is_single i} {b = is_allowed i} is_usable in
+      let none_there = has_none i single in
+      record {
+        itself = subst⁻¹ (λ at. IsNext image at i) (past_none i registers none_there) (is_next allowed);
+        barrier = λ has_one. absurd (false≢true (sym none_there ∙ has_one));
+        is_alone = λ same _ _ _ _. absurd (false≢true (sym (ap is_single same) ∙ single));
+      }
+
+mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
+    (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
+    (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
+  runs_itself : behind i now ≡ now
+  runs_itself = behind_none i now (has_none i (both_are {a = is_single i} {b = is_allowed i} is_usable).0)
+
   pub goes_one_way : (after : Cpu Registers)
       → arm64_program.Step image rights now after
       → after ≡ cpu_of (execute i (machine_of now))
   goes_one_way after (other, next, same) =
-      let same_instr : other ≡ i =
-        cc only (next.means, means, ap decode (same_word next.has_word has_word)) in
-      same ∙ ap (λ it. cpu_of (execute it (machine_of now))) same_instr
+      one_step {now = now} (is_next_step has_word is_aligned means is_usable) next same
+        ∙ ap (λ cpu. cpu_of (execute i (machine_of cpu))) runs_itself
 
   pub may_run :
       (execute i (machine_of now)).registers.sp ≡ now.registers.sp
       → MayAccessInOrder image rights i now.registers (access_of i now.registers)
       → arm64_program.MayRun image rights now
-  may_run keeps_sp allowed = (i, is_next, keeps_sp, allowed)
+  may_run keeps_sp allowed =
+      (i, is_next_step has_word is_aligned means is_usable,
+        subst⁻¹ (λ (cpu : Cpu Registers). (execute i (machine_of cpu)).registers.sp ≡ now.registers.sp) runs_itself keeps_sp,
+        subst⁻¹ (λ (cpu : Cpu Registers). MayAccessInOrder image rights i cpu.registers (access_of i cpu.registers))
+          runs_itself allowed)
 
   -- The first step of a few.
   pub first_step : {Then : Cpu Registers → Type 0}

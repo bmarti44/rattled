@@ -353,7 +353,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
         (λ i. is_built i && leaves_x18 i) refl
         (rw (same_count w, same) allowed,
           rw (divides, is_no_stack n {is_aligned = eqb (now.registers.sp % 16) 0} (omega only numbers.1)) refl,
-          inr (inl isn't_zero))
+          inr (inl (inl isn't_zero)))
         (rest _ (has_loaded w t _ address same sizes.1 old) left)
 
   -- The six words, which look at the base's lowest bits.

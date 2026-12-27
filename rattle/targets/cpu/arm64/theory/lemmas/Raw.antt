@@ -4,17 +4,20 @@
 -- The processor itself, for the runtime's own words, and how a program's runs are runs of it that keep the stack pointer.
 
 from Arm64.Decode use Instr, decode
-from Arm64.Execute use Access, access_of, execute, is_predictable
-from Arm64.State use Registers
-from Prim.Native.Nat use ℕ, ◌%◌
+from Arm64.Execute use Access, access_of, execute, wrap
+from Arm64.State use Registers, with_pc
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, MayAccess, MayAccessInOrder, arm64_chip, arm64_program, cpu_of, machine_of
-from Rattle.arm64_theory.specs.Lemmas.Steps use can_use, goes_one_way, is_next
+    HasWord, IsNext, IsNextStep, MayAccess, MayAccessInOrder, arm64_chip, arm64_program, behind, cpu_of, has_barrier,
+    machine_of, past
+from Rattle.arm64_theory.specs.Lemmas.Decoding use is_full_barrier
+from Rattle.arm64_theory.specs.Lemmas.Steps use
+    at_barrier, at_itself, behind_none, is_allowed, is_next, past_barrier, same_next
 from Rattle.assembler.specs.Follows use Runs, advances, arrives
 from RattleFunction.Processor use Cpu, Image, Rights, atomic, plain
-from std.Bool use true
+from std.Bool use Bool, false, true
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- It runs, and takes at least one step.
 abbrev pub Goes : (image : Image) → Rights → (Then : Cpu Registers → Type 0) → Cpu Registers → Type 0
@@ -27,24 +30,24 @@ pub on : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {no
     → Runs arm64_chip image rights Then now
 on goes = advances goes.0 goes.1
 
+pub next_one : {image : Image} {rights : Rights} {now after : Cpu Registers} {i : Instr} (next : IsNext image now.registers i)
+    → arm64_chip.Step image rights now after
+    → after ≡ cpu_of (execute i (machine_of now))
+next_one {now = now} next (_, other, same) =
+    same ∙ ap (λ it. cpu_of (execute it (machine_of now))) (same_next other next)
+
 mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
     (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
-    (means : decode word ≡ some i) (is_usable : can_use i ≡ true) where
+    (means : decode word ≡ some i) (is_usable : is_allowed i ≡ true) where
   -- The first step of a few.
   pub first_step : {Then : Cpu Registers → Type 0}
       → MayAccess rights i now.registers (access_of i now.registers)
       → Runs arm64_chip image rights Then (cpu_of (execute i (machine_of now)))
       → Goes image rights Then now
-  first_step {Then} allowed rest = ((i, is_next {rights = rights} {now = now} has_word is_aligned means is_usable, allowed), λ after went.
-      subst⁻¹ (Runs arm64_chip image rights Then)
-        (goes_one_way {rights = rights} {now = now} has_word is_aligned means is_usable after went) rest)
-
-next_one : {image : Image} {rights : Rights} {now after : Cpu Registers} {i : Instr} (next : IsNext image now.registers i)
-    → arm64_chip.Step image rights now after
-    → after ≡ cpu_of (execute i (machine_of now))
-next_one {rights = rights} {now} {after} {i} next went =
-    let is_usable : can_use i ≡ true = rw (next.is_in_build, next.is_predictable, next.leaves_x18) refl in
-    goes_one_way {rights = rights} {now = now} next.has_word next.is_aligned next.means is_usable after went
+  first_step {Then} allowed rest =
+      let next = is_next has_word is_aligned means is_usable in
+      ((i, next, allowed), λ after went.
+        subst⁻¹ (Runs arm64_chip image rights Then) (next_one {rights = rights} {now = now} next went) rest)
 
 -- Code whose loads keep their order asks for more than the processor does.
 without_order : (image : Image) (rights : Rights) (i : Instr) (registers : Registers) (made : Option Access)
@@ -54,12 +57,46 @@ without_order _ _ _ _ none allowed = allowed
 without_order _ (plain _ _) _ _ (some _) allowed = (allowed.0, allowed.1, tt)
 without_order _ (atomic _) _ _ (some _) allowed = allowed
 
-pub keeps_sp : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers} (sp : ℕ)
-    → Runs arm64_program image rights Then now
+-- A program's step as the processor's: one, or two if a barrier is part of it.
+steps_so : {image : Image} {readable writable : ℕ → Bool} {Last : Cpu Registers → Type 0} {now : Cpu Registers} {i : Instr}
+    → (has : Bool) → has_barrier i ≡ has
+    → IsNextStep image now.registers i
+    → MayAccess (plain readable writable) i (past i now.registers) (access_of i (past i now.registers))
+    → ((after : Cpu Registers)
+        → after ≡ cpu_of (execute i (machine_of (behind i now)))
+        → Runs arm64_chip image (plain readable writable) Last after)
+    → Runs arm64_chip image (plain readable writable) Last now
+steps_so {readable = readable} {writable} {now = now} {i} false none_there next may goes_on =
+    let rights = plain readable writable in
+    let here = behind_none i now none_there in
+    let itself = at_itself next none_there in
+    advances
+      (i, itself, subst (λ (cpu : Cpu Registers). MayAccess rights i cpu.registers (access_of i cpu.registers)) here may)
+      λ after went.
+        goes_on after (next_one {rights = rights} {now = now} itself went
+          ∙ sym (ap (λ cpu. cpu_of (execute i (machine_of cpu))) here))
+steps_so {readable = readable} {writable} {now = now} {i} true has_one next may goes_on =
+    let rights = plain readable writable in
+    let itself = at_barrier next has_one in
+    let moved : Cpu Registers =
+        record { registers = with_pc (wrap (now.registers.pc + 4)) now.registers; bytes = now.bytes } in
+    let here = past_barrier i now.registers has_one in
+    let is_aligned : now.registers.pc % 4 ≡ 0 = omega only itself.is_aligned in
+    on (first_step {rights = rights} {now = now} (next.barrier has_one) is_aligned is_full_barrier refl tt (
+      advances (i, itself, subst (λ registers. MayAccess rights i registers (access_of i registers)) here may)
+        λ after went.
+          goes_on after (next_one {rights = rights} {now = moved} itself went
+            ∙ sym (ap (λ registers. cpu_of (execute i (record { registers = registers; bytes = now.bytes }))) here))))
+
+-- Only for plain rights, since the processor may not run a barrier by itself under those for one atomic access.
+pub keeps_sp : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} {now : Cpu Registers} (sp : ℕ)
+    → Runs arm64_program image (plain readable writable) Then now
     → now.registers.sp ≡ sp
-    → Runs arm64_chip image rights (λ after. Then after × (after.registers.sp ≡ sp)) now
+    → Runs arm64_chip image (plain readable writable) (λ after. Then after × (after.registers.sp ≡ sp)) now
 keeps_sp sp (arrives there) same = arrives (there, same)
-keeps_sp {image} {rights} {now = now} sp (advances (i, next, keeps, allowed) rest) same =
-    advances (i, next, without_order image rights i now.registers _ allowed) λ after went.
-      keeps_sp sp (rest after went)
-        (ap (λ (cpu : Cpu Registers). cpu.registers.sp) (next_one {rights = rights} {now = now} next went) ∙ keeps ∙ same)
+keeps_sp {image} {readable} {writable} {now = now} sp (advances (i, next, keeps, allowed) rest) same =
+    steps_so {now = now} (has_barrier i) refl next
+      (without_order image (plain readable writable) i (past i now.registers) _ allowed)
+      λ after is_after.
+        keeps_sp sp (rest after (i, next, is_after))
+          (ap (λ (cpu : Cpu Registers). cpu.registers.sp) is_after ∙ keeps ∙ same)

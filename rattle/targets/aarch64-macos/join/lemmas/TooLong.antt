@@ -6,7 +6,7 @@
 
 from MacosProcess.Process use Activity, Process, SIGTRAP, overflow_word, signalled, with_activity
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌
-from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Chip use HasWord, past
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
 from Rattle.macos_join.specs.Lemmas.Beside use Beside, Stands, goes-inside
@@ -117,7 +117,7 @@ mod _ (source : Source) where
       code_is_fixed = λ address found. grind_qf only found;
       writable_is_loaded = λ _ never. absurd (false≢true never);
       requests_are_not_run = λ _ cpu may_run.
-          absurd (in-nothing (cpu.registers.pc + 0) (may_run.1.has_word.is_code 0 omega));
+          absurd (in-nothing ((past may_run.0 cpu.registers).pc + 0) (may_run.1.itself.has_word.is_code 0 omega));
       placement = placement;
       statics = statics;
       is_initial = is_initial;

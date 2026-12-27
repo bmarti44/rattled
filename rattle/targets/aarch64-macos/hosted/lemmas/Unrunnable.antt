@@ -5,16 +5,16 @@
 -- to choose whether to run a word or to take it for a request, as `requests_are_not_run` asks.
 --
 -- The first word of a block, a row, `exits` and the claim moves SP, which no instruction of the program's does. A trap's
--- word is no instruction at all.
+-- word is no instruction at all. Neither is the barrier with which a step may start.
 
-from Arm64.Decode use Index, Instr, Size, decode
+from Arm64.Decode use Index, Instr, Size, decode, dmb_ish
 from Arm64.Execute use execute
 from Arm64.State use Registers
 from MacosProcess.Process use overflow_word, panic_word
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, machine_of
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, behind_none, word_of
 from Rattle.assembler.specs.Assembler use Label, Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Running use Abi
@@ -31,6 +31,7 @@ from RattleFunction.Processor use Cpu, Image, Rights
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Options use bind
 from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -71,22 +72,28 @@ claim-word = refl
 mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
   moves-sp : {word : ℕ} (i : Instr)
       → decode word ≡ some i
+      → (dmb_ish ≡ i → ⊥)
       → ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp → ⊥)
       → HasWord image cpu.registers.pc word
       → arm64_program.MayRun image rights cpu
       → ⊥
-  moves-sp {word} i means moves has may =
-      let (j, next, keeps, _) = may in
-      let same : j ≡ i = some-injective _ _ (sym next.means ∙ ap decode (one-word next.has_word has) ∙ means) in
-      moves (subst (λ (k : Instr). (execute k (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same keeps)
+  moves-sp i means isn't_barrier moves has (j, next, keeps, _) = elim (word_of next has) [
+    | inl barrier ↦ isn't_barrier (some-injective _ _ (sym barrier ∙ means))
+    | inr (none_there, found) ↦
+      let same : j ≡ i = some-injective _ _ (sym found ∙ means) in
+      moves (subst (λ (k : Instr). (execute k (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same
+        (subst (λ (at : Cpu Registers). (execute j (machine_of at)).registers.sp ≡ cpu.registers.sp)
+          (behind_none j cpu none_there) keeps))
+  ]
 
   is-none : {word : ℕ} → decode word ≡ none
       → HasWord image cpu.registers.pc word
       → arm64_program.MayRun image rights cpu
       → ⊥
-  is-none unknown has may =
-      let (j, next, _, _) = may in
-      none-ne-some j (sym unknown ∙ ap decode (one-word has next.has_word) ∙ next.means)
+  is-none unknown has (j, next, _, _) = elim (word_of next has) [
+    | inl barrier ↦ none-ne-some dmb_ish (sym unknown ∙ barrier)
+    | inr (_, means) ↦ none-ne-some j (sym unknown ∙ means)
+  ]
 
   pub may-not-run : {piece : Piece} {word : ℕ}
       → StartsWith piece word
@@ -94,11 +101,13 @@ mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
       → arm64_program.MayRun image rights cpu
       → ⊥
   may-not-run (StartsWith.block _) =
-      moves-sp (Instr.str Size.bits64 Index.pre 2 31 384) block-word (λ same. omega same)
-  may-not-run StartsWith.row = moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ same. omega same)
-  may-not-run StartsWith.exits = moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ same. omega same)
+      moves-sp (Instr.str Size.bits64 Index.pre 2 31 384) block-word (λ never. cc only never) (λ same. omega same)
+  may-not-run StartsWith.row =
+      moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ never. cc only never) (λ same. omega same)
+  may-not-run StartsWith.exits =
+      moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ never. cc only never) (λ same. omega same)
   may-not-run (StartsWith.claim _) =
-      moves-sp (Instr.str Size.bits64 Index.pre 16 31 496) claim-word (λ same. omega same)
+      moves-sp (Instr.str Size.bits64 Index.pre 16 31 496) claim-word (λ never. cc only never) (λ same. omega same)
   may-not-run StartsWith.panics = is-none panic-unknown
   may-not-run StartsWith.overflows = is-none overflow-unknown
 

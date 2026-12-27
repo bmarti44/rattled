@@ -1,19 +1,20 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it is in a folder for all of ARM64's systems, and what our chip asks of an access has more
--- parts than its rights.
+-- Changed by the Rattled project: it is in a folder for all of ARM64's systems, what our chip asks of an access has more
+-- parts than its rights, and a step of a program's code may start at a barrier.
 
 -- An instruction of the program as the machine with threads runs it: one action, which is its read, its write or both, and
 -- the registers that the model's `execute` leaves. It does the same under any rights and from any bytes that hold what it
 -- read, as `MayRetire` asks.
 
-from Arm64.Decode use Instr, decode
-from Arm64.Execute use Access, access_of, set_bytes, set_registers, next_pc
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, execute, set_bytes, set_registers, next_pc
 from Arm64.State use Registers, with_pc
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccessInOrder, arm64_program, wanted
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.arm64_theory.specs.Chip use IsNextStep, MayAccessInOrder, arm64_program, cpu_of, machine_of, past, wanted
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, reaches, set_bytes-outside
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at, same-reads, same-writes
+from Rattle.arm64_theory.specs.Lemmas.Steps use same_step
 from Rattle.assembler.specs.Follows use AllPass, Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
 from RattleFunction.Processor use Image, Rights, atomic, plain
@@ -26,7 +27,7 @@ from native.Bool use leb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, false≢true
 from std.List use [], ◌∷◌
 from std.Option use Option, none, some, some-injective
-from std.Path use ap, fun_ext, refl, subst, sym, ◌≡◌, ◌∙◌
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌≡◌, ◌∙◌
 
 -- What the chip allows has its bytes in the rights.
 pub allows-of : (image : Image) (rights : Rights) (i : Instr) (s : Registers) (made : Option Access)
@@ -65,22 +66,6 @@ written-of none read f a = refl
 written-of (some (Access.reads _ _)) read f a = refl
 written-of (some (Access.writes _ _)) read f a = refl
 written-of (some (Access.updates _ _)) read f a = refl
-
--- The image's word at an address is one.
-pub same-word : {image : Image} {address w w' : ℕ}
-    → HasWord image address w → HasWord image address w' → w ≡ w'
-same-word {image} {address} {w} {w'} one other =
-    let at = λ (i : ℕ) (small : i < 4). some-injective _ _ (sym (one.byte i small) ∙ other.byte i small) in
-    let b0 : w / 256 ^ 0 % 256 ≡ w' / 256 ^ 0 % 256 = at 0 omega in
-    let b1 : w / 256 ^ 1 % 256 ≡ w' / 256 ^ 1 % 256 = at 1 omega in
-    let b2 : w / 256 ^ 2 % 256 ≡ w' / 256 ^ 2 % 256 = at 2 omega in
-    let b3 : w / 256 ^ 3 % 256 ≡ w' / 256 ^ 3 % 256 = at 3 omega in
-    omega (b0, b1, b2, b3, one.is_word, other.is_word)
-
-pub same-instruction : {image : Image} {s : Registers} {i j : Instr}
-    → IsNext image s i → IsNext image s j → i ≡ j
-same-instruction one other =
-    some-injective _ _ (sym one.means ∙ ap decode (same-word one.has_word other.has_word) ∙ other.means)
 
 -- ## What the rights permit
 
@@ -134,26 +119,32 @@ pub unwritten : (i : Instr) (s : Registers) (bytes : ℕ → ℕ) (a : ℕ) → 
     → set_bytes i s bytes a ≡ bytes a
 unwritten i s bytes a outside = set_bytes-outside i s bytes a outside
 
+-- `at` is where the instruction itself runs from: behind its barrier, if it takes one along.
 pub may-retire : {abi : Abi arm64_program} (host : Executable (processor_of arm64_program abi)) (stable : ℕ → Bool)
-    (i : Instr) (start : Registers) (b : ℕ → ℕ)
-    → IsNext host.image start i
-    → MayRetire host stable start [] (action_of i start b) (with_pc (next_pc i start) (set_registers i b start))
-may-retire {abi} host stable i start b next rights bytes alone =
+    (i : Instr) (start at : Registers) (b : ℕ → ℕ)
+    → IsNextStep host.image start i
+    → past i start ≡ at
+    → MayRetire host stable start [] (action_of i at b) (with_pc (next_pc i at) (set_registers i b at))
+may-retire {abi} host stable i start at b next runs_at rights bytes alone =
     let j = alone.may_run.0 in
-    let same : j ≡ i = same-instruction alone.may_run.1 next in
-    let allows : Allows rights (wanted (access_of i start)) =
-        subst (λ k. Allows rights (wanted (access_of k start))) same
-          (allows-of host.image rights j start _ alone.may_run.3) in
-    let act = action_of i start b in
-    (permits-of rights (access_of i start) b (set_bytes i start b) allows,
+    let same : j ≡ i = same_step alone.may_run.1 next in
+    let allows : Allows rights (wanted (access_of i at)) =
+        subst (λ s. Allows rights (wanted (access_of i s))) runs_at
+          (subst (λ k. Allows rights (wanted (access_of k (past k start)))) same
+            (allows-of host.image rights j (past j start) _ alone.may_run.3)) in
+    let act = action_of i at b in
+    (permits-of rights (access_of i at) b (set_bytes i at b) allows,
       λ replays.
-        let agree : (c : ℕ) → reads_at (access_of i start) c ≡ true → b c ≡ bytes c = λ c inside.
-            sym (replays.0 c (b c) (read-of (access_of i start) b (write_patch i start b) c ∙ rw inside refl)) in
-        let regs : with_pc (next_pc i start) (set_registers i b start) ≡ with_pc (next_pc i start) (set_registers i bytes start) =
-            ap (with_pc (next_pc i start)) (same-reads i start b bytes agree) in
-        let each : (c : ℕ) → replayed [ act ] bytes c ≡ set_bytes i start bytes c = λ c.
-            let shown = written-of (access_of i start) (read_patch (access_of i start) b) (set_bytes i start b) c in
-            cond-split (reaches (access_of i start) c)
-              (λ inside. rw (shown, inside) (same-writes i start b bytes agree c inside))
-              (λ outside. rw (shown, outside) (sym (unwritten i start bytes c outside))) in
-        (i, next, rw (regs, fun_ext each) refl))
+        let agree : (c : ℕ) → reads_at (access_of i at) c ≡ true → b c ≡ bytes c = λ c inside.
+            sym (replays.0 c (b c) (read-of (access_of i at) b (write_patch i at b) c ∙ rw inside refl)) in
+        let regs : with_pc (next_pc i at) (set_registers i b at) ≡ with_pc (next_pc i at) (set_registers i bytes at) =
+            ap (with_pc (next_pc i at)) (same-reads i at b bytes agree) in
+        let each : (c : ℕ) → replayed [ act ] bytes c ≡ set_bytes i at bytes c = λ c.
+            let shown = written-of (access_of i at) (read_patch (access_of i at) b) (set_bytes i at b) c in
+            cond-split (reaches (access_of i at) c)
+              (λ inside. rw (shown, inside) (same-writes i at b bytes agree c inside))
+              (λ outside. rw (shown, outside) (sym (unwritten i at bytes c outside))) in
+        (i, next, subst⁻¹
+          (λ s. record { registers = with_pc (next_pc i at) (set_registers i b at); bytes = replayed [ act ] bytes }
+            ≡ cpu_of (execute i (machine_of (record { registers = s; bytes = bytes }))))
+          runs_at (rw (regs, fun_ext each) refl)))

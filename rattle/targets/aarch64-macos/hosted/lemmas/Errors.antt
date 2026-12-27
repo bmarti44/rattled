@@ -275,7 +275,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
           let x0_r : r.registers.x 0 % 2 ^ 64 ≡ r.errno_at = address ∙ errno_q ∙ sym errno_r in
           let place_r : (r.registers.x 0 % 2 ^ 64 + 0) % 2 ^ 64 ≡ r.errno_at = omega only x0_r in
           let next_r : IsNext image r.registers reads_number =
-              is_next {rights = plain readable writable} {now = view r} (word_at pc_r word_read) (omega only (pc_r, aligned))
+              is_next {registers = r.registers} (word_at pc_r word_read) (omega only (pc_r, aligned))
                 reads-means refl in
           let is_errno : reads_errno r (access_of reads_number r.registers) ≡ true =
               rw (place_r, (leb-eq-true_iff r.errno_at r.errno_at).1 (omega only),

@@ -3,17 +3,18 @@
 
 -- The instructions that make an atomic access. All but one of their steps leave memory alone.
 
-from Arm64.Decode use Instr, casal, decode, ldaddal, swpal, ubfm
+from Arm64.Decode use Instr, Size, casal, decode, ldaddal, swpal, ubfm
 use Arm64.Execute
 from Arm64.Execute use access_of, byte_count, execute, holds, invert, total, with_flags, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Arm64.Traps use base_of, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, MayAccessInOrder, arm64_program, cpu_of, is_ordered, machine_of
+from Rattle.arm64_theory.specs.Chip use
+    HasWord, IsNext, IsNextStep, MayAccessInOrder, arm64_program, cpu_of, is_ordered, machine_of, past
 from Rattle.arm64_theory.specs.Lemmas.Arithmetic use has_flags
 from Rattle.arm64_theory.specs.Lemmas.Vectors use at_end
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
-    is_add, is_add_update, is_compare_swap, is_expected, is_full_barrier, is_movk, is_movz, is_subs, is_swap,
+    is_add, is_add_update, is_compare_swap, is_expected, is_movk, is_movz, is_subs, is_swap,
     number-lt, size_for
 from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce
 from Rattle.arm64_theory.specs.Lemmas.Ordered use acquires_at, loads_ordered, stores_ordered
@@ -22,9 +23,9 @@ from Rattle.arm64_theory.specs.Lemmas.Operands use
     added, goes_to, immediate_is, moves_on, near_address, same_count, same_load, same_store, scratch_isn't_ours, there
 use Rattle.arm64_theory.specs.Lemmas.Steps
 from Rattle.arm64_theory.specs.Lemmas.Steps use
-    HasWords, Stands, can_use, ends, forgets_flags, goes_one_way, is_divided_at, is_no_hole,
-    isn't_x18, may_run, no_access, no_hole, ordered_by, reads_register, register-lt, shows, sp_of,
-    stands, word_at
+    HasWords, Stands, can_use, ends, forgets_flags, goes_one_way, is_allowed, is_divided_at, is_next, is_next_step, is_no_hole,
+    isn't_x18, may_run, no_access, no_hole, one_step, ordered_by, past_barrier, past_none, reads_register, register-lt, shows,
+    sp_of, stands, word_at
 from Rattle.assembler.specs.Encoding use
     FitsTypes, InRange, IsI32, ORDERS_LOADS, acquiring_words, address_words, after_all, atomic_word, barrier, condition_code,
     is_near_base, last_bit, low_bits, number, sign_extended, three_registers, words_of
@@ -38,10 +39,13 @@ from RattleLanguage.Bytes use range
 from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+first_word : {image : Image} {at word : ℕ} {rest : List ℕ} → HasWords image at (word ∷ rest) → HasWord image at word
+first_word (Steps.then word _) = word
 
 built : (n : ℕ)
     → n < 2 ^ 64
@@ -126,23 +130,6 @@ mod _ {image : Image} where
       quiet (word_at old.is_at first) (omega only (old.is_at, sizes)) means plainly refl does
         (rest more (moves_on d value (scratch_isn't_ours is_high) (omega only sizes) old))
 
-  -- The barrier ahead of a compare and swap, where there is one.
-  quiet_barrier : {Then : Registers → Type 0} {s : Core} {now : Registers} {pc : ℕ} {rest : List ℕ} (orders : Bool)
-      → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_all) < address_end)
-      → HasWords image pc (barrier orders after_all ++ rest)
-      → Stands no_hole s pc (record { registers = now; bytes = s.bytes })
-      → ((next at : ℕ)
-          → at ≡ pc + 4 * length (barrier orders after_all)
-          → HasWords image at rest
-          → Stands no_hole s at (record { registers = with_pc next now; bytes = s.bytes })
-          → Quietly arm64_program image Then (with_pc next now))
-      → Quietly arm64_program image Then now
-  quiet_barrier {now = now} {pc} false _ words old goes = goes now.pc pc (omega only) words old
-  quiet_barrier {now = now} {pc} true sizes (Steps.then first rest) old goes =
-      quiet {next = with_pc (wrap (now.pc + 4)) now} (word_at old.is_at first) (omega only (old.is_at, sizes))
-        is_full_barrier (refl, refl) refl (λ _. refl)
-        (goes _ (pc + 4) refl rest (goes_to (pc + 4) _ (omega only (old.is_at, sizes)) old))
-
   -- Puts an address in X16.
   quiet_address : {Then : Registers → Type 0} {s : Core} {now : Registers} {pc : ℕ} {rest : List ℕ} (a : Address)
       → IsI32 a.offset
@@ -171,6 +158,52 @@ mod _ {image : Image} where
         (λ _. refl) (omega only sizes) words four λ words five.
       rest _ _ (omega only) words five
         (added (reads_register a.base (is_no_hole a.base) four) (built n (rw same is_word)) same)
+
+-- `CASAL` in one step with the barrier ahead of it, where there is one.
+record IsReady (image : Image) (s : Core) (now : Registers) (i : Instr) (at : ℕ) (rest : List ℕ) : Type 0 where
+  pub pc : ℕ
+  pub is_next : IsNextStep image now i
+  pub starts : past i now ≡ with_pc pc now
+  pub others : HasWords image (at + 4) rest
+  pub stands : Stands no_hole s at (record { registers = with_pc pc now; bytes = s.bytes })
+
+is_ready : {image : Image} {s : Core} {now : Registers} {pc word : ℕ} {size : Size} {own t n : ℕ} {rest : List ℕ} (orders : Bool)
+    → ORDERS_LOADS ≡ orders
+    → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_all) < address_end)
+    → HasWords image pc (barrier orders after_all ++ word ∷ rest)
+    → decode word ≡ some (casal size own t n)
+    → is_allowed (casal size own t n) ≡ true
+    → Stands no_hole s pc (record { registers = now; bytes = s.bytes })
+    → IsReady image s now (casal size own t n) (pc + 4 * length (barrier orders after_all)) rest
+is_ready {image = image} {s} {now} {pc} {size = size} {own} {t} {n} {rest = left} false is_built sizes
+      (Steps.then first rest) means is_usable old =
+    let same : pc ≡ pc + 4 * length (barrier false after_all) = omega in
+    record {
+      pc = now.pc;
+      is_next = is_next_step (word_at old.is_at first) (omega only (old.is_at, sizes)) means
+        (λ i. not (is_built i) && is_usable i);
+      starts = past_none (casal size own t n) now is_built;
+      others = subst (λ at. HasWords image (at + 4) left) same rest;
+      stands = subst (λ at. Stands no_hole s at (record { registers = now; bytes = s.bytes })) same old;
+    }
+is_ready {image = image} {now = now} {pc} {size = size} {own} {t} {n} true is_built sizes
+      (Steps.then first (Steps.then second rest)) means is_usable old =
+    let i = casal size own t n in
+    let next : wrap (now.pc + 4) ≡ pc + 4 = omega only (old.is_at, sizes) in
+    let starts = past_barrier i now is_built in
+    record {
+      pc = wrap (now.pc + 4);
+      is_next = record {
+        itself = subst⁻¹ (λ registers. IsNext image registers i) starts
+          (is_next {registers = with_pc (wrap (now.pc + 4)) now} (word_at next second) (omega only (next, sizes)) means
+            is_usable);
+        barrier = λ _. word_at old.is_at first;
+        is_alone = λ same _ _ _ _. absurd (cc only same);
+      };
+      starts = starts;
+      others = rest;
+      stands = goes_to (pc + 4) _ next old;
+    }
 
 -- ## The access
 
@@ -320,15 +353,20 @@ mod _ (image : Image) (access : Access) (w : Width) (a : Address) (r : Register)
                       sets r result result sizes.1 sizes.2 (small_again result_is facts.1) old)))))))
 
   -- `CASAL`, which leaves the old value in X0, and a comparison of that with what was expected.
-  exchanges : {pc : ℕ} {next : Registers}
-      → (pc % 4 ≡ 0) × (to ≡ pc + 8) × (to < address_end)
-      → HasWords image pc [ atomic_word 0x08E0FC00 w 0 (number r), three_registers 0xEB000000 31 0 17 ]
-      → Stands no_hole s pc (record { registers = next; bytes = s.bytes })
-      → next.x 16 % 2 ^ 64 ≡ effective a s
-      → next.x 17 % 2 ^ 64 ≡ s.register Rax % 256 ^ Small.byte_count w
-      → MakesAccess arm64_program image access (Locked LockedOp.CompareSwap w a r) to s next
-  exchanges {pc} {next} sizes (Steps.then first (Steps.then second _)) old address expected bytes are_bytes _ _ allowed =
-      let now : Cpu Registers = record { registers = next; bytes = bytes } in
+  exchanges : {pc : ℕ} {before : Registers} (orders : Bool)
+      → ORDERS_LOADS ≡ orders
+      → (pc % 4 ≡ 0) × (to ≡ pc + 4 * length (barrier orders after_all) + 8) × (to < address_end)
+      → HasWords image pc (barrier orders after_all
+          ++ [ atomic_word 0x08E0FC00 w 0 (number r), three_registers 0xEB000000 31 0 17 ])
+      → Stands no_hole s pc (record { registers = before; bytes = s.bytes })
+      → before.x 16 % 2 ^ 64 ≡ effective a s
+      → before.x 17 % 2 ^ 64 ≡ s.register Rax % 256 ^ Small.byte_count w
+      → MakesAccess arm64_program image access (Locked LockedOp.CompareSwap w a r) to s before
+  exchanges {pc} {before} orders is_built sizes words early address expected bytes are_bytes _ _ allowed =
+      let means = is_compare_swap w (number r) (omega only (number-lt r)) in
+      let ready = is_ready orders is_built (omega only sizes) words means (rw (isn't_x18 r) refl) early in
+      let old = ready.stands in
+      let next : Registers = with_pc ready.pc before in
       let found = record s { bytes = bytes } in
       let i = Locked LockedOp.CompareSwap w a r in
       let j = casal (size_for w) 0 (number r) 16 in
@@ -337,15 +375,17 @@ mod _ (image : Image) (access : Access) (w : Width) (a : Address) (r : Register)
       let result_is : result ≡ word =
         loads_small w (next.x 16 % 2 ^ 64) bytes ∙ ap (λ at. Small.load (Small.byte_count w) at bytes) address in
       let facts = small_word w (effective a s) bytes in
-      let is_aligned : next.pc % 4 ≡ 0 = omega only (old.is_at, sizes) in
-      let means = is_compare_swap w (number r) (omega only (number-lt r)) in
       let may : Allows (atomic access) (some (updates (range (next.x 16 % 2 ^ 64) (byte_count (size_for w))))) =
         rw (address, same_count w) allowed in
-      (may_run {rights = atomic access} {now = now} (word_at old.is_at first) is_aligned means (rw (isn't_x18 r) refl) refl
-          (may, is_divided_at j next (refl, refl) may.1, ordered_by image (atomic access) next j may refl),
+      ((j, ready.is_next,
+          subst⁻¹
+            (λ registers. (execute j (record { registers = registers; bytes = bytes })).registers.sp ≡ before.sp)
+            ready.starts refl,
+          subst⁻¹ (λ registers. MayAccessInOrder image (atomic access) j registers (access_of j registers)) ready.starts
+            (may, is_divided_at j next (refl, refl) may.1, ordered_by image (atomic access) next j may refl)),
         λ after went.
-          let there = goes_one_way {rights = atomic access} {now = now} (word_at old.is_at first) is_aligned means
-            (rw (isn't_x18 r) refl) after went in
+          let there = one_step {now = record { registers = before; bytes = bytes }} ready.is_next went.1 went.2
+            ∙ ap (λ registers. cpu_of (execute j (record { registers = registers; bytes = bytes }))) ready.starts in
           let moved : Registers = with_pc (wrap (next.pc + 4)) (with_reg 0 result next) in
           let taken = sets Rax word result refl (omega only sizes) (small_again result_is facts.1 ∙ result_is) old in
           (word, facts.0,
@@ -359,8 +399,8 @@ mod _ (image : Image) (access : Access) (w : Width) (a : Address) (r : Register)
               (quiet {next = with_flags (reg moved 0) (invert (reg moved 17)) 1
                     (with_pc (wrap (moved.pc + 4))
                       (with_reg 31 (wrap (total (reg moved 0) (invert (reg moved 17)) 1)) moved))}
-                (word_at taken.is_at second) (omega only (taken.is_at, sizes)) (is_subs 31 0 17 (omega only)) (refl, refl)
-                refl (λ _. refl)
+                (word_at taken.is_at (first_word ready.others)) (omega only (taken.is_at, sizes))
+                (is_subs 31 0 17 (omega only)) (refl, refl) refl (λ _. refl)
                 (settles (shown_with (Small.execute i to word found).bytes
                   (has_flags _ _ _ _ (exchanged (eqb word (s.register Rax % 256 ^ Small.byte_count w)))
                     (λ condition is_known.
@@ -404,9 +444,6 @@ makes_one image access i a word pc to s registers fits words is_end sizes shown 
       at_once i to s λ bytes allowed.
         does next last bytes (first_word words) (omega only (is_end, is_last, sizes)) allowed (with_memory bytes old)
           address
-  where
-    first_word : {at word : ℕ} {rest : List ℕ} → HasWords image at (word ∷ rest) → HasWord image at word
-    first_word (Steps.then word _) = word
 
 -- An atomic load, by either instruction. `LDAPUR` may take its address from the base itself.
 makes_load : (image : Image) (access : Access) (r : Register) (w : Width) (a : Address) (pc to : ℕ) (s : Core)
@@ -493,7 +530,6 @@ makes_access image access (Locked LockedOp.CompareSwap w a r) pc to s registers 
       λ next last is_last words before address.
         quiet_aside 17 (reg next 0 % 2 ^ (last_bit w + 1)) (omega only) (is_expected w) (refl, refl) (λ _. refl)
           (omega only (is_last, is_end, sizes)) words before λ words old.
-          quiet_barrier ORDERS_LOADS (omega only (is_last, is_end, sizes)) words old λ _ at is_at words old.
-          settles (exchanges image access w a r to s (omega only (is_at, is_last, is_end, sizes)) words old address
+          settles (exchanges image access w a r to s ORDERS_LOADS refl (omega only (is_last, is_end, sizes)) words old address
             (kept w (reads_register Rax refl before)))
 makes_access image access _ pc to s registers _ _ _ _ _ never = absurd never

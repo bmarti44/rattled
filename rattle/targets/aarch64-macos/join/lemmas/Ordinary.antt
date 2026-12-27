@@ -1,32 +1,39 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it uses the steps that `macos_hosted` has, and that the program's instructions leave SP.
+-- Changed by the Rattled project: it uses the steps that `macos_hosted` has, and that the program's instructions leave SP,
+-- and a `CASAL` may take its barrier along.
 
 -- An instruction of the program's own: the process has no other step, but for the world's kill, and the machine with threads
 -- begins it, retires it with its one action, and flushes what it stored.
+--
+-- In a build with ordered loads, `DMB ISH` and the `CASAL` behind it are one step of the program's and two of the process.
+-- The machine with threads does both at the first, and waits inside for the second.
 
-from Arm64.Decode use Instr
-from Arm64.Execute use Access, access_of, execute, set_bytes
-from Arm64.State use Registers
+from Arm64.Decode use Instr, dmb_ish
+from Arm64.Execute use Access, access_of, execute, set_bytes, wrap
+from Arm64.State use Registers, with_pc
 from MacosProcess.Process use Callee, Process, Step, machine_of, running_with
-from Prim.Native.Nat use suc, ℕ, ◌<◌
-from Rattle.arm64_theory.specs.Chip use IsNext, IsOrdered, MayAccess, MayAccessInOrder, wanted
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use
+    IsNext, IsNextStep, IsOrdered, MayAccess, MayAccessInOrder, has_barrier, past, wanted
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Decoding use is_full_barrier
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, of-reads, reads_at, same-reads
 from Rattle.arm64_theory.specs.Lemmas.Retire use
     action_of, may-retire, read-of, read_patch, write_patch, written-of
+from Rattle.arm64_theory.specs.Lemmas.Steps use at_barrier, at_itself, is_next, past_barrier, past_none
 from Rattle.assembler.specs.Follows use Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Steps use allows-of, may_read, may_write, step-cases
 from Rattle.macos_join.specs.Lemmas.Agree use matches-agrees
-from Rattle.macos_join.specs.Lemmas.Beside use Beside
+from Rattle.macos_join.specs.Lemmas.Beside use Advances, Beside, Stands, goes-inside
 from Rattle.macos_join.specs.Lemmas.Pieces use InstructionsFollow
-from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip
+from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, matches-stands, program_chip
 from Rattle.macos_join.specs.Lemmas.Runs use steps-append
 from RattleFunction.Processor use Image, Rights, atomic, plain, updates
 from RattleInstances.Behavior use Source
 from RattleLanguage.Bytes use range
-from RattleThreads.Buffers use Action, CanAct, assigned, lets_read, lets_write, patched, through, written_by
+from RattleThreads.Buffers use Action, CanAct, assigned, lets_read, lets_write, loads, no_patch, patched, through, written_by
 from RattleThreads.Machine use
     Host, Label, Process as Middle, ProcessStep, Task, UserStep, with_action, with_task
 from RattleThreads.Runs use FollowsSource, IsSound, ProcessSteps
@@ -173,45 +180,59 @@ mod _ {abi : Abi program_chip} where
             [] (settled now start (Action.stores it) after))
           (sym empty) ProcessSteps.stays))
 
-  -- What the machine's soundness says of an instruction that its thread has begun.
-  record Runnable (host : Host (processor_of program_chip abi)) (now : Middle (processor_of program_chip abi)) (p : Process)
+  -- What the machine's soundness says of the step that its thread has begun.
+  record Started (host : Host (processor_of program_chip abi)) (now : Middle (processor_of program_chip abi)) (p : Process)
       : Type 0 where
     pub i : Instr
-    pub next : IsNext host.image p.registers i
+    pub step : IsNextStep host.image p.registers i
     pub rights : Rights
-    pub may : MayAccess rights i p.registers (access_of i p.registers)
+    pub may : MayAccess rights i (past i p.registers) (access_of i (past i p.registers))
     pub reads : (a : ℕ) → lets_read rights a ≡ true → is_known host now a ≡ true
     pub writes : (a : ℕ) → lets_write rights a ≡ true → is_known_writable host now a ≡ true
-    pub keeps_sp : (execute i (machine_of p)).registers.sp ≡ p.registers.sp
+    pub keeps_sp :
+        (execute i (machine_of (running_with p (past i p.registers) p.bytes))).registers.sp ≡ p.registers.sp
 
-  runnable : {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+  started : {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
       {now : Middle (processor_of program_chip abi)} {p : Process}
       → Matches host bound now p
       → IsSound host (begun now p.registers) 0
-      → Runnable host now p
-  runnable {host} {now} {p} it sound =
+      → Started host now p
+  started {host} {now} {p} it sound =
       let (rights, bytes, alone, _, _, sees, _) = sound.instruction p.registers [] refl in
-      let (i, next, keeps, in_order) = alone.may_run in
-      let made = access_of i p.registers in
-      let may = without-order host.image rights i p.registers made in_order in
+      let (i, step, keeps, in_order) = alone.may_run in
+      let at = past i p.registers in
+      let made = access_of i at in
+      let may = without-order host.image rights i at made in_order in
       let found : (a : ℕ) → reads_at made a ≡ true → p.bytes a ≡ bytes a = λ a inside.
-        let lets = reads-allowed rights made a (allows-of rights i p.registers made may) inside in
+        let lets = reads-allowed rights made a (allows-of rights i at made may) inside in
         sym (sees a lets ∙ ap (λ buffer. through buffer now.memory.ram a) (it.drained 0) ∙ it.bytes a (alone.can_read a lets)) in
       record {
         i = i;
-        next = next;
+        step = step;
         rights = rights;
         may = may;
         reads = alone.can_read;
         writes = alone.can_write;
-        keeps_sp = ap (λ registers. registers.sp) (same-reads i p.registers p.bytes bytes found)
+        keeps_sp = ap (λ registers. registers.sp) (same-reads i at p.bytes bytes found)
           ∙ keeps;
       }
+
+  -- An instruction that the process runs next, whose bytes the thread may use.
+  record Runnable (image : Image) (readable writable : ℕ → Bool) (p : Process) : Type 0 where
+    pub i : Instr
+    pub next : IsNext image p.registers i
+    pub rights : Rights
+    pub may : MayAccess rights i p.registers (access_of i p.registers)
+    pub reads : (a : ℕ) → lets_read rights a ≡ true → readable a ≡ true
+    pub writes : (a : ℕ) → lets_write rights a ≡ true → writable a ≡ true
+
+  abbrev RunsIn : (host : Host (processor_of program_chip abi)) → Middle (processor_of program_chip abi) → Process → Type 0
+  RunsIn host now p = Runnable host.image (is_known host now) (is_known_writable host now) p
 
   can-act : {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
       {now : Middle (processor_of program_chip abi)} {p : Process}
       → Matches host bound now p
-      → (run : Runnable host now p)
+      → (run : RunsIn host now p)
       → CanAct now.memory 0 (action_of run.i p.registers p.bytes)
   can-act {p = p} it run =
       let made = access_of run.i p.registers in
@@ -300,7 +321,7 @@ mod _ {abi : Abi program_chip} where
   only-runs : {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
       {now : Middle (processor_of program_chip abi)} {p q : Process}
       → Matches host bound now p
-      → (run : Runnable host now p)
+      → (run : RunsIn host now p)
       → Step p q
       → q.killed ≡ false
       → q ≡ running_with p (execute run.i (machine_of p)).registers (execute run.i (machine_of p)).bytes
@@ -316,36 +337,149 @@ mod _ {abi : Abi program_chip} where
         | inr same ↦ same
       ]
 
+  mod _ {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
+      {now : Middle (processor_of program_chip abi)} {p : Process} (it : Matches host bound now p)
+      (begun_so : Started host now p) where
+    abbrev i : Instr
+    i = begun_so.i
+
+    -- What the machine with threads does where the instruction itself runs from `at`.
+    abbrev act : Registers → Action
+    act at = action_of i at p.bytes
+
+    abbrev left : Registers → Process
+    left at = running_with p (execute i (machine_of (running_with p at p.bytes))).registers (set_bytes i at p.bytes)
+
+    abbrev last : Registers → Middle (processor_of program_chip abi)
+    last at = settled now p.registers (act at) (left at).registers
+
+    -- The instruction itself, from there.
+    itself-runs : (at : Registers) → past i p.registers ≡ at
+        → IsNext host.image at i
+        → RunsIn host now (running_with p at p.bytes)
+    itself-runs at runs_at next = record {
+      i = i;
+      next = next;
+      rights = begun_so.rights;
+      may = subst (λ s. MayAccess begun_so.rights i s (access_of i s)) runs_at begun_so.may;
+      reads = begun_so.reads;
+      writes = begun_so.writes;
+    }
+
+    moves : (at : Registers) → past i p.registers ≡ at
+        → CanAct now.memory 0 (act at)
+        → host.kernel.service_at p.registers ≡ none
+        → (more : List Label) × ProcessSteps host now (Label.other_step ∷ Label.advancing 0 ∷ more) (last at)
+    moves at runs_at can quiet =
+        let begins : ProcessStep host now 0 Label.other_step (begun now p.registers) =
+          ProcessStep.by_user it.ready (UserStep.begins quiet) in
+        let retires : ProcessStep host (begun now p.registers) 0 (Label.advancing 0)
+              (retired now p.registers (act at) (left at).registers) =
+          ProcessStep.by_user refl (UserStep.retires (act at) (left at).registers can
+            (may-retire host now.mapped i p.registers at p.bytes begun_so.step runs_at)) in
+        let (more, settling) = settles host now p.registers (act at) (left at).registers (it.drained 0) it.goes_on in
+        (more, ProcessSteps.then_steps 0 it.goes_on begins (ProcessSteps.then_steps 0 it.goes_on retires settling))
+
+    matches-after : (at : Registers) → past i p.registers ≡ at
+        → RunsIn host now (running_with p at p.bytes)
+        → Matches host bound (last at) (left at)
+    matches-after at runs_at run =
+        let made = access_of i at in
+        let may = subst (λ s. MayAccess begun_so.rights i s (access_of i s)) runs_at begun_so.may in
+        let kept : (a : ℕ) → is_known_writable host now a ≡ false → set_bytes i at p.bytes a ≡ p.bytes a = λ a fixed.
+          set_bytes-outside i at p.bytes a (cond-split (reaches made a)
+            (λ inside. absurd (false≢true (sym fixed ∙ begun_so.writes a
+              (writes-allowed begun_so.rights made a (allows-of begun_so.rights i at made may) inside))))
+            λ outside. outside) in
+        still-matches it (act at) (left at).registers (set_bytes i at p.bytes)
+          (subst (λ s. (execute i (machine_of (running_with p s p.bytes))).registers.sp ≡ p.registers.sp) runs_at
+            begun_so.keeps_sp)
+          (λ a. keeps-bytes i at p.bytes a it.holds_bytes)
+          (λ a known. settled-ram i at p.bytes now.memory.ram a (it.bytes a known))
+          kept
+
+    by-itself : has_barrier i ≡ false → {q : Process}
+        → host.kernel.service_at p.registers ≡ none
+        → Step p q
+        → q.killed ≡ false
+        → Advances host (Matches host bound) now q
+    by-itself none_there {q} quiet step alive =
+        let at = p.registers in
+        let runs_at = past_none i p.registers none_there in
+        let next = at_itself begun_so.step none_there in
+        let run : RunsIn host now p = record {
+          i = i;
+          next = next;
+          rights = begun_so.rights;
+          may = subst (λ s. MayAccess begun_so.rights i s (access_of i s)) runs_at begun_so.may;
+          reads = begun_so.reads;
+          writes = begun_so.writes;
+        } in
+        let (more, steps) = moves at runs_at (can-act it run) quiet in
+        (last at, Label.other_step ∷ Label.advancing 0 ∷ more, steps,
+          subst (Beside host (Matches host bound) (last at)) (sym (only-runs it run step alive))
+            (Beside.matched (matches-after at runs_at (itself-runs at runs_at next))),
+          refl)
+
+    behind-barrier : has_barrier i ≡ true → {q : Process}
+        → host.kernel.service_at p.registers ≡ none
+        → Step p q
+        → q.killed ≡ false
+        → Advances host (Matches host bound) now q
+    unfolding itself-runs
+    behind-barrier has_one {q} quiet step alive =
+        let at = with_pc (wrap (p.registers.pc + 4)) p.registers in
+        let runs_at = past_barrier i p.registers has_one in
+        let next = at_barrier begun_so.step has_one in
+        let run = itself-runs at runs_at next in
+        let between = running_with p at p.bytes in
+        -- The process does the barrier, which changes PC alone.
+        let is_aligned : p.registers.pc % 4 ≡ 0 = omega only next.is_aligned in
+        let barrier : RunsIn host now p = record {
+          i = dmb_ish;
+          next = is_next (begun_so.step.barrier has_one) is_aligned is_full_barrier refl;
+          rights = plain (is_known host now) (is_known_writable host now);
+          may = tt;
+          reads = λ _ known. known;
+          writes = λ _ known. known;
+        } in
+        let is_between : q ≡ between = only-runs it barrier step alive in
+        let beside_it : Matches host bound (settled now p.registers (loads no_patch) at) between =
+          still-matches it (loads no_patch) at p.bytes refl it.holds_bytes it.bytes (λ _ _. refl) in
+        let after = matches-after at runs_at run in
+        let (more, steps) = moves at runs_at (can-act beside_it run) quiet in
+        let stands : Stands (last at) between =
+          let it_stands = matches-stands after in
+          record {
+            looks = it_stands.looks;
+            is_defined = it_stands.is_defined;
+            is_alive = it_stands.is_alive;
+            alone = it_stands.alone;
+            drained = it_stands.drained;
+            waits = it_stands.waits;
+          } in
+        (last at, Label.other_step ∷ Label.advancing 0 ∷ more, steps,
+          subst (Beside host (Matches host bound) (last at)) (sym is_between)
+            (goes-inside host (Matches host bound) stands λ r second lives.
+              (last at, [], ProcessSteps.stays,
+                subst (Beside host (Matches host bound) (last at)) (sym (only-runs beside_it run second lives))
+                  (Beside.matched after))),
+          refl)
+
   pub instructions-follow : {host : Host (processor_of program_chip abi)} {bound : (address : ℕ) → Option Callee}
       {first : Middle (processor_of program_chip abi)}
       {source : Source}
       → FollowsSource host source first
       → InstructionsFollow host bound first
-  instructions-follow {host} {bound} {first} follows labels now p q before it quiet step alive =
+  instructions-follow {host} {bound} follows labels now p q before it quiet step alive =
       let begins : ProcessStep host now 0 Label.other_step (begun now p.registers) =
         ProcessStep.by_user it.ready (UserStep.begins quiet) in
       let sound = follows.is_sound _ (begun now p.registers)
         (steps-append before (ProcessSteps.then_steps 0 it.goes_on begins ProcessSteps.stays)) it.goes_on 0 in
-      let run = runnable it sound in
-      let i = run.i in
-      let made = access_of i p.registers in
-      let act = action_of i p.registers p.bytes in
-      let after = (execute i (machine_of p)).registers in
-      let retires : ProcessStep host (begun now p.registers) 0 (Label.advancing 0) (retired now p.registers act after) =
-        ProcessStep.by_user refl
-          (UserStep.retires act after (can-act it run) (may-retire host now.mapped i p.registers p.bytes run.next)) in
-      let (more, settling) = settles host now p.registers act after (it.drained 0) it.goes_on in
-      let kept : (a : ℕ) → is_known_writable host now a ≡ false → set_bytes i p.registers p.bytes a ≡ p.bytes a = λ a fixed.
-        set_bytes-outside i p.registers p.bytes a (cond-split (reaches made a)
-          (λ inside. absurd (false≢true (sym fixed
-            ∙ run.writes a (writes-allowed run.rights made a (allows-of run.rights i p.registers made run.may) inside))))
-          λ outside. outside) in
-      let matches = still-matches it act after (set_bytes i p.registers p.bytes) run.keeps_sp
-        (λ a. keeps-bytes i p.registers p.bytes a it.holds_bytes)
-        (λ a known. settled-ram i p.registers p.bytes now.memory.ram a (it.bytes a known))
-        kept in
-      (settled now p.registers act after, Label.other_step ∷ Label.advancing 0 ∷ more,
-        ProcessSteps.then_steps 0 it.goes_on begins (ProcessSteps.then_steps 0 it.goes_on retires settling),
-        subst (Beside host (Matches host bound) (settled now p.registers act after)) (sym (only-runs it run step alive))
-          (Beside.matched matches),
-        refl)
+      let begun_so = started it sound in
+      by-barrier begun_so (has_barrier begun_so.i) refl
+    where
+      by-barrier : (begun_so : Started host now p) (has : Bool) → has_barrier begun_so.i ≡ has
+          → Advances host (Matches host bound) now q
+      by-barrier begun_so false none_there = by-itself it begun_so none_there quiet step alive
+      by-barrier begun_so true has_one = behind-barrier it begun_so has_one quiet step alive

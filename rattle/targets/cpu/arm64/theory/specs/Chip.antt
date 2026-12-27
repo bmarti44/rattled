@@ -1,27 +1,28 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
 -- it is atomic or other threads may see it, no instruction uses X18, `LDAPUR` runs only in a build that orders its
--- loads, and `arm64_program` is new.
+-- loads, and `arm64_program` is new, for which such a build's `DMB ISH` and `CASAL` are one step.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
 -- X0 to X15 are `rax` to `r15`, and V0 to V7 have `xmm0` to `xmm7`. V16 and V17 stand for `ymm15`.
 
-from Arm64.Decode use Instr, casal, decode, ldaddal, ldapur, ldrsw_literal, richer, swpal
-from Arm64.Execute use Access, Machine, access_of, execute, holds, is_predictable, reads, updates, writes
+from Arm64.Decode use Instr, casal, decode, dmb_ish, ldaddal, ldapur, richer, swpal
+from Arm64.Execute use Access, Machine, access_of, execute, holds, is_predictable, reads, updates, wrap, writes
 from Arm64.Richer use load_acquire, store_release
-from Arm64.State use Registers
+from Arm64.State use Registers, with_pc
 from Arm64.Traps use aligns, names
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads, condition_code, number, xmm_number
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, Chip
 from Rattle.assembler.specs.Machine use Flags, is_known, test
 from Rattle.assembler.types use instruction-Condition as Condition
 use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights
-from RattleLanguage.Bytes use in_range, range
-from native.Bool use eqb
-from std.Bool use Bool, false, not, true, ◌&&◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -51,6 +52,31 @@ pub record IsNext (image : Image) (registers : Registers) (i : Instr) : Type 0 w
   pub leaves_x18 : names 18 i ≡ false
   pub is_in_build : is_in_build i ≡ true
 
+-- ## A barrier and its exchange
+
+-- An older plain store may pass a `CASAL` that has read, so a build with ordered loads writes `DMB ISH` ahead of each.
+-- There the two words are one step of a program's code. By itself, `CASAL` would be a step that threads' machine takes
+-- only once no store waits, and nothing would tell a proof that the word before it was the barrier.
+abbrev pub has_barrier : Instr → Bool
+has_barrier (casal _ _ _ _) = ORDERS_LOADS
+has_barrier _ = false
+
+-- The registers with which the instruction itself runs: behind its barrier, if it has one.
+abbrev pub past : Instr → Registers → Registers
+past i registers = cond (has_barrier i) (with_pc (wrap (registers.pc + 4)) registers) registers
+
+abbrev pub behind : Instr → Cpu Registers → Cpu Registers
+behind i cpu = record { registers = past i cpu.registers; bytes = cpu.bytes }
+
+-- What a program's code does next. Of the two steps that could start at a `DMB ISH`, one is left.
+pub record IsNextStep (image : Image) (registers : Registers) (i : Instr) : Type 0 where
+  pub itself : IsNext image (past i registers) i
+  pub barrier : has_barrier i ≡ true → HasWord image registers.pc after_all
+  pub is_alone : i ≡ dmb_ish → (word : ℕ) (j : Instr)
+      → HasWord image (wrap (registers.pc + 4)) word
+      → decode word ≡ some j
+      → has_barrier j ≡ false
+
 abbrev pub made_by : Access → Processor.Access
 made_by (reads address size) = Processor.reads (range address size)
 made_by (writes address size) = Processor.writes (range address size)
@@ -62,13 +88,14 @@ wanted (some access) = some (made_by access)
 
 -- ## What orders an access
 
--- An atomic access needs an instruction that orders it. XZR as the destination drops the acquire.
+-- An atomic access needs an instruction that orders it. XZR as the destination drops the acquire. The decoder never gives
+-- a size above 8 bytes, which is `log` 3, and says so nowhere.
 abbrev pub is_ordered : Processor.Access → Instr → Bool
-is_ordered (Processor.reads _) (richer (load_acquire _ t _)) = not (eqb t 31)
+is_ordered (Processor.reads _) (richer (load_acquire log t _)) = leb log 3 && not (eqb t 31)
 -- It never passes `SWPAL`, `LDADDAL` or `CASAL`, which a sequentially consistent store is, but an earlier `STLR` to another
 -- address, as on x86-64. A plain build has `LDAR`, which passes neither.
 is_ordered (Processor.reads _) (ldapur _ t _ _) = ORDERS_LOADS && not (eqb t 31)
-is_ordered (Processor.writes _) (richer (store_release _ _ _)) = true
+is_ordered (Processor.writes _) (richer (store_release log _ _)) = leb log 3
 is_ordered (Processor.updates _) (swpal _ _ t _) = not (eqb t 31)
 is_ordered (Processor.updates _) (ldaddal _ _ t _) = not (eqb t 31)
 is_ordered (Processor.updates _) (casal _ own _ _) = not (eqb own 31)
@@ -80,20 +107,25 @@ abbrev pub IsOrdered : Rights → Instr → Type 0
 IsOrdered (Processor.plain _ _) _ = Unit
 IsOrdered (Processor.atomic access) i = is_ordered access i ≡ true
 
--- Whether nothing after a load comes before it, by the load itself. `LDAPUR` and `LDAR` acquire. The assembler's only
--- literal lies in the code, which no thread changes. That it lies there isn't asked for here.
+-- Whether nothing after a load comes before it, by the load itself. `LDAPUR` and `LDAR` acquire.
 abbrev pub acquires : Instr → Bool
 acquires (ldapur _ t _ _) = not (eqb t 31)
 acquires (richer (load_acquire _ t _)) = not (eqb t 31)
-acquires (ldrsw_literal _ _) = true
 acquires _ = false
 
--- What a program's load must be if other threads see it: it acquires, or `DMB ISHLD` is the next word, which then runs
--- next. x86-64's loads are so by themselves. Of a plain store this asks nothing, since the machine that the proof about
--- threads has lets one pass older ones to other addresses, as ARM64 does. x86-64 itself doesn't.
+-- These bytes are the image's code, which no thread changes. The assembler's literals are.
+abbrev pub IsFixed : Image → Range → Type 0
+IsFixed image place = (address : ℕ) → in_range place address ≡ true
+    → (in_range image.code address ≡ true) × (is_some (image.bytes address) ≡ true)
+
+-- What a program's load must be if other threads see it: it acquires, what it reads never changes, or `DMB ISHLD` is the
+-- next word, which then runs next. x86-64's loads are so by themselves. Of a plain store this asks nothing, since the
+-- machine that the proof about threads has lets one pass older ones to other addresses, as ARM64 does. x86-64 itself
+-- doesn't.
 abbrev pub KeepsOrder : Image → Registers → Instr → Processor.Access → Type 0
-KeepsOrder image registers i (Processor.reads _) =
-    (ORDERS_LOADS ≡ false) ⊎ ((acquires i ≡ true) ⊎ HasWord image (registers.pc + 4) after_loads)
+KeepsOrder image registers i (Processor.reads place) =
+    (ORDERS_LOADS ≡ false)
+      ⊎ (((acquires i ≡ true) ⊎ IsFixed image place) ⊎ HasWord image (registers.pc + 4) after_loads)
 KeepsOrder _ _ _ _ = Unit
 
 abbrev pub IsInOrder : Image → Rights → Registers → Instr → Processor.Access → Type 0
@@ -142,11 +174,14 @@ arm64_chip = record {
 
 -- The processor as a program's code may use it: every instruction leaves the stack pointer as it was, so that what the
 -- system keeps there is out of the program's way. The program's own stack pointer is X4. In a build with ordered loads,
--- its loads keep their order.
+-- its loads keep their order, and `DMB ISH` with the `CASAL` behind it is one step.
 abbrev pub arm64_program : Chip
 arm64_program = record arm64_chip {
   MayRun = λ image rights cpu.
-      (i : Instr) × IsNext image cpu.registers i
-      × ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp)
-      × MayAccessInOrder image rights i cpu.registers (access_of i cpu.registers);
+      (i : Instr) × IsNextStep image cpu.registers i
+      × ((execute i (machine_of (behind i cpu))).registers.sp ≡ cpu.registers.sp)
+      × MayAccessInOrder image rights i (past i cpu.registers) (access_of i (past i cpu.registers));
+  Step = λ image _ before after.
+      (i : Instr) × IsNextStep image before.registers i
+      × (after ≡ cpu_of (execute i (machine_of (behind i before))));
 }

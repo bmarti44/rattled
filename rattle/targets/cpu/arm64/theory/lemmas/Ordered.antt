@@ -30,7 +30,7 @@ from Rattle.assembler.specs.Machine use Core, effective, set_register
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
 from RattleLanguage.Bytes use range
 from RattleTarget.Target use address_end
-from native.Bool use eqb
+from native.Bool use eqb, leb
 from native.List use length
 from std.Bool use Bool, false, not, true, ◌&&◌
 from std.List use [], ◌∷◌
@@ -161,6 +161,13 @@ same_store count address word bytes = fun_ext (stored_at count address word byte
 is_not_zero : (r : Register) → not (eqb (number r) 31) ≡ true
 is_not_zero r = grind_qf only (number-lt r)
 
+-- What the chip asks of the size.
+is_small : (w : Width) → leb (size_code w) 3 ≡ true
+is_small Bits8 = refl
+is_small Bits16 = refl
+is_small Bits32 = refl
+is_small Bits64 = refl
+
 -- ## Their one step
 
 pub loads_ordered : {image : Image} {rights : Rights} (r : Register) (w : Width) (a : Address) {pc to : ℕ} {s : Core}
@@ -175,7 +182,8 @@ pub loads_ordered : {image : Image} {rights : Rights} (r : Register) (w : Width)
 loads_ordered {image = image} {rights} r w a {to = to} {s} {now} has_word sizes divides allowed stands address =
     at_once {i = LoadAcquire r w a} {to = to} {s = s} (word_at stands.is_at has_word)
       (omega only (stands.is_at, sizes)) (is_load_acquire w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl
-      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may (is_not_zero r))
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may
+        (λ i. is_small w i && is_not_zero r i))
       (finished (LoadAcquire r w a) to s _ tt refl
         (sets {now = now} r word _ sizes.0 sizes.2
           (ap (◌% 2 ^ 64) loaded ∙ fitting w (effective a s) s.bytes) stands))
@@ -237,7 +245,7 @@ pub stores_ordered : {image : Image} {rights : Rights} (w : Width) (a : Address)
 stores_ordered {image = image} {rights} w a r {to = to} {s} {now} has_word sizes divides allowed stands address =
     at_once {i = StoreRelease w a r} {to = to} {s = s} (word_at stands.is_at has_word)
       (omega only (stands.is_at, sizes)) (is_store_release w (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl
-      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may refl)
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by image rights now.registers i may (is_small w))
       (finished (StoreRelease w a r) to s _ tt refl (record {
         is_at = omega only (stands.is_at, sizes);
         register = stands.register;

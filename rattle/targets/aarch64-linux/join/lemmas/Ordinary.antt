@@ -13,12 +13,13 @@ from Arm64.State use Registers
 from Arm64.Traps use aligns
 from LinuxProcess.Process use MayAccess, Process, has_tag, is_sure, needs_more
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌
-from Rattle.arm64_theory.specs.Chip use IsNext, MayAccessInOrder, arm64_program, is_in_build, wanted
+from Rattle.arm64_theory.specs.Chip use IsNext, IsNextStep, MayAccessInOrder, arm64_program, is_in_build, past, wanted
 from Rattle.arm64_theory.specs.Lemmas.Bridge use
     access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, of-reads, reads_at
 from Rattle.arm64_theory.specs.Lemmas.Retire use
     action_of, allows-of, may-retire, read-of, read_patch, write_patch, written-of
+from Rattle.arm64_theory.specs.Lemmas.Steps use at_itself, no_barrier, past_none
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -131,10 +132,13 @@ mod _ {abi : Abi arm64_program} where
             [] (settled now start (Action.stores it) after))
           (sym empty) ProcessSteps.stays))
 
-  -- What soundness says of an instruction that the thread has begun.
+  -- What soundness says of an instruction that the thread has begun. A build with plain loads has none that takes a barrier
+  -- along.
   record Runnable (host : Host (processor_of arm64_program abi)) (now : Middle (processor_of arm64_program abi)) (p : Process)
       : Type 0 where
     pub i : Instr
+    pub step : IsNextStep host.image p.registers i
+    pub runs_at : past i p.registers ≡ p.registers
     pub next : IsNext host.image p.registers i
     pub rights : Rights
     pub may : MayAccessInOrder host.image rights i p.registers (access_of i p.registers)
@@ -142,12 +146,24 @@ mod _ {abi : Abi arm64_program} where
     pub writes : (a : ℕ) → lets_write rights a ≡ true → is_known_writable host now a ≡ true
 
   runnable : {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)} {p : Process}
+      → ORDERS_LOADS ≡ false
       → IsSound host (begun now p.registers) 0
       → Runnable host now p
-  runnable {host} {now} {p} sound =
+  runnable {host} {now} {p} unordered sound =
       let (rights, bytes, alone, _, _, _, _) = sound.instruction p.registers [] refl in
-      let (i, next, _, may) = alone.may_run in
-      record { i = i; next = next; rights = rights; may = may; reads = alone.can_read; writes = alone.can_write }
+      let (i, step, _, may) = alone.may_run in
+      let none_there = no_barrier i unordered in
+      let runs_at = past_none i p.registers none_there in
+      record {
+        i = i;
+        step = step;
+        runs_at = runs_at;
+        next = at_itself step none_there;
+        rights = rights;
+        may = subst (λ s. MayAccessInOrder host.image rights i s (access_of i s)) runs_at may;
+        reads = alone.can_read;
+        writes = alone.can_write;
+      }
 
   mod _ {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)} {p : Process}
       (it : Agrees host now p) (run : Runnable host now p) where
@@ -313,12 +329,12 @@ mod _ {abi : Abi arm64_program} where
         ProcessStep.by_user matched.ready (UserStep.begins quiet) in
       let sound = follows.is_sound _ (begun now p.registers)
         (steps-append before (ProcessSteps.then_steps 0 it.goes_on begins ProcessSteps.stays)) it.goes_on 0 in
-      let run = runnable sound in
+      let run = runnable unordered sound in
       let after = (left it run).registers in
       let retires : ProcessStep host (begun now p.registers) 0 (Label.advancing 0) (retired now p.registers (act it run) after) =
         ProcessStep.by_user refl
           (UserStep.retires (act it run) after (can-act it run)
-            (may-retire host now.mapped run.i p.registers p.bytes run.next)) in
+            (may-retire host now.mapped run.i p.registers p.registers p.bytes run.step run.runs_at)) in
       let (more, settling) = settles host now p.registers (act it run) after (it.drained 0) it.goes_on in
       let (_, only) = one-step it.holds matched.is_running run.next (sure it run unordered)
         (may-access it run (made it run) (reads-known it run) (writes-known it run)) in

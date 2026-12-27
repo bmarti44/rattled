@@ -3,17 +3,17 @@
 
 -- No instruction of the program's stands where one of the runtime's pieces starts, so the machine with threads never has to
 -- choose whether to run a word or to take it for a request. The first word of a call moves SP, which no instruction of the
--- program's does, and a trap's word is no instruction at all.
+-- program's does, and a trap's word is no instruction at all. Neither is the barrier with which a step may start.
 
-from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Decode use Instr, decode, decode_more, dmb_ish
 from Arm64.Execute use execute
 from Arm64.Richer use decode_richer
 from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Steps use behind_none, word_of
 from Rattle.assembler.specs.Running use Abi
 from Rattle.linux_kernel.specs.Kernel use IsMapOf, IsThere, Piece, Pieces, call, linux_kernel, service_of, trap, words_of
-from Rattle.linux_kernel.specs.Lemmas.Standing use one-word
 from Rattle.runtime.specs.Kernel use number_in, same
 from RattleBehavior.Behavior use Status, overflowed, panicked
 from RattleFunction.Processor use Cpu, Image, Rights
@@ -22,6 +22,7 @@ from native.Bool use eqb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -91,14 +92,22 @@ first-word {image} {a} (word ∷ _) _ so each =
 
 mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
   may-not-run : {word : ℕ} → IsForNone word → HasWord image cpu.registers.pc word → arm64_program.MayRun image rights cpu → ⊥
-  may-not-run moves has (i, next, keeps, _) =
-      let same : i ≡ Instr.sub_sp 16 =
-          some-injective _ _ (sym next.means ∙ ap decode (one-word next.has_word has) ∙ lowers-stack) in
+  may-not-run moves has (i, next, keeps, _) = elim (word_of next has) [
+    | inl barrier ↦
+      let never : dmb_ish ≡ Instr.sub_sp 16 = some-injective _ _ (sym barrier ∙ lowers-stack) in
+      absurd (cc only never)
+    | inr (none_there, means) ↦
+      let same : i ≡ Instr.sub_sp 16 = some-injective _ _ (sym means ∙ lowers-stack) in
       let kept : (execute (Instr.sub_sp 16) (machine_of cpu)).registers.sp ≡ cpu.registers.sp =
-          subst (λ (it : Instr). (execute it (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same keeps in
+          subst (λ (it : Instr). (execute it (machine_of cpu)).registers.sp ≡ cpu.registers.sp) same
+            (subst (λ (at : Cpu Registers). (execute i (machine_of at)).registers.sp ≡ cpu.registers.sp)
+              (behind_none i cpu none_there) keeps) in
       absurd (omega kept)
-  may-not-run (is_unknown unknown) has (i, next, _, _) =
-      none-ne-some i (sym unknown ∙ ap decode (one-word has next.has_word) ∙ next.means)
+  ]
+  may-not-run (is_unknown unknown) has (i, next, _, _) = elim (word_of next has) [
+    | inl barrier ↦ none-ne-some dmb_ish (sym unknown ∙ barrier)
+    | inr (_, means) ↦ none-ne-some i (sym unknown ∙ means)
+  ]
 
 -- **As the machine with threads asks for it at its start.**
 pub requests-are-not-run : {abi : Abi arm64_program} {image : Image} (pieces : Pieces) → IsMapOf image pieces

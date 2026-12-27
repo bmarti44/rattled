@@ -11,7 +11,8 @@ from Arm64.RicherRuns use low, moved_field
 from Arm64.State use Registers, reg
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, machine_of
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, can_use, ends, goes_one_way, is_next, then, word_at
+from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, ends, is_allowed, is_next, then, word_at
 from Rattle.assembler.specs.Follows use Quietly, settles, waits
 from Rattle.linux_kernel.specs.Services use value
 from RattleFunction.Processor use Cpu, Image, plain
@@ -96,18 +97,19 @@ field-left op immr imms d n word s gives bytes fits =
 
 quiet-step : {image : Image} {Then : Registers → Type 0} {now next : Registers} {word : ℕ} (i : Instr)
     → HasWord image now.pc word → now.pc % 4 ≡ 0
-    → decode word ≡ some i → can_use i ≡ true → access_of i now ≡ none
+    → decode word ≡ some i → is_allowed i ≡ true → access_of i now ≡ none
     → ((bytes : Bytes) → left i (cpu_at now bytes) ≡ cpu_at next bytes)
     → Quietly arm64_chip image Then next
     → Quietly arm64_chip image Then now
 quiet-step {image} {Then} {now} {next} i there aligned means usable alone leaves rest =
+    let next_is = is_next {registers = now} there aligned means usable in
     let goes = λ (readable writable : ℕ → Bool) (bytes : Bytes) (after : Cpu Registers)
           (went : arm64_chip.Step image (plain readable writable) (cpu_at now bytes) after).
-        goes_one_way {rights = plain readable writable} {now = cpu_at now bytes} there aligned means usable after went
+        next_one {rights = plain readable writable} {now = cpu_at now bytes} next_is went
         ∙ leaves bytes in
     waits
       (λ readable writable bytes.
-        (i, is_next {rights = plain readable writable} {now = cpu_at now bytes} there aligned means usable,
+        (i, next_is,
          subst⁻¹ (MayAccess (plain readable writable) i now) alone tt))
       (λ readable writable bytes after went. ap (λ (cpu : Cpu Registers). cpu.bytes) (goes readable writable bytes after went))
       (λ readable writable bytes after went.
@@ -129,19 +131,19 @@ pub data Leads : List ℕ → Registers → Registers → Type 0 where
       → Leads (word ∷ words) s last
   moves : {word : ℕ} {words : List ℕ} {s last : Registers} (d m : ℕ)
       → decode word ≡ some (Instr.logic Logic.orr d 31 m)
-      → can_use (Instr.logic Logic.orr d 31 m) ≡ true
+      → is_allowed (Instr.logic Logic.orr d 31 m) ≡ true
       → eqb m 31 ≡ false
       → Leads words (moved d m s) last
       → Leads (word ∷ words) s last
   numbers : {word : ℕ} {words : List ℕ} {s last : Registers} (d own : ℕ)
       → decode word ≡ some (Instr.movz d own 0)
-      → can_use (Instr.movz d own 0) ≡ true
+      → is_allowed (Instr.movz d own 0) ≡ true
       → Leads words (with_x d own s) last
       → Leads (word ∷ words) s last
   -- `given` says in short what the register has then.
   fields : {word : ℕ} {words : List ℕ} {s last : Registers} (op : Field) (immr imms d n given : ℕ)
       → decode word ≡ some (Instr.richer (Richer.field true op immr imms d n))
-      → can_use (Instr.richer (Richer.field true op immr imms d n)) ≡ true
+      → is_allowed (Instr.richer (Richer.field true op immr imms d n)) ≡ true
       → field_of op immr imms d n s ≡ given
       → Leads words (with_x d given s) last
       → Leads (word ∷ words) s last

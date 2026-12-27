@@ -14,7 +14,7 @@ from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, 
 from Rattle.arm64_theory.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
 from Rattle.arm64_theory.specs.Lemmas.Control use may_read_word, reads_word
 from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, Stands, can_use, ends, no_hole, then, word_at
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, Stands, ends, is_allowed, no_hole, then, word_at
 from Rattle.assembler.specs.Encoding use number, words_of
 from Rattle.assembler.specs.Follows use Allows, HasImage, ReadsImage, Runs, core_of
 from Rattle.assembler.specs.Instructions use Instruction, Register, RelativeOp
@@ -45,7 +45,7 @@ left i now = cpu_of (execute i (machine_of now))
 -- One word of the image, run.
 pub runs-word : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (now : Cpu Registers)
     {word : ℕ} (i : Instr)
-    → HasWord image now.registers.pc word → now.registers.pc % 4 ≡ 0 → decode word ≡ some i → can_use i ≡ true
+    → HasWord image now.registers.pc word → now.registers.pc % 4 ≡ 0 → decode word ≡ some i → is_allowed i ≡ true
     → MayAccess (plain readable writable) i now.registers (access_of i now.registers)
     → Runs arm64_chip image (plain readable writable) Then (left i now)
     → Runs arm64_chip image (plain readable writable) Then now
@@ -56,7 +56,7 @@ pub data Means : List ℕ → List Instr → Type 0 where
   no_more : Means [] []
   and_then : {word : ℕ} {i : Instr} {words : List ℕ} {them : List Instr}
       → decode word ≡ some i
-      → can_use i ≡ true
+      → is_allowed i ≡ true
       → ((s : Cpu Registers) → (left i s).registers.pc ≡ wrap (s.registers.pc + 4))
       → Means words them
       → Means (word ∷ words) (i ∷ them)

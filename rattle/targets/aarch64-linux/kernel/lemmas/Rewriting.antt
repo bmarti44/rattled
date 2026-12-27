@@ -13,7 +13,7 @@ from MacosProcess.Calls use bytes_at, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip
 from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, can_use, then
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_allowed, then
 from Rattle.assembler.specs.Follows use AllPass, Quietly, Runs, advances, arrives, settles, waits
 from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use AtRequest, IsAsking, words-at
@@ -127,7 +127,7 @@ data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last
   stays : {s : Registers} {bytes : Bytes} → Rewrites place [] s bytes s bytes
   loads : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes} (log offset t : ℕ)
       → decode word ≡ some (load_at log offset t)
-      → can_use (load_at log offset t) ≡ true
+      → is_allowed (load_at log offset t) ≡ true
       → eqb 2 t ≡ false
       → offset + 2 ^ log ≤ 144
       → offset ≤ 144
@@ -135,7 +135,7 @@ data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last
       → Rewrites place (word ∷ words) s bytes last after
   stores : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes} (log offset t given : ℕ)
       → decode word ≡ some (store_at log offset t)
-      → can_use (store_at log offset t) ≡ true
+      → is_allowed (store_at log offset t) ≡ true
       → reg s t ≡ given
       → offset + 2 ^ log ≤ 144
       → offset ≤ 144
@@ -143,7 +143,7 @@ data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last
       → Rewrites place (word ∷ words) s bytes last after
   stores_unscaled : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes} (t given : ℕ)
       → decode word ≡ some (store_unscaled 28 t)
-      → can_use (store_unscaled 28 t) ≡ true
+      → is_allowed (store_unscaled 28 t) ≡ true
       → reg s t ≡ given
       → Rewrites place words (next s) (stored 8 (place + 28) given bytes) last after
       → Rewrites place (word ∷ words) s bytes last after
@@ -163,7 +163,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers �
 
   one_word : {word : ℕ} {s : Registers} {bytes : Bytes} {after : Cpu Registers} (i : Instr)
       → HasWord image s.pc word → s.pc % 4 ≡ 0
-      → decode word ≡ some i → can_use i ≡ true
+      → decode word ≡ some i → is_allowed i ≡ true
       → MayAccess (plain readable writable) i s (access_of i s)
       → left i (cpu_at s bytes) ≡ after
       → Goes_on after

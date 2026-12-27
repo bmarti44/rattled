@@ -7,17 +7,19 @@ from Prim.Native.Nat use ℕ, ◌+◌
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, access_of
 from Arm64.State use Registers
-from Rattle.arm64_theory.specs.Chip use HasWord, IsInOrder, IsNext, MayAccessInOrder, arm64_program, made_by
+from Rattle.arm64_theory.specs.Chip use
+    HasWord, IsFixed, IsInOrder, IsNext, IsNextStep, MayAccessInOrder, arm64_program, made_by, past
 from Rattle.assembler.specs.Running use Abi, processor_of
 use RattleFunction.Processor
 from RattleFunction.Processor use Image, Rights
-from RattleLanguage.Bytes use in_range
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use is_some
 from RattleThreads.Machine use code_bytes
 from RattleThreads.Start use HasSameCode
-from std.Bool use true
+from std.Bool use false≢true, true
 from std.Logic use inl, inr
 from std.Option use Option, none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 mod _ {old new : Image} (same_bytes : code_bytes new ≡ code_bytes old) (same_range : new.code ≡ old.code) where
   is-code : (a : ℕ) → in_range new.code a ≡ true → in_range old.code a ≡ true
@@ -45,12 +47,27 @@ mod _ {old new : Image} (same_bytes : code_bytes new ≡ code_bytes old) (same_r
     is_in_build = next.is_in_build;
   }
 
+  same-there : (a : ℕ) (found : Option ℕ)
+      → in_range new.code a ≡ true
+      → new.bytes a ≡ found
+      → is_some found ≡ true
+      → is_some (old.bytes a) ≡ true
+  same-there a (some x) inside is _ = ap is_some (same-byte a x inside is)
+  same-there _ none _ _ never = absurd (false≢true never)
+
+  -- What never changes lies in the code.
+  same-fixed : {place : Range} → IsFixed new place → IsFixed old place
+  same-fixed fixed a inside =
+      let (in_code, there) = fixed a inside in
+      (is-code a in_code, same-there a _ in_code refl there)
+
   -- A load may keep its order by the barrier in the next word, which is code too.
   same-order : (rights : Rights) (registers : Registers) (i : Instr) (made : Processor.Access)
       → IsInOrder new rights registers i made
       → IsInOrder old rights registers i made
   same-order (Processor.plain _ _) _ _ (Processor.reads _) (inl plainly) = inl plainly
-  same-order (Processor.plain _ _) _ _ (Processor.reads _) (inr (inl itself)) = inr (inl itself)
+  same-order (Processor.plain _ _) _ _ (Processor.reads _) (inr (inl (inl itself))) = inr (inl (inl itself))
+  same-order (Processor.plain _ _) _ _ (Processor.reads _) (inr (inl (inr fixed))) = inr (inl (inr (same-fixed fixed)))
   same-order (Processor.plain _ _) _ _ (Processor.reads _) (inr (inr barrier)) = inr (inr (same-word barrier))
   same-order (Processor.plain _ _) _ _ (Processor.writes _) kept = kept
   same-order (Processor.plain _ _) _ _ (Processor.updates _) kept = kept
@@ -63,6 +80,18 @@ mod _ {old new : Image} (same_bytes : code_bytes new ≡ code_bytes old) (same_r
   same-access rights i registers (some access) may =
       (may.0, may.1, same-order rights registers i (made_by access) may.2)
 
+-- What a program does next, by either image. A barrier is alone in one if it is in the other, so this needs both ways.
+same-step : {old new : Image} {registers : Registers} {i : Instr}
+    → code_bytes new ≡ code_bytes old
+    → new.code ≡ old.code
+    → IsNextStep new registers i
+    → IsNextStep old registers i
+same-step same_bytes same_range next = record {
+  itself = same-next same_bytes same_range next.itself;
+  barrier = λ has_one. same-word same_bytes same_range (next.barrier has_one);
+  is_alone = λ same word j there. next.is_alone same word j (same-word (sym same_bytes) (sym same_range) there);
+}
+
 pub has-same-code : {abi : Abi arm64_program} {old new : Image}
     → code_bytes new ≡ code_bytes old
     → new.code ≡ old.code
@@ -70,7 +99,8 @@ pub has-same-code : {abi : Abi arm64_program} {old new : Image}
 has-same-code same_bytes same_range = record {
   bytes = same_bytes;
   may_run = λ rights cpu may.
-      (may.0, same-next same_bytes same_range may.1, may.2,
-        same-access same_bytes same_range rights may.0 cpu.registers (access_of may.0 cpu.registers) may.3);
-  step = λ _ _ _ step. (step.0, same-next (sym same_bytes) (sym same_range) step.1, step.2);
+      (may.0, same-step same_bytes same_range may.1, may.2,
+        same-access same_bytes same_range rights may.0 (past may.0 cpu.registers)
+          (access_of may.0 (past may.0 cpu.registers)) may.3);
+  step = λ _ _ _ step. (step.0, same-step (sym same_bytes) (sym same_range) step.1, step.2);
 }

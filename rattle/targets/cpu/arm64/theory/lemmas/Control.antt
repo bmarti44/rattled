@@ -8,7 +8,7 @@ use Arm64.Execute
 from Arm64.Execute use execute, holds, signed, total, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use HasWord, IsFixed, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_add, is_br, is_branch_if, is_call_load, is_distance_load, is_eight, is_next_word, is_orr, is_pop, is_push,
     is_skip, number-lt
@@ -32,12 +32,13 @@ from Rattle.assembler.specs.Loaded use displace, sign_extend
 use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use Core, set_register, test
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
-from RattleLanguage.Bytes use range
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
 from RattleTarget.Target use address_end
 from native.Bits use zero-bit_or
-from native.Bool use eqb
+from native.Bool use eqb, leb-eq-true_iff, ltb-eq-true_iff
 from native.List use length
-from std.Bool use Bool, cond, false, not, true
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
@@ -82,6 +83,18 @@ reads_word {address = address} {word} bytes has_image it =
     let first : bytes address ≡ word / 256 ^ 0 % 256 = ap bytes (omega only) ∙ each 0 (omega only) in
     load_of_four bytes address
     ∙ omega only (first, each 1 (omega only), each 2 (omega only), each 3 (omega only), it.is_word)
+
+-- And nothing changes it.
+fixed_word : {image : Image} {address word : ℕ} → HasWord image address word → IsFixed image (range address 4)
+fixed_word {image} {address} it at inside =
+    let (above, below) = (and-eq-true_iff _ _).0 inside in
+    let is_after : address ≤ at = (leb-eq-true_iff _ _).0 above in
+    let is_before : at < address + 4 = (ltb-eq-true_iff _ _).0 below in
+    let k = at - address in
+    let is_index : k < 4 = omega only (is_after, is_before) in
+    let there : address + k ≡ at = omega only is_after in
+    (subst (λ n. in_range image.code n ≡ true) there (it.is_code k is_index),
+      subst (λ n. is_some (image.bytes n) ≡ true) there (ap is_some (it.byte k is_index)))
 
 mod _ {image : Image} (readable writable : (address : ℕ) → Bool) where
   pub may_read_word : {address word : ℕ}
@@ -137,7 +150,8 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       first_step (word_at here first) (omega only (here, sizes)) is_adr refl refl tt (on (
         first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_load refl refl
           (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 4)))) place
-            (may_read_word readable writable reads_image (omega only sizes) last), refl, inr (inl refl))
+            (may_read_word readable writable reads_image (omega only sizes) last), refl,
+              inr (inl (inr (subst⁻¹ (λ at. IsFixed image (range at 4)) place (fixed_word last)))))
           (rest _ two near (ap (signed 32) word) more)))
 
   -- The common end of a jump: five words, the last of which is the distance from their end.
