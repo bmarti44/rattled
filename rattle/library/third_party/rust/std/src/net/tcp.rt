@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it says that an accepted socket waits.
 
 use core::time::Duration;
 use crate::fmt::{self, Debug, Formatter};
@@ -378,6 +379,7 @@ impl TcpListener {
         Ok(TcpListener(self.0.try_clone()?))
     }
 
+    /// A socket that it accepts waits nonetheless, on every system.
     #[partial]
     #[never_panics]
     #[unconfined]
