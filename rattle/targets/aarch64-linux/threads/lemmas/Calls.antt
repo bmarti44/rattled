@@ -1,0 +1,364 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each of the runtime's own calls shares: whatever it did to the program's memory, the other threads find what they need,
+-- and the two agree again. `goes-on` is all of that, so each call's proof needs only its own step of the machine.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use Process as One
+from LinuxThreads.Order use waits_at
+from LinuxThreads.Process use
+    Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at, stores_waiting, view
+from LinuxThreads.Runs use MayStay
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_join.specs.Memory use SameMemory
+from Rattle.linux_join.specs.Relation use Unclaimed
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_threads.specs.Beside use IsKept
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, IsWithin, is_calling, is_discarding
+from RattleBehavior.Behavior use Ledger
+from RattleFunction.Processor use Image, Processor
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, Store, assigned, patched, through
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use Host, Label, Process as Middle, Task, answered, in_kernel, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_buffered, is_pinned, may_stay
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Memory behind a buffer
+
+same-behind : (patch : Patch) (one other : Bytes) (a : ℕ) → one a ≡ other a → patched patch one a ≡ patched patch other a
+same-behind patch one other a same = ap (λ old. elim (patch a) [ some n ↦ n | none ↦ old ]) same
+
+-- What a thread sees at an address needs only what is in memory there.
+pub sees-same : (stores : List Store) (one other : Bytes) (a : ℕ) → one a ≡ other a
+    → through stores one a ≡ through stores other a
+sees-same [] _ _ _ same = same
+sees-same (it ∷ rest) one other a same =
+    sees-same rest (patched it.patch one) (patched it.patch other) a (same-behind it.patch one other a same)
+
+no-patch-there : (found : Option ℕ) (old : ℕ) → is_some found ≡ false → elim found [ some n ↦ n | none ↦ old ] ≡ old
+no-patch-there none _ _ = refl
+no-patch-there (some _) _ never = absurd (false≢true (sym never))
+
+none-of-both : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+none-of-both true _ never = absurd (false≢true (sym never))
+none-of-both false _ is = (refl, is)
+
+-- Where none of its stores waits, it sees memory.
+pub sees-memory : (stores : List Store) (ram : Bytes) (a : ℕ) → waits_at stores a ≡ false → through stores ram a ≡ ram a
+sees-memory [] _ _ _ = refl
+sees-memory (it ∷ rest) ram a none_waits =
+    let (first, others) = none-of-both (is_some (it.patch a)) (waits_at rest a) none_waits in
+    sees-memory rest (patched it.patch ram) a others ∙ no-patch-there (it.patch a) (ram a) first
+
+byte-there : (found : Option ℕ) (old : ℕ) → ((n : ℕ) → found ≡ some n → n < 256) → old < 256
+    → elim found [ some n ↦ n | none ↦ old ] < 256
+byte-there none _ _ is_byte = is_byte
+byte-there (some n) _ are _ = are n refl
+
+pub sees-bytes : (stores : List Store) (ram : Bytes) → AreBytes stores → ((a : ℕ) → ram a < 256) → (a : ℕ)
+    → through stores ram a < 256
+sees-bytes [] _ _ are a = are a
+sees-bytes (it ∷ rest) ram (first, others) are a =
+    sees-bytes rest (patched it.patch ram) others (λ a. byte-there (it.patch a) (ram a) (first a) (are a)) a
+
+-- **The image as one thread sees it is the image as every thread does.**
+pub holds-for : {image : Image} {one : One} {q : Process} (id : ThreadId)
+    → Holds image one
+    → q.memory.ram ≡ one.bytes → q.pages ≡ one.pages → q.can_unmap ≡ one.can_unmap
+    → AreBytes (stores_waiting q id)
+    → ((a : ℕ) → is_some (image.bytes a) ≡ true → waits_at (stores_waiting q id) a ≡ false)
+    → Holds image (view q id)
+holds-for {image} {one} {q} id holds same_ram same_pages same_rights are apart =
+    subst (λ pages. Holds image (record (view q id) { pages = pages })) (sym same_pages) (
+      subst (λ can_unmap. Holds image (record (view q id) { pages = one.pages; can_unmap = can_unmap })) (sym same_rights)
+        (record {
+          are_bytes = sees-bytes (stores_waiting q id) q.memory.ram are
+              (λ a. subst (λ (ram : Bytes). ram a < 256) (sym same_ram) (holds.are_bytes a));
+          has_byte = λ a byte is.
+              let has = holds.has_byte a byte is in
+              (sees-memory (stores_waiting q id) q.memory.ram a (apart a (ap is_some is)) ∙ ap (λ (ram : Bytes). ram a) same_ram
+                ∙ has.0,
+                has.1, has.2, has.3, has.4);
+          is_code = holds.is_code;
+        }))
+
+-- ## What others may know of a thread
+
+mod _ {processor : Processor} where
+  -- It is the thread's own.
+  pub same-faces : {task other_task : Task processor} {p q : Process} (id : ThreadId)
+      → q.threads id ≡ p.threads id
+      → other_task ≡ task
+      → Faces task p id
+      → Faces other_task q id
+  same-faces {task} {other_task} {p} {q} id same same_task it =
+      let alike : (own : Thread) → Process = λ own. record p { threads = λ _. own } in
+      record {
+        is_absent =
+            (λ is. same_task ∙ it.is_absent.0 (sym (ap (λ (own : Thread). own.doing) same) ∙ is),
+             λ is. ap (λ (own : Thread). own.doing) same ∙ it.is_absent.1 (sym same_task ∙ is));
+        sleeps = λ a.
+            ap (machine_sleeps_at a) same_task ∙ it.sleeps a ∙ sym (ap (λ (own : Thread). sleeps_at own.doing a) same);
+        waits = λ may_hang stays.
+            ap (may_stay may_hang) same_task
+            ∙ it.waits may_hang (subst (λ (own : Thread). MayStay may_hang own.doing) same stays);
+        fills = λ a is.
+            ap (λ task. is_being_filled task a || is_discarding task a) same_task
+            ∙ it.fills a (sym (ap (λ own. is_among (lent_to_fill (alike own) id) a) same) ∙ is);
+        reads = λ a is.
+            ap (λ task. is_pinned task a) same_task
+            ∙ it.reads a (sym (ap (λ own. is_among (lent_to_read (alike own) id) a) same) ∙ is);
+        rests = λ a asleep.
+            ap (λ (own : Thread). own.kernel_read) same
+            ∙ it.rests a (sym (ap (λ (own : Thread). sleeps_at own.doing a) same) ∙ asleep);
+      }
+
+  abbrev pub is_away : Task processor → Bool
+  is_away = elim [ Task.absent ↦ true | _ ↦ false ]
+
+  -- Whoever has its answer doesn't sleep.
+  pub answered-awake : {before : processor.Registers} (service : Service) (result : ℤ) (a : ℕ)
+      → machine_sleeps_at {processor = processor} a (in_kernel before service (answered result)) ≡ false
+  answered-awake (Service.maps _) _ _ = refl
+  answered-awake (Service.unmaps _) _ _ = refl
+  answered-awake (Service.remaps _ _) _ _ = refl
+  answered-awake (Service.advises _) _ _ = refl
+  answered-awake (Service.discards _) _ _ = refl
+  answered-awake Service.starts_thread _ _ = refl
+  answered-awake Service.ends_thread _ _ = refl
+  answered-awake (Service.ends_process _) _ _ = refl
+  answered-awake (Service.waits _ _ _) _ _ = refl
+  answered-awake (Service.wakes _ _) _ _ = refl
+  answered-awake Service.yields _ _ = refl
+  answered-awake (Service.transfers _) _ _ = refl
+  answered-awake (Service.finds_transfer _) _ _ = refl
+  answered-awake (Service.sets_up _) _ _ = refl
+  answered-awake (Service.reads_size _ _) _ _ = refl
+  answered-awake (Service.claims_stack _) _ _ = refl
+
+  -- The machine's thread is there and awake, and the process's runs, with nothing that Linux may still read.
+  pub back-faces : {task : Task processor} {q : Process} (id : ThreadId)
+      → doing_of q id ≡ Doing.running
+      → (q.threads id).kernel_read ≡ []
+      → is_away task ≡ false
+      → ((a : ℕ) → machine_sleeps_at a task ≡ false)
+      → Faces task q id
+  back-faces {q = q} id runs read is_there awake =
+      let as_run : (doing : Doing) → Process = λ doing. record q { threads = λ _. record (q.threads id) { doing = doing } } in
+      let empty : lent_to_read q id ≡ [] =
+        ap (λ doing. lent_to_read (as_run doing) id) runs ∙ ap (λ (list : List Range). list ++ []) read in
+      record {
+        is_absent =
+            (λ never. absurd (false≢true (sym (ap goes runs) ∙ ap goes never)),
+             λ never. absurd (false≢true (sym is_there ∙ ap is_away never)));
+        sleeps = λ a. awake a ∙ sym (ap (λ doing. sleeps_at doing a) runs);
+        waits = λ may_hang never. absurd (subst (MayStay may_hang) runs never);
+        fills = λ a never. absurd (false≢true (sym (ap (λ doing. is_among (lent_to_fill (as_run doing) id) a) runs) ∙ never));
+        reads = λ a never. absurd (false≢true (sym (ap (λ parts. is_among parts a) empty) ∙ never));
+        rests = λ _ _. read;
+      }
+    where
+      goes : Doing → Bool
+      goes = elim [ Doing.absent ↦ true | _ ↦ false ]
+
+  -- It is gone on both sides.
+  pub absent-faces : {q : Process} (id : ThreadId) → doing_of q id ≡ Doing.absent → (q.threads id).kernel_read ≡ []
+      → Faces {processor = processor} Task.absent q id
+  absent-faces {q} id gone read =
+      let as_gone : (doing : Doing) → Process = λ doing. record q { threads = λ _. record (q.threads id) { doing = doing } } in
+      let empty : lent_to_read q id ≡ [] =
+        ap (λ doing. lent_to_read (as_gone doing) id) gone ∙ ap (λ (list : List Range). list ++ []) read in
+      record {
+        is_absent = ((λ _. refl), (λ _. gone));
+        sleeps = λ a. sym (ap (λ doing. sleeps_at doing a) gone);
+        waits = λ _ _. refl;
+        fills = λ a never.
+            absurd (false≢true (sym (ap (λ doing. is_among (lent_to_fill (as_gone doing) id) a) gone) ∙ never));
+        reads = λ a never. absurd (false≢true (sym (ap (λ parts. is_among parts a) empty) ∙ never));
+        rests = λ _ _. read;
+      }
+
+-- ## Who waits for the world
+
+-- One thread's entry is new. The setting for signals never goes back.
+pub calls-with : {before after : Bool} (threads : ThreadId → Thread) (id : ThreadId) (own : Thread)
+    → ((other : ThreadId) → is_calling (threads other).doing ≡ true → before ≡ true)
+    → (before ≡ true → after ≡ true)
+    → (is_calling own.doing ≡ true → after ≡ true)
+    → (other : ThreadId) → is_calling (assigned threads id own other).doing ≡ true → after ≡ true
+calls-with threads id own were still its other = cond-split (eqb other id)
+    (λ is.
+      let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+      let here : assigned threads id own other ≡ own = ap (assigned threads id own) itself ∙ at-its-own threads id own in
+      λ calls. its (sym (ap (λ (own : Thread). is_calling own.doing) here) ∙ calls))
+    (λ isn't.
+      let there = at-another threads id own other ((eqb-eq-false_iff _ _).0 isn't) in
+      λ calls. still (were other (sym (ap (λ (own : Thread). is_calling own.doing) there) ∙ calls)))
+
+-- ## A thread's own memory
+
+-- A thread whose stores have all landed sees what the machine has.
+pub own-memory : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {now : Middle (processor_of arm64_program abi)} {p : Process}
+    → Agrees host now p
+    → {id : ThreadId} {before : Registers}
+    → stores_waiting p id ≡ []
+    → SameMemory host now.main_stack now.mapped now.leaving now.memory.ram (record (view p id) { registers = before })
+own-memory {p = p} it empty = record {
+  bytes = λ a known. it.bytes a known ∙ sym (ap (λ (stores : List Store). through stores p.memory.ram a) empty);
+  readable = it.readable;
+  writable = it.writable;
+  writable_loaded = it.writable_loaded;
+  low = it.low;
+  loaded_stays = it.loaded_stays;
+  can_unmap = it.can_unmap;
+  leaves = it.leaving;
+}
+
+-- ## A call that others don't notice
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : (id : ThreadId) → IsSound host now id) where
+  -- No store waits on the image's bytes.
+  pub image-apart : (id : ThreadId) (a : ℕ) → is_some (host.image.bytes a) ≡ true → waits_at (stores_waiting p id) a ≡ false
+  image-apart id a is = cond-split (waits_at (stores_waiting p id) a)
+      (λ waits.
+        let buffered : is_buffered now.memory id a ≡ true = ap (λ stores. waits_at stores a) (it.stores id) ∙ waits in
+        let may = ((sound id).buffer a buffered).is_mapped in
+        let (loaded, fixed) = it.image_is_loaded a is in
+        let unmapped = (it.loaded_stays a loaded).0 in
+        absurd (false≢true (sym (ap (λ test. test || now.mapped a) fixed ∙ unmapped) ∙ may)))
+      (λ apart. apart)
+
+  -- **Whatever a call did to memory, pages and counts, the two agree again behind it.** `ram` to `main_stack` are the machine's
+  -- fields after it, and `tasks` is where its threads are then.
+  pub goes-on : (id : ThreadId) (task : Task (processor_of arm64_program abi)) (own : Thread) (one : One)
+      (tasks : ThreadId → Task (processor_of arm64_program abi)) (ram : Bytes) (ledger : Ledger)
+      (mapped leaving : ℕ → Bool) (stable : ThreadId → ℕ → Bool)
+      (is_set_up has_stack : Bool) (main_stack : Range) {labels : List Label}
+      → let after = record now {
+              tasks = tasks;
+              memory = record now.memory { ram = ram };
+              ledger = ledger;
+              mapped = mapped;
+              leaving = leaving;
+              stable = stable;
+              is_set_up = is_set_up;
+              has_stack = has_stack;
+              main_stack = main_stack;
+            } in
+        let q = after_own p id own one in
+        (now.tasks id ≡ Task.absent → ⊥)
+      → tasks id ≡ task
+      → ((other : ThreadId) → (other ≡ id → ⊥) → tasks other ≡ now.tasks other)
+      → ProcessSteps host now labels after
+      → SameMemory host main_stack mapped leaving ram one
+      → IsWithin host after q
+      → Holds host.image one
+      → Faces task q id
+      → is_calling own.doing ≡ false
+      -- What the kernel uses for another thread stays as it is.
+      → ((other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → is_pinned (now.tasks other) a ≡ true → ram a ≡ now.memory.ram a)
+      → one.stack_limit ≡ p.stack_limit
+      → (has_stack ≡ false → Unclaimed host after (view q 0))
+      → (is_set_up ≡ true → one.ignores_broken_pipes ≡ true)
+      → (now.is_set_up ≡ true → is_set_up ≡ true)
+      → (now.has_stack ≡ true → has_stack ≡ true)
+      → ((a : ℕ) → leaving a ≡ true → in_range main_stack a ≡ false)
+      → Carries host now p q id task
+  goes-on id task own one tasks ram ledger mapped leaving stable is_set_up has_stack main_stack {labels}
+      is_there at_id at_others steps same within holds own_faces quiet pinned same_limit unclaimed pipes still_set_up still_has_stack
+      off_stack =
+      let after : Middle (processor_of arm64_program abi) = record now {
+            tasks = tasks;
+            memory = record now.memory { ram = ram };
+            ledger = ledger;
+            mapped = mapped;
+            leaving = leaving;
+            stable = stable;
+            is_set_up = is_set_up;
+            has_stack = has_stack;
+            main_stack = main_stack;
+          } in
+      let q = after_own p id own one in
+      record {
+        next = after;
+        labels = labels;
+        steps = steps;
+        is_there = at_id;
+        shared = record {
+          count = it.count;
+          unused = λ other none_there.
+              let (absent, empty) = it.unused other none_there in
+              let is_other : other ≡ id → ⊥ = λ is.
+                    is_there ((it.faces id).is_absent.0 (sym (ap (doing_of p) is) ∙ absent)) in
+              (ap (λ (own : Thread). own.doing) (at-another p.threads id own other is_other) ∙ absent, empty);
+          faces = λ other. cond-split (eqb other id)
+              (λ is.
+                let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+                subst (λ other. Faces (tasks other) q other) (sym itself)
+                  (same-faces {q = q} id refl at_id own_faces))
+              (λ isn't.
+                let is_other : other ≡ id → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                same-faces other (at-another p.threads id own other is_other) (at_others other is_other)
+                  (it.faces other));
+          stores = it.stores;
+          are_bytes = it.are_bytes;
+          goes_on = (it.goes_on.0, refl);
+          is_alive = it.is_alive;
+          trace = it.trace;
+          ledger = record {
+            asked = within.asked;
+            refused_maps = within.refused_maps;
+            refused_threads = within.refused_threads;
+          };
+          bytes = same.bytes;
+          readable = same.readable;
+          writable = same.writable;
+          writable_loaded = same.writable_loaded;
+          low = same.low;
+          loaded_stays = same.loaded_stays;
+          can_unmap = same.can_unmap;
+          leaving = same.leaves;
+          off_stack = off_stack;
+          holds = λ other.
+              holds-for {q = q} other holds refl refl refl (it.are_bytes other) (image-apart other);
+          image_is_loaded = it.image_is_loaded;
+          unclaimed = λ before.
+              let own = unclaimed before in
+              record {
+                floor = own.floor;
+                top = own.top;
+                sp = own.sp;
+                can = own.can;
+                is_room = own.is_room;
+                is_in_stack = own.is_in_stack;
+                nothing_yet = own.nothing_yet;
+                is_elsewhere = own.is_elsewhere;
+              };
+          ignores_pipes = pipes;
+          calls = calls-with p.threads id own it.calls still_set_up (λ never. absurd (false≢true (sym quiet ∙ never)));
+          limit = subst (λ limit.
+              (limit.0 ≡ host.stack_limit) × (limit.0 < 2 ^ 64) × (limit.1 < 2 ^ 64)) (sym same_limit) it.limit;
+        };
+        kept = λ other is_other. IsKept.same
+            (at-another p.threads id own other is_other)
+            (at_others other is_other)
+            (λ a uses. sees-same (now.memory.buffers other) ram now.memory.ram a (pinned other a is_other uses))
+            (λ empty. empty) still_set_up still_has_stack;
+      }

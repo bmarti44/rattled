@@ -1,0 +1,241 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The rest of row 8: a discard, which takes two steps, and the claim of the stack, which only the first thread makes, while it is
+-- alone.
+--
+-- From the start of a discard until its end the pages are out of use for the machine, so nothing is said of their bytes while
+-- Linux empties them.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use Process as One
+from LinuxProcess.Proofs.Stack use HasGrown, grown_to, had_grown, has_grown, room
+from LinuxThreads.Process use
+    Doing, Process, Thread, ledger_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_join.specs.Lemmas.Growing use claims-free, claims-memory, may
+from Rattle.linux_join.specs.Lemmas.Memory use discards-memory, is_gone
+from Rattle.linux_join.specs.Lemmas.Pages use either, isn't-so
+from Rattle.linux_join.specs.Memory use SameMemory
+from Rattle.linux_join.specs.Relation use Unclaimed
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Calls use back-faces, goes-on, is_away, own-memory
+from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_calling
+from RattleBehavior.Budget use Resource
+from RattleIntegers.Integer use negsuc, ℤ
+from RattleLanguage.Bytes use Range, in_range, is_inside, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Kernel use changes_pages, claims_stack, discards
+from RattleThreads.Machine use
+    Host, KernelStep, Process as Middle, ProcessStep, answered, entered, in_kernel, stack_above, with_bytes, working
+from RattleThreads.Runs use IsSound, ProcessSteps, is_leaving, is_pinned, service_of
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use []
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : StaysSound host now) {id : ThreadId} {before : Registers}
+    (empty : stores_waiting p id ≡ []) (own : Thread) where
+  abbrev seen : One
+  seen = record (view p id) { registers = before }
+
+  now-sound : (other : ThreadId) → IsSound host now other
+  now-sound other = sound [] now ProcessSteps.stays it.goes_on.0 other
+
+  seen-memory : SameMemory host now.main_stack now.mapped now.leaving now.memory.ram seen
+  seen-memory = own-memory it empty
+
+  -- ## A discard
+
+  -- Linux begins. From here on the pages are out of use.
+  pub starts-discard : {part : Range}
+      → now.tasks id ≡ in_kernel before (discards part) entered
+      → Holds host.image seen
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before (discards part) working) (after_own p id own seen) id
+      → is_calling own.doing ≡ false
+      → Carries host now p (after_own p id own seen) id (in_kernel before (discards part) working)
+  starts-discard {part} at holds faces quiet =
+      let service = discards part in
+      let there = in_kernel before service working in
+      let claimed : now.has_stack ≡ true =
+        (now-sound id).has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let its : (a : ℕ) → is_gone part a ≡ true → now.mapped a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 ((now-sound id).discarding before part a at gone)).0 in
+      let same = discards-memory seen-memory {part = part} seen.bytes its (λ _ _. refl) in
+      goes-on it now-sound id there own seen (assigned now.tasks id there) now.memory.ram now.ledger
+        (λ a. not (is_gone part a) && now.mapped a) (λ a. is_gone part a || now.leaving a)
+        (λ other a. not (is_gone part a) && now.stable other a) now.is_set_up now.has_stack now.main_stack
+        (λ never. absurd (false≢true (ap is_away (sym at ∙ never)))) (at-its-own now.tasks id there)
+        (at-another now.tasks id there)
+        (ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at (KernelStep.starts_discard (it.stores id ∙ empty))) ProcessSteps.stays)
+        (record {
+          bytes = same.bytes;
+          readable = same.readable;
+          writable = same.writable;
+          writable_loaded = same.writable_loaded;
+          low = same.low;
+          loaded_stays = same.loaded_stays;
+          can_unmap = same.can_unmap;
+          leaves = same.leaves;
+        })
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds faces quiet (λ _ _ _ _. refl) refl (λ never. absurd (false≢true (sym never ∙ claimed))) it.ignores_pipes (λ is. is)
+        (λ is. is)
+        (λ a leaves. elim (either _ _ leaves) [
+          | inl gone ↦ isn't-so _ λ on. false≢true (sym (ap not on)
+              ∙ ((and-eq-true_iff _ _).0 ((now-sound id).discarding before part a at gone)).1)
+          | inr left ↦ it.off_stack a left
+        ])
+
+  -- It is done, whatever it says and whatever is there now.
+  pub has-discarded : {part : Range} (result : ℤ) (bytes : Bytes)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before (discards part) working
+      → ((a : ℕ) → is_gone part a ≡ false → bytes a ≡ seen.bytes a)
+      → Holds host.image (record seen { bytes = bytes })
+      → Carries host now p (after_own p id own (record seen { bytes = bytes })) id
+          (in_kernel before (discards part) (answered result))
+  has-discarded {part} result bytes runs read at others holds =
+      let service = discards part in
+      let there = in_kernel before service (answered result) in
+      let claimed : now.has_stack ≡ true =
+        (now-sound id).has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let off : (a : ℕ) → host.is_loaded a || now.mapped a ≡ true → is_gone part a ≡ false = λ a known.
+            isn't-so _ λ gone.
+              let leaves : now.leaving a ≡ true = (now-sound id).still_leaving before part a at gone in
+              let unmapped = (it.leaving a leaves).0 in
+              let loaded : host.is_loaded a ≡ true = grind_qf only (known, unmapped) in
+              false≢true (sym (it.loaded_stays a loaded).1 ∙ leaves) in
+      let here : (after_own p id own (record seen { bytes = bytes })).threads id ≡ own = at-its-own p.threads id own in
+      goes-on it now-sound id there own (record seen { bytes = bytes }) (assigned now.tasks id there) now.memory.ram now.ledger
+        now.mapped now.leaving now.stable now.is_set_up now.has_stack now.main_stack
+        (λ never. absurd (false≢true (ap is_away (sym at ∙ never)))) (at-its-own now.tasks id there)
+        (at-another now.tasks id there)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.has_discarded result))
+          ProcessSteps.stays)
+        (record {
+          bytes = λ a known. seen-memory.bytes a known ∙ sym (others a (off a known));
+          readable = it.readable;
+          writable = it.writable;
+          writable_loaded = it.writable_loaded;
+          low = it.low;
+          loaded_stays = it.loaded_stays;
+          can_unmap = it.can_unmap;
+          leaves = it.leaving;
+        })
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+        (back-faces id (ap (λ (it : Thread). it.doing) here ∙ runs) (ap (λ (it : Thread). it.kernel_read) here ∙ read)
+          refl (λ _. refl))
+        (ap is_calling runs) (λ _ _ _ _. refl) refl (λ never. absurd (false≢true (sym never ∙ claimed))) it.ignores_pipes (λ is. is)
+        (λ is. is) it.off_stack
+
+  -- ## The claim of the stack
+
+  mod _ {probe : ℕ} (at : now.tasks id ≡ in_kernel before (claims_stack probe) entered) (runs : own.doing ≡ Doing.running)
+      (read : own.kernel_read ≡ []) where
+    -- Only the first thread claims, since it never ends and all others are absent.
+    is-main : 0 ≡ id
+    is-main = elim ((now-sound id).claims_alone probe 0 (ap service_of at)) [
+      | inl is ↦ is
+      | inr away ↦ absurd (false≢true (sym ((now-sound 0).main_stays refl) ∙ ap is_leaving away))
+    ]
+
+    unclaimed : now.has_stack ≡ false
+    unclaimed = ((now-sound id).claims_once before probe at).0
+
+    pub first : Unclaimed host now seen
+    first =
+        let own = subst (λ main. Unclaimed host now (view p main)) is-main (it.unclaimed unclaimed) in
+        record {
+          floor = own.floor;
+          top = own.top;
+          sp = own.sp;
+          can = record {
+            has_pages = own.can.has_pages;
+            is_high = own.can.is_high;
+            is_low = own.can.is_low;
+            is_free = own.can.is_free;
+            is_stack = own.can.is_stack;
+          };
+          is_room = own.is_room;
+          is_in_stack = own.is_in_stack;
+          nothing_yet = own.nothing_yet;
+          is_elsewhere = own.is_elsewhere;
+        }
+
+    pub in-room : is_inside (range probe 8) (room first.floor first.sp) ≡ true
+    in-room =
+        subst (λ part. is_inside (range probe 8) part ≡ true) first.is_room ((now-sound id).claims_once before probe at).1
+
+    -- Nothing is pinned for a thread that isn't there.
+    none-pinned : (other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → is_pinned (now.tasks other) a ≡ true → ⊥
+    none-pinned other a is_other uses = elim ((now-sound id).claims_alone probe other (ap service_of at)) [
+      | inl is ↦ is_other is
+      | inr away ↦ false≢true (sym (ap (λ task. is_pinned task a) away) ∙ uses)
+    ]
+
+    -- Linux had the stack that large already, or grows it.
+    claims : {one : One}
+        → HasGrown (may first in-room) one
+        → Holds host.image one
+        → Carries host now p (after_own p id own one) id (in_kernel before (claims_stack probe) (answered (negsuc 21)))
+    claims {one} grown holds =
+        let there = in_kernel before (claims_stack probe) (answered (negsuc 21)) in
+        let pages = stack_above host probe in
+        let is_free = claims-free first in-room seen-memory in
+        let here : (after_own p id own one).threads id ≡ own = at-its-own p.threads id own in
+        let rest = grown.rest in
+        goes-on it now-sound id there own one (assigned now.tasks id there) (with_bytes pages one.bytes now.memory.ram)
+          now.ledger (in_range pages) now.leaving (λ other a. in_range pages a && now.stable other a) now.is_set_up true pages
+          (λ never. absurd (false≢true (ap is_away (sym at ∙ never)))) (at-its-own now.tasks id there)
+          (at-another now.tasks id there)
+          (ProcessSteps.then_steps id it.goes_on.0
+            (ProcessStep.by_kernel at
+              (KernelStep.grants_stack one.bytes λ a inside. (is_free a inside, holds.are_bytes a)))
+            ProcessSteps.stays)
+          (claims-memory first in-room seen-memory grown)
+          (record {
+            asked = subst (λ (one : One). (resource : Resource)
+                → (ledger_of (after_own p id own one)).asked resource ≤ now.ledger.asked resource) (sym rest) it.ledger.asked;
+            refused_maps = subst (λ (one : One). (has_size : ℕ → Bool)
+                → now.ledger.refused_maps has_size ≤ (ledger_of (after_own p id own one)).refused_maps has_size) (sym rest)
+              it.ledger.refused_maps;
+            refused_threads = it.ledger.refused_threads;
+          })
+          holds
+          (back-faces id (ap (λ (it : Thread). it.doing) here ∙ runs) (ap (λ (it : Thread). it.kernel_read) here ∙ read)
+            refl (λ _. refl))
+          (ap is_calling runs) (λ other a is_other uses. absurd (none-pinned other a is_other uses)) (ap (λ (one : One). one.stack_limit) rest)
+          (λ never. absurd (false≢true (sym never)))
+          (λ set_up. ap (λ (one : One). one.ignores_broken_pipes) rest ∙ it.ignores_pipes set_up) (λ is. is) (λ _. refl)
+          (λ a leaves. absurd (false≢true (sym (first.nothing_yet a).1 ∙ leaves)))
+
+    pub had-stack : p.stack_start ≤ probe
+        → Holds host.image seen
+        → Carries host now p (after_own p id own seen) id (in_kernel before (claims_stack probe) (answered (negsuc 21)))
+    had-stack above holds = claims (had_grown (may first in-room) above) holds
+
+    pub grows-stack : probe < p.stack_start
+        → Holds host.image (grown_to seen probe)
+        → Carries host now p (after_own p id own (grown_to seen probe)) id
+            (in_kernel before (claims_stack probe) (answered (negsuc 21)))
+    grows-stack below holds = claims (has_grown (may first in-room) below) holds

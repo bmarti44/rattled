@@ -1,0 +1,134 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps of the machine's kernel that leave memory alone, while other threads run: a yield, a claim of the stack that Linux
+-- refuses, and the setting for SIGPIPE in its two halves.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process as One
+from LinuxThreads.Process use Doing, Process, Thread, stores_waiting, view
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Calls use back-faces, goes-on, is_away
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_calling
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, through
+from RattleThreads.Kernel use Service, claims_stack, sets_up, yields
+from RattleThreads.Machine use
+    Host, KernelStep, Phase, Process as Middle, ProcessStep, answered, entered, in_kernel,
+    sleeps_at as machine_sleeps_at, working
+from RattleThreads.Runs use IsSound, ProcessSteps
+from std.Bool use Bool, false, false≢true, true
+from std.List use []
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : (other : ThreadId) → IsSound host now other) {id : ThreadId}
+    {before : Registers} (empty : stores_waiting p id ≡ []) (own : Thread) where
+  -- The process may set the signal in the same step.
+  abbrev pub with_pipes : Bool → One
+  with_pipes ignores = record (view p id) { registers = before; ignores_broken_pipes = ignores }
+
+  -- **Only the thread's phase changes,** and maybe the setting for signals.
+  pub moves-on : {service : Service} {from to : Phase} (ignores set_up : Bool)
+      → now.tasks id ≡ in_kernel before service from
+      → KernelStep host now id before service from to (record now { is_set_up = set_up })
+      → Holds host.image (with_pipes ignores)
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before service to) (after_own p id own (with_pipes ignores)) id
+      → is_calling own.doing ≡ false
+      → (now.is_set_up ≡ true → set_up ≡ true)
+      → (set_up ≡ true → ignores ≡ true)
+      → Carries host now p (after_own p id own (with_pipes ignores)) id (in_kernel before service to)
+  moves-on {service} {from} {to} ignores set_up at step holds faces quiet still agrees_pipes =
+      let there = in_kernel before service to in
+      goes-on it sound id there own (with_pipes ignores) (assigned now.tasks id there) now.memory.ram now.ledger now.mapped
+        now.leaving now.stable set_up now.has_stack now.main_stack
+        (λ never. absurd (false≢true (ap is_away (sym at ∙ never)))) (at-its-own now.tasks id there)
+        (at-another now.tasks id there)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at step) ProcessSteps.stays)
+        (record {
+          bytes = λ a known. it.bytes a known ∙ sym (ap (λ stores. through stores p.memory.ram a) empty);
+          readable = it.readable;
+          writable = it.writable;
+          writable_loaded = it.writable_loaded;
+          low = it.low;
+          loaded_stays = it.loaded_stays;
+          can_unmap = it.can_unmap;
+          leaves = it.leaving;
+        })
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds faces quiet (λ _ _ _ _. refl) refl
+        (λ none_yet.
+          let first = it.unclaimed none_yet in
+          record {
+            floor = first.floor;
+            top = first.top;
+            sp = first.sp;
+            can = record {
+              has_pages = first.can.has_pages;
+              is_high = first.can.is_high;
+              is_low = first.can.is_low;
+              is_free = first.can.is_free;
+              is_stack = first.can.is_stack;
+            };
+            is_room = first.is_room;
+            is_in_stack = first.is_in_stack;
+            nothing_yet = first.nothing_yet;
+            is_elsewhere = first.is_elsewhere;
+          })
+        agrees_pipes still (λ is. is) it.off_stack
+
+  mod _ (runs : own.doing ≡ Doing.running) (read : own.kernel_read ≡ []) where
+    is-back : {service : Service} {phase : Phase} (ignores : Bool)
+        → ((a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a (in_kernel before service phase) ≡ false)
+        → Faces {processor = processor_of arm64_program abi} (in_kernel before service phase) (after_own p id own (with_pipes ignores)) id
+    is-back ignores awake =
+        let here : (after_own p id own (with_pipes ignores)).threads id ≡ own = at-its-own p.threads id own in
+        back-faces id (ap (λ (it : Thread). it.doing) here ∙ runs) (ap (λ (it : Thread). it.kernel_read) here ∙ read) refl awake
+
+    pub has-yielded :
+        now.tasks id ≡ in_kernel before yields entered
+        → Holds host.image (with_pipes p.ignores_broken_pipes)
+        → Carries host now p (after_own p id own (with_pipes p.ignores_broken_pipes)) id
+            (in_kernel before yields (answered (pos 0)))
+    has-yielded at holds =
+        moves-on p.ignores_broken_pipes now.is_set_up at (KernelStep.has_yielded (pos 0)) holds
+          (is-back p.ignores_broken_pipes λ _. refl) (ap is_calling runs) (λ is. is) it.ignores_pipes
+
+    pub refuses-stack : {probe : ℕ}
+        → now.tasks id ≡ in_kernel before (claims_stack probe) entered
+        → Holds host.image (with_pipes p.ignores_broken_pipes)
+        → Carries host now p (after_own p id own (with_pipes p.ignores_broken_pipes)) id
+            (in_kernel before (claims_stack probe) (answered (negsuc 13)))
+    refuses-stack at holds =
+        moves-on p.ignores_broken_pipes now.is_set_up at KernelStep.refuses_stack holds
+          (is-back p.ignores_broken_pipes λ _. refl) (ap is_calling runs) (λ is. is) it.ignores_pipes
+
+    -- The machine's call ends where the thread's barrier says that Linux has read the setting: `moves-on` with `has_set_up`.
+    pub has-set-up : {settings : Range}
+        → now.tasks id ≡ in_kernel before (sets_up settings) working
+        → Holds host.image (with_pipes p.ignores_broken_pipes)
+        → Carries host now p (after_own p id own (with_pipes p.ignores_broken_pipes)) id
+            (in_kernel before (sets_up settings) (answered (pos 0)))
+    has-set-up at holds =
+        moves-on p.ignores_broken_pipes now.is_set_up at (KernelStep.has_set_up (it.stores id ∙ empty)) holds
+          (is-back p.ignores_broken_pipes λ _. refl) (ap is_calling runs) (λ is. is) it.ignores_pipes
+
+  -- Linux has the setting, but may still be reading it for others to see.
+  pub sets-signals : {settings : Range}
+      → now.tasks id ≡ in_kernel before (sets_up settings) entered
+      → Holds host.image (with_pipes true)
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before (sets_up settings) working) (after_own p id own (with_pipes true)) id
+      → is_calling own.doing ≡ false
+      → Carries host now p (after_own p id own (with_pipes true)) id (in_kernel before (sets_up settings) working)
+  sets-signals at holds faces quiet = moves-on true true at KernelStep.set_up holds faces quiet (λ _. refl) (λ _. refl)

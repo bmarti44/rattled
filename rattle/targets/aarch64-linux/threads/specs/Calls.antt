@@ -1,0 +1,73 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What one of the runtime's own calls has to do in the machine with threads, while other threads run: `Carries`.
+
+from LinuxProcess.Process use Process as One
+from LinuxThreads.Process use Fate, Process, Thread
+from Prim.Native.Nat use suc, ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_threads.specs.Beside use IsKept
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleDenotation.Platform use Event
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, assigned
+from RattleThreads.Machine use Host, Label, Process as Middle, Task
+from RattleThreads.Runs use ProcessSteps
+from std.List use List, []
+from std.Path use ◌≡◌
+
+-- The process after a call that did to the thread's view what `one` shows, with this thread in the place of the old. It is
+-- `after_call` with the memory that `Next.serves` gives.
+abbrev pub after_own : Process → ThreadId → Thread → One → Process
+after_own p id own one = record p {
+  threads = assigned p.threads id own;
+  memory = record p.memory { ram = one.bytes };
+  pages = one.pages;
+  can_unmap = one.can_unmap;
+  system = one.system;
+  stack_start = one.stack_start;
+  stack_limit = one.stack_limit;
+  ignores_broken_pipes = one.ignores_broken_pipes;
+  fate = Fate.goes_on;
+  mapped = one.mapped;
+  unmappings = one.unmappings;
+  refused = one.refused;
+}
+
+-- After a step in which the thread did nothing to others but maybe store, and maybe the trace has more.
+abbrev pub after_stores : Process → ThreadId → Thread → (buffers : ThreadId → List Store) → (trace : List Event) → Process
+after_stores p id own buffers trace = record p {
+  threads = assigned p.threads id own;
+  memory = record p.memory { buffers = buffers };
+  trace = trace;
+}
+
+-- After a step that changes only who runs. A new thread has an empty buffer.
+abbrev pub after_threads : Process → (threads : ThreadId → Thread) → (count starts refused : ℕ)
+    → (buffers : ThreadId → List Store) → Process
+after_threads p threads count starts refused buffers = record p {
+  threads = threads;
+  count = count;
+  memory = record p.memory { buffers = buffers };
+  starts = starts;
+  refused_starts = refused;
+}
+
+-- This thread started one more, as `young`.
+abbrev pub after_start : Process → ThreadId → (own young : Thread) → Process
+after_start p id own young =
+    after_threads p (assigned (assigned p.threads id own) p.count young) (suc p.count) (suc p.starts) p.refused_starts
+      (assigned p.memory.buffers p.count [])
+
+-- Beside the step from `p` to `q`, the machine goes on until this thread is at `task`, and all others find what they need.
+pub record Carries {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (now : Middle (processor_of arm64_program abi)) (p q : Process) (id : ThreadId) (task : Task (processor_of arm64_program abi))
+    : Type 0 where
+  pub next : Middle (processor_of arm64_program abi)
+  pub labels : List Label
+  pub steps : ProcessSteps host now labels next
+  pub is_there : next.tasks id ≡ task
+  pub shared : Agrees host next q
+  pub kept : (other : ThreadId) → (other ≡ id → ⊥) → IsKept other now p next q

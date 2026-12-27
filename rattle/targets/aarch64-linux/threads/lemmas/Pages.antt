@@ -1,0 +1,541 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Row 8: the runtime's own calls that change pages,** while other threads run: a map, an unmap, a move, advice, and what Linux
+-- refuses. A discard and the claim of the stack have files of their own.
+--
+-- What becomes of memory is `join`'s (`lemmas/Memory.antt`). New is that no other thread notices: what the kernel uses for one is
+-- on none of these pages. For a move that shows only behind it, since the machine never asks beforehand whether another thread's
+-- call uses the pages. The state after it is sound too, and in a sound state no call uses pages that aren't its own.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use AreFree, Process as One, page_bytes, pages_for, unmap_pages
+from LinuxThreads.Order use waits_at
+from LinuxThreads.Process use Doing, Process, Thread, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_join.specs.Lemmas.Memory use
+    is_gone, is_new, maps-free, maps-memory, moved, moves-free, moves-memory, removes-memory, with_new, without
+from Rattle.linux_join.specs.Lemmas.Pages use count-snoc, isn't-so, kept, neither, or-left
+from Rattle.linux_join.specs.Memory use SameMemory
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Calls use
+    answered-awake, back-faces, goes-on, is_away, own-memory
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, IsWithin, is_calling
+from RattleBehavior.Behavior use Ledger
+from RattleBehavior.Budget use Resource, bytes_for
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use Patch, Store, after_move, assigned, moved_memory, moved_store
+from RattleThreads.Kernel use Service, advises, changes_pages, maps, remaps, unmaps, whole_pages
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Process as Middle, ProcessStep, Task, answered, charged, entered, in_kernel, is_new as gets,
+    working
+from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned, is_unmapping, service_of
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Tables
+
+-- What a second step makes of a thread's place.
+twice : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (one two : A) (other : ThreadId)
+    → (other ≡ id → ⊥)
+    → assigned (assigned table id one) id two other ≡ table other
+twice table id one two other is_other =
+    at-another (assigned table id one) id two other is_other ∙ at-another table id one other is_other
+
+-- ## Pages that move
+
+-- Nothing of the table is on the old pages, nor on the new.
+moves-none : {A : Type 0} (old new : Range) (blank : A) (table : ℕ → A)
+    → ((a : ℕ) → in_range old a ≡ true → table a ≡ blank)
+    → ((a : ℕ) → in_range new a ≡ true → table a ≡ blank)
+    → ((n : ℕ) → n < old.size → in_range old (old.start + n) ≡ true)
+    → after_move old new blank table ≡ table
+moves-none old new blank table none_old none_new counts = fun_ext λ a.
+    let from = table (old.start + (a - new.start)) in
+    cond-split (in_range new a)
+      (λ on.
+        ap (λ test. cond test (cond (ltb (a - new.start) old.size) from blank) (cond (in_range old a) blank (table a))) on
+        ∙ cond-split (ltb (a - new.start) old.size)
+          (λ within.
+            ap (λ test. cond test from blank) within
+            ∙ none_old (old.start + (a - new.start)) (counts (a - new.start) ((ltb-eq-true_iff _ _).0 within)))
+          (λ past. ap (λ test. cond test from blank) past)
+        ∙ sym (none_new a on))
+      (λ off.
+        ap (λ test. cond test (cond (ltb (a - new.start) old.size) from blank) (cond (in_range old a) blank (table a))) off
+        ∙ cond-split (in_range old a)
+          (λ on. ap (λ test. cond test blank (table a)) on ∙ sym (none_old a on))
+          (λ off. ap (λ test. cond test blank (table a)) off))
+
+-- They grow where they are.
+grows-there : {A : Type 0} (start size more : ℕ) (blank : A) (table : ℕ → A) (a : ℕ)
+    → size ≤ more
+    → (start + size ≤ a → a < start + more → table a ≡ blank)
+    → after_move (range start size) (range start more) blank table a ≡ table a
+grows-there start size more blank table a grows none_past =
+    let from = table (start + (a - start)) in
+    let old = cond (in_range (range start size) a) blank (table a) in
+    cond-split (in_range (range start more) a)
+      (λ on.
+        let (low, high) = bounds start more a on in
+        ap (λ test. cond test (cond (ltb (a - start) size) from blank) old) on
+        ∙ cond-split (ltb (a - start) size)
+          (λ within. ap (λ test. cond test from blank) within ∙ ap table (omega only low))
+          (λ past.
+            let above : start + size ≤ a = omega only (low, (ltb-eq-false_iff _ _).0 past) in
+            ap (λ test. cond test from blank) past ∙ sym (none_past above high)))
+      (λ off.
+        ap (λ test. cond test (cond (ltb (a - start) size) from blank) old) off
+        ∙ ap (λ test. cond test blank (table a)) (smaller off))
+  where
+    bounds : (start size a : ℕ) → in_range (range start size) a ≡ true → (start ≤ a) × (a < start + size)
+    bounds start size a is = grind_qf only is
+    smaller : in_range (range start more) a ≡ false → in_range (range start size) a ≡ false
+    smaller off = grind_qf only (off, grows)
+
+is-none : (found : Option ℕ) → is_some found ≡ false → found ≡ none
+is-none none _ = refl
+is-none (some _) never = absurd (false≢true (sym never))
+
+parts : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+parts true _ never = absurd (false≢true (sym never))
+parts false _ is = (refl, is)
+
+-- If it holds of each store, it holds of the list.
+moves-no-store : (old new : Range) (stores : List Store)
+    → ((a : ℕ) → in_range old a ≡ true → waits_at stores a ≡ false)
+    → ((a : ℕ) → in_range new a ≡ true → waits_at stores a ≡ false)
+    → ((n : ℕ) → n < old.size → in_range old (old.start + n) ≡ true)
+    → map (moved_store old new) stores ≡ stores
+moves-no-store _ _ [] _ _ _ = refl
+moves-no-store old new (it ∷ rest) none_old none_new counts =
+    let first : (a : ℕ) → waits_at (it ∷ rest) a ≡ false → it.patch a ≡ none = λ a off.
+          is-none (it.patch a) (parts (is_some (it.patch a)) (waits_at rest a) off).0 in
+    let others : (a : ℕ) → waits_at (it ∷ rest) a ≡ false → waits_at rest a ≡ false = λ a off.
+          (parts (is_some (it.patch a)) (waits_at rest a) off).1 in
+    ap (λ (patch : Patch). record it { patch = patch } ∷ map (moved_store old new) rest)
+      (moves-none old new none it.patch (λ a on. first a (none_old a on)) (λ a on. first a (none_new a on)) counts)
+    ∙ ap (λ list. it ∷ list)
+      (moves-no-store old new rest (λ a on. others a (none_old a on)) (λ a on. others a (none_new a on)) counts)
+
+grows-no-store : (start size more : ℕ) (stores : List Store)
+    → size ≤ more
+    → ((a : ℕ) → start + size ≤ a → a < start + more → waits_at stores a ≡ false)
+    → map (moved_store (range start size) (range start more)) stores ≡ stores
+grows-no-store _ _ _ [] _ _ = refl
+grows-no-store start size more (it ∷ rest) grows none_past =
+    ap (λ (patch : Patch). record it { patch = patch } ∷ map (moved_store (range start size) (range start more)) rest)
+      (fun_ext λ a. grows-there start size more none it.patch a grows
+        (λ above below. is-none (it.patch a) (parts (is_some (it.patch a)) (waits_at rest a) (none_past a above below)).0))
+    ∙ ap (λ list. it ∷ list)
+      (grows-no-store start size more rest grows
+        (λ a above below. (parts (is_some (it.patch a)) (waits_at rest a) (none_past a above below)).1))
+
+-- ## The calls
+
+-- Every state that the machine reaches from here is sound.
+abbrev pub StaysSound : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    → Middle (processor_of arm64_program abi) → Type 0
+StaysSound host now =
+    (labels : List Label) (next : Middle (processor_of arm64_program _))
+    → ProcessSteps host now labels next
+    → next.ended ≡ none
+    → (id : ThreadId) → IsSound host next id
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : StaysSound host now) {id : ThreadId} {before : Registers}
+    (empty : stores_waiting p id ≡ []) (own : Thread) (runs : own.doing ≡ Doing.running) (read : own.kernel_read ≡ []) where
+  -- What Linux finds of the process, and the registers that the program gave.
+  abbrev pub seen : One
+  seen = record (view p id) { registers = before }
+
+  abbrev IsAt : Service → Type 0
+  IsAt service = now.tasks id ≡ in_kernel before service entered
+
+  now-sound : (other : ThreadId) → IsSound host now other
+  now-sound other = sound [] now ProcessSteps.stays it.goes_on.0 other
+
+  seen-memory : SameMemory host now.main_stack now.mapped now.leaving now.memory.ram seen
+  seen-memory = own-memory it empty
+
+  is-claimed : {service : Service} → IsAt service → changes_pages service ≡ true → now.has_stack ≡ true
+  is-claimed at changes = (now-sound id).has_stack (ap (λ task. changes_pages (service_of task)) at ∙ changes)
+
+  -- What the kernel uses for a thread is memory that the program knows.
+  pins-known : (other : ThreadId) (a : ℕ) → is_pinned (now.tasks other) a ≡ true → host.is_loaded a || now.mapped a ≡ true
+  pins-known other a uses = ((now-sound other).pins a uses).is_mapped
+
+  is-back : {service : Service} (result : ℤ) (one : One)
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before service (answered result)) (after_own p id own one) id
+  is-back {service} result one =
+      let here : (after_own p id own one).threads id ≡ own = at-its-own p.threads id own in
+      back-faces id (ap (λ (it : Thread). it.doing) here ∙ runs) (ap (λ (it : Thread). it.kernel_read) here ∙ read) refl
+        (answered-awake {processor = processor_of arm64_program abi} {before = before} service result)
+
+  -- A call that ends with these fields of the machine, all others being as they were.
+  returns : {service : Service} (result : ℤ) (one : One) (tasks : ThreadId → Task (processor_of arm64_program abi))
+      (ram : Bytes) (ledger : Ledger) (mapped leaving : ℕ → Bool) (stable : ThreadId → ℕ → Bool) {labels : List Label}
+      → let after = record now {
+              tasks = tasks;
+              memory = record now.memory { ram = ram };
+              ledger = ledger;
+              mapped = mapped;
+              leaving = leaving;
+              stable = stable;
+            } in
+        IsAt service
+      → changes_pages service ≡ true
+      → tasks id ≡ in_kernel before service (answered result)
+      → ((other : ThreadId) → (other ≡ id → ⊥) → tasks other ≡ now.tasks other)
+      → ProcessSteps host now labels after
+      → SameMemory host now.main_stack mapped leaving ram one
+      → IsWithin host after (after_own p id own one)
+      → Holds host.image one
+      → ((other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → is_pinned (now.tasks other) a ≡ true → ram a ≡ now.memory.ram a)
+      → one.stack_limit ≡ p.stack_limit
+      → one.ignores_broken_pipes ≡ p.ignores_broken_pipes
+      → ((a : ℕ) → leaving a ≡ true → now.leaving a ≡ true)
+      → Carries host now p (after_own p id own one) id (in_kernel before service (answered result))
+  returns result one tasks ram ledger mapped leaving stable at changes at_id at_others steps same within holds pinned same_limit
+      same_pipes still_left =
+      let claimed = is-claimed at changes in
+      goes-on it now-sound id _ own one tasks ram ledger mapped leaving stable now.is_set_up now.has_stack now.main_stack
+        (λ never. absurd (false≢true (ap is_away (sym at ∙ never)))) at_id at_others steps same within holds (is-back result one)
+        (ap is_calling runs)
+        pinned same_limit (λ never. absurd (false≢true (sym never ∙ claimed))) (λ set_up. same_pipes ∙ it.ignores_pipes set_up)
+        (λ is. is) (λ is. is) (λ a leaves. it.off_stack a (still_left a leaves))
+
+  -- ## A map
+
+  pub maps-pages : {size : ℕ} (first : ℕ)
+      → IsAt (maps size)
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree seen first (pages_for size)
+      → Holds host.image (with_new seen size first)
+      → Carries host now p (after_own p id own (with_new seen size first)) id
+          (in_kernel before (maps size) (answered (pos (first * page_bytes))))
+  maps-pages {size} first at some_page low free holds =
+      let start = first * page_bytes in
+      let service = maps size in
+      let same = maps-memory seen-memory {size = size} {first = first} free low in
+      let is_free = maps-free seen-memory {size = size} {first = first} free in
+      let on_way = in_kernel before service working in
+      let done = in_kernel before service (answered (pos start)) in
+      let middle : Middle (processor_of arm64_program abi) =
+        record now { tasks = assigned now.tasks id on_way; ledger = charged now.ledger service } in
+      returns (pos start) (with_new seen size first) (assigned (assigned now.tasks id on_way) id done)
+        (λ a. cond (is_new first size a) 0 (now.memory.ram a)) (charged now.ledger service)
+        (λ a. is_new first size a || now.mapped a) now.leaving now.stable at refl
+        (at-its-own (assigned now.tasks id on_way) id done) (twice now.tasks id on_way done)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at KernelStep.reserves_pages)
+          (ProcessSteps.then_steps {now = middle} id it.goes_on.0
+            (ProcessStep.by_kernel (at-its-own now.tasks id on_way)
+              (KernelStep.grants_pages start (omega only tt) (omega only some_page) (omega only low) is_free))
+            ProcessSteps.stays))
+        same
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+        (λ other a _ uses.
+          let old : is_new first size a ≡ false = isn't-so _ λ new.
+                false≢true (sym (parts _ _ (is_free a new)).0 ∙ pins-known other a uses) in
+          ap (λ test. cond test 0 (now.memory.ram a)) old)
+        refl refl (λ _ is. is)
+
+  -- ## An unmap
+
+  pub removes-pages : {part : Range}
+      → IsAt (unmaps part)
+      → part.start % page_bytes ≡ 0
+      → Holds host.image (without seen part)
+      → Carries host now p (after_own p id own (without seen part)) id (in_kernel before (unmaps part) (answered (pos 0)))
+  removes-pages {part} at is_start holds =
+      let service = unmaps part in
+      let done = in_kernel before service (answered (pos 0)) in
+      let its : (a : ℕ) → is_gone part a ≡ true → now.mapped a || now.leaving a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 ((now-sound id).unmapping a (ap (λ task. is_unmapping task a) at ∙ gone))).0 in
+      returns (pos 0) (without seen part) (assigned now.tasks id done) now.memory.ram (charged now.ledger service)
+        (λ a. not (is_gone part a) && now.mapped a) (λ a. not (is_gone part a) && now.leaving a)
+        (λ other a. not (is_gone part a) && now.stable other a) at refl
+        (at-its-own now.tasks id done) (at-another now.tasks id done)
+        (ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at (KernelStep.removes_pages (pos 0) (it.stores id ∙ empty))) ProcessSteps.stays)
+        (removes-memory seen-memory {part = part} is_start its)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds (λ _ _ _ _. refl) refl refl (λ a leaves. (kept (is_gone part a) (now.leaving a) leaves).1)
+
+  -- ## Refusals and advice, which only count
+
+  -- The process and the machine keep all of memory.
+  only-counts : {service : Service} (result : ℤ) (one : One) (tasks : ThreadId → Task (processor_of arm64_program abi))
+      (ledger : Ledger) {labels : List Label}
+      → one ≡ record seen { mapped = one.mapped; unmappings = one.unmappings; refused = one.refused }
+      → IsAt service
+      → changes_pages service ≡ true
+      → tasks id ≡ in_kernel before service (answered result)
+      → ((other : ThreadId) → (other ≡ id → ⊥) → tasks other ≡ now.tasks other)
+      → ProcessSteps host now labels (record now { tasks = tasks; ledger = ledger })
+      → IsWithin host (record now { tasks = tasks; ledger = ledger })
+          (after_own p id own (record seen { mapped = one.mapped; unmappings = one.unmappings; refused = one.refused }))
+      → Holds host.image one
+      → Carries host now p (after_own p id own one) id (in_kernel before service (answered result))
+  only-counts {service} result one tasks ledger rest at changes at_id at_others steps within holds =
+      let same = seen-memory in
+      let counted : One = record seen { mapped = one.mapped; unmappings = one.unmappings; refused = one.refused } in
+      subst (λ one. Carries host now p (after_own p id own one) id (in_kernel before service (answered result))) (sym rest)
+        (returns result counted tasks now.memory.ram ledger now.mapped now.leaving now.stable at changes at_id at_others steps
+          (record {
+            bytes = same.bytes;
+            readable = same.readable;
+            writable = same.writable;
+            writable_loaded = same.writable_loaded;
+            low = same.low;
+            loaded_stays = same.loaded_stays;
+            can_unmap = same.can_unmap;
+            leaves = same.leaves;
+          })
+          within (subst (Holds host.image) rest holds) (λ _ _ _ _. refl) refl refl (λ _ is. is))
+
+  pub refuses-pages : {size : ℕ} (error : ℕ)
+      → IsAt (maps size)
+      → let one = record seen { mapped = p.mapped + bytes_for size; refused = p.refused ++ [ size ] } in
+        Holds host.image one
+      → Carries host now p (after_own p id own one) id (in_kernel before (maps size) (answered (negsuc error)))
+  refuses-pages {size} error at holds =
+      let service = maps size in
+      let done = in_kernel before service (answered (negsuc error)) in
+      let ledger = record (charged now.ledger service) {
+            refused_maps = λ has_size.
+                now.ledger.refused_maps has_size + cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0;
+          } in
+      only-counts (negsuc error) (record seen { mapped = p.mapped + bytes_for size; refused = p.refused ++ [ size ] })
+        (assigned now.tasks id done) ledger refl at refl (at-its-own now.tasks id done) (at-another now.tasks id done)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.refuses_pages error)) ProcessSteps.stays)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = λ has_size.
+              let more = cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0 in
+              subst (λ n. now.ledger.refused_maps has_size + more ≤ n) (sym (count-snoc has_size p.refused size))
+                (omega (it.ledger.refused_maps has_size));
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+
+  pub keeps-pages : {part : Range} (error : ℕ)
+      → IsAt (unmaps part)
+      → Holds host.image (record seen { unmappings = p.unmappings + 1 })
+      → Carries host now p (after_own p id own (record seen { unmappings = p.unmappings + 1 })) id
+          (in_kernel before (unmaps part) (answered (negsuc error)))
+  keeps-pages {part} error at holds =
+      let service = unmaps part in
+      let done = in_kernel before service (answered (negsuc error)) in
+      only-counts (negsuc error) (record seen { unmappings = p.unmappings + 1 }) (assigned now.tasks id done)
+        (charged now.ledger service) refl at refl (at-its-own now.tasks id done) (at-another now.tasks id done)
+        (ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at (KernelStep.keeps_pages (negsuc error) (it.stores id ∙ empty))) ProcessSteps.stays)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+
+  pub refuses-move : {part : Range} {size : ℕ} (error : ℕ)
+      → IsAt (remaps part size)
+      → let one = record seen { mapped = p.mapped + bytes_for size; unmappings = p.unmappings + 1 } in
+        Holds host.image one
+      → Carries host now p (after_own p id own one) id (in_kernel before (remaps part size) (answered (negsuc error)))
+  refuses-move {part} {size} error at holds =
+      let service = remaps part size in
+      let done = in_kernel before service (answered (negsuc error)) in
+      only-counts (negsuc error) (record seen { mapped = p.mapped + bytes_for size; unmappings = p.unmappings + 1 })
+        (assigned now.tasks id done) (charged now.ledger service) refl at refl (at-its-own now.tasks id done)
+        (at-another now.tasks id done)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.refuses_move error)) ProcessSteps.stays)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+
+  pub takes-advice : {part : Range} (result : ℤ)
+      → IsAt (advises part)
+      → Holds host.image (record seen { unmappings = p.unmappings + 1 })
+      → Carries host now p (after_own p id own (record seen { unmappings = p.unmappings + 1 })) id
+          (in_kernel before (advises part) (answered result))
+  takes-advice {part} result at holds =
+      let service = advises part in
+      let on_way = in_kernel before service working in
+      let done = in_kernel before service (answered result) in
+      let middle : Middle (processor_of arm64_program abi) =
+        record now { tasks = assigned now.tasks id on_way; ledger = charged now.ledger service } in
+      only-counts result (record seen { unmappings = p.unmappings + 1 }) (assigned (assigned now.tasks id on_way) id done)
+        (charged now.ledger service) refl at refl (at-its-own (assigned now.tasks id on_way) id done)
+        (twice now.tasks id on_way done)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at KernelStep.takes_advice)
+          (ProcessSteps.then_steps {now = middle} id it.goes_on.0
+            (ProcessStep.by_kernel (at-its-own now.tasks id on_way) (KernelStep.has_advised result)) ProcessSteps.stays))
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds
+
+  -- ## A move
+
+  -- No store of another thread is on a page that Linux gives, nor on one that it takes from its place.
+  pub moves-pages : {part : Range} {size : ℕ} (first : ℕ)
+      → IsAt (remaps part size)
+      → part.start % page_bytes ≡ 0
+      → part.size ≤ size
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree (record seen { pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size) }) first
+          (pages_for size)
+      → ((first * page_bytes ≡ part.start → ⊥)
+          → (other : ThreadId) (a : ℕ) → is_gone part a ≡ true → waits_at (stores_waiting p other) a ≡ false)
+      → Holds host.image (moved seen part size first)
+      → Carries host now p (after_own p id own (moved seen part size first)) id
+          (in_kernel before (remaps part size) (answered (pos (first * page_bytes))))
+  moves-pages {part} {size} first at is_start grows some_page low free none_waits holds =
+      let start = first * page_bytes in
+      let service = remaps part size in
+      let old = whole_pages part in
+      let new = whole_pages (range start size) in
+      let done = in_kernel before service (answered (pos start)) in
+      let is_mapped : (a : ℕ) → is_gone part a ≡ true → now.mapped a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 (((now-sound id).remapping before part size at).is_mapped a gone)).0 in
+      let is_free = moves-free seen-memory {part = part} {size = size} {first = first} is_start is_mapped free in
+      let ram = after_move old new 0 now.memory.ram in
+      let ledger = charged now.ledger service in
+      let mapped : ℕ → Bool = λ a. is_new first size a || not (is_gone part a) && now.mapped a in
+      let stable : ThreadId → ℕ → Bool =
+        λ other a. not (is_gone part a && not (is_new first size a)) && now.stable other a in
+      let with_buffers : (ThreadId → List Store) → Middle (processor_of arm64_program abi) = λ buffers. record now {
+            tasks = assigned now.tasks id done;
+            memory = record { ram = ram; buffers = buffers };
+            ledger = ledger;
+            mapped = mapped;
+            stable = stable;
+          } in
+      let first_steps : ProcessSteps host now (Label.other_step ∷ [])
+            (with_buffers (moved_memory old new now.memory).buffers) =
+        ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at
+            (KernelStep.moves_pages start (omega only tt) (omega only some_page) (omega only low) is_free))
+          ProcessSteps.stays in
+      -- A store of any thread is on memory that it knows.
+      let known : (other : ThreadId) (a : ℕ) → waits_at (now.memory.buffers other) a ≡ true
+            → host.is_loaded a || now.mapped a ≡ true = λ other a waits.
+            let may = ((now-sound other).buffer a waits).is_mapped in
+            writable-known a may in
+      let none_new : (other : ThreadId) (a : ℕ) → is_new first size a ≡ true → is_gone part a ≡ false
+            → waits_at (now.memory.buffers other) a ≡ false = λ other a on stays.
+            isn't-so _ λ waits.
+              let free = is_free a on in
+              let left : host.is_loaded a || not (is_gone part a) && now.mapped a ≡ true =
+                ap (λ gone. host.is_loaded a || not gone && now.mapped a) stays ∙ known other a waits in
+              false≢true (sym (parts _ _ free).0 ∙ left) in
+      let same_buffers : (moved_memory old new now.memory).buffers ≡ now.memory.buffers = fun_ext λ other.
+            cond-split (eqb start part.start)
+              (λ is.
+                let in_place : start ≡ part.start = (eqb-eq-true_iff _ _).0 is in
+                subst (λ start. map (moved_store old (whole_pages (range start size))) (now.memory.buffers other)
+                    ≡ now.memory.buffers other) (sym in_place)
+                  (grows-no-store part.start old.size (whole_pages (range part.start size)).size (now.memory.buffers other)
+                    (omega only grows) λ a past below.
+                      none_new other a (grind_qf only (past, below, in_place, grows)) (grind_qf only past)))
+              (λ isn't.
+                let elsewhere : start ≡ part.start → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                let none_old : (a : ℕ) → is_gone part a ≡ true → waits_at (now.memory.buffers other) a ≡ false = λ a gone.
+                      ap (λ stores. waits_at stores a) (it.stores other) ∙ none_waits elsewhere other a gone in
+                moves-no-store old new (now.memory.buffers other) none_old
+                  (λ a on. cond-split (is_gone part a) (none_old a) (none_new other a on))
+                  (λ n within. in-part part.start old.size (part.start + n) (omega only tt) (omega only within))) in
+      let steps : ProcessSteps host now (Label.other_step ∷ []) (with_buffers now.memory.buffers) =
+        subst (λ buffers. ProcessSteps host now (Label.other_step ∷ []) (with_buffers buffers)) same_buffers first_steps in
+      -- Here the state after the move is what says that no other thread's call uses these pages.
+      let later : (other : ThreadId) → IsSound host (with_buffers now.memory.buffers) other =
+        sound (Label.other_step ∷ []) (with_buffers now.memory.buffers) steps it.goes_on.0 in
+      let pinned : (other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → is_pinned (now.tasks other) a ≡ true
+            → ram a ≡ now.memory.ram a = λ other a is_other uses.
+            let there : is_pinned (assigned now.tasks id done other) a ≡ true =
+              ap (λ task. is_pinned task a) (at-another now.tasks id done other is_other) ∙ uses in
+            let off_new : is_new first size a ≡ false = isn't-so _ λ on.
+                  let given : gets (assigned now.tasks id done id) a ≡ true =
+                    ap (λ task. gets task a) (at-its-own now.tasks id done) ∙ on in
+                  is_other (sym ((later other).uses_delivered a (or-left _ _ there) id given)) in
+            let left : host.is_loaded a || (is_new first size a || not (is_gone part a) && now.mapped a) ≡ true =
+              ((later other).pins a there).is_mapped in
+            let stays : is_gone part a ≡ false = isn't-so _ λ gone.
+                  let unloaded : host.is_loaded a ≡ false = isn't-so _ λ loaded.
+                        false≢true (sym (it.loaded_stays a loaded).0 ∙ is_mapped a gone) in
+                  false≢true (sym (neither _ _ unloaded (neither _ _ off_new
+                    (ap (λ gone. not gone && now.mapped a) gone))) ∙ left) in
+            ap (λ test. cond test
+                (cond (ltb (a - start) old.size) (now.memory.ram (part.start + (a - start))) 0)
+                (cond (is_gone part a) 0 (now.memory.ram a))) off_new
+            ∙ ap (λ test. cond test 0 (now.memory.ram a)) stays in
+      returns (pos start) (moved seen part size first) (assigned now.tasks id done) ram ledger mapped now.leaving stable at refl
+        (at-its-own now.tasks id done) (at-another now.tasks id done) steps
+        (moves-memory seen-memory {part = part} {size = size} {first = first} is_start is_mapped free grows low)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+        holds pinned refl refl (λ _ is. is)
+    where
+      writable-known : (a : ℕ) → host.is_loaded_writable a || now.mapped a ≡ true → host.is_loaded a || now.mapped a ≡ true
+      writable-known a may = grind_qf only (may, it.writable_loaded a)

@@ -13,3 +13,10 @@ pub mod Pieces
 pub mod Instructions
 pub mod WholeRuns
 pub mod Cloning
+pub mod Calls
+pub mod Pages
+pub mod Claiming
+pub mod Quiet
+pub mod Serves
+pub mod World
+pub mod Starting

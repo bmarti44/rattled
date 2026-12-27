@@ -1,0 +1,91 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each of the runtime's own calls that ends as soon as Linux is done with it:** `serves`. It takes `linux_serving`'s word for
+-- what the call did to the thread's view (`Does`), and has the machine do the same.
+--
+-- Four kinds aren't here. A discard and the setting for SIGPIPE take two steps each, and have their own lemmas in `Claiming` and
+-- `Quiet`. An answer in memory waits in the thread's buffer. A wait and a wake concern other threads.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process as One, page_bytes
+from LinuxThreads.Order use waits_at
+from LinuxThreads.Process use Doing, Process, Thread, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Memory use is_gone
+from Rattle.linux_serving.specs.Serving use Does, Holds
+from Rattle.linux_threads.specs.Calls use Carries, after_own
+from Rattle.linux_threads.specs.Lemmas.Claiming use grows-stack, had-stack
+from Rattle.linux_threads.specs.Lemmas.Pages use
+    StaysSound, keeps-pages, maps-pages, moves-pages, refuses-move, refuses-pages, removes-pages, takes-advice
+from Rattle.linux_threads.specs.Lemmas.Quiet use has-yielded, refuses-stack
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Service, advises, claims_stack, maps, remaps, unmaps, yields
+from RattleThreads.Machine use Host, Process as Middle, answered, entered, in_kernel
+from RattleThreads.Runs use IsSound, ProcessSteps
+from std.Bool use false, true
+from std.List use []
+from std.Path use refl, ◌≡◌
+
+abbrev pub EndsAtOnce : Service → Type 0
+EndsAtOnce = elim [
+  | maps _ ↦ Unit
+  | unmaps _ ↦ Unit
+  | remaps _ _ ↦ Unit
+  | advises _ ↦ Unit
+  | yields ↦ Unit
+  | claims_stack _ ↦ Unit
+  | _ ↦ ⊥
+]
+
+-- Linux takes pages from their place only once no thread has a store there that waits.
+abbrev pub TakesNoStore : Process → Service → (result : ℤ) → Type 0
+TakesNoStore p service result =
+    (part : Range) (size start : ℕ)
+    → service ≡ remaps part size
+    → result ≡ pos start
+    → part.start % page_bytes ≡ 0
+    → start ≤ user_end
+    → (start ≡ part.start → ⊥)
+    → (other : ThreadId) (a : ℕ)
+    → is_gone part a ≡ true
+    → waits_at (stores_waiting p other) a ≡ false
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : StaysSound host now) {id : ThreadId} {before : Registers}
+    (empty : stores_waiting p id ≡ []) (own : Thread) (runs : own.doing ≡ Doing.running) (read : own.kernel_read ≡ []) where
+  now-sound : (other : ThreadId) → IsSound host now other
+  now-sound other = sound [] now ProcessSteps.stays it.goes_on.0 other
+
+  pub serves : {service : Service} {result : ℤ} {one : One}
+      → EndsAtOnce service
+      → now.tasks id ≡ in_kernel before service entered
+      → TakesNoStore p service result
+      → Does (record (view p id) { registers = before }) service result one
+      → Holds host.image one
+      → Carries host now p (after_own p id own one) id (in_kernel before service (answered result))
+  serves _ at _ (Does.maps_pages first some_page low free) holds =
+      maps-pages it sound empty own runs read first at some_page low free holds
+  serves _ at _ (Does.refuses_pages error) holds = refuses-pages it sound empty own runs read error at holds
+  serves _ at _ (Does.removes_pages is_start) holds = removes-pages it sound empty own runs read at is_start holds
+  serves _ at _ (Does.keeps_pages error) holds = keeps-pages it sound empty own runs read error at holds
+  serves _ at none_waits (Does.moves_pages first is_start grows some_page low free) holds =
+      moves-pages it sound empty own runs read first at is_start grows some_page low free (none_waits _ _ _ refl refl is_start (omega low)) holds
+  serves _ at _ (Does.refuses_move error) holds = refuses-move it sound empty own runs read error at holds
+  serves _ at _ (Does.takes_advice result) holds = takes-advice it sound empty own runs read result at holds
+  serves never _ _ (Does.discards_bytes _ _ _ _) _ = absurd never
+  serves never _ _ (Does.stops_waiting _) _ = absurd never
+  serves never _ _ (Does.wakes_nobody _) _ = absurd never
+  serves _ at _ Does.has_yielded holds = has-yielded it now-sound empty own runs read at holds
+  serves never _ _ Does.sets_signals _ = absurd never
+  serves never _ _ Does.tells_limit _ = absurd never
+  serves never _ _ (Does.tells_memory _ _ _) _ = absurd never
+  serves _ at _ (Does.has_stack above) holds = had-stack it sound empty own at runs read above holds
+  serves _ at _ (Does.grows_stack below) holds = grows-stack it sound empty own at runs read below holds
+  serves _ at _ Does.refuses_stack holds = refuses-stack it now-sound empty own runs read at holds

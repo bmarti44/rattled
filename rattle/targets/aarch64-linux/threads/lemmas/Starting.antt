@@ -1,0 +1,307 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The start and the end of a thread, beside each other: `starts`, `refuses-thread` and `leaves`. They change no byte and no page,
+-- so all that has to be shown is who is there.
+
+from Arm64.State use Registers
+from LinuxThreads.Order use waits_at
+from LinuxThreads.Process use Doing, Process, Thread, stores_waiting
+from Prim.Native.Nat use suc, ℕ, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_threads.specs.Beside use IsBorn, IsKept
+from Rattle.linux_threads.specs.Calls use Carries, after_start, after_threads
+from Rattle.linux_threads.specs.Lemmas.Calls use absent-faces, back-faces, calls-with, holds-for, image-apart, is_away, same-faces
+from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, IsWithin, is_calling
+from RattleBehavior.Behavior use Ledger
+from RattleBehavior.Budget use Resource
+from RattleIntegers.Integer use negsuc, pos
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, assigned, through
+from RattleThreads.Kernel use ends_thread, starts_thread
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Process as Middle, ProcessStep, Task, UserStep, answered, charged, entered, in_kernel, ready
+from RattleThreads.Runs use IsSound, ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, []
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : (other : ThreadId) → IsSound host now other) {id : ThreadId}
+    {before : Registers} (empty : stores_waiting p id ≡ []) where
+
+  -- **Whoever runs now, the two agree** if they agree on each thread. The process may have forgotten nothing that waits.
+  pub agrees-again : (threads : ThreadId → Thread) (count starts refused : ℕ) (buffers : ThreadId → List Store)
+      (tasks : ThreadId → Task (processor_of arm64_program abi)) (next_count : ℕ) (ledger : Ledger)
+      → let q = after_threads p threads count starts refused buffers in
+        let after = record now { tasks = tasks; task_count = next_count; ledger = ledger } in
+        next_count ≡ count
+      → p.count ≤ count
+      → ((other : ThreadId) → buffers other ≡ p.memory.buffers other)
+      → ((other : ThreadId) → count ≤ other → (threads other).doing ≡ Doing.absent)
+      → ((other : ThreadId) → Faces {processor = processor_of arm64_program abi} (tasks other) q other)
+      → ((other : ThreadId) → is_calling (threads other).doing ≡ true → now.is_set_up ≡ true)
+      → IsWithin host after q
+      → Agrees host after q
+  agrees-again threads count starts refused buffers tasks next_count ledger same_count grows same absent faces calls within =
+      let q = after_threads p threads count starts refused buffers in
+      let bytes_wait : (other : ThreadId) → AreBytes (buffers other) = λ other.
+            subst AreBytes (sym (same other)) (it.are_bytes other) in
+      record {
+        count = same_count;
+        unused = λ other none_there. (absent other none_there, same other ∙ (it.unused other (omega (grows, none_there))).1);
+        faces = faces;
+        stores = λ other. it.stores other ∙ sym (same other);
+        are_bytes = bytes_wait;
+        goes_on = it.goes_on;
+        is_alive = it.is_alive;
+        trace = it.trace;
+        ledger = within;
+        bytes = it.bytes;
+        readable = it.readable;
+        writable = it.writable;
+        writable_loaded = it.writable_loaded;
+        low = it.low;
+        loaded_stays = it.loaded_stays;
+        can_unmap = it.can_unmap;
+        leaving = it.leaving;
+        off_stack = it.off_stack;
+        holds = λ other.
+            holds-for {q = q} other (it.holds id) (sym (ap (λ stores. through stores p.memory.ram) empty)) refl refl
+              (bytes_wait other)
+              (λ a is. ap (λ stores. waits_at stores a) (same other) ∙ image-apart it sound other a is);
+        image_is_loaded = it.image_is_loaded;
+        unclaimed = λ none_yet.
+            let first = it.unclaimed none_yet in
+            record {
+              floor = first.floor;
+              top = first.top;
+              sp = first.sp;
+              can = record {
+                has_pages = first.can.has_pages;
+                is_high = first.can.is_high;
+                is_low = first.can.is_low;
+                is_free = first.can.is_free;
+                is_stack = first.can.is_stack;
+              };
+              is_room = first.is_room;
+              is_in_stack = first.is_in_stack;
+              nothing_yet = first.nothing_yet;
+              is_elsewhere = first.is_elsewhere;
+            };
+        ignores_pipes = it.ignores_pipes;
+        calls = calls;
+        limit = it.limit;
+      }
+
+  -- A thread that is there has a number below the count.
+  pub is-below : {task : Task (processor_of arm64_program abi)} → now.tasks id ≡ task → is_away task ≡ false → p.count ≤ id → ⊥
+  is-below at is_there beyond =
+      absurd (false≢true (sym is_there ∙ ap is_away (sym at ∙ (it.faces id).is_absent.0 (it.unused id beyond).0)))
+
+  -- ## One thread's task changes, and no other's
+
+  pub only-this : (own : Thread) (starts refused : ℕ) (task : Task (processor_of arm64_program abi)) (ledger : Ledger)
+      {labels : List Label}
+      → let q = after_threads p (assigned p.threads id own) p.count starts refused p.memory.buffers in
+        let after = record now { tasks = assigned now.tasks id task; ledger = ledger } in
+        (p.count ≤ id → ⊥)
+      → ProcessSteps host now labels after
+      → Faces {processor = processor_of arm64_program abi} task q id
+      → is_calling own.doing ≡ false
+      → IsWithin host after q
+      → Carries host now p q id task
+  only-this own starts refused task ledger {labels} below steps own_faces quiet within =
+      let q = after_threads p (assigned p.threads id own) p.count starts refused p.memory.buffers in
+      record {
+        next = record now { tasks = assigned now.tasks id task; ledger = ledger };
+        labels = labels;
+        steps = steps;
+        is_there = at-its-own now.tasks id task;
+        shared =
+            agrees-again (assigned p.threads id own) p.count starts refused p.memory.buffers (assigned now.tasks id task)
+              now.task_count ledger it.count omega (λ _. refl)
+              (λ other beyond.
+                let is_other : other ≡ id → ⊥ = λ is. below (subst (λ n. p.count ≤ n) is beyond) in
+                ap (λ (own : Thread). own.doing) (at-another p.threads id own other is_other) ∙ (it.unused other beyond).0)
+              (λ other. cond-split (eqb other id)
+                (λ is.
+                  let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+                  subst (λ other. Faces {processor = processor_of arm64_program abi} (assigned now.tasks id task other) q other)
+                    (sym itself) (same-faces {q = q} id refl (at-its-own now.tasks id task) own_faces))
+                (λ isn't.
+                  let is_other : other ≡ id → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                  same-faces other (at-another p.threads id own other is_other) (at-another now.tasks id task other is_other)
+                    (it.faces other)))
+              (calls-with p.threads id own it.calls (λ is. is) (λ never. absurd (false≢true (sym quiet ∙ never)))) within;
+        kept = λ other is_other. IsKept.same (at-another p.threads id own other is_other)
+            (at-another now.tasks id task other is_other) (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is);
+      }
+
+  -- ## Linux starts no thread
+
+  pub refuses-thread : (error : ℕ) (own : Thread)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before starts_thread entered
+      → Carries host now p
+          (after_threads p (assigned p.threads id own) p.count (suc p.starts) (suc p.refused_starts) p.memory.buffers) id
+          (in_kernel before starts_thread (answered (negsuc error)))
+  refuses-thread error own runs read at =
+      let q = after_threads p (assigned p.threads id own) p.count (suc p.starts) (suc p.refused_starts) p.memory.buffers in
+      let here : q.threads id ≡ own = at-its-own p.threads id own in
+      only-this own (suc p.starts) (suc p.refused_starts) (in_kernel before starts_thread (answered (negsuc error)))
+        (record (charged now.ledger starts_thread) { refused_threads = suc now.ledger.refused_threads })
+        (is-below at refl)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.refuses_thread error)) ProcessSteps.stays)
+        (back-faces {q = q} id (ap (λ (own : Thread). own.doing) here ∙ runs) (ap (λ (own : Thread). own.kernel_read) here ∙ read)
+          refl (λ _. refl))
+        (ap is_calling runs)
+        (record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = omega (it.ledger.refused_threads);
+        })
+
+  -- ## A thread ends
+
+  -- What Linux read for it has to be done, which the barrier before its last `svc` says.
+  pub leaves : (own : Thread)
+      → own.doing ≡ Doing.absent
+      → own.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before ends_thread entered
+      → Carries host now p (after_threads p (assigned p.threads id own) p.count p.starts p.refused_starts p.memory.buffers) id
+          Task.absent
+  leaves own gone read at =
+      let q = after_threads p (assigned p.threads id own) p.count p.starts p.refused_starts p.memory.buffers in
+      let here : q.threads id ≡ own = at-its-own p.threads id own in
+      let is_gone : (q.threads id).doing ≡ Doing.absent = ap (λ (own : Thread). own.doing) here ∙ gone in
+      let is_read : (q.threads id).kernel_read ≡ [] = ap (λ (own : Thread). own.kernel_read) here ∙ read in
+      only-this own p.starts p.refused_starts Task.absent now.ledger
+        (is-below at refl)
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_user at UserStep.leaves) ProcessSteps.stays)
+        (absent-faces {q = q} id is_gone is_read) (ap is_calling gone)
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+
+  -- ## Linux starts a thread
+
+  -- Both are there now: this one with an answer, and the new one ready to run in the machine. The process's still has the last
+  -- words of the call ahead of it.
+  pub record Starts (child : Registers) (number : ℕ) (q : Process) : Type 0 where
+    pub next : Middle (processor_of arm64_program abi)
+    pub labels : List Label
+    pub steps : ProcessSteps host now labels next
+    pub is_there : next.tasks id ≡ in_kernel before starts_thread (answered (pos (suc number)))
+    pub is_new : next.tasks p.count ≡ ready child
+    pub shared : Agrees host next q
+    pub kept : (other : ThreadId) → (other ≡ id → ⊥) → (other ≡ p.count → ⊥) → IsKept other now p next q
+    pub born : IsBorn p.count p q
+
+  pub starts : (child : Registers) (number : ℕ) (own young : Thread)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → young.doing ≡ Doing.running
+      → young.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before starts_thread entered
+      → host.kernel.Forks before child
+      → Starts child number (after_start p id own young)
+  starts child number own young runs read young_runs young_read at forks =
+      let q = after_start p id own young in
+      let last : Task (processor_of arm64_program abi) = in_kernel before starts_thread (answered (pos (suc number))) in
+      let with_new : ThreadId → Task (processor_of arm64_program abi) = assigned now.tasks now.task_count (ready child) in
+      let table : ThreadId → Task (processor_of arm64_program abi) = assigned with_new id last in
+      let own_first : ThreadId → Thread = assigned p.threads id own in
+      let below : p.count ≤ id → ⊥ = is-below at refl in
+      let new_is_other : p.count ≡ id → ⊥ = λ is. below (omega only is) in
+      let is_other_new : (other : ThreadId) → (other ≡ p.count → ⊥) → other ≡ now.task_count → ⊥ =
+            λ other isn't is. isn't (is ∙ it.count) in
+      let own_here : q.threads id ≡ own =
+            at-another own_first p.count young id (λ is. new_is_other (sym is)) ∙ at-its-own p.threads id own in
+      let young_here : q.threads p.count ≡ young = at-its-own own_first p.count young in
+      let task_new : table p.count ≡ ready child =
+            at-another with_new id last p.count new_is_other
+            ∙ subst (λ n. with_new n ≡ ready child) it.count (at-its-own now.tasks now.task_count (ready child)) in
+      let others_threads : (other : ThreadId) → (other ≡ id → ⊥) → (other ≡ p.count → ⊥) → q.threads other ≡ p.threads other =
+            λ other isn't isn't_new. at-another own_first p.count young other isn't_new ∙ at-another p.threads id own other isn't in
+      let others_tasks : (other : ThreadId) → (other ≡ id → ⊥) → (other ≡ p.count → ⊥) → table other ≡ now.tasks other =
+            λ other isn't isn't_new.
+              at-another with_new id last other isn't
+              ∙ at-another now.tasks now.task_count (ready child) other (is_other_new other isn't_new) in
+      let no_store : (other : ThreadId) → q.memory.buffers other ≡ p.memory.buffers other = λ other.
+            cond-split (eqb other p.count)
+              (λ is.
+                let itself : other ≡ p.count = (eqb-eq-true_iff _ _).0 is in
+                subst (λ other. q.memory.buffers other ≡ p.memory.buffers other) (sym itself)
+                  (at-its-own p.memory.buffers p.count [] ∙ sym (it.unused p.count omega).1))
+              (λ isn't. at-another p.memory.buffers p.count [] other ((eqb-eq-false_iff _ _).0 isn't)) in
+      record {
+        next = record now { tasks = table; task_count = suc now.task_count; ledger = charged now.ledger starts_thread };
+        labels = _;
+        steps =
+            ProcessSteps.then_steps id it.goes_on.0
+              (ProcessStep.by_kernel at (KernelStep.grants_thread child number (it.stores id ∙ empty) forks)) ProcessSteps.stays;
+        is_there = at-its-own with_new id last;
+        is_new = task_new;
+        shared =
+            agrees-again q.threads (suc p.count) (suc p.starts) p.refused_starts q.memory.buffers table (suc now.task_count)
+              (charged now.ledger starts_thread) (ap suc it.count) omega no_store
+              (λ other beyond.
+                let isn't_new : other ≡ p.count → ⊥ = λ is. omega (is, beyond) in
+                let isn't : other ≡ id → ⊥ = λ is. below (omega (is, beyond)) in
+                ap (λ (own : Thread). own.doing) (others_threads other isn't isn't_new) ∙ (it.unused other (omega beyond)).0)
+              (λ other. cond-split (eqb other id)
+                (λ is.
+                  let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+                  subst (λ other. Faces {processor = processor_of arm64_program abi} (table other) q other) (sym itself)
+                    (same-faces {q = q} id refl (at-its-own with_new id last)
+                      (back-faces {q = q} id (ap (λ (own : Thread). own.doing) own_here ∙ runs)
+                        (ap (λ (own : Thread). own.kernel_read) own_here ∙ read) refl (λ _. refl))))
+                (λ isn't.
+                  let is_other : other ≡ id → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                  cond-split (eqb other p.count)
+                    (λ is.
+                      let itself : other ≡ p.count = (eqb-eq-true_iff _ _).0 is in
+                      subst (λ other. Faces {processor = processor_of arm64_program abi} (table other) q other) (sym itself)
+                        (same-faces {q = q} p.count refl task_new
+                          (back-faces {q = q} p.count (ap (λ (own : Thread). own.doing) young_here ∙ young_runs)
+                            (ap (λ (own : Thread). own.kernel_read) young_here ∙ young_read) refl (λ _. refl))))
+                    (λ isn't_new.
+                      let is_old : other ≡ p.count → ⊥ = (eqb-eq-false_iff _ _).0 isn't_new in
+                      same-faces other (others_threads other is_other is_old) (others_tasks other is_other is_old)
+                        (it.faces other))))
+              (calls-with own_first p.count young
+                (calls-with p.threads id own it.calls (λ is. is)
+                  (λ never. absurd (false≢true (sym (ap is_calling runs) ∙ never))))
+                (λ is. is) (λ never. absurd (false≢true (sym (ap is_calling young_runs) ∙ never))))
+              (record {
+                asked = elim [
+                  | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+                  | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+                  | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+                ];
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              });
+        kept = λ other isn't isn't_new. IsKept.same (others_threads other isn't isn't_new) (others_tasks other isn't isn't_new)
+            (λ _ _. refl) (λ none. no_store other ∙ none) (λ is. is) (λ is. is);
+        born = record {
+          was_absent = (it.unused p.count omega).0;
+          is_there = λ never.
+              absurd (false≢true (ap goes (sym never ∙ ap (λ (own : Thread). own.doing) young_here ∙ young_runs)));
+        };
+      }
+    where
+      goes : Doing → Bool
+      goes = elim [ Doing.absent ↦ false | _ ↦ true ]
