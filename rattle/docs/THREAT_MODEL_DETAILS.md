@@ -273,6 +273,8 @@ A program without proofs checks the first two as it starts. If one is missing, i
 - **Linux has the memory that its own work takes.** Without it, a call can fail to copy to or from a page that the program may use.
 - **The file stays as it is while the program runs.** Linux reads its pages as they are needed.
 
+Nothing says that a newly opened file never gets the number of one that is still open. x86-64 Linux's theorem does.
+
 With foreign code, C or Rust may also call the program on several threads, and nothing can see that as the program is built. The same holds for those. No theorem covers how such a program calls C and is called. [Tests on a real machine](../tests/ffi/signatures) compare that with C.
 
 Its compiler has only the baseline generator, so `-O3` optimizes only the intermediate code there, and takes no `--no-fallback` and no `--profile`. As on x86-64, each function is first offered to the faster generators, and for ARM64 these decline every one. That each function then gets the baseline generator's code is tested there and not proved. The machine code of an `asm fn` is x86-64's, so a verdict on a program with one is refused. A build without a verdict runs the function's own body on every target. A build with a verdict takes only the baseline generator there, and refuses `-O3`, `--fuel`, and a program that starts a thread or makes a system call that [our model of a process](../targets/os/linux/process/) lacks. A compiler built with `--define=loads=ordered` gives no verdict, and says so. With `--unchecked`, where nothing checks a division, one by zero stops the program on x86-64 and gives 0 on ARM64.

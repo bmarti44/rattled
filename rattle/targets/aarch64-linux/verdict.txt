@@ -19,7 +19,8 @@ starts programs: no
 
 What the page says besides:
 page: assumed of the machine and of the build, which no proof shows (docs/THREAT_MODEL_DETAILS.md has more on it):
-page:   The processor does what our model of ARM64 says. Linux runs the file as it was written, and nobody changes it meanwhile.
+page:   The processor does what our model of ARM64 says, and Linux starts the program with FPCR at 0, the ordinary way to
+page:   compute with floating point. Linux runs the file as it was written, and nobody changes it meanwhile.
 page:   Each system call does what our model of a Linux process and our table of ARM64's calls say, and no filter changes one.
 page:   Linux gives no address from 2^48 on. It has memory for its own tables in the middle of a call, and behind each page of
 page:   a buffer that the program may use. It finishes its own work, and doesn't suspend the program for ever.

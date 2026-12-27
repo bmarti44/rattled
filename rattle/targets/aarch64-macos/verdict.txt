@@ -25,6 +25,7 @@ page:   DYLD_INSERT_LIBRARIES does. The function does what our model of a macOS 
 page:   and leaves its arguments there as they are. Apple promises neither of the last two.
 page:   The program starts with one thread, at most 1 MiB of arguments and environment, and 64 KiB of stack free below them.
 page:   The stack is one region that can be read and written, apart from the program, and all is below address 2^47.
+page:   FPCR is 0, the ordinary way to compute with floating point, and Apple's functions leave it so.
 page:   Whoever starts it doesn't have it ignore SIGILL, SIGTRAP, SIGBUS or SIGSEGV, or a panic could hang.
 page:   No debugger, other process or thread of Apple's changes it.
 page:   The compiler's driver, `rattle`, wrote out unchanged the file that its proved parts made. No proof covers that step

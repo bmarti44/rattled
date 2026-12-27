@@ -20,8 +20,8 @@
 --   and of what an atomic instruction reads and writes. It is assumed, since no proof here has two threads.
 -- - **`has_fetch`:** it is false for all, which claims nothing: a `fetch` may be a loop.
 -- - **`has_system_calls`:** `linux_calls` says what each means, and `Table.antt` which request of ARM64 Linux it is. Both are
---   trusted. A program that can reach a call that isn't in `Table.antt` has no theorem, and the plain build (`--baseline`)
---   refuses it.
+--   trusted. A program that can reach a call that isn't in `Table.antt` has no theorem, and the plain build, which each
+--   build with a verdict takes, refuses it.
 -- - **`has_mapping`:** `maps`, `unmaps`, `remaps` and their refusals in `Process.antt`, which are trusted.
 -- - **`has_thread_locals`:** they are the compiler's own. The first thread's are in the program's image.
 -- - **`has_threads`:** **not claimed before Phase 9.** The runtime uses `clone` and `futex`, but `Process.antt` has no step that

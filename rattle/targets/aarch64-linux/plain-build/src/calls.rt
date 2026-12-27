@@ -11,7 +11,7 @@ ghost { from RattleLemmas.Tests use IsTrue };
 // Bazel makes it from the logic's table (../BUILD.bazel).
 mod names;
 
-/// Whether a proved program that is built with `--baseline` takes this build. Here it is the only one with a proof.
+/// Whether this build is there for proved programs. Each build with a verdict takes it, and no other has a proof.
 pub const IS_BASELINE: bool = true;
 
 /// The proof looks each of them up in the logic's table.
