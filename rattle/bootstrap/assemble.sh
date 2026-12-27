@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the survey has fewer processes.
+# Changed by the Rattled project: the survey and the code have fewer processes.
 
 # assemble.sh OUTPUT: compiles the MIR in this folder's module Whole, a `Source`, to an executable.
 #
@@ -49,7 +49,7 @@ grep '^stub' items | cut -d' ' -f6- > stubs || :
 echo "$(wc -l < stubs) functions aren't compiled, and overflow if they are called; $PWD/stubs lists them" >&2
 
 # Writes a module of entries for each batch, and the term for the hints.
-awk -v batch="${BATCH:-300}" -v bytes="${BATCH_BYTES:-300000}" '
+awk -v batch="${BATCH:-1200}" -v bytes="${BATCH_BYTES:-1200000}" '
   function pages(size) { return (int(size / 4096) + 1) * 4096 }
   function entries(low, high,   middle) {
     if (low > high) return "no_entries"
