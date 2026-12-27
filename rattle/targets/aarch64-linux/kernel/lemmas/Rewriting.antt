@@ -416,7 +416,7 @@ mod _ {image : Image} {number : ℕ} {s now : Registers} {readable writable : �
 pub comes-back-with-status : {image : Image} {number : ℕ} {s now : Registers} {readable writable : ℕ → Bool}
     (answer left_number : ℕ) (bytes : Bytes)
     → GivesStatus number
-    → IsThere image s.pc (call number) → s.pc + 128 < 2 ^ 64
+    → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
     → IsAsking number s now
     → answer < 2 ^ 64
     → ((address : ℕ) → bytes address < 256)

@@ -12,6 +12,10 @@
 //! a call by running into one, and the proofs know a call by its first word. SP is no register of the small
 //! machine. It moves back with the call's last word.
 //!
+//! **`svc` orders nothing by itself,** nor does Linux's way back, so what Linux reads or writes for a call may be done late.
+//! In a compiler with ordered loads a `dmb ish` therefore stands right before each `svc` and right behind it. Linux then
+//! comes after all that the program did before the call, and before all that it does later.
+//!
 //! A call is in a list here only if its arguments, flags, structures and answer were compared in the
 //! sources of Linux 6.18. The compiler refuses a program that names another.
 
@@ -329,6 +333,12 @@ const NUMBER: u32 = 0xD280_0008;
 /// `svc #0`
 const CALL_LINUX: u32 = 0xD400_0001;
 
+/// `dmb ish`: no access after it comes before one ahead of it.
+const AFTER_ALL: u32 = 0xD503_3BBF;
+
+/// `dmb ishld`: nothing after it comes before a load ahead of it.
+const AFTER_LOADS: u32 = 0xD503_39BF;
+
 /// `brk #0`, for a call of the runtime's own that has no answer here. There is none.
 const STOP: &[u32] = &[0xD420_0000];
 
@@ -360,6 +370,21 @@ const SAME_DESCRIPTOR: &[u32] = &[
     0xD280_0021, // mov x1, #1                  F_GETFD
     0xD280_0328, // mov x8, #25                 fcntl
     CALL_LINUX,
+    0xD37F_FC10, // lsr x16, x0, #63
+    0xB500_0050, // cbnz x16, the end
+    0x2A07_03E0, // mov w0, w7
+];
+
+/// The same for a compiler with ordered loads.
+const SAME_DESCRIPTOR_IN_ORDER: &[u32] = &[
+    0x9100_5810, // add x16, x0, #22
+    0xB500_0150, // cbnz x16, the end
+    0xAA07_03E0, // mov x0, x7
+    0xD280_0021, // mov x1, #1                  F_GETFD
+    0xD280_0328, // mov x8, #25                 fcntl
+    AFTER_ALL,
+    CALL_LINUX,
+    AFTER_ALL,
     0xD37F_FC10, // lsr x16, x0, #63
     0xB500_0050, // cbnz x16, the end
     0x2A07_03E0, // mov w0, w7
@@ -408,6 +433,28 @@ const STATUS: &[u32] = &[
     0xB940_1451, // ldr w17, [x2, #20]          st_nlink
     0xF940_0C59, // ldr x25, [x2, #24]          st_uid, st_gid
     0xF940_105B, // ldr x27, [x2, #32]          st_rdev
+    0xF900_0851, // str x17, [x2, #16]          st_nlink
+    0xB900_1850, // str w16, [x2, #24]          st_mode
+    0xF801_C059, // stur x25, [x2, #28]         st_uid, st_gid
+    0xB900_245F, // str wzr, [x2, #36]
+    0xF900_145B, // str x27, [x2, #40]          st_rdev
+    0xB900_3C5F, // str wzr, [x2, #60]          the upper half of st_blksize
+    0xF900_405F, // str xzr, [x2, #128]         the last two words, which are always 0
+    0xF900_445F, // str xzr, [x2, #136]
+];
+
+/// The same for a compiler with ordered loads. Nothing says that the structure is aligned, and `ldapur` may trap where
+/// it isn't, so each load is a plain one with a barrier behind it.
+const STATUS_IN_ORDER: &[u32] = &[
+    0xB500_0220, // cbnz x0, the end
+    0xB940_1050, // ldr w16, [x2, #16]          st_mode
+    AFTER_LOADS,
+    0xB940_1451, // ldr w17, [x2, #20]          st_nlink
+    AFTER_LOADS,
+    0xF940_0C59, // ldr x25, [x2, #24]          st_uid, st_gid
+    AFTER_LOADS,
+    0xF940_105B, // ldr x27, [x2, #32]          st_rdev
+    AFTER_LOADS,
     0xF900_0851, // str x17, [x2, #16]          st_nlink
     0xB900_1850, // str w16, [x2, #24]          st_mode
     0xF801_C059, // stur x25, [x2, #28]         st_uid, st_gid
@@ -467,7 +514,7 @@ pub const HAS_VERDICT: bool = !ORDERS_LOADS;
 /// `rax`, and overwrites `rcx` and `r11`.
 pub fn call(asm: &mut Assembler, number: u16)
     ensures appends { Appends asm.old asm.new (spec.Calls number) }
-    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new spec.call_bytes }
 {
     match number {
         SYS_CLONE => ask(asm, CLONE, IN_ORDER, BELOW_END, &[]),
@@ -475,10 +522,10 @@ pub fn call(asm: &mut Assembler, number: u16)
         SYS_OPEN => ask(asm, OPENAT, FROM_HERE, FLAGS_IN_THIRD, &[]),
         257 => ask(asm, OPENAT, IN_ORDER, FLAGS_IN_THIRD, &[]), // openat
         293 => ask(asm, PIPE2, IN_ORDER, FLAGS_IN_SECOND, &[]), // pipe2
-        5 => ask(asm, FSTAT, STATUS_OF_FILE, &[], STATUS), // fstat
-        262 => ask(asm, NEWFSTATAT, STATUS_OF_PATH, &[], STATUS), // newfstatat
-        6 => ask(asm, NEWFSTATAT, STATUS_FROM_HERE, &[], STATUS), // lstat
-        33 => ask(asm, DUP3, IN_ORDER, NO_FLAGS, SAME_DESCRIPTOR), // dup2
+        5 => ask(asm, FSTAT, STATUS_OF_FILE, &[], status()), // fstat
+        262 => ask(asm, NEWFSTATAT, STATUS_OF_PATH, &[], status()), // newfstatat
+        6 => ask(asm, NEWFSTATAT, STATUS_FROM_HERE, &[], status()), // lstat
+        33 => ask(asm, DUP3, IN_ORDER, NO_FLAGS, same_descriptor()), // dup2
         89 => ask(asm, READLINKAT, FROM_HERE, &[], &[]), // readlink
         83 => ask(asm, MKDIRAT, FROM_HERE, &[], &[]), // mkdir
         90 => ask(asm, FCHMODAT, FROM_HERE, &[], &[]), // chmod
@@ -506,7 +553,7 @@ pub fn call_by_name(asm: &mut Assembler, name: &str, number: u16)
 
 fn call_same(asm: &mut Assembler, own: u16)
     ensures appends { Appends asm.old asm.new (spec.CallsSame own) }
-    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new spec.call_bytes }
 {
     if own == 0 {
         raw(asm, STOP);
@@ -528,18 +575,42 @@ fn same_number(number: u16) -> u16
 }
 
 /// Asks Linux by its own number, after `first` and `more`, which put the arguments in place. `after` changes the
-/// answer. All of it is at most 31 words.
+/// answer. The longest is `lstat`, with 31 words, or 37 with ordered loads.
 fn ask(asm: &mut Assembler, own: u16, first: &[u32], more: &[u32], after: &[u32])
-    requires { length first.now + length more.now + length after.now ≤ 17 }
+    requires { length first.now + length more.now + length after.now ≤ 24 }
     ensures appends { Appends asm.old asm.new (spec.Asks own first.now more.now after.now) }
-    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new spec.call_bytes }
 {
     raw(asm, ENTER);
     raw(asm, first);
     raw(asm, more);
-    raw(asm, &[NUMBER + own as u32 * 32, CALL_LINUX]);
+    enter_linux(asm, NUMBER + own as u32 * 32);
     raw(asm, after);
     raw(asm, LEAVE);
+}
+
+/// The word that gives the number, and the `svc`.
+fn enter_linux(asm: &mut Assembler, number: u32)
+    ensures appends { Appends asm.old asm.new (spec.Words (spec.entering number)) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * SIZE_FACTOR) }
+{
+    if ORDERS_LOADS {
+        raw(asm, &[number, AFTER_ALL, CALL_LINUX, AFTER_ALL]);
+    } else {
+        raw(asm, &[number, CALL_LINUX]);
+    }
+}
+
+fn status() -> &'static [u32]
+    ensures { result.now ≡ spec.status }
+{
+    if ORDERS_LOADS { STATUS_IN_ORDER } else { STATUS }
+}
+
+fn same_descriptor() -> &'static [u32]
+    ensures { result.now ≡ spec.same_descriptor }
+{
+    if ORDERS_LOADS { SAME_DESCRIPTOR_IN_ORDER } else { SAME_DESCRIPTOR }
 }
 
 /// The routine of a call that has no answer here. Linux never sees it, since x86-64's number is another

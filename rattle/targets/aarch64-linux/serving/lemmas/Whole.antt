@@ -27,7 +27,7 @@ first-word (word ∷ _) _ = (word, refl)
 is-low : {image : Image} {p : Process} {piece : Piece}
     → Holds image p
     → IsThere image p.registers.pc piece
-    → p.registers.pc + 128 < 2 ^ 64
+    → p.registers.pc + 160 < 2 ^ 64
 is-low {p = p} {piece} holds there =
     let (word, is_word) = first-word (words_of piece) there.has_words in
     let has = there.is_word 0 word is_word in

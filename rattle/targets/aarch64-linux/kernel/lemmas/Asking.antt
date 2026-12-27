@@ -281,7 +281,7 @@ again word = omega only
 asks-plainly : {image : Image} (own : ℕ) {rest : List ℕ} (s : Registers)
     → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → is_plain own ≡ true → own < 2 ^ 16
     → HasWords image s.pc ((enter ++ in_order ++ [] ++ [ 0xD280_0008 + own * 32 ]) ++ rest)
-    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtRequest own 12 s) s
 asks-plainly own {rest} s means plainly small there aligned fits =
     let q = with_x 8 own (ordered s) in
@@ -307,7 +307,7 @@ asks-plainly own {rest} s means plainly small there aligned fits =
 -- `openat`
 asks-open : {image : Image} {rest : List ℕ} (s : Registers)
     → HasWords image s.pc ((enter ++ in_order ++ flags_in_third ++ [ 0xD280_0008 + 56 * 32 ]) ++ rest)
-    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtRequest 56 16 s) s
 asks-open {rest} s there aligned fits =
     let q = with_x 8 56 (turned 2 (value s 2) (ordered s)) in
@@ -329,7 +329,7 @@ asks-open {rest} s there aligned fits =
 -- `pipe2`
 asks-pipe : {image : Image} {rest : List ℕ} (s : Registers)
     → HasWords image s.pc ((enter ++ in_order ++ flags_in_second ++ [ 0xD280_0008 + 59 * 32 ]) ++ rest)
-    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtRequest 59 16 s) s
 asks-pipe {rest} s there aligned fits =
     let q = with_x 8 59 (turned 1 (value s 6) (ordered s)) in
@@ -350,7 +350,7 @@ asks-pipe {rest} s there aligned fits =
 -- `fstat`
 asks-file : {image : Image} {rest : List ℕ} (s : Registers)
     → HasWords image s.pc ((enter ++ status_of_file ++ [] ++ [ 0xD280_0008 + 80 * 32 ]) ++ rest)
-    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtRequest 80 10 s) s
 asks-file {rest} s there aligned fits =
     let q = with_x 8 80 (moved 2 6 (moved 1 6 (moved 0 7 (aside s)))) in
@@ -370,7 +370,7 @@ asks-file {rest} s there aligned fits =
 -- `newfstatat`
 asks-path : {image : Image} {rest : List ℕ} (s : Registers)
     → HasWords image s.pc ((enter ++ status_of_path ++ [] ++ [ 0xD280_0008 + 79 * 32 ]) ++ rest)
-    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtRequest 79 10 s) s
 asks-path {rest} s there aligned fits =
     let q = with_x 8 79 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))) in
@@ -394,7 +394,7 @@ words-at number there = words-there (words_of_call number) _ there.is_word
 
 -- From the first of a call's words the processor gets to its `svc`, whatever is in memory, and leaves memory alone.
 pub comes-to-ask : {image : Image} {number : ℕ} (s : Registers)
-    → Served number → IsThere image s.pc (call number) → s.pc + 128 < 2 ^ 64
+    → Served number → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (IsAsking number s) s
 comes-to-ask s opens there fits =
     asks-open {rest = [ 0xD400_0001 ] ++ leave} s (words-at 257 there) there.is_aligned fits

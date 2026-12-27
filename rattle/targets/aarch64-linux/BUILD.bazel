@@ -42,8 +42,9 @@ test_suite(
     ],
 )
 
-# Those that a compiler with `--define=loads=ordered` changes: how it encodes, what the processor does with that, and
-# what a program checks at its start. The generator asks for other loads then.
+# Those that a compiler with `--define=loads=ordered` changes: how it encodes, what the processor does with that, what
+# a program checks at its start, and how it asks Linux. The generator asks for other loads then. The proofs of what a call's
+# words do (`kernel` and what rests on it) are only for a compiler with plain loads as yet.
 test_suite(
     name = "ordered_proofs",
     tests = [
@@ -51,6 +52,7 @@ test_suite(
         "//compiler/backend/codegen/baseline/refinement:x64_refinement_test",
         "//compiler/backend/runtime:runtime_test",
         "//compiler/backend/x86/assembler:assembler_test",
+        "//targets/aarch64-linux/answers:linux_answers_test",
         "//targets/cpu/arm64/theory:arm64_theory_test",
     ],
 )

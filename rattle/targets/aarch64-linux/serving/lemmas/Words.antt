@@ -31,7 +31,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 pub record AtCall (image : Image) (number : ℕ) (before now : Registers) : Type 0 where
   pub is_served : Served number
   pub is_there : IsThere image before.pc (call number)
-  pub fits : before.pc + 128 < 2 ^ 64
+  pub fits : before.pc + 160 < 2 ^ 64
   pub is_asking : IsAsking number before now
 
 -- What holds where it arrives can be weakened.
@@ -46,7 +46,7 @@ weaken less (waits may keeps after) =
 pub asks : {image : Image} {number : ℕ} {before : Registers}
     → Served number
     → IsThere image before.pc (call number)
-    → before.pc + 128 < 2 ^ 64
+    → before.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (AtCall image number before) before
 asks {before = before} served there fits =
     weaken (λ now asking. record { is_served = served; is_there = there; fits = fits; is_asking = asking })

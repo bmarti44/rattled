@@ -139,7 +139,7 @@ resumes-at-once {now = now} number before answer left there words size fits at i
 -- After Linux's answer the processor gets to the end of a call's words, and leaves memory alone.
 pub comes-back : {image : Image} {number : ℕ} {s now : Registers} (answer left : ℕ)
     → Served number → eqb number 5 || eqb number 262 ≡ false
-    → IsThere image s.pc (call number) → s.pc + 128 < 2 ^ 64
+    → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
     → IsAsking number s now
     → answer < 2 ^ 64
     → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)

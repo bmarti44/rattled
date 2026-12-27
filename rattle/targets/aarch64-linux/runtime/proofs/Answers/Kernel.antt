@@ -6,7 +6,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Kernel {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, code_bytes
 from Rattle.assembler.specs.Lemmas.Appends use code_bytes-append, length-code_bytes, weaken, ◌▸◌
 from Rattle.assembler.specs.Lemmas.Words use length-words
 from Rattle.core.specs.Traits.Cmp use text_eq
@@ -18,14 +18,14 @@ from Rattle.object.specs.Lemmas.Bytes use little_endian-4
 from Rattle.runtime.crate.contracts use calls-CALLS-value, kernel-NAMES-value
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Calls use answered, has_text, is_answered
-from Rattle.runtime.specs.Kernel use calls_by, number_in, same
+from Rattle.runtime.specs.Kernel use Words, calls_by, entering, number_in, same
 from RattleLanguage.Options use all, any
 from RattleOwnership.References use RefValue
 from native.List use length
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
 
 one_word : (word : ℕ) → code_bytes [ word ] ≡ little_endian 4 word
 unfolding code_bytes
@@ -66,14 +66,35 @@ pub kernel-code-returns : goal.kernel-code-returns-goal
 kernel-code-returns known =
     rw (known.new-2.ensures.value, known.bytes_of.ensures.value) (length-words known.args.words.now)
 
+-- The number is any, so these are the words themselves, by which kind of compiler it is.
+in_order : (number : ℕ) → ORDERS_LOADS ≡ true → entering number ≡ [ number, 0xD503_3BBF, 0xD400_0001, 0xD503_3BBF ]
+in_order number is =
+    ap (λ orders. cond orders [ number, 0xD503_3BBF, 0xD400_0001, 0xD503_3BBF ] [ number, 0xD400_0001 ]) is
+
+plainly : (number : ℕ) → ORDERS_LOADS ≡ false → entering number ≡ [ number, 0xD400_0001 ]
+plainly number is =
+    ap (λ orders. cond orders [ number, 0xD503_3BBF, 0xD400_0001, 0xD503_3BBF ] [ number, 0xD400_0001 ]) is
+
+pub kernel-enter_linux-returns-clause-appends : goal.kernel-enter_linux-returns-clause-appends-goal
+kernel-enter_linux-returns-clause-appends known = elim known.if.branch [
+  | inl way ↦
+      let is : ORDERS_LOADS ≡ true = grind_qf in
+      weaken way.raw.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (in_order known.args.number is) there
+  | inr way ↦
+      let is : ORDERS_LOADS ≡ false = grind_qf in
+      weaken way.raw-else.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (plainly known.args.number is) there
+]
+
 pub kernel-ask-returns-clause-appends : goal.kernel-ask-returns-clause-appends-goal
 kernel-ask-returns-clause-appends known =
     known.raw.ensures.appends
     ▸ known.raw-2.ensures.appends
     ▸ known.raw-3.ensures.appends
+    ▸ known.enter_linux.ensures.appends
     ▸ known.raw-4.ensures.appends
     ▸ known.raw-5.ensures.appends
-    ▸ known.raw-6.ensures.appends
 
 pub kernel-call_by_name-returns-clause-appends :
     goal.kernel-call_by_name-returns-clause-appends-goal

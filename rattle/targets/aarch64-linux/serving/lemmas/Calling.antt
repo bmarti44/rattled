@@ -99,7 +99,7 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
   pub from-first-word : {number : ℕ} {service : Service}
       → words.IsServed number
       → IsThere image p.registers.pc (call number)
-      → p.registers.pc + 128 < 2 ^ 64
+      → p.registers.pc + 160 < 2 ^ 64
       → Holds image p
       → p.activity ≡ Activity.running
       → p.killed ≡ false
@@ -115,7 +115,7 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
   pub does-own : {number : ℕ} {service : Service}
       → words.IsServed number
       → IsThere image p.registers.pc (call number)
-      → p.registers.pc + 128 < 2 ^ 64
+      → p.registers.pc + 160 < 2 ^ 64
       → Holds image p
       → p.activity ≡ Activity.running
       → p.killed ≡ false

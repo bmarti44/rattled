@@ -271,7 +271,7 @@ pub record WordsRun (image : Image) : Type 1 where
   pub asks : {number : ℕ} {before : Registers}
       → IsServed number
       → IsThere image before.pc (call number)
-      → before.pc + 128 < 2 ^ 64
+      → before.pc + 160 < 2 ^ 64
       → Quietly arm64_chip image (IsAsking number before) before
   pub is_request : {number : ℕ} {before now : Registers}
       → IsAsking number before now
