@@ -1,0 +1,185 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The claim of the stack, in threads' machine. There it gives the pages above the probe's, with any bytes, and here Linux grew
+-- the stack down to the probe, or had it that large already.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process, page_bytes, read_write
+from LinuxProcess.Proofs.Stack use
+    HasGrown, MayClaim, claimed, claimed_is_free, claimed_is_stack, grown_to, had_grown, has_grown, probe_is_between, room
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Agreeing use one-step
+from Rattle.linux_join.specs.Lemmas.Pages use either, has-page, or-left, right-of, same-right
+from Rattle.linux_join.specs.Pieces use ReachesWith
+from Rattle.linux_join.specs.Relation use Agrees, is_known
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleIntegers.Integer use negsuc
+from RattleLanguage.Bytes use Range, end_of, in_range, is_inside, range
+from RattleLanguage.Options use is_some
+from RattleThreads.Kernel use claims_stack
+from RattleThreads.Machine use
+    Host, KernelStep, Process as Middle, answered, entered, in_kernel, stack_above, with_bytes
+from RattleThreads.Runs use IsSound
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use cond, false, false≢true, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : IsSound host now 0) {before : Registers} {probe : ℕ}
+    (at : now.tasks 0 ≡ in_kernel before (claims_stack probe) entered) where
+  unclaimed : now.has_stack ≡ false
+  unclaimed = (sound.claims_once before probe at).0
+
+  in-room : is_inside (range probe 8) (room (it.unclaimed unclaimed).floor (it.unclaimed unclaimed).sp) ≡ true
+  in-room =
+      let first = it.unclaimed unclaimed in
+      subst (λ part. is_inside (range probe 8) part ≡ true) first.is_room (sound.claims_once before probe at).1
+
+  pub may : MayClaim p probe
+  may =
+      let first = it.unclaimed unclaimed in
+      record {
+        floor = first.floor;
+        top = first.top;
+        can = first.can;
+        is_between = probe_is_between first.floor first.sp first.top probe first.is_in_stack.1 in-room;
+      }
+
+  -- **The two say the same of the pages that the thread gets.**
+  same-part : (sp : ℕ) (in_stack : (p.stack_start ≤ sp) × (sp < may.top))
+      → host.stack_room ≡ room may.floor sp
+      → stack_above host probe ≡ claimed may sp in_stack
+  same-part sp in_stack is_room =
+      ap (λ (part : Range). let start = (probe / page_bytes + 1) * page_bytes in range start (end_of part - start)) is_room
+
+  grows : {q : Process}
+      → HasGrown may q
+      → Holds host.image q
+      → ReachesWith host now before (claims_stack probe) (answered (negsuc 21)) q
+  unfolding may
+  grows {q} grown holds =
+      let first = it.unclaimed unclaimed in
+      let sp = first.sp in
+      let in_stack = first.is_in_stack in
+      let pages = stack_above host probe in
+      let same = same-part sp in_stack first.is_room in
+      let inside_of : (a : ℕ) → in_range pages a ≡ true → in_range (claimed may sp in_stack) a ≡ true = λ a inside.
+            sym (ap (λ (part : Range). in_range part a) same) ∙ inside in
+      let is_stack : (a : ℕ) → in_range pages a ≡ true → q.pages (a / page_bytes) ≡ some read_write = λ a inside.
+            claimed_is_stack may sp in_stack grown a (inside_of a inside) in
+      -- A page that was there before is still the same.
+      let is_other : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true
+            → (a / page_bytes < probe / page_bytes) ⊎ (p.stack_start / page_bytes ≤ a / page_bytes) = λ a there.
+            cond-split (ltb (a / page_bytes) (probe / page_bytes))
+              (λ under. inl ((ltb-eq-true_iff _ _).0 under))
+              (λ over.
+                cond-split (ltb (a / page_bytes) (p.stack_start / page_bytes))
+                  (λ below.
+                    let above : first.floor / page_bytes ≤ a / page_bytes =
+                      omega only ((ltb-eq-false_iff _ _).0 over, may.is_between) in
+                    let absent = (first.can.is_free (a / page_bytes) above ((ltb-eq-true_iff _ _).0 below)).0 in
+                    absurd (false≢true (sym (ap is_some absent) ∙ there)))
+                  (λ past. inr ((ltb-eq-false_iff _ _).0 past))) in
+      let old_page : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true
+            → q.pages (a / page_bytes) ≡ p.pages (a / page_bytes) = λ a there.
+            grown.other_pages (a / page_bytes) (is_other a there) in
+      let old_byte : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true → p.bytes a ≡ q.bytes a = λ a there.
+            elim (grown.bytes a) [
+              | inl still ↦ sym still
+              | inr (from, below, _) ↦
+                  elim (is_other a there) [
+                    | inl under ↦ absurd (omega only (under, from))
+                    | inr past ↦ absurd (omega only (past, below))
+                  ]
+            ] in
+      let loaded_known : (a : ℕ) → host.is_loaded a ≡ true → is_known host now a ≡ true = λ a loaded. or-left _ _ loaded in
+      let loaded_page : (a : ℕ) → host.is_loaded a ≡ true → is_some (p.pages (a / page_bytes)) ≡ true = λ a loaded.
+            has-page (λ it. it.read) p.pages a (it.readable a (loaded_known a loaded)) in
+      let is_free : (a : ℕ) → in_range pages a ≡ true → host.is_loaded a ≡ false = λ a inside.
+            claimed_is_free may sp in_stack host.is_loaded
+              (λ a loaded. (loaded_page a loaded, first.is_elsewhere a loaded)) a (inside_of a inside) in
+      let off_pages : (a : ℕ) → host.is_loaded a ≡ true → in_range pages a ≡ false = λ a loaded.
+            cond-split (in_range pages a)
+              (λ inside. absurd (false≢true (sym (is_free a inside) ∙ loaded)))
+              (λ outside. outside) in
+      let rest = grown.rest in
+      let after : Middle (processor_of arm64_program abi) = record now {
+            mapped = in_range pages;
+            stable = λ other a. in_range pages a && now.stable other a;
+            memory = record now.memory { ram = with_bytes pages q.bytes now.memory.ram };
+            has_stack = true;
+            main_stack = pages;
+          } in
+      let end = record p { bytes = q.bytes; pages = q.pages; stack_start = q.stack_start } in
+      let there : Agrees host after end = record {
+            alone = it.alone;
+            drained = it.drained;
+            goes_on = it.goes_on;
+            is_alive = it.is_alive;
+            trace = it.trace;
+            ledger = record {
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            bytes = λ a known. cond-split (in_range pages a)
+                (λ inside. ap (λ test. cond test (q.bytes a) (now.memory.ram a)) inside)
+                (λ outside.
+                  let loaded : host.is_loaded a ≡ true = elim (either (host.is_loaded a) (in_range pages a) known) [
+                    | inl loaded ↦ loaded
+                    | inr inside ↦ absurd (false≢true (sym outside ∙ inside))
+                  ] in
+                  ap (λ test. cond test (q.bytes a) (now.memory.ram a)) outside
+                  ∙ it.bytes a (loaded_known a loaded) ∙ old_byte a (loaded_page a loaded));
+            readable = λ a known. elim (either (host.is_loaded a) (in_range pages a) known) [
+              | inl loaded ↦
+                  same-right (λ it. it.read) p.pages q.pages a (old_page a (loaded_page a loaded))
+                    (it.readable a (loaded_known a loaded))
+              | inr inside ↦ right-of (λ it. it.read) q.pages a (is_stack a inside) refl
+            ];
+            writable = λ a known. elim (either (host.is_loaded_writable a) (in_range pages a) known) [
+              | inl loaded ↦
+                  same-right (λ it. it.write) p.pages q.pages a (old_page a (loaded_page a (it.writable_loaded a loaded)))
+                    (it.writable a (or-left _ _ loaded))
+              | inr inside ↦ right-of (λ it. it.write) q.pages a (is_stack a inside) refl
+            ];
+            writable_loaded = it.writable_loaded;
+            low = λ a known. elim (either (host.is_loaded a) (in_range pages a) known) [
+              | inl loaded ↦ it.low a (loaded_known a loaded)
+              | inr inside ↦
+                  let there : in_range (claimed may sp in_stack) a ≡ true = inside_of a inside in
+                  grind_qf only (there, in_stack, first.can.is_low, may.is_between)
+            ];
+            loaded_stays = λ a loaded. (off_pages a loaded, (first.nothing_yet a).1);
+            can_unmap = λ a mine off_stack. elim (either (in_range pages a) (now.leaving a) mine) [
+              | inl inside ↦ absurd (false≢true (sym off_stack ∙ inside))
+              | inr leaves ↦ absurd (false≢true (sym (first.nothing_yet a).1 ∙ leaves))
+            ];
+            leaving = λ a leaves. absurd (false≢true (sym (first.nothing_yet a).1 ∙ leaves));
+            holds = subst (Holds host.image) rest holds;
+            image_is_loaded = it.image_is_loaded;
+            unclaimed = λ never. absurd (false≢true (sym never));
+            ignores_pipes = it.ignores_pipes;
+            limit = it.limit;
+          } in
+      one-step it.goes_on at {after = after}
+        (KernelStep.grants_stack q.bytes λ a inside. (is_free a inside, holds.are_bytes a))
+        (subst (Agrees host after) (sym rest) there)
+
+  pub had-stack : p.stack_start ≤ probe
+      → ReachesWith host now before (claims_stack probe) (answered (negsuc 21)) p
+  had-stack above = grows (had_grown may above) it.holds
+
+  pub grows-stack : probe < p.stack_start
+      → Holds host.image (grown_to p probe)
+      → ReachesWith host now before (claims_stack probe) (answered (negsuc 21)) (grown_to p probe)
+  grows-stack below holds = grows (has_grown may below) holds
+
+  pub refuses-stack : ReachesWith host now before (claims_stack probe) (answered (negsuc 13)) p
+  refuses-stack = one-step it.goes_on at KernelStep.refuses_stack it

@@ -1,0 +1,145 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A region in both machines: its addresses are those of the pages that Linux takes it to have.
+
+from LinuxProcess.Process use
+    AreFree, Pages, Process, Rights, count_of, has_right, in_pages, map_pages, page_bytes, pages_for, read_write,
+    unmap_pages
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.linux_serving.specs.Lemmas.Keeping use in-whole
+from RattleBehavior.Budget use bytes_for
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleThreads.Kernel use whole_pages
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Tests
+
+pub or-left : (a b : Bool) → a ≡ true → a || b ≡ true
+or-left true _ _ = refl
+or-left false _ never = absurd (false≢true never)
+
+pub or-right : (a b : Bool) → b ≡ true → a || b ≡ true
+or-right true _ _ = refl
+or-right false _ is = is
+
+pub either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+pub neither : (a b : Bool) → a ≡ false → b ≡ false → a || b ≡ false
+neither true _ never _ = absurd (false≢true (sym never))
+neither false _ _ is = is
+
+pub isn't-so : (a : Bool) → (a ≡ true → ⊥) → a ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+pub keeps-false : (gone it : Bool) → it ≡ false → not gone && it ≡ false
+keeps-false true _ _ = refl
+keeps-false false _ is = is
+
+pub kept : (gone it : Bool) → not gone && it ≡ true → (gone ≡ false) × (it ≡ true)
+kept true _ never = absurd (false≢true never)
+kept false _ is = (refl, is)
+
+-- ## A refusal counts alike in both ledgers
+
+pub count-snoc : (has_size : ℕ → Bool) (sizes : List ℕ) (size : ℕ)
+    → count_of has_size (sizes ++ [ size ])
+      ≡ count_of has_size sizes + cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0
+unfolding count_of
+count-snoc has_size [] size = omega
+count-snoc has_size (first ∷ rest) size = rw (count-snoc has_size rest size) omega
+
+-- ## Addresses and pages
+
+pub bounds-of : (start size a : ℕ) → in_range (range start size) a ≡ true → (start ≤ a) × (a < start + size)
+bounds-of start size a inside =
+    let (low, high) = (and-eq-true_iff _ _).0 inside in
+    ((leb-eq-true_iff _ _).0 low, (ltb-eq-true_iff _ _).0 high)
+
+pub on-pages : (start size a : ℕ)
+    → start % 4096 ≡ 0
+    → in_range (whole_pages (range start size)) a ≡ true
+    → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ true
+on-pages start size a is_start inside =
+    let (above, below) = bounds-of start ((size + 4095) / 4096 * 4096) a inside in
+    let low : start / 4096 ≤ a / 4096 = omega (above, is_start) in
+    let high : a / 4096 < start / 4096 + (size + 4096 - 1) / 4096 = omega (above, below, is_start) in
+    (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 low, (ltb-eq-true_iff _ _).1 high)
+
+pub off-pages : (start size a : ℕ)
+    → start % 4096 ≡ 0
+    → in_range (whole_pages (range start size)) a ≡ false
+    → in_pages (start / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+off-pages start size a is_start outside =
+    isn't-so _ λ on. false≢true (sym outside ∙ in-whole start size a is_start on)
+
+-- The same for a region that starts at the page `first`.
+starts-there : (first : ℕ) → first * page_bytes / page_bytes ≡ first
+starts-there first = omega
+
+pub on-new : (first size a : ℕ)
+    → in_range (whole_pages (range (first * page_bytes) size)) a ≡ true
+    → in_pages first (pages_for size) (a / page_bytes) ≡ true
+on-new first size a inside =
+    ap (λ n. in_pages n (pages_for size) (a / page_bytes)) (sym (starts-there first))
+    ∙ on-pages (first * page_bytes) size a omega inside
+
+pub off-new : (first size a : ℕ)
+    → in_range (whole_pages (range (first * page_bytes) size)) a ≡ false
+    → in_pages first (pages_for size) (a / page_bytes) ≡ false
+off-new first size a outside =
+    ap (λ n. in_pages n (pages_for size) (a / page_bytes)) (sym (starts-there first))
+    ∙ off-pages (first * page_bytes) size a omega outside
+
+pub outside-new : (first size a : ℕ)
+    → in_pages first (pages_for size) (a / page_bytes) ≡ false
+    → in_range (whole_pages (range (first * page_bytes) size)) a ≡ false
+outside-new first size a off = isn't-so _ λ inside. false≢true (sym off ∙ on-new first size a inside)
+
+-- ## Rights
+
+page-there : (right : Rights → Bool) (found : Option Rights) → elim found [ some it ↦ right it | none ↦ false ] ≡ true
+    → is_some found ≡ true
+page-there _ (some _) _ = refl
+page-there _ none never = never
+
+-- An address that may be used is on a page.
+pub has-page : (right : Rights → Bool) (pages : Pages) (a : ℕ) → has_right right pages a ≡ true
+    → is_some (pages (a / page_bytes)) ≡ true
+has-page right pages a = page-there right (pages (a / page_bytes))
+
+pub not-free : {p : Process} {first count page : ℕ} → AreFree p first count → is_some (p.pages page) ≡ true
+    → in_pages first count page ≡ false
+not-free {page = page} free is_there =
+    isn't-so _ λ inside. false≢true (sym (ap is_some (free page inside).0) ∙ is_there)
+
+pub same-right : (right : Rights → Bool) (old new : Pages) (a : ℕ) → new (a / page_bytes) ≡ old (a / page_bytes)
+    → has_right right old a ≡ true
+    → has_right right new a ≡ true
+same-right right old new a same can = ap (λ found. elim found [ some it ↦ right it | none ↦ false ]) same ∙ can
+
+pub right-of : (right : Rights → Bool) (pages : Pages) (a : ℕ) → pages (a / page_bytes) ≡ some read_write
+    → right read_write ≡ true
+    → has_right right pages a ≡ true
+right-of right pages a is can = ap (λ found. elim found [ some it ↦ right it | none ↦ false ]) is ∙ can
+
+pub mapped-page : (pages : Pages) (first count page : ℕ) → in_pages first count page ≡ true
+    → map_pages pages first count page ≡ some read_write
+mapped-page pages first count page on = ap (λ test. cond test (some read_write) (pages page)) on
+
+pub other-page : (pages : Pages) (first count page : ℕ) → in_pages first count page ≡ false
+    → map_pages pages first count page ≡ pages page
+other-page pages first count page off = ap (λ test. cond test (some read_write) (pages page)) off
+
+pub kept-page : (pages : Pages) (first count page : ℕ) → in_pages first count page ≡ false
+    → unmap_pages pages first count page ≡ pages page
+kept-page pages first count page off = ap (λ test. cond test none (pages page)) off

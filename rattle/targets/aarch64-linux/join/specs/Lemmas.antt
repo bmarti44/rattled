@@ -1,4 +1,13 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
+pub mod Agreeing
+pub mod Pages
+pub mod Quiet
+pub mod Changing
+pub mod Growing
+pub mod Following
+pub mod Known
+pub mod Permitting
+pub mod Rows
 pub mod Machine

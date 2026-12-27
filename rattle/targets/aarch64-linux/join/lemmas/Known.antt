@@ -1,0 +1,41 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What is known to threads' machine the process may use, a whole range at a time.
+
+from LinuxProcess.Process use Process, Readable, Writable, has_right
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
+from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
+from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
+from RattleLanguage.Bytes use Range, in_range
+from RattleThreads.Machine use Host, Process as Middle
+from std.Bool use true
+from std.Logic use inl, inr
+from std.Path use subst, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) where
+  -- Below `user_end` an address is the same in 64 bits.
+  pub readable-part : (part : Range) → ((a : ℕ) → in_range part a ≡ true → is_known host now a ≡ true) → Readable p.pages part
+  readable-part part known i inside =
+      let a = part.start + i in
+      let is = known a (in-part part.start part.size a (omega only tt) (omega only inside)) in
+      let same : a ≡ a % 2 ^ 64 = omega only (it.low a is) in
+      subst (λ a. has_right (λ it. it.read) p.pages a ≡ true) same (it.readable a is)
+
+  pub writable-known : (a : ℕ) → is_known_writable host now a ≡ true → is_known host now a ≡ true
+  writable-known a is = elim (either (host.is_loaded_writable a) (now.mapped a) is) [
+    | inl loaded ↦ or-left _ _ (it.writable_loaded a loaded)
+    | inr mapped ↦ or-right (host.is_loaded a) _ mapped
+  ]
+
+  pub writable-part : (part : Range) → ((a : ℕ) → in_range part a ≡ true → is_known_writable host now a ≡ true)
+      → Writable p.pages part
+  writable-part part known i inside =
+      let a = part.start + i in
+      let is = known a (in-part part.start part.size a (omega only tt) (omega only inside)) in
+      let same : a ≡ a % 2 ^ 64 = omega only (it.low a (writable-known a is)) in
+      subst (λ a. has_right (λ it. it.write) p.pages a ≡ true) same (it.writable a is)

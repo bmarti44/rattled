@@ -1,0 +1,75 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the process did for a service, threads' machine can do:** `MachineDoes`, case by case.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Changing use discards-bytes, maps-pages, moves-pages, removes-pages
+from Rattle.linux_join.specs.Lemmas.Growing use grows-stack, had-stack, refuses-stack
+from Rattle.linux_join.specs.Lemmas.Quiet use
+    has-yielded, keeps-pages, refuses-move, refuses-pages, sets-signals, stops-waiting, takes-advice, tells-limit,
+    tells-memory, wakes-nobody
+from Rattle.linux_join.specs.Pieces use IsLow, MachineDoes, ReachesWith
+from Rattle.linux_join.specs.Relation use Agrees, is_known
+from Rattle.linux_serving.specs.Lemmas.Keeping use written-outside
+from Rattle.linux_serving.specs.Serving use Does, Holds
+from RattleIntegers.Integer use ℤ
+from RattleThreads.Kernel use Service, Size, kernel_writes, reads_size
+from RattleThreads.Machine use Host, Process as Middle, answered, entered, in_kernel
+from RattleThreads.Runs use IsSound, is_being_filled
+from std.Bool use true, ◌||◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (is_low : IsLow) {before : Registers} (sound : IsSound host now 0) (it : Agrees host now p) where
+  -- The thread may write where it wants an answer, so that is memory of its own.
+  place-known : {size : Size} {place : ℕ}
+      → now.tasks 0 ≡ in_kernel before (reads_size size place) entered
+      → (a : ℕ) → kernel_writes (reads_size size place) a ≡ true
+      → is_known host now a ≡ true
+  place-known at a inside =
+      let may = (sound.fills a (ap (λ task. is_being_filled task a) at ∙ inside)).is_mapped in
+      writable-known a may
+    where
+      writable-known : (a : ℕ) → host.is_loaded_writable a || now.mapped a ≡ true → is_known host now a ≡ true
+      writable-known a may = grind_qf only (may, it.writable_loaded a)
+
+  by-case : {service : Service} {result : ℤ} {effect : Process}
+      → now.tasks 0 ≡ in_kernel before service entered
+      → Does p service result effect
+      → Holds host.image effect
+      → ReachesWith host now before service (answered result) effect
+  by-case at (Does.maps_pages first some_page low free) holds = maps-pages it sound first is_low at some_page low free holds
+  by-case at (Does.refuses_pages error) holds = refuses-pages it error at holds
+  by-case at (Does.removes_pages is_start) holds = removes-pages it sound at is_start holds
+  by-case at (Does.keeps_pages error) holds = keeps-pages it error at holds
+  by-case at (Does.moves_pages first is_start grows some_page low free) holds =
+      moves-pages it sound first is_low at is_start grows some_page low free holds
+  by-case at (Does.refuses_move error) holds = refuses-move it error at holds
+  by-case at (Does.takes_advice result) holds = takes-advice it result at holds
+  by-case at (Does.discards_bytes result bytes _ others) holds = discards-bytes it sound result bytes at others holds
+  by-case at (Does.stops_waiting result) _ = stops-waiting it result at
+  by-case at (Does.wakes_nobody result) _ = wakes-nobody it result at
+  by-case at Does.has_yielded _ = has-yielded it _ at
+  by-case at Does.sets_signals holds = sets-signals it at holds
+  by-case at (Does.tells_limit {place}) holds =
+      let known = place-known {size = Size.stack_limit} at (place + 15) (grind_qf only tt) in
+      tells-limit it at (omega only (it.low (place + 15) known)) holds
+  by-case at (Does.tells_memory {place} bytes has_size _) holds =
+      let known = place-known {size = Size.memory_size} at (place + 111) (grind_qf only tt) in
+      let low = it.low (place + 111) known in
+      tells-memory it _ at
+        (λ a _ outside.
+          written-outside bytes place p.bytes a (omega only low) λ i inside here.
+            grind_qf only (outside, inside, here, has_size, low))
+        holds
+  by-case at (Does.has_stack above) _ = had-stack it sound at above
+  by-case at (Does.grows_stack below) holds = grows-stack it sound at below holds
+  by-case at Does.refuses_stack _ = refuses-stack it sound at
+
+pub machine-does : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) → MachineDoes host
+machine-does _ _ _ _ _ _ _ is_low at sound it _ did holds = by-case is_low sound it at did holds

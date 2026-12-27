@@ -1,0 +1,201 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A sound thread gives what the process needs for the service:** `SoundPermits`, for each service that a piece can be.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process, page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Growing use may
+from Rattle.linux_join.specs.Lemmas.Known use readable-part, writable-known, writable-part
+from Rattle.linux_join.specs.Lemmas.Pages use has-page, or-left, or-right
+from Rattle.linux_join.specs.Pieces use SoundPermits
+from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
+from Rattle.linux_kernel.specs.Kernel use Piece, call, service_of, service_of_call, trap
+from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from Rattle.linux_serving.specs.Serving use CanLend, Permits
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use bind, is_some, only_if
+from RattleThreads.Buffers use Store, through
+from RattleThreads.Kernel use
+    Kernel, Service, Transfer, advises, answer_at, claims_stack, discards, ends_process, ends_thread, finds_transfer,
+    found_in, in_lent, in_ranges, kernel_reads, kernel_writes, maps, reads_size, remaps, sets_up, starts_thread, transfers,
+    unmaps, waits, wakes, whole_pages, yields
+from RattleThreads.Machine use Host, Process as Middle, entered, in_kernel
+from RattleThreads.Runs use IsSound, is_being_filled, is_pinned, is_unmapping, is_waiting_on
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true
+from std.List use List, []
+from std.Logic use inl, inr
+use std.Option
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+isn't : (b : Bool) → not b ≡ true → b ≡ false
+isn't true never = absurd (false≢true never)
+isn't false _ = refl
+
+-- ## No piece asks for these
+
+abbrev IsGiven : Service → Type 0
+IsGiven starts_thread = ⊥
+IsGiven ends_thread = ⊥
+IsGiven (transfers _) = ⊥
+IsGiven _ = Unit
+
+given-advice : (test : Bool) (part : Range) → IsGiven (cond test (discards part) (advises part))
+given-advice true _ = tt
+given-advice false _ = tt
+
+given-futex : (is_wait is_wake : Bool) (address expected : ℕ) (timeout : Option Range) (count : Option ℕ) {service : Service}
+    → cond is_wait (some (waits address expected timeout)) (only_if is_wake (wakes address count)) ≡ some service
+    → IsGiven service
+given-futex true _ _ _ _ _ is = subst IsGiven (some-injective _ _ is) tt
+given-futex false is_wake address _ _ count is = subst IsGiven (only-some is_wake {a = wakes address count} is).1 tt
+
+given-own : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number → IsGiven service
+given-own (IsOwn.is_map is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_unmap is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_ignore is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_claim _ is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_yield is) = subst IsGiven (some-injective _ _ is) tt
+given-own (IsOwn.is_remap is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_advice is) = subst IsGiven (only-some _ is).1 (given-advice _ _)
+given-own (IsOwn.is_limit is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_memory is) = subst IsGiven (only-some _ is).1 tt
+given-own (IsOwn.is_futex is) = given-futex _ _ _ _ _ _ is
+given-own (IsOwn.is_exit is) = subst IsGiven (some-injective _ _ is) tt
+
+given-asked : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → IsGiven service
+given-asked (IsAsked.is_report is) = subst IsGiven (only-some _ is).1 tt
+given-asked (IsAsked.is_row _ same) = subst IsGiven same tt
+
+given-call : (image : Image) (s : Registers) (number : ℕ) {service : Service} → service_of_call image number s ≡ some service
+    → IsGiven service
+given-call image s number is = elim (which image s number is) [
+  | inl own ↦ given-own own
+  | inr asked ↦ given-asked asked
+]
+
+given-piece : (image : Image) (s : Registers) (piece : Piece) {service : Service} → service_of image piece s ≡ some service
+    → IsGiven service
+given-piece image s (call number) is = given-call image s number is
+given-piece _ _ (trap _) is = subst IsGiven (some-injective _ _ is) tt
+
+given-there : (image : Image) (s : Registers) (there : Option Piece) {service : Service}
+    → bind there (λ piece. service_of image piece s) ≡ some service
+    → IsGiven service
+given-there image s (some piece) is = given-piece image s piece is
+given-there _ _ none {service} is = absurd (none-ne-some service is)
+
+-- ## Ranges
+
+-- An address that isn't in a range, and not below it, is past its end.
+past-end : (start size a : ℕ) → in_range (range start size) a ≡ false → start ≤ a → start + size ≤ a
+past-end start size a outside above =
+    cond-split (ltb a (start + size))
+      (λ below. absurd (false≢true (sym outside ∙ in-part start size a above ((ltb-eq-true_iff _ _).0 below))))
+      (λ past. (ltb-eq-false_iff _ _).0 past)
+
+pub seen-through : (stores : List Store) (ram : ℕ → ℕ) (a : ℕ) → stores ≡ [] → through stores ram a ≡ ram a
+seen-through stores ram a empty = ap (λ stores. through stores ram a) empty
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (sound : IsSound host now 0) (it : Agrees host now p) {before : Registers} where
+  abbrev IsAt : Service → Type 0
+  IsAt service = now.tasks 0 ≡ in_kernel before service entered
+
+  -- The kernel reads only what the thread may read, and writes only where it may write.
+  pub reads-known : {service : Service} → IsAt service → (a : ℕ) → kernel_reads service a ≡ true → is_known host now a ≡ true
+  reads-known {service} at a reads =
+      (sound.pins a (ap (λ task. is_pinned task a) at ∙ or-left (kernel_reads service a) (kernel_writes service a) reads)).is_mapped
+
+  pub writes-known : {service : Service} → IsAt service → (a : ℕ) → kernel_writes service a ≡ true
+      → is_known_writable host now a ≡ true
+  writes-known at a writes = (sound.fills a (ap (λ task. is_being_filled task a) at ∙ writes)).is_mapped
+
+  permits-remap : (part : Range) (size : ℕ) → IsAt (remaps part size) → Permits p (remaps part size)
+  permits-remap part size at =
+      let own = sound.remapping before part size at in
+      (λ a inside.
+         let (mapped, off_stack) = (and-eq-true_iff _ _).0 (own.is_mapped a inside) in
+         it.can_unmap a (or-left _ _ mapped) (isn't _ off_stack),
+       elim own.stays_low [
+         | inl low ↦ inl (omega only low)
+         | inr (above, after, known) ↦
+             let new = whole_pages (range part.start size) in
+             cond-split (in_range new above)
+               (λ inside. inr (above, (inside, after,
+                 inl λ (absent : p.pages (above / page_bytes) ≡ none).
+                   false≢true
+                     (sym (ap is_some absent) ∙ has-page (λ it. it.read) p.pages above (it.readable above known)))))
+               (λ outside.
+                 let end : new.start + new.size ≤ above = past-end new.start new.size above outside (omega only after) in
+                 inl (omega only (end, it.low above known)))
+       ])
+
+  -- A sound thread finds its transfer, in what the process has there too.
+  permits-transfer : (find : (ℕ → ℕ) → Option Transfer)
+      → host.kernel.service_at before ≡ some (finds_transfer find)
+      → IsAt (found_in now.memory.ram (finds_transfer find))
+      → CanLend p find
+  permits-transfer find is_service at =
+      let own : Transfer =
+            Option.get_or (find now.memory.ram)
+              (record { name = ""; arguments = []; sent = []; unshown = 0; filled = []; lent = none }) in
+      let own_at : IsAt (transfers own) = at in
+      let sent_known : (a : ℕ) → in_ranges own.sent a ≡ true → is_known host now a ≡ true = reads-known own_at in
+      let filled_known : (a : ℕ) → in_ranges own.filled a ≡ true → is_known_writable host now a ≡ true = λ a inside.
+            writes-known own_at a (or-right (in_lent own.lent a) _ inside) in
+      record {
+        transfer = own;
+        is_found = sound.is_found before own find own_at is_service p.bytes λ a inside.
+            sym (it.bytes a (sent_known a inside)) ∙ sym (seen-through (now.memory.buffers 0) now.memory.ram a (it.drained 0));
+        sent = λ a inside. (it.readable a (sent_known a inside), it.low a (sent_known a inside));
+        filled = λ a inside.
+            let is = filled_known a inside in
+            (it.writable a is, it.readable a (writable-known it a is), it.low a (writable-known it a is));
+      }
+
+  permits : (service : Service)
+      → IsGiven service
+      → host.kernel.service_at before ≡ some service
+      → IsAt (found_in now.memory.ram service)
+      → Permits p service
+  permits (maps _) _ _ _ = tt
+  permits (unmaps part) _ _ at = λ a inside.
+      let (own, off_stack) =
+        (and-eq-true_iff _ _).0 (sound.unmapping a (ap (λ task. is_unmapping task a) at ∙ inside)) in
+      it.can_unmap a own (isn't _ off_stack)
+  permits (remaps part size) _ _ at = permits-remap part size at
+  permits (advises _) _ _ _ = tt
+  permits (discards part) _ _ at = λ a inside.
+      let (mapped, off_stack) = (and-eq-true_iff _ _).0 (sound.discarding before part a at inside) in
+      it.can_unmap a (or-left _ _ mapped) (isn't _ off_stack)
+  permits (ends_process _) _ _ _ = tt
+  permits (waits address expected timeout) _ _ at =
+      (λ _. readable-part it (range address 4) λ a inside.
+         (sound.futex a (ap (λ task. is_waiting_on task a) at ∙ inside)).is_mapped,
+       λ place is_place. readable-part it place λ a inside.
+         reads-known {service = waits address expected (some place)}
+           (at ∙ ap (λ timeout. in_kernel before (waits address expected timeout) entered) is_place) a inside)
+  permits (wakes _ _) _ _ _ = tt
+  permits yields _ _ _ = tt
+  permits (finds_transfer find) _ is_service at = permits-transfer find is_service at
+  permits (sets_up settings) _ _ at = readable-part it settings (reads-known at)
+  permits (reads_size size place) _ _ at = writable-part it (answer_at size place) (writes-known at)
+  permits (claims_stack probe) _ _ at = may it sound at
+  permits starts_thread never _ _ = absurd never
+  permits ends_thread never _ _ = absurd never
+  permits (transfers _) never _ _ = absurd never
+
+pub sound-permits : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) → SoundPermits host
+sound-permits {abi} host now p before service is_linux is_service at sound it =
+    let is_here = sym (ap (λ (kernel : Kernel (processor_of arm64_program abi)). kernel.service_at before) is_linux.kernel)
+          ∙ is_service in
+    permits sound it service (given-there host.image before (pieces_in host.image before.pc) is_here) is_service at

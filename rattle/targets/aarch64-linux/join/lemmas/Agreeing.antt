@@ -1,0 +1,157 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What two agreeing machines keep: another phase of the same service, or a service that leaves the program's pages alone.
+-- And how threads' machine gets through a service in one step or two.
+
+from Arm64.State use Registers
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use suc, ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Pieces use ReachesWith
+from Rattle.linux_join.specs.Relation use Agrees, IsWithin, is_known
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleBehavior.Behavior use Ledger
+from RattleIntegers.Integer use ℤ
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, answered, entered, in_kernel, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb-eq-false_iff
+from std.Bool use Bool, cond, true
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) where
+  -- The process as in `q`, but with the pages of `p`.
+  abbrev pub with_pages_kept : (q : Process) → Process
+  with_pages_kept q = record p {
+    registers = q.registers;
+    bytes = q.bytes;
+    activity = q.activity;
+    mapped = q.mapped;
+    unmappings = q.unmappings;
+    refused = q.refused;
+    ignores_broken_pipes = q.ignores_broken_pipes;
+  }
+
+  pub keeps : (memory : Buffered) (ledger : Ledger) (is_set_up : Bool) (q : Process)
+      → ((id : ThreadId) → memory.buffers id ≡ [])
+      → IsWithin q (record now { ledger = ledger })
+      → ((a : ℕ) → is_known host now a ≡ true → memory.ram a ≡ q.bytes a)
+      → Holds host.image (with_pages_kept q)
+      → (is_set_up ≡ true → q.ignores_broken_pipes ≡ true)
+      → Agrees host (record now { memory = memory; ledger = ledger; is_set_up = is_set_up }) (with_pages_kept q)
+  keeps memory ledger is_set_up q drained within same holds ignores = record {
+    alone = it.alone;
+    drained = drained;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = within.asked;
+      refused_maps = within.refused_maps;
+      refused_threads = within.refused_threads;
+    };
+    bytes = same;
+    readable = it.readable;
+    writable = it.writable;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    loaded_stays = it.loaded_stays;
+    can_unmap = it.can_unmap;
+    leaving = it.leaving;
+    holds = holds;
+    image_is_loaded = it.image_is_loaded;
+    unclaimed = λ before.
+        let own = it.unclaimed before in
+        record {
+          floor = own.floor;
+          top = own.top;
+          sp = own.sp;
+          can = record {
+            has_pages = own.can.has_pages;
+            is_high = own.can.is_high;
+            is_low = own.can.is_low;
+            is_free = own.can.is_free;
+            is_stack = own.can.is_stack;
+          };
+          is_room = own.is_room;
+          is_in_stack = own.is_in_stack;
+          nothing_yet = own.nothing_yet;
+          is_elsewhere = own.is_elsewhere;
+        };
+    ignores_pipes = ignores;
+    limit = it.limit;
+  }
+
+  -- Where the one thread is doesn't matter.
+  pub at-phase : (task : Task (processor_of arm64_program abi)) → Agrees host (with_task now 0 task) p
+  at-phase task = record {
+    alone = λ n. ap (λ test. cond test task (now.tasks (suc n))) ((eqb-eq-false_iff (suc n) 0).1 omega) ∙ it.alone n;
+    drained = it.drained;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    bytes = it.bytes;
+    readable = it.readable;
+    writable = it.writable;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    loaded_stays = it.loaded_stays;
+    can_unmap = it.can_unmap;
+    leaving = it.leaving;
+    holds = it.holds;
+    image_is_loaded = it.image_is_loaded;
+    unclaimed = λ before.
+        let own = it.unclaimed before in
+        record {
+          floor = own.floor;
+          top = own.top;
+          sp = own.sp;
+          can = own.can;
+          is_room = own.is_room;
+          is_in_stack = own.is_in_stack;
+          nothing_yet = own.nothing_yet;
+          is_elsewhere = own.is_elsewhere;
+        };
+    ignores_pipes = it.ignores_pipes;
+    limit = it.limit;
+  }
+
+-- ## Steps of the kernel
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {before : Registers} {service : Service} (goes_on : now.ended ≡ none) (at : now.tasks 0 ≡ in_kernel before service entered)
+    where
+  pub one-step : {after : Middle (processor_of arm64_program abi)} {result : ℤ} {q : Process}
+      → KernelStep host now 0 before service entered (answered result) after
+      → Agrees host after q
+      → ReachesWith host now before service (answered result) q
+  one-step {after} {result} step there =
+      let task = in_kernel before service (answered result) in
+      (with_task after 0 task, Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 goes_on (ProcessStep.by_kernel at step) ProcessSteps.stays, refl, at-phase there task)
+
+  pub two-steps : {middle after : Middle (processor_of arm64_program abi)} {phase : Phase} {result : ℤ} {q : Process}
+      → KernelStep host now 0 before service entered phase middle
+      → middle.ended ≡ none
+      → KernelStep host (with_task middle 0 (in_kernel before service phase)) 0 before service phase (answered result) after
+      → Agrees host after q
+      → ReachesWith host now before service (answered result) q
+  two-steps {after = after} {result = result} first still next there =
+      let task = in_kernel before service (answered result) in
+      (with_task after 0 task, Label.other_step ∷ Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 goes_on (ProcessStep.by_kernel at first)
+          (ProcessSteps.then_steps 0 still (ProcessStep.by_kernel refl next) ProcessSteps.stays),
+        refl, at-phase there task)

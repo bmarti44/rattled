@@ -1,0 +1,175 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each request that a program can make has a row, which accepts it:** `RequestsHaveRows`. The runtime's code looks for a row
+-- by a number and MIR by a name, but both have the same entry in the end.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.linux_join.specs.Pieces use RequestsHaveRows
+from Rattle.linux_kernel.specs.Kernel use Piece, call, service_of, trap
+from Rattle.linux_kernel.specs.Services use find_report
+from Rattle.linux_kernel.specs.Shown use Shown, as_transfer, is_path
+from Rattle.linux_kernel.specs.Transfers use
+    allows, asks_in, choose, entry_of, has_its_numbers, is_for, shown_by
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, both, only-some, which
+from RattleDenotation.Platform use SystemCall
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use all, any, only_if
+from RattleLinux.SystemCalls use Entry, kinds_named, linux_calls, meaning, report, same_name
+from RattleThreads.Kernel use Service, Transfer, advises, discards, finds_transfer, request_for, sent_from, waits, wakes
+from native.List use drop
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+abbrev HasRow : Bytes → Transfer → Type 0
+HasRow bytes it =
+    (call : SystemCall) × (linux_calls it.name ≡ some call) × (call.accepts (request_for it (sent_from bytes it)).sent ≡ true)
+
+-- ## A name
+
+-- MIR has two calls of its own, and no row has the name of one.
+abbrev is_other : String → Bool
+is_other name = not (same_name "report" name) && not (same_name "start_process" name)
+
+abbrev is_other_row : Row → Bool
+is_other_row r = is_other r.name
+
+rows-are-others : all is_other_row rows ≡ true
+rows-are-others = refl
+
+isn't : (b : Bool) → not b ≡ true → b ≡ false
+isn't true never = absurd (false≢true never)
+isn't false _ = refl
+
+by-name : (r : Row) (entry : Entry) (found : SystemCall)
+    → is_other r.name ≡ true
+    → entry_of r ≡ some entry
+    → meaning entry ≡ some found
+    → linux_calls r.name ≡ some found
+by-name r entry found other is_entry means =
+    let (no_report, no_start) = both other in
+    rw (isn't _ no_report, isn't _ no_start, is_entry) means
+
+-- ## A row that allows it
+
+accepted : (found : Option SystemCall) (sent : List (List ℕ))
+    → elim found [ some its_call ↦ its_call.accepts sent | none ↦ false ] ≡ true
+    → (call : SystemCall) × (found ≡ some call) × (call.accepts sent ≡ true)
+accepted (some its_call) _ is = (its_call, refl, is)
+accepted none _ never = absurd (false≢true never)
+
+entered : (found : Option Entry) (sent : List (List ℕ))
+    → elim found [
+        | some entry ↦ elim (meaning entry) [ some its_call ↦ its_call.accepts sent | none ↦ false ]
+        | none ↦ false
+      ] ≡ true
+    → (entry : Entry) × (found ≡ some entry)
+      × (call : SystemCall) × (meaning entry ≡ some call) × (call.accepts sent ≡ true)
+entered (some entry) sent is =
+    let (its_call, means, accepts) = accepted (meaning entry) sent is in
+    (entry, refl, its_call, means, accepts)
+entered none _ never = absurd (false≢true never)
+
+row-accepts : (r : Row) (bytes : Bytes) (shown : Shown)
+    → is_other r.name ≡ true
+    → allows r bytes shown ≡ true
+    → HasRow bytes (as_transfer r.name shown)
+unfolding drop
+row-accepts r bytes shown other is =
+    let (entry, is_entry, found, means, accepts) =
+      entered (entry_of r) (sent_from bytes (as_transfer r.name shown)) (both is).0 in
+    (found, by-name r entry found other is_entry means, accepts)
+
+chosen : (r : Row) (bytes : Bytes) (shown : Option Shown) (others : Option Transfer) (it : Transfer)
+    → is_other r.name ≡ true
+    → choose r bytes shown others ≡ some it
+    → HasRow bytes it ⊎ (others ≡ some it)
+chosen r bytes (some shown) others it other is =
+    cond-split (has_its_numbers r shown.arguments)
+      (λ fits. cond-split (allows r bytes shown)
+        (λ may. inl (subst (HasRow bytes) (some-injective _ _ (rw (fits, may) at is)) (row-accepts r bytes shown other may)))
+        (λ refused. absurd (none-ne-some it (rw (fits, refused) at is))))
+      (λ differs. inr (rw differs at is))
+chosen r bytes none others it _ is =
+    cond-split (any is_path (kinds_named r.name))
+      (λ has_path. absurd (none-ne-some it (rw has_path at is)))
+      (λ no_path. inr (rw no_path at is))
+
+in-rows : (list : List Row) (wanted : ℕ) (s : Registers) (bytes : Bytes) (it : Transfer)
+    → all is_other_row list ≡ true
+    → asks_in list wanted s bytes ≡ some it
+    → HasRow bytes it
+unfolding asks_in
+in-rows [] _ _ _ it _ never = absurd (none-ne-some it never)
+in-rows (r ∷ rest) wanted s bytes it others is =
+    let (first, more) = both others in
+    cond-split (is_for wanted r)
+      (λ own. elim (chosen r bytes (shown_by r s bytes) (asks_in rest wanted s bytes) it first (rw own at is)) [
+        | inl found ↦ found
+        | inr later ↦ in-rows rest wanted s bytes it more later
+      ])
+      (λ other. in-rows rest wanted s bytes it more (rw other at is))
+
+-- ## A piece
+
+abbrev finds_in : Service → Bytes → Option Transfer
+finds_in (finds_transfer find) = find
+finds_in _ = λ _. none
+
+-- Each request that this service can find has a row. Most find none.
+abbrev HasRows : Service → Type 0
+HasRows service = (bytes : Bytes) (it : Transfer) → finds_in service bytes ≡ some it → HasRow bytes it
+
+finds-none : (bytes : Bytes) (it : Transfer) → none ≡ some it → HasRow bytes it
+finds-none _ it never = absurd (none-ne-some it never)
+
+report-has-row : (list : ℕ) → HasRows (finds_transfer (find_report list))
+report-has-row list bytes it is = subst (HasRow bytes) (only-some _ is).1 (report, refl, refl)
+
+advice-finds : (test : Bool) (part : Range) → HasRows (cond test (discards part) (advises part))
+advice-finds true _ = finds-none
+advice-finds false _ = finds-none
+
+futex-finds : (is_wait is_wake : Bool) (address expected : ℕ) (timeout : Option Range) (count : Option ℕ) {service : Service}
+    → cond is_wait (some (waits address expected timeout)) (only_if is_wake (wakes address count)) ≡ some service
+    → HasRows service
+futex-finds true _ _ _ _ _ is = subst HasRows (some-injective _ _ is) finds-none
+futex-finds false is_wake address _ _ count is = subst HasRows (only-some is_wake {a = wakes address count} is).1 finds-none
+
+own-finds : {image : Image} {s : Registers} {service : Service} {number : ℕ} → IsOwn image s service number → HasRows service
+own-finds (IsOwn.is_map is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_unmap is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_ignore is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_claim _ is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_yield is) = subst HasRows (some-injective _ _ is) finds-none
+own-finds (IsOwn.is_remap is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_advice is) = subst HasRows (only-some _ is).1 (advice-finds _ _)
+own-finds (IsOwn.is_limit is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_memory is) = subst HasRows (only-some _ is).1 finds-none
+own-finds (IsOwn.is_futex is) = futex-finds _ _ _ _ _ _ is
+own-finds (IsOwn.is_exit is) = subst HasRows (some-injective _ _ is) finds-none
+
+asked-finds : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → HasRows service
+asked-finds (IsAsked.is_report is) = subst HasRows (only-some _ is).1 (report-has-row _)
+asked-finds {s} (IsAsked.is_row {number} _ same) =
+    subst HasRows same λ bytes it is. in-rows rows number s bytes it rows-are-others is
+
+piece-finds : (image : Image) (piece : Piece) (s : Registers) {service : Service} → service_of image piece s ≡ some service
+    → HasRows service
+piece-finds image (call number) s is = elim (which image s number is) [
+  | inl own ↦ own-finds own
+  | inr asked ↦ asked-finds asked
+]
+piece-finds _ (trap _) _ is = subst HasRows (some-injective _ _ is) finds-none
+
+pub requests-have-rows : RequestsHaveRows
+requests-have-rows image piece s find bytes it is = piece-finds image piece s is bytes it

@@ -1,0 +1,308 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The services that leave the program's pages alone, in threads' machine: refusals, advice, a wait that ends, a wake, a yield,
+-- the setting for SIGPIPE, and the two sizes that the start asks for.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Agreeing use at-phase, keeps, one-step, two-steps
+from Rattle.linux_join.specs.Lemmas.Pages use count-snoc
+from Rattle.linux_join.specs.Pieces use ReachesWith
+from Rattle.linux_join.specs.Relation use Agrees, is_known
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleBehavior.Budget use Resource, bytes_for
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Action, Buffered, CanAct, Store, assigned, patched
+from RattleThreads.Kernel use
+    Service, Size, advises, answer_at, maps, reads_size, remaps, sets_up, unmaps, waits, wakes, yields
+from RattleThreads.Machine use
+    Host, IsAnswer, KernelStep, Label, Process as Middle, ProcessStep, answered, charged, copying, entered, in_kernel, long_at,
+    sleeps_at, with_action, with_task
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb
+from native.Nat use div-div-eq-div-mul, pow-succ'
+from std.Bool use cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) {before : Registers} where
+  abbrev IsAt : Service → Type 0
+  IsAt service = now.tasks 0 ≡ in_kernel before service entered
+
+  -- ## Refusals and advice, which only count
+
+  pub refuses-pages : {size : ℕ} (error : ℕ)
+      → IsAt (maps size)
+      → Holds host.image (record p { mapped = p.mapped + bytes_for size; refused = p.refused ++ [ size ] })
+      → ReachesWith host now before (maps size) (answered (negsuc error))
+          (record p { mapped = p.mapped + bytes_for size; refused = p.refused ++ [ size ] })
+  refuses-pages {size} error at holds =
+      one-step it.goes_on at (KernelStep.refuses_pages error)
+        (keeps it now.memory
+          (record (charged now.ledger (maps size)) {
+            refused_maps = λ has_size.
+                now.ledger.refused_maps has_size + cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0;
+          })
+          now.is_set_up (record p { mapped = p.mapped + bytes_for size; refused = p.refused ++ [ size ] }) it.drained
+          (record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+              | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+              | Resource.new_threads ↦ omega
+            ];
+            refused_maps = λ has_size.
+                let more = cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0 in
+                subst (λ n. now.ledger.refused_maps has_size + more ≤ n) (sym (count-snoc has_size p.refused size))
+                  (omega (it.ledger.refused_maps has_size));
+            refused_threads = it.ledger.refused_threads;
+          })
+          it.bytes holds it.ignores_pipes)
+
+  pub keeps-pages : {part : Range} (error : ℕ)
+      → IsAt (unmaps part)
+      → Holds host.image (record p { unmappings = p.unmappings + 1 })
+      → ReachesWith host now before (unmaps part) (answered (negsuc error)) (record p { unmappings = p.unmappings + 1 })
+  keeps-pages {part} error at holds =
+      one-step it.goes_on at (KernelStep.keeps_pages (negsuc error) (it.drained 0))
+        (keeps it now.memory (charged now.ledger (unmaps part)) now.is_set_up (record p { unmappings = p.unmappings + 1 })
+          it.drained
+          (record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+              | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+              | Resource.new_threads ↦ omega
+            ];
+            refused_maps = it.ledger.refused_maps;
+            refused_threads = it.ledger.refused_threads;
+          })
+          it.bytes holds it.ignores_pipes)
+
+  pub refuses-move : {part : Range} {size : ℕ} (error : ℕ)
+      → IsAt (remaps part size)
+      → Holds host.image (record p { mapped = p.mapped + bytes_for size; unmappings = p.unmappings + 1 })
+      → ReachesWith host now before (remaps part size) (answered (negsuc error))
+          (record p { mapped = p.mapped + bytes_for size; unmappings = p.unmappings + 1 })
+  refuses-move {part} {size} error at holds =
+      one-step it.goes_on at (KernelStep.refuses_move error)
+        (keeps it now.memory (charged now.ledger (remaps part size)) now.is_set_up
+          (record p { mapped = p.mapped + bytes_for size; unmappings = p.unmappings + 1 }) it.drained
+          (record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+              | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+              | Resource.new_threads ↦ omega
+            ];
+            refused_maps = it.ledger.refused_maps;
+            refused_threads = it.ledger.refused_threads;
+          })
+          it.bytes holds it.ignores_pipes)
+
+  pub takes-advice : {part : Range} (result : ℤ)
+      → IsAt (advises part)
+      → Holds host.image (record p { unmappings = p.unmappings + 1 })
+      → ReachesWith host now before (advises part) (answered result) (record p { unmappings = p.unmappings + 1 })
+  takes-advice {part} result at holds =
+      two-steps it.goes_on at KernelStep.takes_advice it.goes_on (KernelStep.has_advised result)
+        (at-phase
+          (keeps it now.memory (charged now.ledger (advises part)) now.is_set_up (record p { unmappings = p.unmappings + 1 })
+            it.drained
+            (record {
+              asked = elim [
+                | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+                | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+                | Resource.new_threads ↦ omega
+              ];
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            })
+            it.bytes holds it.ignores_pipes)
+          _)
+
+  -- ## Services that change nothing
+
+  pub stops-waiting : {address expected : ℕ} {timeout : Option Range} (result : ℤ)
+      → IsAt (waits address expected timeout)
+      → ReachesWith host now before (waits address expected timeout) (answered result) p
+  stops-waiting result at = one-step it.goes_on at (KernelStep.skips_sleep result) it
+
+  pub has-yielded : (result : ℤ) → IsAt yields → ReachesWith host now before yields (answered result) p
+  has-yielded result at = one-step it.goes_on at (KernelStep.has_yielded result) it
+
+  -- There is only one thread, and it doesn't sleep.
+  nobody-sleeps : {address : ℕ} {count : Option ℕ} → IsAt (wakes address count) → (other : ThreadId)
+      → false ≡ sleeps_at address (now.tasks other)
+  nobody-sleeps {address} at zero = sym (ap (sleeps_at address) at)
+  nobody-sleeps {address} _ (suc n) = sym (ap (sleeps_at address) (it.alone n))
+
+  pub wakes-nobody : {address : ℕ} {count : Option ℕ} (result : ℤ)
+      → IsAt (wakes address count)
+      → ReachesWith host now before (wakes address count) (answered result) p
+  wakes-nobody {address} {count} result at =
+      one-step it.goes_on at
+        (KernelStep.wakes_some (λ _. false) result (λ _ _. it.drained 0) (λ _ never. absurd (false≢true never))
+          (inr (nobody-sleeps {count = count} at)))
+        it
+
+  -- ## The setting for SIGPIPE
+
+  pub sets-signals : {settings : Range}
+      → IsAt (sets_up settings)
+      → Holds host.image (record p { ignores_broken_pipes = true })
+      → ReachesWith host now before (sets_up settings) (answered (pos 0)) (record p { ignores_broken_pipes = true })
+  sets-signals at holds =
+      two-steps it.goes_on at KernelStep.set_up it.goes_on (KernelStep.has_set_up (it.drained 0))
+        (at-phase
+          (keeps it now.memory now.ledger true (record p { ignores_broken_pipes = true }) it.drained
+            (record {
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            })
+            it.bytes holds (λ _. refl))
+          _)
+
+  -- ## An answer in memory
+
+  still-empty : (table : ThreadId → List Store) (some_store : List Store)
+      → ((id : ThreadId) → table id ≡ [])
+      → (id : ThreadId) → assigned (assigned table 0 some_store) 0 [] id ≡ []
+  still-empty table some_store empty id = cond-split (eqb id 0)
+      (λ is. ap (λ test. cond test [] (cond test some_store (table id))) is)
+      (λ isn't. ap (λ test. cond test [] (cond test some_store (table id))) isn't ∙ empty id)
+
+  -- One store writes the whole answer, and it reaches memory before the call returns.
+  tells : {size : Size} {place : ℕ} (bytes : Bytes)
+      → IsAt (reads_size size place)
+      → ((a : ℕ) → is_known host now a ≡ true → in_range (answer_at size place) a ≡ false → bytes a ≡ p.bytes a)
+      → ((ram : ℕ → ℕ) → ((a : ℕ) → in_range (answer_at size place) a ≡ true → ram a ≡ bytes a)
+          → IsAnswer host size place ram)
+      → Holds host.image (record p { bytes = bytes })
+      → ReachesWith host now before (reads_size size place) (answered (pos 0)) (record p { bytes = bytes })
+  tells {size} {place} bytes at others is_answer holds =
+      let part = answer_at size place in
+      let service = reads_size size place in
+      let writing = in_kernel before service (copying bytes (pos 0)) in
+      let patch : ℕ → Option ℕ = λ a. cond (in_range part a) (some (bytes a)) none in
+      let piece : Store = record { patch = patch; is_unordered = false } in
+      let one = with_task now 0 writing in
+      let two = with_task (with_action one 0 (Action.stores piece)) 0 writing in
+      let memory : Buffered = record { ram = patched patch now.memory.ram; buffers = assigned two.memory.buffers 0 [] } in
+      let three = record two { memory = memory } in
+      let written : (a : ℕ) → in_range part a ≡ true → patched patch now.memory.ram a ≡ bytes a = λ a inside.
+            ap (λ test. elim (cond test (some (bytes a)) none) [ some n ↦ n | none ↦ now.memory.ram a ]) inside in
+      let left : (a : ℕ) → in_range part a ≡ false → patched patch now.memory.ram a ≡ now.memory.ram a = λ a outside.
+            ap (λ test. elim (cond test (some (bytes a)) none) [ some n ↦ n | none ↦ now.memory.ram a ]) outside in
+      let can : CanAct one.memory 0 (Action.stores piece) = record {
+            finds = λ _ n never. absurd (none-ne-some n never);
+            writes_bytes = λ a n is. cond-split (in_range part a)
+                (λ inside.
+                  let same : bytes a ≡ n =
+                    some-injective _ _ (sym (ap (λ test. cond test (some (bytes a)) none) inside) ∙ is) in
+                  subst (λ byte. byte < 256) same (holds.are_bytes a))
+                (λ outside. absurd (none-ne-some n (sym (ap (λ test. cond test (some (bytes a)) none) outside) ∙ is)));
+            is_drained = λ never. absurd never;
+          } in
+      let there : Agrees host three (record p { bytes = bytes }) =
+            keeps (at-phase (at-phase it writing) writing) memory now.ledger now.is_set_up (record p { bytes = bytes })
+              (still-empty now.memory.buffers (now.memory.buffers 0 ++ [ piece ]) it.drained)
+              (record {
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              })
+              (λ a known. cond-split (in_range part a) (written a)
+                (λ outside. left a outside ∙ it.bytes a known ∙ sym (others a known outside)))
+              holds it.ignores_pipes in
+      let task = in_kernel before service (answered (pos 0)) in
+      (with_task three 0 task,
+        Label.other_step ∷ Label.other_step ∷ Label.landing 0 ∷ Label.other_step ∷ [],
+        ProcessSteps.then_steps 0 it.goes_on
+          (ProcessStep.by_kernel at (KernelStep.tells_size bytes (is_answer bytes (λ _ _. refl))))
+          (ProcessSteps.then_steps 0 it.goes_on
+            (ProcessStep.by_kernel refl
+              (KernelStep.copies piece can (λ a written. cond-split (in_range part a)
+                (λ inside. inside)
+                (λ outside. absurd (false≢true
+                  (sym (ap (λ test. is_some (cond test (some (bytes a)) none)) outside) ∙ written))))))
+            (ProcessSteps.then_steps 0 it.goes_on
+              (ProcessStep.flushes piece [] (ap (λ (list : List Store). list ++ [ piece ]) (it.drained 0)))
+              (ProcessSteps.then_steps 0 it.goes_on
+                (ProcessStep.by_kernel refl (KernelStep.has_told (is_answer (patched patch now.memory.ram) written)))
+                ProcessSteps.stays))),
+        refl, at-phase there task)
+
+  pub tells-memory : {place : ℕ} (bytes : Bytes)
+      → IsAt (reads_size Size.memory_size place)
+      → ((a : ℕ) → is_known host now a ≡ true → in_range (range place 112) a ≡ false → bytes a ≡ p.bytes a)
+      → Holds host.image (record p { bytes = bytes })
+      → ReachesWith host now before (reads_size Size.memory_size place) (answered (pos 0)) (record p { bytes = bytes })
+  tells-memory bytes at others holds = tells bytes at others (λ _ _. tt) holds
+
+  -- ## The stack's limit
+
+  -- The `k`th byte that a store wrote.
+  stored-at : (count address word k : ℕ) (bytes : Bytes) → k < count
+      → stored count address word bytes (address + k) ≡ word / 256 ^ k % 256
+  unfolding stored
+  stored-at zero address word k bytes never = absurd (omega never)
+  stored-at (suc count) address word zero bytes _ =
+      let here : eqb (address + 0) address ≡ true = (eqb-eq-true_iff _ _).1 omega in
+      rw here omega
+  stored-at (suc count) address word (suc k) bytes early =
+      let other : eqb (address + suc k) address ≡ false = (eqb-eq-false_iff _ _).1 omega in
+      let moved : address + suc k ≡ address + 1 + k = omega in
+      rw (other, moved, stored-at count (address + 1) (word / 256) k bytes (omega early), div-div-eq-div-mul word 256 (256 ^ k),
+          ← pow-succ' 256 k) refl
+
+  long-of : (ram : ℕ → ℕ) (place word : ℕ)
+      → word < 2 ^ 64
+      → ((k : ℕ) → k < 8 → ram (place + k) ≡ word / 256 ^ k % 256)
+      → long_at ram place ≡ word
+  long-of ram place word small each =
+      let zero_more : place ≡ place + 0 = omega in
+      let b0 : ram place ≡ word / 256 ^ 0 % 256 = ap ram zero_more ∙ each 0 omega in
+      let b1 = each 1 omega in
+      let b2 = each 2 omega in
+      let b3 = each 3 omega in
+      let b4 = each 4 omega in
+      let b5 : ram (place + 4 + 1) ≡ word / 256 ^ 5 % 256 = ap ram omega ∙ each 5 omega in
+      let b6 : ram (place + 4 + 2) ≡ word / 256 ^ 6 % 256 = ap ram omega ∙ each 6 omega in
+      let b7 : ram (place + 4 + 3) ≡ word / 256 ^ 7 % 256 = ap ram omega ∙ each 7 omega in
+      omega (b0, b1, b2, b3, b4, b5, b6, b7, small)
+
+  abbrev with_limit : (place : ℕ) → Bytes
+  with_limit place = stored 8 (wrap (place + 8)) p.stack_limit.1 (stored 8 place p.stack_limit.0 p.bytes)
+
+  pub tells-limit : {place : ℕ}
+      → IsAt (reads_size Size.stack_limit place)
+      → place + 16 ≤ 2 ^ 64
+      → Holds host.image (record p { bytes = with_limit place })
+      → ReachesWith host now before (reads_size Size.stack_limit place) (answered (pos 0))
+          (record p { bytes = with_limit place })
+  tells-limit {place} at fits holds =
+      let first = stored 8 place p.stack_limit.0 p.bytes in
+      tells (with_limit place) at
+        (λ a _ outside.
+          let off : (a < place) ⊎ (place + 16 ≤ a) = grind_qf only outside in
+          stored-outside 8 (wrap (place + 8)) p.stack_limit.1 first a (omega (off, fits))
+          ∙ stored-outside 8 place p.stack_limit.0 p.bytes a (omega off))
+        (λ ram same.
+          long-of ram place p.stack_limit.0 it.limit.1
+            (λ k early.
+              same (place + k) (grind_qf only early)
+              ∙ stored-outside 8 (wrap (place + 8)) p.stack_limit.1 first (place + k) (inl (omega (early, fits)))
+              ∙ stored-at 8 place p.stack_limit.0 k p.bytes early)
+          ∙ it.limit.0)
+        holds

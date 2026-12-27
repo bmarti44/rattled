@@ -1,0 +1,539 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The services that change which pages the program has, in threads' machine: a map, an unmap, a move and a discard.
+--
+-- Threads' machine speaks of addresses and Linux of pages. A thread may give back only whole pages of its own, which soundness
+-- says, and nothing that was loaded is on them.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxProcess.Process use
+    AreFree, Process, in_pages, map_pages, page_bytes, pages_for, unmap_pages, zeroed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Agreeing use at-phase, one-step, two-steps
+from Rattle.linux_join.specs.Lemmas.Pages use
+    bounds-of, either, has-page, isn't-so, keeps-false, kept, kept-page, mapped-page, neither, not-free, off-new, off-pages,
+    on-new, or-left, or-right, other-page, outside-new, right-of, same-right
+from Rattle.linux_join.specs.Pieces use IsLow, ReachesWith
+from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
+from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.linux_serving.specs.Serving use Holds
+from RattleBehavior.Budget use Resource, bytes_for
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use moved_memory, moved_store
+from RattleThreads.Kernel use Service, changes_pages, discards, maps, remaps, unmaps, whole_pages
+from RattleThreads.Machine use
+    Host, KernelStep, Process as Middle, answered, charged, entered, in_kernel, with_task, working
+from RattleThreads.Runs use IsSound, is_unmapping, service_of
+from native.Bool use leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use map
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- An address that is known after pages came is new, or was known.
+new-or-known : (loaded new mapped : Bool) → loaded || (new || mapped) ≡ true → (new ≡ true) ⊎ (loaded || mapped ≡ true)
+new-or-known true _ _ _ = inr refl
+new-or-known false true _ _ = inl refl
+new-or-known false false _ is = inr is
+
+-- One that is known after pages went was known, and if it isn't loaded, it isn't on them.
+still-known : (loaded gone mapped : Bool) → loaded || (not gone && mapped) ≡ true
+    → (loaded || mapped ≡ true) × ((loaded ≡ true) ⊎ (gone ≡ false))
+still-known true _ _ _ = (refl, inl refl)
+still-known false true _ never = absurd (false≢true never)
+still-known false false _ is = (is, inr refl)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) (sound : IsSound host now 0) {before : Registers} where
+  abbrev IsAt : Service → Type 0
+  IsAt service = now.tasks 0 ≡ in_kernel before service entered
+
+  known-page : (a : ℕ) → is_known host now a ≡ true → is_some (p.pages (a / page_bytes)) ≡ true
+  known-page a known = has-page (λ it. it.read) p.pages a (it.readable a known)
+
+  -- ## A map
+
+  abbrev is_new : (first size a : ℕ) → Bool
+  is_new first size a = in_range (whole_pages (range (first * page_bytes) size)) a
+
+  new-end : (first size a : ℕ) → is_new first size a ≡ true
+      → (first * page_bytes ≤ a) × (a < (first + pages_for size) * page_bytes)
+  new-end first size a new =
+      let (above, below) = bounds-of (first * page_bytes) ((size + 4095) / 4096 * 4096) a new in
+      (above, omega below)
+
+  abbrev with_new : (size first : ℕ) → Process
+  with_new size first = record p {
+    bytes = zeroed p.bytes first (pages_for size);
+    pages = map_pages p.pages first (pages_for size);
+    can_unmap = λ page. in_pages first (pages_for size) page || p.can_unmap page;
+    mapped = p.mapped + bytes_for size;
+  }
+
+  pub maps-pages : {size : ℕ} (first : ℕ)
+      → IsLow
+      → IsAt (maps size)
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree p first (pages_for size)
+      → Holds host.image (with_new size first)
+      → ReachesWith host now before (maps size) (answered (pos (first * page_bytes))) (with_new size first)
+  maps-pages {size} first is_low at some_page low free holds =
+      let count = pages_for size in
+      let start = first * page_bytes in
+      let claimed : now.has_stack ≡ true = sound.has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let old_page : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true → in_pages first count (a / page_bytes) ≡ false =
+            λ a there. not-free {p = p} free there in
+      let old_known : (a : ℕ) → is_known host now a ≡ true → is_new first size a ≡ false = λ a known.
+            outside-new first size a (old_page a (known-page a known)) in
+      let old_leaving : (a : ℕ) → now.leaving a ≡ true → is_new first size a ≡ false = λ a leaves.
+            outside-new first size a (old_page a (it.leaving a leaves).1) in
+      let was_free : (a : ℕ) → is_new first size a ≡ true
+            → host.is_loaded a || now.mapped a || now.leaving a ≡ false = λ a new.
+            neither (is_known host now a) (now.leaving a)
+              (isn't-so _ λ known. false≢true (sym (old_known a known) ∙ new))
+              (isn't-so _ λ leaves. false≢true (sym (old_leaving a leaves) ∙ new)) in
+      let task = in_kernel before (maps size) working in
+      let grown : Middle (processor_of arm64_program abi) = record now {
+            ledger = charged now.ledger (maps size);
+            mapped = λ a. is_new first size a || now.mapped a;
+            memory = record now.memory { ram = λ a. cond (is_new first size a) 0 (now.memory.ram a) };
+          } in
+      let there : Agrees host grown (with_new size first) = record {
+            alone = it.alone;
+            drained = it.drained;
+            goes_on = it.goes_on;
+            is_alive = it.is_alive;
+            trace = it.trace;
+            ledger = record {
+              asked = elim [
+                | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+                | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+                | Resource.new_threads ↦ omega
+              ];
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            bytes = λ a known. cond-split (is_new first size a)
+                (λ new.
+                  ap (λ test. cond test 0 (now.memory.ram a)) new
+                  ∙ sym (ap (λ test. cond test 0 (p.bytes a)) (on-new first size a new)))
+                (λ old. elim (new-or-known (host.is_loaded a) (is_new first size a) (now.mapped a) known) [
+                  | inl new ↦ absurd (false≢true (sym old ∙ new))
+                  | inr was ↦
+                      ap (λ test. cond test 0 (now.memory.ram a)) old ∙ it.bytes a was
+                      ∙ sym (ap (λ test. cond test 0 (p.bytes a)) (off-new first size a old))
+                ]);
+            readable = λ a known. elim (new-or-known (host.is_loaded a) (is_new first size a) (now.mapped a) known) [
+              | inl new ↦
+                  right-of (λ it. it.read) (map_pages p.pages first count) a
+                    (mapped-page p.pages first count (a / page_bytes) (on-new first size a new)) refl
+              | inr was ↦
+                  same-right (λ it. it.read) p.pages (map_pages p.pages first count) a
+                    (other-page p.pages first count (a / page_bytes) (old_page a (known-page a was))) (it.readable a was)
+            ];
+            writable = λ a known.
+                elim (new-or-known (host.is_loaded_writable a) (is_new first size a) (now.mapped a) known) [
+                  | inl new ↦
+                      right-of (λ it. it.write) (map_pages p.pages first count) a
+                        (mapped-page p.pages first count (a / page_bytes) (on-new first size a new)) refl
+                  | inr was ↦
+                      same-right (λ it. it.write) p.pages (map_pages p.pages first count) a
+                        (other-page p.pages first count (a / page_bytes)
+                          (old_page a (has-page (λ it. it.write) p.pages a (it.writable a was))))
+                        (it.writable a was)
+                ];
+            writable_loaded = it.writable_loaded;
+            low = λ a known. elim (new-or-known (host.is_loaded a) (is_new first size a) (now.mapped a) known) [
+              | inl new ↦ omega only ((new-end first size a new).1, low)
+              | inr was ↦ it.low a was
+            ];
+            loaded_stays = λ a loaded.
+                (neither (is_new first size a) (now.mapped a) (old_known a (or-left _ _ loaded)) (it.loaded_stays a loaded).0,
+                 (it.loaded_stays a loaded).1);
+            can_unmap = λ a own off_stack. cond-split (is_new first size a)
+                (λ new. or-left _ _ (on-new first size a new))
+                (λ old.
+                  or-right (in_pages first count (a / page_bytes)) _
+                    (it.can_unmap a (sym (ap (λ test. (test || now.mapped a) || now.leaving a) old) ∙ own) off_stack));
+            leaving = λ a leaves.
+                (neither (is_new first size a) (now.mapped a) (old_leaving a leaves) (it.leaving a leaves).0,
+                 ap is_some (other-page p.pages first count (a / page_bytes) (old_page a (it.leaving a leaves).1))
+                 ∙ (it.leaving a leaves).1);
+            holds = holds;
+            image_is_loaded = it.image_is_loaded;
+            unclaimed = λ unclaimed. absurd (false≢true (sym unclaimed ∙ claimed));
+            ignores_pipes = it.ignores_pipes;
+            limit = it.limit;
+          } in
+      two-steps it.goes_on at {after = with_task grown 0 task} KernelStep.reserves_pages it.goes_on
+        (KernelStep.grants_pages start (omega only tt) (omega only some_page) (omega only (low, is_low)) was_free)
+        (at-phase there task)
+
+  -- ## Pages that go
+
+  abbrev is_gone : Range → (a : ℕ) → Bool
+  is_gone part a = in_range (whole_pages part) a
+
+  -- What a thread gives back was its own, so nothing loaded is there.
+  mod _ {part : Range} (is_start : part.start % page_bytes ≡ 0)
+      (its : (a : ℕ) → is_gone part a ≡ true → now.mapped a || now.leaving a ≡ true) where
+    abbrev old_first : ℕ
+    old_first = part.start / page_bytes
+
+    abbrev old_count : ℕ
+    old_count = pages_for part.size
+
+    loaded-off : (a : ℕ) → host.is_loaded a ≡ true → is_gone part a ≡ false
+    loaded-off a loaded = isn't-so _ λ gone.
+        let (unmapped, stays) = it.loaded_stays a loaded in
+        false≢true (sym (neither (now.mapped a) (now.leaving a) unmapped stays) ∙ its a gone)
+
+    off-gone : (a : ℕ) → is_gone part a ≡ false → in_pages old_first old_count (a / page_bytes) ≡ false
+    off-gone a stays = off-pages part.start part.size a is_start stays
+
+    page-stays : (a : ℕ) → is_gone part a ≡ false
+        → unmap_pages p.pages old_first old_count (a / page_bytes) ≡ p.pages (a / page_bytes)
+    page-stays a stays = kept-page p.pages old_first old_count (a / page_bytes) (off-gone a stays)
+
+    -- An address that is known afterwards.
+    left-known : (a : ℕ) → host.is_loaded a || (not (is_gone part a) && now.mapped a) ≡ true
+        → (is_known host now a ≡ true) × (is_gone part a ≡ false)
+    left-known a known =
+        let (was, how) = still-known (host.is_loaded a) (is_gone part a) (now.mapped a) known in
+        (was, elim how [ inl loaded ↦ loaded-off a loaded | inr stays ↦ stays ])
+
+    left-writable : (a : ℕ) → host.is_loaded_writable a || (not (is_gone part a) && now.mapped a) ≡ true
+        → (is_known_writable host now a ≡ true) × (is_gone part a ≡ false)
+    left-writable a known =
+        let (was, how) = still-known (host.is_loaded_writable a) (is_gone part a) (now.mapped a) known in
+        (was, elim how [ inl loaded ↦ loaded-off a (it.writable_loaded a loaded) | inr stays ↦ stays ])
+
+  abbrev without : Range → Process
+  without part = record p {
+    pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size);
+    can_unmap = λ page. p.can_unmap page && not (in_pages (part.start / page_bytes) (pages_for part.size) page);
+    unmappings = p.unmappings + 1;
+  }
+
+  pub removes-pages : {part : Range}
+      → IsAt (unmaps part)
+      → part.start % page_bytes ≡ 0
+      → Holds host.image (without part)
+      → ReachesWith host now before (unmaps part) (answered (pos 0)) (without part)
+  removes-pages {part} at is_start holds =
+      let claimed : now.has_stack ≡ true = sound.has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let its : (a : ℕ) → is_gone part a ≡ true → now.mapped a || now.leaving a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 (sound.unmapping a (ap (λ task. is_unmapping task a) at ∙ gone))).0 in
+      one-step it.goes_on at (KernelStep.removes_pages (pos 0) (it.drained 0)) (record {
+        alone = it.alone;
+        drained = it.drained;
+        goes_on = it.goes_on;
+        is_alive = it.is_alive;
+        trace = it.trace;
+        ledger = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        bytes = λ a known. it.bytes a (left-known is_start its a known).0;
+        readable = λ a known.
+            let (was, stays) = left-known is_start its a known in
+            same-right (λ it. it.read) p.pages (without part).pages a (page-stays is_start its a stays) (it.readable a was);
+        writable = λ a known.
+            let (was, stays) = left-writable is_start its a known in
+            same-right (λ it. it.write) p.pages (without part).pages a (page-stays is_start its a stays) (it.writable a was);
+        writable_loaded = it.writable_loaded;
+        low = λ a known. it.low a (left-known is_start its a known).0;
+        loaded_stays = λ a loaded.
+            (keeps-false (is_gone part a) (now.mapped a) (it.loaded_stays a loaded).0,
+             keeps-false (is_gone part a) (now.leaving a) (it.loaded_stays a loaded).1);
+        can_unmap = λ a own off_stack.
+            let parts : (is_gone part a ≡ false) × (now.mapped a || now.leaving a ≡ true) =
+              elim (either (not (is_gone part a) && now.mapped a) (not (is_gone part a) && now.leaving a) own) [
+                | inl mapped ↦
+                    let (stays, was) = kept (is_gone part a) (now.mapped a) mapped in
+                    (stays, or-left _ _ was)
+                | inr leaves ↦
+                    let (stays, was) = kept (is_gone part a) (now.leaving a) leaves in
+                    (stays, or-right (now.mapped a) _ was)
+              ] in
+            (and-eq-true_iff _ _).1 (it.can_unmap a parts.1 off_stack, ap not (off-gone is_start its a parts.0));
+        leaving = λ a leaves.
+            let (stays, was) = kept (is_gone part a) (now.leaving a) leaves in
+            (keeps-false (is_gone part a) (now.mapped a) (it.leaving a was).0,
+             ap is_some (page-stays is_start its a stays) ∙ (it.leaving a was).1);
+        holds = holds;
+        image_is_loaded = it.image_is_loaded;
+        unclaimed = λ unclaimed. absurd (false≢true (sym unclaimed ∙ claimed));
+        ignores_pipes = it.ignores_pipes;
+        limit = it.limit;
+      })
+
+  -- ## A discard
+
+  pub discards-bytes : {part : Range} (result : ℤ) (bytes : Bytes)
+      → IsAt (discards part)
+      → ((a : ℕ) → is_gone part a ≡ false → bytes a ≡ p.bytes a)
+      → Holds host.image (record p { bytes = bytes })
+      → ReachesWith host now before (discards part) (answered result) (record p { bytes = bytes })
+  discards-bytes {part} result bytes at others holds =
+      let claimed : now.has_stack ≡ true = sound.has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let its : (a : ℕ) → is_gone part a ≡ true → now.mapped a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 (sound.discarding before part a at gone)).0 in
+      let loaded_off : (a : ℕ) → host.is_loaded a ≡ true → is_gone part a ≡ false = λ a loaded.
+            isn't-so _ λ gone. false≢true (sym (it.loaded_stays a loaded).0 ∙ its a gone) in
+      let still : (a : ℕ) → host.is_loaded a || (not (is_gone part a) && now.mapped a) ≡ true
+            → (is_known host now a ≡ true) × (is_gone part a ≡ false) = λ a known.
+            let (was, how) = still-known (host.is_loaded a) (is_gone part a) (now.mapped a) known in
+            (was, elim how [ inl loaded ↦ loaded_off a loaded | inr stays ↦ stays ]) in
+      let given : Middle (processor_of arm64_program abi) = record now {
+            mapped = λ a. not (is_gone part a) && now.mapped a;
+            leaving = λ a. is_gone part a || now.leaving a;
+            stable = λ other a. not (is_gone part a) && now.stable other a;
+          } in
+      let there : Agrees host given (record p { bytes = bytes }) = record {
+            alone = it.alone;
+            drained = it.drained;
+            goes_on = it.goes_on;
+            is_alive = it.is_alive;
+            trace = it.trace;
+            ledger = record {
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            bytes = λ a known.
+                let (was, stays) = still a known in
+                it.bytes a was ∙ sym (others a stays);
+            readable = λ a known. it.readable a (still a known).0;
+            writable = λ a known.
+                it.writable a (still-known (host.is_loaded_writable a) (is_gone part a) (now.mapped a) known).0;
+            writable_loaded = it.writable_loaded;
+            low = λ a known. it.low a (still a known).0;
+            loaded_stays = λ a loaded.
+                (keeps-false (is_gone part a) (now.mapped a) (it.loaded_stays a loaded).0,
+                 neither (is_gone part a) (now.leaving a) (loaded_off a loaded) (it.loaded_stays a loaded).1);
+            can_unmap = λ a own off_stack. cond-split (is_gone part a)
+                (λ gone. it.can_unmap a (or-left _ _ (its a gone)) off_stack)
+                (λ stays.
+                  it.can_unmap a (sym (ap (λ test. (not test && now.mapped a) || (test || now.leaving a)) stays) ∙ own)
+                    off_stack);
+            leaving = λ a leaves. cond-split (is_gone part a)
+                (λ gone.
+                  (ap (λ test. not test && now.mapped a) gone, known-page a (or-right (host.is_loaded a) _ (its a gone))))
+                (λ stays.
+                  let was : now.leaving a ≡ true = sym (ap (λ test. test || now.leaving a) stays) ∙ leaves in
+                  (keeps-false (is_gone part a) (now.mapped a) (it.leaving a was).0, (it.leaving a was).1));
+            holds = holds;
+            image_is_loaded = it.image_is_loaded;
+            unclaimed = λ unclaimed. absurd (false≢true (sym unclaimed ∙ claimed));
+            ignores_pipes = it.ignores_pipes;
+            limit = it.limit;
+          } in
+      let task = in_kernel before (discards part) working in
+      two-steps it.goes_on at {after = with_task given 0 task} (KernelStep.starts_discard (it.drained 0)) it.goes_on
+        (KernelStep.has_discarded result) (at-phase there task)
+
+  -- ## A move
+
+  abbrev moved : (part : Range) (size first : ℕ) → Process
+  moved part size first = record p {
+    bytes = λ a.
+        cond (in_pages first (pages_for part.size) (a / page_bytes)) (p.bytes (a - first * page_bytes + part.start))
+          (zeroed p.bytes first (pages_for size) a);
+    pages = map_pages (unmap_pages p.pages (part.start / page_bytes) (pages_for part.size)) first (pages_for size);
+    can_unmap = λ page.
+        in_pages first (pages_for size) page
+        || (p.can_unmap page && not (in_pages (part.start / page_bytes) (pages_for part.size) page));
+    mapped = p.mapped + bytes_for size;
+    unmappings = p.unmappings + 1;
+  }
+
+  pub moves-pages : {part : Range} {size : ℕ} (first : ℕ)
+      → IsLow
+      → IsAt (remaps part size)
+      → part.start % page_bytes ≡ 0
+      → part.size ≤ size
+      → 0 < first
+      → (first + pages_for size) * page_bytes ≤ user_end
+      → AreFree (record p { pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size) }) first (pages_for size)
+      → Holds host.image (moved part size first)
+      → ReachesWith host now before (remaps part size) (answered (pos (first * page_bytes))) (moved part size first)
+  moves-pages {part} {size} first is_low at is_start grows some_page low free holds =
+      let count = pages_for size in
+      let old_first = part.start / page_bytes in
+      let old_count = pages_for part.size in
+      let start = first * page_bytes in
+      let left_pages = unmap_pages p.pages old_first old_count in
+      let claimed : now.has_stack ≡ true = sound.has_stack (ap (λ task. changes_pages (service_of task)) at) in
+      let own = sound.remapping before part size at in
+      let is_mapped : (a : ℕ) → is_gone part a ≡ true → now.mapped a ≡ true = λ a gone.
+            ((and-eq-true_iff _ _).0 (own.is_mapped a gone)).0 in
+      let its : (a : ℕ) → is_gone part a ≡ true → now.mapped a || now.leaving a ≡ true = λ a gone.
+            or-left _ _ (is_mapped a gone) in
+      -- What stays isn't on the new pages.
+      let old_page : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true → is_gone part a ≡ false
+            → in_pages first count (a / page_bytes) ≡ false = λ a there stays.
+            not-free {p = record p { pages = left_pages }} free (ap is_some (page-stays is_start its a stays) ∙ there) in
+      let leaving_off : (a : ℕ) → now.leaving a ≡ true → is_gone part a ≡ false = λ a leaves.
+            isn't-so _ λ gone. false≢true (sym (it.leaving a leaves).0 ∙ is_mapped a gone) in
+      let old_known : (a : ℕ) → is_known host now a ≡ true → is_gone part a ≡ false → is_new first size a ≡ false =
+            λ a known stays. outside-new first size a (old_page a (known-page a known) stays) in
+      let old_leaving : (a : ℕ) → now.leaving a ≡ true → is_new first size a ≡ false = λ a leaves.
+            outside-new first size a (old_page a (it.leaving a leaves).1 (leaving_off a leaves)) in
+      let was_free : (a : ℕ) → is_new first size a ≡ true
+            → host.is_loaded a || not (is_gone part a) && now.mapped a || now.leaving a ≡ false = λ a new.
+            neither _ (now.leaving a)
+              (isn't-so _ λ known.
+                let (was, stays) = left-known is_start its a known in
+                false≢true (sym (old_known a was stays) ∙ new))
+              (isn't-so _ λ leaves. false≢true (sym (old_leaving a leaves) ∙ new)) in
+      let split : (a : ℕ) → host.is_loaded a || (is_new first size a || (not (is_gone part a) && now.mapped a)) ≡ true
+            → (is_new first size a ≡ true) ⊎ ((is_known host now a ≡ true) × (is_gone part a ≡ false)) = λ a known.
+            elim (new-or-known (host.is_loaded a) (is_new first size a) (not (is_gone part a) && now.mapped a) known) [
+              | inl new ↦ inl new
+              | inr left ↦ inr (left-known is_start its a left)
+            ] in
+      let page_there : (a : ℕ) → is_some (p.pages (a / page_bytes)) ≡ true → is_gone part a ≡ false
+            → map_pages left_pages first count (a / page_bytes) ≡ p.pages (a / page_bytes) = λ a there stays.
+            other-page left_pages first count (a / page_bytes) (old_page a there stays) ∙ page-stays is_start its a stays in
+      let length = (part.size + 4095) / 4096 * 4096 in
+      let new_byte : (a : ℕ) → is_new first size a ≡ true
+            → cond (ltb (a - start) length) (now.memory.ram (part.start + (a - start))) 0 ≡ (moved part size first).bytes a =
+            λ a new.
+            let bounds = new-end first size a new in
+            let old_byte = now.memory.ram (part.start + (a - start)) in
+            let linux_old = p.bytes (a - start + part.start) in
+            let blank = zeroed p.bytes first count a in
+            cond-split (ltb (a - start) length)
+              (λ inside.
+                let early : a - start < length = (ltb-eq-true_iff _ _).0 inside in
+                let was : is_gone part (part.start + (a - start)) ≡ true =
+                  in-part part.start length (part.start + (a - start)) (omega only tt) (omega only early) in
+                let on : in_pages first old_count (a / page_bytes) ≡ true =
+                  (and-eq-true_iff _ _).1
+                    ((leb-eq-true_iff first (a / page_bytes)).1 (omega only bounds.0),
+                     (ltb-eq-true_iff (a / page_bytes) (first + old_count)).1 (omega only (early, bounds.0))) in
+                let same_place : part.start + (a - start) ≡ a - start + part.start = omega only tt in
+                ap (λ test. cond test old_byte 0) inside
+                ∙ it.bytes (part.start + (a - start)) (or-right (host.is_loaded (part.start + (a - start))) _ (is_mapped _ was))
+                ∙ ap p.bytes same_place
+                ∙ sym (ap (λ test. cond test linux_old blank) on))
+              (λ past.
+                let late : length ≤ a - start = (ltb-eq-false_iff _ _).0 past in
+                let off : in_pages first old_count (a / page_bytes) ≡ false = isn't-so _ λ on.
+                      let (_, below) = (and-eq-true_iff _ _).0 on in
+                      let under : a / page_bytes < first + old_count = (ltb-eq-true_iff _ _).0 below in
+                      omega only (under, late, bounds.0) in
+                ap (λ test. cond test old_byte 0) past
+                ∙ sym (ap (λ test. cond test 0 (p.bytes a)) (on-new first size a new))
+                ∙ sym (ap (λ test. cond test linux_old blank) off)) in
+      let same_byte : (a : ℕ) → is_known host now a ≡ true → is_gone part a ≡ false
+            → p.bytes a ≡ (moved part size first).bytes a = λ a was stays.
+            let off_new = old_page a (known-page a was) stays in
+            let off : in_pages first old_count (a / page_bytes) ≡ false = isn't-so _ λ on.
+                  let (above, below) = (and-eq-true_iff _ _).0 on in
+                  let under : a / page_bytes < first + old_count = (ltb-eq-true_iff _ _).0 below in
+                  let within : ltb (a / page_bytes) (first + count) ≡ true =
+                    (ltb-eq-true_iff _ _).1 (omega only (under, grows)) in
+                  false≢true (sym off_new ∙ (and-eq-true_iff _ _).1 (above, within)) in
+            sym (ap (λ test. cond test 0 (p.bytes a)) off_new)
+            ∙ sym (ap (λ test. cond test (p.bytes (a - start + part.start)) (zeroed p.bytes first count a)) off) in
+      let new_part = whole_pages (range start size) in
+      let after : Middle (processor_of arm64_program abi) = record now {
+            ledger = charged now.ledger (remaps part size);
+            mapped = λ a. is_new first size a || not (is_gone part a) && now.mapped a;
+            stable = λ other a. not (is_gone part a && not (is_new first size a)) && now.stable other a;
+            memory = moved_memory (whole_pages part) new_part now.memory;
+          } in
+      one-step it.goes_on at {after = after}
+        (KernelStep.moves_pages start (omega only tt) (omega only some_page) (omega only (low, is_low)) was_free)
+        (record {
+          alone = it.alone;
+          drained = λ id. ap (map (moved_store (whole_pages part) new_part)) (it.drained id);
+          goes_on = it.goes_on;
+          is_alive = it.is_alive;
+          trace = it.trace;
+          ledger = record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+              | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+              | Resource.new_threads ↦ omega
+            ];
+            refused_maps = it.ledger.refused_maps;
+            refused_threads = it.ledger.refused_threads;
+          };
+          bytes = λ a known.
+              let old_byte = now.memory.ram (part.start + (a - start)) in
+              let of_test = λ (test : Bool).
+                    cond test (cond (ltb (a - start) length) old_byte 0) (cond (is_gone part a) 0 (now.memory.ram a)) in
+              elim (split a known) [
+                | inl new ↦ ap of_test new ∙ new_byte a new
+                | inr (was, stays) ↦
+                    ap of_test (old_known a was stays) ∙ ap (λ test. cond test 0 (now.memory.ram a)) stays ∙ it.bytes a was
+                    ∙ same_byte a was stays
+              ];
+          readable = λ a known. elim (split a known) [
+            | inl new ↦
+                right-of (λ it. it.read) (map_pages left_pages first count) a
+                  (mapped-page left_pages first count (a / page_bytes) (on-new first size a new)) refl
+            | inr (was, stays) ↦
+                same-right (λ it. it.read) p.pages (map_pages left_pages first count) a
+                  (page_there a (known-page a was) stays) (it.readable a was)
+          ];
+          writable = λ a known.
+              elim (new-or-known (host.is_loaded_writable a) (is_new first size a) (not (is_gone part a) && now.mapped a) known) [
+                | inl new ↦
+                    right-of (λ it. it.write) (map_pages left_pages first count) a
+                      (mapped-page left_pages first count (a / page_bytes) (on-new first size a new)) refl
+                | inr left ↦
+                    let (was, stays) = left-writable is_start its a left in
+                    same-right (λ it. it.write) p.pages (map_pages left_pages first count) a
+                      (page_there a (has-page (λ it. it.write) p.pages a (it.writable a was)) stays) (it.writable a was)
+              ];
+          writable_loaded = it.writable_loaded;
+          low = λ a known. elim (split a known) [
+            | inl new ↦ omega only ((new-end first size a new).1, low)
+            | inr (was, _) ↦ it.low a was
+          ];
+          loaded_stays = λ a loaded.
+              (neither (is_new first size a) _ (old_known a (or-left _ _ loaded) (loaded-off is_start its a loaded))
+                 (keeps-false (is_gone part a) (now.mapped a) (it.loaded_stays a loaded).0),
+               (it.loaded_stays a loaded).1);
+          can_unmap = λ a mine off_stack. cond-split (is_new first size a)
+              (λ new. or-left _ _ (on-new first size a new))
+              (λ old.
+                let left : (not (is_gone part a) && now.mapped a) || now.leaving a ≡ true =
+                  sym (ap (λ test. (test || (not (is_gone part a) && now.mapped a)) || now.leaving a) old) ∙ mine in
+                let parts : (is_gone part a ≡ false) × (now.mapped a || now.leaving a ≡ true) =
+                  elim (either (not (is_gone part a) && now.mapped a) (now.leaving a) left) [
+                    | inl mapped ↦
+                        let (stays, was) = kept (is_gone part a) (now.mapped a) mapped in
+                        (stays, or-left _ _ was)
+                    | inr leaves ↦ (leaving_off a leaves, or-right (now.mapped a) _ leaves)
+                  ] in
+                or-right (in_pages first count (a / page_bytes)) _
+                  ((and-eq-true_iff _ _).1 (it.can_unmap a parts.1 off_stack, ap not (off-gone is_start its a parts.0))));
+          leaving = λ a leaves.
+              let stays = leaving_off a leaves in
+              let (unmapped, there) = it.leaving a leaves in
+              (neither (is_new first size a) _ (old_leaving a leaves) (keeps-false (is_gone part a) (now.mapped a) unmapped),
+               ap is_some (page_there a there stays) ∙ there);
+          holds = holds;
+          image_is_loaded = it.image_is_loaded;
+          unclaimed = λ unclaimed. absurd (false≢true (sym unclaimed ∙ claimed));
+          ignores_pipes = it.ignores_pipes;
+          limit = it.limit;
+        })
