@@ -37,7 +37,10 @@ def _run_test_impl(ctx):
 {limits}({variables}exec {program} {arguments} < {input} > $TEST_TMPDIR/output{errors}){signal}
 status=$?
 echo "exited with $status"
-[ $status = {status} ] && cmp {output} $TEST_TMPDIR/output{same_errors}
+[ $status = {status} ] && {{ cmp {output} $TEST_TMPDIR/output || {{ diff -a {output} $TEST_TMPDIR/output | head -n 60; exit 1; }}; }}{same_errors}
+code=$?
+[ $status = {status} ] || head -c 3000 $TEST_TMPDIR/output
+exit $code
 """.format(
         limits = "".join(["ulimit %s || exit\n" % limit for limit in ctx.attr.ulimits]),
         variables = "".join(["%s='%s' " % it for it in ctx.attr.variables.items()]),
