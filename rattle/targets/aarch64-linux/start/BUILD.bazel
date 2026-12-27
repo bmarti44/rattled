@@ -31,6 +31,8 @@ rattle_library(
         "//compiler/backend/runtime/routines:runtime_routines",
         "//compiler/backend/x86/assembler",
         "//library/std",
+        "//targets/aarch64-linux/kernel:linux_kernel",
+        "//targets/aarch64-linux/routines:arm64_linux_routines",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )
