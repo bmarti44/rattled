@@ -24,6 +24,8 @@ A load waits for nothing that its address depends on. Arm orders the two if the 
 
 A load of a store that the same thread makes later isn't refused by its own step. But then `known` refuses that store, and so `all_made` the run.
 
+`search.py` has compare-exchanges as well (`casal`), which `src/` doesn't. There a clash counts one as a write only if it would succeed. They need one more of Arm's rules: `casal` reads after each earlier `stlr` of its thread has landed (`[Exp & W & L]; po; [Exp & R & A]` in `bob`). Without it, one that fails is no fence, and the search finds a store buffer's result that x86 doesn't have.
+
 `Weak` leaves out what else Arm orders (addresses of loads, `LDAR` after `STLR`, barriers, updates), so it allows more. It has no accesses of several bytes, no updates and no endless runs. Those come after the experiment.
 
 ## Why it isn't the study's `Weak`

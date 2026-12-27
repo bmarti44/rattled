@@ -22,7 +22,8 @@ RULES = ["acquired", "chosen", "handed", "latest", "bounds", "known", OLD]
 
 # A term: (value, register or None, takes the register's value). The term's value is `value`, plus the register's if
 # the third is true. With a register and False it only depends on it, as `eor` with itself does.
-# Code: None, ("L", acquires, into, place, rest), ("S", releases, place, value, rest), ("C", test, if_zero, otherwise).
+# Code: None, ("L", acquires, into, place, rest), ("S", releases, place, value, rest), ("C", test, if_zero, otherwise),
+# ("U", into, place, (expected, new), rest). That last one is a compare-exchange, `casal`, which src/ doesn't have yet.
 
 
 def value_of(term, registers):
@@ -57,7 +58,11 @@ def ordered(program, start=None, cap=60000):
         for t in range(threads):
             mine = [(p, True, plain) for p, _, plain in buffers[t]]
             code = codes[t]
-            if code:
+            if code and code[0] == "U":  # one that would fail now only reads
+                place = value_of(code[2], registers[t])
+                now = next((v for p, v, _ in reversed(buffers[t]) if p == place), ram[place])
+                mine.append((place, now == code[3][0], False))
+            elif code:
                 mine.append((value_of(code[3] if code[0] == "L" else code[2], registers[t]), code[0] == "S", not code[1]))
             touches.append(mine)
         for t in range(threads):
@@ -69,7 +74,14 @@ def ordered(program, start=None, cap=60000):
         nexts = []
         for t in range(threads):
             code, buffer = codes[t], buffers[t]
-            if code:
+            if code and code[0] == "U":
+                if not buffer:
+                    place, (expected, new) = value_of(code[2], registers[t]), code[3]
+                    mine = registers[t][:code[1]] + (ram[place],) + registers[t][code[1] + 1:]
+                    now = ram[:place] + (new,) + ram[place + 1:] if ram[place] == expected else ram
+                    nexts.append((codes[:t] + (choices_done(code[4], mine),) + codes[t + 1:],
+                                  registers[:t] + (mine,) + registers[t + 1:], now, buffers))
+            elif code:
                 mine = registers[t]
                 if code[0] == "L":
                     place = value_of(code[3], mine)
@@ -109,6 +121,8 @@ def stores_of(code, out):
         else:
             if code[0] == "S":
                 out.append((code[2], code[3]))
+            if code[0] == "U":
+                out.append((code[2], number(code[3][1])))
             stores_of(code[4], out)
     return out
 
@@ -118,7 +132,7 @@ def most_stores(code):
         return 0
     if code[0] == "C":
         return max(most_stores(code[2]), most_stores(code[3]))
-    return (code[0] == "S") + most_stores(code[4])
+    return (code[0] in "SU") + most_stores(code[4])
 
 
 def may_be_written(program):
@@ -163,7 +177,54 @@ def weak(program, drop=frozenset(), with_memory=False):
 
         passed = [0]
 
-        def run(t, code, registers, bounds, acquired, chosen, latest, known, handed, loaded):
+        def put(table, at, it):
+            return table[:at] + (it,) + table[at + 1:]
+
+        def bar(numbers, place):
+            """From here on, none of these writes is to this place. None if one already is."""
+            if any((made[m] and made[m][1] == place) or (asked[m] and asked[m][0] == place) for m in numbers):
+                return None
+            kept = [(m, never[m]) for m in numbers if not made[m]]
+            for m, _ in kept:
+                never[m] = never[m] + (place,)
+            return kept
+
+        def unbar(kept):
+            for m, it in kept:
+                never[m] = it
+
+        def look(t, place, floor):
+            """What a load may read: (number, whether it's the thread's own, value). It holds until the next one."""
+            for n in range(count + 1):
+                own, asks = False, False
+                if n == 0:
+                    found = [0]
+                elif made[n]:
+                    if made[n][1] != place:
+                        continue
+                    own, found = made[n][0] == t, [made[n][2]]
+                elif asked[n]:
+                    if asked[n][0] != place:
+                        continue
+                    found = [asked[n][1]]
+                elif place in never[n]:
+                    continue
+                else:
+                    asks = True
+                    found = sorted({v for u in range(threads) if u != t for p, v in can_write[u] if p == place})
+                # An own write that isn't made yet needs no case: `known` refuses it later.
+                kept = bar(range(n + 1, min(floor, count) + 1), place)
+                if kept is None:
+                    continue
+                for value in found:
+                    if asks:
+                        asked[n] = (place, value)
+                    yield n, own, value
+                    if asks:
+                        asked[n] = None
+                unbar(kept)
+
+        def run(t, code, registers, bounds, acquired, chosen, latest, known, handed, loaded, released=0):
             if not code:
                 if sum(1 for it in made[1:] if it is None) <= left_after[t]:
                     finals[t] = registers
@@ -172,7 +233,7 @@ def weak(program, drop=frozenset(), with_memory=False):
             if code[0] == "C":
                 test = code[1]
                 run(t, code[2] if value_of(test, registers) == 0 else code[3], registers, bounds, acquired,
-                    max(chosen, 0 if "chosen" in drop else bound_of(test, bounds)), latest, known, handed, loaded)
+                    max(chosen, 0 if "chosen" in drop else bound_of(test, bounds)), latest, known, handed, loaded, released)
                 return
             at = code[3] if code[0] == "L" else code[2]
             place, place_bound = value_of(at, registers), bound_of(at, bounds)
@@ -182,31 +243,7 @@ def weak(program, drop=frozenset(), with_memory=False):
             if code[0] == "L":
                 _, acquires, into, _, rest = code
                 floor = max(acquired, place_bound if OLD in drop else 0, known[place])
-                for n in range(count + 1):
-                    # The numbers above n up to `floor` aren't to this place.
-                    over = range(n + 1, min(floor, count) + 1)
-                    if any((made[m] and made[m][1] == place) or (asked[m] and asked[m][0] == place) for m in over):
-                        continue
-                    own = False
-                    if n == 0:
-                        found = [0]
-                    elif made[n]:
-                        if made[n][1] != place:
-                            continue
-                        own = made[n][0] == t
-                        found = [made[n][2]]
-                    elif asked[n]:
-                        if asked[n][0] != place:
-                            continue
-                        found = [asked[n][1]]
-                    elif place in never[n]:
-                        continue
-                    else:
-                        found = sorted({v for u in range(threads) if u != t for p, v in can_write[u] if p == place})
-                    # An own write that isn't made yet needs no case: `known` refuses it later.
-                    kept = [(m, never[m]) for m in over if not made[m]]
-                    for m, _ in kept:
-                        never[m] = never[m] + (place,)
+                for n, own, value in look(t, place, floor):
                     bound = max(acquired, place_bound, handed[place] if own else n)
                     if own and "handed" in drop:
                         bound = max(acquired, place_bound)
@@ -216,19 +253,33 @@ def weak(program, drop=frozenset(), with_memory=False):
                             floor_next = bound
                         else:
                             floor_next, stores_next = max(acquired, 0 if own else n), max(chosen_next, bound)
-                    for value in found:
-                        asks = n and not made[n] and not asked[n]
-                        if asks:
-                            asked[n] = (place, value)
-                        run(t, rest, registers[:into] + (value,) + registers[into + 1:],
-                            bounds if "bounds" in drop else bounds[:into] + (bound,) + bounds[into + 1:],
-                            floor_next, stores_next,
-                            max(latest, bound),
-                            known[:place] + (max(known[place], n),) + known[place + 1:], handed, max(loaded, bound))
-                        if asks:
-                            asked[n] = None
-                    for m, it in kept:
-                        never[m] = it
+                    run(t, rest, put(registers, into, value),
+                        bounds if "bounds" in drop else put(bounds, into, bound), floor_next, stores_next,
+                        max(latest, bound), put(known, place, max(known[place], n)), handed, max(loaded, bound), released)
+                return
+            if code[0] == "U":
+                # `casal` reads after each earlier `stlr` of the thread has landed: `[L]; po; [A]` in `bob`. A plain load
+                # or an `ldapr` doesn't wait for that.
+                _, into, _, (expected, new), rest = code
+                for n, own, value in look(t, place, max(acquired, known[place], released)):
+                    after = put(registers, into, value)
+                    if value != expected:
+                        bound = max(acquired, place_bound, handed[place] if own else n)
+                        run(t, rest, after, put(bounds, into, bound), max(acquired, 0 if own else n),
+                            max(chosen_next, bound), max(latest, bound), put(known, place, max(known[place], n)), handed,
+                            max(loaded, bound), released)
+                        continue
+                    # Its write comes after all that the thread did, and no other write to the place comes between.
+                    for m in range(max(acquired, chosen_next, known[place], latest, n) + 1, count + 1):
+                        if made[m] or place in never[m] or (asked[m] and asked[m] != (place, new)):
+                            continue
+                        kept = bar(range(n + 1, m), place)
+                        if kept is not None:
+                            made[m] = (t, place, new)
+                            run(t, rest, after, put(bounds, into, m), m, m, m, put(known, place, m),
+                                put(handed, place, m), loaded, m)
+                            made[m] = None
+                            unbar(kept)
                 return
             _, releases, _, term, rest = code
             value, own_bound = value_of(term, registers), max(place_bound, bound_of(term, bounds))
@@ -240,7 +291,8 @@ def weak(program, drop=frozenset(), with_memory=False):
                 made[n] = (t, place, value)
                 passed[0] += n < loaded
                 run(t, rest, registers, bounds, acquired, chosen_next, max(latest, n),
-                    known[:place] + (n,) + known[place + 1:], handed[:place] + (own_bound,) + handed[place + 1:], loaded)
+                    put(known, place, n), put(handed, place, own_bound), loaded,
+                    n if releases else released)
                 passed[0] -= n < loaded
                 made[n] = None
 
@@ -328,7 +380,7 @@ def number(n):
     return (n, None, False)
 
 
-def draw(rng, most=4, by_value=True):
+def draw(rng, most=4, by_value=True, updates=False):
     """A program that often synchronizes. Places have a use, which one access in ten ignores."""
     threads = rng.choice([2, 2, 3])
     uses = [rng.choice(["flag", "data", "data"]) for _ in range(PLACES)]
@@ -356,6 +408,9 @@ def draw(rng, most=4, by_value=True):
         ordered_one = uses[place[0]] == "flag"
         if rng.random() < breaks:
             ordered_one = not ordered_one
+        if updates and ordered_one and rng.random() < 0.25 and len(loaded) < REGISTERS:
+            into = len(loaded)
+            return ("U", into, place, (rng.choice([0, 0, 1, 3]), rng.randrange(1, 3)), code(left - 1, loaded + [into]))
         if rng.random() < 0.5 and len(loaded) < REGISTERS:
             into = len(loaded)
             return ("L", ordered_one, into, place, code(left - 1, loaded + [into]))
@@ -402,6 +457,37 @@ def draw_circle(rng):
         return extra(("L", flag(), 0, source, middle(extra(end()))))
 
     return tuple(code(t) for t in range(threads))
+
+
+def draw_lock(rng):
+    """Threads that try once to take a lock, and work on common data if they get it. Some also try an update that
+    always fails on a place that others only read."""
+    slips = rng.choice([0, 0, 0.1])
+    flag = lambda is_flag: is_flag != (rng.random() < slips)
+
+    def works(left, registers, rest):
+        if left == 0:
+            return rest
+        place = number(rng.randrange(1, 3))
+        if rng.random() < 0.5 and registers < REGISTERS:
+            return ("L", flag(False), registers, place, works(left - 1, registers + 1, rest))
+        return ("S", flag(False), place, rng.choice([number(1), number(2), (0, 0, True), (1, registers - 1, False)]),
+                works(left - 1, registers, rest))
+
+    def code(t):
+        frees = ("S", flag(True), number(0), number(0), None)
+        busy = None
+        if rng.random() < 0.4:
+            busy = ("L", flag(False), 1, number(3), None)
+        it = ("C", (0, 0, True), works(rng.randrange(1, 3), 1, frees), busy)
+        it = ("U", 0, number(0), (0, 1), it)
+        if rng.random() < 0.4:
+            it = ("U", 4, number(3), (rng.choice([3, 3, 0]), 1), it)
+        elif rng.random() < 0.4:
+            it = ("L", flag(False), 4, number(3), it)
+        return it
+
+    return tuple(code(t) for t in range(rng.choice([2, 2, 3])))
 
 
 def draw_message(rng):
@@ -459,6 +545,8 @@ def shown(program):
             return ""
         if it[0] == "L":
             return "r%d = %s[%s]; " % (it[2], "ACQ" if it[1] else "", term(it[3])) + code(it[4])
+        if it[0] == "U":
+            return "r%d = CAS([%s], %d, %d); " % (it[1], term(it[2]), *it[3]) + code(it[4])
         if it[0] == "S":
             return "%s[%s] = %s; " % ("REL" if it[1] else "", term(it[2]), term(it[3])) + code(it[4])
         return "if %s == 0 { %s} else { %s}" % (term(it[1]), code(it[2]), code(it[3]))
@@ -502,7 +590,7 @@ def shorter(program):
         else:
             if code[0] == "S":
                 yield code[4]
-            elif not uses(code[4], code[2]):
+            elif not uses(code[4], code[2 if code[0] == "L" else 1]):
                 yield code[4]
             for it in of(code[4]):
                 yield code[:4] + (it,)
@@ -524,6 +612,8 @@ def judge(program, drop):
     ends = ordered(program)
     if ends is None:
         return "race", ()
+    if sum(map(most_stores, program)) > 7:  # `Weak` tries all orders of the writes
+        raise TooMany
     more = study(program) if drop == "study" else weak(program, frozenset([drop] if drop else []))
     wrong = sorted(set(more) - ends)
     if wrong:
@@ -536,9 +626,19 @@ def judge(program, drop):
     return ("real" if len(ends) > 1 else "one end"), ()
 
 
-def any_program(rng, most):
+def any_program(rng, most, updates=True):
     kind = rng.random()
-    return draw(rng, most) if kind < 0.4 else draw_circle(rng) if kind < 0.7 else draw_message(rng)
+    if updates and kind < 0.3:
+        return draw_lock(rng) if kind < 0.15 else draw(rng, most, updates=True)
+    return draw(rng, most) if kind < 0.5 else draw_circle(rng) if kind < 0.75 else draw_message(rng)
+
+
+def has_update(code):
+    if not code:
+        return False
+    if code[0] == "C":
+        return has_update(code[2]) or has_update(code[3])
+    return code[0] == "U" or has_update(code[4])
 
 
 def shrunk(program, drop):
@@ -557,14 +657,16 @@ def shrunk(program, drop):
 def work(job):
     seed, until, drop, most = job
     rng = random.Random(seed)
-    counts = {"race": 0, "dull": 0, "one end": 0, "real": 0, "wrong": 0, "too many": 0}
+    counts = {"race": 0, "dull": 0, "one end": 0, "real": 0, "real, with updates": 0, "wrong": 0, "too many": 0}
     best = None
     while time.time() < until:
-        program = any_program(rng, most)
+        program = any_program(rng, most, drop != "study")
         try:
             kind, wrong = judge(program, drop)
         except TooMany:
             kind = "too many"
+        if kind == "real" and any(map(has_update, program)):
+            kind = "real, with updates"
         counts[kind] += 1
         if kind == "wrong" and counts[kind] <= 200:
             program = shrunk(program, drop)
@@ -601,34 +703,45 @@ def search(args):
 NAMES = "xyzw"
 
 
-def litmus(program, name, rng):
-    """The program as an AArch64 test. A value that only depends on a register comes from `eor` or from `csel`."""
+def litmus(program, name, rng, kinds):
+    """The program as an AArch64 test. A value that only depends on a register comes from `eor`, `csel` or `csinc`.
+    `kinds` gets the kinds of dependency that it has."""
     columns = []
     for code in program:
         lines, labels = [], [0]
 
-        def term(it, into):
+        def term(it, into, use):
             """Puts the term into a register of its own, and returns that."""
             value, r, by_value = it
             if r is None:
                 lines.append("MOV W%d,#%d" % (into, value))
             elif by_value:
                 lines.append("ADD W%d,W%d,#%d" % (into, r, value))
-            elif rng.random() < 0.5:
-                lines.append("EOR W%d,W%d,W%d" % (into, r, r))
-                lines.append("ADD W%d,W%d,#%d" % (into, into, value))
+                kinds.add(use + " by value")
             else:
-                lines.append("MOV W%d,#%d" % (into, value))
-                lines.append("CMP W%d,#0" % r)
-                lines.append("CSEL W%d,W%d,W%d,EQ" % (into, into, into))
+                how = rng.choice(["eor", "csel", "csinc"])
+                kinds.add(use + " by " + how)
+                if how == "eor":
+                    lines.append("EOR W%d,W%d,W%d" % (into, r, r))
+                    lines.append("ADD W%d,W%d,#%d" % (into, into, value))
+                elif how == "csel":
+                    lines.append("MOV W%d,#%d" % (into, value))
+                    lines.append("CMP W%d,#0" % r)
+                    lines.append("CSEL W%d,W%d,W%d,EQ" % (into, into, into))
+                else:  # both ways give the value plus 1
+                    lines.append("MOV W%d,#%d" % (into, value + 1))
+                    lines.append("MOV W24,#%d" % value)
+                    lines.append("CMP W%d,#0" % r)
+                    lines.append("CSINC W%d,W%d,W24,EQ" % (into, into))
+                    lines.append("SUB W%d,W%d,#1" % (into, into))
             return into
 
-        def address(it):
+        def address(it, use):
             place, r, by_value = it
             assert not by_value
             if r is None:
                 return "X%d" % (10 + place)
-            offset = term((0, r, False), 20)
+            offset = term((0, r, False), 20, use)
             lines.append("ADD X21,X%d,W%d,SXTW" % (10 + place, offset))
             return "X21"
 
@@ -638,17 +751,24 @@ def litmus(program, name, rng):
             elif code[0] == "C":
                 labels[0] += 1
                 other = "L%d" % labels[0]
-                lines.append("CBNZ W%d,%s" % (term(code[1], 22), other))
+                lines.append("CBNZ W%d,%s" % (term(code[1], 22, "control"), other))
                 write(code[2])
                 lines.append(other + ":")
                 write(code[3])
             elif code[0] == "L":
-                at = address(code[3])
+                at = address(code[3], "address of a load")
                 lines.append("%s W%d,[%s]" % ("LDAPR" if code[1] else "LDR", code[2], at))
                 write(code[4])
+            elif code[0] == "U":
+                kinds.add("casal")
+                at = address(code[2], "address of an update")
+                lines.append("MOV W%d,#%d" % (code[1], code[3][0]))
+                lines.append("MOV W25,#%d" % code[3][1])
+                lines.append("CASAL W%d,W25,[%s]" % (code[1], at))
+                write(code[4])
             else:
-                at = address(code[2])
-                value = term(code[3], 23)
+                at = address(code[2], "address of a store")
+                value = term(code[3], 23, "data")
                 lines.append("%s W%d,[%s]" % ("STLR" if code[1] else "STR", value, at))
                 write(code[4])
 
@@ -683,12 +803,13 @@ def write_tests(args):
         program = any_program(rng, args.most)
         if rng.random() < 0.5:  # without ordered accesses there is more to see
             program = tuple(all_plain(code, rng) for code in program)
-        if any(map(depends_by_value, program)) or sum(map(most_stores, program)) == 0:
+        if any(map(depends_by_value, program)) or not 0 < sum(map(most_stores, program)) < 8:
             continue
         name = "T%05d" % len(programs)
-        programs[name] = program
+        kinds = set()
         with open(os.path.join(args.litmus, name + ".litmus"), "w") as out:
-            out.write(litmus(program, name, rng))
+            out.write(litmus(program, name, rng, kinds))
+        programs[name] = (program, sorted(kinds))
     with open(os.path.join(args.litmus, "programs.json"), "w") as out:
         json.dump(programs, out)
 
@@ -698,6 +819,8 @@ def all_plain(code, rng):
         return code
     if code[0] == "C":
         return code[:2] + (all_plain(code[2], rng), all_plain(code[3], rng))
+    if code[0] == "U":
+        return code[:4] + (all_plain(code[4], rng),)
     return (code[0], code[1] and rng.random() < 0.4) + code[2:4] + (all_plain(code[4], rng),)
 
 
@@ -714,7 +837,9 @@ def compare_one(job):
 def compare(args):
     folder, log = args.compare
     with open(os.path.join(folder, "programs.json")) as it:
-        programs = {name: tuples(p) for name, p in json.load(it).items()}
+        programs, kinds = {}, {}
+        for name, (program, has) in json.load(it).items():
+            programs[name], kinds[name] = tuples(program), has
     found, name = {}, None
     with open(log) as lines:
         for line in lines:
@@ -735,6 +860,10 @@ def compare(args):
           "%d programs with a result that `Weak` refuses" % (
               args.drop or "as it is", len(jobs), len(programs), sum(it[2] for it in results),
               sum(it[3] for it in results), len(wrong)))
+    if not args.drop:
+        had = [kind for name, *_ in jobs for kind in kinds[name]]
+        for kind in sorted(set(had)):
+            print("  %5d programs have: %s" % (had.count(kind), kind))
     for name, states, *_ in sorted(wrong, key=lambda it: size(programs[it[0]]))[:3]:
         print(name)
         print(shown(programs[name]))
