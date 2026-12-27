@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "theorem_test")
+
+# One crate's proof, for the compiler at work on a Mac. With `--norun_validations` it leaves out those of the crates below.
+theorem_test(
+    name = "heap_theorem_test",
+    size = "small",
+    crate = "//library/heap",
+    tags = ["manual"],
+)

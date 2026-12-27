@@ -8,13 +8,16 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
 
-# The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
-# machine takes no other, as we have no compiler that runs there and writes for x86-64.
+# The default is the machine's own target, since a release's compiler runs on the target that it writes for (../.bazelrc
+# gives a Mac's). An ARM64 machine takes no other, as we have no compiler that runs there and writes for x86-64.
 # If the compiler in build/rattle runs on x86-64 and writes for another target, always give the option: without it the
 # files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
-    only_on = {"aarch64": "aarch64-linux"},
+    only_on = select({
+        "@platforms//os:macos": {"aarch64": "aarch64-macos"},
+        "//conditions:default": {"aarch64": "aarch64-linux"},
+    }),
     values = [
         "x86_64-linux",
         "aarch64-linux",
@@ -74,6 +77,17 @@ config_setting(
 # The code being built runs on macOS. It says more than `macos`, so a `select` with both takes this one.
 config_setting(
     name = "runs_on_macos",
+    flag_values = {
+        ":library": "macos",
+        ":target": "aarch64-macos",
+    },
+    visibility = ["//visibility:public"],
+)
+
+# And a Mac builds it, which has Apple's linker.
+config_setting(
+    name = "made_on_macos",
+    constraint_values = ["@platforms//os:macos"],
     flag_values = {
         ":library": "macos",
         ":target": "aarch64-macos",
