@@ -13,7 +13,12 @@ if [ -z "${BASH_ENV:-}" ]; then
   exec "$@"
 fi
 
-# Each script that begins with `#!/bin/bash` reads this file first, since $BASH_ENV names it.
-if [ "${BASH_VERSINFO[0]}" = 3 ] && [ -f "$0" ]; then
-  exec /opt/homebrew/bin/bash "$0" "$@"
+# Each bash reads this file first, since $BASH_ENV names it. Apple's gives way to the other one before its first command,
+# since only then `$0` and `$@` are the script's.
+if [ "${BASH_VERSINFO[0]}" = 3 ]; then
+  if [ -n "${BASH_EXECUTION_STRING+x}" ]; then
+    trap 'exec /opt/homebrew/bin/bash -c "$BASH_EXECUTION_STRING" "$0" "$@"' DEBUG
+  else
+    [ "$0" = "$BASH" ] || trap 'exec /opt/homebrew/bin/bash "$0" "$@"' DEBUG
+  fi
 fi
