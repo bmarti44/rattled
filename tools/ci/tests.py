@@ -46,6 +46,10 @@ OTHER_TARGETS = (
     "//targets/os/linux/loaded/...",
     "//targets/os/macos/macho/reads/...",
     "//targets/aarch64-macos/hosted/...",
+    "//targets/aarch64-macos/join/...",
+    "//targets/aarch64-macos/loaded/...",
+    "//targets/aarch64-macos/program/...",
+    "//targets/aarch64-macos/routines/...",
 )
 # These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them. It takes only
 # tests, so anything else that needs such a machine stays in the list here, where Bazel says that it can't build it.
