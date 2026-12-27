@@ -1,0 +1,362 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **How a thread waits, and how it wakes others,** beside each other. A wait changes only this thread's place. A wake also
+-- takes those that it wakes out of their sleep, in one step on both sides. Linux may answer as it likes: both sides allow
+-- any answer, but for a thread that was woken, which gets 0.
+
+from Arm64.Execute use load
+from Arm64.State use Registers
+from LinuxThreads.Process use
+    AreWoken, Doing, Process, Thread, count_below, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at,
+    stores_waiting, wake_up, wanted
+from LinuxThreads.Runs use MayStay
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.AnyThread use at-another, at-its-own
+from Rattle.linux_join.specs.Lemmas.Ending use word-of
+from Rattle.linux_join.specs.Relation use is_known
+from Rattle.linux_kernel.specs.Services use least_woken
+from Rattle.linux_threads.specs.Beside use IsKept
+from Rattle.linux_threads.specs.Calls use Carries, after_threads
+from Rattle.linux_threads.specs.Lemmas.Calls use answered-awake, back-faces, calls-with, is_away, same-faces
+from Rattle.linux_threads.specs.Lemmas.Starting use agrees-again, is-below, only-this
+from Rattle.linux_threads.specs.Relation use Agrees, Faces, is_calling
+from RattleBehavior.Behavior use HangingCalls
+from RattleFunction.Processor use Processor
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, through
+from RattleThreads.Kernel use IsEnough, Service, waits, wakes
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, answered, asleep,
+    count_below as machine_count_below, entered, in_kernel, other_step, sleeps_at as machine_sleeps_at, woken_up, word_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_waiting_on, may_stay
+from native.Bool use
+    eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Tables
+
+last-counts : {A : Type 0} (is : Bool) (first second old : A) → cond is second (cond is first old) ≡ cond is second old
+last-counts true _ _ _ = refl
+last-counts false _ _ _ = refl
+
+assigned-twice : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (first second : A)
+    → assigned (assigned table id first) id second ≡ assigned table id second
+assigned-twice table id first second = fun_ext λ other. last-counts (eqb other id) first second (table other)
+
+assigned-same : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (own : A) → table id ≡ own
+    → assigned table id own ≡ table
+assigned-same table id own is_own = fun_ext λ other. cond-split (eqb other id)
+    (λ is.
+      let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+      ap (assigned table id own) itself ∙ at-its-own table id own ∙ sym is_own ∙ ap table (sym itself))
+    (λ isn't. at-another table id own other ((eqb-eq-false_iff _ _).0 isn't))
+
+not-true : (is : Bool) → (is ≡ true → ⊥) → is ≡ false
+not-true true never = absurd (never refl)
+not-true false _ = refl
+
+alike : (one other : Bool) → (one ≡ true → other ≡ true) → (other ≡ true → one ≡ true) → one ≡ other
+alike true _ there _ = sym (there refl)
+alike false other _ back = sym (not-true other λ is. false≢true (back is))
+
+-- ## How many a wake takes
+
+counts-alike : (limit : ℕ) (test : ℕ → Bool) → count_below limit test ≡ machine_count_below limit test
+counts-alike zero _ = refl
+counts-alike (suc limit) test = ap (λ n. cond (test limit) 1 0 + n) (counts-alike limit test)
+
+-- The process says how many are enough, and so does the machine. For 2^22 and more, neither is content with any number.
+is-enough : (count woken : ℕ) → wanted count ≤ woken → wanted count < 2 ^ 22 → IsEnough (least_woken count) (some woken)
+is-enough count woken least small =
+    let as_asked : ltb count (2 ^ 31) ≡ true → 0 < count → wanted count ≡ count = λ fits positive.
+          rw ((ltb-eq-true_iff 0 count).1 positive, fits) refl in
+    cond-split (leb count (2 ^ 22))
+      (λ is.
+        let below : count ≤ 2 ^ 22 = (leb-eq-true_iff _ _).0 is in
+        rw is (
+          cond-split (ltb 0 count)
+            (λ some_asked.
+              let same = as_asked ((ltb-eq-true_iff _ _).1 (omega below)) ((ltb-eq-true_iff _ _).0 some_asked) in
+              omega (same, least))
+            (λ none_asked. let is_none = (ltb-eq-false_iff 0 count).0 none_asked in omega is_none)))
+      (λ isn't.
+        let above = (leb-eq-false_iff count (2 ^ 22)).0 isn't in
+        cond-split (ltb count (2 ^ 31))
+          (λ fits. absurd (omega (as_asked fits (omega above), above, small)))
+          (λ too_long.
+            let is_one : wanted count ≡ 1 = rw ((ltb-eq-true_iff 0 count).1 (omega above), too_long) refl in
+            rw (isn't, too_long) (omega (is_one, least))))
+
+-- ## What others may know of a thread that waits
+
+abbrev placed : Process → ThreadId → Doing → Process
+placed q id doing = record q { threads = λ _. record (q.threads id) { doing = doing } }
+
+mod _ {processor : Processor} where
+  -- The process's thread neither runs nor calls, and Linux reads nothing for it.
+  resting-faces : {task : Task processor} {q : Process} (id : ThreadId) (doing : Doing)
+      → doing_of q id ≡ doing
+      → (q.threads id).kernel_read ≡ []
+      → (doing ≡ Doing.absent → ⊥)
+      → is_away task ≡ false
+      → ((a : ℕ) → machine_sleeps_at a task ≡ sleeps_at doing a)
+      → ((may_hang : HangingCalls) → MayStay may_hang doing → may_stay may_hang task ≡ true)
+      → lent_to_fill (placed q id doing) id ≡ []
+      → lent_to_read (placed q id doing) id ≡ (q.threads id).kernel_read ++ []
+      → Faces task q id
+  resting-faces {q = q} id doing is read there task_there sleeps_too stays no_fills no_reads =
+      let fills_none : lent_to_fill q id ≡ [] = ap (λ doing. lent_to_fill (placed q id doing) id) is ∙ no_fills in
+      let reads_none : lent_to_read q id ≡ [] =
+        ap (λ doing. lent_to_read (placed q id doing) id) is ∙ no_reads ∙ ap (λ (list : List Range). list ++ []) read in
+      record {
+        is_absent =
+            (λ never. absurd (there (sym is ∙ never)), λ never. absurd (false≢true (sym task_there ∙ ap is_away never)));
+        sleeps = λ a. sleeps_too a ∙ sym (ap (λ doing. sleeps_at doing a) is);
+        waits = λ may_hang may. stays may_hang (subst (MayStay may_hang) is may);
+        fills = λ a never. absurd (false≢true (sym (ap (λ parts. is_among parts a) fills_none) ∙ never));
+        reads = λ a never. absurd (false≢true (sym (ap (λ parts. is_among parts a) reads_none) ∙ never));
+        rests = λ _ _. read;
+      }
+
+  isn't-gone : (doing : Doing) → elim doing [ Doing.absent ↦ true | _ ↦ false ] ≡ false → doing ≡ Doing.absent → ⊥
+  isn't-gone _ up gone = false≢true (sym up ∙ ap (elim [ Doing.absent ↦ true | _ ↦ false ]) gone)
+
+  -- Asleep, with nothing but another thread or the time to end it.
+  asleep-faces : {before : processor.Registers} {expected : ℕ} {timeout : Option Range} {q : Process} (id : ThreadId)
+      (address : ℕ) (has_timeout : Bool)
+      → doing_of q id ≡ Doing.sleeping address has_timeout
+      → (q.threads id).kernel_read ≡ []
+      → (has_timeout ≡ false → timeout ≡ none)
+      → Faces {processor = processor} (in_kernel before (waits address expected timeout) (asleep false)) q id
+  asleep-faces {before} {expected} {timeout} id address has_timeout is read without =
+      let doing : Doing = Doing.sleeping address has_timeout in
+      let task : Option Range → Task processor = λ timeout.
+            in_kernel before (waits address expected timeout) (asleep false) in
+      resting-faces id doing is read (isn't-gone doing refl) refl (λ _. refl)
+        (λ may_hang may. ap (λ timeout. may_stay may_hang (task timeout)) (without (not-true has_timeout may)))
+        refl refl
+
+  -- Whoever sleeps in the machine has its answer once it is woken.
+  woken-faces : (task : Task processor) {q : Process} (id : ThreadId) (address : ℕ)
+      → machine_sleeps_at address task ≡ true
+      → doing_of q id ≡ Doing.woken
+      → (q.threads id).kernel_read ≡ []
+      → Faces (woken_up task) q id
+  woken-faces (Task.ready _) _ _ never _ _ = absurd (false≢true never)
+  woken-faces (Task.executing _ _) _ _ never _ _ = absurd (false≢true never)
+  woken-faces Task.absent _ _ never _ _ = absurd (false≢true never)
+  woken-faces (in_kernel before service _) id _ _ is read =
+      resting-faces id Doing.woken is read (isn't-gone Doing.woken refl) refl
+        (answered-awake {processor = processor} {before = before} service (pos 0)) (λ _ never. absurd never) refl refl
+
+-- ## The steps
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {now : Middle (processor_of arm64_program abi)} {p : Process} (it : Agrees host now p)
+    (sound : (other : ThreadId) → IsSound host now other) {id : ThreadId} {before : Registers}
+    (empty : stores_waiting p id ≡ []) where
+  -- The process with this thread in the place of the old.
+  abbrev pub with_own : Thread → Process
+  with_own own = after_threads p (assigned p.threads id own) p.count p.starts p.refused_starts p.memory.buffers
+
+  -- It runs again, with an answer in the machine.
+  runs-again : (own : Thread) (service : Service) (result : ℤ)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before service (answered result)) (with_own own) id
+  runs-again own service result runs read =
+      let here : (with_own own).threads id ≡ own = at-its-own p.threads id own in
+      back-faces id (ap (λ (own : Thread). own.doing) here ∙ runs) (ap (λ (own : Thread). own.kernel_read) here ∙ read) refl
+        (answered-awake {processor = processor_of arm64_program abi} {before = before} service result)
+
+  -- Only this thread's place changes, and Linux counts nothing.
+  moves-only : (own : Thread) {service : Service} (from to : Phase) {labels : List Label}
+      → now.tasks id ≡ in_kernel before service from
+      → ProcessSteps host now labels (record now { tasks = assigned now.tasks id (in_kernel before service to) })
+      → Faces {processor = processor_of arm64_program abi} (in_kernel before service to) (with_own own) id
+      → is_calling own.doing ≡ false
+      → Carries host now p (with_own own) id (in_kernel before service to)
+  moves-only own {service} from to at steps faces quiet =
+      only-this it sound {before = before} empty own p.starts p.refused_starts (in_kernel before service to) now.ledger
+        (is-below it sound {before = before} empty at refl) steps faces quiet
+        (record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        })
+
+  mod _ {address expected : ℕ} {timeout : Option Range} where
+    -- **It falls asleep** if the word is what it expects. The machine may start such a wait again, and here it never does.
+    pub falls-asleep : (own : Thread) (has_timeout : Bool)
+        → own.doing ≡ Doing.sleeping address has_timeout
+        → own.kernel_read ≡ []
+        → (has_timeout ≡ false → timeout ≡ none)
+        → now.tasks id ≡ in_kernel before (waits address expected timeout) entered
+        → load 4 address p.memory.ram ≡ expected
+        → Carries host now p (with_own own) id (in_kernel before (waits address expected timeout) (asleep false))
+    falls-asleep own has_timeout sleeps read without at word =
+        let known : (a : ℕ) → address ≤ a → a < address + 4 → is_known host now a ≡ true = λ a above below.
+              ((sound id).futex a (ap (λ task. is_waiting_on task a) at ∙ in-part address 4 a above below)).is_mapped in
+        let bytes : (a : ℕ) → p.memory.ram a < 256 = λ a.
+              subst (λ stores. through stores p.memory.ram a < 256) empty ((it.holds id).are_bytes a) in
+        let holds : word_at now.memory.ram address ≡ expected =
+          word-of now.memory.ram p.memory.ram address (λ a above below. it.bytes a (known a above below)) bytes ∙ word in
+        let service : Service = waits address expected timeout in
+        let first : Task (processor_of arm64_program abi) = in_kernel before service (asleep true) in
+        let last : Task (processor_of arm64_program abi) = in_kernel before service (asleep false) in
+        let here : (with_own own).threads id ≡ own = at-its-own p.threads id own in
+        moves-only own entered (asleep false) at
+          (subst (λ tasks. ProcessSteps host now [ other_step, other_step ] (record now { tasks = tasks }))
+            (assigned-twice now.tasks id first last) (
+            ProcessSteps.then_steps id it.goes_on.0
+              (ProcessStep.by_kernel at (KernelStep.sleeps (it.stores id ∙ empty) holds)) (
+              ProcessSteps.then_steps id it.goes_on.0
+                (ProcessStep.by_kernel (at-its-own now.tasks id first) KernelStep.settles) ProcessSteps.stays)))
+          (asleep-faces id address has_timeout (ap (λ (own : Thread). own.doing) here ∙ sleeps)
+            (ap (λ (own : Thread). own.kernel_read) here ∙ read) without)
+          (ap is_calling sleeps)
+
+    mod _ (own : Thread) (runs : own.doing ≡ Doing.running) (read : own.kernel_read ≡ []) (result : ℤ) where
+      -- Linux may answer a wait at any time,
+      pub returns-at-once :
+          now.tasks id ≡ in_kernel before (waits address expected timeout) entered
+          → Carries host now p (with_own own) id (in_kernel before (waits address expected timeout) (answered result))
+      returns-at-once at =
+          moves-only own entered (answered result) at
+            (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.skips_sleep result))
+              ProcessSteps.stays)
+            (runs-again own (waits address expected timeout) result runs read)
+            (ap is_calling runs)
+
+      -- also once it has slept.
+      pub stops-waiting :
+          now.tasks id ≡ in_kernel before (waits address expected timeout) (asleep false)
+          → Carries host now p (with_own own) id (in_kernel before (waits address expected timeout) (answered result))
+      stops-waiting at =
+          moves-only own (asleep false) (answered result) at
+            (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.stops_sleeping result))
+              ProcessSteps.stays)
+            (runs-again own (waits address expected timeout) result runs read)
+            (ap is_calling runs)
+
+  -- **It has been woken,** and goes on. The machine gave it its answer with the wake, so nothing is left to do there.
+  pub is-back : (own : Thread) {service : Service} (result : ℤ)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before service (answered result)
+      → Carries host now p (with_own own) id (in_kernel before service (answered result))
+  is-back own {service} result runs read at =
+      let last : Task (processor_of arm64_program abi) = in_kernel before service (answered result) in
+      moves-only own (answered result) (answered result) at
+        (subst (λ tasks. ProcessSteps host now [] (record now { tasks = tasks })) (sym (assigned-same now.tasks id last at))
+          ProcessSteps.stays)
+        (runs-again own service result runs read) (ap is_calling runs)
+
+  -- **It wakes others:** as many as it asked for, or all that sleep there, and the same ones on both sides.
+  pub wakes-others : (own : Thread) {address : ℕ} (count : ℕ) (are : ThreadId → Bool) (result : ℤ)
+      → own.doing ≡ Doing.running
+      → own.kernel_read ≡ []
+      → now.tasks id ≡ in_kernel before (wakes address (least_woken count)) entered
+      → AreWoken p address count are
+      → Carries host now p
+          (after_threads p (assigned (wake_up p are).threads id own) p.count p.starts p.refused_starts p.memory.buffers) id
+          (in_kernel before (wakes address (least_woken count)) (answered result))
+  wakes-others own {address} count are result runs read at woken =
+      let up : ThreadId → Thread = (wake_up p are).threads in
+      let q : Process = after_threads p (assigned up id own) p.count p.starts p.refused_starts p.memory.buffers in
+      let last : Task (processor_of arm64_program abi) =
+        in_kernel before (wakes address (least_woken count)) (answered result) in
+      let awake : ThreadId → Task (processor_of arm64_program abi) = λ other.
+            cond (are other) (woken_up (now.tasks other)) (now.tasks other) in
+      let table : ThreadId → Task (processor_of arm64_program abi) = assigned awake id last in
+      let slept : (other : ThreadId) → are other ≡ true → machine_sleeps_at address (now.tasks other) ≡ true =
+            λ other is. (it.faces other).sleeps address ∙ woken.sleep other is in
+      let enough : IsEnough (least_woken count) (some (machine_count_below now.task_count are))
+              ⊎ ((other : ThreadId) → are other ≡ machine_sleeps_at address (now.tasks other)) = elim woken.is_enough [
+            | inl (least, small) ↦ inl (
+                subst (λ n. IsEnough (least_woken count) (some n))
+                  (counts-alike p.count are ∙ ap (λ limit. machine_count_below limit are) (sym it.count))
+                  (is-enough count (count_below p.count are) least small))
+            | inr all ↦ inr λ other.
+                alike (are other) (machine_sleeps_at address (now.tasks other)) (slept other)
+                  (λ is. all other (sym ((it.faces other).sleeps address) ∙ is))
+          ] in
+      let below : p.count ≤ id → ⊥ = is-below it sound {before = before} empty at refl in
+      let here : q.threads id ≡ own = at-its-own up id own in
+      let place : ThreadId → Bool → Thread = λ other is.
+            cond is (record (p.threads other) { doing = Doing.woken }) (p.threads other) in
+      -- A thread's place in both, whether it was woken or not.
+      let up_is : (other : ThreadId) (is : Bool) → are other ≡ is → (other ≡ id → ⊥)
+              → q.threads other ≡ place other is =
+            λ other is same is_other.
+              at-another up id own other is_other
+              ∙ ap (place other) same in
+      let awake_is : (other : ThreadId) (is : Bool) → are other ≡ is → (other ≡ id → ⊥)
+              → table other ≡ cond is (woken_up (now.tasks other)) (now.tasks other) =
+            λ other is same is_other.
+              at-another awake id last other is_other
+              ∙ ap (λ is. cond is (woken_up (now.tasks other)) (now.tasks other)) same in
+      record {
+        next = record now { tasks = table };
+        labels = _;
+        steps =
+            ProcessSteps.then_steps id it.goes_on.0
+              (ProcessStep.by_kernel at (KernelStep.wakes_some are result (λ _ _. it.stores id ∙ empty) slept enough))
+              ProcessSteps.stays;
+        is_there = at-its-own awake id last;
+        shared =
+            agrees-again it sound {before = before} empty q.threads p.count p.starts p.refused_starts p.memory.buffers table
+              now.task_count now.ledger it.count omega (λ _. refl)
+              (λ other beyond.
+                let is_other : other ≡ id → ⊥ = λ is. below (subst (λ n. p.count ≤ n) is beyond) in
+                let gone = (it.unused other beyond).0 in
+                let stays : are other ≡ false = not-true (are other) λ is.
+                      false≢true (sym (ap (λ doing. sleeps_at doing address) gone) ∙ woken.sleep other is) in
+                ap (λ (own : Thread). own.doing) (up_is other false stays is_other) ∙ gone)
+              (λ other. cond-split (eqb other id)
+                (λ is.
+                  let itself : other ≡ id = (eqb-eq-true_iff _ _).0 is in
+                  subst (λ other. Faces {processor = processor_of arm64_program abi} (table other) q other) (sym itself)
+                    (same-faces {q = q} id refl (at-its-own awake id last)
+                      (back-faces {q = q} id (ap (λ (own : Thread). own.doing) here ∙ runs)
+                        (ap (λ (own : Thread). own.kernel_read) here ∙ read) refl (λ _. refl))))
+                (λ isn't.
+                  let is_other : other ≡ id → ⊥ = (eqb-eq-false_iff _ _).0 isn't in
+                  cond-split (are other)
+                    (λ is.
+                      let there = up_is other true is is_other in
+                      same-faces {q = q} other refl (awake_is other true is is_other)
+                        (woken-faces (now.tasks other) {q = q} other address (slept other is)
+                          (ap (λ (own : Thread). own.doing) there)
+                          (ap (λ (own : Thread). own.kernel_read) there
+                            ∙ (it.faces other).rests address (woken.sleep other is))))
+                    (λ isn't_woken.
+                      same-faces other (up_is other false isn't_woken is_other) (awake_is other false isn't_woken is_other)
+                        (it.faces other))))
+              (calls-with up id own
+                (λ other. cond-split (are other)
+                  (λ is calls. absurd (false≢true (sym (ap (λ is. is_calling (place other is).doing) is) ∙ calls)))
+                  (λ isn't calls. it.calls other (sym (ap (λ is. is_calling (place other is).doing) isn't) ∙ calls)))
+                (λ is. is) (λ never. absurd (false≢true (sym (ap is_calling runs) ∙ never))))
+              (record {
+                asked = it.ledger.asked;
+                refused_maps = it.ledger.refused_maps;
+                refused_threads = it.ledger.refused_threads;
+              });
+        kept = λ other is_other. cond-split (are other)
+            (λ is. IsKept.is_woken address (woken.sleep other is) (up_is other true is is_other)
+              (awake_is other true is is_other)
+              (λ none_waits. none_waits) (λ is. is) (λ is. is))
+            (λ isn't. IsKept.same (up_is other false isn't is_other) (awake_is other false isn't is_other) (λ _ _. refl)
+              (λ none_waits. none_waits) (λ is. is) (λ is. is));
+      }

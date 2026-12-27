@@ -20,3 +20,4 @@ pub mod Quiet
 pub mod Serves
 pub mod World
 pub mod Starting
+pub mod Waiting

@@ -33,7 +33,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## A word in both
 
-word-of : (one other : ℕ → ℕ) (a : ℕ)
+pub word-of : (one other : ℕ → ℕ) (a : ℕ)
     → ((b : ℕ) → a ≤ b → b < a + 4 → one b ≡ other b)
     → ((b : ℕ) → other b < 256)
     → word_at one a ≡ load 4 a other
