@@ -1,0 +1,339 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each routine of the runtime does what its MIR operation needs on ARM64 Linux.** `runtime_has_stubs` has it as the
+-- theorem about threads asks for it.
+--
+-- What a routine's code does is proved for all targets, or for both processors that Linux runs on. Here is what the words of
+-- a call ask of ARM64 Linux (`Serving`), and the routine of each row of the table.
+
+from Arm64.State use Registers
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named
+from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
+    AreNamed, IsRequest, MeansHere, at-word, by-number, exits, gets-to-own, lets-others-run, linux_has_kernel,
+    sleeps-and-wakes, wait-means, wake-means, yield-means
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Nothing, When, ◌▹◌
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Task, does_nothing
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
+from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped, number_of
+from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, mapped
+from Rattle.linux_kernel.specs.Lemmas.Giving use HoldsOperands, IsHeldAs as IsHeldHere, by_bool
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Passing use
+    asks-with, bits_of, holding, passed, same-arguments, serves-with
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_kernel.specs.Transfers use entry_of, transfer_asked
+from Rattle.linux_routines.specs.Lemmas.Futexes use
+    IsExit, does_exit, does_wait, does_wake, still_exits, which_exit
+from Rattle.linux_routines.specs.Lemmas.Simple use passed_words, runs_system_call
+from Rattle.runtime_routines.specs.Lemmas.Asking use on_result
+from Rattle.runtime_routines.specs.Lemmas.Mapping use does_map
+from Rattle.runtime_routines.specs.Lemmas.Operands use
+    IsHeldAs, gives_word, has_whole_frame, held as held_by, holds_operands, same_six
+from Rattle.runtime_routines.specs.Lemmas.Report use does_report
+from Rattle.runtime_routines.specs.Lemmas.Requests use CallsKernel, HasFrame, Returning, site_of
+from Rattle.runtime_routines.specs.Lemmas.Unmapping use does_remap, does_unmap
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Operations use Builtin
+from RattleDenotation.Platform use SystemCall
+from RattleFunction.Operations use IsRoutine
+from RattleFunction.Processor use Cpu, Routine
+from RattleInstances.Behavior use MayReach
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use any, bind
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use Value, int, ptr
+from RattleLinux.Proofs use call_of, call_table
+from RattleLinux.SystemCalls use exit_group, linux_calls, meaning, report, same_name, start_process
+from RattleMemory.Memory use Memory
+from RattleThreads.Build use Build, IsRegion, Region, setting_of, source_in
+from RattleThreads.Kernel use finds_transfer
+use RattleThreads.Stubs
+from RattleThreads.Stubs use Does, DoesCall, IsCalled, Knowledge
+from native.Bool use eqb
+from native.List use get_elem?, get_or, take
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextEquality use path_by_compare
+
+-- ## The names
+
+one-true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-true true _ _ = inl refl
+one-true false _ is = inr is
+
+neither : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+neither false _ is = (refl, is)
+neither true _ never = absurd (false≢true (sym never))
+
+data IsNamed : (name : String) → Type 0 where
+  is_a_row : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → IsNamed r.name
+  is_the_report : IsNamed "report"
+  is_the_exit : IsNamed "exit_group"
+
+mod _ (name : String) where
+  is-it : (own : String) → same_name own name ≡ true → own ≡ name
+  is-it own same = path_by_compare own name (grind_qf only same)
+
+  which-row : (list : List Row) → any (λ (row : Row). same_name row.name name) list ≡ true
+      → (n : ℕ) × (r : Row) × (get_elem? list n ≡ some r) × (r.name ≡ name)
+  which-row [] never = absurd (false≢true never)
+  which-row (first ∷ rest) is =
+      elim (one-true (same_name first.name name) (any (λ (row : Row). same_name row.name name) rest) is) [
+        | inl here ↦ (0, first, refl, is-it first.name here)
+        | inr later ↦ let (n, r, found, same) = which-row rest later in (suc n, r, found, same)
+      ]
+
+  which-name : is_named name ≡ true → IsNamed name
+  which-name is =
+      let is_row = any (λ (row : Row). same_name row.name name) rows in
+      elim (one-true (same_name name "report" || same_name name "exit_group") is_row is) [
+        | inl own ↦
+            elim (one-true (same_name name "report") (same_name name "exit_group") own) [
+              | inl same ↦
+                  subst IsNamed (sym (path_by_compare name "report" (grind_qf only same))) IsNamed.is_the_report
+              | inr same ↦
+                  subst IsNamed (sym (path_by_compare name "exit_group" (grind_qf only same))) IsNamed.is_the_exit
+            ]
+        | inr row ↦
+            let (n, r, found, same) = which-row rows row in
+            subst IsNamed same (IsNamed.is_a_row n r found)
+      ]
+
+abbrev is_another : Row → Bool
+is_another r = same_name "report" r.name || same_name "start_process" r.name
+
+none-is-another : map is_another rows ≡ map (λ _. false) rows
+none-is-another = refl
+
+-- MIR's meaning of a row's name.
+means-row : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → linux_calls r.name ≡ some (call_of (meant_by r))
+means-row n r found =
+    let (no_report, no_start) = neither (same_name "report" r.name) (same_name "start_process" r.name)
+      (at-each is_another (λ _. false) rows none-is-another n r found) in
+    (λ i. cond (no_report i) (some report) (cond (no_start i) (some start_process) (bind (entry_of r) meaning)))
+    ∙ (known n r found).has_meaning
+
+means-report : linux_calls "report" ≡ some report
+means-report = refl
+
+means-exit : linux_calls "exit_group" ≡ some exit_group
+unfolding call_table
+means-exit = refl
+
+-- ## The code of a call
+
+runs-past : (test : Bool) {task : Task} {Rest : Fragment} {s : Core} → Performs task Rest s
+    → Performs task (When test Nothing ▹ Rest) s
+runs-past true next = does_nothing next
+runs-past false next = does_nothing next
+
+same-held : (memory : Memory) (word : ℕ) (it : Value) → IsHeldAs memory word it → IsHeldHere memory word it
+same-held _ _ (int u32 (pos _)) has = has
+same-held _ _ (int u64 (pos _)) has = has
+same-held _ _ (ptr _) has = has
+same-held _ _ _ _ = tt
+
+abbrev pub supplied_by :
+    {interface : Interface} {linked : Linked} {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    → IsBuilt interface linked build
+    → Supplied arm64_program interface linked build
+supplied_by {interface} {linked} {build} built = record {
+  follows = arm64_follows;
+  kernel = linux_has_kernel {abi = abi_for arm64_program interface} {image = build.host.image} {linked = linked}
+      built.is_linux built.overflow.0 built.overflow.1;
+  is_for_target = built.is_for_target;
+  has_code = built.has_code;
+  entry = built.entry;
+}
+
+mod _ {interface : Interface} {linked : Linked}
+    {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    (built : IsBuilt interface linked build) (region : Region) (known : Knowledge build) (start : Cpu Registers)
+    (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling (supplied_by built) region known start is_region use
+      IsCalledAs, begins_with, first, has_frame, starts
+
+  abbrev held : (index : ℕ) → ℕ
+  held = held_by (supplied_by built) region known start is_region
+
+  is-a-word : (k : ℕ) → held k < 2 ^ 64
+  is-a-word zero = arm64_follows.are_words start.registers Rdi
+  is-a-word (suc zero) = arm64_follows.are_words start.registers Rsi
+  is-a-word (suc (suc zero)) = arm64_follows.are_words start.registers Rdx
+  is-a-word (suc (suc (suc zero))) = arm64_follows.are_words start.registers Rcx
+  is-a-word (suc (suc (suc (suc zero)))) = arm64_follows.are_words start.registers R8
+  is-a-word (suc (suc (suc (suc (suc _))))) = arm64_follows.are_words start.registers R9
+
+  runs-call : {area : ℕ → Bool} {values : List Value} (name : String) (number narrow : ℕ)
+      → is_among number mapped ≡ true
+      → HasFragment linked (call_address interface linked name) (RowCode number narrow)
+      → HasFrame area first
+      → IsCalledAs (Routine.system_call name) values
+      → CallsKernel build.host.image (IsRequest build.host.image) area
+          (number ∷ passed_words narrow first)
+          (λ result. Returning build.host.image area first λ returned. returned ≡ result)
+          start.registers.pc
+          first
+  runs-call name number narrow is_mapped code frame called =
+      starts code (sym (built.entry (Routine.system_call name) refl) ∙ called.0)
+        (runs-past (eqb number 228)
+          (runs_system_call (site_of build.host.image built.has_code code) frame number narrow
+            (gets-to-own {image = build.host.image} number is_mapped) (refl, refl, refl)))
+
+  -- ## A row
+
+  mod _ (n : ℕ) (r : Row) (found : get_elem? rows n ≡ some r) where
+    abbrev at_request : Registers
+    at_request = holding start.registers (passed (bits_of r) held)
+
+    -- A request with the row's words has these arguments.
+    has-arguments : (s : Registers) (asked : ℕ)
+        → AreNamed (number_of r ∷ passed_words (bits_of r) first) asked s
+        → argument s ≡ argument at_request
+    has-arguments s asked names = same-arguments s start.registers (passed (bits_of r) held) λ k few.
+        elim k as (λ k. k < 6 → argument s k ≡ get_or (passed (bits_of r) held) k 0) [
+          | zero ↦ λ _. at-word 1 names
+          | suc zero ↦ λ _. at-word 2 names
+          | suc (suc zero) ↦ λ _. at-word 3 names
+          | suc (suc (suc zero)) ↦ λ _. at-word 4 names
+          | suc (suc (suc (suc zero))) ↦ λ _. at-word 5 names
+          | suc (suc (suc (suc (suc zero)))) ↦ λ _. at-word 6 names
+          | suc (suc (suc (suc (suc (suc _))))) ↦ λ never. absurd (omega never)
+        ] few
+
+    does-row : (operands values : List Value)
+        → built.routines.has_call r.name ≡ true
+        → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+        → IsCalledAs (Routine.system_call r.name) values
+        → DoesCall build region known (Routine.system_call r.name) values start r.name operands (call_of (meant_by r))
+    does-row operands values has passes called =
+        let holds : HoldsOperands known.memory held operands = λ k value few is_there.
+          same-held known.memory (held k) value
+            (holds_operands (supplied_by built) region known start is_region r.name operands values
+              (same_six operands values passes) called k value few is_there) in
+        let runs =
+          runs-call r.name (number_of r) (bits_of r) (is-mapped n r found) (built.routines.calls n r found has)
+            (has_whole_frame (supplied_by built) region known start is_region r.name values called) called in
+        (λ _ never. cc only never,
+          λ header _ _. (λ _ never. cc only never,
+            λ list footprint _ asked.
+              let own =
+                asks-with n r found known.memory operands held start.registers header list footprint holds is-a-word
+                  asked in
+              let means : MeansHere (number_of r ∷ passed_words (bits_of r) first)
+                  (finds_transfer (transfer_asked (number_of r) at_request)) = λ image s it names.
+                by-number {image = image} s it (number_of r) (at-word 0 names)
+                  (serves-with n r found known.memory operands held start.registers header list footprint holds is-a-word
+                    asked image s (has-arguments s it names)) in
+              inr (refl, own.shares.0, own.shares.1, none, λ _ never. absurd (false≢true never), [], λ _. 0,
+                λ _ never. absurd (false≢true never), transfer_asked (number_of r) at_request,
+                λ bytes _ _ _ accepted. own.finds bytes accepted,
+                begins_with _ runs means λ _ waiting. (λ _ never. absurd (false≢true never), tt,
+                  λ result may.
+                    on_result arm64_follows build (supplied_by built).kernel result _ waiting λ word pc s.
+                      gives_word (supplied_by built) region known start is_region r.name values result word pc s may.0))))
+
+  -- ## Every call
+
+  does-call : {name : String} {call : SystemCall} (operands values : List Value)
+      → IsNamed name
+      → built.routines.has_call name ≡ true
+      → linux_calls name ≡ some call
+      → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+      → IsCalledAs (Routine.system_call name) values
+      → DoesCall build region known (Routine.system_call name) values start name operands call
+  does-call operands values (IsNamed.is_a_row n r found) has is_call passes called =
+      subst (DoesCall build region known (Routine.system_call r.name) values start r.name operands)
+        (some-injective _ _ (sym (means-row n r found) ∙ is_call))
+        (does-row n r found operands values has passes called)
+  does-call operands values IsNamed.is_the_report has is_call passes called =
+      subst (DoesCall build region known (Routine.system_call "report") values start "report" operands)
+        (some-injective _ _ (sym means-report ∙ is_call))
+        (does_report (supplied_by built) region known start is_region refl (built.routines.report has) operands values
+          (same_six operands values passes) called)
+  does-call operands values IsNamed.is_the_exit has is_call passes called =
+      subst (DoesCall build region known (Routine.system_call "exit_group") values start "exit_group" operands)
+        (some-injective _ _ (sym means-exit ∙ is_call))
+        (λ _ never. cc only never,
+          λ _ _ _. (λ _ never. cc only never,
+            λ _ footprint _ found.
+              let it = which_exit operands footprint found in
+              inl (refl,
+                does_exit (supplied_by built) region known start is_region {operands = values}
+                  (runs-call "exit_group" 231 0 exits (built.routines.exit_group has) (has_frame called.1 refl) called)
+                  (elim passes [
+                    | inl same ↦ subst (λ own. IsExit own footprint) same it
+                    | inr same ↦ subst (λ own. IsExit own footprint) same (still_exits it)
+                  ])
+                  called)))
+
+  -- A call without a routine is one that the program can't reach.
+  if-linked : {A : Type 0} (name : String) (operands : List Value)
+      → (IsNamed name → built.routines.has_call name ≡ true → A)
+      → A ⊎ ¬ MayReach (source_in build) (Builtin.system_call name operands)
+  if-linked name operands next =
+      by_bool (is_named name && built.routines.has_call name)
+        (λ is. let (named, has) = (and-eq-true_iff _ _).0 is in inl (next (which-name name named) has))
+        λ is_not. inr λ reached. absurd (false≢true (sym is_not ∙ built.names_only name operands reached))
+
+  pub does : {o : Builtin} {routine : Routine} {arguments : List Value}
+      → IsRoutine o routine arguments
+      → IsCalled build (setting_of build region) known routine arguments start
+      → Does build region known routine arguments start o
+  does IsRoutine.maps =
+      does_map (supplied_by built) built.regions region known start is_region built.routines.map _
+  does IsRoutine.unmaps = does_unmap (supplied_by built) region known start is_region built.routines.unmap _ _
+  does IsRoutine.remaps =
+      does_remap (supplied_by built) region known start is_region built.routines.remap (λ _. refl) _ _ _
+  does IsRoutine.spawns = λ _. inr (built.starts_none _ _)
+  does IsRoutine.waits =
+      does_wait (supplied_by built) region known start is_region built.routines.wait
+        (gets-to-own {image = build.host.image} 202 sleeps-and-wakes)
+        (gets-to-own {image = build.host.image} 24 lets-others-run) yield-means wait-means _ _ _ _
+  does (IsRoutine.wakes {count}) =
+      does_wake (supplied_by built) region known start is_region built.routines.wake
+        (gets-to-own {image = build.host.image} 202 sleeps-and-wakes) wake-means _ count
+  does (IsRoutine.calls_system {name} {operands}) = λ called.
+      if-linked name operands λ named has call is_call.
+        does-call operands operands named has (ap (λ (calls : String → Option SystemCall). calls name)
+          (sym built.has_calls) ∙ is_call) (inl refl) called
+  does (IsRoutine.calls_system_with_six {name} {operands}) = λ called.
+      if-linked name operands λ named has call is_call.
+        does-call operands (take 6 operands) named has (ap (λ (calls : String → Option SystemCall). calls name)
+          (sym built.has_calls) ∙ is_call) (inr refl) called
+
+-- ## What the theorem about threads asks for
+
+pub runtime_has_stubs :
+    {interface : Interface} {linked : Linked} {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
+    → IsBuilt interface linked build
+    → Stubs.Stubs build
+runtime_has_stubs {build = build} built = record {
+  are_not_run = (supplied_by built).kernel.is_not_run;
+  do_panic = λ registers is_at.
+      let site = site_of build.host.image built.has_code built.routines.panic in
+      (supplied_by built).kernel.panics registers site.at.base
+        (record {
+          at = site.at;
+          has_code = built.has_code;
+          next = _;
+          is = built.routines.panic.meets;
+        })
+        (cc only (is_at, built.entry Routine.panic refl));
+  do_overflow = λ registers is_at.
+      (supplied_by built).kernel.overflows registers (cc only (is_at, built.entry Routine.overflow refl));
+  do_routines = λ region known _ _ _ start is_region. does built region known start is_region;
+}
