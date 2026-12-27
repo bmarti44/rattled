@@ -121,6 +121,7 @@ StartsThread = WithLabel λ child. WithLabel λ done.
     ▹ Is (Mov Rax (Imm (pos 1)))
     ▹ RefersToLabel Jump done
     ▹ Binds child
+    ▹ Words [ 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF ]
     ▹ Is (Mov Rdx (Reg Rax))
     ▹ Is (Mov R8 (Mem (in_region (pos 0))))
     ▹ Is (Mov R9 (Mem (in_region (pos 8))))

@@ -177,6 +177,10 @@ const ROOM_FOR_HANDLE: &[u32] = &[0xF81F_0FFF, 0x9100_03E7];
 /// `ldr x7, [sp], #16`, then `sxtw x0, w0` and `neg x0, x0`: unlike the others it answers with the error itself.
 const TAKE_HANDLE: &[u32] = &[0xF841_07E7, 0x9340_7C00, 0xCB00_03E0];
 
+/// Five times `sub sp, sp, #4080`, which is more than a page. A new thread's SP starts in the page where macOS keeps the thread's
+/// record. The functions that it calls may only use the pages below that one. The proofs' model has no larger step.
+const LEAVE_RECORD: &[u32] = &[0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF];
+
 /// `brk #1`, for a call that the runtime doesn't make here.
 const STOP: &[u32] = &[0xD420_0020];
 
@@ -336,6 +340,7 @@ pub fn start_thread(asm: &mut Assembler)
     asm.jump(Jump, to_done);
 
     asm.bind(child);
+    raw(asm, LEAVE_RECORD);
     asm.emit(Mov(Rdx, Reg(Rax)));
     asm.emit(Mov(R8, Mem(at(Rdx, 0))));
     asm.emit(Mov(R9, Mem(at(Rdx, 8))));
