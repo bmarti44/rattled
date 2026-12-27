@@ -9,12 +9,13 @@ from MacosProcess.Loading use File, Launch, Starts, end_of as segments_end
 from MacosProcess.Process use Process
 from MacosProcess.Theorem use RunsAs
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use Fits, IsBacked
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.arm64_macho_reads.specs.Program use IsLoaded
 from Rattle.assembler.specs.Assembler use Fragment
 from Rattle.link.specs.Link use definitions_of
 from Rattle.macos_hosted.specs.Start use HasCopied
-from Rattle.macos_join.specs.Lemmas.Backed use Fits, IsBacked
+from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, table_page
 from Rattle.macos_join.specs.Lemmas.Before use IsOverflowing, is-followed, with_copy
 from Rattle.macos_join.specs.Lemmas.Following use HasMemory, RuntimeDoes, copied-starts
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
@@ -52,8 +53,8 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
   pub record Supplies : Type 1 where
     pub routines : (mapped : Mapped) → mapped.objects ≡ objects
         → HasRoutines (linked_of mapped) wanted has_clock main stack tables reserve Fills
-    pub backed : (q : Process) (copied : Copy q) → IsBacked source (copy_of q copied)
-    pub fits : (q : Process) (copied : Copy q) → Fits source (copy_of q copied)
+    pub backed : (q : Process) (copied : Copy q) → IsBacked (macos no_pieces) source (copy_of q copied)
+    pub fits : (q : Process) (copied : Copy q) → Fits source (copy_of q copied) (table_page (copy_of q copied))
     -- `FirstMemory` has it for a launch's source.
     pub memory : IsSafe (declaring source instances) → HasMemory source
     -- `routines-do` of `../../program` has it, from the proofs of the runtime's routines.

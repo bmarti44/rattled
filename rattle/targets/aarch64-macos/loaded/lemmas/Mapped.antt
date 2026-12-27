@@ -12,6 +12,7 @@ from Arm64.Execute use wrap
 from MacosProcess.Loading use Launch, Starts, end_of
 from MacosProcess.Process use Process, can_write
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use listed
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.arm64_macho_reads.specs.Image use MacHas
 from Rattle.arm64_macho_reads.specs.Program use IsLoaded
@@ -19,7 +20,6 @@ from Rattle.link.specs.Link use definitions_of
 from Rattle.link.specs.Loading use Rights
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
 from Rattle.macos_hosted.specs.Start use HasCopied, stack_start
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
 from Rattle.macos_loaded.specs.Lemmas.Has use with_has
 from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, lists_are_held, strings_are_held
 from Rattle.object.specs.Object use Definition, Object

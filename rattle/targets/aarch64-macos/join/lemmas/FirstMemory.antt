@@ -10,6 +10,8 @@
 from MacosProcess.Loading use Launch, most_strings, strings_size
 from MacosProcess.Theorem use inputs_of, launched
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use no_space
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use listed
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.link.specs.Internal.Elf use MapsImage, body_of
 from Rattle.link.specs.Internal.Layout use address_in
@@ -26,9 +28,7 @@ from Rattle.link.types use Bss, Data, Pointers, Rodata, Tables, Text, ThreadLoca
 from Rattle.linked.specs.Program use HoldsProgram
 from Rattle.macos_hosted.specs.Lemmas.Copied use same_size
 from Rattle.macos_hosted.specs.Lemmas.Start use strings-take
-from Rattle.macos_join.specs.Lemmas.Backed use no_space
 from Rattle.macos_join.specs.Lemmas.Following use HasMemory
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
 from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.object.specs.Object use Definition, Object
 from Rattle.object.types use LocalsEnd, Marker, Runtime, Start

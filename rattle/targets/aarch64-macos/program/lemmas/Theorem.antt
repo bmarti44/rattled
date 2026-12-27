@@ -15,6 +15,7 @@ from MacosProcess.Loading use Launch, Starts
 from MacosProcess.Process use Process
 from MacosProcess.Theorem use IsCompiledFrom, launched
 from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.Given use needed
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_macho_reads.specs.CanStart use FitsLaunch
 from Rattle.arm64_macho_reads.specs.Lemmas.CanStart use can-start
@@ -24,7 +25,7 @@ from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Program use program_of
 from Rattle.executable_file.specs.File use IsFileFor
 from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, stands-in
-from Rattle.macos_join.specs.Lemmas.Supplied use needed, runs-when-launched
+from Rattle.macos_join.specs.Lemmas.Supplied use runs-when-launched
 from Rattle.macos_program.specs.Lemmas.Stubbed use routines-do
 from Rattle.plain_build.specs.Builds use Builds
 use RattleBehavior.Behavior

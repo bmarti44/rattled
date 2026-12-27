@@ -7,6 +7,8 @@
 from MacosProcess.Loading use end_of as segments_end, first_stack_room
 from MacosProcess.Process use Process, can_execute, can_read, can_write, in_system, page_bytes, running
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    code-image-has, code_and_table, first_host, image-cases, loaded_first, no_space, written_first
 from Rattle.arm64_macho_reads.specs.Image use HasSegments
 from Rattle.assembler.specs.Follows use HasCode, HasImage
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -15,8 +17,7 @@ from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
 from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own
 from Rattle.macos_hosted.specs.Start use stack_start
-from Rattle.macos_join.specs.Lemmas.Backed use
-    code-image-has, code_and_table, first_host, image-cases, loaded_first, no_space, table_page, written_first
+from Rattle.macos_join.specs.Lemmas.Backed use is-later, macos, table_page
 from Rattle.macos_join.specs.Lemmas.First use first-is-new, first_with
 from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, program_chip, room_start
 from Rattle.macos_join.specs.Lemmas.Runs use IsFresh
@@ -27,14 +28,13 @@ from Rattle.object.specs.Object use symbol_of
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.runtime_routines.specs.Lemmas.Memory.FirstImage use text_is_held
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
-    Mapped, has_item, image_end, in_an_item, is_from_file, is_present, item_is_inside, linked_of, may_be_written, text_range,
-    which_item
+    Mapped, has_item, image_end, in_an_item, is_from_file, item_is_inside, linked_of, text_range, which_item
 from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use file_is_below, writable_is_present
 from RattleBehavior.Budget use Resource
 from RattleFunction.Processor use Routine
 from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleThreads.Machine use Host
-from std.Bool use false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Bool use false, false≢true, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -45,6 +45,10 @@ mod _ (own : MacosProgram) where
 
   abbrev mapped : Mapped
   mapped = mapped_of own
+
+  -- macOS's functions, as the image has them.
+  abbrev page : Range
+  page = table_page mapped
 
   abbrev base : ℕ
   base = own.loaded.image.base
@@ -82,12 +86,12 @@ mod _ (own : MacosProgram) where
       let above : base ≤ a = grind_qf only (from_file, item-above a) in
       (above, omega only (file_is_below mapped a from_file, same-table))
 
-  is-placed : (a : ℕ) → loaded_first mapped a ≡ true → IsPlaced a
+  is-placed : (a : ℕ) → loaded_first mapped page a ≡ true → IsPlaced a
   is-placed a loaded =
       let text = own.loaded.image.has_text in
       grind_qf only
-        (loaded, file-placed a, same-table, text.is_in_range, own.loaded.image.has_bounds.has_locals, own.copied.ends,
-          own.copied.are_texts)
+        (loaded, is-later own a, file-placed a, same-table, text.is_in_range, own.loaded.image.has_bounds.has_locals,
+          own.copied.ends, own.copied.are_texts)
 
   -- ## Rights
 
@@ -97,7 +101,7 @@ mod _ (own : MacosProgram) where
   list-below : list < p.stack_top
   list-below = omega only (own.copied.ends, own.copied.are_texts, own.starts.dyld_stack)
 
-  loaded-reads : (a : ℕ) → loaded_first mapped a ≡ true → can_read p.pages a ≡ true
+  loaded-reads : (a : ℕ) → loaded_first mapped page a ≡ true → can_read p.pages a ≡ true
   loaded-reads a loaded = elim (is-placed a loaded) [
     | inl (above, below) ↦
         let either : (a < table) ⊎ (table ≤ a) = omega in
@@ -129,9 +133,10 @@ mod _ (own : MacosProgram) where
       let cache = own.loaded.image.has_cache in
       let bounds = own.loaded.image.has_bounds in
       grind_qf only
-        (written, item-writes a, variable-writes a, segments.has_variables, cache.is_in_range, bounds.has_locals)
+        (written, is-later own a, item-writes a, variable-writes a, segments.has_variables, cache.is_in_range,
+          bounds.has_locals)
 
-  pub written-loaded : (a : ℕ) → written_first mapped a ≡ true → loaded_first mapped a ≡ true
+  pub written-loaded : (a : ℕ) → written_first mapped a ≡ true → loaded_first mapped page a ≡ true
   written-loaded a written = grind_qf only (written, writable_is_present mapped a)
 
   -- ## The image
@@ -139,7 +144,7 @@ mod _ (own : MacosProgram) where
   not-above : (a : ℕ) → a < table → in_range mapped.also_written a ≡ false
   not-above a below = grind_qf only (below, is-below, copy_is_placed own)
 
-  text-loaded : (a : ℕ) → in_range (text_range mapped) a ≡ true → loaded_first mapped a ≡ true
+  text-loaded : (a : ℕ) → in_range (text_range mapped) a ≡ true → loaded_first mapped page a ≡ true
   text-loaded a inside = grind_qf only (inside, not-above a (code-placed own.loaded a inside).3)
 
   -- What the thread may write lies in the image.
@@ -150,11 +155,11 @@ mod _ (own : MacosProgram) where
           let owns = (which_item mapped (λ it. (rights_of it).may_write) a found).1 in
           omega only (owns.is_inside, item_is_inside mapped owns.is_item, same-table) in
       grind_qf only
-        (written, of_item, own.loaded.image.has_cache.is_in_range, own.loaded.image.has_bounds.has_locals)
+        (written, is-later own a, of_item, own.loaded.image.has_cache.is_in_range, own.loaded.image.has_bounds.has_locals)
 
   abbrev IsKept : (a x : ℕ) → Type 0
   IsKept a x =
-      (own.process.bytes a ≡ x) × (loaded_first mapped a ≡ true) × (written_first mapped a ≡ false)
+      (own.process.bytes a ≡ x) × (loaded_first mapped page a ≡ true) × (written_first mapped a ≡ false)
       × (can_write p.pages a ≡ false)
 
   code-kept : (a x : ℕ) → in_range (text_range mapped) a ≡ true → (linked_of mapped).text a ≡ some x → IsKept a x
@@ -162,14 +167,14 @@ mod _ (own : MacosProgram) where
       let (byte, _, unwritable, _) = text_is_held mapped no_space (λ _. none) a x found in
       (byte, text-loaded a inside, grind_qf only unwritable, (code-page own.loaded a inside).1)
 
-  table-kept : (a : ℕ) → in_range (table_page mapped) a ≡ true → IsKept a (own.process.bytes a)
+  table-kept : (a : ℕ) → in_range page a ≡ true → IsKept a (own.process.bytes a)
   table-kept a inside =
       let placed : (table ≤ a) × (a < table + page_bytes) = grind_qf only (inside, same-table) in
       let never : ¬ (written_first mapped a ≡ true) = λ written. omega only (written-below a written, placed) in
       (refl, grind_qf only inside, grind_qf only never, (table-page own.loaded a placed.0 placed.1).0)
 
-  image-kept : (a x : ℕ) → code_and_table mapped a ≡ some x → IsKept a x
-  image-kept a x found = elim (image-cases mapped a x found) [
+  image-kept : (a x : ℕ) → code_and_table mapped page a ≡ some x → IsKept a x
+  image-kept a x found = elim (image-cases mapped page a x found) [
     | inl (inside, there) ↦ code-kept a x inside there
     | inr (inside, is) ↦ subst (IsKept a) is (table-kept a inside)
   ]
@@ -182,12 +187,12 @@ mod _ (own : MacosProgram) where
 
   mod _ {abi : Abi program_chip} (symbol_for : Routine → Option Symbol) (pieces : Pieces) where
     abbrev pub host_first : Host (processor_of program_chip abi)
-    host_first = first_host mapped symbol_for pieces p.stack_limit.0 room_first
+    host_first = first_host (macos pieces) abi mapped page symbol_for p.stack_limit.0 room_first
 
     -- ## What the start's proof takes of the host
 
     pub first-has-code : HasCode host_first.image (linked_of mapped)
-    first-has-code = code-image-has mapped symbol_for
+    first-has-code = code-image-has mapped page symbol_for
 
     pub first-holds : HasImage host_first.image own.process.bytes
     first-holds a x found = (image-kept a x found).0
@@ -195,14 +200,6 @@ mod _ (own : MacosProgram) where
     pub first-is-fixed : (a x : ℕ) → host_first.image.bytes a ≡ some x
         → (host_first.is_loaded a ≡ true) × (host_first.is_loaded_writable a ≡ false)
     first-is-fixed a x found = let kept = image-kept a x found in (kept.1, kept.2)
-
-    pub first-loads : (a : ℕ) → is_present mapped a && not (in_range mapped.also_written a) ≡ true
-        → host_first.is_loaded a ≡ true
-    first-loads _ present = grind_qf only present
-
-    pub first-writes : (a : ℕ) → may_be_written mapped a && not (in_range mapped.also_written a) ≡ true
-        → host_first.is_loaded_writable a ≡ true
-    first-writes _ may = may
 
     -- ## The match
 
@@ -214,9 +211,9 @@ mod _ (own : MacosProgram) where
       sp-is : own.process.registers.sp % 2 ^ 64 ≡ list
       sp-is = omega only (own.copied.is_list, list-below, own.starts.dyld_stack)
 
-      is-free : (a : ℕ) → stack_start p ≤ a → a < list → loaded_first mapped a ≡ false
+      is-free : (a : ℕ) → stack_start p ≤ a → a < list → loaded_first mapped page a ≡ false
       is-free a above below =
-          let never : ¬ (loaded_first mapped a ≡ true) = λ loaded.
+          let never : ¬ (loaded_first mapped page a ≡ true) = λ loaded.
             elim (is-placed a loaded) [
               | inl inside ↦ omega only (inside, is-below, above)
               | inr after ↦ omega only (after, below)
@@ -242,13 +239,13 @@ mod _ (own : MacosProgram) where
                 (is-free a above under, stack-writes own.starts a above (omega only (under, list-below)), can, read-own own.starts a can);
           }
 
-      off-room : (a : ℕ) → loaded_first mapped a ≡ true → (a < room_start now) ⊎ (now.registers.sp % 2 ^ 64 ≤ a)
+      off-room : (a : ℕ) → loaded_first mapped page a ≡ true → (a < room_start now) ⊎ (now.registers.sp % 2 ^ 64 ≤ a)
       off-room a loaded = elim (is-placed a loaded) [
         | inl inside ↦ inl (omega only (inside, is-below, list-above, sp-is, small))
         | inr after ↦ inr (omega only (after, sp-is))
       ]
 
-      is-low : (a : ℕ) → loaded_first mapped a ≡ true → a + 1 < 2 ^ 47
+      is-low : (a : ℕ) → loaded_first mapped page a ≡ true → a + 1 < 2 ^ 47
       is-low a loaded = elim (is-placed a loaded) [
         | inl inside ↦ omega only (inside, is-below, own.starts.dyld_stack)
         | inr after ↦ omega only (after, own.starts.dyld_stack)
@@ -277,7 +274,7 @@ mod _ (own : MacosProgram) where
 
       matches-now : Matches host_first p.bound (first_with own.process.registers own.process.bytes) now
       matches-now =
-          let known : (a : ℕ) → loaded_first mapped a || false ≡ true → loaded_first mapped a ≡ true =
+          let known : (a : ℕ) → loaded_first mapped page a || false ≡ true → loaded_first mapped page a ≡ true =
             λ a is. grind_qf only is in
           let known_writable : (a : ℕ) → written_first mapped a || false ≡ true → written_first mapped a ≡ true =
             λ a is. grind_qf only is in

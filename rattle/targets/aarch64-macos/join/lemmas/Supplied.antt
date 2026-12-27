@@ -7,65 +7,52 @@
 from MacosProcess.Loading use File, Launch, Starts, end_of as segments_end
 from MacosProcess.Process use Process, report_row
 from MacosProcess.Theorem use RunsAs, frame_room_bound, launched, stack_size_at
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use Fits, IsBacked, Place, base_host, build_at, layouts
+from Rattle.arm64_backed.specs.Lemmas.ByArm64 use backed
+from Rattle.arm64_backed.specs.Lemmas.Given use
+    can_start, input_bounds, is-placed, is_runtime, main, needed, reserve,
+    room-fits, runtime
 from Rattle.arm64_linking.specs.Objects use FitsBackend
-from Rattle.arm64_loading.specs.Lemmas.Lists use at_index
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
-from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.arm64_macho_reads.specs.Program use IsLoaded
-from Rattle.assembler.specs.Assembler use Fragment, HasFragment
-from Rattle.link.specs.Link use definitions_of, locals_footprint
+from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.link.specs.Link use definitions_of
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
 from Rattle.macos_hosted.specs.Start use HasCopied
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn as Lists
-from Rattle.macos_join.specs.Lemmas.Backed use Fits, IsBacked, Place, base_host, build_at, layouts
+from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, page-is-low, table_page
 from Rattle.macos_join.specs.Lemmas.Before use with_copy
-from Rattle.macos_join.specs.Lemmas.ByArm64 use backed
 from Rattle.macos_join.specs.Lemmas.FirstMemory use has-memory, is-defined
-from Rattle.macos_join.specs.Lemmas.Following use pieces
+from Rattle.macos_join.specs.Lemmas.Following use backs
 from Rattle.macos_join.specs.Lemmas.Matched use room_first
 from Rattle.macos_join.specs.Lemmas.Prepared use prepares-program
-from Rattle.macos_join.specs.Lemmas.Regions use overhead-covers
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
 from Rattle.macos_join.specs.Lemmas.Running use runs-as-meant
 from Rattle.macos_join.specs.Lemmas.Runs use StandsFor
 from Rattle.macos_join.specs.Lemmas.Tabled use in-front
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
-from Rattle.macos_loaded.specs.Lemmas.Claimed use table_is_low
 from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, mapped_of
 from Rattle.macos_loaded.specs.Lemmas.Started use is_same_image
-from Rattle.object.specs.Object use Definition, Object
 from Rattle.object.specs.Symbol use entry_of
-from Rattle.object.types use LocalsEnd, LocalsStart, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Calls use exit_row, routine_for
-from Rattle.runtime.specs.Inputs use IsInputBounds
-from Rattle.runtime.specs.Object use HasIfWanted, IsRuntime, Provides, wants_clock
+from Rattle.runtime.specs.Object use HasIfWanted, wants_clock
 from Rattle.runtime.specs.Routines use FillsTables
-from Rattle.runtime_routines.specs.Layout use locals_size
-from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, has_fragment, linked_of
-from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn, index_is_in, part_is_in
-from Rattle.runtime_routines.specs.Lemmas.Memory.Locals use needed_size
-from Rattle.static_linking.specs.Lemmas.Locals use locals_fit
-from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
 from Rattle.x64_refinement.specs.Linking use ways_in
 use RattleBehavior.Behavior
 from RattleBehavior.Budget use bytes_for
-from RattleBehavior.Locals use LocalsNeed
 from RattleInstances.Behavior use IsSafe
 from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
 from RattleLemmas.Quantifiers use All
 from RattleMacos.Calls use Row, every_row, listing
-use RattleTables.Table as Tables
-from RattleTarget.Target use page_size
 from RattleThreads.Start use IsPreparedIn, Prepares
 from RattleThreads.Stubs use Stubs
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
-from std.Logic use ◌⊎◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, ◌≡◌
 
 -- ## The calls' routines
 
@@ -73,168 +60,78 @@ one-holds : (P : Row → Type 0) {row : Row} {list : List Row} → Lists row lis
 one-holds _ {row} Lists.here each = each 0 row omega
 one-holds P (Lists.there later) each = one-holds P later λ i default inside. each (suc i) default (omega only inside)
 
--- The two words for being in a list.
-pub listed-back : (one : Definition) (all : List Definition) → IsIn all one → Tables.IsIn one all
-listed-back one all inside = subst (λ own. Tables.IsIn own all) (inside.is_at one) (at_index all inside.index one inside.is_index)
-
--- ## The locals' room
-
--- MIR's need is a byte count, and the linker's room is whole pages. Rounded up, the two are the same.
-rounds-to : (footprint size : ℕ)
-    → footprint ≤ 2 ^ 43
-    → size ≤ footprint + 1
-    → (footprint ≡ 0) ⊎ (footprint < size)
-    → bytes_for ((footprint / page_size + 1) * page_size) ≡ bytes_for size
-rounds-to footprint size small most enough = grind_qf only (small, most, enough)
-
 is-low-stack : (launch : Launch) (default : ℕ) → stack_size_at launch default ≤ 2 ^ 46
 is-low-stack launch default = grind_qf
-
--- The theorem's configuration has room for the locals, the reserve and the first call's 16 bytes.
-room-fits : (own : MacosProgram) (given : Behavior.Source) (size : ℕ)
-    → size ≤ locals_footprint (definitions_of own.objects) + 1
-    → (locals_footprint (definitions_of own.objects) ≡ 0) ⊎ (locals_footprint (definitions_of own.objects) < size)
-    → reserved_stack given.program < 2 ^ 31
-    → given.config.thread_overhead ≡ reserved_stack given.program + 16
-    → Fits (launched own.launch size given) (mapped_of own)
-room-fits own given size most enough is_low counts =
-    let mapped = mapped_of own in
-    let footprint = locals_footprint (definitions_of own.objects) in
-    let reserve = reserved_stack given.program in
-    let locals = locals_size (linked_of mapped) in
-    let start = mapped.program.offset (Symbols.Marker LocalsStart) in
-    let end = mapped.program.offset (Symbols.Marker LocalsEnd) in
-    let is_size : locals ≡ end - start = omega in
-    let whole : locals ≡ (footprint / page_size + 1) * page_size =
-      omega only (is_size, mapped.program.locals_are_tight) in
-    let small : locals < 2 ^ 43 = omega only (is_size, mapped.program.is_small) in
-    let same : bytes_for locals ≡ bytes_for size =
-      ap bytes_for whole ∙ rounds-to footprint size (omega only (whole, small)) most enough in
-    record {
-      covers = omega only (overhead-covers own.launch locals reserve given.config counts (is_low, small), same);
-      is_small = (is-low-stack own.launch given.config.stack_size, omega only (small, is_low));
-      table_is_low = (table_is_low own).1;
-    }
 
 -- ## All of it
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes) where
-  abbrev pub objects : List Object
-  objects = it.objects
-
-  abbrev pub reserve : ℕ
-  reserve = reserved_stack given.program
-
-  abbrev pub main : Symbol
-  main = entry_of it.program.by_thunk it.program.main
-
-  abbrev pub runtime : Object
-  runtime = it.program.has_runtime.0
-
-  abbrev pub is_runtime : IsRuntime it.program.wanted main given.config reserve runtime
-  is_runtime = it.program.has_runtime.2
-
   abbrev pub has_clock : Bool
   has_clock = wants_clock it.program.wanted
 
   abbrev pub Fills : Fragment
-  Fills = FillsTables is_runtime.ids (holes_of (definitions_of objects))
+  Fills = FillsTables (is_runtime it).ids (holes_of (definitions_of it.objects))
 
-  pub linked-item : (index : ℕ) (one : Definition)
-      → index < length runtime.definitions
-      → get_or runtime.definitions index one ≡ one
-      → IsIn (definitions_of objects) one
-  linked-item index one is_index is_one =
-      part_is_in (λ (object : Object). object.definitions) objects (listed runtime objects it.program.has_runtime.1)
-        (subst (IsIn runtime.definitions) is_one (index_is_in runtime.definitions index one is_index))
-
-  -- The start's code and its proof take the tables' size from the same place.
-  abbrev pub can_start : CanStart objects
-  can_start =
-      let (index, settings, inside, is_there, is_settings) = is_runtime.settings in
-      record {
-        can_link = it.can_start.can_link;
-        tables = is_runtime.tables;
-        has_room = is_runtime.has_page;
-        settings = settings;
-        has_settings =
-            (listed-back settings (definitions_of objects) (linked-item index settings inside is_there), is_settings.0,
-              is_settings.1);
-      }
-
-  abbrev pub input_bounds : (one : Definition) × IsIn (definitions_of objects) one × IsInputBounds one
-  input_bounds =
-      let (index, one, inside, is_there, holds) = is_runtime.input_bounds in
-      (one, linked-item index one inside is_there, holds)
-
-  -- A routine of the runtime's object is in the program at its symbol's address.
-  has-routine : (mapped : Mapped) → mapped.objects ≡ objects
-      → {name : Runtime} {Code : Fragment}
-      → Provides runtime name Code
-      → HasFragment (linked_of mapped) ((linked_of mapped).address (Symbols.Runtime name)) Code
-  has-routine mapped same provides =
-      has_fragment mapped
-        (subst (λ all. IsIn all runtime) (sym same) (listed runtime objects it.program.has_runtime.1))
-        provides
-
-  pub routines : (mapped : Mapped) → mapped.objects ≡ objects
-      → HasRoutines (linked_of mapped) it.program.wanted has_clock main given.config.stack_size is_runtime.tables reserve Fills
+  pub routines : (mapped : Mapped) → mapped.objects ≡ it.objects
+      → HasRoutines (linked_of mapped) it.program.wanted has_clock (main it) given.config.stack_size (is_runtime it).tables
+          (reserve it) Fills
   routines mapped same =
-      let Holds = λ (row : Row). HasIfWanted it.program.wanted runtime.definitions (routine_for row) in
+      let Holds = λ (row : Row). HasIfWanted it.program.wanted (runtime it).definitions (routine_for row) in
       subst
         (λ holes.
-          HasRoutines (linked_of mapped) it.program.wanted has_clock main given.config.stack_size is_runtime.tables reserve
-            (FillsTables is_runtime.ids holes))
+          HasRoutines (linked_of mapped) it.program.wanted has_clock (main it) given.config.stack_size (is_runtime it).tables
+            (reserve it) (FillsTables (is_runtime it).ids holes))
         it.program.has_holes (record {
-          is_small = is_runtime.reserve_fits;
-          start = has-routine mapped same is_runtime.start;
-          overflow = has-routine mapped same is_runtime.overflow;
-          panic = has-routine mapped same is_runtime.panic;
-          map = has-routine mapped same is_runtime.map;
-          unmap = has-routine mapped same is_runtime.unmap;
-          remap = has-routine mapped same is_runtime.remap;
-          wait = has-routine mapped same is_runtime.wait;
-          wake = has-routine mapped same is_runtime.wake;
-          report = λ wanted. has-routine mapped same (is_runtime.report wanted);
+          is_small = (is_runtime it).reserve_fits;
+          start = is-placed it mapped same _ _ (is_runtime it).start;
+          overflow = is-placed it mapped same _ _ (is_runtime it).overflow;
+          panic = is-placed it mapped same _ _ (is_runtime it).panic;
+          map = is-placed it mapped same _ _ (is_runtime it).map;
+          unmap = is-placed it mapped same _ _ (is_runtime it).unmap;
+          remap = is-placed it mapped same _ _ (is_runtime it).remap;
+          wait = is-placed it mapped same _ _ (is_runtime it).wait;
+          wake = is-placed it mapped same _ _ (is_runtime it).wake;
+          report = λ wanted. is-placed it mapped same _ _ ((is_runtime it).report wanted);
           -- `exit`'s row comes after all others.
-          exit = λ wanted. has-routine mapped same (is_runtime.calls (length every_row) report_row omega wanted);
+          exit = λ wanted. is-placed it mapped same _ _ ((is_runtime it).calls (length every_row) report_row omega wanted);
           calls = λ row is_in wanted.
-              has-routine mapped same (
-                one-holds Holds (in-front [ exit_row ] (in-front listing is_in)) is_runtime.calls wanted);
+              is-placed it mapped same _ _ (
+                one-holds Holds (in-front [ exit_row ] (in-front listing is_in)) (is_runtime it).calls wanted);
         })
 
-  -- The size of the locals that the theorem about the file names.
-  abbrev pub needed : (size : ℕ) × LocalsNeed given.program.declarations size
-      × (size ≤ locals_footprint (definitions_of objects) + 1)
-      × ((locals_footprint (definitions_of objects) ≡ 0) ⊎ (locals_footprint (definitions_of objects) < size))
-  needed =
-      let can_link = it.can_start.can_link in
-      needed_size given.program.declarations (definitions_of objects) can_link.can_lay_out.are_distinct
-        (locals_fit given.program objects can_link it.program.code.thread_local it.program.locals)
-
   abbrev pub source_at : Launch → Behavior.Source
-  source_at launch = launched launch needed.0 given
+  source_at launch = launched launch (needed it).0 given
 
   mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
-      (loaded : IsLoaded objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide)) where
+      (loaded : IsLoaded it.objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide)) where
     abbrev pub Copy : Process → Type 0
     Copy q = HasCopied launch.arguments launch.environment p q
 
     abbrev pub copied_program : (q : Process) → Copy q → MacosProgram
-    copied_program q copied = with_copy starts loaded can_start input_bounds instances q copied
+    copied_program q copied = with_copy starts loaded (can_start it) (input_bounds it) instances q copied
 
-    abbrev pub backed_there : (q : Process) (copied : Copy q) → IsBacked (source_at launch) (mapped_of (copied_program q copied))
+    abbrev pub backed_there : (q : Process) (copied : Copy q)
+        → IsBacked (macos no_pieces) (source_at launch) (mapped_of (copied_program q copied))
     backed_there q copied =
         let own = copied_program q copied in
         let fits : FitsBackend (source_at launch) =
           record { is_for_x86 = it.fits.is_for_x86; depth_fits = it.fits.depth_fits } in
-        backed (is_same_image own) (source_at launch) it.program.choices it.program.code fits it.program.foreign it.has_copies
-          it.program.fits.has_calls
+        backed (macos no_pieces) (is_same_image own) (source_at launch) it.program.choices it.program.code fits
+          it.program.foreign it.has_copies it.program.fits.has_calls
 
     abbrev pub routines_there : (q : Process) (copied : Copy q)
-        → HasRoutines (linked_of (mapped_of (copied_program q copied))) it.program.wanted has_clock main given.config.stack_size
-            is_runtime.tables reserve Fills
+        → HasRoutines (linked_of (mapped_of (copied_program q copied))) it.program.wanted has_clock (main it)
+            given.config.stack_size (is_runtime it).tables (reserve it) Fills
     routines_there q copied = routines (mapped_of (copied_program q copied)) refl
+
+    fits-there : (q : Process) (copied : Copy q)
+        → Fits (source_at launch) (mapped_of (copied_program q copied)) (table_page (mapped_of (copied_program q copied)))
+    fits-there q copied =
+        let own = copied_program q copied in
+        let size = needed it in
+        room-fits (source_at launch) (mapped_of own) (table_page (mapped_of own)) size.0 size.2 size.3
+          (is_runtime it).reserve_fits (ap (λ (n : ℕ). bytes_for n + bytes_for size.0) (is_runtime it).counts_reserve)
+          (is-low-stack launch given.config.stack_size) (page-is-low own)
 
     -- The runtime calls `main` itself, or its thunk if its body is another's.
     entry : (by_thunk : Bool) → (by_thunk ≡ true → it.program.choices.tables.has_thunk it.program.main ≡ true)
@@ -249,11 +146,11 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     Prepared q copied =
         let own = copied_program q copied in
         let limit = own.first.stack_limit.0 in
-        let host =
-          base_host (backed_there q copied) (pieces own (backed_there q copied) (routines_there q copied)) limit (room_first own) in
+        let page = table_page (mapped_of own) in
+        let there = backs own (backed_there q copied) (routines_there q copied) in
+        let host = base_host there page limit (room_first own) in
         Prepares host
-          (IsPreparedIn host
-            (layouts (backed_there q copied) (pieces own (backed_there q copied) (routines_there q copied)) limit (room_first own)))
+          (IsPreparedIn host (layouts there page limit (room_first own)))
           none (record { registers = own.process.registers; bytes = own.process.bytes })
 
     is-prepared : (are_bytes : (i : ℕ) → get_or bytes i 0 < 256) → IsSafe (declaring (source_at launch) instances)
@@ -267,14 +164,15 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
         let fills =
           subst
             (HoldsFills given.program it.program.choices.tables.needs it.program.choices.tables.has_globals
-              it.program.statics.compiled is_runtime.ids)
+              it.program.statics.compiled (is_runtime it).ids)
             it.program.has_holes it.program.fills in
         let (way, is_way) = entry it.program.by_thunk it.program.has_entry in
         prepares-program own source it.program.choices it.program.code fits it.program.statics fills (backed_there q copied)
           (record { same_tables = λ _ _. refl; same_image = λ _ _. refl })
           (routines_there q copied) is_at refl refl
-          (room-fits own given needed.0 needed.2 needed.3 is_runtime.reserve_fits is_runtime.counts_reserve)
-          (is-defined it.program can_start it.is_laid_out are_bytes input_bounds instances launch starts.strings_fit needed.0 safe)
+          (fits-there q copied)
+          (is-defined it.program (can_start it) it.is_laid_out are_bytes (input_bounds it) instances launch
+            starts.strings_fit (needed it).0 safe)
           way it.program.main it.program.has_main is_way
 
   -- Wherever macOS puts the program, the runtime its copy and the start the tables, the routines that MIR calls do what it
@@ -282,33 +180,33 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   abbrev pub RoutinesDo : (file : File) → Type 0
   RoutinesDo file =
       (launch : Launch) (frame_room : ℕ) (p : Process) (starts : Starts file launch frame_room p)
-      (loaded : IsLoaded objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide))
+      (loaded : IsLoaded it.objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide))
       (q : Process) (copied : HasCopied launch.arguments launch.environment p q)
       → q.registers.pc ≡ (routines_there starts loaded q copied).start.meets.rest.middle
       → let own = copied_program starts loaded q copied in
-        let backs = backed_there starts loaded q copied in
-        let served = pieces own backs (routines_there starts loaded q copied) in
-        (place : Place backs served own.first.stack_limit.0 (room_first own))
-        → Stubs (build_at backs served own.first.stack_limit.0 (room_first own) place)
+        let page = table_page (mapped_of own) in
+        let there = backs own (backed_there starts loaded q copied) (routines_there starts loaded q copied) in
+        (place : Place there page own.first.stack_limit.0 (room_first own))
+        → Stubs (build_at there page own.first.stack_limit.0 (room_first own) place)
 
   mod _ (are_bytes : (i : ℕ) → get_or bytes i 0 < 256) {file : File} (does : RoutinesDo file) where
     pub runs-when-launched : {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
-        → IsLoaded objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide)
+        → IsLoaded it.objects p (2 ^ 32 + starts.slide) (segments_end starts.executable.segments + starts.slide)
         → frame_room ≤ frame_room_bound
         → {old : Behavior.Source}
         → StandsFor (declaring (source_at launch) instances) old
         → (may_hang : Behavior.HangingCalls)
         → RunsAs old may_hang p
     runs-when-launched {launch} starts loaded is_small stands may_hang =
-        runs-as-meant starts loaded can_start input_bounds instances (source_at launch) it.program.wanted has_clock main
-          given.config.stack_size is_runtime.tables reserve Fills
+        runs-as-meant starts loaded (can_start it) (input_bounds it) instances (source_at launch) it.program.wanted
+          has_clock (main it) given.config.stack_size (is_runtime it).tables (reserve it) Fills
           (record {
             routines = routines;
             backed = backed_there starts loaded;
-            fits = λ q copied.
-                room-fits (copied_program starts loaded q copied) given needed.0 needed.2 needed.3 is_runtime.reserve_fits
-                  is_runtime.counts_reserve;
-            memory = has-memory it.program can_start it.is_laid_out are_bytes input_bounds instances launch starts.strings_fit needed.0;
+            fits = fits-there starts loaded;
+            memory =
+                has-memory it.program (can_start it) it.is_laid_out are_bytes (input_bounds it) instances launch
+                  starts.strings_fit (needed it).0;
             does = λ q copied is_at. record {
               stubs = does _ _ _ starts loaded q copied is_at;
               prepares = is-prepared starts loaded are_bytes stands.is_safe q copied is_at;

@@ -39,7 +39,6 @@ pub mod Knowing
 pub mod Launching
 pub mod Tabled
 pub mod Routines
-pub mod Regions
 pub mod Refusals
 pub mod Calling
 pub mod Owing
@@ -50,10 +49,8 @@ pub mod Claims
 pub mod Dispatch
 pub mod First
 pub mod TooLong
-pub mod SameCode
 pub mod Segments
 pub mod Backed
-pub mod ByArm64
 pub mod Matched
 pub mod Bound
 pub mod Length

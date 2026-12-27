@@ -11,15 +11,18 @@ from Arm64.State use Registers
 from MacosProcess.Process use Callee
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use interface_at, regions-are
+from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at, code-image-has, code_image
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.base.specs.Item use item_id
 from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
-from Rattle.macos_join.specs.Lemmas.AtPlace use has-regions, interface_at, supplied
-from Rattle.macos_join.specs.Lemmas.Backed use IsBacked, Place, build_at, code-image-has, code_image
+from Rattle.macos_join.specs.Lemmas.AtPlace use supplied
+from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, on, table_page
 from Rattle.macos_join.specs.Lemmas.Following use functions, row-functions
 from Rattle.macos_join.specs.Lemmas.Matched use room_first
 from Rattle.macos_join.specs.Lemmas.Naming use AsksOnlyServed, starts-no-thread
@@ -63,15 +66,15 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked source mapped) (stack_limit : ℕ) (room : Range)
-    {bound : (address : ℕ) → Option Callee} {wanted : ℕ → Bool} {has_clock : Bool} {main : Symbol} {stack tables : ℕ}
-    {Fills : Fragment}
+mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_pieces) source mapped)
+    (stack_limit : ℕ) (room : Range) {bound : (address : ℕ) → Option Callee} {wanted : ℕ → Bool} {has_clock : Bool}
+    {main : Symbol} {stack tables : ℕ} {Fills : Fragment}
     (routines : HasRoutines (linked_of mapped) wanted has_clock main stack tables (reserved_stack source.program) Fills)
     (has_functions :
-        HasFunctions (code_image mapped (symbol_in backed.interface)) bound
+        HasFunctions (code_image mapped (table_page mapped) (symbol_in backed.interface)) bound
           ((linked_of mapped).address (Symbols.Marker LocalsEnd)))
     (has_row_functions :
-        HasRowFunctions (code_image mapped (symbol_in backed.interface)) bound
+        HasRowFunctions (code_image mapped (table_page mapped) (symbol_in backed.interface)) bound
           ((linked_of mapped).address (Symbols.Marker LocalsEnd)))
     (names : AsksOnlyServed source.program.functions)
     (has_no_foreign : source.program.foreign ≡ no_foreign_code)
@@ -79,28 +82,33 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked source map
   abbrev linked : Linked
   linked = linked_of mapped
 
+  abbrev has_code : HasCode (code_image mapped (table_page mapped) (symbol_in backed.interface)) linked
+  has_code = code-image-has mapped (table_page mapped) (symbol_in backed.interface)
+
   abbrev pieces : Pieces
-  pieces =
-      program_pieces routines (code-image-has mapped (symbol_in backed.interface)) has_functions has_row_functions room
+  pieces = program_pieces routines has_code has_functions has_row_functions room
 
-  there : ArePieces routines (code-image-has mapped (symbol_in backed.interface)) has_functions has_row_functions room
-  there = are-pieces routines (code-image-has mapped (symbol_in backed.interface)) has_functions has_row_functions room
+  there : ArePieces routines has_code has_functions has_row_functions room
+  there = are-pieces routines has_code has_functions has_row_functions room
 
-  mod _ (place : Place backed pieces stack_limit room) where
+  abbrev backs : IsBacked (macos pieces) source mapped
+  backs = on pieces backed
+
+  mod _ (place : Place backs (table_page mapped) stack_limit room) where
     abbrev interface : Interface
-    interface = interface_at backed pieces stack_limit room place
+    interface = interface_at backs (table_page mapped) stack_limit room place
 
     abbrev build : Build (processor_of arm64_program (abi_for arm64_program interface))
-    build = build_at backed pieces stack_limit room place
+    build = build_at backs (table_page mapped) stack_limit room place
 
     abbrev gives : Supplied arm64_program interface linked build
-    gives = supplied backed pieces stack_limit room place there.knows
+    gives = supplied backs stack_limit room place there.knows
 
     has-kernel : build.host.kernel ≡ macos_kernel pieces
     has-kernel = refl
 
     regions : HasRegions linked build
-    regions = has-regions backed pieces stack_limit room place routines.is_small
+    regions = regions-are backs (table_page mapped) stack_limit room place routines.is_small
 
     is-symbol : (name : String)
         → symbol_in interface (Routine.system_call name) ≡ some (Symbols.Runtime (call_named (codes name)))

@@ -9,6 +9,12 @@ from Arm64.State use Registers
 from MacosProcess.Theorem use largest_stack, stack_size_at
 from Prim use grind_qf, omega
 from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    Fits, IsBacked, IsClaimed, Place, base_abi, base_host, build_at, cached, claimed_pages, code-image-has, code_image,
+    host_at, image-cases, is-host, layouts, least_size, loaded_first, written_first
+use Rattle.arm64_backed.specs.Lemmas.OfArm64 as OfArm64
+from Rattle.arm64_backed.specs.Lemmas.Regions use region_size_for
+from Rattle.arm64_backed.specs.Lemmas.SameCode use same-word
 from Rattle.arm64_linking.specs.Lemmas.Tables use image_in, setting_at, symbols_in
 use Rattle.arm64_linking.specs.Mapped as Layout
 from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode
@@ -28,9 +34,7 @@ from Rattle.macos_hosted.specs.Kernel use Claim, Pieces
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
 from Rattle.macos_hosted.specs.Services use Block
 from Rattle.macos_hosted.specs.Start use stack_start
-from Rattle.macos_join.specs.Lemmas.Backed use
-    Fits, IsBacked, IsClaimed, Place, base_abi, base_host, build_at, cached, claimed_pages, code-image-has, code_image,
-    host_at, image-cases, is-host, layouts, least_size, loaded_first, written_first
+from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, table_page
 use Rattle.macos_join.specs.Lemmas.Following as Following
 from Rattle.macos_join.specs.Lemmas.Launching use CallsMainBy, claim-ends
 from Rattle.macos_join.specs.Lemmas.MakingTables use makes_tables
@@ -38,13 +42,10 @@ from Rattle.macos_join.specs.Lemmas.Matched use first-holds, first-is-fixed, roo
 from Rattle.macos_join.specs.Lemmas.Placing use IsAsked, IsBlockOf
 use Rattle.macos_join.specs.Lemmas.Preparing as Preparing
 from Rattle.macos_join.specs.Lemmas.Preparing use is-cut, picked_size
-from Rattle.macos_join.specs.Lemmas.Regions use region_size_for
 from Rattle.macos_join.specs.Lemmas.Relation use program_chip
 use Rattle.macos_join.specs.Lemmas.Routines as Routines
 from Rattle.macos_join.specs.Lemmas.Routines use CallThere, HasRoutines, at_of, spot_of
-from Rattle.macos_join.specs.Lemmas.SameCode use same-word
 from Rattle.macos_join.specs.Lemmas.Serving use Knows, Own, macos_has_kernel
-use Rattle.macos_loaded.specs.Lemmas.OfArm64 as OfArm64
 use Rattle.macos_loaded.specs.Lemmas.Claimed as Claimed
 from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, mapped_of, stack_is_beyond
@@ -170,7 +171,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
     (statics : HoldsStatics source.program (items (mapped_of own))) {ids : List ℕ}
     (fills : HoldsFills source.program choices.tables.needs choices.tables.has_globals statics.compiled
       ids (holes_of (items (mapped_of own))))
-    (backed : IsBacked source (mapped_of own)) where
+    (backed : IsBacked (macos no_pieces) source (mapped_of own)) where
   abbrev mapped : Mapped
   mapped = mapped_of own
 
@@ -183,7 +184,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
   abbrev cached_at : (space : Space) → IsSpace mapped space → Cached
   cached_at space is_space = (backed.interface.Tables, backed.cache space is_space)
 
-  -- **`backed` is ARM64's.** For the instance in `ByArm64`, both of these are `refl`.
+  -- **`backed` is ARM64's.** For `arm64_backed`'s own instance, both of these are `refl`.
   pub record IsOurs : Type 1 where
     pub same_tables : (space : Space) (is_space : IsSpace mapped space)
         → cached_at space is_space ≡ (Tables, cache_of (linking space is_space))
@@ -207,11 +208,14 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
   abbrev reserve : ℕ
   reserve = reserved_stack source.program
 
+  abbrev page : Range
+  page = table_page mapped
+
   abbrev symbol_for : Routine → Option Symbol
   symbol_for = symbol_in backed.interface
 
   abbrev image : Image
-  image = code_image mapped symbol_for
+  image = code_image mapped page symbol_for
 
   -- The image, then the table of macOS's functions, then dyld's stack.
   is-apart : (image_end mapped + 16384 ≤ probe) × (probe ≤ top - 16) × (top ≤ own.copied.list)
@@ -221,7 +225,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       → (in_range mapped.also_written a ≡ false) × (a < probe)
   below-stack a below = (grind_qf only (below, is-apart), omega only (below, is-apart))
 
-  file-loaded : (a : ℕ) → is_from_file mapped a ≡ true → loaded_first mapped a ≡ true
+  file-loaded : (a : ℕ) → is_from_file mapped a ≡ true → loaded_first mapped page a ≡ true
   file-loaded a found = grind_qf only (found, below-stack a (omega only (file_is_below mapped a found)))
 
   item-written : (a : ℕ)
@@ -257,7 +261,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
 
   -- Where the image has a byte, macOS's loader put it, and the start doesn't change it.
   image-placed : (a x : ℕ) → image.bytes a ≡ some x → a < image_end mapped + 16384
-  image-placed a x found = elim (image-cases mapped a x found) [
+  image-placed a x found = elim (image-cases mapped page a x found) [
     | inl (inside, _) ↦
         grind_qf only (inside, own.loaded.image.has_text.is_in_range, own.loaded.image.has_bounds.has_locals)
     | inr (inside, _) ↦ grind_qf only inside
@@ -269,7 +273,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       (is_at : own.process.registers.pc ≡ routines.start.meets.rest.middle)
       (config : source.config.stack_size ≡ stack_size_at own.launch default)
       (has_inputs : source.config.inputs ≡ some mapped.inputs)
-      (allows : Fits source mapped)
+      (allows : Fits source mapped page)
       (is_sound : (placement : StaticPlacement source.program.declarations.target)
         → ¬ (initial_memory (Behavior.as_loaded source.config source.program) placement ≡ undefined))
       (way : ℕ) (id : FunctionId)
@@ -281,29 +285,32 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
     abbrev pieces : Pieces
     pieces = Following.pieces own backed routines
 
-    abbrev there : Routines.ArePieces routines (code-image-has mapped symbol_for)
+    abbrev backs : IsBacked (macos pieces) source mapped
+    backs = Following.backs own backed routines
+
+    abbrev there : Routines.ArePieces routines (code-image-has mapped page symbol_for)
         (Following.functions own backed) (Following.row-functions own backed) room
     there =
-        Routines.are-pieces routines (code-image-has mapped symbol_for) (Following.functions own backed)
+        Routines.are-pieces routines (code-image-has mapped page symbol_for) (Following.functions own backed)
           (Following.row-functions own backed) room
 
     abbrev the_claim : Claim
     the_claim =
-        Routines.the_claim routines (code-image-has mapped symbol_for) (Following.functions own backed)
+        Routines.the_claim routines (code-image-has mapped page symbol_for) (Following.functions own backed)
           (Following.row-functions own backed) room
 
     abbrev at : Placement
     at = at_of (spot_of routines.start)
 
-    abbrev host : Host (processor_of program_chip (base_abi backed pieces limit room))
-    host = base_host backed pieces limit room
+    abbrev host : Host (processor_of program_chip (base_abi backs page limit room))
+    host = base_host backs page limit room
 
     abbrev tables_at : ℕ
     tables_at = end_of (slots_range mapped)
 
     abbrev Placed : Type 0
     Placed =
-        Preparing.Placed pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+        Preparing.Placed pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
           own.can_start.tables reserve the_claim tables_at probe top
 
     abbrev space_in : Placed → Space
@@ -317,11 +324,11 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
 
     abbrev first_stack : Stack
     first_stack =
-        Preparing.first_stack pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+        Preparing.first_stack pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
           own.can_start.tables reserve the_claim tables_at probe top
 
     abbrev Then : Range → Cpu arm64_program.Registers → Type 0
-    Then = IsPreparedIn host (layouts backed pieces limit room)
+    Then = IsPreparedIn host (layouts backs page limit room)
 
     abbrev first : Registers
     first = own.process.registers
@@ -334,13 +341,13 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
     program = routines.start.meets.rest.rest.rest
 
     can-prepare :
-        Preparing.CanPrepare pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+        Preparing.CanPrepare pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
           own.can_start.tables reserve the_claim tables_at probe top first own.process.bytes
     can-prepare = record {
-      has_code = code-image-has mapped symbol_for;
+      has_code = code-image-has mapped page symbol_for;
       knows = there.knows;
-      holds_image = (own.copied.holds_bytes, first-holds own {abi = base_abi backed pieces limit room} symbol_for pieces);
-      image_is_fixed = first-is-fixed own {abi = base_abi backed pieces limit room} symbol_for pieces;
+      holds_image = (own.copied.holds_bytes, first-holds own {abi = base_abi backs page limit room} symbol_for pieces);
+      image_is_fixed = first-is-fixed own {abi = base_abi backs page limit room} symbol_for pieces;
       may_read = record {
         each = λ a above below. written-loaded own a (settings-written.each a above below);
         is_low = settings-written.is_low;
@@ -357,7 +364,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       to = routines.start.to;
       code = subst⁻¹
           (λ pc.
-            Preparing.PreparesBy pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+            Preparing.PreparesBy pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
               own.can_start.tables reserve the_claim tables_at probe top program.label at pc routines.start.to)
           is_at
           (record {
@@ -369,7 +376,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
               rest = record {
                 middle = program.code.rest.middle;
                 first = (there.start.claim,
-                  claim-ends {at = at} (code-image-has mapped symbol_for) (Following.functions own backed)
+                  claim-ends {at = at} (code-image-has mapped page symbol_for) (Following.functions own backed)
                     {has_clock = has_clock} {main = main} {stack = default} {tables = own.can_start.tables} {reserve = reserve}
                     {Fills = Fills} program routines.is_small room);
                 rest = record {
@@ -387,7 +394,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       has_probe = own.copied.has_stack;
       entries = all_entries mapped;
       listed = λ ram same.
-          has_entries_for mapped (loaded_first mapped) (written_first mapped)
+          has_entries_for mapped (loaded_first mapped page) (written_first mapped)
             (λ a inside. file-loaded a (grind_qf only inside)) item-written ram
             λ a inside.
               let no_setting : ¬ (in_range (settings_range mapped) a ≡ true) = λ also.
@@ -400,7 +407,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
 
     -- ## The place
 
-    is-claimed : (placed : Placed) → IsClaimed source mapped (space_in placed)
+    is-claimed : (placed : Placed) → IsClaimed source mapped 16 (space_in placed)
     is-claimed placed =
         let size = picked_size limit default in
         let cut = is-cut limit default in
@@ -414,18 +421,19 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
                 (subst (λ (asked : ℕ). size ≤ cond (leb asked largest_stack) asked (min default largest_stack)) same
                   (size-fits limit default));
           has_room = (Claimed.has_room own size placed.told placed.on_stack reserve placed.leaves cut bytes).0;
-          ends = (omega only placed.leaves, refl);
+          ends = (omega only placed.leaves, omega, omega);
+          is_all = λ a later. grind_qf only (later, placed.leaves);
         }
 
-    abbrev place_of : Placed → Place backed pieces limit room
+    abbrev place_of : Placed → Place backs page limit room
     place_of placed = (space_in placed, is-claimed placed)
 
-    same-pages : (placed : Placed) → claimed_pages backed pieces limit room (place_of placed) ≡ pages
+    same-pages : (placed : Placed) → claimed_pages backs page limit room (place_of placed) ≡ pages
     same-pages placed = ap (range (probe + 16384)) (omega only placed.leaves)
 
     abbrev Made : (space : Space) → (ram : (address : ℕ) → ℕ) → Type 0
     Made space ram =
-        (claimed : IsClaimed source mapped space)
+        (claimed : IsClaimed source mapped 16 space)
         × HasMade mapped source symbol_for space (cached_at space claimed.is_space) ram
 
     -- ## The tables
@@ -443,14 +451,14 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       abbrev build_host :
           Host
             (processor_of program_chip
-              (abi_for program_chip (cached source mapped backed.interface (backed.cache space is_space))))
-      build_host = host_at backed pieces limit room (place_of placed)
+              (abi_for program_chip (cached backed.interface (backed.cache space is_space))))
+      build_host = host_at backs page limit room (place_of placed)
 
       abbrev region_size : (asked : ℕ) → ℕ
       region_size = region_size_for space.stack_size (least_size source mapped)
 
       host-is : IsHostOf mapped space symbol_for build_host
-      host-is = is-host backed pieces limit room allows (place_of placed)
+      host-is = is-host backs page limit room allows (place_of placed)
 
       own-is-part : IsPartOf (image_of mapped space symbol_for) (image_in choices own_arm64)
       own-is-part =
@@ -483,14 +491,14 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
       unfolding bind
       can-run = record {
         same_code =
-            subst (λ (it : Image). HasSameCode (processor_of program_chip (base_abi backed pieces limit room)) host.image it)
+            subst (λ (it : Image). HasSameCode (processor_of program_chip (base_abi backs page limit room)) host.image it)
               (ours.same_image space is_space)
-              ((layouts backed pieces limit room).has_same_code (place_of placed));
+              ((layouts backs page limit room).has_same_code (place_of placed));
         overflows = λ registers is_there.
             let same : (linked_of mapped).address (Symbols.Runtime Runtime.Overflow) ≡ registers.pc =
               sym (OfArm64.same_address (is_same_image own) (Symbols.Runtime Runtime.Overflow))
               ∙ some-injective _ _ is_there in
-            (macos_has_kernel {abi = base_abi backed pieces limit room} pieces there.knows).overflows registers (sym same);
+            (macos_has_kernel {abi = base_abi backs page limit room} pieces there.knows).overflows registers (sym same);
         has_image = λ a found. file-loaded a (image-in-file a found);
         has_cache = λ a inside.
             let (from_file, written) = cache-in-file a inside in (file-loaded a from_file, written);
@@ -502,7 +510,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
           → (host.is_loaded a ≡ true) × (may_be_written mapped a ≡ false) × (in_range space.stack a ≡ false)
       is-fixed a n found =
           let below = below-stack a (image-placed a n found) in
-          let rights = first-is-fixed own {abi = base_abi backed pieces limit room} symbol_for pieces a n found in
+          let rights = first-is-fixed own {abi = base_abi backs page limit room} symbol_for pieces a n found in
           (rights.0, grind_qf only (rights.1, below.0), grind_qf only below.1)
 
       is-beside : (a : ℕ) → in_range beside a ≡ true
@@ -559,7 +567,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
           → Fills at from to
           → IsOnStack (linked_of mapped) first_stack s
           → HoldsImage image s.bytes
-          → Preparing.IsReady pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+          → Preparing.IsReady pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
               own.can_start.tables reserve the_claim tables_at probe top can-prepare placed s.bytes
           → ((t : Core)
             → IsOnStack (linked_of mapped) first_stack t
@@ -573,7 +581,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
             host-is (ours.same_image space is_space) can-run Then is-fixed
             (λ a inside. grind_qf only (inside, placed.leaves))
             (λ a inside. grind_qf only (inside, placed.leaves)) beside is-beside first_stack (refl, refl, refl) at refl
-            (code-image-has mapped symbol_for) from to s there on_stack has_image
+            (code-image-has mapped page symbol_for) from to s there on_stack has_image
             (λ a outside. ready a outside ∙ is-prepared-ram a)
             λ t still_on still_image it.
               let has : HasMade mapped source symbol_for space (Tables, cache_of (linking space is_space)) t.bytes = record {
@@ -600,10 +608,10 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
           → Made space now
           → Then pages (record { registers = registers; bytes = now })
       is-prepared registers now to calls on_stack has_image (claimed, made) =
-          let place : Place backed pieces limit room = (space, claimed) in
+          let place : Place backs page limit room = (space, claimed) in
           let cache = backed.cache space claimed.is_space in
-          let interface = cached source mapped backed.interface cache in
-          let build = build_at backed pieces limit room place in
+          let interface = cached backed.interface cache in
+          let build = build_at backs page limit room place in
           let linked = linked_of mapped in
           let region = main_region linked space in
           let held = made.has_statics in
@@ -617,12 +625,12 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
               (subst
                 (λ (statics : List Static). ¬ (initial_memory (holding source.program statics) held.placement ≡ undefined))
                 same_statics (is_sound held.placement)) in
-          let is_host = is-host backed pieces limit room allows place in
+          let is_host = is-host backs page limit room allows place in
           let loaded =
             is_loaded mapped space symbol_for build.host build.region_size source is_host claimed.is_space
               (claimed.has_room, grind_qf only claimed.ends) memory made.tables made.is_finished
               (λ a inside. made.has_cache a (sym (is_host.has_image.same_cache a) ∙ inside)) tt is_first in
-          let same = (layouts backed pieces limit room).has_same_code place in
+          let same = (layouts backs page limit room).has_same_code place in
           let knows : Knows build.host.image linked pieces =
             knows-there same.bytes (backed.same_range space claimed.is_space) there.knows in
           let kernel =
@@ -632,7 +640,7 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
             image = build.host.image;
             at = at;
             has_code = λ a n found.
-                let in_image = code-image-has mapped symbol_for a n found in
+                let in_image = code-image-has mapped page symbol_for a n found in
                 grind_qf only (in_image, ap (λ (bytes : (address : ℕ) → Option ℕ). bytes a) same.bytes,
                   ap (λ (part : Range). in_range part a) (backed.same_range space claimed.is_space));
           } in
@@ -659,8 +667,8 @@ mod _ (own : MacosProgram) (source : Behavior.Source) (choices : Choices)
 
     -- **The start prepares the program.** This is what `RuntimeDoes.prepares` asks for.
     pub prepares-program :
-        Prepares (base_host backed pieces limit room) (IsPreparedIn host (layouts backed pieces limit room)) none
+        Prepares (base_host backs page limit room) (IsPreparedIn host (layouts backs page limit room)) none
           (record { registers = own.process.registers; bytes = own.process.bytes })
     prepares-program =
-        Preparing.prepares pieces image (loaded_first mapped) (written_first mapped) limit room at main Fills default
+        Preparing.prepares pieces image (loaded_first mapped page) (written_first mapped) limit room at main Fills default
           own.can_start.tables reserve the_claim tables_at probe top can-prepare Then Made fills-tables is-prepared

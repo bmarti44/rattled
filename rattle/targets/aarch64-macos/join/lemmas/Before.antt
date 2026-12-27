@@ -11,11 +11,13 @@ from Arm64.Execute use wrap
 from MacosProcess.Loading use File, Launch, Starts, end_of as segments_end
 from MacosProcess.Process use Process, can_execute, can_read, can_write, overflow_word, page_bytes
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Backed use code-image-has, code_image, image-cases, no_space
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use listed
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.arm64_macho_reads.specs.Program use IsLoaded
 from Rattle.arm64_theory.specs.Chip use HasWord
 from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
-from Rattle.assembler.specs.Follows use HasImage, ReadsImage
+from Rattle.assembler.specs.Follows use HasCode, HasImage, ReadsImage
 from Rattle.assembler.specs.Lemmas.Bytes use load_cong
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use load
@@ -24,7 +26,7 @@ from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own, start-agrees,
 from Rattle.macos_hosted.specs.Lemmas.Starting use HasStarted, IsTooLong, starts-up
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns
 from Rattle.macos_hosted.specs.Start use HasCopied, HasStrings, stack_start
-from Rattle.macos_join.specs.Lemmas.Backed use code-image-has, code_image, image-cases, no_space
+from Rattle.macos_join.specs.Lemmas.Backed use table_page
 from Rattle.macos_join.specs.Lemmas.Bound use HasStartFunctions, has-start-functions
 from Rattle.macos_join.specs.Lemmas.First use early-on, started-fresh
 from Rattle.macos_join.specs.Lemmas.Length use same-place
@@ -32,7 +34,6 @@ from Rattle.macos_join.specs.Lemmas.Placing use reaches-it
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines, at_of, overflow-word, spot_of
 from Rattle.macos_join.specs.Lemmas.Runs use IsFresh, Starting
 from Rattle.macos_join.specs.Lemmas.Segments use code-page, code-placed, is-beyond, table-page, table_start
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use listed
 from Rattle.macos_loaded.specs.Lemmas.Has use with_has
 from Rattle.macos_loaded.specs.Lemmas.Inputs use lists_are_held
 from Rattle.macos_loaded.specs.Lemmas.Mapped use HasBelow, MacosProgram, mapped_of
@@ -188,7 +189,10 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
 
   mod _ (symbol_for : Routine → Option Symbol) where
     abbrev start_image : Image
-    start_image = code_image start_mapped symbol_for
+    start_image = code_image start_mapped (table_page start_mapped) symbol_for
+
+    abbrev start_code : HasCode start_image (linked_of start_mapped)
+    start_code = code-image-has start_mapped (table_page start_mapped) symbol_for
 
     -- What the process may do where the image has a byte.
     abbrev IsHeld : (a x : ℕ) → Type 0
@@ -196,7 +200,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         (p.bytes a ≡ x) × (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true) × (a < stack_start p)
 
     is-held : (a x : ℕ) → start_image.bytes a ≡ some x → IsHeld a x
-    is-held a x found = elim (image-cases start_mapped a x found) [
+    is-held a x found = elim (image-cases start_mapped (table_page start_mapped) a x found) [
       | inl (inside, there) ↦
           let page = code-page loaded a inside in
           let below : a < stack_start p = omega only (code-placed loaded a inside, is-beyond starts loaded) in
@@ -281,15 +285,15 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
       Rest at from to = (RecordsBounds ▹ RunsProgram has_clock main stack tables (pos reserve) Fills) at from to × (from ≡ goes_on)
 
       abbrev Copied : Process → Type 0
-      Copied = HasStarted {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for) Rest
+      Copied = HasStarted {image = start_image} {Along = IsFresh} p starts at start_code Rest
 
       abbrev TooLong : Process → Type 0
-      TooLong = IsTooLong {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for)
+      TooLong = IsTooLong {image = start_image} {Along = IsFresh} p starts at start_code
 
       runs : ProcRuns IsFresh (λ q. Copied q ⊎ TooLong q) p
       runs =
           let meets = first_routines.start.meets in
-          starts-up {image = start_image} {Along = IsFresh} p starts at (code-image-has start_mapped symbol_for) {Rest = Rest}
+          starts-up {image = start_image} {Along = IsFresh} p starts at start_code {Rest = Rest}
             agrees-first reads-first off-stack
             (omega only small) (reaches-it at start-functions.unblock) (reaches-it at start-functions.self)
             (reaches-it at start-functions.address) (reaches-it at start-functions.size)
@@ -318,7 +322,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
 
       too-long : (q : Process) → TooLong q → IsOverflowing q
       too-long q long =
-          let word = overflow-word {image = start_image} (code-image-has start_mapped symbol_for) first_routines.overflow in
+          let word = overflow-word {image = start_image} start_code first_routines.overflow in
           record {
             image = start_image;
             rights = start_rights;

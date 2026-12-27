@@ -4,9 +4,9 @@
 -- `Mapped.antt`'s program as ARM64's loading takes it: the same image, whose memory is as macOS first left it.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use IsSameImage
 from Rattle.arm64_loading.specs.Image use Image
 from Rattle.link.specs.Memory use initial_bytes
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage
 from Rattle.macos_loaded.specs.Lemmas.Mapped use
     MacosProgram, copy_is_placed, mapped_of, stack_is_beyond, still_holds
 from Rattle.object.specs.Object use Definition

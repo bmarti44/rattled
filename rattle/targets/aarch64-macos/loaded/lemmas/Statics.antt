@@ -5,6 +5,7 @@
 -- from here, and so gives MIR's first memory.
 
 from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use IsSameImage, arm64_mapped, same_address
 use Rattle.arm64_linking.specs.Lemmas.Items as Own
 from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables
 from Rattle.arm64_linking.specs.Lemmas.Statics use has_descriptor
@@ -15,7 +16,6 @@ from Rattle.arm64_loading.specs.Image use Image
 from Rattle.arm64_loading.specs.Started use CanStart
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
 from Rattle.linked.specs.Statics use HoldsStatics
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage, arm64_mapped, same_address
 from Rattle.object.types use symbol-Symbol as Symbols
 from Rattle.runtime_routines.specs.Lemmas.Filled use Space
 from Rattle.runtime_routines.specs.Lemmas.Memory.Holes use HoleFits, entry_for

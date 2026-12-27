@@ -8,6 +8,7 @@
 
 from Prim use grind_qf
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from Rattle.arm64_backed.specs.Lemmas.OfArm64 use IsSameImage, is_part, same_address, setting_is_same
 use Rattle.arm64_linking.specs.Lemmas.Functions as Functions
 use Rattle.arm64_linking.specs.Lemmas.Items as Own
 from Rattle.arm64_linking.specs.Lemmas.Serving use serves_tables
@@ -25,7 +26,6 @@ from Rattle.assembler.specs.Machine use Core, wrap
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
 from Rattle.linked.specs.Statics use HoldsStatics
-from Rattle.macos_loaded.specs.Lemmas.OfArm64 use IsSameImage, is_part, same_address, setting_is_same
 use Rattle.macos_loaded.specs.Lemmas.Statics as Statics
 from Rattle.object.types use FirstLocal, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use FillsTables

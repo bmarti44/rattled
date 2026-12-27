@@ -34,6 +34,7 @@ rattle_library(
         "//library/std",
         "//targets/aarch64-macos/hosted:macos_hosted",
         "//targets/aarch64-macos/loaded:macos_loaded",
+        "//targets/cpu/arm64/backed:arm64_backed",
         "//targets/cpu/arm64/linking:arm64_linking",
         "//targets/cpu/arm64/loading:arm64_loading",
         "//targets/cpu/arm64/theory:arm64_theory",
