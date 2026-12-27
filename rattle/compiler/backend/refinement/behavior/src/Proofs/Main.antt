@@ -1,0 +1,101 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program that meets a claim has a `main`. Without one the first call would be undefined behavior, and no claim allows
+-- that. Which loader and which claim it is doesn't matter.
+
+from RattleDenotation.Denotation use reserving
+from RattleDenotation.Operations use Call, Op, for_frame, reserve
+from RattleDenotation.Program use Program, enter, no_foreign_code, tree_for
+from RattleGuarantees.Guarantee use Claim, main_call
+from RattleGuarantees.Verified use IsCorrectForAllInputs, Loader, with_statics
+from RattleLanguage.Syntax use Function, FunctionId, Ty, u8
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Value
+from RattleMachine.History use empty_history
+from RattleMachine.Machine use
+    State, Step, Steps, faulted, first_step, halted, halts, moves, no_steps, running, schedules, start
+from RattleMachine.Proofs.Progress use by_option
+from RattleMachine.Thread use Computation, Thread, ThreadStep, at_node, calls, new_thread, reserves
+from RattleMachine.World use World
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use Result, done, impossible, undefined
+from RattleTrees.Node use Node, fault, op, ◌⊕◌
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use Tree, node, pure, root
+from std.Bool use true
+from std.HLevel use ⊥_prop
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, ∥∥₁_elim
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+abbrev faulting : Node (Op ⊕ Call) Value Computation
+faulting = op (inl (reserve for_frame)) λ _. node fault
+
+mod _ (program : Program) (main : FunctionId) (has_no_foreign : program.foreign ≡ no_foreign_code)
+    (missing : program.functions main ≡ none) where
+  enters : enter program (main_call main) ≡ node faulting
+  enters =
+      ap (λ found. tree_for program found (main_call main)) missing
+        ∙ ap (λ (foreign : FunctionId → List Value → Concrete → Tree (Op ⊕ Call) Value).
+            reserving true for_frame (foreign main [] (scalar (Ty.int u8)))) has_no_foreign
+
+  arrives : {before : Thread} (top : Node (Op ⊕ Call) Value Computation)
+      → ThreadStep program before (at_node (root (node top)) [ pure ])
+      → ThreadStep program before (at_node top [ pure ])
+  arrives {before} top = subst (λ own. ThreadStep program before (at_node own [ pure ])) (root-node top)
+
+  is_called : ThreadStep program (new_thread (main_call main)) (at_node faulting [ pure ])
+  is_called =
+      arrives faulting (
+        subst (λ tree. ThreadStep program (new_thread (main_call main)) (at_node (root tree) [ pure ])) enters
+          (calls (main_call main) pure []))
+
+  has_room : ThreadStep program (at_node faulting [ pure ]) (at_node fault [ pure ])
+  has_room = arrives fault (reserves for_frame (λ _. node fault) [ pure ])
+
+  abbrev world_with : Memory → World
+  world_with memory = record { memory = memory; history = empty_history; sleepers = []; trace = [] }
+
+  one_moves : (memory : Memory) (before after : Thread)
+      → ThreadStep program before after
+      → Step program (running [ before ] (world_with memory)) (running [ after ] (world_with memory))
+  one_moves memory before _ move = schedules [ before ] (world_with memory) 0 before refl refl (moves move)
+
+  crashes : (memory : Memory)
+      → Step program (running [ at_node fault [ pure ] ] (world_with memory)) (halted faulted [])
+  crashes memory =
+      schedules [ at_node fault [ pure ] ] (world_with memory) 0 (at_node fault [ pure ]) refl refl
+        (halts (at_node fault [ pure ]) faulted refl)
+
+  goes_wrong : (memory : Memory)
+      → Steps program (running [ new_thread (main_call main) ] (world_with memory)) (halted faulted [])
+  goes_wrong memory =
+      first_step (one_moves memory _ _ is_called) (
+        first_step (one_moves memory _ _ has_room) (first_step (crashes memory) (no_steps _)))
+
+  faults : (memory : Result Memory) (first : State)
+      → start (main_call main) memory ≡ some first
+      → Steps program first (halted faulted [])
+  faults (done memory) first same =
+      subst (λ from. Steps program from (halted faulted [])) (some-injective _ first same) (goes_wrong memory)
+  faults undefined first same =
+      subst (λ from. Steps program from (halted faulted [])) (some-injective _ first same) (no_steps _)
+  faults impossible first never = absurd (none-ne-some first never)
+
+mod _ {κ μ} {Input : Type 0} {loader : Loader Input} {program : Program} {main : FunctionId}
+    {claim : Input → Claim {κ, μ}} (has_no_foreign : program.foreign ≡ no_foreign_code)
+    (correct : IsCorrectForAllInputs loader program main claim) where
+  is_not_missing : ¬ (program.functions main ≡ none)
+  is_not_missing missing =
+      let (input, begins) = correct.starts in
+      let (first, begun) = begins.starts in
+      let whole = with_statics (loader.statics input) program in
+      ∥∥₁_elim
+        ((correct.given input begins).ends_well faulted []
+          (first, begun, faults whole main has_no_foreign missing _ first begun.1))
+        ⊥_prop λ never. never.lower
+
+  pub has_main : (f : Function) × (program.functions main ≡ some f)
+  has_main = by_option (program.functions main) (λ missing. absurd (is_not_missing missing)) λ f found. (f, found)
