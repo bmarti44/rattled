@@ -9,7 +9,8 @@ start.py PROGRAM
 It reads the file by the same rules as `executable_of` in ../src/Loading.antt, written again here, since AnTT can't evaluate
 that over a file of this size. It does so for several arguments, environments and limits of the stack, for the file as it is
 and for copies that ask for another alignment, each a few times, since Linux chooses the addresses at random. Once it gives
-Linux as many strings as it takes, and then a byte more, which Linux has to refuse.
+Linux as many strings as it takes, and then a byte more, which Linux has to refuse. Once it fills a small stack with
+arguments: the runtime's lowest probe is above SP then, and the program has to give up.
 
 It can't notice a change that was made only in `Starts`, since the conditions here are written by hand from it. Of a long run
 of zeros it reads only both ends.
@@ -22,6 +23,7 @@ import re
 import resource
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -236,6 +238,34 @@ def check_most(data, path, hard, is_aligned):
     print(f"{len(strings)} strings, which with the path and their addresses take {MOST_STRINGS} bytes, and then one byte more")
 
 
+def check_full_stack(data, path, hard, is_aligned):
+    """Arguments that nearly fill a small stack: `lowest_probe` of ../src/Proofs/Stack.antt is above SP then."""
+    arguments, small, large = [b"program", b"x" * 60000], 2**16, 2**23
+    if hard != resource.RLIM_INFINITY and hard < large:
+        print(f"NOT TRIED: a full stack, since that needs a limit of {large}")
+        return
+    check_start(data, path, arguments, [], (small, hard), is_aligned)
+    it = Started(path, arguments, [], (small, hard))
+    top = next(high for low, high, _, _ in it.maps if low <= it.sp < high)
+    # Linux keeps 8 bytes above the path. The runtime adds 9216 to the path's end, and rounds down to a page.
+    probe = (top - 8 + 9216) // PAGE * PAGE - small
+    check(probe > it.sp, f"the lowest probe, {top - probe} bytes below the top, is above SP, {top - it.sp} below it")
+    print(f"a stack of {small} bytes: SP is {top - it.sp} below the top, the lowest probe {top - probe}")
+    it.end()
+    for limit, expected in ((small, -signal.SIGTRAP), (large, 0)):
+        found = subprocess.run(
+            arguments,
+            executable=path,
+            env={},
+            capture_output=True,
+            timeout=60,
+            preexec_fn=lambda limit=limit: resource.setrlimit(resource.RLIMIT_STACK, (limit, hard)),
+        )
+        check(found.returncode == expected, f"with a stack of {limit} bytes it ends with {expected}: {found}")
+        check(bool(found.stdout) == (expected == 0), f"it says something only if it runs: {found}")
+        print(f"a stack of {limit} bytes: the program ends with {found.returncode} and says {found.stdout}")
+
+
 def main(program):
     data = Path(program).read_bytes()
     own = Executable(data).align
@@ -270,6 +300,7 @@ def main(program):
                         started += 1
                 print(f"alignment {align:#x}, limits {limit}: {len(bases)} different bases")
         check_most(data, os.fsencode(Path(folder, f"aligned-{own}")), hard, aligns or own == PAGE)
+        check_full_stack(data, os.fsencode(Path(folder, f"aligned-{own}")), hard, aligns or own == PAGE)
     check(started > 0, "at least one process was started")
     print(f"{started} starts, {len(failures)} differences")
     sys.exit(bool(failures))
