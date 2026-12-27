@@ -3,7 +3,7 @@
 # Changed by the Rattled project: written again in functions. It looks at each region and each byte of the image, and takes
 # the names of the runtime's own functions from the model.
 """start.py FILE: starts an executable that the compiler or its writer wrote, under lldb, and compares the process at its
-entry with `Starts` in `../src/Loading.antt`.
+entry with `Starts` in `../src/Loading.antt`. It does so with several lists of arguments and environments.
 
 It reads the file by the same rules as `executable_of` there, written again here. AnTT can't evaluate that over a file of
 200 KB, so only a reader can compare the two. What this checks is macOS: the slide, each segment's place and rights, that
@@ -40,6 +40,14 @@ KINDS = [
     ("__RATTLE_DATA", 3, 0),
     ("__DATA_CONST", 3, 0x10),
     ("__LINKEDIT", 1, 0),
+]
+# The arguments after the program's path, and the environment.
+LISTS = [
+    ([], []),
+    (["one", "two words", ""], ["A=1", "LONGER=" + "x" * 300]),
+    ([""], ["EMPTY="]),
+    (["ü" * 7] * 40, []),
+    (["x" * 1000] * 3, [f"V{i}=" + "y" * i for i in range(40)]),
 ]
 HERE = Path(__file__).resolve().parent
 failures = []
@@ -347,16 +355,17 @@ def main():
         check_most_strings(path, above)
     file = Executable(path)
     file.name = path.name
-    arguments = [str(path), "one", "two words", ""]
-    environment = ["A=1", "LONGER=" + "x" * 300]
-    it = Started(path, file, arguments, environment)
-    slide = it.register("pc") - (BASE + file.entry)
-    check_image(file, it, slide)
-    check_binds(file, it, slide, path)
-    check_strings(it, arguments, environment)
-    check_stack(file, it, slide)
-    it.process.Kill()
-    print(f"{len(failures)} failed")
+    for given, environment in LISTS:
+        print(f"\n{len(given)} arguments after the path, {len(environment)} variables")
+        arguments = [str(path), *given]
+        it = Started(path, file, arguments, environment)
+        slide = it.register("pc") - (BASE + file.entry)
+        check_image(file, it, slide)
+        check_binds(file, it, slide, path)
+        check_strings(it, arguments, environment)
+        check_stack(file, it, slide)
+        it.process.Kill()
+    print(f"\n{len(LISTS)} starts, {len(failures)} failed")
     sys.stdout.flush()
     os._exit(1 if failures else 0)  # lldb's own threads can hang an ordinary exit
 
