@@ -35,6 +35,8 @@ sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
 from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
+# What a Mac's tests need beside Apple's tools, and what gives it to them.
+GNU, SHELL = ("bash", "coreutils", "findutils", "gawk", "gnu-sed", "grep"), HERE.parents[1] / "aarch64-macos/tests/shell.sh"
 MISSING = HERE.parents[1] / "aarch64-macos/tests/missing.txt" if ON_MACOS else HERE / "missing.txt"
 # tests.yml proves the others, on x86-64, which takes less time.
 ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
@@ -109,7 +111,7 @@ def test(labels, *options):
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(labels), encoding="utf-8")
     events.write_text("", encoding="utf-8")
-    command = ["bazelisk", "test", "--noshow_progress", *options]
+    command = ["bazelisk", "test", "--noshow_progress", *options, *([f"--run_under={SHELL}"] if ON_MACOS else [])]
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
     return results(events, dict.fromkeys(labels, "PASSED"), ended)
 
@@ -151,6 +153,8 @@ def main(group, which):
     chosen, options = part_of(weights, [], part, parts), []
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
+    if ON_MACOS and run(["brew", "install", "--quiet", *GNU]).returncode:
+        sys.exit("error: Homebrew gave us no GNU tools, which the tests' scripts need\n  Try again")
     if not ON_MACOS and any("needs_gdb" in value(rules[label], "tags") for label in chosen):
         get_gdb()
 

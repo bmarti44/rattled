@@ -4,6 +4,10 @@ SPDX-License-Identifier: Apache-2.0
 The tests that can't pass on macOS, and why, for ../../aarch64-linux/tests/run.py. ../../aarch64-linux/tests/missing.txt
 says how it reads such a list. foreign.txt says which tests of tests/ffi Linux links for the workflow macOS.
 
+== error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
+//tests/arrays/large:large.baseline_test
+//tests/arrays/large:large_test
+
 == never run here: its program takes over 2 GiB, which can't be linked for ARM64
 //tests/alignment:foreign_4_gib_test
 //tests/alignment:hosted_4_gib_test
@@ -17,6 +21,85 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 //tests/config:large_data_test
 //tests/ffi/large:large.baseline_test
 //tests/ffi/large:large_test
+
+== error: nothing named `linux` is in scope
+//library/std/tests/system/commands:commands.baseline_test
+//library/std/tests/system/commands:commands.o3_crates_test
+//library/std/tests/system/commands:commands.o3_test
+//library/std/tests/system/commands:commands_test
+//library/std/tests/system/commands_files:commands_files.baseline_test
+//library/std/tests/system/commands_files:commands_files_test
+//library/std/tests/system/commands_groups:commands_groups.baseline_test
+//library/std/tests/system/commands_groups:commands_groups_test
+//library/std/tests/system/commands_many:commands_many.baseline_test
+//library/std/tests/system/commands_many:commands_many_test
+//library/std/tests/system/commands_waits:commands_waits.baseline_test
+//library/std/tests/system/commands_waits:commands_waits_test
+
+== they set a limit on address space with `ulimit -v`, which macOS doesn't have
+//library/std/tests/threads/left_stacks:left_stacks.baseline_test
+//library/std/tests/threads/left_stacks:left_stacks_test
+//library/std/tests/threads/released:released.baseline_test
+//library/std/tests/threads/released:released_test
+
+== error: `..` can't be a program for macOS: it takes more than 1.75 GiB, or has an item whose alignment is more than 16 KiB
+//tests/alignment:standalone_8_mib_test
+
+== they link with the executable that holds the foreign code on Linux, and on macOS a dynamic library does
+//tests/alignment:foreign_16_kib_test
+//tests/alignment:foreign_8_mib_test
+//tests/alignment:hosted_16_kib_test
+//tests/alignment:hosted_8_mib_test
+
+== error: foreign code can't call the export `..` by its name on this target, so pass it a pointer to the function
+//tests/alignment:library_16_kib_test
+//tests/alignment:library_8_mib_test
+
+== it is about x86-64's instructions
+//tests/starting:processor_test
+//tools/gdb/tests:callers_test
+
+== they expect x86-64's code of the baseline generator, the assembler, the runtime or the linker
+//compiler/backend/abi/ffi/hosted/tests:hosted_tests_run
+//compiler/backend/codegen/baseline/tests/eights:x64_eights_tests_run
+//compiler/backend/codegen/baseline/tests/placed:x64_placed_tests_run
+//compiler/backend/codegen/baseline/tests/switches:x64_switch_tests_run
+//compiler/backend/codegen/baseline/tests/tags:x64_tag_tests_run
+//compiler/backend/codegen/tests:codegen_tests_run
+//compiler/backend/link/tests:link_tests_run
+//compiler/backend/runtime/tests/starts:starts_test
+//compiler/backend/runtime/tests:runtime_example_run
+//compiler/backend/x86/assembler/tests:assembler_tests_run
+
+== the program that it links and runs is one for Linux
+//compiler/backend/runtime/tests:linked_test
+
+== the example is a compiler of its own, which writes programs for x86-64
+//examples/exprc/cli:run_test
+
+== they need a function that one of the two faster generators compiles, and ARM64 has neither yet
+//compiler/backend/build/objects/tests/hooks:object_hooks_test
+//compiler/backend/build/specializing/tests:specializing_tests_test
+//compiler/backend/build/tests/executables/beside:optimized_beside_test
+//compiler/backend/build/tests/executables/copies:optimized_copies_test
+//compiler/backend/build/tests/executables/fixed:fixed_runs_test
+//compiler/backend/build/tests/executables/floor:optimized_floor_test
+//compiler/backend/build/tests/executables/larger:larger_runs_test
+//compiler/backend/build/tests/executables/lower:optimized_lower_test
+//compiler/backend/build/tests/executables/retries:backend_retries_test
+//compiler/backend/build/tests/executables/runs:optimized_runs_test
+//compiler/backend/build/tests/executables/sizes:optimized_sizes_test
+//compiler/backend/build/tests:backend_tests_test
+//compiler/backend/passes/quick-specialize/tests/apart:specialized_apart_test
+//compiler/backend/passes/quick-specialize/tests/broken:specializer_broken_test
+//compiler/backend/passes/quick-specialize/tests/corpus:specialized_floor_test
+//compiler/backend/passes/quick-specialize/tests/unaligned:specialized_unaligned_test
+//compiler/backend/tests/caps:caps_tests_run
+//compiler/backend/tests/conversions:conversions_tests_run
+//compiler/backend/tests/frames:frames_test
+//compiler/backend/tests/openings:openings_tests_run
+//compiler/backend/tests/pause:pause_tests_run
+//compiler/backend/tests/switches:switches_tests_run
 
 == never run here: they are about the two faster generators, which ARM64 gets in Phase 10. Then these come back
 all in //compiler/backend/codegen/optimizing/...
