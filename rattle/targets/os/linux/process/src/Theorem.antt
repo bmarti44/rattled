@@ -38,8 +38,7 @@ use RattleMachine.Fairness as Mir
 
 -- ## The sizes and inputs that it runs with
 
--- RLIMIT_STACK's soft limit, which `ulimit -s` sets. Above `largest_stack`, the default applies. MIR asks only for the stacks
--- of other threads, which this doesn't cover, so nothing here depends on the runtime's own limit, which is lower.
+-- RLIMIT_STACK's soft limit, which `ulimit -s` sets. Above `largest_stack`, the default applies.
 abbrev pub stack_size_at : Launch → (default : ℕ) → ℕ
 stack_size_at launch default =
     cond (leb launch.stack_limit.0 largest_stack) launch.stack_limit.0 (min default largest_stack)

@@ -24,7 +24,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `is_linux.kernel` | `kernel` | For the first host by `linux_host`. For each build by `same-kernel` (proved, run 52129169972 at `e277b01a5`) from `HasSameCode.bytes` | no: there a list of routines says where the pieces are |
 | `is_linux.calls` | `kernel` | `linux_host`, by `refl` | same, with `macos_calls` |
 | `has_limit` | `process` | `Starts.has_limit`, by the host's definition | same |
-| `most`, `is_most` | `start` | `max_stack` is below `largest_stack` | no |
+| `most`, `is_most` | `start` | `max_stack` is `largest_stack` | no |
 | `has_room` | `process`, `start` | The host is defined so. The room ends at SP whatever the limit is, also where the lowest probe lies above SP | no |
 | `holds` | `loads`, `backed` | `cannot_change` of `loads` gives the rights. `backed` has the bytes from `IsLoaded.image` and `text_is_held` | `first-holds` |
 | `image_is_loaded` | `backed` | By the definition of `loaded_first` | same |
@@ -76,7 +76,7 @@ What the shared proof takes (`CanPrepare`):
 | `has_settings`, `has_bounds` | `loads` | `HasSegments`: both lie in the writable segment | the 112 and 48 bytes there |
 | `has_sizes` | shared | `can_link` | |
 | `end`, `has_strings` | `loaded` | `path_end`, `has_strings`, green in run 52135101191 at `f4ef5d522c`, over `finds_strings`, which that run proves too | `./hello` with one argument |
-| `has_room` | `process` | `tops` and `claims_from`, with `most` = `max_stack`. That is less than `largest_stack`, the most that the model of Linux allows. The room ends at SP, which `Starts.has_stack` puts below `user_end` | 8 MB below the seen top |
+| `has_room` | `process` | `tops` and `claims_from`, with `most` = `max_stack`, which is `largest_stack`, the most that the model of Linux allows. The room ends at SP, which `Starts.has_stack` puts below `user_end` | 8 MB below the seen top |
 | `has_clock`, `looks_up` | `looks-for-none` | `has_clock` is `wants_clock wanted`. ARM64 Linux reads a clock by a call, so `RecordsClock` is no code there, and the start does nothing either way | a program that reads the clock, and one that doesn't |
 
 What it asks back once the claim has succeeded (`CanFinish`, `IsFinal`), and what `Then` = `IsPreparedIn host layouts` needs:

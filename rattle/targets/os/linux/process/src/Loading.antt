@@ -154,9 +154,10 @@ pub record Launch : Type 0 where
   pub environment : List (List ℕ)
   pub stack_limit : ℕ × ℕ  -- RLIMIT_STACK
 
--- The most that counts as a stack's size, as on x86-64.
+-- The most that counts as a stack's size, as on x86-64: a sixth of the addresses there, less what Linux may put between a
+-- stack and the mappings. The runtime never claims more (`MAX_STACK_BYTES` in `compiler/backend/runtime/src/launch.rt`).
 abbrev pub largest_stack : ℕ
-largest_stack = (2 ^ 47 - 4096) / 6
+largest_stack = (2 ^ 47 - 4096) / 6 - (2 ^ 20 + 0x3F_FFFF * 4096 + 8192 + 2 ^ 30)
 
 -- A segment's place in memory. Its pages have its rights, and its bytes are the file's, and then zeros to the end of the last
 -- page (`elf_load`).
