@@ -3,8 +3,6 @@
 
 -- **The second half of a start on ARM64,** whichever system it runs on: from the claimed stack over the tables to `main`'s first
 -- instruction. The system gives its kernel, and what its own code did until then.
---
--- macOS's `join/lemmas/Prepared.antt` has the same for macOS alone, and could use this.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.arm64_backed.specs.Lemmas.Backed use

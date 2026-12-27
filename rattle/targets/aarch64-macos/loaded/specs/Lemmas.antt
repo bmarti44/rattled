@@ -5,5 +5,4 @@ pub mod Has
 pub mod Inputs
 pub mod Mapped
 pub mod Started
-pub mod Statics
 pub mod Claimed
