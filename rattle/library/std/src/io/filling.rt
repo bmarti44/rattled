@@ -1,12 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a read may ask for less than all the room.
 
 //! Reading straight into a vector's spare room.
 
 use crate::intrinsics;
+use crate::intrinsics::calls::asked_room;
 use crate::vec::Vec;
 
-/// Returns Linux's answer. The caller reserves the room, and with none this aborts.
+/// Returns the system's answer, and may leave some of the room even if there is more to read. The caller reserves the
+/// room, and with none this aborts.
 #[partial]
 #[unconfined]
 pub(crate) fn read(bytes: &mut Vec<u8>, file: u32) -> isize
@@ -27,7 +30,7 @@ pub(crate) fn read(bytes: &mut Vec<u8>, file: u32) -> isize
 
         let first: *const u8 = intrinsics::retype(buffer);
         let start = intrinsics::with_addr(first, intrinsics::addr(first) + len);
-        let answer = intrinsics::read(file, start, room);
+        let answer = intrinsics::read(file, start, asked_room!(room));
         if answer < 0 {
             intrinsics::store(place, Vec::from_parts(buffer, len, capacity));
             return answer;

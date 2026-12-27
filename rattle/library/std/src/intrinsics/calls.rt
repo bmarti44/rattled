@@ -141,4 +141,11 @@ macro_rules! asked_in {
     };
 }
 
-pub(crate) use {asked_in, asked_of, rename_file, sync_data, sync_file};
+/// How much one read asks for that has this much room: `specs.system.asked`.
+macro_rules! asked_room {
+    ($room:expr) => {
+        $room
+    };
+}
+
+pub(crate) use {asked_in, asked_of, asked_room, rename_file, sync_data, sync_file};
