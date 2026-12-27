@@ -1,0 +1,102 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loader reads slot after slot, so one lemma has a pointer's value and one its name.
+
+-- The table's chain of pointers, as the loader reads it: each binds its slot to an import's name.
+
+from MacosProcess.Loading use Segment, binds_from, image_base, import_name, name_at, u32_at, u64_at
+from Prim.Native.Nat use bit_or, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use chain_word, chain_words, import_names, import_words, names_fit, wides, words
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use
+    Lies, lies-left, lies-move, lies-name, lies-read4, lies-read8, lies-right, passes-3
+from Rattle.arm64_macho_reads.specs.Lemmas.Words use chain-word, import-word, step_of
+from Rattle.arm64_macho_reads.specs.Reads use slots
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-true_iff
+from native.List use length, length-append
+from std.Bool use and-eq-true_iff, cond, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+pub names-size : (name : List ℕ) (more : List (List ℕ))
+    → length (import_names (name ∷ more)) ≡ length name + 2 + length (import_names more)
+names-size name more =
+    length-append (95 ∷ name ++ [ 0 ]) (import_names more) ∙ rw (length-append name [ 0 ]) omega
+
+-- What the loader asks of the `j`th pointer, with `left` more after it: two steps to the next, or none after the last.
+pub pointer-value : (count j left : ℕ) → j + suc left ≡ count → count ≤ 2048
+    → (2 ^ 63 + step_of count j * 2 ^ 51 + j) % 2 ^ 64 ≡ 2 ^ 63 + cond (eqb left 0) 0 (2 ^ 52) + j
+pointer-value count j zero total few = rw ((eqb-eq-true_iff (j + 1) count).1 (omega total)) (omega (total, few))
+pointer-value count j (suc more) total few =
+    rw ((eqb-eq-false_iff (j + 1) count).1 (omega total), (eqb-eq-false_iff (suc more) 0).1 omega) (omega (total, few))
+
+mod _ (file : List ℕ) (table : Segment) (T : ℕ) (at_table : table.address - image_base ≡ T) (fixups size count : ℕ)
+    (few : count ≤ 2048) where
+
+  -- The names start after the header, the starts and the imports' words.
+  abbrev names : ℕ
+  names = 88 + 4 * count
+
+  pub pointer-read : (j left : ℕ) → j + suc left ≡ count
+      → Lies file (table.offset + 8 * j) (wides (chain_words count j (suc left)))
+      → u64_at file (table.offset + 8 * j) ≡ 2 ^ 63 + cond (eqb left 0) 0 (2 ^ 52) + j
+  pointer-read j left total pointers =
+      let word = chain_word count j in
+      lies-read8 file _ word (lies-left file _ (little_endian 8 word) (wides (chain_words count (suc j) left)) pointers)
+      ∙ ap (λ w. w % 2 ^ 64) (chain-word count j (omega (total, few)))
+      ∙ pointer-value count j left total few
+
+  -- The import's word says where its name is, and all of the name is in the fixups.
+  pub name-read : (name : List ℕ) (more : List (List ℕ)) (j at : ℕ)
+      → Lies file (fixups + 88 + 4 * j) (words (import_words 1 at (name ∷ more)))
+      → Lies file (fixups + (names + at)) (import_names (name ∷ more))
+      → names_fit at (name ∷ more) ≡ true → names + at + length (import_names (name ∷ more)) ≤ size
+      → import_name file fixups size count j ≡ some (95 ∷ name)
+  name-read name more j at words_at names_at fits inside =
+      let mine = passes-3 _ _ _ ((and-eq-true_iff _ _).0 fits).0 in
+      let starts : at < 2 ^ 23 = (ltb-eq-true_iff _ _).0 mine.0 in
+      let short : length name < 4095 = (ltb-eq-true_iff _ _).0 mine.1 in
+      let w = bit_or 1 (at * 2 ^ 9 % 2 ^ 32) in
+      let read : u32_at file (fixups + 88 + 4 * j) ≡ w % 2 ^ 32 =
+          lies-read4 file _ w (lies-left file _ (little_endian 4 w) (words (import_words 1 (at + length name + 2) more)) words_at) in
+      let word : u32_at file (fixups + 88 + 4 * j) ≡ at * 2 ^ 9 + 1 =
+          read ∙ ap (λ w. w % 2 ^ 32) (import-word at starts) ∙ omega starts in
+      let library : eqb ((at * 2 ^ 9 + 1) % 512) 1 ≡ true = (eqb-eq-true_iff _ _).1 omega in
+      let place : (at * 2 ^ 9 + 1) / 512 ≡ at = omega in
+      let shape : import_names (name ∷ more) ≡ (95 ∷ name) ++ (0 ∷ import_names more) =
+          append_assoc (95 ∷ name) [ 0 ] (import_names more) in
+      let sized = names-size name more in
+      let named : name_at (min 4096 (size - (names + at))) file (fixups + (names + at)) ≡ some (95 ∷ name) =
+          lies-name file _ (min 4096 (size - (names + at))) (95 ∷ name) (import_names more)
+            (subst (Lies file (fixups + (names + at))) shape names_at) mine.2 (omega (short, inside, sized)) in
+      rw (word, library, place, named) refl
+
+  -- From the `j`th pointer on, with the imports from there and where their names start.
+  pub chain-reads : (rest : List (List ℕ)) (j at : ℕ)
+      → Lies file (table.offset + 8 * j) (wides (chain_words count j (length rest)))
+      → Lies file (fixups + 88 + 4 * j) (words (import_words 1 at rest))
+      → Lies file (fixups + (names + at)) (import_names rest)
+      → names_fit at rest ≡ true → j + length rest ≡ count → names + at + length (import_names rest) ≤ size
+      → binds_from (length rest) file table fixups size count j ≡ some (slots T j rest)
+  unfolding binds_from
+  chain-reads [] j at _ _ _ _ _ _ = refl
+  chain-reads (name ∷ more) j at pointers words_at names_at fits total inside =
+      let left = length more in
+      let asked = 2 ^ 63 + cond (eqb left 0) 0 (2 ^ 52) + j in
+      let pointer : eqb (u64_at file (table.offset + 8 * j)) asked ≡ true =
+          (eqb-eq-true_iff _ asked).1 (pointer-read j left total pointers) in
+      let at' = at + length name + 2 in
+      let pointers' : Lies file (table.offset + 8 * suc j) (wides (chain_words count (suc j) left)) =
+          lies-move file _ (wides (chain_words count (suc j) left)) _ omega
+            (lies-right file _ (little_endian 8 (chain_word count j)) (wides (chain_words count (suc j) left)) pointers) in
+      let words' : Lies file (fixups + 88 + 4 * suc j) (words (import_words 1 at' more)) =
+          lies-move file _ (words (import_words 1 at' more)) _ omega
+            (lies-right file _ (little_endian 4 (bit_or 1 (at * 2 ^ 9 % 2 ^ 32))) (words (import_words 1 at' more)) words_at) in
+      let names' : Lies file (fixups + (names + at')) (import_names more) =
+          let sized : length (95 ∷ name ++ [ 0 ]) ≡ length name + 2 = rw (length-append name [ 0 ]) omega in
+          lies-move file _ (import_names more) _ (rw sized omega)
+            (lies-right file _ (95 ∷ name ++ [ 0 ]) (import_names more) names_at) in
+      let later = chain-reads more (suc j) at' pointers' words' names' ((and-eq-true_iff _ _).0 fits).1 (omega total)
+          (omega (inside, names-size name more)) in
+      rw (pointer, name-read name more j at words_at names_at fits inside, later, at_table) refl

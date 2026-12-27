@@ -1,0 +1,195 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the commands are a list, which one induction reads, and `Others` is part of it.
+
+-- The headers' commands, each as the loader reads it, and then all of them.
+
+from MacosProcess.Loading use Command, bytes_from, command_here, commands_here, commands_size, has_words, little, name_at, u32_at
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use
+    code_name, constants_name, dyld_path, lib_system_path, link_name, named, page_zero_name, segment_command as segment_bytes,
+    table_name, text_name, variables_name, wides, words, zeros
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use bytes-past, read-past
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from native.List use drop, drop-append, drop-length, length, length-append, length-replicate, length-take, replicate, take
+from std.Bool use false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Any commands
+
+-- The loader reads these bytes as this command, of so many bytes, whatever follows them.
+abbrev pub Reads : List ℕ → Command → ℕ → Type 0
+Reads bytes it size =
+    (length bytes ≡ size)
+    × ((rest : List ℕ) → (u32_at (bytes ++ rest) 4 ≡ size) × (command_here (bytes ++ rest) ≡ some it))
+
+pub record Part : Type 0 where
+  pub bytes : List ℕ
+  pub command : Command
+  pub size : ℕ
+  pub big : 8 ≤ size
+  pub whole : size % 8 ≡ 0
+  pub reads : Reads bytes command size
+
+abbrev pub all_bytes : List Part → List ℕ
+all_bytes [] = []
+all_bytes (it ∷ rest) = it.bytes ++ all_bytes rest
+
+abbrev pub all_commands : List Part → List Command
+all_commands [] = []
+all_commands (it ∷ rest) = it.command ∷ all_commands rest
+
+abbrev pub total : List Part → ℕ
+total [] = 0
+total (it ∷ rest) = it.size + total rest
+
+-- What follows a command, once its bytes are dropped.
+pub drop-past : (bytes rest : List ℕ) (size : ℕ) → length bytes ≡ size → drop size (bytes ++ rest) ≡ rest
+drop-past bytes rest size sized =
+    let nothing_left : length bytes - length bytes ≡ 0 = omega in
+    ap (λ n. drop n (bytes ++ rest)) (sym sized)
+    ∙ drop-append (length bytes) bytes rest
+    ∙ ap (λ first. first ++ drop (length bytes - length bytes) rest) (drop-length bytes)
+    ∙ ap (λ n. drop n rest) nothing_left
+
+pub parts-read : (parts : List Part) (rest : List ℕ) → commands_here (length parts) (all_bytes parts ++ rest) ≡ some (all_commands parts)
+unfolding commands_here
+parts-read [] rest = refl
+parts-read (it ∷ more) rest =
+    let later = all_bytes more ++ rest in
+    let read = it.reads.1 later in
+    let big : ltb it.size 8 ≡ false = grind only (it.big) in
+    let whole : eqb (it.size % 8) 0 ≡ true = (eqb-eq-true_iff (it.size % 8) 0).1 it.whole in
+    ap (commands_here (suc (length more))) (append_assoc it.bytes (all_bytes more) rest)
+    ∙ rw (read.0, big, whole, read.1, drop-past it.bytes later it.size it.reads.0, parts-read more rest) refl
+
+pub parts-size : (parts : List Part) (rest : List ℕ) → commands_size (length parts) (all_bytes parts ++ rest) ≡ total parts
+unfolding commands_size
+parts-size [] rest = refl
+parts-size (it ∷ more) rest =
+    let later = all_bytes more ++ rest in
+    ap (commands_size (suc (length more))) (append_assoc it.bytes (all_bytes more) rest)
+    ∙ rw ((it.reads.1 later).0, drop-past it.bytes later it.size it.reads.0, parts-size more rest) refl
+
+-- ## A segment's
+
+-- The loader reads these 16 bytes back.
+abbrev pub IsSpelled : List ℕ → Type 0
+IsSpelled name = (rest : List ℕ) → bytes_from 16 (named 16 name ++ rest) 0 ≡ named 16 name
+
+pub all-spelled :
+    IsSpelled page_zero_name × IsSpelled text_name × IsSpelled constants_name × IsSpelled code_name × IsSpelled variables_name
+    × IsSpelled table_name × IsSpelled link_name
+unfolding bytes_from replicate
+all-spelled = (λ _. refl, λ _. refl, λ _. refl, λ _. refl, λ _. refl, λ _. refl, λ _. refl)
+
+-- A name's field has 16 bytes, if the name fits.
+pub length-named : (name : List ℕ) → length name ≤ 16 → length (named 16 name) ≡ 16
+length-named name fits =
+    rw (length-append (take 16 name) (zeros (16 - length name)), length-take 16 name, length-replicate {A = ℕ} (16 - length name) 0) omega
+
+mod _ (a s o st r f : ℕ) where
+  -- The segment's numbers, after its kind, its size and its name.
+  abbrev numbers_after : List ℕ → List ℕ
+  numbers_after rest = wides [ a, s, o, st ] ++ (words [ r, r, 0, f ] ++ rest)
+
+  pub numbers-read : (rest : List ℕ)
+      → (little 8 (numbers_after rest) 0 ≡ a % 2 ^ 64) × (little 8 (numbers_after rest) 8 ≡ s % 2 ^ 64)
+        × (little 8 (numbers_after rest) 16 ≡ o % 2 ^ 64) × (little 8 (numbers_after rest) 24 ≡ st % 2 ^ 64)
+        × (little 4 (numbers_after rest) 32 ≡ r % 2 ^ 32) × (little 4 (numbers_after rest) 36 ≡ r % 2 ^ 32)
+        × (little 4 (numbers_after rest) 40 ≡ 0) × (little 4 (numbers_after rest) 44 ≡ f % 2 ^ 32)
+  unfolding little
+  numbers-read rest = (omega, omega, omega, omega, omega, omega, omega, omega)
+
+  -- Its name, its numbers, and its rights for both of the two fields that hold them.
+  pub segment-reads : (name : List ℕ) → length name ≤ 16 → IsSpelled name → a < 2 ^ 64 → s < 2 ^ 64 → o < 2 ^ 64 → st < 2 ^ 64
+      → r < 2 ^ 32 → f < 2 ^ 32
+      → Reads (segment_bytes name a s o st r f)
+          (Command.segment_command (record {
+            name = named 16 name; address = a; size = s; offset = o; stored = st; rights = r; flags = f;
+          })) 72
+  unfolding command_here
+  segment-reads name fits spelled a_fits s_fits o_fits st_fits r_fits f_fits =
+      let bytes = segment_bytes name a s o st r f in
+      let sized : length bytes ≡ 72 =
+          simp (length-append) (rw (length-take 16 name, length-replicate {A = ℕ} (16 - length name) 0) omega) in
+      let pre = words [ 0x19, 72 ] ++ named 16 name in
+      let pre_size : length pre ≡ 24 = length-append (words [ 0x19, 72 ]) (named 16 name) ∙ rw (length-named name fits) refl in
+      (sized, λ rest.
+        let shape : bytes ++ rest ≡ pre ++ numbers_after rest = simp (append_assoc) refl in
+        let past : (count k : ℕ) → little count (bytes ++ rest) (24 + k) ≡ little count (numbers_after rest) k =
+            λ count k.
+              ap (λ it. little count it (24 + k)) shape
+              ∙ ap (λ m. little count (pre ++ numbers_after rest) (m + k)) (sym pre_size)
+              ∙ read-past pre (numbers_after rest) count k in
+        let named_there : bytes_from 16 (bytes ++ rest) 8 ≡ named 16 name =
+            ap (λ it. bytes_from 16 it 8) shape
+            ∙ ap (λ it. bytes_from 16 it 8) (append_assoc (words [ 0x19, 72 ]) (named 16 name) (numbers_after rest))
+            ∙ bytes-past (words [ 0x19, 72 ]) (named 16 name ++ numbers_after rest) 16 0
+            ∙ spelled (numbers_after rest) in
+        let read = numbers-read rest in
+        let a_is : a % 2 ^ 64 ≡ a = omega a_fits in
+        let s_is : s % 2 ^ 64 ≡ s = omega s_fits in
+        let o_is : o % 2 ^ 64 ≡ o = omega o_fits in
+        let st_is : st % 2 ^ 64 ≡ st = omega st_fits in
+        let r_is : r % 2 ^ 32 ≡ r = omega r_fits in
+        let f_is : f % 2 ^ 32 ≡ f = omega f_fits in
+        let same : eqb r r ≡ true = (eqb-eq-true_iff r r).1 refl in
+        let kind : u32_at (bytes ++ rest) 0 ≡ 25 = unfold little in refl in
+        let size : u32_at (bytes ++ rest) 4 ≡ 72 = unfold little in refl in
+        (size,
+         rw (kind, size, named_there, past 4 40, read.6, past 4 32, read.4, past 4 36, read.5, past 8 0, read.0, past 8 8, read.1,
+             past 8 16, read.2, past 8 24, read.3, past 4 44, read.7, a_is, s_is, o_is, st_is, r_is, f_is, same)
+           refl))
+
+-- ## The others
+
+pub fixups-reads : (offset size : ℕ) → offset < 2 ^ 32 → size < 2 ^ 32
+    → Reads (words [ 0x8000_0034, 16, offset, size ]) (Command.fixups_command offset size) 16
+unfolding command_here little
+fixups-reads offset size offset_fits size_fits =
+    (refl, λ rest.
+      let at : little 4 (words [ 0x8000_0034, 16, offset, size ] ++ rest) 8 ≡ offset = omega offset_fits in
+      let sized : little 4 (words [ 0x8000_0034, 16, offset, size ] ++ rest) 12 ≡ size = omega size_fits in
+      (refl, rw (at, sized) refl))
+
+pub symbols-reads : (offset : ℕ) → Reads (words [ 2, 24, offset, 0, offset, 0 ]) Command.quiet 24
+unfolding command_here little
+symbols-reads offset = (refl, λ rest. (refl, refl))
+
+pub symbol_table-reads : Reads (words [ 0xb, 80 ] ++ zeros 72) Command.quiet 80
+unfolding command_here little replicate
+symbol_table-reads = (refl, λ rest. (refl, refl))
+
+pub loader-reads : Reads (words [ 0xe, 32, 12 ] ++ named 20 dyld_path) (Command.loader_command dyld_path) 32
+unfolding command_here little name_at replicate
+loader-reads = (refl, λ rest. (refl, refl))
+
+pub version-reads : Reads (words [ 0x32, 24, 1, 983040, 983040, 0 ]) Command.quiet 24
+unfolding command_here has_words little
+version-reads = (refl, λ rest. (refl, refl))
+
+-- An entry, and 0 for the size of the stack.
+pub entry-reads : (entry : ℕ)
+    → Reads (words [ 0x8000_0028, 24 ] ++ wides [ entry, 0 ]) (Command.entry_command (entry % 2 ^ 64)) 24
+unfolding command_here little
+entry-reads entry =
+    (refl, λ rest.
+      let at : little 8 ((words [ 0x8000_0028, 24 ] ++ wides [ entry, 0 ]) ++ rest) 8 ≡ entry % 2 ^ 64 = omega in
+      (refl, rw at refl))
+
+pub system-reads :
+    Reads (words [ 0xc, 56, 24, 2, 88539136, 65536 ] ++ named 32 lib_system_path) (Command.library_command lib_system_path) 56
+unfolding command_here has_words little name_at replicate
+system-reads = (refl, λ rest. (refl, refl))
+
+-- Of the UUID and the signature only the kind and the size are read.
+pub uuid-reads : (id : List ℕ) → length id ≡ 16 → Reads (words [ 0x1b, 24 ] ++ id) Command.quiet 24
+unfolding command_here little
+uuid-reads id id_size = (length-append (words [ 0x1b, 24 ]) id ∙ rw id_size refl, λ rest. (refl, refl))
+
+pub signature-reads : (offset size : ℕ) → Reads (words [ 0x1d, 16, offset, size ]) Command.quiet 16
+unfolding command_here little
+signature-reads offset size = (refl, λ rest. (refl, refl))

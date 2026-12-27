@@ -1,0 +1,229 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the file is a list of parts, and the result has the segments' bytes too.
+
+-- macOS's loader reads the file that `write` writes, and finds in it what `write` put there.
+
+from MacosProcess.Loading use
+    are_segments, binds_of as bound_of, entries_in, executable_of, fixups_in, image_base, libraries_in, loaders_in, same_bytes,
+    segments_in
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use
+    Sizes, binds_of, chain_words, code_place, constants_place, file_end, file_fixups, file_headers, file_of, fixups_body,
+    import_names, link_after, link_name, link_start, names_fit, rounded, signature_bytes, signature_start, sizes_of, table_name, table_place,
+    variables_place, wides, zeros
+from Rattle.arm64_macho_reads.specs.Lemmas.Binds use binds-read, fixups-joined, fixups-length
+from Rattle.arm64_macho_reads.specs.Lemmas.Layout use
+    Laid, all-fit, laid-out, not-ahead, pages-past, reach, rounded-past, segments-laid
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use
+    Lies, before, before-next, joined, length-joined, lies-left, lies-nth_part, lies-padded, lies-whole
+from Rattle.arm64_macho_reads.specs.Lemmas.Parse use commands-read, commands-size, header-read, headers-length
+from Rattle.arm64_macho_reads.specs.Reads use Holds, ReadsAsMeant, meant, segment_of, segments_of, slots
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use length, length-append, length-replicate
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- How many bytes the numbers take, and how many the chain has.
+pub length-wides : (numbers : List ℕ) → length (wides numbers) ≡ 8 * length numbers
+length-wides [] = refl
+length-wides (x ∷ rest) = rw (length-append (little_endian 8 x) (wides rest), length-wides rest) omega
+
+pub length-chain_words : (count first left : ℕ) → length (chain_words count first left) ≡ left
+length-chain_words count first zero = refl
+length-chain_words count first (suc left) = ap suc (length-chain_words count (suc first) left)
+
+pub length-zeros : (n : ℕ) → length (zeros n) ≡ n
+length-zeros n = length-replicate {A = ℕ} n 0
+
+pub thirteen-joined : (a b c d e f g h i j k l m : List ℕ)
+    → a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ≡ joined [ a, b, c, d, e, f, g, h, i, j, k, l, m ]
+thirteen-joined a b c d e f g h i j k l m = simp (append_assoc, append-nil) refl
+
+mod _ (constants code variables : List ℕ) (constants_size code_size variables_size entry name : ℕ) (imports : List (List ℕ))
+    (id tail : List ℕ) where
+
+  abbrev s : Sizes
+  s = sizes_of (length constants) constants_size (length code) code_size (length variables) variables_size
+
+  abbrev file : List ℕ
+  file = file_of s constants code variables entry imports [] none name id tail
+
+  -- How long the fixups are, and where the signature starts.
+  abbrev F : ℕ
+  F = length (file_fixups s imports [])
+
+  abbrev signed : ℕ
+  signed = signature_start (table_place s) F
+
+  abbrev headers : List ℕ
+  headers = file_headers s entry imports [] none name id
+
+  abbrev chain : List ℕ
+  chain = binds_of (length imports + length {A = List ℕ} [])
+
+  abbrev file_parts : List (List ℕ)
+  file_parts = [
+    headers, zeros (16384 - length headers), constants, zeros ((constants_place s).stored - length constants), code,
+    zeros ((code_place s).stored - length code), variables, zeros ((variables_place s).stored - length variables), chain,
+    zeros (16384 - length chain), file_fixups s imports [], zeros (signed - (link_start (table_place s) + F)), tail
+  ]
+
+  pub in-parts : file ≡ joined file_parts
+  in-parts =
+      thirteen-joined headers (zeros (16384 - length headers)) constants (zeros ((constants_place s).stored - length constants)) code
+        (zeros ((code_place s).stored - length code)) variables (zeros ((variables_place s).stored - length variables)) chain
+        (zeros (16384 - length chain)) (file_fixups s imports []) (zeros (signed - (link_start (table_place s) + F))) tail
+
+  mod _ (id_size : length id ≡ 16) (few : length imports ≤ 2048)
+      (laid : Laid (constants_place s) (code_place s) (variables_place s) (table_place s) (link_after (table_place s) F name)) where
+
+    pub headers-size : length headers ≡ 832
+    headers-size =
+        headers-length (constants_place s) (code_place s) (variables_place s) (table_place s) (link_after (table_place s) F name) F signed
+          (signature_bytes signed name) entry id id_size
+
+    pub chain-size : length chain ≡ 8 * length imports
+    chain-size =
+        let n = length imports + length {A = List ℕ} [] in
+        length-wides (chain_words n 0 n) ∙ rw (length-chain_words n 0 n) omega
+
+    -- Where the parts lie that the loader reads.
+    pub starts :
+        (before file_parts 2 ≡ (constants_place s).offset) × (before file_parts 4 ≡ (code_place s).offset)
+        × (before file_parts 6 ≡ (variables_place s).offset) × (before file_parts 8 ≡ (table_place s).offset)
+        × (before file_parts 10 ≡ link_start (table_place s))
+    starts =
+        let c = pages-past (length constants) in
+        let k = pages-past (length code) in
+        let v = pages-past (length variables) in
+        let z = length-zeros in
+        let two : before file_parts 2 ≡ (constants_place s).offset = rw (z (16384 - length headers), headers-size) omega in
+        let four : before file_parts 4 ≡ (code_place s).offset =
+            rw (z (16384 - length headers), headers-size, z ((constants_place s).stored - length constants)) (omega c) in
+        let six : before file_parts 6 ≡ (variables_place s).offset =
+            rw (z (16384 - length headers), headers-size, z ((constants_place s).stored - length constants),
+                z ((code_place s).stored - length code))
+              (omega (c, k)) in
+        let eight : before file_parts 8 ≡ (table_place s).offset =
+            rw (z (16384 - length headers), headers-size, z ((constants_place s).stored - length constants),
+                z ((code_place s).stored - length code), z ((variables_place s).stored - length variables))
+              (omega (c, k, v)) in
+        let ten : before file_parts 10 ≡ link_start (table_place s) =
+            rw (z (16384 - length headers), headers-size, z ((constants_place s).stored - length constants),
+                z ((code_place s).stored - length code), z ((variables_place s).stored - length variables), z (16384 - length chain),
+                chain-size)
+              (omega (c, k, v, few)) in
+        (two, four, six, eight, ten)
+
+    -- The fixups are in the last segment, and are padded to 8 bytes.
+    pub fixups-in : F ≤ (link_after (table_place s) F name).stored
+    fixups-in =
+        let T = table_place s in
+        let start : link_start T + F ≤ signed = rounded-past (link_start T + F) in
+        omega only (start)
+
+    table-small : (table_place s).address < 2 ^ 32
+    table-small =
+        omega only
+          ((reach (constants_place s) (code_place s) (variables_place s) (table_place s) (link_after (table_place s) F name) laid).3)
+
+    pub body-in : 89 + 4 * length imports + length (import_names imports) ≤ F
+    body-in =
+        let body = fixups_body imports [] (table_place s).address in
+        let grows : F ≡ length body + length (zeros (rounded (length body) 8 - length body)) = length-append body _ in
+        rw (sym (fixups-length imports (table_place s).address table-small)) (omega only (grows))
+
+    pub file-size : length file ≡ link_start (table_place s) + F + (signed - (link_start (table_place s) + F)) + length tail
+    file-size =
+        let next = before-next file_parts in
+        ap length in-parts ∙ length-joined file_parts
+        ∙ omega (next 10 omega, next 11 omega, next 12 omega, length-zeros (signed - (link_start (table_place s) + F)), starts.4)
+
+    whole : Lies file 0 (joined file_parts)
+    whole = subst (λ f. Lies file 0 f) in-parts (lies-whole file)
+
+    -- The file has the image's bytes where its segments are.
+    pub image-bytes :
+        Holds file (constants_place s) constants × Holds file (code_place s) code × Holds file (variables_place s) variables
+    image-bytes =
+        let next = before-next file_parts in
+        let C = constants_place s in let K = code_place s in let V = variables_place s in
+        let part = lies-nth_part file file_parts 0 in
+        (lies-padded file C.offset constants C.stored (part 2 C.offset whole omega (omega (starts.0)))
+           (part 3 (C.offset + length constants) whole omega (omega (next 2 omega, starts.0))),
+         lies-padded file K.offset code K.stored (part 4 K.offset whole omega (omega (starts.1)))
+           (part 5 (K.offset + length code) whole omega (omega (next 4 omega, starts.1))),
+         lies-padded file V.offset variables V.stored (part 6 V.offset whole omega (omega (starts.2)))
+           (part 7 (V.offset + length variables) whole omega (omega (next 6 omega, starts.2))))
+
+    -- What the loader binds.
+    pub all-binds : 0 < length imports → names_fit 1 imports ≡ true
+        → bound_of file
+            (segments_of (constants_place s) (code_place s) (variables_place s) (table_place s) (link_after (table_place s) F name))
+            (link_start (table_place s)) F
+          ≡ some (slots (table_place s).address 0 imports)
+    all-binds not_none names =
+        let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+        let L = link_after T F name in
+        let n = length imports in
+        let body = fixups_body imports [] T.address in
+        let small : T.address < 2 ^ 32 = table-small in
+        let padded = lies-nth_part file file_parts 0 10 (link_start T) whole omega (omega (starts.4)) in
+        let fixups = subst (Lies file (link_start T)) (fixups-joined imports T.address small)
+              (lies-left file (link_start T) body (zeros (rounded (length body) 8 - length body)) padded) in
+        let same : n + length {A = List ℕ} [] ≡ n = omega in
+        let pointers = subst (λ m. Lies file T.offset (wides (chain_words m 0 m))) same
+              (lies-nth_part file file_parts 0 8 T.offset whole omega (omega (starts.3))) in
+        let from_header : 2 ^ 32 + T.address - image_base ≡ T.address = omega in
+        binds-read file (link_start T) T.address imports few small fixups _ _ _ _ _ (segment_of table_name T 3 16)
+          (segment_of link_name L 1 0) F from_header omega (omega only (fixups-in)) body-in names not_none pointers
+
+    -- The loader reads the file.
+    pub loads : 16384 + entry < 2 ^ 64 → 0 < length imports → length tail ≡ file_end (table_place s) F name - signed → names_fit 1 imports ≡ true
+        → executable_of file ≡ some (meant s entry imports name)
+    unfolding segments_in entries_in fixups_in libraries_in loaders_in same_bytes
+    loads entry_fits not_none tail_size names =
+        let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+        let L = link_after T F name in
+        let size = signature_bytes signed name in
+        let segments = segments_of C K V T L in
+        let fit = all-fit C K V T L laid in
+        let ahead = not-ahead C K V T L laid in
+        let link_small : L.offset < 2 ^ 32 = omega only (ahead.4, laid.ends) in
+        let F_past : F ≤ L.stored = fixups-in in
+        let fixups_small : F < 2 ^ 32 = omega only (F_past, laid.link.fits, laid.ends) in
+        let padded : link_start T + F ≤ signed = rounded-past (link_start T + F) in
+        let file_ends : L.offset + L.stored ≡ length file = rw file-size (omega only (tail_size, padded)) in
+        let others = joined [
+              zeros (16384 - length headers), constants, zeros (C.stored - length constants), code, zeros (K.stored - length code),
+              variables, zeros (V.stored - length variables), chain, zeros (16384 - length chain), file_fixups s imports [],
+              zeros (signed - (link_start T + F)), tail
+            ] in
+        let entry_is : (16384 + entry) % 2 ^ 64 ≡ 16384 + entry = omega entry_fits in
+        let header = header-read C K V T L F signed size entry id id_size others in
+        let commands = commands-read C K V T L F signed size entry id id_size fit.0 fit.1 fit.2 fit.3 fit.4 link_small fixups_small others in
+        let sizes = commands-size C K V T L F signed size entry id id_size fit.0 fit.1 fit.2 fit.3 fit.4 link_small fixups_small others in
+        let e : file ≡ headers ++ others = in-parts in
+        let segments_ok = subst (λ f. are_segments f segments ≡ true) e (segments-laid C K V T L laid file file_ends) in
+        let binds = subst (λ f. bound_of f segments L.offset F ≡ some (slots T.address 0 imports)) e
+              (all-binds not_none names) in
+        subst (λ f. executable_of f ≡ some (meant s entry imports name)) (sym e)
+          (rw (header.0, header.1, header.3, commands, sizes, header.2, segments_ok, binds, entry_is) refl)
+
+-- `write`'s files are as they were meant.
+pub reads-as-meant : ReadsAsMeant
+reads-as-meant constants code variables constants_size code_size variables_size entry name imports written
+    (id, tail, id_size, tail_size, is_file, _, c_fits, k_fits, v_fits, ends, not_none, few, _, names, _, _, entry_fits) =
+    let s = sizes_of (length constants) constants_size (length code) code_size (length variables) variables_size in
+    let few' : length imports ≤ 2048 = omega few in
+    let laid = laid-out s (length (file_fixups s imports [])) name c_fits k_fits v_fits ends in
+    let bytes = image-bytes constants code variables constants_size code_size variables_size entry name imports id tail id_size few' laid in
+    let read = loads constants code variables constants_size code_size variables_size entry name imports id tail id_size few' laid entry_fits not_none
+          tail_size names in
+    (subst (λ f. executable_of f ≡ some (meant s entry imports name)) (sym is_file) read,
+     subst (λ f. Holds f (constants_place s) constants) (sym is_file) bytes.0,
+     subst (λ f. Holds f (code_place s) code) (sym is_file) bytes.1,
+     subst (λ f. Holds f (variables_place s) variables) (sym is_file) bytes.2)

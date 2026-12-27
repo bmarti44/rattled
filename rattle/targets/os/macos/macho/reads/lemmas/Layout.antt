@@ -1,0 +1,209 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what the loader checks follows from five facts of each segment, which come first.
+
+-- Where `write` lays the segments out, as the loader checks it.
+
+from MacosProcess.Loading use Segment, are_laid_out, are_segments, codes, drop_first, image_base, image_limit, is_named, kinds, same_bytes
+from MacosProcess.Process use page_bytes
+from Prim.Native.Nat use max, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_macho.specs use
+    Sizes, code_name, code_place, constants_name, constants_place, file_end, link_after, link_name, link_start, named,
+    page_zero_name, pages, rounded, signature_bytes, signature_start, table_name, table_place, text_name, variables_name,
+    variables_place
+from Rattle.arm64_macho.types use Placed
+from Rattle.arm64_macho_reads.specs.Lemmas.Parse use Fits
+from Rattle.arm64_macho_reads.specs.Reads use segment_of, segments_of
+from native.Bool use eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use length, replicate
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, ◌≡◌
+
+-- ## Whole pages
+
+pub pages-whole : (n : ℕ) → pages n % 16384 ≡ 0
+pages-whole n = omega
+
+pub pages-past : (n : ℕ) → n ≤ pages n
+pages-past n = omega
+
+pub rounded-past : (n : ℕ) → n ≤ rounded n 16
+rounded-past n = omega
+
+-- ## What is so of each segment that `write` places
+
+-- It starts where the last one ends, in memory and in the file, and has whole pages of memory for its bytes.
+pub record Follows (address offset : ℕ) (it : Placed) : Type 0 where
+  pub starts : it.address ≡ address
+  pub lies : it.offset ≡ offset
+  pub whole : it.size % 16384 ≡ 0
+  pub some_size : 0 < it.size
+  pub fits : it.stored ≤ it.size
+
+pub record Laid (C K V T L : Placed) : Type 0 where
+  pub constants : Follows 16384 16384 C
+  pub code : Follows (C.address + C.size) (C.offset + C.stored) K
+  pub variables : Follows (K.address + K.size) (K.offset + K.stored) V
+  pub table : Follows (V.address + V.size) (V.offset + V.stored) T
+  pub link : Follows (T.address + T.size) (T.offset + T.stored) L
+  -- Whole pages of the file too, but for the last.
+  pub stored : (C.stored % 16384 ≡ 0) × (K.stored % 16384 ≡ 0) × (V.stored % 16384 ≡ 0) × (T.stored ≡ 16384)
+  pub table_size : T.size ≡ 16384
+  pub ends : L.address + L.size ≤ 0x7000_0000
+
+pub laid-out : (s : Sizes) (fixups name : ℕ)
+    → let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+      let L = link_after T fixups name in
+      C.stored ≤ C.size → K.stored ≤ K.size → V.stored ≤ V.size → L.address + L.size ≤ 0x7000_0000 → Laid C K V T L
+laid-out s fixups name c_fits k_fits v_fits ends =
+    let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+    let L = link_after T fixups name in
+    let some_pages : (n : ℕ) → 0 < n → 0 < pages n = λ n positive. omega (pages-past n, positive) in
+    let signed = signature_start T fixups in
+    let start : link_start T ≤ signed = omega only (rounded-past (link_start T + fixups)) in
+    let more : signature_bytes signed name ≤ rounded (signature_bytes signed name) 16 = rounded-past (signature_bytes signed name) in
+    let some_link : 0 < file_end T fixups name - link_start T = omega only (start, more) in
+    record {
+      constants = record {
+        starts = refl; lies = refl; whole = pages-whole _; some_size = some_pages (max s.constants_size 1) omega; fits = c_fits;
+      };
+      code = record {
+        starts = refl; lies = refl; whole = pages-whole _; some_size = some_pages (max s.code_size 1) omega; fits = k_fits;
+      };
+      variables = record {
+        starts = refl; lies = refl; whole = pages-whole _; some_size = some_pages (max s.variables_size 1) omega; fits = v_fits;
+      };
+      table = record { starts = refl; lies = refl; whole = refl; some_size = omega; fits = omega };
+      link = record {
+        starts = refl; lies = refl; whole = pages-whole _; some_size = some_pages _ some_link; fits = pages-past _;
+      };
+      stored = (pages-whole _, pages-whole _, pages-whole _, refl);
+      table_size = refl;
+      ends = ends;
+    }
+
+-- ## What the loader checks
+
+-- One segment that the loader accepts, which starts where the last one ended, and then the rest after it.
+pub laid-step : (address offset file_size : ℕ) (kind : String) (rights flags : ℕ) (more : List (String × ℕ × ℕ))
+    (name : List ℕ) (it : Placed) (rest : List Segment)
+    → is_named (codes kind) (named 16 name) ≡ true → Follows address offset it → offset % 16384 ≡ 0
+    → are_laid_out (2 ^ 32 + it.address + it.size) (it.offset + it.stored) file_size more rest ≡ true
+    → are_laid_out (2 ^ 32 + address) offset file_size ((kind, rights, flags) ∷ more) (segment_of name it rights flags ∷ rest) ≡ true
+unfolding are_laid_out
+laid-step address offset file_size kind rights flags more name it rest spelled follows paged later =
+    let there : 2 ^ 32 + it.address ≡ 2 ^ 32 + address = ap (λ a. 2 ^ 32 + a) follows.starts in
+    let later' : are_laid_out (2 ^ 32 + address + it.size) (offset + it.stored) file_size more rest ≡ true =
+        subst (λ o. are_laid_out (2 ^ 32 + address + it.size) (o + it.stored) file_size more rest ≡ true) follows.lies
+          (subst (λ a. are_laid_out (a + it.size) (it.offset + it.stored) file_size more rest ≡ true) there later) in
+    rw (spelled, (eqb-eq-true_iff rights rights).1 refl, (eqb-eq-true_iff flags flags).1 refl, (eqb-eq-true_iff _ _).1 there,
+        (ltb-eq-true_iff _ _).1 follows.some_size, (eqb-eq-true_iff _ _).1 follows.whole, (eqb-eq-true_iff _ _).1 follows.lies,
+        (eqb-eq-true_iff _ _).1 paged, (leb-eq-true_iff _ _).1 follows.fits, later')
+      refl
+
+-- The names that dyld and the reader go by.
+pub all-named :
+    (is_named (codes "__PAGEZERO") (named 16 page_zero_name) ≡ true) × (is_named (codes "__TEXT") (named 16 text_name) ≡ true)
+    × (is_named (codes "__RATTLE_CONST") (named 16 constants_name) ≡ true)
+    × (is_named (codes "__RATTLE_TEXT") (named 16 code_name) ≡ true)
+    × (is_named (codes "__RATTLE_DATA") (named 16 variables_name) ≡ true)
+    × (is_named (codes "__DATA_CONST") (named 16 table_name) ≡ true) × (is_named (codes "__LINKEDIT") (named 16 link_name) ≡ true)
+unfolding is_named same_bytes replicate
+all-named = (refl, refl, refl, refl, refl, refl, refl)
+
+mod _ (C K V T L : Placed) (laid : Laid C K V T L) where
+  -- Where each segment is, in memory and in the file: in whole pages, and the file isn't ahead of memory.
+  pub places :
+      (C.address ≡ 16384) × (C.offset ≡ 16384)
+      × (K.address ≡ C.address + C.size) × (K.offset ≡ C.offset + C.stored)
+      × (V.address ≡ K.address + K.size) × (V.offset ≡ K.offset + K.stored)
+      × (T.address ≡ V.address + V.size) × (T.offset ≡ V.offset + V.stored)
+      × (L.address ≡ T.address + T.size) × (L.offset ≡ T.offset + T.stored)
+  places =
+      (laid.constants.starts, laid.constants.lies, laid.code.starts, laid.code.lies, laid.variables.starts, laid.variables.lies,
+       laid.table.starts, laid.table.lies, laid.link.starts, laid.link.lies)
+
+  pub whole-places :
+      (C.address % 16384 ≡ 0) × (K.address % 16384 ≡ 0) × (V.address % 16384 ≡ 0) × (T.address % 16384 ≡ 0)
+      × (L.address % 16384 ≡ 0) × (C.offset % 16384 ≡ 0) × (K.offset % 16384 ≡ 0) × (V.offset % 16384 ≡ 0)
+      × (T.offset % 16384 ≡ 0) × (L.offset % 16384 ≡ 0)
+  whole-places =
+      let p = places in
+      let c : C.address % 16384 ≡ 0 = omega only (p.0) in
+      let k : K.address % 16384 ≡ 0 = omega only (p.2, c, laid.constants.whole) in
+      let v : V.address % 16384 ≡ 0 = omega only (p.4, k, laid.code.whole) in
+      let t : T.address % 16384 ≡ 0 = omega only (p.6, v, laid.variables.whole) in
+      let l : L.address % 16384 ≡ 0 = omega only (p.8, t, laid.table.whole) in
+      let co : C.offset % 16384 ≡ 0 = omega only (p.1) in
+      let ko : K.offset % 16384 ≡ 0 = omega only (p.3, co, laid.stored.0) in
+      let vo : V.offset % 16384 ≡ 0 = omega only (p.5, ko, laid.stored.1) in
+      let to : T.offset % 16384 ≡ 0 = omega only (p.7, vo, laid.stored.2) in
+      let lo : L.offset % 16384 ≡ 0 = omega only (p.9, to, laid.stored.3) in
+      (c, k, v, t, l, co, ko, vo, to, lo)
+
+  -- The file is never ahead of memory, which ends early enough.
+  pub not-ahead : (C.offset ≤ C.address) × (K.offset ≤ K.address) × (V.offset ≤ V.address) × (T.offset ≤ T.address) × (L.offset ≤ L.address)
+  not-ahead =
+      let p = places in
+      let c : C.offset ≤ C.address = omega only (p.0, p.1) in
+      let k : K.offset ≤ K.address = omega only (p.2, p.3, c, laid.constants.fits) in
+      let v : V.offset ≤ V.address = omega only (p.4, p.5, k, laid.code.fits) in
+      let t : T.offset ≤ T.address = omega only (p.6, p.7, v, laid.variables.fits) in
+      let l : L.offset ≤ L.address = omega only (p.8, p.9, t, laid.table.fits) in
+      (c, k, v, t, l)
+
+  pub reach : (C.address + C.size ≤ 0x7000_0000) × (K.address + K.size ≤ 0x7000_0000) × (V.address + V.size ≤ 0x7000_0000)
+      × (T.address + T.size ≤ 0x7000_0000)
+  reach =
+      let p = places in
+      let t : T.address + T.size ≤ 0x7000_0000 = omega only (p.8, laid.ends) in
+      let v : V.address + V.size ≤ 0x7000_0000 = omega only (p.6, t) in
+      let k : K.address + K.size ≤ 0x7000_0000 = omega only (p.4, v) in
+      let c : C.address + C.size ≤ 0x7000_0000 = omega only (p.2, k) in
+      (c, k, v, t)
+
+  pub all-fit : Fits C × Fits K × Fits V × Fits T × Fits L
+  all-fit =
+      let r = reach in
+      let a = not-ahead in
+      ((omega only (r.0), omega only (r.0), omega only (r.0, a.0), omega only (r.0, laid.constants.fits)),
+       (omega only (r.1), omega only (r.1), omega only (r.1, a.1), omega only (r.1, laid.code.fits)),
+       (omega only (r.2), omega only (r.2), omega only (r.2, a.2), omega only (r.2, laid.variables.fits)),
+       (omega only (r.3), omega only (r.3), omega only (r.3, a.3), omega only (r.3, laid.table.fits)),
+       (omega only (laid.ends), omega only (laid.ends), omega only (laid.ends, a.4), omega only (laid.ends, laid.link.fits)))
+
+  -- The loader accepts the segments of a file that ends with the last.
+  pub segments-laid : (file : List ℕ) → L.offset + L.stored ≡ length file → are_segments file (segments_of C K V T L) ≡ true
+  unfolding are_segments
+  segments-laid file whole =
+      let headers : Placed = record { address = 0; size = 16384; offset = 0; stored = 16384 } in
+      let w = whole-places in
+      let size = length file in
+      let ends : are_laid_out (2 ^ 32 + L.address + L.size) (L.offset + L.stored) size [] [] ≡ true =
+          unfold are_laid_out in
+          rw ((leb-eq-true_iff (2 ^ 32 + L.address + L.size) image_limit).1 (omega only (laid.ends)),
+              (eqb-eq-true_iff (L.offset + L.stored) size).1 whole)
+            refl in
+      let from : (it : Placed) → 2 ^ 32 + (it.address + it.size) ≡ 2 ^ 32 + it.address + it.size = λ it. omega in
+      let onward : (it : Placed) (more : List (String × ℕ × ℕ)) (rest : List Segment)
+            → are_laid_out (2 ^ 32 + (it.address + it.size)) (it.offset + it.stored) size more rest ≡ true
+            → are_laid_out (2 ^ 32 + it.address + it.size) (it.offset + it.stored) size more rest ≡ true =
+          λ it more rest. subst (λ a. are_laid_out a (it.offset + it.stored) size more rest ≡ true) (from it) in
+      let paged : (a b : ℕ) → a ≡ b → a % 16384 ≡ 0 → b % 16384 ≡ 0 = λ a b same. subst (λ n. n % 16384 ≡ 0) same in
+      let l = laid-step (T.address + T.size) (T.offset + T.stored) size "__LINKEDIT" 1 0 [] link_name L [] all-named.6 laid.link
+          (paged _ _ laid.link.lies w.9) ends in
+      let t = laid-step (V.address + V.size) (V.offset + V.stored) size "__DATA_CONST" 3 16 _ table_name T _ all-named.5 laid.table
+          (paged _ _ laid.table.lies w.8) (onward T _ _ l) in
+      let v = laid-step (K.address + K.size) (K.offset + K.stored) size "__RATTLE_DATA" 3 0 _ variables_name V _ all-named.4
+          laid.variables (paged _ _ laid.variables.lies w.7) (onward V _ _ t) in
+      let k = laid-step (C.address + C.size) (C.offset + C.stored) size "__RATTLE_TEXT" 5 0 _ code_name K _ all-named.3 laid.code
+          (paged _ _ laid.code.lies w.6) (onward K _ _ v) in
+      let c = laid-step 16384 16384 size "__RATTLE_CONST" 1 0 _ constants_name C _ all-named.2 laid.constants refl
+          (onward C _ _ k) in
+      let first : Follows 0 0 headers = record { starts = refl; lies = refl; whole = refl; some_size = omega; fits = omega } in
+      let text : are_laid_out image_base 0 size kinds (drop_first (segments_of C K V T L)) ≡ true =
+          laid-step 0 0 size "__TEXT" 5 0 _ text_name headers _ all-named.1 first refl c in
+      rw (all-named.0, (eqb-eq-true_iff T.size page_bytes).1 laid.table_size, (eqb-eq-true_iff T.stored page_bytes).1 laid.stored.3, text)
+        refl

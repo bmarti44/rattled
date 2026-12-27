@@ -1,0 +1,163 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the commands are a list.
+
+-- The headers, as the loader reads them.
+
+from MacosProcess.Loading use Command, commands_here, commands_size, has_header, has_words, little, u32_at
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use
+    code_name, commands_of, constants_name, dyld_path, headers_of, lib_system_path, link_name, named, page_zero_name,
+    segment_command as segment_bytes, table_name, text_name, variables_name, wides, words, zeros
+from Rattle.arm64_macho.types use Placed
+from Rattle.arm64_macho_reads.specs.Lemmas.Commands use
+    IsSpelled, Part, all-spelled, all_bytes, all_commands, drop-past, entry-reads, fixups-reads, loader-reads, parts-read, parts-size, segment-reads,
+    signature-reads, symbol_table-reads, symbols-reads, system-reads, uuid-reads, version-reads
+from Rattle.arm64_macho_reads.specs.Reads use segment_of
+from native.List use drop, length, length-append, length-replicate
+from std.Bool use true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The numbers of a segment fit in its command.
+abbrev pub Fits : Placed → Type 0
+Fits it = (2 ^ 32 + it.address < 2 ^ 64) × (it.size < 2 ^ 64) × (it.offset < 2 ^ 64) × (it.stored < 2 ^ 64)
+
+abbrev pub segment_part : (name : List ℕ) → length name ≤ 16 → IsSpelled name → (it : Placed) (rights flags : ℕ) → Fits it → rights < 2 ^ 32
+    → flags < 2 ^ 32 → Part
+segment_part name short spelled it rights flags fits rights_fit flags_fit = record {
+  bytes = segment_bytes name (2 ^ 32 + it.address) it.size it.offset it.stored rights flags;
+  command = Command.segment_command (segment_of name it rights flags);
+  size = 72;
+  big = omega;
+  whole = refl;
+  reads = segment-reads (2 ^ 32 + it.address) it.size it.offset it.stored rights flags name short spelled fits.0 fits.1 fits.2 fits.3
+      rights_fit flags_fit;
+}
+
+mod _ (constants code variables table link : Placed) (fixups signature size entry : ℕ) (id : List ℕ) (id_size : length id ≡ 16) where
+  -- The file's bytes from its first command on.
+  abbrev commands : List ℕ
+  commands = commands_of constants code variables table link fixups signature size entry none id
+
+  -- With a UUID of 16 bytes, the commands take 800: seven segments of 72, and 296 for the rest.
+  pub commands-length : length commands ≡ 800
+  commands-length = simp (length-append, length-replicate, id_size) omega
+
+  -- The file's header: its magic number, processor, kind and flags, 16 commands, and their 800 bytes.
+  pub header-read : (rest : List ℕ)
+      → let file = headers_of constants code variables table link fixups signature size entry none id ++ rest in
+        (has_header file ≡ true) × (u32_at file 16 ≡ 16) × (u32_at file 20 ≡ 800) × (drop 32 file ≡ commands ++ rest)
+  header-read rest =
+      let header = words [ 0xfeed_facf, 0x0100_000c, 0, 2, 16, length commands, 0x20_0085, 0 ] in
+      let shape : headers_of constants code variables table link fixups signature size entry none id ++ rest
+            ≡ header ++ (commands ++ rest) =
+          append_assoc header commands rest in
+      let at20 : little 4 (header ++ (commands ++ rest)) 20 ≡ length commands % 2 ^ 32 = unfold little in omega in
+      (unfold has_words little in refl,
+       unfold little in refl,
+       ap (λ f. little 4 f 20) shape ∙ at20 ∙ ap (λ n. n % 2 ^ 32) commands-length,
+       ap (drop 32) shape ∙ drop-past header (commands ++ rest) 32 refl)
+
+  -- With the commands, the headers take 832 bytes.
+  pub headers-length : length (headers_of constants code variables table link fixups signature size entry none id) ≡ 832
+  headers-length =
+      length-append (words [ 0xfeed_facf, 0x0100_000c, 0, 2, 16, length commands, 0x20_0085, 0 ]) commands
+      ∙ ap (λ m. 32 + m) commands-length
+
+  mod _ (constants_fit : Fits constants) (code_fits : Fits code) (variables_fit : Fits variables) (table_fits : Fits table)
+      (link_fits : Fits link) (link_small : link.offset < 2 ^ 32) (fixups_small : fixups < 2 ^ 32) where
+
+    abbrev pub parts : List Part
+    parts = [
+      record {
+        bytes = segment_bytes page_zero_name 0 (2 ^ 32) 0 0 0 0;
+        command = Command.segment_command (record {
+            name = named 16 page_zero_name; address = 0; size = 2 ^ 32; offset = 0; stored = 0; rights = 0; flags = 0;
+          });
+        size = 72;
+        big = omega;
+        whole = refl;
+        reads = segment-reads 0 (2 ^ 32) 0 0 0 0 page_zero_name omega all-spelled.0 omega omega omega omega omega omega;
+      },
+      segment_part text_name omega all-spelled.1 (record { address = 0; size = 16384; offset = 0; stored = 16384 }) 5 0 (omega, omega, omega, omega) omega
+        omega,
+      segment_part constants_name omega all-spelled.2 constants 1 0 constants_fit omega omega,
+      segment_part code_name omega all-spelled.3 code 5 0 code_fits omega omega,
+      segment_part variables_name omega all-spelled.4 variables 3 0 variables_fit omega omega,
+      segment_part table_name omega all-spelled.5 table 3 16 table_fits omega omega,
+      segment_part link_name omega all-spelled.6 link 1 0 link_fits omega omega,
+      record {
+        bytes = words [ 0x8000_0034, 16, link.offset, fixups ];
+        command = Command.fixups_command link.offset fixups;
+        size = 16;
+        big = omega;
+        whole = refl;
+        reads = fixups-reads link.offset fixups link_small fixups_small;
+      },
+      record {
+        bytes = words [ 2, 24, link.offset, 0, link.offset, 0 ];
+        command = Command.quiet;
+        size = 24;
+        big = omega;
+        whole = refl;
+        reads = symbols-reads link.offset;
+      },
+      record {
+        bytes = words [ 0xb, 80 ] ++ zeros 72; command = Command.quiet; size = 80; big = omega; whole = refl; reads = symbol_table-reads;
+      },
+      record {
+        bytes = words [ 0xe, 32, 12 ] ++ named 20 dyld_path;
+        command = Command.loader_command dyld_path;
+        size = 32;
+        big = omega;
+        whole = refl;
+        reads = loader-reads;
+      },
+      record {
+        bytes = words [ 0x32, 24, 1, 983040, 983040, 0 ];
+        command = Command.quiet;
+        size = 24;
+        big = omega;
+        whole = refl;
+        reads = version-reads;
+      },
+      record {
+        bytes = words [ 0x8000_0028, 24 ] ++ wides [ 16384 + entry, 0 ];
+        command = Command.entry_command ((16384 + entry) % 2 ^ 64);
+        size = 24;
+        big = omega;
+        whole = refl;
+        reads = entry-reads (16384 + entry);
+      },
+      record {
+        bytes = words [ 0xc, 56, 24, 2, 88539136, 65536 ] ++ named 32 lib_system_path;
+        command = Command.library_command lib_system_path;
+        size = 56;
+        big = omega;
+        whole = refl;
+        reads = system-reads;
+      },
+      record {
+        bytes = words [ 0x1b, 24 ] ++ id; command = Command.quiet; size = 24; big = omega; whole = refl; reads = uuid-reads id id_size;
+      },
+      record {
+        bytes = words [ 0x1d, 16, signature, size ];
+        command = Command.quiet;
+        size = 16;
+        big = omega;
+        whole = refl;
+        reads = signature-reads signature size;
+      }
+    ]
+
+    pub in-parts : (rest : List ℕ) → commands ++ rest ≡ all_bytes parts ++ rest
+    in-parts rest = simp (append_assoc) refl
+
+    pub commands-read : (rest : List ℕ) → commands_here 16 (commands ++ rest) ≡ some (all_commands parts)
+    commands-read rest = ap (commands_here 16) (in-parts rest) ∙ parts-read parts rest
+
+    -- They take as many bytes as the header says.
+    pub commands-size : (rest : List ℕ) → commands_size 16 (commands ++ rest) ≡ 800
+    commands-size rest = ap (commands_size 16) (in-parts rest) ∙ parts-size parts rest

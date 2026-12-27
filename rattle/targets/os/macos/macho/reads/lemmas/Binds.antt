@@ -1,0 +1,134 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the fixups apart as a list of parts, and the starts are words like the header.
+
+-- What the loader binds, from the fixups that `write` puts after the table.
+
+from MacosProcess.Loading use Segment, binds_of, has_words, image_base, u32_at
+from MacosProcess.Process use page_bytes
+from Prim.Native.Nat use bit_or, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use
+    chain_words, fixups_body, functions_of, import_names, import_words, names_fit, wides, words
+from Rattle.arm64_macho_reads.specs.Lemmas.Chain use chain-reads
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use Lies, joined, lies-move, lies-nth_part, lies-word, lies-words
+from Rattle.arm64_macho_reads.specs.Reads use slots
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.Bits use bit_or_comm, mul-two-pow-bit_or
+from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use length, length-append
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub length-words : (numbers : List ℕ) → length (words numbers) ≡ 4 * length numbers
+length-words [] = refl
+length-words (x ∷ rest) = rw (length-append (little_endian 4 x) (words rest), length-words rest) omega
+
+pub length-import_words : (library at : ℕ) (names : List (List ℕ)) → length (import_words library at names) ≡ length names
+length-import_words library at [] = refl
+length-import_words library at (name ∷ rest) = ap suc (length-import_words library (at + length name + 2) rest)
+
+pub functions-length : (imports : List (List ℕ)) → length (functions_of imports []) ≡ 4 * length imports
+functions-length imports =
+    ap length (append-nil (words (import_words 1 1 imports))) ∙ length-words (import_words 1 1 imports)
+    ∙ ap (λ m. 4 * m) (length-import_words 1 1 imports)
+
+-- The format and the size of a page, in one word.
+pub format-word : bit_or 16384 (6 * 2 ^ 16 % 2 ^ 32) ≡ 16384 + 6 * 2 ^ 16
+format-word =
+    let kept : 6 * 2 ^ 16 % 2 ^ 32 ≡ 6 * 2 ^ 16 = omega in
+    let below : 16384 < 2 ^ 16 = omega in
+    ap (bit_or 16384) kept ∙ bit_or_comm 16384 (6 * 2 ^ 16) ∙ mul-two-pow-bit_or 16 6 16384 below ∙ omega
+
+-- A small number of 64 bits is a word of 32 bits, and then a zero.
+pub wide-word : (x : ℕ) → x < 2 ^ 32 → little_endian 8 x ≡ little_endian 4 x ++ little_endian 4 0
+wide-word x small =
+    let nothing_above : x / 256 / 256 / 256 / 256 ≡ 0 = omega small in
+    ap (λ high. little_endian 4 x ++ little_endian 4 high) nothing_above
+
+-- The header's words, with the last that is there to fill it up. Then the starts: where each segment's are, and the table's
+-- own, which has its size, its page's size and format, where the table is, one page, and the first pointer in it.
+abbrev pub header_words : (count : ℕ) → List ℕ
+header_words count = [ 0, 32, 88, 88 + 4 * count, count, 1, 0, 0 ]
+
+abbrev pub starts_words : (table : ℕ) → List ℕ
+starts_words table = [ 7, 0, 0, 0, 0, 0, 32, 0, 24, 16384 + 6 * 2 ^ 16, table, 0, 0, 1 ]
+
+abbrev pub fixups_parts : (imports : List (List ℕ)) (table : ℕ) → List (List ℕ)
+fixups_parts imports table =
+    [ words (header_words (length imports)), words (starts_words table), words (import_words 1 1 imports), [ 0 ], import_names imports ]
+
+mod _ (imports : List (List ℕ)) (table : ℕ) where
+  -- The same with the header's sums, the format and the table's place as `write` has them.
+  abbrev shaped : (header : List ℕ) (format : ℕ) (place : List ℕ) → List ℕ
+  shaped header format place =
+      words header ++ words [ 7, 0, 0, 0, 0, 0, 32, 0 ] ++ words [ 24, format ] ++ place ++ words [ 0, 1 ]
+      ++ words (import_words 1 1 imports) ++ [ 0 ] ++ import_names imports
+
+  written_header : List ℕ
+  written_header = [ 0, 32, 88, 88 + length (functions_of imports []), length imports + length {A = List ℕ} [], 1, 0, 0 ]
+
+  loose : fixups_body imports [] table ≡ shaped written_header (bit_or 16384 (6 * 2 ^ 16 % 2 ^ 32)) (little_endian 8 table)
+  unfolding written_header
+  loose = simp (append_assoc, append-nil) refl
+
+  pub fixups-joined : table < 2 ^ 32 → fixups_body imports [] table ≡ joined (fixups_parts imports table)
+  unfolding written_header
+  fixups-joined small =
+      let format = bit_or 16384 (6 * 2 ^ 16 % 2 ^ 32) in
+      let n = length imports in
+      let none_foreign : n + length {A = List ℕ} [] ≡ n = omega in
+      loose
+      ∙ ap (λ m. shaped [ 0, 32, 88, 88 + m, n + length {A = List ℕ} [], 1, 0, 0 ] format (little_endian 8 table)) (functions-length imports)
+      ∙ ap (λ m. shaped [ 0, 32, 88, 88 + 4 * n, m, 1, 0, 0 ] format (little_endian 8 table)) none_foreign
+      ∙ ap (λ f. shaped (header_words n) f (little_endian 8 table)) format-word
+      ∙ ap (shaped (header_words n) (16384 + 6 * 2 ^ 16)) (wide-word table small)
+      ∙ simp (append_assoc, append-nil) refl
+
+  pub fixups-length : table < 2 ^ 32
+      → length (fixups_body imports [] table) ≡ 89 + 4 * length imports + length (import_names imports)
+  fixups-length small =
+      ap length (fixups-joined small)
+      ∙ simp (length-append) (rw (length-words (import_words 1 1 imports), length-import_words 1 1 imports) omega)
+
+mod _ (file : List ℕ) (fixups T : ℕ) (imports : List (List ℕ)) (few : length imports ≤ 2048) (small : T < 2 ^ 32)
+    (body : Lies file fixups (joined (fixups_parts imports T))) where
+
+  abbrev n : ℕ
+  n = length imports
+
+  pub header-reads : (u32_at file (fixups + 16) ≡ n) × (has_words file fixups [ 0, 32, 88, 88 + 4 * n, n, 1, 0 ] ≡ true)
+  header-reads =
+      let lies = lies-nth_part file (fixups_parts imports T) fixups 0 fixups body omega omega in
+      (lies-word file fixups (header_words n) lies 4 (fixups + 16) omega omega ∙ omega few,
+       lies-words file fixups [ 0, 32, 88, 88 + 4 * n, n, 1, 0 ] [ 0 ] lies
+         (omega, (omega, (omega, (omega few, (omega few, (omega, (omega, omega))))))))
+
+  pub starts-read : has_words file (fixups + 32) (starts_words T) ≡ true
+  starts-read =
+      lies-words file (fixups + 32) (starts_words T) [] (lies-nth_part file (fixups_parts imports T) fixups 1 (fixups + 32) body omega omega)
+        (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (small, (omega, (omega, (omega, omega))))))))))))))
+
+  -- The loader takes the fixups, and binds each slot of the table.
+  pub binds-read : (zero_page text constants code variables table link : Segment) (size : ℕ)
+      → table.address - image_base ≡ T → link.offset ≤ fixups → fixups + size ≤ link.offset + link.stored
+      → 89 + 4 * n + length (import_names imports) ≤ size → names_fit 1 imports ≡ true → 0 < n
+      → Lies file table.offset (wides (chain_words n 0 n))
+      → binds_of file (zero_page ∷ text ∷ constants ∷ code ∷ variables ∷ table ∷ link ∷ []) fixups size ≡ some (slots T 0 imports)
+  unfolding binds_of
+  binds-read zero_page text constants code variables table link size at_table after within whole fits not_none pointers =
+      let parts = fixups_parts imports T in
+      let words_at = lies-nth_part file parts fixups 2 (fixups + 88 + 4 * 0) body omega omega in
+      let sized : length (words (import_words 1 1 imports)) ≡ 4 * n =
+          length-words (import_words 1 1 imports) ∙ ap (λ m. 4 * m) (length-import_words 1 1 imports) in
+      let names_at = lies-nth_part file parts fixups 4 (fixups + (88 + 4 * n + 1)) body omega (rw sized omega) in
+      let pointers_at = lies-move file table.offset (wides (chain_words n 0 n)) (table.offset + 8 * 0) omega pointers in
+      let chain = chain-reads file table T at_table fixups size n few imports 0 1 pointers_at words_at names_at fits omega (omega whole) in
+      let starts = subst (λ t. has_words file (fixups + 32) (starts_words t) ≡ true) (sym at_table) starts-read in
+      let t_after : leb link.offset fixups ≡ true = (leb-eq-true_iff _ _).1 after in
+      let t_within : leb (fixups + size) (link.offset + link.stored) ≡ true = (leb-eq-true_iff _ _).1 within in
+      let t_words : leb (88 + 4 * n) size ≡ true = (leb-eq-true_iff _ _).1 (omega whole) in
+      let t_some : ltb 0 n ≡ true = (ltb-eq-true_iff _ _).1 not_none in
+      let t_page : leb (8 * n) page_bytes ≡ true = (leb-eq-true_iff _ _).1 (omega few) in
+      rw (header-reads.0, t_after, t_within, t_words, t_some, t_page, header-reads.1, starts, chain) refl

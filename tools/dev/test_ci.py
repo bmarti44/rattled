@@ -234,8 +234,12 @@ esac
         with mock.patch.object(tests, "query", return_value=[]) as query:
             tests.all_targets([])
             tests.all_targets(["//a:a_test"])
-        self.assertEqual([tests.OTHER_TARGETS in call.args[0] for call in query.call_args_list], [True, False])
-        self.assertIn(tests.OTHER_TARGETS, jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0])
+        # In brackets, since Bazel's `a except b + c` has all of `c`.
+        left_out = f"(//... except ({' + '.join(tests.OTHER_TARGETS)}))"
+        self.assertEqual([left_out in call.args[0] for call in query.call_args_list], [True, False])
+        job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
+        for targets in tests.OTHER_TARGETS:
+            self.assertIn(targets.removesuffix("/..."), job)
         self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\barm64\b.*\]")
 
     def test_another_recipe_makes_another_compiler(self):

@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that macOS's loader, as `../../process/src/Loading.antt` has it, reads a file of `arm64_macho`'s as the
+//! executable that we meant. `specs/Reads.antt` says what that is, and `lemmas/` has the proof. There is no
+//! Rattle code, and only a compiler for macOS needs it.
+
+#![total]

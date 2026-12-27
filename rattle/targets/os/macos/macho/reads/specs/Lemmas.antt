@@ -1,0 +1,12 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has only what reads the file.
+
+pub mod Lies
+pub mod Words
+pub mod Chain
+pub mod Binds
+pub mod Commands
+pub mod Parse
+pub mod Layout
+pub mod Loads

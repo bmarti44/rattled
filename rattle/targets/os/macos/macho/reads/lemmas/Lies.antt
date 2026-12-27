@@ -1,0 +1,228 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Reading` is part of it, and a file is a list of parts.
+
+-- Bytes that lie in a file from a place, and what the loader reads of them there.
+
+from MacosProcess.Loading use byte_at, bytes_from, has_words, little, name_at, u32_at, u64_at
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use name_bytes, words, zeros
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use
+    get_or, get_or-append, get_or-append_right, get_or-eq_default, get_or-replicate, length, length-append, length-replicate
+from std.Bool use Bool, and-eq-true_iff, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The parts of a test that passes.
+pub passes-3 : (a b c : Bool) → (a && b && c) ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true)
+passes-3 a b c all =
+    let first = (and-eq-true_iff (a && b) c).0 all in
+    let more = (and-eq-true_iff a b).0 first.0 in
+    (more.0, more.1, first.1)
+
+pub not-true : {a : Bool} → not a ≡ true → a ≡ false
+not-true {a = true} e = sym e
+not-true {a = false} _ = refl
+
+-- What holds if a test passes and if it fails.
+pub cond-split : {P : Type 0} (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+cond-split true passes _ = passes refl
+cond-split false _ fails = fails refl
+
+-- ## Numbers
+
+-- Reading past what comes before.
+pub read-past : (pre rest : List ℕ) (count k : ℕ) → little count (pre ++ rest) (length pre + k) ≡ little count rest k
+unfolding little
+read-past pre rest zero k = refl
+read-past pre rest (suc count) k =
+    let after : length pre ≤ length pre + k = omega in
+    let back : length pre + k - length pre ≡ k = omega in
+    let here : get_or (pre ++ rest) (length pre + k) 0 ≡ get_or rest k 0 =
+        get_or-append_right pre rest 0 (length pre + k) after ∙ ap (λ i. get_or rest i 0) back in
+    let next : length pre + k + 1 ≡ length pre + (k + 1) = omega in
+    rw (here, next, read-past pre rest count (k + 1)) refl
+
+pub bytes-past : (pre rest : List ℕ) (count k : ℕ) → bytes_from count (pre ++ rest) (length pre + k) ≡ bytes_from count rest k
+unfolding bytes_from
+bytes-past pre rest zero k = refl
+bytes-past pre rest (suc count) k =
+    let after : length pre ≤ length pre + k = omega in
+    let back : length pre + k - length pre ≡ k = omega in
+    let here : get_or (pre ++ rest) (length pre + k) 0 ≡ get_or rest k 0 =
+        get_or-append_right pre rest 0 (length pre + k) after ∙ ap (λ i. get_or rest i 0) back in
+    let next : length pre + k + 1 ≡ length pre + (k + 1) = omega in
+    rw (here, next, bytes-past pre rest count (k + 1)) refl
+
+-- The bytes of a number, low byte first, read back.
+pub read4 : (a : ℕ) (rest : List ℕ) → u32_at (little_endian 4 a ++ rest) 0 ≡ a % 2 ^ 32
+unfolding little
+read4 a rest = omega
+
+pub read8 : (a : ℕ) (rest : List ℕ) → u64_at (little_endian 8 a ++ rest) 0 ≡ a % 2 ^ 64
+unfolding little
+read8 a rest = omega
+
+-- ## Bytes in a file
+
+-- The file has these bytes from `at`.
+abbrev pub Lies : List ℕ → ℕ → List ℕ → Type 0
+Lies file at bytes = (pre rest : List ℕ) × (length pre ≡ at) × (file ≡ pre ++ (bytes ++ rest))
+
+-- Each number fits in 32 bits.
+abbrev pub AreWords : List ℕ → Type 0
+AreWords [] = 0 < 1
+AreWords (x ∷ rest) = (x < 2 ^ 32) × AreWords rest
+
+mod _ (file : List ℕ) where
+  -- The same place, by another name.
+  pub lies-move : (at : ℕ) (bytes : List ℕ) (place : ℕ) → at ≡ place → Lies file at bytes → Lies file place bytes
+  lies-move at bytes place same (pre, rest, there, whole) = (pre, rest, there ∙ same, whole)
+
+  -- The first part from there, and the second after it.
+  pub lies-left : (at : ℕ) (a b : List ℕ) → Lies file at (a ++ b) → Lies file at a
+  lies-left at a b (pre, rest, place, whole) = (pre, b ++ rest, place, whole ∙ ap (λ l. pre ++ l) (append_assoc a b rest))
+
+  pub lies-right : (at : ℕ) (a b : List ℕ) → Lies file at (a ++ b) → Lies file (at + length a) b
+  lies-right at a b (pre, rest, place, whole) =
+      (pre ++ a, rest, length-append pre a ∙ ap (λ n. n + length a) place,
+       whole ∙ ap (λ l. pre ++ l) (append_assoc a b rest) ∙ sym (append_assoc pre a (b ++ rest)))
+
+  -- What a read of these many bytes gives, `k` bytes after `at`.
+  pub lies-little : (at : ℕ) (bytes : List ℕ) (count k place : ℕ) → Lies file at bytes → place ≡ at + k
+      → (rest : List ℕ) × (little count file place ≡ little count (bytes ++ rest) k)
+  lies-little at bytes count k place (pre, rest, there, whole) here =
+      let moved : place ≡ length pre + k = omega (there, here) in
+      (rest, ap (λ f. little count f place) whole ∙ ap (little count (pre ++ (bytes ++ rest))) moved
+        ∙ read-past pre (bytes ++ rest) count k)
+
+  -- A number's bytes, read back.
+  pub lies-read4 : (at x : ℕ) → Lies file at (little_endian 4 x) → u32_at file at ≡ x % 2 ^ 32
+  lies-read4 at x lies =
+      let it = lies-little at (little_endian 4 x) 4 0 at lies omega in
+      it.1 ∙ read4 x it.0
+
+  pub lies-read8 : (at x : ℕ) → Lies file at (little_endian 8 x) → u64_at file at ≡ x % 2 ^ 64
+  lies-read8 at x lies =
+      let it = lies-little at (little_endian 8 x) 8 0 at lies omega in
+      it.1 ∙ read8 x it.0
+
+  -- A byte, read back.
+  pub lies-byte : (at b : ℕ) (more : List ℕ) → Lies file at (b ∷ more) → byte_at file at ≡ b % 256
+  unfolding little
+  lies-byte at b more lies =
+      let it = lies-little at (b ∷ more) 1 0 at lies omega in
+      let read : little 1 file at ≡ b % 256 = it.1 ∙ omega in
+      omega read
+
+  -- A name and its zero: the loader reads the name, if it has room.
+  pub lies-name : (at room : ℕ) (name more : List ℕ) → Lies file at (name ++ (0 ∷ more))
+      → name_bytes name ≡ true → length name < room → name_at room file at ≡ some name
+  unfolding name_at
+  lies-name at zero name more _ _ short = absurd (omega short)
+  lies-name at (suc room) [] more lies _ _ =
+      let ends : byte_at file at ≡ 0 = lies-byte at 0 more lies ∙ omega in
+      rw ends refl
+  lies-name at (suc room) (b ∷ rest) more lies bytes short =
+      let parts = passes-3 (not (eqb b 0)) (ltb b 256) (name_bytes rest) bytes in
+      let byte : b < 256 = (ltb-eq-true_iff _ _).0 parts.1 in
+      let here : byte_at file at ≡ b = lies-byte at b (rest ++ (0 ∷ more)) lies ∙ omega byte in
+      let goes_on : eqb b 0 ≡ false = not-true parts.0 in
+      let later = lies-name (at + 1) room rest more (lies-right at [ b ] (rest ++ (0 ∷ more)) lies) parts.2 (omega short) in
+      rw (here, goes_on, later) refl
+
+  -- The `k`th of some numbers.
+  pub lies-nth : (at : ℕ) (numbers : List ℕ) → Lies file at (words numbers)
+      → (k : ℕ) → k < length numbers → Lies file (at + 4 * k) (little_endian 4 (get_or numbers k 0))
+  lies-nth at [] _ k early = absurd (omega early)
+  lies-nth at (x ∷ rest) lies zero _ =
+      lies-move at (little_endian 4 x) (at + 4 * 0) omega (lies-left at (little_endian 4 x) (words rest) lies)
+  lies-nth at (x ∷ rest) lies (suc k) early =
+      let moved : at + 4 + 4 * k ≡ at + 4 * suc k = omega in
+      lies-move (at + 4 + 4 * k) (little_endian 4 (get_or rest k 0)) (at + 4 * suc k) moved
+        (lies-nth (at + 4) rest (lies-right at (little_endian 4 x) (words rest) lies) k (omega early))
+
+  pub lies-word : (at : ℕ) (numbers : List ℕ) → Lies file at (words numbers)
+      → (k place : ℕ) → k < length numbers → place ≡ at + 4 * k → u32_at file place ≡ get_or numbers k 0 % 2 ^ 32
+  lies-word at numbers lies k place early here =
+      ap (u32_at file) here ∙ lies-read4 (at + 4 * k) (get_or numbers k 0) (lies-nth at numbers lies k early)
+
+  -- All of some numbers, which others may follow, if each is a word of 32 bits.
+  pub lies-words : (at : ℕ) (numbers more : List ℕ) → Lies file at (words (numbers ++ more)) → AreWords numbers
+      → has_words file at numbers ≡ true
+  unfolding has_words
+  lies-words at [] more _ _ = refl
+  lies-words at (x ∷ rest) more lies (small, later) =
+      let here : eqb (u32_at file at) x ≡ true =
+          (eqb-eq-true_iff _ x).1
+            (lies-read4 at x (lies-left at (little_endian 4 x) (words (rest ++ more)) lies) ∙ omega small) in
+      rw (here, lies-words (at + 4) rest more (lies-right at (little_endian 4 x) (words (rest ++ more)) lies) later) refl
+
+  -- A byte of the bytes there.
+  pub lies-get : (at : ℕ) (bytes : List ℕ) → Lies file at bytes
+      → (i : ℕ) → i < length bytes → get_or file (at + i) 0 ≡ get_or bytes i 0
+  lies-get at bytes (pre, rest, place, whole) i early =
+      let past : length pre ≤ at + i = omega place in
+      let back : at + i - length pre ≡ i = omega place in
+      ap (λ f. get_or f (at + i) 0) whole
+      ∙ get_or-append_right pre (bytes ++ rest) 0 (at + i) past
+      ∙ ap (λ k. get_or (bytes ++ rest) k 0) back
+      ∙ get_or-append bytes rest 0 i early
+
+  -- Bytes with zeros after them, up to `room`.
+  pub lies-padded : (at : ℕ) (bytes : List ℕ) (room : ℕ) → Lies file at bytes
+      → Lies file (at + length bytes) (zeros (room - length bytes))
+      → (i : ℕ) → i < room → get_or file (at + i) 0 ≡ get_or bytes i 0
+  lies-padded at bytes room here padding i early =
+      cond-split (ltb i (length bytes))
+        (λ inside. lies-get at bytes here i ((ltb-eq-true_iff _ _).0 inside))
+        (λ outside.
+          let past : length bytes ≤ i = (ltb-eq-false_iff _ _).0 outside in
+          let moved : at + length bytes + (i - length bytes) ≡ at + i = omega past in
+          let within : i - length bytes < length (zeros (room - length bytes)) =
+              rw (length-replicate {A = ℕ} (room - length bytes) 0) (omega (past, early)) in
+          ap (λ k. get_or file k 0) (sym moved)
+          ∙ lies-get (at + length bytes) (zeros (room - length bytes)) padding (i - length bytes) within
+          ∙ get_or-replicate 0 0 (room - length bytes) (omega (past, early))
+          ∙ sym (get_or-eq_default bytes 0 past))
+
+-- ## A file in parts
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (part ∷ rest) = part ++ joined rest
+
+-- The `k`th part, and how many bytes come before it.
+abbrev pub nth : List (List ℕ) → ℕ → List ℕ
+nth [] _ = []
+nth (part ∷ _) zero = part
+nth (_ ∷ rest) (suc k) = nth rest k
+
+abbrev pub before : List (List ℕ) → ℕ → ℕ
+before [] _ = 0
+before (_ ∷ _) zero = 0
+before (part ∷ rest) (suc k) = length part + before rest k
+
+pub before-next : (parts : List (List ℕ)) (k : ℕ) → k < length parts → before parts (suc k) ≡ before parts k + length (nth parts k)
+before-next [] k within = absurd (omega within)
+before-next (part ∷ []) zero _ = omega
+before-next (part ∷ (_ ∷ _)) zero _ = omega
+before-next (part ∷ rest) (suc k) within = rw (before-next rest k (omega within)) omega
+
+pub length-joined : (parts : List (List ℕ)) → length (joined parts) ≡ before parts (length parts)
+length-joined [] = refl
+length-joined (part ∷ rest) = length-append part (joined rest) ∙ ap (λ n. length part + n) (length-joined rest)
+
+pub lies-nth_part : (file : List ℕ) (parts : List (List ℕ)) (at k place : ℕ) → Lies file at (joined parts) → k < length parts
+    → at + before parts k ≡ place → Lies file place (nth parts k)
+lies-nth_part file [] at k place _ within _ = absurd (omega within)
+lies-nth_part file (part ∷ rest) at zero place lies _ here =
+    lies-move file at part place (omega here) (lies-left file at part (joined rest) lies)
+lies-nth_part file (part ∷ rest) at (suc k) place lies within here =
+    lies-nth_part file rest (at + length part) k place (lies-right file at part (joined rest) lies) (omega within) (omega here)
+
+pub lies-whole : (file : List ℕ) → Lies file 0 file
+lies-whole file = ([], [], refl, sym (append-nil file))

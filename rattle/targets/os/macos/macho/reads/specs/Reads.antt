@@ -1,0 +1,72 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the statements have a file of their own.
+
+-- What macOS's loader finds in a file that `arm64_macho` writes.
+
+from MacosProcess.Loading use Bind, Executable, File, Segment, executable_of
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_macho.specs use
+    Sizes, Writes, code_name, code_place, constants_name, constants_place, file_fixups, link_after, link_name, named,
+    page_zero_name, sizes_of, table_name, table_place, text_name, variables_name, variables_place
+from Rattle.arm64_macho.types use Placed
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- A segment, from where `write` placed it: the header is at 2^32. Its name fills 16 bytes. Rights are 1 to read, 2 to
+-- write and 4 to run.
+abbrev pub segment_of : (name : List ℕ) → Placed → (rights flags : ℕ) → Segment
+segment_of name it rights flags = record {
+  name = named 16 name;
+  address = 2 ^ 32 + it.address;
+  size = it.size;
+  offset = it.offset;
+  stored = it.stored;
+  rights = rights;
+  flags = flags;
+}
+
+-- Nothing below the header, then the header's page, the image's three segments, the table, and what the loader itself
+-- needs. The flag 16 makes the table read-only once its pointers are bound.
+abbrev pub segments_of : (constants code variables table link : Placed) → List Segment
+segments_of constants code variables table link = [
+  record { name = named 16 page_zero_name; address = 0; size = 2 ^ 32; offset = 0; stored = 0; rights = 0; flags = 0 },
+  segment_of text_name (record { address = 0; size = 16384; offset = 0; stored = 16384 }) 5 0,
+  segment_of constants_name constants 1 0, segment_of code_name code 5 0, segment_of variables_name variables 3 0,
+  segment_of table_name table 3 16, segment_of link_name link 1 0
+]
+
+-- A bind for each import: to the `j`th slot of 8 bytes of the table, and on, by its name with C's `_` before it.
+abbrev pub slots : (table j : ℕ) → List (List ℕ) → List Bind
+slots _ _ [] = []
+slots table j (name ∷ rest) = record { slot = table + 8 * j; name = 95 ∷ name } ∷ slots table (suc j) rest
+
+-- The executable that `write` was asked for. The entry is the image's, a page past the header.
+abbrev pub meant : Sizes → (entry : ℕ) (imports : List (List ℕ)) (name : ℕ) → Executable
+meant s entry imports name = record {
+  segments =
+    segments_of (constants_place s) (code_place s) (variables_place s) (table_place s)
+      (link_after (table_place s) (length (file_fixups s imports [])) name);
+  entry = 16384 + entry;
+  binds = slots (table_place s).address 0 imports;
+}
+
+-- What the file has for a segment: these bytes, and then zeros.
+abbrev pub Holds : File → Placed → List ℕ → Type 0
+Holds file it bytes = (i : ℕ) → i < it.stored → get_or file (it.offset + i) 0 ≡ get_or bytes i 0
+
+-- **What this crate proves of the file,** as `reads-as-meant` in `../lemmas/Loads.antt`: whatever file `write` gives, macOS's loader
+-- reads it as the executable that was meant, and finds the image's bytes where its three segments say.
+--
+-- It says nothing of an image with another library, since the model of the loader takes only libSystem's functions. That
+-- macOS accepts the signature is assumed there too.
+abbrev pub ReadsAsMeant : Type 0
+ReadsAsMeant =
+    (constants code variables : List ℕ) (constants_size code_size variables_size entry name : ℕ)
+    (imports : List (List ℕ)) (file : List ℕ)
+    → Writes constants constants_size code code_size variables variables_size entry imports [] none name file
+    → let s = sizes_of (length constants) constants_size (length code) code_size (length variables) variables_size in
+      (executable_of file ≡ some (meant s entry imports name))
+      × Holds file (constants_place s) constants × Holds file (code_place s) code × Holds file (variables_place s) variables
