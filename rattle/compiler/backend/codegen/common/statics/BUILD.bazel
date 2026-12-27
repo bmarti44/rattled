@@ -1,5 +1,6 @@
-# By the Rattled project.
+# Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the proof about statics is a crate of its own, for every target.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")

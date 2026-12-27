@@ -1,5 +1,6 @@
--- By the Rattled project.
+-- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what holds only for Linux is a file of its own.
 
 -- What Linux has loaded, as the proofs that know of no system take it.
 --
