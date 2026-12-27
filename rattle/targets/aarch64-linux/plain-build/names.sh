@@ -6,6 +6,8 @@
 # two that no row has: a panic's message, which the runtime writes, and the exit. If this misread a row, the crate's proof would
 # fail.
 
+set -eu
+rows=$(grep -oE '(\("|name = ")[a-z0-9_]+"' "$1")
 echo 'pub(crate) const NAMES: &[&str] = &["report", "exit_group",'
-grep -oE '(\("|name = ")[a-z0-9_]+"' "$1" | sed -E 's/^[^"]*(.*)/    \1,/'
+echo "$rows" | sed -E 's/^[^"]*(.*)/    \1,/'
 echo '];'
