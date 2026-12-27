@@ -141,7 +141,7 @@ These are the commands for version 0.1.0:
    - A bare system with only `curl` and `zstd` installs these files with `RATTLED_URL=file://FOLDER bash install.sh`, since their address doesn't exist yet. Then the three stages of [the first guide](../rattle/docs/FIRST_PROGRAM.md) work there without a network, as they are written.
 7. **Its text.** The draft's text says only that it is a draft. Replace it, with `gh release edit v0.1.0 --notes-file FILE`: what the release is, how to install it, what is proved and what isn't, and that the compiler in it isn't verified.
 8. **A review.** Astra reviews the draft: what its text claims, and whether a new user gets through that guide.
-9. **Publish the draft as it is,** with `gh release edit v0.1.0 --draft=false --latest`. That also makes the tag. Then run the README's install command once, since only now its address exists. No file changes after the review. A mistake found later gets a new version, never new files under an old one.
+9. **Publish the draft as it is,** with `gh release edit v0.1.0 --draft=false --latest`. That also makes the tag. Then run the README's install command once, since only now its address exists. Don't ask for that address any earlier: GitHub remembers the 404 for about a minute, and gives it to users too. No file changes after the review. A mistake found later gets a new version, never new files under an old one.
 
 A release that turns out to be wrong stays where it is, with a line at the top of its text that says what is wrong and which version to take. So nobody's pinned hash breaks.
 

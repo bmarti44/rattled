@@ -4,17 +4,18 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 ## Now
 
-**Phase 4: release 0.1, proved on x86-64 Linux.**
+**Phase 5: what real programs still need. Release 0.2.**
 
-- [x] 1. The archive with its installer, and the way back to an older release
-- [x] 2. A page for each verdict that says what is proved and what is assumed
-- [x] 3. Clear failures
-- [x] 4. The same bytes from two machines, and upstream's independent recheck with both kernels. A trial of all but the signature and the draft passed, and each release does both again
-- [x] 5. The comparison with the public projects of [a list](tools/ci/projects.json), built with upstream's compiler and with ours. The last full one found proofs that ours had lost in four projects. They are won back, and it runs again before the release
-- [x] 6. The documents that people miss
-- [ ] 7. The signed draft, tried on clean systems, reviewed and published
+- [x] 1. Starting other programs, with a time limit, and stopping one with all that it started
+- [x] 2. Contracts for what projects call most, and one place that says what the library's contracts leave out
+- [ ] 3. Proofs that the compiler should find itself
+- [x] 4. The place of a failed check, and backtraces
+- [x] 5. The slow spots, made faster or stated as limits
+- [x] 6. Rust libraries. 21 of the 100 most downloaded ones compile, and it is stated what stops the others
 
-**Next step:** [the release itself](docs/WORKING.md#how-a-release-is-made). Its long runs go side by side: the build from source, the comparison with the public projects, and the workflow that packs the files, tries them and rechecks the proofs. Then comes the draft. Parts of Phase 5 that stand alone and Phase 6 go on beside it, since ARM64 is the longest way to 1.0.
+**Next step:** step 3. Three fresh agents, with only the files of a trial of 0.1 and its guide, have written and proved a tool that starts other programs, a network service and a program with threads, as the exit test asks. The goals that they had to prove by hand are being taught to the compiler. What is left of `M12`, `K16` and `K17` then becomes a stated limit, and the comparison with the public projects runs again for the release. Phases 6, 7 and 8 go on beside it, since ARM64 is the longest way to 1.0.
+
+[Phase 4](#phase-4-release-01-proved-on-x86-64-linux) is done. [Release 0.1.0](https://github.com/bmarti44/rattled/releases/tag/v0.1.0) came out on December 27, from commit `5255d2786`, and its text names the run behind each claim. Two machines made the same bytes, upstream's recheck passed with both kernels, and the comparison of 226 public projects found no difference that isn't in [the list](tools/ci/projects.json) with its reason. The exit test has passed [on the published files](https://github.com/bmarti44/rattled/actions/runs/52137910729): `gh attestation verify` accepted the installer, and bare Debian 13, Fedora 43 and Ubuntu 24.04 installed the release and then, with the network off, got to a proved, running program by the guide. Astra reviewed the phase in four rounds and gave it 98 of 100 in the last one. Its medium issue, a sentence in the release's text, was mended before the release, and what it found in the guide is mended for 0.2.
 
 [Phase 3](#phase-3-no-silent-failures-and-memory-safe-by-default) is done. No row of [the known problems](docs/KNOWN_PROBLEMS.md) that is silent is open. Among the last were a path that a file function dropped before Linux had read it (`L52`), and types and functions that need a bound such as `'static` and didn't ask for it (`FE115`, `FE119`). The limits that stay are stated under [what `unsafe` code may rely on](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) (`F24`, `F29`, `FE123`) and in the list (`FE118`, about definitions that Rust's compiler refuses). The exit test has passed on `fe71eac8e`: [all tests](https://github.com/bmarti44/rattled/actions/runs/52032859894), with a rebuild that fails and a module that is left out among them, and on December 27 a whole [night of random programs](https://github.com/bmarti44/rattled/actions/runs/52039351690) with that commit's compiler. It finished more than 300,000 comparisons, with bad indexes, overflows and broken requirements among them, and found no undefined step and nothing new. Astra reviewed the phase in five rounds and gave it 97 of 100 in the last one, with no medium, high or critical issue open. Its four low ones go in with a later batch: a limit that only a guide states, two outdated texts, a test that passes with the old words of a verdict, and some needless work in the compiler.
 
