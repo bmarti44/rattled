@@ -39,8 +39,9 @@ OTHER_TARGETS = (
     "//targets/os/macos/macho/reads/...",
     "//targets/aarch64-macos/hosted/...",
 )
-# These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them.
-ONLY_ARM64 = "attr(target_compatible_with, 'cpu:aarch64', //...)"
+# These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them. It takes only
+# tests, so anything else that needs such a machine stays in the list here, where Bazel says that it can't build it.
+ONLY_ARM64 = "kind('_test rule$', attr(target_compatible_with, 'cpu:aarch64', //...))"
 
 
 def query(expression, *options):

@@ -17,7 +17,8 @@ changes the rules in this checkout for that. Once Phase 8 gives programs for ARM
 
 ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
 
-What can't pass is in missing.txt, with the reason, and an error if it passes now. Anything else that fails is one too.
+What can't pass is in missing.txt, with the reason, and an error if it passes now. Where the reason begins with `error: `,
+some test of this part that can't pass has to say that. Any failure will do for the others. Whatever else fails is an error.
 """
 
 import json
@@ -65,9 +66,9 @@ def runs_program(rule):
     return rule["ruleClass"] in ("_run_test", "_crate_test", "interpreter_test") or "runs_program" in value(rule, "tags")
 
 
-def is_ours(label, rule):
-    """It is of FOLDERS, or no other machine can run it. tests.py leaves those to this."""
-    return label.startswith(FOLDERS) or any("cpu:aarch64" in it for it in value(rule, "target_compatible_with"))
+def only_here(rule):
+    """No other machine can run it. tests.py leaves those to this."""
+    return any("cpu:aarch64" in it for it in value(rule, "target_compatible_with"))
 
 
 def may_have_threads(rule):
@@ -120,6 +121,9 @@ def main(group, which):
     rules = [json.loads(line)["rule"] for line in query(f"kind('_test rule$', {ALL})", "--output=streamed_jsonproto")]
     rules = {rule["name"]: rule for rule in rules}
     listed, folders = missing()
+    never = {label for label in rules if label.startswith(folders) or listed.get(label, "").startswith(NEVER)}
+    if lost := {label for label in never if only_here(rules[label])}:
+        sys.exit(f"error: no machine would run {min(lost)}, which needs this one, but missing.txt leaves it out")
     rules = {label: rule for label, rule in rules.items() if not label.startswith(folders)}
     if gone := listed.keys() - rules.keys():
         sys.exit(f"error: missing.txt names {min(gone)}, which is no test")
@@ -127,7 +131,11 @@ def main(group, which):
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
     else:
-        rules = {label: rule for label, rule in rules.items() if not runs_program(rule) and is_ours(label, rule)}
+        rules = {
+            label: rule
+            for label, rule in rules.items()
+            if not runs_program(rule) and (label.startswith(FOLDERS) or only_here(rule))
+        }
         long = rules.pop(LONG)
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     chosen, options = part_of(weights, [], part, parts), []

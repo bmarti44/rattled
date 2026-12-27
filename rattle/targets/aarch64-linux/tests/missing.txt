@@ -1,8 +1,10 @@
 By the Rattled project.
 SPDX-License-Identifier: Apache-2.0
 
-The tests that can't pass on ARM64 Linux, and why. run.py runs each and takes it as an error if one passes, or if no
-error is what stands here. Those that are never run take hours or over 50 GB of disk, or are about what only x86-64 has.
+The tests that can't pass on ARM64 Linux, and why. run.py runs each and takes it as an error if one passes. Where a reason
+begins with `error: `, it also looks for that text in what these tests print. Of the others it sees only that they fail,
+also if that has another cause by now. Those that are never run take hours or over 50 GB of disk, or are about what only
+x86-64 has.
 
 == error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
 //tests/arrays/large:large.baseline_test
