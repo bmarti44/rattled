@@ -1,0 +1,38 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A trait's own `where` binds whoever names a type for `Z`, not the generic code with the bound `Z: Cuts<'x, 'y>`,
+// which assumes it. Rust refuses that code until it repeats the `where`. The functions without `bad` are fine.
+
+use std::marker::PhantomData;
+
+trait Cuts<'x, 'y> where 'x: 'y {
+    fn cut(x: &'x u8) -> &'y u8;
+    fn cut_by(&self, x: &'x u8) -> &'y u8;
+}
+impl<'x, 'y> Cuts<'x, 'y> for u8 where 'x: 'y {
+    fn cut(x: &'x u8) -> &'y u8 { x }
+    fn cut_by(&self, x: &'x u8) -> &'y u8 { x }
+}
+
+fn calls<'x, 'y, Z: Cuts<'x, 'y>>(x: &'x u8) -> &'y u8 { Z::cut(x) }
+fn infers<'x, 'y, Z: Cuts<'x, 'y>>(by: &Z, x: &'x u8) -> &'y u8 { by.cut_by(x) }
+fn passes<'x, 'y, Z: Cuts<'x, 'y>>(x: &'x u8) -> &'y u8 { calls::<'x, 'y, Z>(x) }
+struct Holds<'x, 'y, Z: Cuts<'x, 'y>>(&'x u8, PhantomData<(&'y u8, Z)>);
+impl<'x, 'y, Z: Cuts<'x, 'y>> Holds<'x, 'y, Z> { fn cut(self) -> &'y u8 { Z::cut(self.0) } }
+
+fn bad_calls<'a>(x: &'a u8) -> &'static u8 { calls::<'a, 'static, u8>(x) }
+fn bad_infers<'a>(x: &'a u8) -> &'static u8 { infers(&0u8, x) }
+fn bad_passes<'a>(x: &'a u8) -> &'static u8 { passes::<'a, 'static, u8>(x) }
+fn bad_holds<'a>(x: &'a u8) -> &'static u8 { Holds::<'a, 'static, u8>(x, PhantomData).cut() }
+
+fn good_calls(x: &'static u8) -> &'static u8 { calls::<'static, 'static, u8>(x) }
+fn good_infers(x: &'static u8) -> &'static u8 { infers(&0u8, x) }
+fn good_passes(x: &'static u8) -> &'static u8 { passes::<'static, 'static, u8>(x) }
+fn good_holds(x: &'static u8) -> &'static u8 { Holds::<'static, 'static, u8>(x, PhantomData).cut() }
+fn shorter<'a: 'b, 'b>(x: &'a u8) -> [&'b u8; 4] {
+    let held = Holds::<'a, 'b, u8>(x, PhantomData).cut();
+    [calls::<'a, 'b, u8>(x), infers(&0u8, x), passes::<'a, 'b, u8>(x), held]
+}

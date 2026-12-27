@@ -1,0 +1,25 @@
+error: a lifetime may not live long enough
+  --> where_of_trait.rt:26:46
+   |
+26 | fn bad_calls<'a>(x: &'a u8) -> &'static u8 { calls::<'a, 'static, u8>(x) }
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> where_of_trait.rt:27:47
+   |
+27 | fn bad_infers<'a>(x: &'a u8) -> &'static u8 { infers(&0u8, x) }
+   |                                               ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> where_of_trait.rt:28:47
+   |
+28 | fn bad_passes<'a>(x: &'a u8) -> &'static u8 { passes::<'a, 'static, u8>(x) }
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> where_of_trait.rt:29:46
+   |
+29 | fn bad_holds<'a>(x: &'a u8) -> &'static u8 { Holds::<'a, 'static, u8>(x, PhantomData).cut() }
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 4 errors
