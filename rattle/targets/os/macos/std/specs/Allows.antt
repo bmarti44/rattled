@@ -693,6 +693,7 @@ allowances = [
   ("process::child::impl-Child::kill", calls_named [ "kill_sigkill", "waitpid" ]),
   ("process::child::impl-Child::try_wait", calls_named [ "waitpid" ]),
   ("process::child::impl-Child::wait", calls_named [ "close", "waitpid" ]),
+  ("process::child::impl-Child::wait_timeout", calls_named [ "close" ]),
   ("process::child::impl-Child::wait_with_output", calls_named [ "close", "poll", "read", "waitpid" ]),
   ("process::child::impl-Drop-for-Child", calls_named [ "close" ]),
   ("process::child::read_both", calls_named [ "close", "poll", "read" ]),
