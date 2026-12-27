@@ -13,4 +13,5 @@ pub mod Finished
 pub mod FirstMemory
 pub mod Holes
 pub mod Loads
+pub mod Regions
 pub mod FirstImage

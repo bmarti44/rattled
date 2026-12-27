@@ -1,0 +1,84 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the routines take of a loaded program's regions,** wherever the start has claimed its stack: how large one is by
+-- default, and the two words that each name a region which waits for a thread. It holds of any system. The system gives the
+-- host and says how large the regions are that it maps.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime_routines.specs.Layout use locals_size, region_with
+from Rattle.runtime_routines.specs.Lemmas.Filled use Space
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, image_of, is_fixed, linked_of, not_in_other_item, owns_slots, settings_bytes, settings_range, slots_range
+from Rattle.runtime_routines.specs.Lemmas.Memory.Loads use IsPartOf, build_of, has_byte_too, locals_bounds, settings_pass
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use IsSpace, holds_settings, settings_are_in_image, tables_fit
+from Rattle.runtime_routines.specs.Supplied use HasRegions
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+use RattleBehavior.Behavior
+from RattleFunction.Processor use Processor, Routine
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use is_some
+from RattleThreads.Machine use Host
+from std.Bool use false, false≢true, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same_byte : {whole : Option ℕ} {n : ℕ} (byte : Option ℕ)
+    → ((m : ℕ) → byte ≡ some m → whole ≡ some m)
+    → is_some byte ≡ true
+    → whole ≡ some n
+    → byte ≡ some n
+same_byte (some m) also _ is = sym (also m refl) ∙ is
+same_byte none _ never _ = absurd (false≢true never)
+
+none_there : (byte : Option ℕ) → (is_some byte ≡ true → ⊥) → byte ≡ none
+none_there none _ = refl
+none_there (some _) never = absurd (never refl)
+
+mod _ (mapped : Mapped) (space : Space) (is_space : IsSpace mapped space) (symbol_for : Routine → Option Symbol)
+    {processor : Processor} (host : Host processor) (region_size : (asked : ℕ) → ℕ) (source : Behavior.Source)
+    (is_part : IsPartOf (image_of mapped space symbol_for) host.image)
+    (has_settings : (address : ℕ)
+      → in_range (settings_range mapped) address ≡ true
+      → is_some (host.image.bytes address) ≡ true) where
+  pub settings_there : (address : ℕ)
+      → in_range (settings_range mapped) address ≡ true
+      → host.image.bytes address ≡ some (settings_bytes mapped space address)
+  settings_there address inside =
+      same_byte (host.image.bytes address) (is_part.bytes address) (has_settings address inside)
+        (settings_are_in_image mapped space symbol_for address inside)
+
+  -- The program changes them, so the image can't have them.
+  pub slots_free : (address : ℕ) → in_range (slots_range mapped) address ≡ true → host.image.bytes address ≡ none
+  slots_free address inside =
+      let outside : in_range (settings_range mapped) address ≡ false = grind_qf only inside in
+      let not_fixed =
+        not_in_other_item mapped is_fixed (owns_slots mapped address inside) (ap is_fixed mapped.has_settings.1.1) in
+      let has_none : is_some ((image_of mapped space symbol_for).bytes address) ≡ false = rw (not_fixed, outside) refl in
+      none_there (host.image.bytes address) λ found.
+        false≢true (sym has_none ∙ has_byte_too is_part address found)
+
+  pub has_regions : reserved_stack source.program < 2 ^ 31
+      → region_with space.stack_size (locals_size (linked_of mapped) + reserved_stack source.program + 16)
+        ≡ region_size 0
+      → HasRegions (linked_of mapped) (build_of mapped host region_size source)
+  has_regions is_small default_size = record {
+    has_locals = omega only (locals_bounds mapped);
+    reserve_fits = is_small;
+    least_region_size = omega;
+    default_size = space.stack_size;
+    has_default_size =
+        (record {
+          each = λ address above below. ap is_some (settings_there address (grind_qf only (above, below)));
+          is_low = omega only (settings_pass mapped).0.is_low;
+        },
+          λ bytes has_image.
+            (holds_settings mapped space is_space bytes
+              λ address inside. has_image.1 address _ (settings_there address inside)).2);
+    region_size = default_size;
+    has_slots =
+        let fit = tables_fit mapped space is_space in
+        (refl, omega only (is_space.has_tables, fit), omega only (is_space.has_tables, fit));
+    slots_are_free = λ address inside. slots_free address inside;
+  }
