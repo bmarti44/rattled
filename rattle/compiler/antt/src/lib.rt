@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names, and how
-// antt may end.
+// Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
+// its build, and how antt may end.
 
 //! The proof checker antt, as a library.
 //!
@@ -52,6 +52,14 @@ pub use product::{Factor, Product, binds_elsewhere, is_just_triples, model_binds
 pub use project::{File, Interface, LargeModule, Later, Project, StoredInterface, moved_by_split};
 pub use snippet::Snippet;
 pub use term::{Fields, Subterms, SubtermsMut, Term};
+
+/// The one name of this build of antt. On macOS, where antt is in a library, it has that one's id too.
+pub fn build() -> Vec<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    positions::strings(&facade::build())
+}
 
 /// Each name that antt has in every file, with the tactics. Nothing can withhold one.
 pub fn built_in_names() -> Vec<String>

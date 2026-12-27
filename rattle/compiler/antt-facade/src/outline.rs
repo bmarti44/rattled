@@ -48,6 +48,11 @@ pub fn public_functions(text: &str) -> Names {
     })
 }
 
+/// The one name of this build of antt. Its cache goes by it. On macOS, where antt is in a library, it has that one's id too.
+pub fn build() -> Names {
+    Names(vec![antt_elab::artifact::kernel_build().to_string()])
+}
+
 /// Each name that antt has in every file: those of its prelude's text, the kernel's three, and the tactics.
 pub fn built_in_names() -> Names {
     let mut names = read(antt_elab::session::PRIM_SRC, |text, tokens, file| {
