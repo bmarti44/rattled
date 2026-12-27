@@ -1,0 +1,8 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What follows from the definitions. Nothing here has to be trusted.
+
+pub mod Ended
+pub mod Inputs
+pub mod Claim

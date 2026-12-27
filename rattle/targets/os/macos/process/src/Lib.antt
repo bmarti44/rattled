@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it names the model of the processor by its place here, and `Claim` is new.
+-- Changed by the Rattled project: it names the model of the processor by its place here, and `Claim` and `Proofs` are new.
 
 -- A process on arm64 macOS, as far as our executables need one. **It is trusted**, as `cpu/arm64/model` is.
 
@@ -10,3 +10,4 @@ pub mod Loading
 pub mod Runs
 pub mod Theorem
 pub mod Claim
+pub mod Proofs

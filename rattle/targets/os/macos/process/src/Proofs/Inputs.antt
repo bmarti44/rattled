@@ -1,0 +1,55 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments and the environment that macOS gives a process are ones that `linux_loader` may give.
+
+from Arm64.Execute use Bytes
+from MacosProcess.Loading use
+    File, HoldsStrings, Launch, Starts, ends, most_strings, next, strings_size
+from MacosProcess.Process use Pages, Process
+from MacosProcess.Theorem use inputs_of
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use are_possible, input_bytes, is_string, terminated
+from native.Bool use ltb
+from native.List use length, length-append
+from std.Bool use true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+
+mod _ {bytes : Bytes} {pages : Pages} {sp : ℕ} where
+  strings_before : {at : ℕ} {strings : List (List ℕ)}
+      → HoldsStrings bytes pages sp at strings
+      → (more : List (List ℕ)) → all is_string more ≡ true
+      → all is_string (strings ++ more) ≡ true
+  strings_before (ends _ _) _ those = those
+  strings_before (next holds _ rest) more those = λ i. holds.0 i && strings_before rest more those i
+
+  are_strings : {at : ℕ} {strings : List (List ℕ)}
+      → HoldsStrings bytes pages sp at strings
+      → all is_string strings ≡ true
+  are_strings {strings} holds =
+      subst (λ it. all is_string it ≡ true) (append-nil strings) (strings_before holds [] refl)
+
+-- `strings_size` also counts the address of each string.
+terminated_fits : (strings : List (List ℕ)) → length (terminated strings) ≤ strings_size strings
+unfolding strings_size
+terminated_fits [] = omega
+terminated_fits (string ∷ rest) = omega (length-append string (0 ∷ terminated rest), terminated_fits rest)
+
+inputs_fit : (launch : Launch)
+    → strings_size launch.arguments + strings_size launch.environment ≤ most_strings
+    → length (input_bytes (inputs_of launch)) ≤ 2 ^ 20
+inputs_fit launch fit =
+    omega (fit, length-append (terminated launch.arguments) (terminated launch.environment),
+      terminated_fits launch.arguments, terminated_fits launch.environment)
+
+pub inputs_are_possible : {file : File} {launch : Launch} {frame_room : ℕ} {start : Process}
+    → Starts file launch frame_room start
+    → are_possible (inputs_of launch) ≡ true
+inputs_are_possible {launch} starts =
+    let those : all is_string (launch.arguments ++ launch.environment) ≡ true =
+      strings_before starts.arguments launch.environment (are_strings starts.environment) in
+    let fits : ltb (length (input_bytes (inputs_of launch))) (2 ^ 31) ≡ true =
+      grind_qf only (inputs_fit launch starts.strings_fit) in
+    λ i. those i && fits i

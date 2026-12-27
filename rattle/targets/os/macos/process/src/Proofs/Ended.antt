@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process that has not ended was not killed, and shows that it is unfinished.
+
+from MacosProcess.Claim use HasEnded
+from MacosProcess.Process use
+    Activity, Own, OwnStep, Process, Step, exits, gives_errno, gives_stack_size, gives_stack_top, ignores, maps, names_self,
+    protects, refuses_map, refuses_protect, sizes_stack, snapshot, status_of, stops_waiting, unblocks, unmaps, waits_on,
+    wakes, with_activity, yields
+from MacosProcess.Runs use IsNeverKilled, Run
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleBehavior.Behavior use Status
+from RattleBehavior.Proofs.Behavior use IsUnfinished
+from std.Bool use false, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same_killed : {p q : Process} → p ≡ q → p.killed ≡ q.killed
+same_killed same = ap (λ (it : Process). it.killed) same
+
+own_kills_none : {p after : Process} {which : Own} → OwnStep p which after → after.killed ≡ p.killed
+own_kills_none (gives_errno _ _ same) = same_killed same
+own_kills_none (maps _ _ _ _ _ _ _ _ _ _ _ _ same) = same_killed same
+own_kills_none (refuses_map _ _ _ _ _ _ _ _ _ same) = same_killed same
+own_kills_none (unmaps _ _ _ _ _ _ same) = same_killed same
+own_kills_none (protects _ _ _ _ _ _ _ same) = same_killed same
+own_kills_none (refuses_protect _ _ _ _ _ _ _ _ _ _ same) = same_killed same
+own_kills_none (waits_on _ same) = same_killed same
+own_kills_none (stops_waiting _ _ same) = same_killed same
+own_kills_none (wakes _ _ same) = same_killed same
+own_kills_none (yields _ same) = same_killed same
+own_kills_none (exits _) = refl
+own_kills_none (ignores _ _ _ same) = same_killed same
+own_kills_none (unblocks _ _ _ _ _ _ _ same) = same_killed same
+own_kills_none (sizes_stack _ _ _ _ _ same) = same_killed same
+own_kills_none (names_self _ _ same) = same_killed same
+own_kills_none (gives_stack_top _ _ _ same) = same_killed same
+own_kills_none (gives_stack_size _ _ _ same) = same_killed same
+
+-- Only a signal from outside kills, and it ends the process.
+step_kills_none : {p q : Process} → Step p q → ¬ (HasEnded q) → q.killed ≡ p.killed
+step_kills_none (Step.runs _ _ _ _ _ _ _) _ = refl
+step_kills_none (Step.panics _ _ _ _ _) _ = refl
+step_kills_none (Step.overflows _ _ _ _ _) _ = refl
+step_kills_none (Step.strays _ _ _) _ = refl
+step_kills_none (Step.faults _ _ _ _ _ _ _ _) _ = refl
+step_kills_none (Step.hangs _ _ _ _) _ = refl
+step_kills_none (Step.is_unknown _ _ _ _) _ = refl
+step_kills_none (Step.calls _ _ _ _ _ _ _) _ = refl
+step_kills_none (Step.calls_badly _ _ _ _ _ _ _) _ = refl
+step_kills_none (Step.replies _ _ _ _ _ _ _ _) _ = refl
+step_kills_none (Step.calls_unlisted _ _ _ _) _ = refl
+step_kills_none (Step.calls_own _ _ _ _ step) _ = own_kills_none step
+step_kills_none (Step.lacks_room _ _ _ _) _ = refl
+step_kills_none (Step.breaks_pipe _ _ _ _) _ = refl
+step_kills_none (Step.reports _ _ _ _ _ _) _ = refl
+step_kills_none (Step.reports_badly _ _ _) _ = refl
+step_kills_none (Step.calls_unknown _ _ _ _ _) _ = refl
+step_kills_none (Step.is_killed _ _) goes_on = absurd (goes_on tt)
+
+mod _ {start : Process} (run : Run start) (fresh : start.killed ≡ false)
+    (endless : (time : ℕ) → ¬ (HasEnded (run.state time))) where
+  still_unkilled : (time : ℕ) → (run.state time).killed ≡ false
+  still_unkilled zero = same_killed run.starts ∙ fresh
+  still_unkilled (suc time) =
+      elim (run.steps time) [
+        | inl step ↦ step_kills_none step (endless (suc time)) ∙ still_unkilled time
+        | inr (_, still) ↦ same_killed still ∙ still_unkilled time
+      ]
+
+  pub is_never_killed : IsNeverKilled run
+  is_never_killed time dead = false≢true (sym (still_unkilled time) ∙ dead)
+
+goes_on_with : (now : Process) (activity : Activity)
+    → ¬ (HasEnded (with_activity now activity))
+    → ¬ (status_of (with_activity now activity) ≡ Status.crashed)
+    → IsUnfinished (status_of (with_activity now activity))
+goes_on_with _ Activity.running _ _ = tt
+goes_on_with _ (Activity.calling _ _) _ _ = tt
+goes_on_with _ Activity.stuck _ _ = tt
+goes_on_with _ (Activity.exited _) goes_on _ = absurd (goes_on tt)
+goes_on_with _ (Activity.signalled _) goes_on _ = absurd (goes_on tt)
+goes_on_with _ Activity.undefined _ fine = absurd (fine refl)
+
+pub is_unfinished : (now : Process)
+    → ¬ (HasEnded now)
+    → ¬ ((snapshot now).status ≡ Status.crashed)
+    → IsUnfinished (snapshot now).status
+is_unfinished now = goes_on_with now now.activity
