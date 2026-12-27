@@ -1,0 +1,100 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the build for ARM64 Linux writes does only what its source says.** The trusted `IsCompiledFrom` says what that means.
+--
+-- The build is of the program without the code that `main` can't reach. That one stands in for the old one (`StandsIn`): it is
+-- safe if the old one is, and shows nothing that the old one doesn't.
+--
+-- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
+-- nothing that this theorem doesn't cover (`asks_only_served`).
+
+from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Process use Process
+from LinuxProcess.Theorem use IsCompiledFrom, RunsAs, launched
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.Given use needed
+from Rattle.arm64_linux_loads.specs.Lemmas.Program use program_as_meant
+from Rattle.arm64_linux_loads.specs.Program use LoadsAs
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Program use program_of
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.linux_join.specs.Lemmas.Whole use programs-run
+from Rattle.linux_join.specs.Runs use StandsFor
+from Rattle.linux_program.specs.Lemmas.Given use given-there, whole_source
+from Rattle.plain_build.specs.Builds use Builds
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use HangingCalls, Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleDenotation.Program use Program
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Declaring use plain_source
+from RattleInstances.Program use no_instances
+from RattleInstances.Proofs.ToMir use allows, was_safe
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function, Ty, u8
+from std.List use List, []
+from std.Option use some
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+abbrev pub source_of : CompilationConfig → RuntimeConfig → List CrateCode → (main : ℕ) → Source
+source_of limits config crates main =
+    record { program = program_of limits crates; main = main_call main; config = config }
+
+mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCode} {main : ℕ} {linked : File}
+    (built : Builds limits config old main linked) (closed : IsClosed (program_of limits old)) where
+  -- The code of the new program.
+  abbrev pub code : HasCodeOf (source_of limits config built.new main) no_instances linked
+  code = built.is_built.is_compiled (built.stands.stays_closed closed)
+
+  -- At any launch the new program stands for the old one.
+  stands : (at : RuntimeConfig)
+      → Behavior.IsSafe (source_of limits at old main)
+      → StandsFor (plain_source (source_of limits at built.new main)) (source_of limits at old main)
+  stands at safe =
+      let new_there : Source = source_of limits at built.new main in
+      let (also_safe, shows_no_more) = built.stands.replaces at safe in
+      record {
+        is_safe = was_safe new_there also_safe;
+        allows_no_more = λ may_hang behavior shown. shows_no_more may_hang behavior (allows new_there shown);
+      }
+
+  loads : LoadsAs code.objects linked
+  loads = program_as_meant code.objects linked code.can_start.can_link code.is_laid_out built.are_bytes
+
+  runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → Behavior.IsSafe (launched launch (needed code).0 (source_of limits config old main))
+      → Starts linked launch start
+      → RunsAs (launched launch (needed code).0 (source_of limits config old main)) may_hang start
+  runs launch may_hang start safe starts =
+      let loaded = loads.2 launch start starts in
+      let old_there = launched launch (needed code).0 (source_of limits config old main) in
+      let stands_there = stands old_there.config safe in
+      programs-run linked launch start starts (whole_source code starts loaded) old_there may_hang stands_there
+        (given-there code starts loaded built.asks_only_served refl stands_there.is_safe) refl
+
+  -- **The program is compiled into this file.**
+  pub is-compiled : {file : File}
+      → IsFileFor linked file
+      → (has_main : (f : Function) × ((program_of limits old).functions main ≡ some f))
+      → IsCompiledFrom config (program_of limits old) main file
+  is-compiled is_file (f, found) =
+      let (takes_no_types, takes_nothing, gives_a_byte) = signature-of f found in
+      subst (IsCompiledFrom config (program_of limits old) main) is_file (record {
+        is_for_linux = (refl, refl, refl);
+        has_no_foreign_code = refl;
+        has_main = (f, found, takes_no_types, takes_nothing, gives_a_byte);
+        is_executable = record {
+          loads = (loads.0, loads.1);
+          locals_size = (needed code).0;
+          locals_need_it = built.stands.no_more_locals _ (needed code).1;
+          runs = runs;
+        };
+      })
+    where
+      signature-of : (f : Function) → (program_of limits old).functions main ≡ some f
+          → (f.generics.parameter_count ≡ 0) × (f.parameters ≡ []) × (f.result ≡ Ty.int u8)
+      signature-of f found =
+          built.is_built.has_signature f (built.stands.same_main ∙ found)

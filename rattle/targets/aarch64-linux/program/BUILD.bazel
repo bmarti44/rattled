@@ -1,0 +1,61 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:proofs.bzl", "rattle_logic")
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# `../join` has no part of the optimizer in its logic. This needs the library about pruning.
+rattle_logic(
+    name = "logic",
+    tags = ["manual"],
+    base = "//compiler:logic",
+    libraries = {
+        "//logic/macos/calls": "RattleMacos",
+        "//targets/os/linux/calls": "LinuxCalls",
+        "//targets/os/macos/process": "MacosProcess",
+        "//targets/os/linux/process": "LinuxProcess",
+    },
+)
+
+# It holds only for a compiler with `--define=target=aarch64-linux`.
+rattle_library(
+    name = "linux_program",
+    proves_on_build = False,
+    logic = ":logic",
+    tags = ["manual"],
+    threads = 8,
+    deps = [
+        "//compiler/backend/build/plain:plain_build",
+        "//compiler/backend/codegen",
+        "//compiler/backend/codegen/common/linked",
+        "//compiler/backend/codegen/common/statics:static_linking",
+        "//compiler/backend/passes/prune/executable:pruned",
+        "//compiler/backend/runtime",
+        "//compiler/backend/runtime/routines:runtime_routines",
+        "//compiler/backend/x86/assembler",
+        "//compiler/cli/executable:executable_file",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//library/std",
+        "//targets/aarch64-linux/backed:arm64_linux_backed",
+        "//targets/aarch64-linux/join:linux_join",
+        "//targets/aarch64-linux/kernel:linux_kernel",
+        "//targets/aarch64-linux/routines:arm64_linux_routines",
+        "//targets/aarch64-linux/start:linux_start",
+        "//targets/cpu/arm64/backed:arm64_backed",
+        "//targets/cpu/arm64/loading:arm64_loading",
+        "//targets/cpu/arm64/theory:arm64_theory",
+        "//targets/os/linux/loaded:arm64_linux_loaded",
+        "//targets/os/linux/loads:arm64_linux_loads",
+    ],
+)
+
+# The theorem rests on every crate below it, and most of those are proved only by a test. So this proves each of them for ARM64
+# Linux, whatever the lists of tests have.
+theorem_test(
+    name = "linux_program_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":linux_program",
+    whole = True,
+)

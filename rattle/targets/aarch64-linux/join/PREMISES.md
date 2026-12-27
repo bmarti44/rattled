@@ -2,19 +2,19 @@
 
 *By the Rattled project.*
 
-**`ProgramsRun` says nothing about a program yet, though it is proved.** It takes `IsGiven`, which is what the backend, the linker and the runtime's start have to give. Nothing gives all of it for a file yet.
+**`ProgramsRun` takes only what is given for a file:** `IsGiven`, which the backend, the linker and the runtime's start have to give. `given-there` in `program/lemmas/Given.antt` has all of it for each start of a file that the plain build made.
 
 Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **This crate's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. `ProgramsRun` itself (`Whole.antt`) is green in run 52138138119 at `ba9fbd1585`, and all of it in 52139610046 at `abe0b39167`. Those runs have the room of `Stack.antt` before it ended at SP. They also took `IsLow`, a bound of 2^47 that was false. Without it, all of it is green in 52156524967 at `7997401686`, with `linux_start_test` and `linux_serving_test`. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
 
-Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed`, `program` and `join` are in `targets/aarch64-linux`, `arm64_backed` is `targets/cpu/arm64/backed`, and `loads`, `loaded` and `process` are in `targets/os/linux`. `program` is still to come. `linux_routines` and `runtime_routines` are shared with x86-64. "The bound" is the change of each `2 ^ 47` to the end of Linux's own addresses.
+Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed`, `program` and `join` are in `targets/aarch64-linux`, `arm64_backed` is `targets/cpu/arm64/backed`, and `loads`, `loaded` and `process` are in `targets/os/linux`. `linux_routines` and `runtime_routines` are shared with x86-64. "The bound" is the change of each `2 ^ 47` to the end of Linux's own addresses.
 
-## Premises with no proof in sight
+## The parts that came last
 
 | Premise | What is missing | State |
 |---|---|---|
-| `stubs` for ARM64 Linux | Nothing but the assembly with `IsBacked`. `has-stubs` in `targets/aarch64-linux/routines/lemmas/Stubbed.antt` is proved by run 52137792926 at `82328b1171`, by its author's report. It takes `is_placed`, that each routine's code is at its symbol, and `is_entry`, that the image has each routine there | `routines`, `program` |
+| `stubs` for ARM64 Linux | Nothing: `stubs-there` in `program/lemmas/Stubbed.antt` gives them for a file that Linux started, from `IsBacked` and `has-stubs`. Proved by run 52145305402 at `21dfc33fd5` | `program` |
 | `IsBacked` for ARM64 Linux | Written for any system in `targets/cpu/arm64/backed`, and for Linux in `targets/aarch64-linux/backed`. Both proved by run 52143172183 at `e07ef4449f`, by their author's report | `arm64_backed`, `backed` |
-| `IsCompiledFrom` for a file, from `ProgramsRun` | macOS's `program/lemmas/{Theorem,Verified}.antt` | `program`, after macOS's recheck |
+| `IsCompiledFrom` for a file, from `ProgramsRun` | Nothing: `is-compiled` in `program/lemmas/Theorem.antt`. Run 52145305402 proved its first form, which took `IsLow` and `prepares` as premises. **No run has proved it without them yet** | `program` |
 
 ## The theorem: `IsGiven` and `ProgramsRun`
 

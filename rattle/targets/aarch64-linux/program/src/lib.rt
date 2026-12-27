@@ -1,0 +1,11 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The theorem about a file that the compiler writes for ARM64 Linux: `IsCompiledFrom` of `../../os/linux/process`. It puts
+//! together what the build ensures, what Linux makes of the file, and what `../join` proves of a process. There is no Rattle
+//! code, and only a compiler for ARM64 Linux needs it.
+//!
+//! It is about each process that meets `Starts`, and `Proofs/Exists.antt` there shows one for each file that the model of Linux
+//! accepts. Its test proves every crate below it.
+
+#![total]

@@ -11,8 +11,8 @@ from RattleLanguage.Target use Target, x86_64
 abbrev pub aarch64_linux : Target
 aarch64_linux = x86_64
 
--- What this compiler's own proofs are about. The proof that joins a program's theorem to them isn't written yet. It needs
--- the two to be one record, so it fails if they differ.
+-- What this compiler's own proofs are about. The proof that joins a program's theorem to them (`../program`) needs the two to
+-- be one record, so it fails if they differ.
 abbrev pub the_target : Target
 the_target = aarch64_linux
 

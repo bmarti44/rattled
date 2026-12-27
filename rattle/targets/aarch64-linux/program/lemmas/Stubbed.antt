@@ -1,0 +1,49 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The runtime's routines do what MIR asks of them** in a program that Linux started, wherever the start has claimed the stack.
+-- The build has tested what the program asks for (`asks_only_served`).
+
+from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use has-code, interface_at, regions-are
+from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at
+from Rattle.arm64_backed.specs.Lemmas.Given use is-placed, is_runtime, main, runtime
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_there, is-linux, linux, program_there, source_there
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use mapped_of
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded
+from Rattle.arm64_linux_routines.specs.Lemmas.Stubbed use has-stubs
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use linked_of
+use RattleBehavior.Behavior
+from RattleDenotation.Program use no_foreign_code
+from RattleInstances.Calls use CallOnly
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use Range
+from RattleThreads.Start use no_pages
+from RattleThreads.Stubs use Stubs
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    (asks : CallOnly is_served may_spawn given.program.functions) (has_no_foreign : given.program.foreign ≡ no_foreign_code)
+    {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
+    (loaded : IsLoaded it.objects p starts.base starts.end)
+    (stack_limit : ℕ) (room : Range) where
+  abbrev pub backs : IsBacked linux (source_there it starts loaded) (mapped_of (program_there it starts loaded))
+  backs = backed_there it starts loaded
+
+  pub stubs-there : (place : Place backs no_pages stack_limit room) → Stubs (build_at backs no_pages stack_limit room place)
+  stubs-there place =
+      has-stubs {interface = interface_at backs no_pages stack_limit room place}
+        {linked = linked_of (mapped_of (program_there it starts loaded))}
+        {build = build_at backs no_pages stack_limit room place} {runtime = runtime it} {wanted = it.program.wanted}
+        {main = main it} {config = given.config}
+        (is-placed it (mapped_of (program_there it starts loaded)) refl)
+        (has-code backs no_pages stack_limit room place)
+        (λ routine _ has. backs.has_entry place.0 place.1.is_space routine has)
+        (regions-are backs no_pages stack_limit room place (is_runtime it).reserve_fits)
+        (is-linux backs stack_limit room place)
+        backs.is_for_target backs.has_calls backs.names_calls (is_runtime it) has_no_foreign asks it.program.names_calls

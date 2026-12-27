@@ -1,0 +1,58 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **MIR's first memory for a process that Linux started.** Threads' machine needs one even if the start then gives up, since a
+-- run of MIR explains that too. A program that isn't safe may have none.
+
+from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_backed.specs.Lemmas.Backed use no_space
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use program_there, source_there
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use mapped_of
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.linux_start.specs.Lemmas.Prepared use is-defined
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory use has_first_memory
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Statics use HasStatics
+use Rattle.static_linking.specs.Lemmas.Values as Shared
+use RattleBehavior.Behavior
+from RattleInstances.Behavior use IsSafe
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use done
+from std.List use List, []
+from std.Path use refl, ◌≡◌
+
+abbrev pub HasMemory : Behavior.Source → Type 0
+HasMemory source =
+    (placement : Placement source.program.declarations.target) × (statics : Memory)
+    × (initial_memory (Behavior.as_loaded source.config source.program) placement ≡ done statics)
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
+    (loaded : IsLoaded it.objects p starts.base starts.end) where
+  abbrev mapped : Mapped
+  mapped = mapped_of (program_there it starts loaded)
+
+  abbrev source : Behavior.Source
+  source = source_there it starts loaded
+
+  statics-there : HasStatics mapped given.program (λ _. ⊥) [] ⊥
+  statics-there =
+      Shared.statics_are_typed given it.program.choices mapped (linked_of mapped) (λ _. refl) it.program.code
+        it.program.fits.is_for_x86 it.program.statics
+
+  pub has-memory : {declared : Instances}
+      → IsSafe (declaring (source_there it starts loaded) declared)
+      → HasMemory (source_there it starts loaded)
+  has-memory {declared} safe =
+      let statics = statics-there in
+      let distinct = Shared.all_distinct given.program.statics it.program.statics.ids_differ in
+      let (memory, is_initial, _) =
+        has_first_memory mapped (λ _. ⊥) no_space [] ⊥ p.bytes given.program statics.placement statics.is_placed
+          it.program.fits.is_for_x86 statics.each distinct (is-defined source declared safe statics.placement) in
+      (statics.placement, memory, is_initial)

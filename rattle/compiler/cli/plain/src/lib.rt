@@ -4,7 +4,7 @@
 
 //! The executable of a proved program, for a target other than x86-64 Linux. The contracts here speak only of what the
 //! baseline generator makes of the program's own MIR, so nothing is optimized. What the file does as a process is up to the
-//! target's own theorem (`targets/aarch64-macos/program`). For ARM64 Linux that one says nothing about a file yet.
+//! target's own theorem (`targets/aarch64-macos/program` and `targets/aarch64-linux/program`).
 //!
 //! As in `proved`, it is trusted that what antt accepted (`WasChecked`) makes the verdict's crates `IsVerified`, and so
 //! are the steps around the two calls. Those are in `rattle`, which is proved only for x86-64. So no proof
