@@ -1,0 +1,76 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: modelled on `proved`, for a target that needs another file than the linker's.
+
+//! The executable of a verdict, for a target whose loader needs another file than the linker's. The contracts here speak
+//! only of what the baseline generator makes of the program's own MIR, so nothing is optimized, and they say nothing yet
+//! about what the file does as a process.
+//!
+//! As in `proved`, it is trusted that what antt accepted (`WasChecked`) makes the verdict's crates `IsVerified`, and so
+//! are the steps around the two calls. Those are in `rattle`, which is proved only for x86-64. So for macOS no proof
+//! shows that it hands `write` the file that `executable` gave it.
+
+#![targets("64-bit")]
+#![total(derives)]
+#![never_panics]
+
+ghost { from Rattle.codegen.specs.Program use code_of };
+ghost { from Rattle.plain_executable.specs.File use IsProgramsFile };
+ghost { from Rattle.sparse_file.specs.Writing use MayWrite, Writes };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from std.List use map };
+
+use object::Rope;
+use pool::Pool;
+use prover::Verdict;
+use runtime::RuntimeConfig;
+use std::fs::File;
+use std::io;
+
+/// Why there is no such file.
+#[derive(Drop)]
+pub enum Refused {
+    Build(plain_build::Refused),
+    /// The target can't start such a program. This is the message for it.
+    File(String),
+}
+
+/// `path` is where the file goes.
+pub fn executable<level l>(path: &str, verdict: &Verdict, sizes: RuntimeConfig, pool: &Pool) -> Result<Rope, Refused>
+where
+    l >= 1,
+    logic l
+    ensures {
+        let it = verdict.now in
+        let config = record sizes { uses_avx512 = it.uses_avx512 } in
+        IfOk result (IsProgramsFile it.limits config (map code_of it.crates) it.main)
+    }
+{
+    let config = sizes.with_avx512(verdict.uses_avx512());
+    let built = plain_build::build(verdict.crates(), verdict.main(), verdict.limits(), config, pool);
+    let linked = match built {
+        Ok(bytes) => Rope::from_vec(bytes),
+        Err(refused) => return Err(Refused::Build(refused)),
+    };
+    match executable_file::for_target(path, &linked) {
+        Ok(Some(file)) => Ok(file),
+        Ok(None) => Ok(linked),
+        Err(message) => Err(Refused::File(message)),
+    }
+}
+
+/// Writes only such a file.
+pub fn write<level l>(file: &mut File, bytes: &Rope, verdict: &Verdict, sizes: RuntimeConfig) -> io::Result<()>
+where
+    l >= 1,
+    logic l
+    requires allowed { MayWrite File-ghosts.allows file.old }
+    requires made {
+        let it = verdict.now in
+        let config = record sizes { uses_avx512 = it.uses_avx512 } in
+        IsProgramsFile it.limits config (map code_of it.crates) it.main bytes.now
+    }
+    ensures { IfOk result λ _. Writes file.old [] file.new bytes.now }
+{
+    sparse_file::write_rope(file, bytes)
+}

@@ -1,0 +1,34 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# Only `rattle` uses it, and only on macOS. It is a crate of its own because `rattle` is proved for x86-64 Linux alone, and
+# this one for macOS too.
+rattle_library(
+    name = "plain_executable",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:logic",
+    threads = 8,
+    deps = [
+        "//compiler/backend/build/plain:plain_build",
+        "//compiler/backend/codegen",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/cli/executable:executable_file",
+        "//compiler/cli/sparse:sparse_file",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/pool",
+        "//compiler/proving/prover",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "plain_executable_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":plain_executable",
+)

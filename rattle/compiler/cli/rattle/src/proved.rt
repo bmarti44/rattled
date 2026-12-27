@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a target may need another file than the linker's, which `plain` makes.
+// Changed by the Rattled project: a target may need another file than the linker's, which `plain_executable` makes.
 
 //! Makes a proved program's executable. [`executable`] ensures that its bytes are built from the
 //! verdict's crates, and [`write_built`] writes only such bytes. Two things are trusted: that what antt
@@ -38,11 +38,12 @@ pub fn write_executable(
     pool: &Pool,
 ) -> Result<(), String> {
     if !IS_LINKERS {
-        let bytes = plain::executable(arguments, verdict, config, pool)?;
+        let bytes = plain_executable::executable(arguments.output, verdict, config, pool)
+            .map_err(|refused| plain::explained(arguments, &refused))?;
         ids.with_own()?;
         disk::note("the baseline generator compiled this program, and no optimization ran")?;
         let (mut file, partial) = disk::begin_executable(arguments.output)?;
-        let outcome = plain::write(&mut file, &bytes, verdict, config).map_err(|error| disk::cannot(
+        let outcome = plain_executable::write(&mut file, &bytes, verdict, config).map_err(|error| disk::cannot(
             "write",
             arguments.output,
             &error,

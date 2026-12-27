@@ -276,7 +276,7 @@ A program for macOS needs macOS 15 or later and one of Apple's own processors, a
 
 **A program for macOS takes two settings,** `--define=target=aarch64-macos` and `--define=library=macos`. The second gives it [macOS's own files of the standard library](../targets/os/macos/std/), and its proofs [macOS's table of calls](../logic/macos/calls/). No test has started a program with these files on a Mac yet. No proved program has got a verdict with them yet either. With the first setting alone, a program that isn't proved gets Linux's library, whose numbers can mean something else to macOS, such as the flags of `openat`. It compiles, and can damage a file without an error: `File::create` leaves the old content behind a shorter new one.
 
-A program may start threads, as on ARM64 Linux and with the same gap in what is proved. If a build asks for a verdict, the compiler refuses one that does, and one that starts another program, since our model of a macOS process has neither yet. Starting another program goes through `posix_spawn`, so no code of ours runs in the child.
+A program may start threads, as on ARM64 Linux and with the same gap in what is proved. If a build asks for a verdict, the compiler refuses one that does, and one that starts another program, since our model of a macOS process has neither yet. For the same reason it refuses calls that take a list of buffers (`readv`, `writev`, `preadv`, `pwritev`, `sendmsg` and `recvmsg`). Starting another program goes through `posix_spawn`, so no code of ours runs in the child.
 
 ## What isn't claimed
 

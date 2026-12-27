@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each function may do beyond its bounds' methods. The longest path that it is in decides.
+
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, fallible_allocations, unrestricted
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("Refused::impl-Drop::drop", fallible_allocations),
+  ("executable", unrestricted),
+  ("write", calls_named [ "pwrite64" ]),
+]
