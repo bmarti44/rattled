@@ -1,0 +1,144 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a row of the table of calls asks the world, read of the program's registers and memory as MIR reads its operands.
+--
+-- The model of macOS reads the same call a little differently (`call_for`): each byte modulo 256, on from 0 after 2^64, and
+-- with what the routine saved on dyld's stack. `lemmas/Modelled.antt` proves that both find the same call where what is
+-- sent is plain memory (`IsPlain`).
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use buffer_at, typed
+from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.String use String
+from Rattle.macos_hosted.specs.Services use r8, r9, rdi, rdx, rsi, value
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use any
+from RattleLinux.Translation use Kind, input, keeps_apart, may_be_null, narrow, output, path, updated, wide
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use meaning, same_name, test_for
+from RattleThreads.Kernel use Transfer, sent_from
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- Where the routine finds the first six operands, which are all that a function takes.
+abbrev pub words : Registers → (index : ℕ) → ℕ
+words s index =
+    cond (eqb index 0) (rdi s) (
+    cond (eqb index 1) (rsi s) (
+    cond (eqb index 2) (rdx s) (
+    cond (eqb index 3) (value s 1) (
+    cond (eqb index 4) (r8 s) (
+    cond (eqb index 5) (r9 s) 0)))))
+
+-- What MIR sees of a call, with each buffer as a range.
+pub record Shown : Type 0 where
+  pub arguments : List ℕ
+  pub sent : List Range
+  pub filled : List Range
+
+abbrev pub both : Shown → Shown → Shown
+both a b = record {
+  arguments = a.arguments ++ b.arguments;
+  sent = a.sent ++ b.sent;
+  filled = a.filled ++ b.filled;
+}
+
+abbrev pub number : ℕ → Shown
+number word = record { arguments = [ word ]; sent = []; filled = [] }
+
+-- The bytes up to the first zero and with it, if there are at most `room`.
+unfoldable pub length_of_path : (room address : ℕ) → Bytes → Option ℕ
+length_of_path zero _ _ = none
+length_of_path (suc room) address bytes =
+    cond (eqb (bytes address) 0) (some 1)
+      (elim (length_of_path room (suc address) bytes) [ some size ↦ some (suc size) | none ↦ none ])
+
+-- A pointer that may be null shows as 0 if it is, and as 1 before its buffer if not.
+abbrev pub show_buffer :
+    Kind → Extent → (word : ℕ) (argument : ℕ → ℕ) → (add : List ℕ → Range → Shown) → Option Shown
+show_buffer kind extent word argument add =
+    cond (may_be_null kind && eqb word 0) (some (number 0)) (
+      elim (buffer_at extent word argument) [
+        | some own ↦ some (add (cond (may_be_null kind) [ 1 ] []) own)
+        | none ↦ none
+      ])
+
+abbrev pub show_one : Kind → (word : ℕ) (argument : ℕ → ℕ) → Bytes → Option Shown
+show_one narrow word _ _ = some (number word)
+show_one wide word _ _ = some (number word)
+show_one path word _ bytes = elim (length_of_path 4096 word bytes) [
+  | some size ↦ some (record { arguments = []; sent = [ range word size ]; filled = [] })
+  | none ↦ none
+]
+show_one (input extent is_counted) word argument _ =
+    show_buffer (input extent is_counted) extent word argument
+      λ shown own. record { arguments = shown; sent = [ own ]; filled = [] }
+show_one (output extent is_counted) word argument _ =
+    show_buffer (output extent is_counted) extent word argument
+      λ shown own. record { arguments = shown; sent = []; filled = [ own ] }
+show_one (updated extent form) word argument _ =
+    show_buffer (updated extent form) extent word argument
+      λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }
+show_one Kind.unknown _ _ _ = none
+
+abbrev pub after : Shown → Option Shown → Option Shown
+after first (some rest) = some (both first rest)
+after _ none = none
+
+abbrev pub then_after : Option Shown → Option Shown → Option Shown
+then_after (some first) rest = after first rest
+then_after none _ = none
+
+unfoldable pub show_all : (index : ℕ) → List Kind → (argument : ℕ → ℕ) → Bytes → Option Shown
+show_all _ [] _ _ = some (record { arguments = []; sent = []; filled = [] })
+show_all index (kind ∷ kinds) argument bytes =
+    then_after (show_one kind (argument index) argument bytes) (show_all (suc index) kinds argument bytes)
+
+abbrev pub as_transfer : String → Shown → Transfer
+as_transfer name it = record {
+  name = name;
+  arguments = it.arguments;
+  sent = it.sent;
+  unshown = 0;
+  filled = it.filled;
+  lent = none;
+}
+
+-- What the row's rule says of the numbers alone.
+abbrev pub has_its_numbers : Row → (arguments : List ℕ) → Bool
+has_its_numbers r arguments = test_for r (λ index. get_or arguments index 0)
+
+-- And what is left of MIR's rules for it, as the model's `keeps_rules` has them.
+abbrev pub allows : Row → Bytes → Shown → Bool
+allows r bytes it = (meaning r).accepts (sent_from bytes (as_transfer r.name it)) && keeps_apart r.kinds it.filled
+
+abbrev pub is_path : Kind → Bool
+is_path path = true
+is_path _ = false
+
+abbrev pub shown_by : Row → Registers → Bytes → Option Shown
+shown_by r s bytes = show_all 0 r.kinds (typed r.kinds (words s)) bytes
+
+-- Several rows may share a function, and the numbers tell them apart. A row whose numbers fit decides, also if it refuses
+-- what memory holds, and so does one whose path has no end. So the request depends on no byte that it doesn't send.
+abbrev pub choose : Row → Bytes → Option Shown → (others : Option Transfer) → Option Transfer
+choose r bytes (some it) others =
+    cond (has_its_numbers r it.arguments) (cond (allows r bytes it) (some (as_transfer r.name it)) none) others
+choose r _ none others = cond (any is_path r.kinds) none others
+
+unfoldable pub asks_in : List Row → (symbol : String) → Registers → Bytes → Option Transfer
+asks_in [] _ _ _ = none
+asks_in (r ∷ rest) symbol s bytes =
+    let others = asks_in rest symbol s bytes in
+    cond (not (same_name r.symbol symbol)) others (choose r bytes (shown_by r s bytes) others)
+
+-- What the routine for this function asks, if it starts with these registers and this memory. The form says only how the
+-- code passes the arguments.
+abbrev pub transfer_asked : (symbol : String) (form : ℕ) → Registers → Bytes → Option Transfer
+transfer_asked symbol _ s bytes = asks_in rows symbol s bytes

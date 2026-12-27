@@ -1,0 +1,689 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Transfers` says that a row's routine asks for is what MIR asks.
+--
+-- It reads the buffers as MIR does, for any numbers in memory. The model's `call_for` doesn't, and `IsPlain` is what makes
+-- the two the same.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use Reading, buffer_at, typed
+from MacosProcess.Process use call_for
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Services use called_bytes, called_registers, transfer_with
+from Rattle.runtime.specs.Calls use form_of
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleDenotation.Platform use Buffer, Footprint
+from RattleFunction.Operations use IsShared
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes as MirBytes, Range, range
+from RattleLanguage.Options use any, bind, only_if
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use IntTy, u32, u64
+from RattleLanguage.Value use Pointer, Value, int, ptr
+from RattleLinux.Translation use
+    Kind, add_operands, any_bytes, buffer_at as mir_buffer, ends_at_first_zero, has_forms, in_room, input, may_be_null,
+    may_lend, narrow, number_at, output, path, poll_entries, size_of, size_of_room, updated, wide
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use meaning
+from RattleMemory.Memory use Memory
+from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, sent_from
+from RattleThreads.Stubs use AllShared, transfer_of
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, drop, map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+pub from Rattle.macos_hosted.specs.Transfers use
+    Shown, after, allows, as_transfer, both, choose, has_its_numbers, is_path, number, show_buffer, show_one, shown_by,
+    then_after, transfer_asked, words
+unfoldable pub from Rattle.macos_hosted.specs.Transfers use asks_in, length_of_path, show_all
+
+-- ## The statements
+
+-- A register holds the operand. The upper half of a `u32`'s may be anything.
+abbrev pub IsHeldAs : Memory → (word : ℕ) → Value → Type 0
+IsHeldAs _ word (int u32 (pos n)) = word % 2 ^ 32 ≡ n
+IsHeldAs _ word (int u64 (pos n)) = word ≡ n
+IsHeldAs memory word (ptr p) = (word ≡ p.address) × IsShared memory p
+IsHeldAs _ _ _ = Unit
+
+abbrev pub HoldsOperands : Memory → (word : ℕ → ℕ) → List Value → Type 0
+HoldsOperands memory word operands =
+    (k : ℕ) (it : Value) → k < 6 → get_elem? operands k ≡ some it → IsHeldAs memory (word k) it
+
+-- **MIR's side.** The routine asks for what MIR's request stands for, whatever numbers in memory the row accepts.
+abbrev pub AsksAsMir : Row → Type 0
+AsksAsMir r =
+    (memory : Memory) (operands : List Value) (s : Registers) (header list : MirBytes) (it : Footprint)
+    → HoldsOperands memory (words s) operands
+    → (meaning r).footprint header list operands ≡ some it
+    → AllShared memory it.sent
+      × AllShared memory it.filled
+      × ((bytes : Bytes)
+          → (meaning r).accepts (sent_from bytes (transfer_of r.name it)) ≡ true
+          → transfer_asked r.symbol (form_of r) s bytes ≡ some (transfer_of r.name it))
+
+-- What memory has to be where the transfer sends from: bytes, below 2^64, and not what the routine saves on dyld's stack.
+abbrev pub IsPlain : Registers → Bytes → Transfer → Type 0
+IsPlain s bytes it =
+    let sp = (called_registers s).sp in
+    (address : ℕ)
+    → in_ranges it.sent address ≡ true
+    → (bytes address < 256) × (address < 2 ^ 64) × ((address < sp) ⊎ (sp + 96 ≤ address))
+
+-- **The bridge.** Then the model of macOS finds a row of this function with the same transfer.
+abbrev pub IsModels : Row → Type 0
+IsModels asked =
+    (s : Registers) (bytes : Bytes) (it : Transfer)
+    → 96 ≤ s.sp % 2 ^ 64
+    → transfer_asked asked.symbol (form_of asked) s bytes ≡ some it
+    → IsPlain s bytes it
+    → (r : Row) × (read : Reading)
+      × (call_for asked.symbol (called_registers s) (called_bytes (form_of asked) s bytes) ≡ some (r, read))
+      × (transfer_with r read ≡ it)
+
+-- ## Lists and tests
+
+pub by_bool : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
+by_bool true if_so _ = if_so refl
+by_bool false _ if_not = if_not refl
+
+abbrev pub joined : Footprint → Footprint → Footprint
+joined a b = record {
+  arguments = a.arguments ++ b.arguments;
+  sent = a.sent ++ b.sent;
+  filled = a.filled ++ b.filled;
+}
+
+abbrev pub no_footprint : Footprint
+no_footprint = record { arguments = []; sent = []; filled = [] }
+
+joins_nothing : (it : Footprint) → joined it no_footprint ≡ it
+joins_nothing it i = record {
+  arguments = append-nil it.arguments i;
+  sent = append-nil it.sent i;
+  filled = append-nil it.filled i;
+}
+
+one_more_shared : (memory : Memory) (first : Buffer) (rest : List Buffer)
+    → IsShared memory first.start → AllShared memory rest → AllShared memory (first ∷ rest)
+one_more_shared memory first _ is_shared _ zero it found =
+    subst (λ (own : Buffer). IsShared memory own.start) (some-injective first it found) is_shared
+one_more_shared _ _ _ _ are_shared (suc i) it found = are_shared i it found
+
+pub was_checked : (test : Footprint → Bool) (it : Footprint) (found : Option Footprint)
+    → bind found (λ own. only_if (test own) own) ≡ some it
+    → (found ≡ some it) × (test it ≡ true)
+was_checked _ it none never = absurd (none-ne-some it never)
+was_checked test it (some own) same =
+    let (passes, is_it) = only_if_found (test own) own same in (ap some is_it, rw is_it at passes)
+
+length_of_bytes_in : (bytes : Bytes) (start size : ℕ) → length (bytes_in bytes start size) ≡ size
+length_of_bytes_in _ _ zero = refl
+length_of_bytes_in bytes start (suc size) = ap suc (length_of_bytes_in bytes (suc start) size)
+
+path-length : (bytes : Bytes) (size room start : ℕ)
+    → ends_at_first_zero (bytes_in bytes start size) ≡ true
+    → size ≤ room
+    → length_of_path room start bytes ≡ some size
+unfolding length_of_path
+path-length _ zero _ _ never _ = absurd (false≢true never)
+path-length _ (suc _) zero _ _ never = absurd (omega only never)
+path-length bytes (suc size) (suc room) start ends is_short =
+    by_bool (eqb (bytes start) 0)
+      (λ is_last.
+        let none_left : eqb (length (bytes_in bytes (suc start) size)) 0 ≡ true = rw is_last at ends in
+        let is_none : size ≡ 0 =
+          sym (length_of_bytes_in bytes (suc start) size) ∙ (eqb-eq-true_iff _ _).0 none_left in
+        rw is_last (ap (λ n. some (suc n)) (sym is_none)))
+      λ goes_on.
+        rw goes_on (
+          ap (λ (found : Option ℕ). elim found [ some n ↦ some (suc n) | none ↦ none ])
+            (path-length bytes size room (suc start) (rw goes_on at ends) (omega only is_short)))
+
+-- ## Which kinds a row has
+
+abbrev is_number : Option Kind → Bool
+is_number (some narrow) = true
+is_number (some wide) = true
+is_number _ = false
+
+abbrev is_checked : Kind → Bool
+is_checked path = true
+is_checked (updated _ _) = true
+is_checked _ = false
+
+mod _ (kinds : List Kind) where
+  abbrev extent_fits : Extent → Bool
+  extent_fits (Extent.fixed _) = true
+  extent_fits (Extent.items index _) = is_number (get_elem? kinds index)
+  extent_fits _ = false
+
+  -- No row has a kind that this refuses. Nothing is checked after an input that may be null, as MIR has no list for it
+  -- then.
+  abbrev pub all_fit : (index : ℕ) → List Kind → Bool
+  all_fit _ [] = true
+  all_fit i (narrow ∷ rest) = ltb i 6 && all_fit (suc i) rest
+  all_fit i (wide ∷ rest) = ltb i 6 && all_fit (suc i) rest
+  all_fit i (path ∷ rest) = ltb i 6 && all_fit (suc i) rest
+  all_fit i (input extent true ∷ rest) = ltb i 6 && extent_fits extent && all_fit (suc i) rest
+  all_fit i (input extent false ∷ rest) =
+      ltb i 6 && extent_fits extent && not (any is_checked rest) && all_fit (suc i) rest
+  all_fit i (output extent _ ∷ rest) = ltb i 6 && extent_fits extent && all_fit (suc i) rest
+  all_fit _ (updated _ any_bytes ∷ _) = false
+  all_fit i (updated extent _ ∷ rest) = ltb i 6 && extent_fits extent && all_fit (suc i) rest
+  all_fit _ (Kind.unknown ∷ _) = false
+
+pub rows_fit : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → all_fit r.kinds 0 r.kinds ≡ true
+rows_fit = all_have rows (λ r. all_fit r.kinds 0 r.kinds) refl
+  where
+    all_have : (list : List Row) (test : Row → Bool)
+        → map test list ≡ map (λ _. true) list
+        → (n : ℕ) (r : Row) → get_elem? list n ≡ some r → test r ≡ true
+    all_have [] _ _ _ r never = absurd (none-ne-some r never)
+    all_have (first ∷ _) test same zero r found =
+        subst (λ it. test it ≡ true) (some-injective first r found) (ap (λ (it : List Bool). get_or it 0 true) same)
+    all_have (_ ∷ rest) test same (suc n) r found = all_have rest test (ap (drop 1) same) n r found
+
+no_forms : (kinds : List Kind) (sent : List (List ℕ))
+    → not (any is_checked kinds) ≡ true
+    → has_forms kinds sent ≡ true
+no_forms [] _ _ = refl
+no_forms (path ∷ _) _ never = absurd (false≢true never)
+no_forms (updated _ _ ∷ _) _ never = absurd (false≢true never)
+no_forms (input _ _ ∷ rest) sent none_left = no_forms rest (drop 1 sent) none_left
+no_forms (output _ _ ∷ rest) sent none_left = no_forms rest sent none_left
+no_forms (narrow ∷ rest) sent none_left = no_forms rest sent none_left
+no_forms (wide ∷ rest) sent none_left = no_forms rest sent none_left
+no_forms (Kind.unknown ∷ rest) sent none_left = no_forms rest sent none_left
+
+-- ## What a footprint gives
+
+-- The argument at an index, by its kind.
+abbrev pub by_kind : Option Kind → ℕ → ℕ
+by_kind kind word = elim kind [ some narrow ↦ word % 2 ^ 32 | _ ↦ word ]
+
+abbrev pub ranges_of : List Buffer → List Range
+ranges_of = map λ (it : Buffer). range it.start.address it.size
+
+abbrev pub shown_of : Footprint → Shown
+shown_of it = record {
+  arguments = it.arguments;
+  sent = ranges_of it.sent;
+  filled = ranges_of it.filled;
+}
+
+abbrev pub contents : Bytes → Footprint → List (List ℕ)
+contents bytes it = sent_from bytes (transfer_of "" it)
+
+mod _ (memory : Memory) (operands : List Value) (word : ℕ → ℕ) (all_kinds : List Kind)
+    (holds : HoldsOperands memory word operands) where
+  abbrev argument : ℕ → ℕ
+  argument = typed all_kinds word
+
+  abbrev HasAt : (index : ℕ) → Value → Type 0
+  HasAt index it = get_elem? operands index ≡ some it
+
+  -- The rest of a list, from this index on.
+  abbrev AreFrom : {A : Type 0} (whole : List A) (index : ℕ) (rest : List A) → Type 0
+  AreFrom whole index rest = (j k : ℕ) → k ≡ index + j → get_elem? whole k ≡ get_elem? rest j
+
+  first_of_rest : {A : Type 0} {whole : List A} {index : ℕ} {first : A} {rest : List A}
+      → AreFrom whole index (first ∷ rest)
+      → (get_elem? whole index ≡ some first) × AreFrom whole (suc index) rest
+  first_of_rest from = (from 0 _ omega, λ j k same. from (suc j) k (omega only same))
+
+  -- A number that another operand counts by.
+  abbrev Counts : (index : ℕ) → Type 0
+  Counts index = argument index ≡ number_at operands index
+
+  pub record Gives (index : ℕ) (kinds : List Kind) (before last : Footprint) : Type 0 where
+    pub own : Footprint
+    pub is_last : joined before own ≡ last
+    pub shared : AllShared memory own.sent × AllShared memory own.filled
+    pub counts : (j k : ℕ) → k ≡ index + j → is_number (get_elem? kinds j) ≡ true → Counts k
+    pub shows : ((k : ℕ) → is_number (get_elem? all_kinds k) ≡ true → Counts k)
+        → (bytes : Bytes)
+        → has_forms kinds (contents bytes own) ≡ true
+        → show_all index kinds argument bytes ≡ some (shown_of own)
+
+  abbrev size_by : Extent → ℕ
+  size_by extent = size_of extent (elim extent [ Extent.items index _ ↦ number_at operands index | _ ↦ 0 ])
+
+  -- MIR's buffer is the model's.
+  same_buffer : (extent : Extent) (start : Pointer) (at : ℕ)
+      → extent_fits all_kinds extent ≡ true
+      → ((k : ℕ) → is_number (get_elem? all_kinds k) ≡ true → Counts k)
+      → at ≡ start.address
+      → may_lend extent start.address (size_by extent) ≡ true
+      → buffer_at extent at argument ≡ some (range start.address (size_by extent))
+  same_buffer (Extent.fixed size) start at _ _ is_at lends =
+      ap (λ a. cond (may_lend (Extent.fixed size) a size) (some (range a size)) none) is_at
+      ∙ ap (λ test. cond test (some (range start.address size)) none) lends
+  same_buffer (Extent.items index item) start at fits counts is_at lends =
+      let same = counts index fits in
+      let lent : (address count : ℕ) → Option Range =
+        λ a n. cond (may_lend (Extent.items index item) a (n * item)) (some (range a (n * item))) none in
+      ap (λ a. lent a (argument index)) is_at
+      ∙ ap (lent start.address) same
+      ∙ ap (λ test. cond test (some (range start.address (number_at operands index * item))) none) lends
+  same_buffer (Extent.nodes _) _ _ never _ _ _ = absurd (false≢true never)
+
+  has_size : (extent : Extent) (start : Pointer) (add : Buffer → Footprint)
+      (next : Footprint → Option Footprint) (last : Footprint)
+      → bind (bind (mir_buffer operands start extent) λ it. some (add it)) next ≡ some last
+      → (may_lend extent start.address (size_by extent) ≡ true)
+        × (next (add (record { start = start; size = size_by extent })) ≡ some last)
+  has_size extent start add next last =
+      by_test (may_lend extent start.address (size_by extent)) (record { start = start; size = size_by extent })
+    where
+      by_test : (test : Bool) (buffer : Buffer)
+          → bind (bind (only_if test buffer) λ it. some (add it)) next ≡ some last
+          → (test ≡ true) × (next (add buffer) ≡ some last)
+      by_test true _ found = (refl, found)
+      by_test false _ never = absurd (none-ne-some last never)
+
+  -- What an operand that is a number adds.
+  with_number : (index : ℕ) (kind : Kind) (rest : List Kind) (n : ℕ) (before last : Footprint)
+      → ((bytes : Bytes) → show_one kind (argument index) argument bytes ≡ some (number (argument index)))
+      → ((sent : List (List ℕ)) → has_forms (kind ∷ rest) sent ≡ has_forms rest sent)
+      → argument index ≡ n
+      → number_at operands index ≡ n
+      → Gives (suc index) rest (record before { arguments = before.arguments ++ [ n ] }) last
+      → Gives index (kind ∷ rest) before last
+  unfolding show_all
+  with_number index kind rest n before last shown forms is_n counted later = record {
+    own = record later.own { arguments = n ∷ later.own.arguments };
+    is_last = rw (append_assoc before.arguments [ n ] later.own.arguments) at later.is_last;
+    shared = later.shared;
+    counts = elim [
+      | zero ↦ λ k at _. subst (λ i. Counts i) (omega only at) (is_n ∙ sym counted)
+      | suc j ↦ λ k at. later.counts j k (omega only at)
+    ];
+    shows = λ counts bytes accepted.
+        ap (λ first. then_after first (show_all (suc index) rest argument bytes)) (shown bytes)
+        ∙ ap (after (number (argument index)))
+            (later.shows counts bytes (sym (forms (contents bytes later.own)) ∙ accepted))
+        ∙ ap (λ word. some (both (number word) (shown_of later.own))) is_n;
+  }
+
+  -- What a buffer adds. `marks` is the 1 of a pointer that may be null.
+  abbrev adds : (is_sent is_filled : Bool) (marks : List ℕ) → Buffer → Footprint
+  adds is_sent is_filled marks it = record {
+    arguments = marks;
+    sent = cond is_sent [ it ] [];
+    filled = cond is_filled [ it ] [];
+  }
+
+  shares : (is_sent is_filled : Bool) (marks : List ℕ) (it : Buffer) (rest : Footprint)
+      → IsShared memory it.start
+      → AllShared memory rest.sent × AllShared memory rest.filled
+      → AllShared memory (joined (adds is_sent is_filled marks it) rest).sent
+        × AllShared memory (joined (adds is_sent is_filled marks it) rest).filled
+  shares true true _ it rest is_shared others =
+      (one_more_shared memory it rest.sent is_shared others.0, one_more_shared memory it rest.filled is_shared others.1)
+  shares true false _ it rest is_shared others = (one_more_shared memory it rest.sent is_shared others.0, others.1)
+  shares false true _ it rest is_shared others = (others.0, one_more_shared memory it rest.filled is_shared others.1)
+  shares false false _ _ _ _ others = others
+
+  joins : (before first rest : Footprint) → joined (joined before first) rest ≡ joined before (joined first rest)
+  joins before first rest i = record {
+    arguments = append_assoc before.arguments first.arguments rest.arguments i;
+    sent = append_assoc before.sent first.sent rest.sent i;
+    filled = append_assoc before.filled first.filled rest.filled i;
+  }
+
+  -- An operand that isn't a number adds this first part.
+  with_part : (index : ℕ) (kind : Kind) (rest : List Kind) (first before last : Footprint)
+      → is_number (some kind) ≡ false
+      → ((others : Footprint) → AllShared memory others.sent × AllShared memory others.filled
+          → AllShared memory (joined first others).sent × AllShared memory (joined first others).filled)
+      → (((k : ℕ) → is_number (get_elem? all_kinds k) ≡ true → Counts k)
+          → (bytes : Bytes) (others : Footprint)
+          → has_forms (kind ∷ rest) (contents bytes (joined first others)) ≡ true
+          → (show_one kind (argument index) argument bytes ≡ some (shown_of first))
+            × (has_forms rest (contents bytes others) ≡ true))
+      → ((others : Footprint) → shown_of (joined first others) ≡ both (shown_of first) (shown_of others))
+      → Gives (suc index) rest (joined before first) last
+      → Gives index (kind ∷ rest) before last
+  unfolding show_all
+  with_part index kind rest first before last no_number share shown same later = record {
+    own = joined first later.own;
+    is_last = sym (joins before first later.own) ∙ later.is_last;
+    shared = share later.own later.shared;
+    counts = elim [
+      | zero ↦ λ _ _ never. absurd (false≢true (sym no_number ∙ never))
+      | suc j ↦ λ k at. later.counts j k (omega only at)
+    ];
+    shows = λ counts bytes accepted.
+        let (first_shown, accepted_rest) = shown counts bytes later.own accepted in
+        ap (λ it. then_after it (show_all (suc index) rest argument bytes)) first_shown
+        ∙ ap (after (shown_of first)) (later.shows counts bytes accepted_rest)
+        ∙ ap some (sym (same later.own));
+  }
+
+  -- The buffer of a pointer that isn't null, for each kind of buffer.
+  with_buffer : (index : ℕ) (kind : Kind) (extent : Extent) (is_sent is_filled : Bool) (rest : List Kind) (p : Pointer)
+      (before last : Footprint)
+      → let marks = cond (may_be_null kind) [ 1 ] [] in
+        let own : Buffer = record { start = p; size = size_by extent } in
+        is_number (some kind) ≡ false
+      → (argument index ≡ p.address) × IsShared memory p
+      → extent_fits all_kinds extent ≡ true
+      → (may_be_null kind && eqb p.address 0) ≡ false
+      → may_lend extent p.address (size_by extent) ≡ true
+      → ((at : ℕ) (bytes : Bytes)
+          → show_one kind at argument bytes
+            ≡ show_buffer kind extent at argument
+                λ shown it. record { arguments = shown; sent = cond is_sent [ it ] []; filled = cond is_filled [ it ] [] })
+      → ((bytes : Bytes) (others : Footprint)
+          → has_forms (kind ∷ rest) (contents bytes (joined (adds is_sent is_filled marks own) others)) ≡ true
+          → has_forms rest (contents bytes others) ≡ true)
+      → Gives (suc index) rest (joined before (adds is_sent is_filled marks own)) last
+      → Gives index (kind ∷ rest) before last
+  with_buffer index kind extent is_sent is_filled rest p before last no_number at fits is_there lends one forms later =
+      let marks = cond (may_be_null kind) [ 1 ] [] in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let shape : List ℕ → Range → Shown =
+        λ shown it. record { arguments = shown; sent = cond is_sent [ it ] []; filled = cond is_filled [ it ] [] } in
+      with_part index kind rest (adds is_sent is_filled marks own) before last no_number
+        (λ others. shares is_sent is_filled marks own others at.1)
+        (λ counts bytes others accepted.
+          (one (argument index) bytes
+            ∙ ap (λ a. show_buffer kind extent a argument shape) at.0
+            ∙ ap (λ test. cond test (some (number 0)) (elim (buffer_at extent p.address argument) [
+                | some it ↦ some (shape marks it)
+                | none ↦ none
+              ])) is_there
+            ∙ ap (λ (found : Option Range). elim found [ some it ↦ some (shape marks it) | none ↦ none ])
+                (same_buffer extent p p.address fits counts refl lends)
+            ∙ ap some (as_shown is_sent is_filled marks own),
+          forms bytes others accepted))
+        (λ others. both_shown is_sent is_filled marks own others) later
+    where
+      as_shown : (is_sent is_filled : Bool) (marks : List ℕ) (it : Buffer)
+          → record {
+              arguments = marks;
+              sent = cond is_sent [ range it.start.address it.size ] [];
+              filled = cond is_filled [ range it.start.address it.size ] [];
+            }
+            ≡ shown_of (adds is_sent is_filled marks it)
+      as_shown true true _ _ = refl
+      as_shown true false _ _ = refl
+      as_shown false true _ _ = refl
+      as_shown false false _ _ = refl
+
+      both_shown : (is_sent is_filled : Bool) (marks : List ℕ) (it : Buffer) (others : Footprint)
+          → shown_of (joined (adds is_sent is_filled marks it) others)
+            ≡ both (shown_of (adds is_sent is_filled marks it)) (shown_of others)
+      both_shown true true _ _ _ = refl
+      both_shown true false _ _ _ = refl
+      both_shown false true _ _ _ = refl
+      both_shown false false _ _ _ = refl
+
+  -- A null pointer shows as the argument 0.
+  with_null : (index : ℕ) (kind : Kind) (extent : Extent) (rest : List Kind) (p : Pointer) (before last : Footprint)
+      (add : List ℕ → Range → Shown)
+      → is_number (some kind) ≡ false
+      → argument index ≡ p.address
+      → may_be_null kind ≡ true
+      → eqb p.address 0 ≡ true
+      → ((at : ℕ) (bytes : Bytes) → show_one kind at argument bytes ≡ show_buffer kind extent at argument add)
+      → ((bytes : Bytes) (others : Footprint)
+          → has_forms (kind ∷ rest) (contents bytes others) ≡ true
+          → has_forms rest (contents bytes others) ≡ true)
+      → Gives (suc index) rest (record before { arguments = before.arguments ++ [ 0 ] }) last
+      → Gives index (kind ∷ rest) before last
+  with_null index kind extent rest p before last add no_number at may_be is_null one forms later =
+      let first : Footprint = record { arguments = [ 0 ]; sent = []; filled = [] } in
+      let same : record before { arguments = before.arguments ++ [ 0 ] } ≡ joined before first = λ i. record {
+        arguments = before.arguments ++ [ 0 ];
+        sent = sym (append-nil before.sent) i;
+        filled = sym (append-nil before.filled) i;
+      } in
+      with_part index kind rest first before last no_number (λ _ shared. shared)
+        (λ _ bytes others accepted.
+          (one (argument index) bytes
+            ∙ ap (λ a. show_buffer kind extent a argument add) at
+            ∙ ap (λ test. cond test (some (number 0)) (elim (buffer_at extent p.address argument) [
+                | some it ↦ some (add (cond (may_be_null kind) [ 1 ] []) it)
+                | none ↦ none
+              ])) (and-both may_be is_null),
+          forms bytes others accepted))
+        (λ _. refl) (subst (λ now. Gives (suc index) rest now last) same later)
+    where
+      and-both : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+      and-both one other = (and-eq-true_iff _ _).1 (one, other)
+
+  has_pointer : (index : ℕ) (kind : Kind) (p : Pointer)
+      → by_kind (some kind) (word index) ≡ word index
+      → index < 6
+      → HasAt index (ptr p)
+      → get_elem? all_kinds index ≡ some kind
+      → (argument index ≡ p.address) × IsShared memory p
+  has_pointer index kind p is_whole low has is_kind =
+      let held = holds index (ptr p) low has in
+      (ap (λ k. by_kind k (word index)) is_kind ∙ is_whole ∙ held.0, held.1)
+
+  has_number : (index n : ℕ) (ty : IntTy) → HasAt index (int ty (pos n)) → number_at operands index ≡ n
+  has_number _ _ _ found = rw found
+
+  pub gives : (kinds : List Kind) (values : List Value) (index size : ℕ) (before last : Footprint)
+      → AreFrom operands index values
+      → AreFrom all_kinds index kinds
+      → all_fit all_kinds index kinds ≡ true
+      → add_operands operands size kinds values before ≡ some last
+      → Gives index kinds before last
+  unfolding show_all
+  gives [] _ _ size before last _ _ _ found = record {
+    own = no_footprint;
+    is_last = joins_nothing before ∙ (only_if_found (eqb (length operands) size) before found).1;
+    shared = (λ _ it never. absurd (none-ne-some it never), λ _ it never. absurd (none-ne-some it never));
+    counts = λ _ _ _ never. absurd (false≢true never);
+    shows = λ _ _ _. refl;
+  }
+  gives (narrow ∷ kinds) (int u32 (pos n) ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let parts = (and-eq-true_iff _ _).0 fits in
+      let held = holds index (int u32 (pos n)) ((ltb-eq-true_iff _ _).0 parts.0) has in
+      with_number index narrow kinds n before last (λ _. refl) (λ _. refl)
+        (ap (λ k. by_kind k (word index)) is_kind ∙ held) (has_number index n u32 has)
+        (gives kinds values (suc index) size (record before { arguments = before.arguments ++ [ n ] }) last next next_kinds
+          parts.1 found)
+  gives (wide ∷ kinds) (int u64 (pos n) ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let parts = (and-eq-true_iff _ _).0 fits in
+      let held = holds index (int u64 (pos n)) ((ltb-eq-true_iff _ _).0 parts.0) has in
+      with_number index wide kinds n before last (λ _. refl) (λ _. refl)
+        (ap (λ k. by_kind k (word index)) is_kind ∙ held) (has_number index n u64 has)
+        (gives kinds values (suc index) size (record before { arguments = before.arguments ++ [ n ] }) last next next_kinds
+          parts.1 found)
+  gives (path ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let parts = (and-eq-true_iff _ _).0 fits in
+      let at = has_pointer index path p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let extent = Extent.items size 1 in
+      let add = λ (it : Buffer). record before { sent = before.sent ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (_, later) = has_size extent p add (add_operands operands (suc size) kinds values) last found in
+      let same : add own ≡ joined before (adds true false [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = before.sent ++ [ own ];
+        filled = sym (append-nil before.filled) i;
+      } in
+      with_part index path kinds (adds true false [] own) before last refl
+        (λ others. shares true false [] own others at.1)
+        (λ _ bytes others accepted.
+          let (is_string, rest_accepted) = (and-eq-true_iff _ _).0 accepted in
+          let (ends, short) = (and-eq-true_iff _ _).0 is_string in
+          let has_length = length_of_bytes_in bytes p.address own.size in
+          let fits_room : own.size ≤ 4096 = omega only ((leb-eq-true_iff _ _).0 short, has_length) in
+          (ap (λ a. show_one path a argument bytes) at.0
+            ∙ ap (λ (found : Option ℕ). elim found [
+                | some n ↦ some (record { arguments = []; sent = [ range p.address n ]; filled = [] })
+                | none ↦ none
+              ]) (path-length bytes own.size 4096 p.address ends fits_room),
+          rest_accepted))
+        (λ _. refl)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) (suc size) (add own) last next next_kinds parts.1 later))
+  gives (input extent true ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let at = has_pointer index (input extent true) p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let add = λ (it : Buffer). record before { sent = before.sent ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (lends, later) = has_size extent p add (add_operands operands size kinds values) last found in
+      let same : add own ≡ joined before (adds true false [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = before.sent ++ [ own ];
+        filled = sym (append-nil before.filled) i;
+      } in
+      with_buffer index (input extent true) extent true false kinds p before last refl at parts.1 refl lends
+        (λ _ _. refl) (λ _ _ accepted. accepted)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (input extent false ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let unchecked_first = (and-eq-true_iff _ _).0 fits in
+      let unchecked = (and-eq-true_iff _ _).0 unchecked_first.0 in
+      let parts = (and-eq-true_iff _ _).0 unchecked.0 in
+      let at = has_pointer index (input extent false) p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let now : Footprint = record before { arguments = before.arguments ++ [ 1 ] } in
+      let add = λ (it : Buffer). record now { sent = now.sent ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let same : add own ≡ joined before (adds true false [ 1 ] own) = λ i. record {
+        arguments = before.arguments ++ [ 1 ];
+        sent = before.sent ++ [ own ];
+        filled = sym (append-nil before.filled) i;
+      } in
+      by_bool (eqb p.address 0)
+        (λ is_null.
+          with_null index (input extent false) extent kinds p before last
+            (λ shown it. record { arguments = shown; sent = [ it ]; filled = [] })
+            refl at.0 refl is_null (λ _ _. refl) (λ bytes others _. no_forms kinds (contents bytes others) unchecked.1)
+            (gives kinds values (suc index) size (record before { arguments = before.arguments ++ [ 0 ] }) last next
+              next_kinds unchecked_first.1 (rw is_null at found)))
+        λ is_there.
+          let (lends, later) =
+            has_size extent p add (add_operands operands size kinds values) last (rw is_there at found) in
+          with_buffer index (input extent false) extent true false kinds p before last refl at parts.1 is_there lends
+            (λ _ _. refl) (λ _ _ accepted. accepted)
+            (subst (λ now. Gives (suc index) kinds now last) same
+              (gives kinds values (suc index) size (add own) last next next_kinds unchecked_first.1 later))
+  gives (output extent true ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let at = has_pointer index (output extent true) p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let add = λ (it : Buffer). record before { filled = before.filled ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (lends, later) = has_size extent p add (add_operands operands size kinds values) last found in
+      let same : add own ≡ joined before (adds false true [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = sym (append-nil before.sent) i;
+        filled = before.filled ++ [ own ];
+      } in
+      with_buffer index (output extent true) extent false true kinds p before last refl at parts.1 refl lends
+        (λ _ _. refl) (λ _ _ accepted. accepted)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (output extent false ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let at = has_pointer index (output extent false) p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let now : Footprint = record before { arguments = before.arguments ++ [ 1 ] } in
+      let add = λ (it : Buffer). record now { filled = now.filled ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let same : add own ≡ joined before (adds false true [ 1 ] own) = λ i. record {
+        arguments = before.arguments ++ [ 1 ];
+        sent = sym (append-nil before.sent) i;
+        filled = before.filled ++ [ own ];
+      } in
+      by_bool (eqb p.address 0)
+        (λ is_null.
+          with_null index (output extent false) extent kinds p before last
+            (λ shown it. record { arguments = shown; sent = []; filled = [ it ] })
+            refl at.0 refl is_null (λ _ _. refl) (λ _ _ accepted. accepted)
+            (gives kinds values (suc index) size (record before { arguments = before.arguments ++ [ 0 ] }) last next
+              next_kinds others_fit.1 (rw is_null at found)))
+        λ is_there.
+          let (lends, later) =
+            has_size extent p add (add_operands operands size kinds values) last (rw is_there at found) in
+          with_buffer index (output extent false) extent false true kinds p before last refl at parts.1 is_there lends
+            (λ _ _. refl) (λ _ _ accepted. accepted)
+            (subst (λ now. Gives (suc index) kinds now last) same
+              (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (updated extent poll_entries ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let kind = updated extent poll_entries in
+      let at = has_pointer index kind p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let add = λ (it : Buffer). record before { sent = before.sent ++ [ it ]; filled = before.filled ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (lends, later) = has_size extent p add (add_operands operands size kinds values) last found in
+      let same : add own ≡ joined before (adds true true [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = before.sent ++ [ own ];
+        filled = before.filled ++ [ own ];
+      } in
+      with_buffer index kind extent true true kinds p before last refl at parts.1 refl lends
+        (λ _ _. refl) (λ _ _ accepted. ((and-eq-true_iff _ _).0 accepted).1)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (updated extent (size_of_room room) ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let kind = updated extent (size_of_room room) in
+      let at = has_pointer index kind p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let add = λ (it : Buffer). record before { sent = before.sent ++ [ it ]; filled = before.filled ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (lends, later) = has_size extent p add (add_operands operands size kinds values) last found in
+      let same : add own ≡ joined before (adds true true [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = before.sent ++ [ own ];
+        filled = before.filled ++ [ own ];
+      } in
+      with_buffer index kind extent true true kinds p before last refl at parts.1 refl lends
+        (λ _ _. refl) (λ _ _ accepted. ((and-eq-true_iff _ _).0 accepted).1)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (updated extent in_room ∷ kinds) (ptr p ∷ values) index size before last from are fits found =
+      let (has, next) = first_of_rest from in
+      let (is_kind, next_kinds) = first_of_rest are in
+      let others_fit = (and-eq-true_iff _ _).0 fits in
+      let parts = (and-eq-true_iff _ _).0 others_fit.0 in
+      let kind = updated extent in_room in
+      let at = has_pointer index kind p refl ((ltb-eq-true_iff _ _).0 parts.0) has is_kind in
+      let add = λ (it : Buffer). record before { sent = before.sent ++ [ it ]; filled = before.filled ++ [ it ] } in
+      let own : Buffer = record { start = p; size = size_by extent } in
+      let (lends, later) = has_size extent p add (add_operands operands size kinds values) last found in
+      let same : add own ≡ joined before (adds true true [] own) = λ i. record {
+        arguments = sym (append-nil before.arguments) i;
+        sent = before.sent ++ [ own ];
+        filled = before.filled ++ [ own ];
+      } in
+      with_buffer index kind extent true true kinds p before last refl at parts.1 refl lends
+        (λ _ _. refl) (λ _ _ accepted. accepted)
+        (subst (λ now. Gives (suc index) kinds now last) same
+          (gives kinds values (suc index) size (add own) last next next_kinds others_fit.1 later))
+  gives (updated _ any_bytes ∷ _) (_ ∷ _) _ _ _ _ _ _ never _ = absurd (false≢true never)
+  gives _ [] _ _ _ last _ _ _ never = absurd (none-ne-some last never)
+  gives _ _ _ _ _ last _ _ _ never = absurd (none-ne-some last never)

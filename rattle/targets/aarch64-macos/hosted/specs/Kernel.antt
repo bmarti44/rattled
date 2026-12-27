@@ -13,7 +13,8 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^�
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.macos_hosted.specs.Services use Block, answer_of, answer_of_form, changes_of, rdi, service_of_block, transfer_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, answer_of_form, changes_of, rdi, service_of_block
+from Rattle.macos_hosted.specs.Transfers use transfer_asked
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleBehavior.Behavior use Status, exited
 from RattleFunction.Processor use Image
@@ -118,7 +119,7 @@ pub record Resumes (piece : Piece) (before : Registers) (result : ℤ) (after : 
 
 abbrev pub service_of : Piece → Registers → Option Service
 service_of (block it) s = service_of_block it s
-service_of (row symbol form) s = some (finds_transfer (transfer_of symbol form s))
+service_of (row symbol form) s = some (finds_transfer (transfer_asked symbol form s))
 service_of exits s = some (ends_process (exited (rdi s % 256)))
 -- The claim's code takes the stack's start from `r14`, so with another value there it would claim another stack.
 service_of (claim it) s = only_if (eqb (s.x 14 % 2 ^ 64) it.probe) (claims_stack it.probe)

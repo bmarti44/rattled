@@ -1,0 +1,787 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The bridge** of `Asked`: where what is sent is plain memory, macOS's model finds the call that MIR's reading gives.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use Registers
+from MacosProcess.Calls use
+    Reading, argument, buffer_at, bytes_at, nothing_read, on_stack, read_all, read_one, reading_of, string_at, typed,
+    with_argument, with_filled, with_sent
+from MacosProcess.Process use call_in, keeps_rules
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.macos_hosted.specs.Lemmas.Asked use
+    IsModels, IsPlain, Shown, allows, asks_in, as_transfer, both, by_bool, choose, has_its_numbers, is_path, length_of_path,
+    number, show_all, show_one, shown_by, then_after, words
+from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Memory use load-outside, load-stored8
+from Rattle.macos_hosted.specs.Services use
+    called_bytes, called_registers, saved_by_row, transfer_with, value
+from Rattle.runtime.specs.Calls use form_of
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use any
+from RattleLinux.Translation use Kind, keeps_apart, may_be_null
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use meaning, same_name
+from RattleThreads.Kernel use Transfer, bytes_in, in_ranges
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true _ _ = refl
+or_left false _ never = absurd (false≢true never)
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true _ _ = refl
+or_right false _ is_so = is_so
+
+in_first : (xs ys : List Range) (address : ℕ) → in_ranges xs address ≡ true → in_ranges (xs ++ ys) address ≡ true
+in_first [] _ _ never = absurd (false≢true never)
+in_first (x ∷ xs) ys address is_so =
+    by_test (in_range x address) (in_ranges xs address) (in_ranges (xs ++ ys) address) (in_first xs ys address) is_so
+  where
+    by_test : (here old new : Bool) → (old ≡ true → new ≡ true) → (here || old) ≡ true → (here || new) ≡ true
+    by_test true _ _ _ _ = refl
+    by_test false _ _ next is_so = next is_so
+
+in_second : (xs ys : List Range) (address : ℕ) → in_ranges ys address ≡ true → in_ranges (xs ++ ys) address ≡ true
+in_second [] _ _ is_so = is_so
+in_second (x ∷ xs) ys address is_so = or_right (in_range x address) _ (in_second xs ys address is_so)
+
+map_append : {A B : Type 0} (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
+map_append _ [] _ = refl
+map_append f (x ∷ xs) ys = ap (λ rest. f x ∷ rest) (map_append f xs ys)
+
+both_shown : (a b : Option Shown) (last : Shown) → then_after a b ≡ some last
+    → (x : Shown) × (y : Shown) × (a ≡ some x) × (b ≡ some y) × (both x y ≡ last)
+both_shown (some x) (some y) last is = (x, y, refl, refl, some-injective _ _ is)
+both_shown (some _) none last never = absurd (none-ne-some last never)
+both_shown none _ last never = absurd (none-ne-some last never)
+
+-- ## Rows whose operands are all at hand
+
+mod _ (count : ℕ) where
+  abbrev extent_is_near : Extent → Bool
+  extent_is_near (Extent.items index _) = ltb index count
+  extent_is_near _ = true
+
+  abbrev is_near : Kind → Bool
+  is_near (Kind.input extent _) = extent_is_near extent
+  is_near (Kind.output extent _) = extent_is_near extent
+  is_near (Kind.updated extent _) = extent_is_near extent
+  is_near _ = true
+
+  unfoldable pub are_near : List Kind → Bool
+  are_near [] = true
+  are_near (kind ∷ kinds) = is_near kind && are_near kinds
+
+-- If the model reads a call, MIR's reading shows the same numbers, or a path has no end there.
+abbrev Follows : (has_path : Bool) → Reading → Option Shown → Option Reading → Type 0
+Follows _ _ _ none = Unit
+Follows _ it (some shown) (some read) = read.arguments ≡ it.arguments ++ shown.arguments
+Follows has_path _ none (some _) = has_path ≡ true
+
+-- ## What the function reads
+
+mod _ (count : ℕ) (f g : ℕ → ℕ) (same : (k : ℕ) → k < count → f k ≡ g k) (bytes seen : Bytes) where
+  abbrev IsSeen : List Range → Type 0
+  IsSeen sent = (address : ℕ) → in_ranges sent address ≡ true → (seen address % 256 ≡ bytes address) × (address < 2 ^ 64)
+
+  abbrev IsSeenIn : (start size : ℕ) → Type 0
+  IsSeenIn start size =
+      (address : ℕ) → start ≤ address → address < start + size
+      → (seen address % 256 ≡ bytes address) × (address < 2 ^ 64)
+
+  seen_in : (own : Range) → IsSeen [ own ] → IsSeenIn own.start own.size
+  seen_in own is_seen address above below =
+      is_seen address (or_left (in_range own address) false
+        ((and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below)))
+
+  bytes-seen : (size start : ℕ) → IsSeenIn start size → bytes_at size start seen ≡ bytes_in bytes start size
+  unfolding bytes_at
+  bytes-seen zero _ _ = refl
+  bytes-seen (suc zero) start is_seen = ap (λ byte. byte ∷ []) (is_seen start omega omega).0
+  bytes-seen (suc (suc size)) start is_seen =
+      let next : wrap (start + 1) ≡ suc start = omega ((is_seen (suc start) omega omega).1) in
+      let rest = bytes-seen (suc size) (suc start)
+        (λ address above below. is_seen address (omega above) (omega below)) in
+      ap (λ byte. byte ∷ bytes_at (suc size) (wrap (start + 1)) seen) (is_seen start omega omega).0
+      ∙ ap (λ at. bytes start ∷ bytes_at (suc size) at seen) next
+      ∙ ap (λ others. bytes start ∷ others) rest
+
+  has_a_byte : (room start size : ℕ) → length_of_path room start bytes ≡ some size → 0 < size
+  unfolding length_of_path
+  has_a_byte zero _ size never = absurd (none-ne-some size never)
+  has_a_byte (suc room) start size is_length =
+      by_test (eqb (bytes start) 0) (length_of_path room (suc start) bytes) is_length
+    where
+      by_test : (test : Bool) (rest : Option ℕ)
+          → cond test (some 1) (elim rest [ some n ↦ some (suc n) | none ↦ none ]) ≡ some size
+          → 0 < size
+      by_test true _ is = omega (some-injective 1 size is)
+      by_test false (some n) is = omega (some-injective (suc n) size is)
+      by_test false none never = absurd (none-ne-some size never)
+
+  abbrev longer : Option ℕ → Option ℕ
+  longer rest = elim rest [ some n ↦ some (suc n) | none ↦ none ]
+
+  abbrev with_byte : (byte : ℕ) → Option (List ℕ) → Option (List ℕ)
+  with_byte byte rest = elim rest [ some more ↦ some (byte ∷ more) | none ↦ none ]
+
+  at_the_end : (test : Bool) (rest : Option ℕ) (size : ℕ) → cond test (some 1) (longer rest) ≡ some size → test ≡ true
+      → 1 ≡ size
+  at_the_end true _ size is _ = some-injective 1 size is
+  at_the_end false _ _ _ never = absurd (false≢true never)
+
+  before_the_end : (test : Bool) (rest : Option ℕ) (size : ℕ) → cond test (some 1) (longer rest) ≡ some size
+      → test ≡ false
+      → (n : ℕ) × (rest ≡ some n) × (suc n ≡ size)
+  before_the_end true _ _ _ never = absurd (false≢true (sym never))
+  before_the_end false (some n) size is _ = (n, refl, some-injective (suc n) size is)
+  before_the_end false none size never _ = absurd (none-ne-some size never)
+
+  string-seen : (room start size : ℕ) → length_of_path room start bytes ≡ some size → IsSeenIn start size
+      → string_at room start seen ≡ some (bytes_in bytes start size)
+  unfolding length_of_path string_at
+  string-seen zero _ size never _ = absurd (none-ne-some size never)
+  string-seen (suc room) start size is_length is_seen =
+      let positive = has_a_byte (suc room) start size is_length in
+      let here = (is_seen start omega (omega positive)).0 in
+      let first : string_at (suc room) start seen
+            ≡ cond (eqb (bytes start) 0) (some [ 0 ]) (with_byte (bytes start) (string_at room (wrap (start + 1)) seen)) =
+        ap (λ byte. cond (eqb byte 0) (some [ 0 ]) (with_byte byte (string_at room (wrap (start + 1)) seen))) here in
+      by_bool (eqb (bytes start) 0)
+        (λ is_zero.
+          let is_one = at_the_end (eqb (bytes start) 0) (length_of_path room (suc start) bytes) size is_length is_zero in
+          let zero_here : bytes start ≡ 0 = (eqb-eq-true_iff (bytes start) 0).0 is_zero in
+          first
+          ∙ ap (λ test. cond test (some [ 0 ]) (with_byte (bytes start) (string_at room (wrap (start + 1)) seen))) is_zero
+          ∙ ap (λ byte. some [ byte ]) (sym zero_here)
+          ∙ ap (λ n. some (bytes_in bytes start n)) is_one)
+        λ goes_on.
+          let (n, is_rest, is_size) =
+            before_the_end (eqb (bytes start) 0) (length_of_path room (suc start) bytes) size is_length goes_on in
+          let some_left = has_a_byte room (suc start) n is_rest in
+          let next : wrap (start + 1) ≡ suc start =
+            omega ((is_seen (suc start) omega (omega (some_left, is_size))).1) in
+          let rest = string-seen room (suc start) n is_rest
+            (λ address above below. is_seen address (omega above) (omega (below, is_size))) in
+          first
+          ∙ ap (λ test. cond test (some [ 0 ]) (with_byte (bytes start) (string_at room (wrap (start + 1)) seen))) goes_on
+          ∙ ap (λ at. with_byte (bytes start) (string_at room at seen)) next
+          ∙ ap (with_byte (bytes start)) rest
+          ∙ ap (λ n. some (bytes_in bytes start n)) is_size
+
+  -- What is read after `it`.
+  abbrev grown : Reading → Shown → Reading
+  grown it shown = record {
+    arguments = it.arguments ++ shown.arguments;
+    sent = it.sent ++ map (λ (part : Range). bytes_in bytes part.start part.size) shown.sent;
+    reads = it.reads ++ shown.sent;
+    fills = it.fills ++ shown.filled;
+  }
+
+  grown_both : (it : Reading) (x y : Shown) → grown (grown it x) y ≡ grown it (both x y)
+  grown_both it x y i =
+      let lists = map (λ (part : Range). bytes_in bytes part.start part.size) in
+      record {
+        arguments = append_assoc it.arguments x.arguments y.arguments i;
+        sent = (append_assoc it.sent (lists x.sent) (lists y.sent)
+          ∙ ap (λ more. it.sent ++ more)
+              (sym (map_append (λ (part : Range). bytes_in bytes part.start part.size) x.sent y.sent))) i;
+        reads = append_assoc it.reads x.sent y.sent i;
+        fills = append_assoc it.fills x.filled y.filled i;
+      }
+
+  number_grows : (it : Reading) (word : ℕ) → with_argument word it ≡ grown it (number word)
+  number_grows it word i = record {
+    arguments = it.arguments ++ [ word ];
+    sent = sym (append-nil it.sent) i;
+    reads = sym (append-nil it.reads) i;
+    fills = sym (append-nil it.fills) i;
+  }
+
+  abbrev marked : Bool → List ℕ
+  marked may_be_null = cond may_be_null [ 1 ] []
+
+  abbrev with_mark : Bool → Reading → Reading
+  with_mark may_be_null it = cond may_be_null (with_argument 1 it) it
+
+  abbrev part_of : (is_sent is_filled : Bool) → (marks : List ℕ) → Range → Shown
+  part_of is_sent is_filled marks own =
+      record { arguments = marks; sent = cond is_sent [ own ] []; filled = cond is_filled [ own ] [] }
+
+  abbrev with_part : (is_sent is_filled : Bool) → Range → Reading → Reading
+  with_part is_sent is_filled own it =
+      cond is_sent (cond is_filled (with_filled own (with_sent own seen it)) (with_sent own seen it)) (
+        cond is_filled (with_filled own it) it)
+
+  part_grows : (is_sent is_filled may_be_null : Bool) (own : Range) (it : Reading)
+      → IsSeen (cond is_sent [ own ] [])
+      → with_part is_sent is_filled own (with_mark may_be_null it)
+        ≡ grown it (part_of is_sent is_filled (marked may_be_null) own)
+  part_grows is_sent is_filled may_be_null own it is_seen =
+      sent_grows is_sent is_filled (with_mark may_be_null it) is_seen ∙ marks may_be_null
+    where
+      sent_grows : (is_sent is_filled : Bool) (it : Reading)
+          → IsSeen (cond is_sent [ own ] [])
+          → with_part is_sent is_filled own it ≡ grown it (part_of is_sent is_filled [] own)
+      sent_grows true true it is_seen i = record {
+        arguments = sym (append-nil it.arguments) i;
+        sent = it.sent ++ [ bytes-seen own.size own.start (seen_in own is_seen) i ];
+        reads = it.reads ++ [ own ];
+        fills = it.fills ++ [ own ];
+      }
+      sent_grows true false it is_seen i = record {
+        arguments = sym (append-nil it.arguments) i;
+        sent = it.sent ++ [ bytes-seen own.size own.start (seen_in own is_seen) i ];
+        reads = it.reads ++ [ own ];
+        fills = sym (append-nil it.fills) i;
+      }
+      sent_grows false true it _ i = record {
+        arguments = sym (append-nil it.arguments) i;
+        sent = sym (append-nil it.sent) i;
+        reads = sym (append-nil it.reads) i;
+        fills = it.fills ++ [ own ];
+      }
+      sent_grows false false it _ i = record {
+        arguments = sym (append-nil it.arguments) i;
+        sent = sym (append-nil it.sent) i;
+        reads = sym (append-nil it.reads) i;
+        fills = sym (append-nil it.fills) i;
+      }
+
+      marks : (may_be_null : Bool)
+          → grown (with_mark may_be_null it) (part_of is_sent is_filled [] own)
+            ≡ grown it (part_of is_sent is_filled (marked may_be_null) own)
+      marks true i = record (grown it (part_of is_sent is_filled [ 1 ] own)) {
+        arguments = append-nil (it.arguments ++ [ 1 ]) i;
+      }
+      marks false _ = grown it (part_of is_sent is_filled [] own)
+
+  same_place : (extent : Extent) → extent_is_near count extent ≡ true → (word : ℕ)
+      → buffer_at extent word g ≡ buffer_at extent word f
+  same_place (Extent.fixed _) _ _ = refl
+  same_place (Extent.nodes _) _ _ = refl
+  same_place (Extent.items index item) near word =
+      ap (λ n. buffer_at (Extent.items index item) word (λ _. n)) (sym (same index ((ltb-eq-true_iff _ _).0 near)))
+
+  -- A buffer, or the null pointer, of each kind.
+  abbrev shows_part : (is_sent is_filled may_be_null is_null : Bool) → Option Range → Option Shown
+  shows_part is_sent is_filled may_be_null is_null found =
+      cond is_null (some (number 0)) (elim found [
+        | some own ↦ some (part_of is_sent is_filled (marked may_be_null) own)
+        | none ↦ none
+      ])
+
+  abbrev reads_part : (is_sent is_filled may_be_null is_null : Bool) → Option Range → Reading → Option Reading
+  reads_part is_sent is_filled may_be_null is_null found it =
+      cond is_null (some (with_argument 0 it)) (elim found [
+        | some own ↦ some (with_part is_sent is_filled own (with_mark may_be_null it))
+        | none ↦ none
+      ])
+
+  part_read : (is_sent is_filled may_be_null is_null : Bool) (found : Option Range) (it : Reading) (shown : Shown)
+      → shows_part is_sent is_filled may_be_null is_null found ≡ some shown
+      → IsSeen shown.sent
+      → reads_part is_sent is_filled may_be_null is_null found it ≡ some (grown it shown)
+  part_read _ _ _ true _ it shown is _ =
+      ap some (number_grows it 0 ∙ ap (grown it) (some-injective (number 0) shown is))
+  part_read is_sent is_filled may_be_null false (some own) it shown is is_seen =
+      let same_part = some-injective (part_of is_sent is_filled (marked may_be_null) own) shown is in
+      ap some (part_grows is_sent is_filled may_be_null own it (subst (λ x. IsSeen x.sent) (sym same_part) is_seen)
+        ∙ ap (grown it) same_part)
+  part_read _ _ _ false none _ shown never _ = absurd (none-ne-some shown never)
+
+  one_read : (kind : Kind) → is_near count kind ≡ true → (word : ℕ) (it : Reading) (shown : Shown)
+      → show_one kind word f bytes ≡ some shown
+      → IsSeen shown.sent
+      → read_one kind word g seen it ≡ some (grown it shown)
+  one_read Kind.narrow _ word it shown is _ =
+      ap some (number_grows it word ∙ ap (grown it) (some-injective (number word) shown is))
+  one_read Kind.wide _ word it shown is _ =
+      ap some (number_grows it word ∙ ap (grown it) (some-injective (number word) shown is))
+  one_read Kind.unknown _ _ _ shown never _ = absurd (none-ne-some shown never)
+  one_read Kind.path _ word it shown is is_seen =
+      by_length (length_of_path 4096 word bytes) (λ _ same. same) is is_seen
+    where
+      by_length : (found : Option ℕ)
+          → ((n : ℕ) → found ≡ some n → length_of_path 4096 word bytes ≡ some n)
+          → elim found [ some n ↦ some (part_of true false [] (range word n)) | none ↦ none ] ≡ some shown
+          → IsSeen shown.sent
+          → read_one Kind.path word g seen it ≡ some (grown it shown)
+      by_length none _ never _ = absurd (none-ne-some shown never)
+      by_length (some n) is_length is is_seen =
+          let same_part = some-injective (part_of true false [] (range word n)) shown is in
+          let own_seen : IsSeen [ range word n ] = subst (λ x. IsSeen x.sent) (sym same_part) is_seen in
+          let has_string = string-seen 4096 word n (is_length n refl) (seen_in (range word n) own_seen) in
+          let is_size : length (bytes_in bytes word n) ≡ n = size_of_bytes n word in
+          ap (λ found. elim found [
+              | some string ↦ some (with_sent (range word (length string)) seen it)
+              | none ↦ none
+            ]) has_string
+          ∙ ap (λ size. some (with_sent (range word size) seen it)) is_size
+          ∙ ap some (part_grows true false false (range word n) it own_seen ∙ ap (grown it) same_part)
+        where
+          size_of_bytes : (n start : ℕ) → length (bytes_in bytes start n) ≡ n
+          size_of_bytes zero _ = refl
+          size_of_bytes (suc n) start = ap suc (size_of_bytes n (suc start))
+  one_read (Kind.input extent is_counted) near word it shown is is_seen =
+      ap (λ found. reads_part true false (not is_counted) (not is_counted && eqb word 0) found it) (same_place extent near word)
+      ∙ part_read true false (not is_counted) (not is_counted && eqb word 0) (buffer_at extent word f) it shown is is_seen
+  one_read (Kind.output extent is_counted) near word it shown is is_seen =
+      ap (λ found. reads_part false true (not is_counted) (not is_counted && eqb word 0) found it) (same_place extent near word)
+      ∙ part_read false true (not is_counted) (not is_counted && eqb word 0) (buffer_at extent word f) it shown is is_seen
+  one_read (Kind.updated extent form) near word it shown is is_seen =
+      let may_be = may_be_null (Kind.updated extent form) in
+      ap (λ found. reads_part true true may_be (may_be && eqb word 0) found it) (same_place extent near word)
+      ∙ part_read true true may_be (may_be && eqb word 0) (buffer_at extent word f) it shown is is_seen
+
+  pub all_read : (kinds : List Kind) (index : ℕ) → are_near count kinds ≡ true → index + length kinds ≤ count
+      → (it : Reading) (shown : Shown)
+      → show_all index kinds f bytes ≡ some shown
+      → IsSeen shown.sent
+      → read_all index kinds g seen it ≡ some (grown it shown)
+  unfolding show_all read_all are_near
+  all_read [] _ _ _ it shown is _ =
+      ap some (nothing it ∙ ap (grown it) (some-injective (record { arguments = []; sent = []; filled = [] }) shown is))
+    where
+      nothing : (it : Reading) → it ≡ grown it (record { arguments = []; sent = []; filled = [] })
+      nothing it i = record {
+        arguments = sym (append-nil it.arguments) i;
+        sent = sym (append-nil it.sent) i;
+        reads = sym (append-nil it.reads) i;
+        fills = sym (append-nil it.fills) i;
+      }
+  all_read (kind ∷ kinds) index near few it shown is is_seen =
+      let parts = (and-eq-true_iff _ _).0 near in
+      let (x, y, is_first, is_rest, is_both) =
+        both_shown (show_one kind (f index) f bytes) (show_all (suc index) kinds f bytes) shown is in
+      let all_seen : IsSeen (x.sent ++ y.sent) = subst (λ z. IsSeen z.sent) (sym is_both) is_seen in
+      let go_on : Option Reading → Option Reading = λ found. elim found [
+        | some next ↦ read_all (suc index) kinds g seen next
+        | none ↦ none
+      ] in
+      ap (λ word. go_on (read_one kind word g seen it)) (sym (same index (omega few)))
+      ∙ ap go_on (one_read kind parts.0 (f index) it x is_first
+          (λ address is_so. all_seen address (in_first x.sent y.sent address is_so)))
+      ∙ all_read kinds (suc index) parts.1 (omega few) (grown it x) y is_rest
+          (λ address is_so. all_seen address (in_second x.sent y.sent address is_so))
+      ∙ ap some (grown_both it x y ∙ ap (grown it) is_both)
+
+  -- ## The numbers, whatever memory holds
+
+  part_follows : (is_sent is_filled may_be_null is_null : Bool) (found : Option Range) (it : Reading)
+      → Follows false it (shows_part is_sent is_filled may_be_null is_null found)
+          (reads_part is_sent is_filled may_be_null is_null found it)
+  part_follows _ _ _ true _ _ = refl
+  part_follows _ _ _ false none _ = tt
+  part_follows true true true false (some _) _ = refl
+  part_follows true false true false (some _) _ = refl
+  part_follows false true true false (some _) _ = refl
+  part_follows false false true false (some _) _ = refl
+  part_follows true true false false (some _) it = sym (append-nil it.arguments)
+  part_follows true false false false (some _) it = sym (append-nil it.arguments)
+  part_follows false true false false (some _) it = sym (append-nil it.arguments)
+  part_follows false false false false (some _) it = sym (append-nil it.arguments)
+
+  one_follows : (kind : Kind) → is_near count kind ≡ true → (word : ℕ) (it : Reading)
+      → Follows (is_path kind) it (show_one kind word f bytes) (read_one kind word g seen it)
+  one_follows Kind.narrow _ _ _ = refl
+  one_follows Kind.wide _ _ _ = refl
+  one_follows Kind.unknown _ _ _ = tt
+  one_follows Kind.path _ word it = by_ends (length_of_path 4096 word bytes) (string_at 4096 word seen)
+    where
+      by_ends : (size : Option ℕ) (string : Option (List ℕ))
+          → Follows true it (elim size [ some n ↦ some (part_of true false [] (range word n)) | none ↦ none ])
+              (elim string [
+                | some string ↦ some (with_sent (range word (length string)) seen it)
+                | none ↦ none
+              ])
+      by_ends _ none = tt
+      by_ends (some _) (some _) = sym (append-nil it.arguments)
+      by_ends none (some _) = refl
+  one_follows (Kind.input extent is_counted) near word it =
+      let may_be = not is_counted in
+      subst (λ found. Follows false it (shows_part true false may_be (may_be && eqb word 0) (buffer_at extent word f))
+          (reads_part true false may_be (may_be && eqb word 0) found it)) (sym (same_place extent near word))
+        (part_follows true false may_be (may_be && eqb word 0) (buffer_at extent word f) it)
+  one_follows (Kind.output extent is_counted) near word it =
+      let may_be = not is_counted in
+      subst (λ found. Follows false it (shows_part false true may_be (may_be && eqb word 0) (buffer_at extent word f))
+          (reads_part false true may_be (may_be && eqb word 0) found it)) (sym (same_place extent near word))
+        (part_follows false true may_be (may_be && eqb word 0) (buffer_at extent word f) it)
+  one_follows (Kind.updated extent form) near word it =
+      let may_be = may_be_null (Kind.updated extent form) in
+      subst (λ found. Follows false it (shows_part true true may_be (may_be && eqb word 0) (buffer_at extent word f))
+          (reads_part true true may_be (may_be && eqb word 0) found it)) (sym (same_place extent near word))
+        (part_follows true true may_be (may_be && eqb word 0) (buffer_at extent word f) it)
+
+  pub all_follow : (kinds : List Kind) (index : ℕ) → are_near count kinds ≡ true → index + length kinds ≤ count
+      → (it : Reading)
+      → Follows (any is_path kinds) it (show_all index kinds f bytes) (read_all index kinds g seen it)
+  unfolding show_all read_all are_near
+  all_follow [] _ _ _ it = sym (append-nil it.arguments)
+  all_follow (kind ∷ kinds) index near few it =
+      let parts = (and-eq-true_iff _ _).0 near in
+      let first : Follows (is_path kind) it (show_one kind (f index) f bytes) (read_one kind (g index) g seen it) =
+        subst (λ word. Follows (is_path kind) it (show_one kind (f index) f bytes) (read_one kind word g seen it))
+          (same index (omega few)) (one_follows kind parts.0 (f index) it) in
+      go (show_one kind (f index) f bytes) (read_one kind (g index) g seen it) first
+        (λ next. all_follow kinds (suc index) parts.1 (omega few) next)
+    where
+      later : (x : Shown) (rest : Option Shown) (next : Reading) (last : Option Reading)
+          → next.arguments ≡ it.arguments ++ x.arguments
+          → Follows (any is_path kinds) next rest last
+          → Follows (is_path kind || any is_path kinds) it (then_after (some x) rest) last
+      later _ _ _ none _ _ = tt
+      later x (some y) next (some last) same_first same_rest =
+          same_rest ∙ ap (λ first. first ++ y.arguments) same_first ∙ append_assoc it.arguments x.arguments y.arguments
+      later _ none _ (some _) _ has_path = or_right (is_path kind) _ has_path
+
+      no_first : (rest : Option Shown) (last : Option Reading)
+          → is_path kind ≡ true
+          → Follows (is_path kind || any is_path kinds) it (then_after none rest) last
+      no_first _ none _ = tt
+      no_first _ (some _) has_path = or_left (is_path kind) _ has_path
+
+      go : (shown : Option Shown) (read : Option Reading)
+          → Follows (is_path kind) it shown read
+          → ((next : Reading) → Follows (any is_path kinds) next (show_all (suc index) kinds f bytes)
+              (read_all (suc index) kinds g seen next))
+          → Follows (is_path kind || any is_path kinds) it (then_after shown (show_all (suc index) kinds f bytes))
+              (elim read [ some next ↦ read_all (suc index) kinds g seen next | none ↦ none ])
+      go _ none _ _ = tt
+      go (some x) (some next) same_first rest =
+          later x (show_all (suc index) kinds f bytes) next (read_all (suc index) kinds g seen next) same_first (rest next)
+      go none (some next) has_path _ =
+          no_first (show_all (suc index) kinds f bytes) (read_all (suc index) kinds g seen next) has_path
+
+-- ## What the routine passes
+
+-- At most six arguments, and on the stack those that its form puts there.
+abbrev passes_by : (form : ℕ) → Row → Bool
+passes_by form r =
+    are_near (length r.kinds) r.kinds
+    && elim r.fixed [
+      | none ↦ leb (length r.kinds) 6
+      | some fixed ↦
+          (eqb fixed 2 && eqb form 3 && leb (length r.kinds) 4) || (eqb fixed 3 && eqb form 4 && leb (length r.kinds) 5)
+    ]
+
+mod _ (s : Registers) (bytes : Bytes) (deep : 96 ≤ s.sp % 2 ^ 64) where
+  -- The routine writes only into its own room.
+  abbrev floor : ℕ
+  floor = (called_registers s).sp
+
+  same_outside : (form address : ℕ) → (address < (called_registers s).sp) ⊎ ((called_registers s).sp + 96 ≤ address)
+      → called_bytes form s bytes address ≡ bytes address
+  same_outside form address outside =
+      let old0 : Bytes = stored 8 floor (value s 16) bytes in
+      let old1 : Bytes = stored 8 (floor + 32) (value s 3) old0 in
+      let old2 : Bytes = stored 8 (floor + 40) (value s 4) old1 in
+      let old3 : Bytes = stored 8 (floor + 48) (value s 5) old2 in
+      let old4 : Bytes = stored 8 (floor + 56) (value s 12) old3 in
+      let old5 : Bytes = stored 8 (floor + 64) (value s 13) old4 in
+      let old6 : Bytes = stored 8 (floor + 72) (value s 14) old5 in
+      passed (eqb form 3) (eqb form 4)
+      ∙ skip 80 (value s 15) old6 omega ∙ skip 72 (value s 14) old5 omega ∙ skip 64 (value s 13) old4 omega
+      ∙ skip 56 (value s 12) old3 omega ∙ skip 48 (value s 5) old2 omega ∙ skip 40 (value s 4) old1 omega
+      ∙ skip 32 (value s 3) old0 omega ∙ stored-outside 8 floor (value s 16) bytes address (omega outside)
+    where
+      skip : (place word : ℕ) (old : Bytes) → place ≤ 88 → stored 8 (floor + place) word old address ≡ old address
+      skip place word old low = stored-outside 8 (floor + place) word old address (omega (outside, low))
+
+      two : (low high : ℕ) (old : Bytes) → stored 8 (floor + 8) high (stored 8 floor low old) address ≡ old address
+      two low high old =
+          stored-outside 8 (floor + 8) high (stored 8 floor low old) address (omega outside)
+          ∙ stored-outside 8 floor low old address (omega outside)
+
+      passed : (three four : Bool)
+          → cond three
+              (stored 8 (floor + 8) (value (called_registers s) 3)
+                (stored 8 floor (value (called_registers s) 2) (saved_by_row s floor bytes)))
+              (cond four
+                (stored 8 (floor + 8) (value (called_registers s) 4)
+                  (stored 8 floor (value (called_registers s) 3) (saved_by_row s floor bytes)))
+                (saved_by_row s floor bytes)) address
+            ≡ saved_by_row s floor bytes address
+      passed true _ = two (value (called_registers s) 2) (value (called_registers s) 3) (saved_by_row s floor bytes)
+      passed false true = two (value (called_registers s) 3) (value (called_registers s) 4) (saved_by_row s floor bytes)
+      passed false false = refl
+
+  in_register : (index : ℕ) → index < 6 → words s index ≡ value (called_registers s) index
+  in_register zero _ = omega
+  in_register (suc zero) _ = omega
+  in_register (suc (suc zero)) _ = refl
+  in_register (suc (suc (suc zero))) _ = omega
+  in_register (suc (suc (suc (suc zero)))) _ = omega
+  in_register (suc (suc (suc (suc (suc zero))))) _ = omega
+  in_register (suc (suc (suc (suc (suc (suc _)))))) never = absurd (omega never)
+
+  -- The two words that the routine writes at its stack pointer.
+  first_word : (low high : ℕ) (old : Bytes) (at : ℕ) → at ≡ (called_registers s).sp
+      → load 8 (wrap (at + 0)) (stored 8 ((called_registers s).sp + 8) high (stored 8 (called_registers s).sp low old))
+        ≡ low % 2 ^ 64
+  first_word low high old at is_at =
+      let place : wrap (at + 0) ≡ (called_registers s).sp = omega is_at in
+      ap (λ a. load 8 a (stored 8 ((called_registers s).sp + 8) high (stored 8 (called_registers s).sp low old))) place
+      ∙ load-outside 8 ((called_registers s).sp + 8) high (called_registers s).sp 8
+          (stored 8 (called_registers s).sp low old) (inl omega)
+      ∙ load-stored8 (called_registers s).sp low old
+
+  second_word : (low high : ℕ) (old : Bytes) (at : ℕ) → at ≡ (called_registers s).sp
+      → load 8 (wrap (at + 8)) (stored 8 ((called_registers s).sp + 8) high (stored 8 (called_registers s).sp low old))
+        ≡ high % 2 ^ 64
+  second_word low high old at is_at =
+      let place : wrap (at + 8) ≡ (called_registers s).sp + 8 = omega (is_at, deep) in
+      ap (λ a. load 8 a (stored 8 ((called_registers s).sp + 8) high (stored 8 (called_registers s).sp low old))) place
+      ∙ load-stored8 ((called_registers s).sp + 8) high (stored 8 (called_registers s).sp low old)
+
+  passed_words : (form : ℕ) (r : Row) → passes_by form r ≡ true → (index : ℕ) → index < length r.kinds
+      → words s index ≡ argument r.fixed (called_registers s) (called_bytes form s bytes) index
+  passed_words form r passes index early =
+      by_fixed r.fixed (length r.kinds) ((and-eq-true_iff _ _).0 passes).1 index early
+    where
+      or_cases : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+      or_cases true _ _ = inl refl
+      or_cases false _ is_so = inr is_so
+
+      at_two : (many index : ℕ) → many ≤ 4 → index < many
+          → words s index ≡ argument (some 2) (called_registers s) (called_bytes 3 s bytes) index
+      at_two _ zero _ _ = in_register 0 omega
+      at_two _ (suc zero) _ _ = in_register 1 omega
+      at_two _ (suc (suc zero)) _ _ =
+          sym (first_word (value (called_registers s) 2) (value (called_registers s) 3)
+            (saved_by_row s (called_registers s).sp bytes) (called_registers s).sp refl ∙ omega)
+      at_two _ (suc (suc (suc zero))) _ _ =
+          sym (second_word (value (called_registers s) 2) (value (called_registers s) 3)
+            (saved_by_row s (called_registers s).sp bytes) (called_registers s).sp refl ∙ omega)
+      at_two many (suc (suc (suc (suc _)))) few early = absurd (omega (few, early))
+
+      at_three : (many index : ℕ) → many ≤ 5 → index < many
+          → words s index ≡ argument (some 3) (called_registers s) (called_bytes 4 s bytes) index
+      at_three _ zero _ _ = in_register 0 omega
+      at_three _ (suc zero) _ _ = in_register 1 omega
+      at_three _ (suc (suc zero)) _ _ = in_register 2 omega
+      at_three _ (suc (suc (suc zero))) _ _ =
+          sym (first_word (value (called_registers s) 3) (value (called_registers s) 4)
+            (saved_by_row s (called_registers s).sp bytes) (called_registers s).sp refl ∙ omega)
+      at_three _ (suc (suc (suc (suc zero)))) _ _ =
+          sym (second_word (value (called_registers s) 3) (value (called_registers s) 4)
+            (saved_by_row s (called_registers s).sp bytes) (called_registers s).sp refl ∙ omega)
+      at_three many (suc (suc (suc (suc (suc _))))) few early = absurd (omega (few, early))
+
+      in_registers : (index : ℕ) → index < 6
+          → words s index ≡ argument none (called_registers s) (called_bytes form s bytes) index
+      in_registers index early =
+          let not_zero : eqb index 31 ≡ false = not_so index early in
+          in_register index early ∙ sym (ap (λ test. cond test 0 (value (called_registers s) index)) not_zero)
+        where
+          not_so : (index : ℕ) → index < 6 → eqb index 31 ≡ false
+          not_so zero _ = refl
+          not_so (suc zero) _ = refl
+          not_so (suc (suc zero)) _ = refl
+          not_so (suc (suc (suc zero))) _ = refl
+          not_so (suc (suc (suc (suc zero)))) _ = refl
+          not_so (suc (suc (suc (suc (suc zero))))) _ = refl
+          not_so (suc (suc (suc (suc (suc (suc _)))))) never = absurd (omega never)
+
+      by_fixed : (fixed : Option ℕ) (many : ℕ)
+          → elim fixed [
+              | none ↦ leb many 6
+              | some fixed ↦ (eqb fixed 2 && eqb form 3 && leb many 4) || (eqb fixed 3 && eqb form 4 && leb many 5)
+            ] ≡ true
+          → (index : ℕ) → index < many
+          → words s index ≡ argument fixed (called_registers s) (called_bytes form s bytes) index
+      by_fixed none many few index early = in_registers index (omega ((leb-eq-true_iff _ _).0 few, early))
+      by_fixed (some fixed) many which index early = elim (or_cases _ _ which) [
+        | inl two ↦
+            let (numbers, few) = (and-eq-true_iff _ _).0 two in
+            let (first, second) = (and-eq-true_iff _ _).0 numbers in
+            subst (λ n. words s index ≡ argument (some n) (called_registers s) (called_bytes form s bytes) index)
+              (sym ((eqb-eq-true_iff fixed 2).0 first))
+              (subst (λ n. words s index ≡ argument (some 2) (called_registers s) (called_bytes n s bytes) index)
+                (sym ((eqb-eq-true_iff form 3).0 second)) (at_two many index ((leb-eq-true_iff _ _).0 few) early))
+        | inr three ↦
+            let (numbers, few) = (and-eq-true_iff _ _).0 three in
+            let (first, second) = (and-eq-true_iff _ _).0 numbers in
+            subst (λ n. words s index ≡ argument (some n) (called_registers s) (called_bytes form s bytes) index)
+              (sym ((eqb-eq-true_iff fixed 3).0 first))
+              (subst (λ n. words s index ≡ argument (some 3) (called_registers s) (called_bytes n s bytes) index)
+                (sym ((eqb-eq-true_iff form 4).0 second)) (at_three many index ((leb-eq-true_iff _ _).0 few) early))
+      ]
+
+  -- ## The rows
+
+  mod _ (symbol : String) (form : ℕ) where
+    abbrev seen_by : Bytes
+    seen_by = called_bytes form s bytes
+
+    abbrev passes_all : List Row → Bool
+    passes_all list = all list (λ r. not (same_name r.symbol symbol) || passes_by form r)
+
+    abbrev passed_to : Row → (index : ℕ) → ℕ
+    passed_to r = typed r.kinds (argument r.fixed (called_registers s) seen_by)
+
+    same_typed : (r : Row) → passes_by form r ≡ true → (index : ℕ) → index < length r.kinds
+        → typed r.kinds (words s) index ≡ passed_to r index
+    same_typed r passes index early =
+        ap (λ word. typed r.kinds (λ _. word) index) (passed_words form r passes index early)
+
+    abbrev picks : Row → Option Reading → (others : Option (Row × Reading)) → Option (Row × Reading)
+    picks r reading others =
+        elim reading [ some it ↦ cond (keeps_rules r it) (some (r, it)) others | none ↦ others ]
+
+    abbrev IsCall : Transfer → Option (Row × Reading) → Type 0
+    IsCall it found = (r : Row) × (read : Reading) × (found ≡ some (r, read)) × (transfer_with r read ≡ it)
+
+    abbrev IsSkipped : Row → Option Shown → Type 0
+    IsSkipped r (some shown) = has_its_numbers r shown.arguments ≡ false
+    IsSkipped r none = any is_path r.kinds ≡ false
+
+    -- A row that MIR's reading passes over, the model passes over too.
+    passes_over : (r : Row) → passes_by form r ≡ true → (others : Option (Row × Reading))
+        → IsSkipped r (shown_by r s bytes)
+        → picks r (reading_of r (called_registers s) seen_by) others ≡ others
+    passes_over r passes others skipped =
+        go (shown_by r s bytes) (reading_of r (called_registers s) seen_by)
+          (all_follow (length r.kinds) (typed r.kinds (words s)) (passed_to r) (same_typed r passes) bytes seen_by r.kinds 0
+            ((and-eq-true_iff _ _).0 passes).0 omega (record nothing_read { reads = on_stack r (called_registers s) }))
+          skipped
+      where
+        go : (shown : Option Shown) (reading : Option Reading)
+            → Follows (any is_path r.kinds) (record nothing_read { reads = on_stack r (called_registers s) }) shown reading
+            → IsSkipped r shown
+            → picks r reading others ≡ others
+        go _ none _ _ = refl
+        go (some shown) (some read) same_numbers is_not =
+            let refused : has_its_numbers r read.arguments ≡ false = ap (has_its_numbers r) same_numbers ∙ is_not in
+            ap (λ test. cond (test && (meaning r).accepts read.sent && keeps_apart r.kinds read.fills) (some (r, read)) others)
+              refused
+        go none (some _) has_path no_path = absurd (false≢true (sym no_path ∙ has_path))
+
+    -- And a row that decides, decides in the model.
+    decides : (r : Row) → passes_by form r ≡ true → (others : Option (Row × Reading)) (shown : Shown) (it : Transfer)
+        → shown_by r s bytes ≡ some shown
+        → has_its_numbers r shown.arguments ≡ true
+        → cond (allows r bytes shown) (some (as_transfer r.name shown)) none ≡ some it
+        → IsPlain s bytes it
+        → IsCall it (picks r (reading_of r (called_registers s) seen_by) others)
+    decides r passes others shown it is_shown fits found plain =
+        let (allowed, is_it) = by_test (allows r bytes shown) found in
+        let start : Reading = record nothing_read { reads = on_stack r (called_registers s) } in
+        let read : Reading = record {
+          arguments = shown.arguments;
+          sent = map (λ (part : Range). bytes_in bytes part.start part.size) shown.sent;
+          reads = on_stack r (called_registers s) ++ shown.sent;
+          fills = shown.filled;
+        } in
+        let is_seen : (address : ℕ) → in_ranges shown.sent address ≡ true
+              → (seen_by address % 256 ≡ bytes address) × (address < 2 ^ 64) =
+          λ address is_so.
+            let (byte, low, outside) = plain address (subst (λ x. in_ranges x.sent address ≡ true) is_it is_so) in
+            let same_byte = same_outside form address outside in
+            (ap (λ n. n % 256) same_byte ∙ omega only byte, low) in
+        let is_read : reading_of r (called_registers s) seen_by ≡ some read =
+          all_read (length r.kinds) (typed r.kinds (words s)) (passed_to r) (same_typed r passes) bytes seen_by r.kinds 0
+            ((and-eq-true_iff _ _).0 passes).0 omega start shown is_shown is_seen in
+        let (accepted, apart) = (and-eq-true_iff _ _).0 allowed in
+        let kept : keeps_rules r read ≡ true =
+          (and-eq-true_iff _ _).1 ((and-eq-true_iff _ _).1 (fits, accepted), apart) in
+        (r, read,
+          ap (λ reading. picks r reading others) is_read ∙ ap (λ test. cond test (some (r, read)) others) kept,
+          same_transfer r.fixed ∙ is_it)
+      where
+        by_test : (test : Bool)
+            → cond test (some (as_transfer r.name shown)) none ≡ some it
+            → (test ≡ true) × (as_transfer r.name shown ≡ it)
+        by_test true is = (refl, some-injective _ _ is)
+        by_test false never = absurd (none-ne-some it never)
+
+        same_transfer : (fixed : Option ℕ)
+            → record (as_transfer r.name shown) {
+                sent = drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ])
+                  (elim fixed [
+                    | some count ↦ [ range (wrap (called_registers s).sp) (8 * (length r.kinds - count)) ]
+                    | none ↦ []
+                  ] ++ shown.sent);
+              }
+              ≡ as_transfer r.name shown
+        same_transfer (some _) = refl
+        same_transfer none = refl
+
+    one_row : (r : Row) → passes_by form r ≡ true
+        → (later : Option Transfer) (others : Option (Row × Reading)) (it : Transfer)
+        → IsPlain s bytes it
+        → (later ≡ some it → IsCall it others)
+        → (shown : Option Shown)
+        → shown_by r s bytes ≡ shown
+        → choose r bytes shown later ≡ some it
+        → IsCall it (picks r (reading_of r (called_registers s) seen_by) others)
+    one_row r passes later others it plain goes_on (some shown) is_shown chosen =
+        by_bool (has_its_numbers r shown.arguments)
+          (λ fits.
+            let own : Option Transfer = cond (allows r bytes shown) (some (as_transfer r.name shown)) none in
+            decides r passes others shown it is_shown fits (sym (ap (λ test. cond test own later) fits) ∙ chosen) plain)
+          λ other.
+            let own : Option Transfer = cond (allows r bytes shown) (some (as_transfer r.name shown)) none in
+            subst (IsCall it) (sym (passes_over r passes others (subst (IsSkipped r) (sym is_shown) other)))
+              (goes_on (sym (ap (λ test. cond test own later) other) ∙ chosen))
+    one_row r passes later others it plain goes_on none is_shown chosen =
+        by_bool (any is_path r.kinds)
+          (λ has_path. absurd (none-ne-some it (sym (ap (λ test. cond test none later) has_path) ∙ chosen)))
+          λ no_path.
+            subst (IsCall it) (sym (passes_over r passes others (subst (IsSkipped r) (sym is_shown) no_path)))
+              (goes_on (sym (ap (λ test. cond test none later) no_path) ∙ chosen))
+
+    pub is_modelled : (list : List Row) → passes_all list ≡ true → (it : Transfer)
+        → asks_in list symbol s bytes ≡ some it
+        → IsPlain s bytes it
+        → IsCall it (call_in list symbol (called_registers s) seen_by)
+    unfolding asks_in call_in all
+    is_modelled [] _ it never _ = absurd (none-ne-some it never)
+    is_modelled (r ∷ rest) all_pass it found plain =
+        let (own, later) = (and-eq-true_iff _ _).0 all_pass in
+        by_name (same_name r.symbol symbol) (asks_in rest symbol s bytes) (call_in rest symbol (called_registers s) seen_by)
+          own (λ found_later. is_modelled rest later it found_later plain) found
+      where
+        by_name : (is_same : Bool) (later : Option Transfer) (others : Option (Row × Reading))
+            → (not is_same || passes_by form r) ≡ true
+            → (later ≡ some it → IsCall it others)
+            → cond (not is_same) later (choose r bytes (shown_by r s bytes) later) ≡ some it
+            → IsCall it (cond (not is_same) others (picks r (reading_of r (called_registers s) seen_by) others))
+        by_name false _ _ _ goes_on found_later = goes_on found_later
+        by_name true later others passes goes_on found_here =
+            one_row r passes later others it plain goes_on (shown_by r s bytes) refl found_here
+
+-- ## The bridge, for every row
+
+abbrev passes_for : (asked : Row) → Bool
+passes_for asked = all rows (λ r. not (same_name r.symbol asked.symbol) || passes_by (form_of asked) r)
+
+-- Each routine passes what its function reads, for every row that shares the function.
+rows-pass : all rows passes_for ≡ true
+unfolding all are_near
+rows-pass = refl
+
+picked : (list : List Row) (test : Row → Bool) (n : ℕ) (r : Row) → get_elem? list n ≡ some r → all list test ≡ true
+    → test r ≡ true
+unfolding all
+picked [] _ _ r never _ = absurd (none-ne-some r never)
+picked (row ∷ _) test zero r found every =
+    subst (λ it. test it ≡ true) (some-injective row r found) ((and-eq-true_iff _ _).0 every).0
+picked (_ ∷ rest) test (suc n) r found every = picked rest test n r found ((and-eq-true_iff _ _).0 every).1
+
+pub models : (n : ℕ) (asked : Row) → get_elem? rows n ≡ some asked → IsModels asked
+models n asked listed s bytes it deep found plain =
+    is_modelled s bytes deep asked.symbol (form_of asked) rows (picked rows passes_for n asked listed rows-pass) it found plain

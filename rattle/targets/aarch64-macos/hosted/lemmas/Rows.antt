@@ -2,8 +2,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: one proof for every slot, form and symbol, in terms of `Services` and `Kernel`.
 
--- A row of the table of calls (`Kernel.row`): from its first word the process asks what `transfer_of` says, and from any
--- answer that the model of macOS allows, it gets to the piece's end as `Resumes` says.
+-- A row of the table of calls (`Kernel.row`): from its first word the process makes the call that the model of macOS finds
+-- (`call_for`), and from any answer that the model allows, it gets to the piece's end as `Resumes` says. `Modelled` proves
+-- that this call is the one that the service asks for (`transfer_asked`).
 --
 -- `recvmsg` and the five calls with lists of buffers (`listing` in `Calls`) have no row here. The model leaves them
 -- undefined, so a program that can reach one of them gets no theorem.
@@ -37,23 +38,21 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use
 from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, Steady, calls-slot, slot_word, steady-same
 from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at, moved_all, words_at
 from Rattle.macos_hosted.specs.Services use
-    answer_of_form, called_bytes, called_registers, passed_on_stack, saved_by_row, transfer_of, transfer_with, value
+    answer_of_form, called_bytes, called_registers, passed_on_stack, saved_by_row, value
 from Rattle.runtime.specs.Vdso use enter
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Form
 from RattleDenotation.Platform use Exchange
 from RattleFunction.Processor use Image, Rights, plain
 from RattleLanguage.Bytes use range
-from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
 from RattleMacos.Calls use Row
-from RattleThreads.Kernel use Transfer
 from native.Bool use eqb, ltb, ltb-eq-false_iff
 from native.List use length
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
-from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Where its words are
@@ -164,20 +163,6 @@ row-arrives {image} {readable} {writable} table slot form function p may =
           (steady-same {Along = Beside p} {a = p} {b = a} same_a (λ _ _. refl)) may.reads may.slot_is words.decodes words.finds
           (subst⁻¹ (λ n. HasWords image n [ slot_word slot, 0xD63F_0200 ]) there words.calls)
           (ap (λ c. c.registers.pc) is) (omega aligned) (omega (low, few))))
-
--- The call that `transfer_of` finds, from the transfer.
-pub transfer-found : (symbol : String) (form : ℕ) (s : Registers) (bytes : Bytes) (transfer : Transfer)
-    → transfer_of symbol form s bytes ≡ some transfer
-    → (r : Row) × (it : Reading) × (call_for symbol (called_registers s) (called_bytes form s bytes) ≡ some (r, it))
-      × (transfer ≡ transfer_with r it)
-transfer-found symbol form s bytes transfer =
-    go (call_for symbol (called_registers s) (called_bytes form s bytes))
-  where
-    go : (found : Option (Row × Reading))
-        → bind found (λ it. some (transfer_with it.0 it.1)) ≡ some transfer
-        → (r : Row) × (it : Reading) × (found ≡ some (r, it)) × (transfer ≡ transfer_with r it)
-    go (some (r, it)) is = (r, it, refl, sym (some-injective _ _ is))
-    go none is = absurd (none-ne-some transfer is)
 
 -- The process while the function runs, as far as the model's rules for a call look at it.
 abbrev pub lending : Process → Process

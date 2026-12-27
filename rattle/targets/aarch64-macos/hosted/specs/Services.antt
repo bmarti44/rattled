@@ -12,9 +12,8 @@
 from Arm64.Execute use Bytes, load, stored, wrap
 from Arm64.State use Registers
 from MacosProcess.Calls use Reading
-from MacosProcess.Process use call_for, page_bytes, report_reading, report_row
+from MacosProcess.Process use page_bytes, report_reading, report_row
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
-from Prim.Native.String use String
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleBehavior.Behavior use exited
 from RattleLanguage.Bytes use range
@@ -174,9 +173,3 @@ abbrev pub called_bytes : (form : ℕ) → Registers → Bytes → Bytes
 called_bytes form s bytes =
     let called = called_registers s in
     passed_on_stack form called (saved_by_row s called.sp bytes)
-
--- What the routine for this function asks, if it starts with these registers and this memory.
-abbrev pub transfer_of : (symbol : String) (form : ℕ) → Registers → Bytes → Option Transfer
-transfer_of symbol form s bytes =
-    bind (call_for symbol (called_registers s) (called_bytes form s bytes)) λ found.
-    some (transfer_with found.0 found.1)
