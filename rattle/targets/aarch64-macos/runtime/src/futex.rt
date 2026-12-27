@@ -73,20 +73,17 @@ pub fn wait() -> Code
     asm.finish_short()
 }
 
-/// `fn(address: u64, count: u32)`. macOS wakes one thread or all of them, so a count above one wakes all. A wait may
-/// end early anyway.
+/// `fn(address: u64, count: u32)`. macOS wakes one thread or all of them, so any count but one wakes all, also zero.
+/// That does no harm, since a wait may end early anyway, and so each call here asks macOS for a wake, as the proofs
+/// about the runtime's routines want it.
 pub fn wake() -> Code
     ensures { Meets result spec.WakeCode }
 {
     let mut asm = Assembler::new();
     let one = asm.new_label();
     let to_one = one.label();
-    let done = asm.new_label();
-    let to_done = done.label();
 
     asm.emit(ZeroExtend(Rsi, Width::Bits32));
-    asm.emit(Alu(AluOp::Cmp, Rsi, Imm(0)));
-    asm.jump(JumpIf(Condition::Equal), to_done);
     asm.emit(Alu(AluOp::Cmp, Rsi, Imm(1)));
     asm.emit(Mov(Rsi, Imm(WORD_BYTES)));
     asm.emit(Mov(Rdx, Imm(NO_FLAGS)));
@@ -96,7 +93,6 @@ pub fn wake() -> Code
 
     asm.bind(one);
     kernel::call_host(&mut asm, WAKE_ONE, &[], Answer::Any);
-    asm.bind(done);
     asm.emit(Ret);
 
     asm.finish_short()

@@ -33,10 +33,8 @@ WaitCode = WithLabel λ sleep. WithLabel λ no_time.
     ▹ Is Ret
 
 abbrev pub WakeCode : Fragment
-WakeCode = WithLabel λ one. WithLabel λ done.
+WakeCode = WithLabel λ one.
     Is (ZeroExtend Rsi Bits32)
-    ▹ Is (Alu Cmp Rsi (Imm (pos 0)))
-    ▹ RefersToLabel (JumpIf Equal) done
     ▹ Is (Alu Cmp Rsi (Imm (pos 1)))
     ▹ Is (Mov Rsi (Imm (pos 4)))
     ▹ Is (Mov Rdx (Imm (pos 0)))
@@ -45,5 +43,4 @@ WakeCode = WithLabel λ one. WithLabel λ done.
     ▹ Is Ret
     ▹ Binds one
     ▹ CallsHost 13 [] Any
-    ▹ Binds done
     ▹ Is Ret
