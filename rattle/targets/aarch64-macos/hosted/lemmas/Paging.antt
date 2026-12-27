@@ -1,0 +1,511 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two blocks that change which pages the process has: `mmap` and `munmap`, each from its first word to its last.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers
+from MacosProcess.Process use
+    AreFree, Own, Pages, Process, Returns, Writable, can_read, can_write, in_pages, in_system, map_pages,
+    page_bytes, pages_for, running, running_with, unmap_pages, word_from, zeroed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Kernel use Resumes, block
+from Rattle.macos_hosted.specs.Lemmas.Answer use
+    Leaves, Same, nothing_gone, readable-described, returned-byte, still-writes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, finishes, reaches-function
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, after_save, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-map, calls-unmap
+from Rattle.macos_hosted.specs.Lemmas.Own use
+    MapGranted, fresh-kept, unmapped, zeroed-kept
+from Rattle.macos_hosted.specs.Lemmas.Results use i64-high, i64-low, minus_errno
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
+from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi
+from RattleBehavior.Budget use bytes_for
+from RattleFunction.Processor use Image, plain
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use overlap, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The process afterwards
+
+abbrev pub mapped_by : Process → (first size : ℕ) → Registers → Bytes → Process
+mapped_by p first size registers bytes = record p {
+  registers = registers;
+  bytes = bytes;
+  pages = map_pages p.pages first (pages_for size);
+  can_unmap = λ page. in_pages first (pages_for size) page || p.can_unmap page;
+  activity = running;
+  mapped = p.mapped + bytes_for size;
+}
+
+abbrev pub refused_by : Process → (size : ℕ) → Registers → Bytes → Process
+refused_by p size registers bytes = record p {
+  registers = registers;
+  bytes = bytes;
+  activity = running;
+  mapped = p.mapped + bytes_for size;
+  refused = p.refused ++ [ size ];
+}
+
+abbrev pub unmapped_by : Process → (start size : ℕ) → Registers → Bytes → Process
+unmapped_by p start size registers bytes = record p {
+  registers = registers;
+  bytes = bytes;
+  pages = unmap_pages p.pages (start / page_bytes) (pages_for size);
+  can_unmap = λ page. p.can_unmap page && not (in_pages (start / page_bytes) (pages_for size) page);
+  activity = running;
+  unmappings = p.unmappings + 1;
+}
+
+-- Where macOS put the new pages, and that nothing was there.
+pub record Fresh (size : ℕ) (p f : Process) : Type 0 where
+  pub first : ℕ
+  pub not_zero : 0 < first
+  pub free : AreFree p.pages first (pages_for size)
+  pub not_system : (page : ℕ) → in_pages first (pages_for size) page ≡ true → p.system page ≡ false
+  pub is_low : (first + pages_for size) * page_bytes < 2 ^ 47
+  pub same : f ≡ mapped_by p first size f.registers f.bytes
+
+-- What the thread may do, with the new pages.
+abbrev pub and_pages : (ℕ → Bool) → (first size : ℕ) → ℕ → Bool
+and_pages allows first size a = allows a || in_pages first (pages_for size) (a / page_bytes)
+
+-- ## Numbers
+
+pub page-inside : (first count page : ℕ) → in_pages first count page ≡ true → (first ≤ page) × (page < first + count)
+page-inside first count page = go (ltb page first) (ltb page (first + count)) refl refl
+  where
+    go : (below inside : Bool) → ltb page first ≡ below → ltb page (first + count) ≡ inside
+        → ((below || inside) && not below) ≡ true → (first ≤ page) × (page < first + count)
+    go true true _ _ never = absurd (false≢true never)
+    go true false _ _ never = absurd (false≢true never)
+    go false false _ _ never = absurd (false≢true never)
+    go false true above inside _ = ((ltb-eq-false_iff _ _).0 above, (ltb-eq-true_iff _ _).0 inside)
+
+or-inl : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or-inl a b is = rw is refl
+
+or-cases : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or-cases true b _ = inl refl
+or-cases false b is = inr is
+
+-- An error's number is small.
+pub minus-small : (error : ℕ) → 0 < error → error < 4096 → minus_errno error ≡ 2 ^ 64 - error
+minus-small error some_error few = grind only (some_error, few)
+
+or-inr : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or-inr true _ _ = refl
+or-inr false _ is = is
+
+-- The function's frame, below `sp`, and a range on one side of it.
+pub frame-apart : (sp room start size : ℕ) → room ≤ sp → (start + size ≤ sp - room) ⊎ (sp ≤ start)
+    → overlap (range (sp - room) room) (range start size) ≡ false
+frame-apart sp room start size fits apart = (ltb-eq-false_iff _ _).1 (omega (fits, apart))
+
+pub alone : {hit : Bool} → hit ≡ false → not (hit || false) ≡ true
+alone is = rw is refl
+
+-- Zeros on the same pages of the same memory.
+zeroed-same : (f g : Bytes) (start size c : ℕ) → f c ≡ g c → zeroed f start size c ≡ zeroed g start size c
+zeroed-same f g start size c same = ap (λ byte. cond (ltb c start || not (ltb c (start + size))) byte 0) same
+
+-- ## The new pages are the thread's
+
+-- `errno`'s word is in one page, and that is one of the system's.
+pub record ErrnoIsApart (p : Process) : Type 0 where
+  pub in_system : p.system (p.errno_at / page_bytes) ≡ true
+  pub is_aligned : p.errno_at % 4 ≡ 0
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {q a : Process} (before : Agrees image (plain readable writable) q)
+    (granted : MapGranted q a) (errno : ErrnoIsApart q) where
+  abbrev size : ℕ
+  size = q.registers.x 1 % 2 ^ 64
+
+  abbrev first : ℕ
+  first = granted.first
+
+  pages_a : a.pages ≡ map_pages q.pages first (pages_for size)
+  pages_a = ap (λ (r : Process). r.pages) granted.same
+
+  system_a : a.system ≡ q.system
+  system_a = ap (λ (r : Process). r.system) granted.same
+
+  new-low : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true → c < 2 ^ 47
+  new-low c new = omega only (page-inside first (pages_for size) (c / page_bytes) new, granted.is_low)
+
+  new-reads : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true → can_read a.pages c ≡ true
+  new-reads c new = subst (λ (now : Pages). can_read now c ≡ true) (sym pages_a) (rw new refl)
+
+  new-writes : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true → can_write a.pages c ≡ true
+  new-writes c new = subst (λ (now : Pages). can_write now c ≡ true) (sym pages_a) (rw new refl)
+
+  new-system : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true → in_system a c ≡ false
+  new-system c new = ap (λ (system : ℕ → Bool). system (c / page_bytes)) system_a ∙ granted.not_system (c / page_bytes) new
+
+  -- An address below 2^64 is its own wrap.
+  at-wrap : {Says : ℕ → Type 0} (c : ℕ) → c < 2 ^ 47 → Says c → Says (wrap c)
+  at-wrap {Says} c low = subst Says (omega only low)
+
+  new-image : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true → image.bytes c ≡ none
+  new-image c new = go (image.bytes c) refl
+    where
+      go : (byte : Option ℕ) → image.bytes c ≡ byte → byte ≡ none
+      go none _ = refl
+      go (some x) holds =
+          let free : q.pages (c / page_bytes) ≡ none = granted.free (c / page_bytes) new in
+          absurd (false≢true
+            (subst (λ page. elim page [ some it ↦ it.read | none ↦ false ] ≡ true) free (before.fixed c x holds).3))
+
+  new-errno : (c : ℕ) → in_pages first (pages_for size) (c / page_bytes) ≡ true
+      → (c < q.errno_at) ⊎ (q.errno_at + 4 ≤ c)
+  new-errno c new =
+      cond-split (ltb c q.errno_at)
+        (λ below. inl ((ltb-eq-true_iff _ _).0 below))
+        (λ above. cond-split (ltb c (q.errno_at + 4))
+          (λ inside.
+            let same : c / page_bytes ≡ q.errno_at / page_bytes =
+                omega only ((ltb-eq-false_iff _ _).0 above, (ltb-eq-true_iff _ _).0 inside, errno.is_aligned) in
+            absurd (false≢true
+              (sym (granted.not_system (c / page_bytes) new) ∙ ap q.system same ∙ errno.in_system)))
+          (λ past. inr ((ltb-eq-false_iff _ _).0 past)))
+
+  abbrev more_reads : ℕ → Bool
+  more_reads = and_pages readable first size
+
+  abbrev more_writes : ℕ → Bool
+  more_writes = and_pages writable first size
+
+  agrees-with-pages : Agrees image (plain readable writable) a → Agrees image (plain more_reads more_writes) a
+  agrees-with-pages now = record {
+    is_running = now.is_running;
+    holds_bytes = now.holds_bytes;
+    code = now.code;
+    fetch = now.fetch;
+    reads = λ c may. elim (or-cases (readable c) _ may) [
+      | inl old ↦ now.reads c old
+      | inr new ↦
+          let low = new-low c new in
+          (at-wrap {Says = λ b. can_read a.pages b ≡ true} c low (new-reads c new), new-system c new,
+           at-wrap {Says = λ b. in_system a b ≡ false} c low (new-system c new))
+    ];
+    writes = λ c may. elim (or-cases (writable c) _ may) [
+      | inl old ↦ now.writes c old
+      | inr new ↦
+          let low = new-low c new in
+          (at-wrap {Says = λ b. can_write a.pages b ≡ true} c low (new-writes c new), new-system c new,
+           at-wrap {Says = λ b. in_system a b ≡ false} c low (new-system c new), new-image c new)
+    ];
+    fixed = now.fixed;
+    errno_apart = λ c may. elim (or-cases (writable c) _ may) [
+      | inl old ↦ now.errno_apart c old
+      | inr new ↦
+          subst (λ e. (c < e) ⊎ (e + 4 ≤ c)) (sym (ap (λ (r : Process). r.errno_at) granted.same)) (new-errno c new)
+    ];
+    errno_low = now.errno_low;
+  }
+
+  came-with-pages : {expected : Bytes}
+      → Returns q expected none a
+      → Came image nothing_gone (plain readable writable) q expected a
+      → Came image nothing_gone (plain more_reads more_writes) q expected a
+  came-with-pages {expected} returned came = record {
+    agrees = agrees-with-pages came.agrees;
+    keeps = came.keeps;
+    same = came.same;
+    memory = λ c small stays outside.
+        let new_byte : in_pages first (pages_for size) (c / page_bytes) ≡ true → a.bytes c ≡ expected c = λ new.
+            returned-byte {q = q} {a = a} {error = none} c returned (readable-described a c (new-reads c new)) outside (new-errno c new) in
+        elim stays [
+          | inl may ↦ elim (or-cases (writable c) _ may) [
+            | inl old ↦ came.memory c small (inl old) outside
+            | inr new ↦ new_byte new
+          ]
+          | inr (may, apart) ↦ elim (or-cases (readable c) _ may) [
+            | inl old ↦ came.memory c small (inr (old, apart)) outside
+            | inr new ↦ new_byte new
+          ]
+        ];
+  }
+
+-- What the thread could do, it still can.
+more-bytes : {allows : ℕ → Bool} {sp : ℕ} (first size : ℕ) → HasBytes allows sp → HasBytes (and_pages allows first size) sp
+more-bytes {allows} _ _ has = record {
+  is_deep = has.is_deep;
+  is_low = has.is_low;
+  is_aligned = has.is_aligned;
+  each = λ c above below. or-inl (allows c) _ (has.each c above below);
+}
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- ## `mmap`
+
+  pub record HasMapped (p f : Process) : Type 0 where
+    pub fresh : Fresh (rsi p.registers) p f
+    pub agrees : Agrees image (plain (and_pages readable fresh.first (rsi p.registers))
+        (and_pages writable fresh.first (rsi p.registers))) f
+    pub resumes : Resumes (block Block.map) p.registers (pos (fresh.first * page_bytes)) f.registers
+    pub bytes : (c : ℕ) → c < 2 ^ 64
+        → Stays (plain (and_pages readable fresh.first (rsi p.registers)) (and_pages writable fresh.first (rsi p.registers)))
+            p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ zeroed p.bytes (fresh.first * page_bytes) (pages_for (rsi p.registers) * page_bytes) c
+
+  -- macOS gives nothing, and says why.
+  pub record IsRefused (p f : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ refused_by p (rsi p.registers) f.registers f.bytes
+    pub error : ℕ
+    pub resumes : Resumes (block Block.map) p.registers (negsuc error) f.registers
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  -- What `mmap` gave is settled where it returns, so the way ends there and goes on in one of two ways. Each has an `Along`
+  -- of its own, which knows the answer.
+  pub runs-map : {AlongMapped AlongRefused : ℕ → Process → Type 0} (p : Process)
+      → StandsAt image at readable writable Block.map Own.map p
+      → rdx p.registers ≡ 3
+      → r8 p.registers % 2 ^ 32 ≡ 2 ^ 32 - 1
+      → r9 p.registers ≡ 0
+      → ErrnoIsApart p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((a : Process) (fresh : Fresh (rsi p.registers) p a) → AlongMapped fresh.first a)
+      → ((error : ℕ) (registers : Registers) (bytes : Bytes)
+          → AlongRefused error (refused_by p (rsi p.registers) registers bytes))
+      → ProcRuns Along
+          (λ a.
+            ((first : ℕ) × ProcRuns (AlongMapped first) (λ f. (done : HasMapped p f) × (done.fresh.first ≡ first)) a)
+            ⊎ ((error : ℕ) × ProcRuns (AlongRefused error) (λ f. (done : IsRefused p f) × (done.error ≡ error)) a))
+          p
+  runs-map {AlongMapped} {AlongRefused} p stands protection file offset errno along along_mapped along_refused =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.map p stands along
+        λ q arrived room now.
+      let size = rsi p.registers in
+      let size_q : q.registers.x 1 % 2 ^ 64 ≡ size = arrived.arguments 1 omega in
+      let errno_q : q.errno_at ≡ p.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
+      let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+      let pages_q : q.pages ≡ p.pages = ap (λ (r : Process). r.pages) arrived.same in
+      let system_q : q.system ≡ p.system = ap (λ (r : Process). r.system) arrived.same in
+      let errno_apart_q : ErrnoIsApart q = record {
+            in_system = ap (λ (r : Process). r.system (r.errno_at / page_bytes)) arrived.same ∙ errno.in_system;
+            is_aligned = ap (λ e. e % 4) errno_q ∙ errno.is_aligned;
+          } in
+      let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view p)).bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
+      let outside : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+            → q.bytes c ≡ p.bytes c =
+          λ c apart.
+            bytes_q c ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only apart) in
+      let frame_kept : (a : Process) → Same nothing_gone q a
+            → Writable a.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room) =
+          λ a same i inside.
+            still-writes same.pages _ refl
+              (subst (λ (now : Pages). can_write now (wrap (p.registers.sp % 2 ^ 64 - 128 - p.frame_room + i)) ≡ true)
+                (sym pages_q) (stands.frame i inside)) in
+      calls-map arrived.agrees room now
+        (record {
+          protection = ap (λ n. n % 2 ^ 32) (arrived.arguments 2 omega ∙ protection);
+          flags = ap (λ n. n % 2 ^ 32) (arrived.arguments 3 omega);
+          file = ap (λ n. n % 2 ^ 32) (arrived.arguments 4 omega) ∙ file;
+          offset = arrived.arguments 5 omega ∙ offset;
+        })
+        arrived.is_bound
+        (λ a granted came.
+          let first = granted.first in
+          let fresh : Fresh size p a = record {
+                first = first;
+                not_zero = granted.not_zero;
+                free = subst (λ n. AreFree p.pages first (pages_for n)) size_q
+                    (subst (λ (now : Pages). AreFree now first (pages_for (q.registers.x 1 % 2 ^ 64))) pages_q granted.free);
+                not_system = λ page new.
+                    ap (λ (system : ℕ → Bool). system page) (sym system_q)
+                    ∙ granted.not_system page (subst (λ n. in_pages first (pages_for n) page ≡ true) (sym size_q) new);
+                is_low = subst (λ n. (first + pages_for n) * page_bytes < 2 ^ 47) size_q granted.is_low;
+                same =
+                    granted.same
+                    ∙ ap (λ (r : Process). mapped_by r first (q.registers.x 1 % 2 ^ 64) a.registers a.bytes) arrived.same
+                    ∙ ap (λ n. mapped_by p first n a.registers a.bytes) size_q;
+              } in
+          let wider : Came image nothing_gone (plain (and_pages readable first size) (and_pages writable first size)) q
+                (zeroed q.bytes (first * page_bytes) (pages_for size * page_bytes)) a =
+              subst (λ n. Came image nothing_gone (plain (and_pages readable first n) (and_pages writable first n)) q
+                  (zeroed q.bytes (first * page_bytes) (pages_for n * page_bytes)) a) size_q
+                (came-with-pages arrived.agrees granted errno_apart_q granted.returned came) in
+          ProcRuns.arrives (inl (first, weaken-runs
+            (λ f resumed.
+              let word : word_from f ≡ first * page_bytes =
+                  resumed.says.0 (λ minus. absurd (omega only (minus, granted.address, granted.is_low))) ∙ granted.address in
+              (record {
+                fresh = record {
+                  first = first;
+                  not_zero = fresh.not_zero;
+                  free = fresh.free;
+                  not_system = fresh.not_system;
+                  is_low = fresh.is_low;
+                  same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) fresh.same;
+                };
+                agrees = resumed.agrees;
+                resumes = resumed.resumes (pos (first * page_bytes))
+                    (ap (from_bits i64) word ∙ i64-low (first * page_bytes) (omega only fresh.is_low));
+                bytes = λ c small stays apart.
+                    resumed.bytes c small stays apart
+                    ∙ zeroed-same q.bytes p.bytes (first * page_bytes) (pages_for size * page_bytes) c (outside c apart);
+              }, refl))
+            (finishes {image = image} {at = at} {Along = AlongMapped first} Block.map refl p q a has_code
+              (λ c x holds. or-inl (readable c) _ (reads_image c x holds)) stands
+              (more-bytes first size stands.reads) (more-bytes first size stands.writes) arrived wider
+              (frame_kept a (fresh-kept granted))
+              (λ c above below.
+                let mapped : q.pages (c / page_bytes) ≡ none → ⊥ = λ gone.
+                      let (can, _, _, _) = arrived.agrees.writes c (stands.writes.each c above below) in
+                      let here : wrap c ≡ c = omega only (below, stands.writes.is_low) in
+                      false≢true (subst (λ page. elim page [ some it ↦ it.write | none ↦ false ] ≡ true) gone
+                        (subst (λ b. can_write q.pages b ≡ true) here can)) in
+                subst (λ n. zeroed q.bytes (first * page_bytes) (pages_for n * page_bytes) c ≡ q.bytes c) size_q
+                  (zeroed-kept granted c mapped)
+                ∙ bytes_q c)
+              (λ registers bytes. along_mapped (running_with a registers bytes) (record {
+                first = first;
+                not_zero = fresh.not_zero;
+                free = fresh.free;
+                not_system = fresh.not_system;
+                is_low = fresh.is_low;
+                same = ap (λ (r : Process). running_with r registers bytes) fresh.same;
+              }))))))
+        (λ a refused came.
+          let same_a : a ≡ refused_by p size a.registers a.bytes =
+              refused.same
+              ∙ ap (λ (r : Process). refused_by r (q.registers.x 1 % 2 ^ 64) a.registers a.bytes) arrived.same
+              ∙ ap (λ n. refused_by p n a.registers a.bytes) size_q in
+          let number : load 4 a.errno_at a.bytes ≡ refused.error =
+              ap (λ e. load 4 e a.bytes) came.same.errno_at
+              ∙ errno-says {q = q} {a = a} refused.error refused.returned came.same.errno_at
+                (λ k early. rw (arrived.sp, frame_q, errno_q) (stands.errno_outside k early))
+              ∙ omega only refused.is_small in
+          ProcRuns.arrives (inr (refused.error - 1, weaken-runs
+            (λ f resumed.
+              let word : word_from f ≡ 2 ^ 64 - refused.error =
+                  resumed.says.1 refused.failed ∙ ap minus_errno number
+                  ∙ minus-small refused.error refused.is_error refused.is_small in
+              (record {
+                agrees = resumed.agrees;
+                same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same_a;
+                error = refused.error - 1;
+                resumes = resumed.resumes (negsuc (refused.error - 1))
+                    (ap (from_bits i64) word
+                      ∙ i64-high (2 ^ 64 - refused.error) (omega only refused.is_small) (omega only refused.is_error)
+                      ∙ ap negsuc (omega only (refused.is_error, refused.is_small)));
+                bytes = λ c small stays apart. resumed.bytes c small stays apart ∙ outside c apart;
+              }, refl))
+            (finishes {image = image} {at = at} {Along = AlongRefused (refused.error - 1)} Block.map refl p q a has_code reads_image stands
+              stands.reads stands.writes arrived came (frame_kept a came.same) (λ c _ _. bytes_q c)
+              (λ registers bytes.
+                subst (AlongRefused (refused.error - 1)) (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
+                  (along_refused (refused.error - 1) registers bytes))))))
+
+  -- ## `munmap`
+
+  -- `readable_after` and `writable_after` are what is left to the thread.
+  pub record HasUnmapped (readable_after writable_after : ℕ → Bool) (p f : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable_after writable_after) f
+    pub same : f ≡ unmapped_by p (rdi p.registers) (rsi p.registers) f.registers f.bytes
+    pub resumes : Resumes (block Block.unmap) p.registers (pos 0) f.registers
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable_after writable_after) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  -- Here too the way ends where the function returns, and goes on with the pages gone.
+  pub runs-unmap : {AlongAfter : Process → Type 0} (readable_after writable_after : ℕ → Bool) (p : Process)
+      → StandsAt image at readable writable Block.unmap Own.unmap p
+      → rdi p.registers % page_bytes ≡ 0
+      → 0 < rsi p.registers
+      → ((page : ℕ) → in_pages (rdi p.registers / page_bytes) (pages_for (rsi p.registers)) page ≡ true
+          → p.can_unmap page ≡ true)
+      -- The function runs on none of these pages.
+      → (rdi p.registers + pages_for (rsi p.registers) * page_bytes ≤ p.registers.sp % 2 ^ 64 - 128 - p.frame_room)
+        ⊎ (p.registers.sp % 2 ^ 64 ≤ rdi p.registers)
+      → Leaves image (in_pages (rdi p.registers / page_bytes) (pages_for (rsi p.registers))) (plain readable writable)
+          (plain readable_after writable_after)
+      → ReadsImage image (plain readable_after writable_after)
+      → HasBytes readable_after p.registers.sp → HasBytes writable_after p.registers.sp
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes)
+          → AlongAfter (unmapped_by p (rdi p.registers) (rsi p.registers) registers bytes))
+      → ProcRuns Along (λ a. ProcRuns AlongAfter (HasUnmapped readable_after writable_after p) a) p
+  runs-unmap {AlongAfter} readable_after writable_after p stands aligned has_bytes ours apart leaves reads_after reads writes
+      along along_after =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.unmap p stands
+        along
+        λ q arrived room now.
+      let start = rdi p.registers in
+      let size = rsi p.registers in
+      let start_q : q.registers.x 0 % 2 ^ 64 ≡ start = arrived.arguments 0 omega in
+      let size_q : q.registers.x 1 % 2 ^ 64 ≡ size = arrived.arguments 1 omega in
+      let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+      let pages_q : q.pages ≡ p.pages = ap (λ (r : Process). r.pages) arrived.same in
+      let gone_q : in_pages (start / page_bytes) (pages_for size) ≡ unmapped q =
+          ap (λ s. in_pages (s / page_bytes) (pages_for size)) (sym start_q)
+          ∙ ap (λ n. in_pages (q.registers.x 0 % 2 ^ 64 / page_bytes) (pages_for n)) (sym size_q) in
+      let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view p)).bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
+      calls-unmap arrived.agrees room now {after = plain readable_after writable_after}
+        (record {
+          is_aligned = ap (λ s. s % page_bytes) start_q ∙ aligned;
+          has_bytes = omega only (size_q, has_bytes);
+          is_apart =
+              rw (arrived.sp, frame_q, start_q, size_q)
+                (alone (frame-apart (p.registers.sp % 2 ^ 64 - 128) p.frame_room start (pages_for size * page_bytes)
+                  (omega only stands.has_room) (omega only (apart, stands.writes.is_deep))));
+          is_ours = λ page here.
+              ap (λ (r : Process). r.can_unmap page) arrived.same
+              ∙ ours page (subst (λ (gone : ℕ → Bool). gone page ≡ true) (sym gone_q) here);
+        })
+        (subst (λ gone. Leaves image gone (plain readable writable) (plain readable_after writable_after)) gone_q leaves)
+        arrived.is_bound
+        λ a zero is came.
+          let same_a : a ≡ unmapped_by p start size a.registers a.bytes =
+              is
+              ∙ ap (λ (r : Process). unmapped_by r (q.registers.x 0 % 2 ^ 64) (q.registers.x 1 % 2 ^ 64) a.registers a.bytes)
+                  arrived.same
+              ∙ ap (λ s. unmapped_by p s (q.registers.x 1 % 2 ^ 64) a.registers a.bytes) start_q
+              ∙ ap (λ n. unmapped_by p start n a.registers a.bytes) size_q in
+          ProcRuns.arrives (weaken-runs
+            (λ f resumed.
+              let word : word_from f ≡ 0 = resumed.says.0 (omega only zero) ∙ zero in
+              record {
+                agrees = resumed.agrees;
+                same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same_a;
+                resumes = resumed.resumes (pos 0) (ap (from_bits i64) word ∙ i64-low 0 omega);
+                bytes = λ c small stays out.
+                    resumed.bytes c small stays out
+                    ∙ bytes_q c
+                    ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only out);
+              })
+            (finishes {image = image} {at = at} {Along = AlongAfter} Block.unmap refl p q a has_code reads_after stands reads writes arrived
+              came
+              (λ i inside.
+                let low = p.registers.sp % 2 ^ 64 - 128 - p.frame_room in
+                let here : in_pages (start / page_bytes) (pages_for size) (wrap (low + i) / page_bytes) ≡ false =
+                    cond-split (in_pages (start / page_bytes) (pages_for size) (wrap (low + i) / page_bytes))
+                      (λ hit.
+                        let (above, below) = page-inside (start / page_bytes) (pages_for size) (wrap (low + i) / page_bytes) hit in
+                        absurd (omega only (apart, aligned, above, below, inside, stands.has_room, stands.writes.is_deep,
+                          stands.writes.is_low)))
+                      (λ miss. miss) in
+                still-writes came.same.pages (wrap (low + i))
+                  (ap (λ (gone : ℕ → Bool). gone (wrap (low + i) / page_bytes)) (sym gone_q) ∙ here)
+                  (subst (λ (now : Pages). can_write now (wrap (low + i)) ≡ true) (sym pages_q) (stands.frame i inside)))
+              (λ c _ _. bytes_q c)
+              (λ registers bytes.
+                subst AlongAfter (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
+                  (along_after registers bytes))))

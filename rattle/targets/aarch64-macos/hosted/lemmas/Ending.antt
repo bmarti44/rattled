@@ -1,0 +1,96 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The rest of a call, from where the function has returned to the last word: the answer, and the restore.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Callee, Own, Process, Writable, running_with, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, after_save
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Errors use Says, answers
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
+from Rattle.macos_hosted.specs.Lemmas.Reply use replies
+from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view, weaken-runs
+from Rattle.runtime.types use kernel-Answer as Answer
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use range
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The call is done. `p` is the process at its first word, `a` the one where the function has returned, and `expected` the
+-- memory that the function leaves.
+pub record Ended (image : Image) (readable writable : ℕ → Bool) (answer : Answer) (p a : Process) (expected : Bytes) (to : ℕ)
+    (f : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) f
+  pub same : f ≡ running_with a f.registers f.bytes
+  pub says : Says answer a (word_from f)
+  pub is_at : f.registers.pc ≡ to
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub registers : (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false
+      → f.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64
+  pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+      → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+      → f.bytes c ≡ expected c
+
+-- The function may have taken rights from the thread, so `readable` and `writable` are those it has from here on.
+pub ends-call : {image : Image} {at : Placement} {before_reads before_writes readable writable : ℕ → Bool}
+    {Along : Process → Type 0} {gone : ℕ → Bool} {expected : Bytes} {slot from to : ℕ} {changes : List ℕ}
+    {finds : (number : ℕ) → ℕ} {callee : Callee} (answer : Answer) (p q a : Process)
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → BlockLayout image at slot changes answer from to
+    → from % 4 ≡ 0 → to < 2 ^ 47
+    → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
+    → Reaches image at p.bound 0 Own.error_address
+    → ((k : ℕ) → k < 4 → in_frame (p.registers.sp % 2 ^ 64 - 128) p.frame_room (p.errno_at + k) ≡ false)
+    → ArrivedWith image before_reads before_writes (length changes) finds from callee p q
+    → Came image gone (plain readable writable) q expected a
+    → Writable a.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)
+    → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
+        → expected c ≡ (after_save (view p)).bytes c)
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+    → ProcRuns Along (Ended image readable writable answer p a expected to) a
+ends-call {image} {at} {readable = readable} {writable = writable} {Along = Along} {from = from} answer p q a has_code
+    reads_image laid is_aligned is_low reads writes reaches_error errno_outside arrived came frame saved along =
+    let errno_q : q.errno_at ≡ p.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
+    let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+    let errno_a : a.errno_at ≡ p.errno_at = came.same.errno_at ∙ errno_q in
+    let frame_a : a.frame_room ≡ p.frame_room = came.same.frame_room ∙ frame_q in
+    let bound_a : a.bound ≡ p.bound = came.same.bound ∙ ap (λ (r : Process). r.bound) arrived.same in
+    let sp_a : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128 = came.keeps.stack ∙ arrived.sp in
+    let room_a : HasRoom a =
+        (subst (λ low. Writable a.pages (range (low - a.frame_room) a.frame_room)) (sym sp_a)
+          (subst (λ room. Writable a.pages (range (p.registers.sp % 2 ^ 64 - 128 - room) room)) (sym frame_a) frame),
+         omega only (sp_a, reads.is_aligned, reads.is_deep)) in
+    let outside_a : (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false =
+        λ k early. rw (sp_a, frame_a, errno_a) (errno_outside k early) in
+    then-runs
+      (answers {image = image} {readable = readable} {writable = writable} {Along = Along} at has_code reads_image
+        answer a came.agrees room_a outside_a
+        (subst (λ (bound : (address : ℕ) → Option Callee). Reaches image at bound 0 Own.error_address) (sym bound_a)
+          reaches_error)
+        laid.answers (came.keeps.returns_to ∙ arrived.back) (omega only is_aligned) (omega only (laid.ends, is_low)) along)
+      λ b (goes, says).
+    weaken-runs
+      (λ f served. record {
+        agrees = served.agrees;
+        same = served.same;
+        says = subst (Says answer a) (sym (ap (λ (n : ℕ). n % 2 ^ 64) served.answer)) says;
+        is_at = served.is_at;
+        sp = served.sp;
+        registers = served.registers;
+        bytes = served.bytes;
+      })
+      (replies p q a b laid is_aligned is_low reads writes
+        (record { sp = arrived.sp; frame_room = frame_q; errno_at = errno_q; returns = arrived.back }) saved came goes along)

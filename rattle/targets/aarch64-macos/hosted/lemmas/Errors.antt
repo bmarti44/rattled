@@ -1,0 +1,431 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it says what the answer is as a number, and for our runtime's blocks.
+
+-- How a block's words answer as Linux would: what the function returned, or minus `errno` where that is -1.
+
+from Arm64.Decode use Instr, Sum, decode
+from Arm64.Execute use Access, Bytes, access_of, execute, load, signed
+from Arm64.Richer use Place, Richer, Transfer
+from Arm64.State use Registers
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use
+    Callee, Own, Process, Returns, Writable, int_from, is_described, machine_of, reads_errno, running_with, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip, wanted
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use Allows, HasCode, HasImage, ReadsImage, Runs
+from Rattle.assembler.types use R11
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    IsSlotLoad, Means, after_slot_call, all-pc, all-run, and_then, chip-then, left, no_more, runs-word, slot-call-pc,
+    slot-call-runs, slot-call-x30, split
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-along, onward
+from Rattle.macos_hosted.specs.Lemmas.Fragments use AnswerLayout, ReadsErrorLayout, table-of
+from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-error
+from Rattle.macos_hosted.specs.Lemmas.Memory use
+    four-bytes, load4-same, load4-small, richer-load4, richer-load8, stored-at
+from Rattle.macos_hosted.specs.Lemmas.Reply use GoesFrom
+from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
+from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, slot-loads, table_at
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Agrees, HasRoom, ProcRuns, bridge-keeps, errno-read, inside, then-runs, view,
+    weaken-runs
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use range
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The words
+
+-- `cmn x0, #1; b.ne` past the nine words that read `errno`
+abbrev compares : Instr
+compares = Instr.richer (Richer.sum_constant true false true 1 31 0)
+
+abbrev leaves_if_other : Instr
+leaves_if_other = Instr.branch_if 1 10
+
+abbrev tested : Cpu Registers → Cpu Registers
+tested now = left leaves_if_other (left compares now)
+
+-- `ldrsw x0, [x0]; neg x0, x0`
+abbrev reads_number : Instr
+reads_number = Instr.richer (Richer.moves Transfer.load_signed 2 (Place.ahead 0 0) 0)
+
+abbrev negates : Instr
+negates = Instr.sum Sum.sub 0 31 0
+
+-- `sxtw x0, w0`
+abbrev widens : Instr
+widens = Instr.sbfm 0 0 31
+
+compares-means : decode 0xB100_041F ≡ some compares
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+compares-means = refl
+
+leaves-means : decode 0x5400_0141 ≡ some leaves_if_other
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+leaves-means = refl
+
+reads-means : decode 0xB980_0000 ≡ some reads_number
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+reads-means = refl
+
+negates-means : Means [ 0xCB00_03E0 ] [ negates ]
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+negates-means = and_then refl refl (λ s. refl) no_more
+
+widens-means : Means [ 0x9340_7C00 ] [ widens ]
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+widens-means = and_then refl refl (λ s. refl) no_more
+
+slot-0 : IsSlotLoad 0
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+slot-0 = refl
+
+-- X0 isn't -1: past the nine words.
+tested-passes : (now : Cpu Registers) (pc : ℕ) → now.registers.pc ≡ pc → pc + 44 < 2 ^ 47
+    → eqb (now.registers.x 0 % 2 ^ 64) (2 ^ 64 - 1) ≡ false
+    → (tested now).registers.pc ≡ pc + 44
+tested-passes now pc at low other =
+    let z : eqb ((now.registers.x 0 % 2 ^ 64 % 2 ^ 64 + 1 + 0) % 2 ^ 64) 0 ≡ false =
+        (eqb-eq-false_iff _ _).1 (omega ((eqb-eq-false_iff _ _).0 other)) in
+    rw z (omega (at, low))
+
+tested-fails : (now : Cpu Registers) (pc : ℕ) → now.registers.pc ≡ pc → pc + 44 < 2 ^ 47
+    → eqb (now.registers.x 0 % 2 ^ 64) (2 ^ 64 - 1) ≡ true
+    → (tested now).registers.pc ≡ pc + 8
+tested-fails now pc at low failed =
+    let z : eqb ((now.registers.x 0 % 2 ^ 64 % 2 ^ 64 + 1 + 0) % 2 ^ 64) 0 ≡ true =
+        (eqb-eq-true_iff _ _).1 (omega ((eqb-eq-true_iff _ _).0 failed)) in
+    rw z (omega (at, low))
+
+-- Minus the number that it read, a C `int`.
+number-negated : (now : Cpu Registers) (address number : ℕ)
+    → now.registers.x 0 % 2 ^ 64 ≡ address
+    → load 4 address now.bytes ≡ number
+    → (left negates (left reads_number now)).registers.x 0 % 2 ^ 64 ≡ minus_errno number
+number-negated now address number is_there is_number =
+    let place : (now.registers.x 0 % 2 ^ 64 + 0) % 2 ^ 64 ≡ address = omega is_there in
+    let word : Arm64.RicherRuns.load_bytes 4 ((now.registers.x 0 % 2 ^ 64 + 0) % 2 ^ 64) now.bytes ≡ number =
+        richer-load4 _ now.bytes ∙ ap (λ (a : ℕ). load 4 a now.bytes) place ∙ is_number in
+    rw word omega
+
+-- What `sxtw` makes of a C `int` that isn't negative, and of -1.
+signed-small : (x : ℕ) → x % 2 ^ 32 < 2 ^ 31 → signed 32 (x % 2 ^ 64) % 2 ^ 64 ≡ x % 2 ^ 32
+signed-small x small = grind only small
+
+signed-failure : (x : ℕ) → x % 2 ^ 32 ≡ 2 ^ 32 - 1 → signed 32 (x % 2 ^ 64) % 2 ^ 64 ≡ 2 ^ 64 - 1
+signed-failure x is = grind only is
+
+or-true : (b : Bool) → (b || true) ≡ true
+or-true true = refl
+or-true false = refl
+
+pub errno-described : (p : Process) (k : ℕ) → k < 4 → is_described p (p.errno_at + k) ≡ true
+errno-described p k early =
+    rw (inside p.errno_at 4 (p.errno_at + k) (omega only) (omega only early)) (or-true _)
+
+-- After a failure `errno` has the error's number.
+pub errno-says : {q a : Process} {expected : Bytes} (error : ℕ)
+    → Returns q expected (some error) a
+    → a.errno_at ≡ q.errno_at
+    → ((k : ℕ) → k < 4 → in_frame (q.registers.sp % 2 ^ 64) q.frame_room (q.errno_at + k) ≡ false)
+    → load 4 q.errno_at a.bytes ≡ error % 2 ^ 32
+errno-says {q} {a} {expected} error returned same_place outside =
+    let (number, is_same, memory) = returned.1 in
+    four-bytes q.errno_at number a.bytes
+      (λ k early.
+        memory (q.errno_at + k)
+          (subst (λ e. is_described a (e + k) ≡ true) same_place (errno-described a k early)) (outside k early)
+        ∙ stored-at 4 q.errno_at number k expected early)
+    ∙ ap (λ n. n % 2 ^ 32) is_same
+
+-- `word` is what a block leaves in RAX. C's `int` is made wider first.
+abbrev pub Says : Answer → (a : Process) → (word : ℕ) → Type 0
+Says Any a word = word ≡ word_from a
+Says Long a word =
+    (¬ (word_from a ≡ 2 ^ 64 - 1) → word ≡ word_from a)
+    × (word_from a ≡ 2 ^ 64 - 1 → word ≡ minus_errno (load 4 a.errno_at a.bytes))
+Says Int a word =
+    (int_from a < 2 ^ 31 → word ≡ int_from a)
+    × (int_from a ≡ 2 ^ 32 - 1 → word ≡ minus_errno (load 4 a.errno_at a.bytes))
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- `a` is the process where the function has returned.
+  pub record Answered (a : Process) (to : ℕ) (b : Process) : Type 0 where
+    pub goes : GoesFrom image readable writable a to b
+    pub passes : ¬ (word_from a ≡ 2 ^ 64 - 1) → word_from b ≡ word_from a
+    pub fails : word_from a ≡ 2 ^ 64 - 1
+        → word_from b ≡ minus_errno (load 4 a.errno_at a.bytes)
+
+  -- `errno` isn't in the frame of a function.
+  abbrev pub KeepsErrno : Process → Type 0
+  KeepsErrno a =
+      (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false
+
+  pub answers-long : {from to : ℕ} (a : Process)
+      → Agrees image (plain readable writable) a
+      → HasRoom a
+      → KeepsErrno a
+      → Reaches image at a.bound 0 Own.error_address
+      → ReadsErrorLayout image at from to
+      → a.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → to < 2 ^ 47
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+      → ProcRuns Along (Answered a to) a
+  answers-long {from} {to} a agrees room errno_outside reaches laid is_at aligned low along =
+      let now = view a in
+      let ends = laid.ends in
+      let (word0, others0) = split laid.test in
+      let (word1, _) = split others0 in
+      let second : (left compares now).registers.pc ≡ from + 4 = omega only (is_at, ends, low) in
+      then-runs
+        (bridge-keeps now
+          (runs-word {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ tested now} now compares
+            (word_at is_at word0) (omega only (is_at, aligned)) compares-means refl tt
+            (runs-word {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ tested now}
+              (left compares now) leaves_if_other (word_at second word1) (omega only (second, aligned)) leaves-means refl tt
+              (Runs.arrives refl)))
+          a refl agrees along)
+        λ b (agrees_b, is_b, same_b).
+      let x0_b : word_from b ≡ word_from a = ap (λ (c : Cpu Registers). c.registers.x 0 % 2 ^ 64) is_b in
+      let sp_b : b.registers.sp ≡ a.registers.sp = ap (λ (c : Cpu Registers). c.registers.sp) is_b in
+      let bytes_b : (c : ℕ) → b.bytes c ≡ a.bytes c = λ c. ap (λ (it : Cpu Registers). it.bytes c) is_b in
+      cond-split (eqb (word_from a) (2 ^ 64 - 1))
+        (λ failed.
+          let pc_b : b.registers.pc ≡ from + 8 =
+              ap (λ (c : Cpu Registers). c.registers.pc) is_b ∙ tested-fails now from is_at (omega only (ends, low)) failed in
+          let slot_at = table_at at in
+          let function = reaches.function in
+          let has_b : HasImage image b.bytes = λ x n holds. omega only (agrees_b.code x n holds, agrees_b.holds_bytes x) in
+          let (loading, loads_it) = table-of {image = image} {readable = readable} {writable = writable} {at = at} (view b)
+                has_code laid.table has_b reads_image pc_b in
+          let loaded = loading (view b) in
+          let called = after_slot_call 0 loaded in
+          let holds : SlotHolds image slot_at function =
+              subst (λ x. SlotHolds image x function) {x = table_at at + 8 * 0} (omega only) reaches.holds in
+          let place : (table_at at + 8 * 0) % 2 ^ 64 ≡ slot_at = omega only holds.is_low in
+          let allowed : Allows (plain readable writable) (wanted (some (Access.reads ((table_at at + 8 * 0) % 2 ^ 64) 8))) =
+              record {
+                each = λ c above below.
+                    let k = c - slot_at in
+                    subst (λ x. readable x ≡ true) {x = slot_at + k} (omega only (above, place))
+                      (reads_image (slot_at + k) _ (holds.byte k (omega only (above, below, place))));
+                is_low = omega only (place, holds.is_low);
+              } in
+          let in_x11 : loaded.registers.x 11 % 2 ^ 64 ≡ table_at at = loads_it.stands.register R11 refl in
+          then-runs
+            (bridge-keeps (view b)
+              (chip-then loads_it.runs (λ c is.
+                subst (Runs arm64_chip image (plain readable writable) (λ d. d ≡ called)) (sym is)
+                  (slot-call-runs {image = image} {readable = readable} {writable = writable} {Then = λ d. d ≡ called}
+                    (table_at at) 0 (from + 28) loaded slot-0 laid.slot_words loads_it.stands.is_at in_x11 (omega only aligned)
+                    (omega only (ends, low)) allowed refl)))
+              b refl agrees_b (carry-along {Along = Along} {p = a} {q = b} same_b along))
+            λ q (agrees_q, is_q, same_q).
+          let same_aq : q ≡ running_with a q.registers q.bytes = onward {p = a} {q = b} {last = q} same_b same_q in
+          let bytes_q : (c : ℕ) → q.bytes c ≡ a.bytes c =
+              λ c. ap (λ (it : Cpu Registers). it.bytes c) is_q ∙ ap (λ (g : ℕ → ℕ). g c) loads_it.bytes ∙ bytes_b c in
+          let sp_q : q.registers.sp ≡ a.registers.sp =
+              ap (λ (c : Cpu Registers). c.registers.sp) is_q ∙ loads_it.sp ∙ sp_b in
+          let pc_q : q.registers.pc ≡ function =
+              ap (λ (c : Cpu Registers). c.registers.pc) is_q
+              ∙ slot-call-pc 0 loaded
+              ∙ ap (λ (v : ℕ). Arm64.RicherRuns.load_bytes 8 ((v + 8 * 0) % 2 ^ 64) loaded.bytes % 2 ^ 64) in_x11
+              ∙ ap (λ (v : ℕ). Arm64.RicherRuns.load_bytes 8 v loaded.bytes % 2 ^ 64) place
+              ∙ ap (λ (v : ℕ). v % 2 ^ 64)
+                  (richer-load8 slot_at loaded.bytes
+                    ∙ slot-loads loaded.bytes (subst (HasImage image) (sym loads_it.bytes) has_b) holds)
+              ∙ omega only holds.is_word in
+          let bound_q : q.bound q.registers.pc ≡ some (Callee.own Own.error_address) =
+              ap q.bound pc_q ∙ ap (λ (r : Process). r.bound function) same_aq ∙ reaches.is_bound in
+          let room_q : HasRoom q =
+              (subst (λ (r : Process). Writable r.pages (range (q.registers.sp % 2 ^ 64 - r.frame_room) r.frame_room)) (sym same_aq)
+                (subst (λ s. Writable a.pages (range (s % 2 ^ 64 - a.frame_room) a.frame_room)) (sym sp_q) room.0),
+               ap (λ (s : ℕ). s % 16) sp_q ∙ room.1) in
+          let errno_q : q.errno_at ≡ a.errno_at = ap (λ (r : Process). r.errno_at) same_aq in
+          let frame_q : q.frame_room ≡ a.frame_room = ap (λ (r : Process). r.frame_room) same_aq in
+          let in_frame_q : (c : ℕ) → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
+                → in_frame (q.registers.sp % 2 ^ 64) q.frame_room c ≡ false =
+              λ c out. rw (sp_q, frame_q) out in
+          let outside_q : KeepsErrno q =
+              λ k early. in_frame_q _ (subst (λ e. in_frame (a.registers.sp % 2 ^ 64) a.frame_room (e + k) ≡ false) (sym errno_q)
+                (errno_outside k early)) in
+          let number : load 4 q.errno_at q.bytes ≡ load 4 a.errno_at a.bytes =
+              ap (λ (e : ℕ). load 4 e q.bytes) errno_q
+              ∙ load4-same a.errno_at q.bytes a.bytes (λ c _ _. bytes_q c) in
+          calls-error agrees_q room_q (subst Along (sym same_aq) (along q.registers q.bytes)) bound_q
+            λ r returned address same_r came.
+          let same_ar : r ≡ running_with a r.registers r.bytes = onward {p = a} {q = q} {last = r} same_aq same_r in
+          let errno_r : r.errno_at ≡ a.errno_at = ap (λ (x : Process). x.errno_at) same_ar in
+          let pc_r : r.registers.pc ≡ from + 36 =
+              came.keeps.returns_to
+              ∙ ap (λ (c : Cpu Registers). c.registers.x 30 % 2 ^ 64) is_q
+              ∙ ap (λ (n : ℕ). n % 2 ^ 64) (slot-call-x30 0 loaded)
+              ∙ omega only (loads_it.stands.is_at, ends, low) in
+          let (word_read, others) = split laid.read in
+          let x0_r : r.registers.x 0 % 2 ^ 64 ≡ r.errno_at = address ∙ errno_q ∙ sym errno_r in
+          let place_r : (r.registers.x 0 % 2 ^ 64 + 0) % 2 ^ 64 ≡ r.errno_at = omega only x0_r in
+          let next_r : IsNext image r.registers reads_number =
+              is_next {rights = plain readable writable} {now = view r} (word_at pc_r word_read) (omega only (pc_r, aligned))
+                reads-means refl in
+          let is_errno : reads_errno r (access_of reads_number r.registers) ≡ true =
+              rw (place_r, (leb-eq-true_iff r.errno_at r.errno_at).1 (omega only),
+                  (leb-eq-true_iff (r.errno_at + 4) (r.errno_at + 4)).1 (omega only)) refl in
+          errno-read r came.agrees reads_number next_r is_errno refl
+            (subst Along (sym same_ar) (along r.registers r.bytes))
+            λ agrees_h.
+          let read = execute reads_number (machine_of r) in
+          let h = running_with r read.registers read.bytes in
+          let pc_h : h.registers.pc ≡ from + 40 = omega only (pc_r, ends, low) in
+          let words_h : HasWords image (from + 40) [ 0xCB00_03E0 ] =
+              subst (λ x. HasWords image x [ 0xCB00_03E0 ]) (omega only) others in
+          weaken-runs
+            (λ e (agrees_e, is_e, same_e).
+              record {
+                goes = record {
+                  agrees = agrees_e;
+                  same = onward {p = a} {q = h} {last = e}
+                      (ap (λ (x : Process). running_with x read.registers read.bytes) same_ar) same_e;
+                  is_at =
+                      ap (λ (c : Cpu Registers). c.registers.pc) is_e
+                      ∙ all-pc negates-means (from + 40) (view h) pc_h (omega only (ends, low))
+                      ∙ omega only ends;
+                  sp =
+                      ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) is_e
+                      ∙ came.keeps.stack
+                      ∙ ap (λ (s : ℕ). s % 2 ^ 64) sp_q;
+                  bytes = λ c low_c stays out.
+                      ap (λ (it : Cpu Registers). it.bytes c) is_e
+                      ∙ came.memory c low_c
+                          (subst (λ e. Stays (plain readable writable) e c) (sym errno_q) stays) (in_frame_q c out)
+                      ∙ bytes_q c;
+                };
+                passes = λ other. absurd (other ((eqb-eq-true_iff _ _).0 failed));
+                fails = λ _.
+                    ap (λ (c : Cpu Registers). c.registers.x 0 % 2 ^ 64) is_e
+                    ∙ number-negated (view r) q.errno_at (load 4 a.errno_at a.bytes) address
+                        (errno-says {q = q} {a = r} {expected = q.bytes} (load 4 q.errno_at q.bytes) returned (errno_r ∙ sym errno_q) outside_q
+                          ∙ omega only (load4-small q.errno_at q.bytes) ∙ number);
+              })
+            (bridge-keeps (view h)
+              (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ left negates (view h)}
+                negates-means (from + 40) (view h) words_h pc_h (omega only aligned) (omega only (ends, low)) (tt, tt) refl)
+              h refl agrees_h
+              (λ registers bytes.
+                subst Along (sym (ap (λ (x : Process). running_with x registers bytes) same_ar)) (along registers bytes))))
+        (λ passed. ProcRuns.arrives (record {
+          goes = record {
+            agrees = agrees_b;
+            same = same_b;
+            is_at =
+                ap (λ (c : Cpu Registers). c.registers.pc) is_b
+                ∙ tested-passes now from is_at (omega only (ends, low)) passed
+                ∙ omega only ends;
+            sp = ap (λ (s : ℕ). s % 2 ^ 64) sp_b;
+            bytes = λ c _ _ _. bytes_b c;
+          };
+          passes = λ _. x0_b;
+          fails = λ failed. absurd ((eqb-eq-false_iff _ _).0 passed failed);
+        }))
+
+  -- ## What each kind of block answers
+
+  answers-int : {from to : ℕ} (a : Process)
+      → Agrees image (plain readable writable) a
+      → HasRoom a
+      → KeepsErrno a
+      → Reaches image at a.bound 0 Own.error_address
+      → HasWords image from [ 0x9340_7C00 ]
+      → ReadsErrorLayout image at (from + 4) to
+      → a.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → to < 2 ^ 47
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+      → ProcRuns Along (λ b. GoesFrom image readable writable a to b × Says Int a (word_from b)) a
+  answers-int {from} {to} a agrees room errno_outside reaches word laid is_at aligned low along =
+      let now = view a in
+      let ends = laid.ends in
+      let wide = left widens now in
+      then-runs
+        (bridge-keeps now
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ wide} widens-means from now word
+            is_at aligned (omega only (ends, low)) (tt, tt) refl)
+          a refl agrees along)
+        λ b (agrees_b, is_b, same_b).
+      let sp_b : b.registers.sp ≡ a.registers.sp = ap (λ (c : Cpu Registers). c.registers.sp) is_b in
+      let bytes_b : (c : ℕ) → b.bytes c ≡ a.bytes c = λ c. ap (λ (it : Cpu Registers). it.bytes c) is_b in
+      let errno_b : b.errno_at ≡ a.errno_at = ap (λ (r : Process). r.errno_at) same_b in
+      let frame_b : b.frame_room ≡ a.frame_room = ap (λ (r : Process). r.frame_room) same_b in
+      let number : load 4 b.errno_at b.bytes ≡ load 4 a.errno_at a.bytes =
+          ap (λ (e : ℕ). load 4 e b.bytes) errno_b ∙ load4-same a.errno_at b.bytes a.bytes (λ c _ _. bytes_b c) in
+      let word_b : word_from b ≡ signed 32 (a.registers.x 0 % 2 ^ 64) % 2 ^ 64 =
+          ap (λ (c : Cpu Registers). c.registers.x 0 % 2 ^ 64) is_b in
+      let small : int_from a < 2 ^ 31 → word_from b ≡ int_from a =
+          λ is. word_b ∙ signed-small (a.registers.x 0) is in
+      let failed : int_from a ≡ 2 ^ 32 - 1 → word_from b ≡ 2 ^ 64 - 1 =
+          λ is. word_b ∙ signed-failure (a.registers.x 0) is in
+      let in_frame_b : (c : ℕ) → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
+            → in_frame (b.registers.sp % 2 ^ 64) b.frame_room c ≡ false =
+          λ c out. rw (sp_b, frame_b) out in
+      let room_b : HasRoom b =
+          (subst (λ (r : Process). Writable r.pages (range (b.registers.sp % 2 ^ 64 - r.frame_room) r.frame_room)) (sym same_b)
+            (subst (λ s. Writable a.pages (range (s % 2 ^ 64 - a.frame_room) a.frame_room)) (sym sp_b) room.0),
+           ap (λ (s : ℕ). s % 16) sp_b ∙ room.1) in
+      weaken-runs
+        (λ c answered.
+          let goes = answered.goes in
+          (record {
+             agrees = goes.agrees;
+             same = onward {p = a} {q = b} same_b goes.same;
+             is_at = goes.is_at;
+             sp = goes.sp ∙ ap (λ (s : ℕ). s % 2 ^ 64) sp_b;
+             bytes = λ d small_d stays out.
+                 goes.bytes d small_d (subst (λ e. Stays (plain readable writable) e d) (sym errno_b) stays) (in_frame_b d out)
+                 ∙ bytes_b d;
+           },
+           ((λ is. answered.passes (λ minus. absurd (omega only (small is, minus, is))) ∙ small is),
+            (λ is. answered.fails (failed is) ∙ ap minus_errno number))))
+        (answers-long b agrees_b room_b
+          (λ k early. in_frame_b _
+            (subst (λ e. in_frame (a.registers.sp % 2 ^ 64) a.frame_room (e + k) ≡ false) (sym errno_b) (errno_outside k early)))
+          (subst (λ (r : Process). Reaches image at r.bound 0 Own.error_address) (sym same_b) reaches) laid
+          (ap (λ (c : Cpu Registers). c.registers.pc) is_b
+            ∙ all-pc widens-means from now is_at (omega only (ends, low)))
+          (omega only aligned) low (carry-along {Along = Along} {p = a} {q = b} same_b along))
+
+  -- From where the function has returned to the restore, whatever kind of answer the block gives.
+  pub answers : (answer : Answer) {from to : ℕ} (a : Process)
+      → Agrees image (plain readable writable) a
+      → HasRoom a
+      → KeepsErrno a
+      → Reaches image at a.bound 0 Own.error_address
+      → AnswerLayout image at answer from to
+      → a.registers.pc ≡ from
+      → from % 4 ≡ 0
+      → to < 2 ^ 47
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+      → ProcRuns Along (λ b. GoesFrom image readable writable a to b × Says answer a (word_from b)) a
+  answers Any a agrees _ _ _ ends is_at _ _ _ =
+      ProcRuns.arrives (
+        record {
+          agrees = agrees;
+          same = ap (λ s. record a { activity = s }) agrees.is_running;
+          is_at = is_at ∙ sym ends;
+          sp = refl;
+          bytes = λ _ _ _ _. refl;
+        },
+        refl)
+  answers Long a agrees room errno_outside reaches laid is_at aligned low along =
+      weaken-runs (λ b answered. (answered.goes, (answered.passes, answered.fails)))
+        (answers-long a agrees room errno_outside reaches laid is_at aligned low along)
+  answers Int a agrees room errno_outside reaches (word, laid) is_at aligned low along =
+      answers-int a agrees room errno_outside reaches word laid is_at aligned low along

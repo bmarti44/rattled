@@ -1,0 +1,386 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The other blocks, each from its first word to its last: the stack's limit, SIGPIPE, a panic's message, and the exit.
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use Registers
+from MacosProcess.Calls use Answer, Reading, argument, filled_in, nothing_read, read_all, received_fit, request_of, result_of
+from MacosProcess.Process use
+    Activity, MayReply, Own, Pages, Process, Writable, can_read, can_write, is_described, report_reading, report_row,
+    running_with, with_activity, word_from
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Kernel use Resumes, block
+from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone, readable-described, with-errno-outside, writable-described
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, finishes, reaches-function
+from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use after_save, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Errors use errno-described
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-exit, calls-handle, calls-stack-limit, report-asks, report-hears
+from Rattle.macos_hosted.specs.Lemmas.Memory use four-bytes, stored-at
+from Rattle.macos_hosted.specs.Lemmas.Own use with_limits
+from Rattle.macos_hosted.specs.Lemmas.Paging use alone, frame-apart
+from Rattle.macos_hosted.specs.Lemmas.Report use LendsMessage, listed, report-arrives
+from Rattle.macos_hosted.specs.Lemmas.Results use i64-low, int-as-long, long-failed, long-passed, minus_errno, unsigned-is, widened
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, answered, asked, view, weaken-runs
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from RattleCallTable.Linux.External.Signature use items
+from RattleDenotation.Platform use Exchange
+from RattleFunction.Processor use Image, plain
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Proofs.Value use fits-from_bits
+from RattleLanguage.Value use fits, from_bits
+from RattleLinux.Translation use may_lend
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What a store leaves of a byte depends only on that byte.
+stored-same : (count address word : ℕ) (f g : Bytes) (c : ℕ) → f c ≡ g c
+    → stored count address word f c ≡ stored count address word g c
+unfolding stored
+stored-same zero address word f g c same = same
+stored-same (suc count) address word f g c same =
+    ap (λ byte. cond (eqb c address) (word % 256) byte) (stored-same count (address + 1) (word / 256) f g c same)
+
+-- What C's `long` gives fits it, and so does minus an `errno`.
+long-fits : (x0 errno : ℕ) → fits i64 (result_of Answer.long x0 errno) ≡ true
+long-fits x0 errno = cond-split (eqb (x0 % 2 ^ 64) (2 ^ 64 - 1))
+    (λ failed.
+      ap (fits i64) (sym (long-failed x0 errno failed)) ∙ fits-from_bits i64 (minus_errno (errno % 2 ^ 32)) omega)
+    (λ passed. ap (fits i64) (sym (long-passed x0 errno passed)) ∙ fits-from_bits i64 (x0 % 2 ^ 64) omega)
+
+pub result-fits : (kind : Answer) (x0 errno : ℕ) → fits i64 (result_of kind x0 errno) ≡ true
+result-fits Answer.long x0 errno = long-fits x0 errno
+result-fits Answer.int x0 errno =
+    subst (λ (result : ℤ). fits i64 result ≡ true) (int-as-long x0 errno) (long-fits (widened x0) errno)
+result-fits Answer.unsigned x0 errno =
+    subst (λ (result : ℤ). fits i64 result ≡ true) (unsigned-is x0 errno) (fits-from_bits i64 (x0 % 2 ^ 32) omega)
+
+-- The two limits, where the thread asked for them.
+abbrev pub limits_at : Process → (place : ℕ) → Bytes → Bytes
+limits_at p place bytes = stored 8 (place + 8) p.stack_limit.1 (stored 8 place p.stack_limit.0 bytes)
+
+abbrev pub ignoring : Process → Process
+ignoring p = record p { ignores_broken_pipes = true }
+
+-- A report fills no buffer.
+fills-nothing : (f : (index : ℕ) → ℕ) (b : Bytes) (lent : Bool) → may_lend (items 2 1) (f 1) (f 2 * 1) ≡ lent
+    → elim (read_all 1 report_row.kinds f b nothing_read) [ some it ↦ it.fills | none ↦ [] ] ≡ []
+unfolding read_all
+fills-nothing f b false lent = rw lent refl
+fills-nothing f b true lent = rw lent refl
+
+report-fills : (s : Registers) (b : Bytes) (it : Reading) → report_reading s b ≡ some it → it.fills ≡ []
+report-fills s b it is =
+    let f = argument none s b in
+    sym (ap (λ o. elim o as (λ _. List Range) [ some r ↦ r.fills | none ↦ [] ]) is)
+    ∙ fills-nothing f b (may_lend (items 2 1) (f 1) (f 2 * 1)) refl
+
+filled-nothing : (got : List (List ℕ)) (bytes filled : Bytes) → filled_in [] got bytes ≡ some filled → filled ≡ bytes
+unfolding filled_in
+filled-nothing got bytes filled is = sym (some-injective _ _ is)
+
+-- What is known of the world's answer as it comes, before the piece goes on.
+pub record HasHeard (it : Reading) (p : Process) (reply : Exchange) : Type 0 where
+  pub may : MayReply report_row (asked p report_row it).trace reply
+  pub is_its_reply : reply.request ≡ request_of report_row it
+  pub received_fit : received_fit it.fills reply.received ≡ true
+  pub result_fits : fits i64 reply.result ≡ true
+
+-- Nobody reads what it writes any more, and the process hadn't yet ignored SIGPIPE.
+pub record IsCut (it : Reading) (p f : Process) : Type 0 where
+  pub heeds : p.ignores_broken_pipes ≡ false
+  pub same : f ≡ with_activity (asked (running_with p f.registers f.bytes) report_row it) (Activity.signalled 13)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- ## `getrlimit`
+
+  pub record HasTold (p f : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with p f.registers f.bytes
+    pub resumes : Resumes (block Block.limit) p.registers (pos 0) f.registers
+    pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ limits_at p (rsi p.registers) p.bytes c
+
+  pub runs-limit : (p : Process) → StandsAt image at readable writable Block.limit Own.stack_limit p
+      → rdi p.registers % 2 ^ 32 ≡ 3
+      → rsi p.registers + 16 < 2 ^ 47
+      → ((c : ℕ) → rsi p.registers ≤ c → c < rsi p.registers + 16 → writable c ≡ true)
+      -- The 16 bytes are neither in the save nor in the function's frame.
+      → (rsi p.registers + 16 ≤ p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ rsi p.registers)
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (HasTold p) p
+  runs-limit p stands is_stack low can apart along =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.limit p stands
+        along
+        λ q arrived room now.
+      let place = rsi p.registers in
+      let place_q : q.registers.x 1 % 2 ^ 64 ≡ place = arrived.arguments 1 omega in
+      let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+      let deep = stands.writes.is_deep in
+      let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view p)).bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
+      let limits_q : (c : ℕ) → with_limits q c ≡ limits_at p place q.bytes c = λ c.
+          ap (λ (r : Process).
+              stored 8 (wrap (q.registers.x 1 % 2 ^ 64 + 8)) r.stack_limit.1
+                (stored 8 (q.registers.x 1 % 2 ^ 64) r.stack_limit.0 q.bytes) c) arrived.same
+          ∙ ap (λ n. stored 8 (wrap (n + 8)) p.stack_limit.1 (stored 8 n p.stack_limit.0 q.bytes) c) place_q
+          ∙ ap (λ n. stored 8 n p.stack_limit.1 (stored 8 place p.stack_limit.0 q.bytes) c) (omega only low) in
+      calls-stack-limit arrived.agrees room now
+        (ap (λ n. n % 2 ^ 32) (arrived.arguments 0 omega) ∙ is_stack)
+        (omega only (place_q, low))
+        (λ i inside.
+          let here : place + i ≡ q.registers.x 1 % 2 ^ 64 + i = omega only place_q in
+          subst (λ c. can_write q.pages (wrap c) ≡ true) here
+            (arrived.agrees.writes (place + i) (can (place + i) (omega only inside) (omega only inside))).0)
+        (rw (arrived.sp, frame_q, place_q)
+          (alone (frame-apart (p.registers.sp % 2 ^ 64 - 128) p.frame_room place 16 (omega only stands.has_room)
+            (omega only (apart, deep)))))
+        arrived.is_bound
+        λ a done zero came.
+          let same : a ≡ running_with p a.registers a.bytes =
+              done.1 ∙ ap (λ (r : Process). running_with r a.registers a.bytes) arrived.same in
+          let pages : a.pages ≡ p.pages = ap (λ (r : Process). r.pages) same in
+          weaken-runs
+            (λ f resumed.
+              let word : word_from f ≡ 0 = resumed.says.0 (omega only zero) ∙ zero in
+              record {
+                agrees = resumed.agrees;
+                same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same;
+                resumes = resumed.resumes (pos 0) (ap (from_bits i64) word ∙ i64-low 0 omega);
+                sp = resumed.sp;
+                bytes = λ c small stays out.
+                    resumed.bytes c small stays out
+                    ∙ limits_q c
+                    ∙ stored-same 8 (place + 8) p.stack_limit.1 _ _ c
+                        (stored-same 8 place p.stack_limit.0 q.bytes p.bytes c
+                          (bytes_q c ∙ save-outside (view p) c deep stands.writes.is_low (omega only out)));
+              })
+            (finishes {image = image} {at = at} Block.limit refl p q a has_code reads_image stands stands.reads stands.writes arrived
+              came
+              (subst (λ (pages : Pages). Writable pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room))
+                (sym pages) stands.frame)
+              (λ c above below.
+                limits_q c
+                ∙ stored-outside 8 (place + 8) p.stack_limit.1 _ c (omega only (apart, above, below))
+                ∙ stored-outside 8 place p.stack_limit.0 q.bytes c (omega only (apart, above, below))
+                ∙ bytes_q c)
+              (λ registers bytes.
+                subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same)) (along registers bytes)))
+
+  -- ## `signal`
+
+  pub record HasIgnored (p f : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with (ignoring p) f.registers f.bytes
+    pub resumes : Resumes (block Block.ignore) p.registers (pos 0) f.registers
+    pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  pub runs-ignore : (p : Process) → StandsAt image at readable writable Block.ignore Own.handle p
+      → rdi p.registers % 2 ^ 32 ≡ 13
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with (ignoring p) registers bytes))
+      → ProcRuns Along (HasIgnored p) p
+  runs-ignore p stands is_pipe along along_after =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.ignore p stands
+        along
+        λ q arrived room now.
+      let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view p)).bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
+      calls-handle arrived.agrees room now (ap (λ n. n % 2 ^ 32) (arrived.arguments 0 omega) ∙ is_pipe)
+        (arrived.arguments 1 omega) arrived.is_bound
+        λ a is came.
+          let same : a ≡ running_with (ignoring p) a.registers a.bytes =
+              is ∙ ap (λ (r : Process). running_with (ignoring r) a.registers a.bytes) arrived.same in
+          let pages : a.pages ≡ p.pages = ap (λ (r : Process). r.pages) same in
+          weaken-runs
+            (λ f resumed. record {
+              agrees = resumed.agrees;
+              same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same;
+              resumes = resumed.resumes (pos 0) tt;
+              sp = resumed.sp;
+              bytes = λ c small stays out.
+                  resumed.bytes c small stays out
+                  ∙ bytes_q c
+                  ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only out);
+            })
+            (finishes {image = image} {at = at} Block.ignore refl p q a has_code reads_image stands stands.reads stands.writes arrived
+              came
+              (subst (λ (pages : Pages). Writable pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room))
+                (sym pages) stands.frame)
+              (λ c _ _. bytes_q c)
+              (λ registers bytes.
+                subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same)) (along_after registers bytes)))
+
+  -- ## `_exit`
+
+  -- It has shown nothing, and ends with the low byte of `rdi`.
+  pub record HasExited (p f : Process) : Type 0 where
+    pub same : f ≡ with_activity (running_with p f.registers f.bytes) (Activity.exited (rdi p.registers % 256))
+    pub bytes : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 128) ⊎ (p.registers.sp % 2 ^ 64 ≤ c) → f.bytes c ≡ p.bytes c
+
+  pub runs-exit : (p : Process) → StandsAt image at readable writable Block.exit Own.exit p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (HasExited p) p
+  runs-exit p stands along =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.exit p stands
+        along
+        λ q arrived room now.
+      let status : q.registers.x 0 % 2 ^ 64 % 2 ^ 32 ≡ rdi p.registers % 256 =
+          ap (λ n. n % 2 ^ 32) (arrived.arguments 0 omega) ∙ omega only tt in
+      calls-exit arrived.agrees room now (omega only status) arrived.is_bound
+        (ProcRuns.arrives (record {
+          same =
+              ap (λ n. with_activity q (Activity.exited n)) status
+              ∙ ap (λ (r : Process). with_activity r (Activity.exited (rdi p.registers % 256))) arrived.same;
+          bytes = λ c out.
+              ap (λ (g : ℕ → ℕ). g c) arrived.bytes
+              ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low out;
+        }))
+
+  -- ## `write`, for a panic's message
+
+  pub record HasReported (it : Reading) (p f : Process) : Type 0 where
+    pub reply : Exchange
+    pub may : MayReply report_row (asked p report_row it).trace reply
+    pub is_its_reply : reply.request ≡ request_of report_row it
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ answered p report_row it reply f.registers f.bytes
+    pub resumes : Resumes (block Block.report) p.registers reply.result f.registers
+    pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  -- Cut where the process shows something. The machine with threads takes its own step at the request, and again at the
+  -- answer, and can't take one back.
+  pub runs-report : {AlongAsked : Process → Type 0} {AlongAnswered : Exchange → Process → Type 0} (it : Reading) (p : Process)
+      → StandsAt image at readable writable Block.report Own.write p
+      → rdi p.registers % 2 ^ 32 ≡ 2
+      → report_reading (listed (rsi p.registers) p.bytes p.registers) p.bytes ≡ some it
+      → LendsMessage p it
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((registers : Registers) (bytes : Bytes) → AlongAsked (asked (running_with p registers bytes) report_row it))
+      → ((reply : Exchange) → HasHeard it p reply
+          → (registers : Registers) (bytes : Bytes) → AlongAnswered reply (answered p report_row it reply registers bytes))
+      → ProcRuns Along
+          (λ a.
+            ProcRuns AlongAsked
+              (λ b.
+                ((reply : Exchange) × HasHeard it p reply
+                  × ProcRuns (AlongAnswered reply) (λ f. (done : HasReported it p f) × (done.reply ≡ reply)) b)
+                ⊎ IsCut it p b)
+              a)
+          p
+  runs-report {AlongAsked} {AlongAnswered} it p stands to_errors reading lends along along_asked along_answered =
+      reaches-function {image = image} {readable = readable} {writable = writable} at has_code reads_image Block.report p stands
+        along
+        λ q arrived room now.
+      let (two, reading_q, lends_q, _) = report-arrives it arrived stands.writes to_errors reading lends stands.frame in
+      let bytes_q : (c : ℕ) → q.bytes c ≡ (after_save (view p)).bytes c = λ c. ap (λ (g : ℕ → ℕ). g c) arrived.bytes in
+      let errno_q : q.errno_at ≡ p.errno_at = ap (λ (r : Process). r.errno_at) arrived.same in
+      let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) arrived.same in
+      let pages_q : q.pages ≡ p.pages = ap (λ (r : Process). r.pages) arrived.same in
+      let trace_q : (asked q report_row it).trace ≡ (asked p report_row it).trace =
+          ap (λ (r : Process). (asked r report_row it).trace) arrived.same in
+      report-asks arrived.agrees room now it arrived.is_bound two reading_q lends_q
+        (ProcRuns.arrives (report-hears {Along = AlongAsked} {q = q} it arrived.agrees room lends_q
+          (subst AlongAsked (sym (ap (λ (r : Process). asked r report_row it) arrived.same)) (along_asked q.registers q.bytes))
+          (λ reply registers bytes may answers agrees.
+            let a = answered q report_row it reply registers bytes in
+            let may_p : MayReply report_row (asked p report_row it).trace reply =
+                subst (λ trace. MayReply report_row trace reply) trace_q may in
+            let same : a ≡ answered p report_row it reply registers bytes =
+                ap (λ (r : Process). answered r report_row it reply registers bytes) arrived.same in
+            let filled : answers.filled ≡ q.bytes =
+                filled-nothing reply.received q.bytes answers.filled
+                  (subst (λ fills. filled_in fills reply.received q.bytes ≡ some answers.filled)
+                    (report-fills q.registers q.bytes it reading_q) answers.fills) in
+            let came : Came image nothing_gone (plain readable writable) q q.bytes a = record {
+                  agrees = agrees;
+                  keeps = answers.keeps;
+                  same = record {
+                    is_running = refl;
+                    system = refl;
+                    bound = refl;
+                    errno_at = refl;
+                    frame_room = refl;
+                    pages = λ _ _ _. refl;
+                  };
+                  memory = λ c small stays out.
+                      let here : wrap c ≡ c = omega only small in
+                      let known : (is_described q c ≡ true) × ((c < q.errno_at) ⊎ (q.errno_at + 4 ≤ c)) =
+                          elim stays [
+                            | inl may_write ↦
+                                (writable-described q c
+                                  (subst (λ b. can_write q.pages b ≡ true) here (arrived.agrees.writes c may_write).0),
+                                 arrived.agrees.errno_apart c may_write)
+                            | inr (may_read, apart) ↦
+                                (readable-described q c
+                                  (subst (λ b. can_read q.pages b ≡ true) here (arrived.agrees.reads c may_read).0),
+                                 apart)
+                          ] in
+                      answers.memory c known.0 out
+                      ∙ with-errno-outside q.errno_at answers.errno answers.filled c known.1
+                      ∙ ap (λ (g : ℕ → ℕ). g c) filled;
+                } in
+            let number : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =
+                four-bytes q.errno_at answers.errno bytes (λ k early.
+                  answers.memory (q.errno_at + k) (errno-described q k early)
+                    (rw (arrived.sp, frame_q, errno_q) (stands.errno_outside k early))
+                  ∙ stored-at 4 q.errno_at answers.errno k answers.filled early) in
+            let heard : HasHeard it p reply = record {
+                  may = may_p;
+                  is_its_reply = answers.is_its_reply;
+                  received_fit = answers.received_fit;
+                  result_fits = ap (fits i64) answers.result ∙ long-fits (registers.x 0) answers.errno;
+                } in
+            ProcRuns.arrives (inl (reply, heard, weaken-runs
+              (λ f resumed.
+                let x0 = registers.x 0 in
+                let result : from_bits i64 (word_from f) ≡ reply.result =
+                    cond-split (eqb (x0 % 2 ^ 64) (2 ^ 64 - 1))
+                      (λ failed.
+                        ap (from_bits i64) (resumed.says.1 ((eqb-eq-true_iff _ _).0 failed) ∙ ap minus_errno number)
+                        ∙ long-failed x0 answers.errno failed)
+                      (λ passed.
+                        ap (from_bits i64) (resumed.says.0 ((eqb-eq-false_iff _ _).0 passed))
+                        ∙ long-passed x0 answers.errno passed)
+                    ∙ sym answers.result in
+                (record {
+                  reply = reply;
+                  may = may_p;
+                  is_its_reply = answers.is_its_reply;
+                  agrees = resumed.agrees;
+                  same = resumed.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) same;
+                  resumes = resumed.resumes reply.result result;
+                  sp = resumed.sp;
+                  bytes = λ c small stays out.
+                      resumed.bytes c small stays out
+                      ∙ bytes_q c
+                      ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only out);
+                }, refl))
+              (finishes {image = image} {at = at} {Along = AlongAnswered reply} Block.report refl p q a has_code
+                reads_image stands stands.reads stands.writes arrived came
+                (subst (λ (pages : Pages). Writable pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room))
+                  (sym pages_q) stands.frame)
+                (λ c _ _. bytes_q c)
+                (λ last_registers last_bytes.
+                  subst (AlongAnswered reply) (sym (ap (λ (r : Process). running_with r last_registers last_bytes) same))
+                    (along_answered reply heard last_registers last_bytes))))))
+          (λ heeds. ProcRuns.arrives (inr (record {
+            heeds = ap (λ (r : Process). r.ignores_broken_pipes) (sym arrived.same) ∙ heeds;
+            same = ap (λ (r : Process). with_activity (asked r report_row it) (Activity.signalled 13)) arrived.same;
+          })))))

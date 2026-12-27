@@ -1,0 +1,98 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A panic's message. The runtime lists its address and size in 16 bytes at `rsi`, as Linux's `writev` takes them, and the
+-- block reads both from there for `write`. What the function then reads is the message that the list names.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use Reading, argument, bytes_at, nothing_read, read_all
+from MacosProcess.Process use
+    AllReadable, AllWritable, Callee, CanLend, Process, Writable, report_reading, report_row
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Request use Arrived, IsApart, arrived-room
+from Rattle.macos_hosted.specs.Lemmas.Steps use HasRoom, view
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from RattleCallTable.Linux.External.Signature use items
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use overlap, range
+from native.Bool use eqb
+from RattleLanguage.Options use any
+from RattleLinux.Translation use may_lend
+from std.Bool use Bool, cond, false, not, true
+from std.List use ◌++◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The message's bytes, in memories that agree there.
+pub same-bytes : (size address : ℕ) (b c : Bytes) → address + size ≤ 2 ^ 47
+    → ((a : ℕ) → address ≤ a → a < address + size → b a ≡ c a)
+    → bytes_at size address b ≡ bytes_at size address c
+unfolding bytes_at
+same-bytes zero address b c _ _ = refl
+same-bytes (suc size) address b c low same =
+    let next : wrap (address + 1) ≡ address + 1 = omega low in
+    let more = same-bytes size (address + 1) b c (omega low) (λ a above below. same a (omega above) (omega below)) in
+    rw (same address omega omega, next, more) refl
+
+-- A report's reading looks at two arguments and the message, if MIR can lend one like it.
+pub lent-reading : (f g : (index : ℕ) → ℕ) (b c : Bytes) → f 1 ≡ g 1 → f 2 ≡ g 2
+    → bytes_at (g 2 * 1) (g 1) b ≡ bytes_at (g 2 * 1) (g 1) c
+    → (lent : Bool) → may_lend (items 2 1) (g 1) (g 2 * 1) ≡ lent
+    → read_all 1 report_row.kinds f b nothing_read ≡ read_all 1 report_row.kinds g c nothing_read
+unfolding read_all
+lent-reading f g b c first second same false lent = rw (first, second, lent) refl
+lent-reading f g b c first second same true lent = rw (first, second, lent, same) refl
+
+pub same-reading : (f g : (index : ℕ) → ℕ) (b c : Bytes) → f 1 ≡ g 1 → f 2 ≡ g 2
+    → bytes_at (g 2 * 1) (g 1) b ≡ bytes_at (g 2 * 1) (g 1) c
+    → read_all 1 report_row.kinds f b nothing_read ≡ read_all 1 report_row.kinds g c nothing_read
+same-reading f g b c first second same =
+    lent-reading f g b c first second same (may_lend (items 2 1) (g 1) (g 2 * 1)) refl
+
+-- The registers that `Services.report_transfer` reads a report's arguments from.
+abbrev pub listed : (list : ℕ) → Bytes → Registers → Registers
+listed list bytes s = record s { x = λ n. cond (eqb n 1) (load 8 list bytes) (load 8 (list + 8) bytes) }
+
+-- What the thread lends `write`. Neither the save nor the function's frame, right below it, reaches the message.
+pub record LendsMessage (p : Process) (it : Reading) : Type 0 where
+  pub is_low : reg (listed (rsi p.registers) p.bytes p.registers) 1 + reg (listed (rsi p.registers) p.bytes p.registers) 2 ≤ 2 ^ 47
+  pub is_apart : IsApart p.registers.sp (reg (listed (rsi p.registers) p.bytes p.registers) 1)
+      (reg (listed (rsi p.registers) p.bytes p.registers) 2)
+  pub reads : AllReadable p.pages it.reads
+  pub fills : AllWritable p.pages it.fills
+  pub apart_from_frame :
+      not (any (overlap (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)) (it.reads ++ it.fills)) ≡ true
+
+-- Where the report has come to when it calls `write`: all that `report-asks` in `Host` asks.
+pub report-arrives : {image : Image} {readable writable : ℕ → Bool} {from : ℕ} {callee : Callee} {p q : Process} (it : Reading)
+    → Arrived image readable writable Block.report from callee p q
+    → HasBytes writable p.registers.sp
+    → rdi p.registers % 2 ^ 32 ≡ 2
+    → report_reading (listed (rsi p.registers) p.bytes p.registers) p.bytes ≡ some it
+    → LendsMessage p it
+    → Writable p.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)
+    → (reg q.registers 0 % 2 ^ 32 ≡ 2) × (report_reading q.registers q.bytes ≡ some it) × CanLend q it × HasRoom q
+report-arrives {p = p} {q} it arrived room to_errors reading lends frame =
+    let s = listed (rsi p.registers) p.bytes p.registers in
+    let zeroth : q.registers.x 0 % 2 ^ 64 ≡ rdi p.registers = arrived.arguments 0 omega in
+    let first : reg q.registers 1 ≡ reg s 1 =
+        let is : q.registers.x 1 % 2 ^ 64 ≡ load 8 (rsi p.registers) p.bytes = arrived.arguments 1 omega in omega is in
+    let second : reg q.registers 2 ≡ reg s 2 =
+        let is : q.registers.x 2 % 2 ^ 64 ≡ load 8 (rsi p.registers + 8) p.bytes = arrived.arguments 2 omega in omega is in
+    let one : reg s 2 * 1 ≡ reg s 2 = omega in
+    let message : bytes_at (reg s 2 * 1) (reg s 1) q.bytes ≡ bytes_at (reg s 2 * 1) (reg s 1) p.bytes =
+        same-bytes (reg s 2 * 1) (reg s 1) q.bytes p.bytes (omega (one, lends.is_low))
+          (λ a above below.
+            ap (λ f. f a) arrived.bytes
+            ∙ save-outside (view p) a room.is_deep room.is_low (omega (lends.is_apart, one, above, below))) in
+    (ap (λ v. v % 2 ^ 32) zeroth ∙ to_errors,
+     same-reading (argument none q.registers q.bytes) (argument none s p.bytes) q.bytes p.bytes first second message ∙ reading,
+     (subst (λ r. AllReadable r.pages it.reads) (sym arrived.same) lends.reads,
+      subst (λ r. AllWritable r.pages it.fills) (sym arrived.same) lends.fills,
+      subst (λ r. not (any (overlap (range (q.registers.sp % 2 ^ 64 - r.frame_room) r.frame_room)) (it.reads ++ it.fills)) ≡ true)
+        (sym arrived.same)
+        (subst (λ low. not (any (overlap (range (low - p.frame_room) p.frame_room)) (it.reads ++ it.fills)) ≡ true)
+          (sym arrived.sp) lends.apart_from_frame)),
+     arrived-room arrived frame)

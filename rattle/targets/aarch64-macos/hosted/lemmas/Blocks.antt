@@ -1,0 +1,271 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The runtime's blocks, each from its first word to its last: what a process does with one, and what `Services` says of it.
+
+from Arm64.Execute use Bytes, load
+from Arm64.State use Registers
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use
+    Activity, Callee, Own, Process, Writable, running_with, with_activity, word_from
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Kernel use Answers, HasResult, Resumes, block, size_of
+from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, IsSlotLoad, after_save, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-along, onward
+from Rattle.macos_hosted.specs.Lemmas.Ending use ends-call
+from Rattle.macos_hosted.specs.Lemmas.Errors use Says
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Host use
+    Came, Stays, calls-wait, calls-wait-at-most, calls-wake-all, calls-wake-one, calls-yield
+from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
+from Rattle.macos_hosted.specs.Lemmas.Own use HoldsValue
+from Rattle.macos_hosted.specs.Lemmas.Request use Arrived, IsApart, Ready, arrived-room, request-arrives
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
+from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, rdi, rdx, rsi, slot_of
+from Rattle.runtime.types use Any, kernel-Answer as Answer
+from RattleFunction.Processor use Image, plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Before and after
+
+-- What a block needs of the process at its first word. `own` is the function that its slot names.
+pub record StandsAt (image : Image) (at : Placement) (readable writable : ℕ → Bool) (it : Block) (own : Own) (p : Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) p
+  pub to : ℕ
+  pub laid : BlockLayout image at (slot_of it) (changes_of it) (answer_of it) p.registers.pc to
+  pub decodes : IsSlotLoad (slot_of it)
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  pub is_low : to < 2 ^ 47
+  pub reads : HasBytes readable p.registers.sp
+  pub writes : HasBytes writable p.registers.sp
+  -- The function's frame is below the save, and `errno` isn't in it.
+  pub has_room : 128 + p.frame_room ≤ p.registers.sp % 2 ^ 64
+  pub frame : Writable p.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)
+  pub errno_outside : (k : ℕ) → k < 4
+      → in_frame (p.registers.sp % 2 ^ 64 - 128) p.frame_room (p.errno_at + k) ≡ false
+  pub is_ready : Ready it readable p.registers
+  pub reaches : Reaches image at p.bound (slot_of it) own
+  pub reaches_error : Reaches image at p.bound 0 Own.error_address
+
+-- The block is done. `a` is the process where the function has returned, and `expected` the memory that it leaves.
+pub record Resumed (image : Image) (readable writable : ℕ → Bool) (it : Block) (p a : Process) (expected : Bytes) (f : Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) f
+  pub same : f ≡ running_with a f.registers f.bytes
+  -- SP itself. `resumes` says it only modulo 2 ^ 64, and what the claim still needs of SP has to last until then.
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub says : Says (answer_of it) a (word_from f)
+  -- What threads' machine asks of the registers, with the answer that `says` gives.
+  pub resumes : (result : ℤ) → elim (answer_of it) [ Any ↦ Unit | _ ↦ HasResult result f.registers ]
+      → Resumes (block it) p.registers result f.registers
+  pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+      → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+      → f.bytes c ≡ expected c
+
+-- A block keeps every register but RAX and R11.
+kept-numbers : (n : ℕ) → cond (eqb n 0 || eqb n 11) false true ≡ true → (eqb n 0 ≡ false) × (eqb n 11 ≡ false)
+kept-numbers n = go (eqb n 0) (eqb n 11)
+  where
+    go : (zero eleven : Bool) → cond (zero || eleven) false true ≡ true → (zero ≡ false) × (eleven ≡ false)
+    go false false _ = (refl, refl)
+    go true _ kept = absurd (false≢true kept)
+    go false true kept = absurd (false≢true kept)
+
+-- The word that a wait compares, where the function finds its arguments in these registers.
+word-holds : (q : Process) (address expected : ℕ)
+    → q.registers.x 0 % 2 ^ 64 ≡ address
+    → q.registers.x 1 % 2 ^ 64 ≡ expected
+    → q.registers.x 2 % 2 ^ 64 ≡ 4
+    → HoldsValue q
+    → load 4 address q.bytes ≡ expected % 2 ^ 32
+word-holds q address expected at is four holds =
+    let size = q.registers.x 2 % 2 ^ 64 in
+    subst (λ n. load n address q.bytes ≡ expected % 2 ^ (8 * n)) four
+      (subst (λ e. load size address q.bytes ≡ e % 2 ^ (8 * size)) is
+        (subst (λ a. load size a q.bytes ≡ q.registers.x 1 % 2 ^ 64 % 2 ^ (8 * size)) at holds))
+
+-- ## From the return to the end
+
+abbrev pub comes_back : Block → Bool
+comes_back Block.exit = false
+comes_back _ = true
+
+-- The clause for `exit` stands before the one for all others, so `Answers` computes only for a block that is known.
+answers-of : {before after : Registers} {result : ℤ} (it : Block)
+    → comes_back it ≡ true
+    → (after.pc ≡ before.pc + size_of (block it)) × elim (answer_of it) [ Any ↦ Unit | _ ↦ HasResult result after ]
+    → Answers (block it) before result after
+answers-of Block.map _ says = says
+answers-of Block.unmap _ says = says
+answers-of Block.wait _ says = says
+answers-of Block.wait_at_most _ says = says
+answers-of Block.wake_one _ says = says
+answers-of Block.wake_all _ says = says
+answers-of (Block.yield _) _ says = says
+answers-of Block.limit _ says = says
+answers-of Block.ignore _ says = says
+answers-of Block.report _ says = says
+answers-of Block.exit comes _ = absurd (false≢true comes)
+
+-- The function may have taken rights from the thread, so `readable` and `writable` are those it has from here on.
+pub finishes : {image : Image} {at : Placement} {before_reads before_writes readable writable : ℕ → Bool}
+    {Along : Process → Type 0} {gone : ℕ → Bool} {expected : Bytes} (it : Block) (comes : comes_back it ≡ true) {own : Own}
+    (p q a : Process)
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → StandsAt image at before_reads before_writes it own p
+    → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
+    → Arrived image before_reads before_writes it p.registers.pc (Callee.own own) p q
+    → Came image gone (plain readable writable) q expected a
+    → Writable a.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)
+    → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
+        → expected c ≡ (after_save (view p)).bytes c)
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+    → ProcRuns Along (Resumed image readable writable it p a expected) a
+finishes it comes p q a has_code reads_image stands reads writes arrived came frame saved along =
+    let laid = stands.laid in
+    weaken-runs
+      (λ f ended. record {
+        agrees = ended.agrees;
+        same = ended.same;
+        sp = ended.sp;
+        says = ended.says;
+        resumes = λ result has. record {
+          answers =
+              answers-of {before = p.registers} {after = f.registers} {result = result} it comes (ended.is_at ∙ laid.ends, has);
+          keeps_others = λ n small kept.
+              let (not0, not11) = kept-numbers n kept in
+              ended.registers n small not0 not11;
+          keeps_stack = ap (λ (s : ℕ). s % 2 ^ 64) ended.sp ∙ omega only;
+        };
+        bytes = ended.bytes;
+      })
+      (ends-call (answer_of it) p q a has_code reads_image laid stands.is_aligned stands.is_low reads writes
+        stands.reaches_error stands.errno_outside arrived came frame saved along)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (at : Placement)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- ## Up to the function
+
+  pub reaches-function : {P : Process → Type 0} (it : Block) {own : Own} (p : Process)
+      → StandsAt image at readable writable it own p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ((q : Process) → Arrived image readable writable it p.registers.pc (Callee.own own) p q → HasRoom q → Along q
+          → ProcRuns Along P q)
+      → ProcRuns Along P p
+  reaches-function it {own} p stands along rest =
+      request-arrives {image = image} {readable = readable} {writable = writable} {at = at} it stands.reaches.function
+        (Callee.own own) p stands.agrees has_code reads_image stands.laid stands.decodes refl stands.is_aligned
+        (omega only (stands.laid.ends, stands.is_low)) stands.writes stands.is_ready stands.reaches.holds stands.reaches.is_bound
+        along
+        λ q arrived. rest q arrived (arrived-room arrived stands.frame)
+          (subst Along (sym arrived.same) (along q.registers q.bytes))
+
+  -- ## The blocks whose function changes only the thread
+
+  -- `f` is then as `p` was, but for its registers and for the stack that the block used.
+  pub record Passed (it : Block) (p f : Process) : Type 0 where
+    pub agrees : Agrees image (plain readable writable) f
+    pub same : f ≡ running_with p f.registers f.bytes
+    pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+    pub resumes : (result : ℤ) → elim (answer_of it) [ Any ↦ Unit | _ ↦ HasResult result f.registers ]
+        → Resumes (block it) p.registers result f.registers
+    pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) p.errno_at c
+        → (c < p.registers.sp % 2 ^ 64 - 128 - p.frame_room) ⊎ (p.registers.sp % 2 ^ 64 ≤ c)
+        → f.bytes c ≡ p.bytes c
+
+  passes : (it : Block) (comes : comes_back it ≡ true) {own : Own} (p q a : Process)
+      → StandsAt image at readable writable it own p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → Arrived image readable writable it p.registers.pc (Callee.own own) p q
+      → a ≡ running_with q a.registers a.bytes
+      → Came image nothing_gone (plain readable writable) q q.bytes a
+      → ProcRuns Along (Passed it p) a
+  passes it comes p q a stands along arrived done came =
+      let same : a ≡ running_with p a.registers a.bytes =
+          onward {p = p} {q = q} {last = a} arrived.same done in
+      let pages : a.pages ≡ p.pages = ap (λ (r : Process). r.pages) same in
+      weaken-runs
+        (λ f resumed. record {
+          agrees = resumed.agrees;
+          same = onward {p = p} {q = a} {last = f} same resumed.same;
+          sp = resumed.sp;
+          resumes = resumed.resumes;
+          bytes = λ c small stays apart.
+              resumed.bytes c small stays apart
+              ∙ ap (λ (g : ℕ → ℕ). g c) arrived.bytes
+              ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only apart);
+        })
+        (finishes it comes p q a has_code reads_image stands stands.reads stands.writes arrived came
+          (subst (λ now. Writable now (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)) (sym pages)
+            stands.frame)
+          (λ c _ _. ap (λ (g : ℕ → ℕ). g c) arrived.bytes)
+            (carry-along {Along = Along} {p = p} {q = a} same along))
+
+  pub runs-wake-one : (p : Process) → StandsAt image at readable writable Block.wake_one Own.wake_one p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (Passed Block.wake_one p) p
+  runs-wake-one p stands along =
+      reaches-function Block.wake_one p stands along λ q arrived room now.
+        calls-wake-one arrived.agrees room now arrived.is_bound λ a done came.
+          passes Block.wake_one refl p q a stands along arrived done.1 came
+
+  pub runs-wake-all : (p : Process) → StandsAt image at readable writable Block.wake_all Own.wake_all p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (Passed Block.wake_all p) p
+  runs-wake-all p stands along =
+      reaches-function Block.wake_all p stands along λ q arrived room now.
+        calls-wake-all arrived.agrees room now arrived.is_bound λ a done came.
+          passes Block.wake_all refl p q a stands along arrived done.1 came
+
+  pub runs-yield : (answer : Answer) (p : Process) → StandsAt image at readable writable (Block.yield answer) Own.yield p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (Passed (Block.yield answer) p) p
+  runs-yield answer p stands along =
+      reaches-function (Block.yield answer) p stands along λ q arrived room now.
+        calls-yield arrived.agrees room now arrived.is_bound λ a done came.
+          passes (Block.yield answer) refl p q a stands along arrived done.1 came
+
+  pub runs-wait-at-most : (p : Process) → StandsAt image at readable writable Block.wait_at_most Own.wait_at_most p
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (Passed Block.wait_at_most p) p
+  runs-wait-at-most p stands along =
+      reaches-function Block.wait_at_most p stands along λ q arrived room now.
+        calls-wait-at-most arrived.agrees room now arrived.is_bound λ a done came.
+          passes Block.wait_at_most refl p q a stands along arrived done.1 came
+
+  -- A wait on a word that holds the value never ends, since no other thread can change it.
+  pub record Sleeps (p f : Process) : Type 0 where
+    pub holds : load 4 (rdi p.registers) p.bytes ≡ rsi p.registers % 2 ^ 32
+    pub same : f ≡ with_activity (running_with p f.registers f.bytes) Activity.stuck
+    pub bytes : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 128) ⊎ (p.registers.sp % 2 ^ 64 ≤ c) → f.bytes c ≡ p.bytes c
+
+  pub runs-wait : (p : Process) → StandsAt image at readable writable Block.wait Own.wait p
+      → rdx p.registers ≡ 4
+      → IsApart p.registers.sp (rdi p.registers) 4
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → ProcRuns Along (λ f. Passed Block.wait p f ⊎ Sleeps p f) p
+  runs-wait p stands is_four apart along =
+      reaches-function Block.wait p stands along λ q arrived room now.
+        let as_before : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 128) ⊎ (p.registers.sp % 2 ^ 64 ≤ c) → q.bytes c ≡ p.bytes c =
+            λ c out.
+              ap (λ (g : ℕ → ℕ). g c) arrived.bytes
+              ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low out in
+        calls-wait arrived.agrees room now arrived.is_bound
+          (λ a done came. weaken-runs (λ _. inl) (passes Block.wait refl p q a stands along arrived done.1 came))
+          (λ holds. ProcRuns.arrives (inr (record {
+            holds =
+                sym (load4-same (rdi p.registers) q.bytes p.bytes (λ c above below. as_before c (omega only (apart, above, below))))
+                ∙ word-holds q (rdi p.registers) (rsi p.registers) (arrived.arguments 0 omega) (arrived.arguments 1 omega)
+                    (arrived.arguments 2 omega ∙ is_four) holds;
+            same = ap (λ (r : Process). with_activity r Activity.stuck) arrived.same;
+            bytes = as_before;
+          })))

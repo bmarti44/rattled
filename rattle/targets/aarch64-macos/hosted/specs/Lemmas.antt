@@ -16,6 +16,7 @@ pub mod Calling
 pub mod Far
 pub mod Fragments
 pub mod Request
+pub mod Report
 pub mod Words
 pub mod Routine
 pub mod Table
@@ -30,6 +31,11 @@ pub mod Room
 pub mod Carry
 pub mod Reply
 pub mod Asking
+pub mod Errors
 pub mod Finding
 pub mod Unblocking
 pub mod Starting
+pub mod Ending
+pub mod Blocks
+pub mod Paging
+pub mod Telling
