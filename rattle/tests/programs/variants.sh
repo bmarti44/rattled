@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its table
 # limits, `dyn`s whose impls disagree, the variants of `digits`, and what ARM64 refuses. All programs that there are
-# get checked, share the library's outputs, and more of them run at once on a large machine.
+# get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -33,6 +33,9 @@ done
 edited=()
 theorem_options=()
 verdict_options=()
+# A verdict for ARM64 Linux refuses threads and some system calls, but only once it has checked every proof. With this it
+# checks them all the same and makes no executable.
+[ "$(uname -m)" != aarch64 ] || verdict_options=(--mir)
 
 # Each crate's one dependency besides the library's crates.
 declare -A depends_on=(
@@ -400,6 +403,7 @@ copies() (
 )
 
 check_cp() {
+    verdict_options=() # since `copies` runs it
     edit cp/src/main.rt '4096' '2048'
     proves cp 'a smaller buffer'
 
@@ -1168,14 +1172,13 @@ check_hello() {
     proves hello 'deferring a closure'
 
     if [ "$(uname -m)" = aarch64 ]; then
-        # The build that ARM64 Linux's theorem about a process is for.
-        verdict_options=(--baseline)
-        proves hello 'going without the optimizer'
-        grep -q 'this is no verdict' "$work/errors"
+        verdict_options=()
+        proves hello 'a verdict about the executable'
+        if grep 'this is no verdict' "$work/errors"; then return 1; fi
 
         edit $source 'let text' 'drop(std::thread::spawn(|| {})); let text'
         fails hello 'starting a thread there' "starts a thread, which a verdict for this target doesn't allow"
-        verdict_options=()
+        verdict_options=(--mir)
     fi
 }
 

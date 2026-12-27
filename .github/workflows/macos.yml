@@ -207,7 +207,7 @@ jobs:
           path: rattle/build
       - run: chmod +x rattle/build/rattle
       - name: Ask for a verdict about a program for macOS, and for some that it has to refuse
-        run: rattle/tests/verdict/macos.sh
+        run: rattle/tests/verdict/target.sh
 
   run-proved:
     needs: prove

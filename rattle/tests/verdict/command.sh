@@ -6,16 +6,12 @@
 # refuse. It needs the network and an hour.
 
 set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+[ "$(uname -m)" != aarch64 ] || exec "$here/target.sh"
 # shellcheck source=common.sh
-source "$(dirname "$(realpath "$0")")/common.sh"
+source "$here/common.sh"
 
 package=tests/prover/axioms/classical # a small program whose proof uses three axioms
-
-# A compiler for ARM64 Linux gives none.
-if [ "$(uname -m)" = aarch64 ]; then
-  refused "the compiler is for aarch64-linux, where this gives no verdict yet" ""
-  exit
-fi
 
 # The program's own verdict, after which the executable is there and runs.
 passes() {

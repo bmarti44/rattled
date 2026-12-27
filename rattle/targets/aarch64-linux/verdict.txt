@@ -1,0 +1,32 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+What ../../verdict.sh has to know of this target, and what only a verdict for it says. These words are trusted, as the
+script's own are.
+
+The bytes at this place of an executable name its processor:
+file: 18 b700
+
+Bazel's options for it:
+options: --define=target=aarch64-linux
+
+What the program runs on:
+processor: a 64-bit ARM processor with FEAT_LSE and FEAT_FlagM, and Linux with pages of 4 KiB
+system: Linux
+
+Whether a program with a verdict may start others:
+starts programs: no
+
+What the page says besides:
+page: assumed of the machine and of the build, which no proof shows (docs/THREAT_MODEL_DETAILS.md has more on it):
+page:   The processor does what our model of ARM64 says. Linux runs the file as it was written, and nobody changes it meanwhile.
+page:   Each system call does what our model of a Linux process and our table of ARM64's calls say, and no filter changes one.
+page:   Linux gives no address from 2^48 on. It has memory for its own tables in the middle of a call, and behind each page of
+page:   a buffer that the program may use. It finishes its own work, and doesn't suspend the program for ever.
+page:   No debugger or other process changes the program, and it opens no special file such as /proc/self/mem.
+page:   The compiler's driver, `rattle`, wrote out unchanged the file that its proved parts made. No proof covers that step
+page:   in a compiler for ARM64 Linux.
+page: nothing is promised of a start without room for the stack, on a kernel with addresses of only 39 bits and a very large
+page:   limit of the stack, or none; with many terabytes in `stack_guard_gap` or `vm.mmap_min_addr`; or on Linux older than
+page:   6.11, if the program has a constant that is aligned to more than a page.
+page: less than for x86-64 Linux: nothing here says that a new file never gets the number of one that is still open.

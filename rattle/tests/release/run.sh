@@ -40,13 +40,11 @@ refuses() {
   fi
 }
 
-# proved NAME: what it says of a program that it proved. On ARM64 the compiler notes two things first.
-library="note: this target has no optimizing generator yet, so only the library's intermediate code is optimized"
+# proved NAME: what it says of a program that it proved. On ARM64 the compiler notes one thing first.
 all="note: this target has no optimizing generator yet, so \`-O3\` optimizes only the intermediate code"
 proved() {
   if [ "$(uname -m)" = aarch64 ]; then
-    echo "note: this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked"
-    echo "${2:-$library}"
+    echo "note: the baseline generator compiled this program, and no optimization ran"
   fi
   echo "rattle-run: proved that each function of $1 is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts."
 }
@@ -103,9 +101,14 @@ if [ "$status $said" != "132 panicked at |on purpose" ] || [ "$(head -n -2 err)"
   fails "panics.rs: status $status"
 fi
 
-# An optimized program does the same, with and without a proof.
-runs 0 "two words" "$(proved cat "$all")" rattle-run -O3 programs/cat <<< "two words"
-if [ "$(uname -m)" = aarch64 ]; then optimized="$all"$'\n'$note; else optimized=$note; fi
+# An optimized program does the same, with and without a proof. On ARM64 no proof covers an optimized one.
+if [ "$(uname -m)" = aarch64 ]; then
+  refuses "on this target a verdict goes only with the baseline generator" rattle-run -O3 programs/cat
+  optimized="$all"$'\n'$note
+else
+  runs 0 "two words" "$(proved cat)" rattle-run -O3 programs/cat <<< "two words"
+  optimized=$note
+fi
 runs 0 hello "$optimized" rattle-run --unproved -O3 hello.rt
 
 # It can try some of the functions, and says what their clauses mean.

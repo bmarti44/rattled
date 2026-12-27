@@ -25,7 +25,6 @@ use cli::{disk, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
 use encoding::{Encode, SharedBytes};
-use executable_file::IS_LINKERS;
 use known_logic::{Files, KnownLogic, Lacks};
 use limits::{CompilationConfig, DEFAULT_STACK_BYTES, DEFAULT_TABLE_SPACE_BYTES};
 use link_versions::Versions;
@@ -538,7 +537,7 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
 pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    if !IS_LINKERS && !arguments.writes_mir {
+    if plain::IS_ONLY && !arguments.writes_mir {
         plain::check_level(arguments)?;
     }
     let (prover, known) = start(arguments)?;
@@ -632,7 +631,7 @@ pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(),
     let described = prover
         .describe_axioms(verdict.axioms())
         .map_err(without_sources)?;
-    note_target()?;
+    note_foreign()?;
     note_limits(verdict.limits())?;
     note_space(arguments.runtime())?;
     crate::hosted::write_executable(arguments, &verdict, ids, &described, pool)
@@ -658,6 +657,18 @@ fn note_target() -> Result<(), String> {
     }
     disk::note(
         "this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked",
+    )
+}
+
+/// A verdict with foreign code is about MIR alone. That counts only where the plain build isn't the one with a theorem.
+#[never_panics]
+#[unconfined]
+fn note_foreign() -> Result<(), String> {
+    if !plain::IS_THERE {
+        return note_target();
+    }
+    disk::note(
+        "this is no verdict: on this target a program with foreign code gets none, and only the proofs about the program's MIR were checked",
     )
 }
 

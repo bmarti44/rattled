@@ -13,11 +13,14 @@ use plain_executable::Refused;
 /// never runs.
 pub const IS_THERE: bool = !IS_LINKERS || IS_BASELINE;
 
-/// Always where the loader needs another file than the linker's. On ARM64 Linux only `--baseline` asks for it, since this
-/// build refuses every program that starts a thread.
+/// Whether every proved program comes from it: where the loader needs another file than the linker's, and where the
+/// theorem about a whole executable is of this build.
+pub const IS_ONLY: bool = !IS_LINKERS || (IS_BASELINE && runtime::HAS_VERDICT);
+
+/// A compiler for ARM64 Linux that orders loads has no verdict, and makes it only with `--baseline`.
 #[never_panics]
 pub fn is_due(arguments: &Arguments<'_>) -> bool {
-    !IS_LINKERS || (IS_BASELINE && matches!(arguments.level(), Level::Baseline))
+    IS_ONLY || (IS_BASELINE && matches!(arguments.level(), Level::Baseline))
 }
 
 /// Refuses what only an optimized build takes, before anything is proved. No level is the default, which means this

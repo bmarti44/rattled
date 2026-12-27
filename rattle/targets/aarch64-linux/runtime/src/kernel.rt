@@ -6,7 +6,7 @@
 //!
 //! **A program names the calls of x86-64 Linux, and its contracts speak of those.** This file says how
 //! ARM64's kernel gives each one, whose numbers, flags and structures partly differ. The proofs know the words of
-//! each call, but no theorem says yet what Linux does with them. Tests on a real machine check that.
+//! each call, and what Linux does with them is in `targets/os/linux`, which is trusted. Tests on a real machine check that.
 //!
 //! **A call begins with a word that moves SP, which no instruction of a program does.** So a program can't come upon
 //! a call by running into one, and the proofs know a call by its first word. SP is no register of the small
@@ -24,7 +24,7 @@ ghost { use Rattle.runtime.specs.Kernel as spec };
 
 use crate::linux::{SYS_CLONE, SYS_FORK, SYS_OPEN};
 use crate::report;
-use assembler::Assembler;
+use assembler::{Assembler, ORDERS_LOADS};
 use object::Code;
 
 /// Calls that only have another number: x86-64's, and then ARM64's. Both processors take the kernel's generic
@@ -460,8 +460,8 @@ pub const HAS_AVX512: bool = false;
 /// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
 pub const HAS_ASM_FN: bool = false;
 
-/// Whether a theorem can cover a whole executable here.
-pub const HAS_VERDICT: bool = false;
+/// Whether a theorem can cover a whole executable here. Nobody has proved it for a compiler that orders loads.
+pub const HAS_VERDICT: bool = !ORDERS_LOADS;
 
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.

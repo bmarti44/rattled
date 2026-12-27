@@ -72,10 +72,9 @@ proved="rattle-run: proved that each function of midpoint is safe and keeps its 
 in_guide "$proved
 3
 150"
-# On ARM64 the compiler notes two things before that.
+# On ARM64 the compiler notes one thing before that.
 if [ "$(uname -m)" = aarch64 ]; then
-  proved="note: this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked
-note: this target has no optimizing generator yet, so only the library's intermediate code is optimized
+  proved="note: the baseline generator compiled this program, and no optimization ran
 $proved"
 fi
 runs 0 "3

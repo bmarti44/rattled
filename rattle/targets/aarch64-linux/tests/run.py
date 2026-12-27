@@ -12,8 +12,8 @@ GROUP is one of these:
               What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
 
-No program gets a verdict for ARM64. So all but a few programs are built as if none asked for one, which saves days of
-proofs. It changes the rules in this checkout for that. Once Phase 8 gives programs for ARM64 a verdict, that goes.
+All but a few programs are built as if none asked for a verdict, which saves days of proofs. A build with a verdict would
+refuse those that start a thread too. It changes the rules in this checkout for that.
 
 ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
 

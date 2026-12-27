@@ -47,7 +47,7 @@ x86-64 has.
 //examples/ray_tracer/claim:verdict_test
 //examples/ray_tracer/demo:verdict_test
 
-== never run here: it is about what verdict.sh says of a program in another module, and command_test shows that no program gets a verdict
+== never run here: it takes hours, and what it asks of verdict.sh is the same for each target. command_test asks for a verdict here
 //tests/verdict:other_module_test
 
 == they expect x86-64's code of the baseline generator, the assembler, the runtime or the linker

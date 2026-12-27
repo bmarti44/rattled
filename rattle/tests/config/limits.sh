@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, and that ARM64 declines at O3
-# and gets no verdict.
+# and gives a verdict only with the baseline generator.
 
 # Builds and proves programs in each way, at type depths below and above the default. It runs the
 # executables only if its last argument is `run`.
@@ -88,12 +88,15 @@ for depth in 12 160; do
   step $depth theorem theorem "${logic[@]}" --contracts contracts app.rt
   step $depth typing typing "${logic[@]}" theorem
   step $depth verdict proved-baseline.exe "${logic[@]}" --baseline typing 2> notes || { cat notes; exit 1; }
-  # No theorem covers a program for ARM64, and the step has to say so there.
-  said=$(grep -c 'this is no verdict' notes || true)
-  if [ "$(uname -m)" = aarch64 ]; then due=1; else due=0; fi
-  [ $said = $due ] || { echo "$said notes instead of $due say that this is no verdict"; exit 1; }
+  if grep 'this is no verdict' notes; then exit 1; fi
   step $depth verdict proved-dev.exe "${logic[@]}" --no-fallback --bodies bodies typing
-  step $depth verdict proved-o3.exe "${logic[@]}" -O3 --whole-program --bodies bodies typing
+  # ARM64's theorem is only about what the baseline generator makes.
+  if [ "$(uname -m)" = aarch64 ]; then
+    refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" -O3 --whole-program --bodies bodies typing
+    refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" --fuel 1 --bodies bodies typing
+  else
+    step $depth verdict proved-o3.exe "${logic[@]}" -O3 --whole-program --bodies bodies typing
+  fi
 
   step $depth codegen-interface layouts app.rt
   step $other codegen-interface other-layouts app.rt
