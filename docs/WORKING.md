@@ -120,7 +120,11 @@ The main session re-verifies each issue before fixing it. A phase closes when it
 
 ### How a release is made
 
-A release is made from one commit of `main`. Once the workflow Compiler has published that commit's compiler, about 30 minutes after the merge, steps 1 to 4 start side by side. A run that starts earlier builds a quicker compiler of its own, which doesn't count. From step 6 on, each step leads to the next only if it passed. These are the commands for version 0.1.0:
+A release is made from one commit of `main`. Once the workflow Compiler has published that commit's compiler, about 30 minutes after the merge, steps 1 to 4 start side by side. A run that starts earlier builds a quicker compiler of its own, which doesn't count. From step 6 on, each step leads to the next only if it passed.
+
+If the release's commit changes after the build from source, the night or the comparison, that run counts for the new commit only if nothing that it reads has changed. So `tools/ci/compiler-inputs` has to print the same for both commits, and the run's own workflow, scripts and lists have to be the same, and for the night and the comparison `rattle/tests` too. If only the scripts or lists differ, show from the run's logs that its result would be the same, or run it again. The release's text says which run was of another commit. The complete run keeps the rule of step 2, and step 4 always runs on the release's own commit.
+
+These are the commands for version 0.1.0:
 
 1. **The compiler comes from source.** `gh workflow run compiler.yml --repo bmarti44/rattled --ref main --raw-field ref=COMMIT --raw-field start=source` builds it from AnTT's source in about two and a half hours. Its SHA-256 has to be that of the published compiler with the same inputs.
 2. **Everything is tested.** `./dev test` passes on that commit, or on one that differs only in documents, and a whole night of random programs finds nothing new. `tools/ci/get-compiler` ends with the compiler's SHA-256 in each of these runs, and that has to be the one of step 1.
@@ -128,8 +132,8 @@ A release is made from one commit of `main`. Once the workflow Compiler has publ
 4. **The files.** `gh workflow run release.yml --repo bmarti44/rattled --ref main --raw-field version=0.1.0 --raw-field machine=LABEL` packs them on two machines, which have to get the same bytes. It installs them, proves and runs programs without a network, reads each AnTT library of the x86-64 release twice and does upstream's recheck with both kernels. The recheck's second half waits for a machine of our own with 16 processors and 64 GB: once the job `prove` has passed, [`tools/ci/own-machine`](../tools/ci/own-machine) sets one up for that one job. `LABEL` is new and random each time.
 5. **The signature and the draft.** The workflow's last job signs the files, verifies each signature as a user would, and leaves a draft that only we can see. It runs only on `main`, and waits for nothing outside its own run, so a draft doesn't show that steps 1 to 3 passed. A signature can't be taken back: it stays in [a public log](https://docs.sigstore.dev/logging/overview/), but it publishes no file. If that job fails, delete what it left of a draft and start only it again, with `gh run rerun RUN --failed`.
 6. **A look at the draft,** before anyone reviews it:
-   - Steps 1 to 4 are green, and each showed the SHA-256 of step 1. Nothing but this look checks that. Wait for one that is still running. If one is red, or was of another commit or compiler, delete the draft and the run's artifact `release`, which anyone with an account could still download.
-   - `gh run view RUN` has every job green, `draft` too, and its commit is the one of steps 1 to 3, or differs from it only in documents.
+   - Steps 1 to 4 are green, and each showed the SHA-256 of step 1. Nothing but this look checks that. Wait for one that is still running. If one is red, or doesn't count for this commit or compiler, delete the draft and the run's artifact `release`, which anyone with an account could still download.
+   - `gh run view RUN` has every job green, `draft` too, and its commit is the one of steps 1 to 3, but for the exceptions above.
    - `gh release view v0.1.0 --json isDraft,targetCommitish,assets` says that it is a draft of that commit, with six files: the archive, `antt`, `antt-core`, `checked.tar.gz`, `install.sh` and `SHA256SUMS`.
    - `gh release download v0.1.0`, then `sha256sum --check SHA256SUMS` in a new folder. `SHA256SUMS` is the same as in the artifact `sums-2`, which the other packing job made, and the archive's sum is in `install.sh`.
    - The README's `gh attestation verify` accepts each file, and refuses a copy with one byte more. Add `--source-digest COMMIT`.
