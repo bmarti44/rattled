@@ -1,0 +1,132 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What ARM allows, or more. All writes of a run stand in one list, by numbers from 1 on: the order in which they reach
+-- memory. Each thread runs by itself against the whole list. What Arm orders gives lower bounds: an access that Arm has
+-- after write n may not act as if n weren't there. README.md compares each rule with Arm's `cat` file.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from WeakToy.Code use Code, Term, chooses, combines, loads, number, register, stores, value_of
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger a b = cond (leb a b) b a
+
+pub record Write : Type 0 where
+  pub writer : ThreadId
+  pub place : ℕ
+  pub value : ℕ
+
+pub record Writes : Type 0 where
+  pub start : ℕ → ℕ  -- what memory has before the first
+  pub count : ℕ
+  pub numbered : ℕ → Write  -- only those from 1 to `count` count
+
+abbrev pub IsNumber : Writes → ℕ → Type 0
+IsNumber writes n = 1 ≤ n × n ≤ writes.count
+
+-- The write gives the place this value. Number 0 stands for the start.
+abbrev pub Gives : Writes → (n place value : ℕ) → Type 0
+Gives writes n place value =
+    ((n ≡ 0) × (value ≡ writes.start place))
+    ⊎ (IsNumber writes n × ((writes.numbered n).place ≡ place) × ((writes.numbered n).value ≡ value))
+
+pub record Local : Type 0 where
+  pub code : Code
+  pub registers : ℕ → ℕ
+  pub bounds : ℕ → ℕ  -- for each register, a write that its value comes after
+  pub acquired : ℕ  -- every later access comes after this write
+  pub chosen : ℕ  -- every later store does, since a branch or an address depends on it
+  pub latest : ℕ  -- a later release does
+  pub known : ℕ → ℕ  -- for each place, the last write that the thread has read or made there
+  pub handed : ℕ → ℕ  -- for each place, a write that the thread's own last store there depends on
+  pub made : ℕ → Bool  -- which writes it has made
+
+abbrev pub begins_alone : Code → Local
+begins_alone code = record {
+  code = code;
+  registers = λ _. 0;
+  bounds = λ _. 0;
+  acquired = 0;
+  chosen = 0;
+  latest = 0;
+  known = λ _. 0;
+  handed = λ _. 0;
+  made = λ _. false;
+}
+
+abbrev pub bound_of : Term → (bounds : ℕ → ℕ) → ℕ
+bound_of (number _) _ = 0
+bound_of (register r) bounds = bounds r
+bound_of (combines _ a b) bounds = larger (bound_of a bounds) (bound_of b bounds)
+
+abbrev pub is_own : Writes → ThreadId → (n : ℕ) → Bool
+is_own writes id n = not (eqb n 0) && eqb (writes.numbered n).writer id
+
+mod _ (writes : Writes) (id : ThreadId) where
+  -- What a load comes after: all that its thread and its address come after, and the write that it reads. A store of the
+  -- thread's own may still wait in the processor then, so of that one only what it depends on counts.
+  abbrev pub load_bound : Local → (at place n : ℕ) → ℕ
+  load_bound now at place n =
+      larger (larger now.acquired at) (cond (is_own writes id n) (now.handed place) n)
+
+  pub data Moves (now : Local) : Local → Type 0 where
+    loads_from : (acquires : Bool) (into : ℕ) (place : Term) (rest : Code) (n value : ℕ)
+        → now.code ≡ loads acquires into place rest
+        → let at = value_of place now.registers in
+          let after = bound_of place now.bounds in
+          Gives writes n at value
+          → ((m : ℕ)
+              → n < m
+              → m ≤ larger (larger now.acquired after) (now.known at)
+              → IsNumber writes m
+              → (writes.numbered m).place ≢ at)
+          → let bound = load_bound now after at n in
+            Moves now (record now {
+              code = rest;
+              registers = assigned now.registers into value;
+              bounds = assigned now.bounds into bound;
+              acquired = cond acquires bound now.acquired;
+              chosen = larger now.chosen after;
+              latest = larger now.latest bound;
+              known = assigned now.known at (larger (now.known at) n);
+            })
+    stores_as : (releases : Bool) (place value : Term) (rest : Code) (n : ℕ)
+        → now.code ≡ stores releases place value rest
+        → let at = value_of place now.registers in
+          let after = larger (bound_of place now.bounds) (bound_of value now.bounds) in
+          IsNumber writes n
+          → writes.numbered n ≡ record { writer = id; place = at; value = value_of value now.registers }
+          → now.acquired < n
+          → now.chosen < n
+          → after < n
+          → now.known at < n
+          → (releases ≡ true → now.latest < n)
+          → Moves now (record now {
+              code = rest;
+              chosen = larger now.chosen (bound_of place now.bounds);
+              latest = larger now.latest n;
+              known = assigned now.known at n;
+              handed = assigned now.handed at after;
+              made = λ m. cond (eqb m n) true (now.made m);
+            })
+    chooses_by : (test : Term) (if_zero otherwise : Code)
+        → now.code ≡ chooses test if_zero otherwise
+        → Moves now (record now {
+            code = cond (eqb (value_of test now.registers) 0) if_zero otherwise;
+            chosen = larger now.chosen (bound_of test now.bounds);
+          })
+
+  pub data Runs (start : Local) : Local → Type 0 where
+    begun : Runs start start
+    further : {now next : Local} → Runs start now → Moves now next → Runs start next
+
+-- A run of all threads: each by itself, and together they make all writes.
+pub record WeakRun (writes : Writes) (codes : ThreadId → Code) (last : ThreadId → Local) : Type 0 where
+  pub runs : (id : ThreadId) → Runs writes id (begins_alone (codes id)) (last id)
+  pub all_made : (n : ℕ) → IsNumber writes n → (last (writes.numbered n).writer).made n ≡ true

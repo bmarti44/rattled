@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The statement: if no run on the ordered machine has a data race, ARM shows nothing that the ordered machine doesn't.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleMemory.Memory use ThreadId
+from WeakToy.Code use Code, ends
+from WeakToy.Ordered use Clashes, Ordered, Reaches, begins
+from WeakToy.Weak use Local, WeakRun, Writes
+from std.List use []
+from std.Logic use ¬◌
+from std.Path use ◌≡◌
+
+abbrev pub HasNoRace : (start : ℕ → ℕ) (codes : ThreadId → Code) → Type 0
+HasNoRace start codes = (now : Ordered) → Reaches (begins start codes) now → ¬ Clashes now
+
+-- The ordered machine gets to the same codes and registers, with all stores in memory.
+pub record Explains (start : ℕ → ℕ) (codes : ThreadId → Code) (last : ThreadId → Local) : Type 0 where
+  pub seen : Ordered
+  pub is_reached : Reaches (begins start codes) seen
+  pub same_code : (id : ThreadId) → (seen.threads id).code ≡ (last id).code
+  pub same_registers : (id : ThreadId) → (seen.threads id).registers ≡ (last id).registers
+  pub is_drained : (id : ThreadId) → seen.memory.buffers id ≡ []
+
+abbrev pub OrderedExplainsWeak : Type 0
+OrderedExplainsWeak =
+    (writes : Writes) (codes : ThreadId → Code) (limit : ℕ)
+    → ((id : ThreadId) → limit ≤ id → codes id ≡ ends)
+    → HasNoRace writes.start codes
+    → (last : ThreadId → Local)
+    → WeakRun writes codes last
+    → Explains writes.start codes last

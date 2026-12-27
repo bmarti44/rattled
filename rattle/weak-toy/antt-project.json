@@ -1,0 +1,20 @@
+{
+  "name": "WeakToy",
+  "mounts": {
+    "RattleBehavior": "../compiler/backend/refinement/behavior",
+    "RattleDenotation": "../logic/semantics/denotation",
+    "RattleFunction": "../compiler/backend/refinement/function",
+    "RattleIeee": "../logic/semantics/ieee",
+    "RattleInstances": "../compiler/backend/refinement/instances",
+    "RattleIntegers": "../logic/semantics/integers",
+    "RattleLanguage": "../logic/semantics/language",
+    "RattleMachine": "../logic/semantics/machine",
+    "RattleMemory": "../logic/semantics/memory",
+    "RattleTarget": "../targets/chosen",
+    "RattleThreads": "../compiler/backend/refinement/threads",
+    "RattleTrees": "../logic/semantics/trees",
+    "native": "../../antt/lib/native",
+    "std": "../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

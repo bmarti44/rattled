@@ -1,0 +1,103 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The machine that the proof about threads has now: store buffers, in which a plain store may pass older ones.
+
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, IsWithin, Patch, Store, assigned, no_patch, patched, seen_by
+from WeakToy.Code use Code, Term, chooses, loads, stores, value_of
+from native.Bool use eqb
+from std.Bool use Bool, cond, not, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+pub record Thread : Type 0 where
+  pub code : Code
+  pub registers : ℕ → ℕ
+
+pub record Ordered : Type 0 where
+  pub threads : ThreadId → Thread
+  pub memory : Buffered
+
+abbrev pub begins : (start : ℕ → ℕ) (codes : ThreadId → Code) → Ordered
+begins start codes = record {
+  threads = λ id. record { code = codes id; registers = λ _. 0 };
+  memory = record { ram = start; buffers = λ _. [] };
+}
+
+abbrev pub only_at : (place value : ℕ) → Patch
+only_at place value address = cond (eqb address place) (some value) none
+
+abbrev pub with_thread : Ordered → ThreadId → Code → (ℕ → ℕ) → Ordered
+with_thread now id code registers = record now {
+  threads = assigned now.threads id (record { code = code; registers = registers });
+}
+
+abbrev pub with_memory : Ordered → ThreadId → (ram : ℕ → ℕ) → List Store → Ordered
+with_memory now id ram buffer = record now {
+  memory = record { ram = ram; buffers = assigned now.memory.buffers id buffer };
+}
+
+pub data Step (now : Ordered) : Ordered → Type 0 where
+  loads_now : (id : ThreadId) (acquires : Bool) (into : ℕ) (place : Term) (rest : Code)
+      → (now.threads id).code ≡ loads acquires into place rest
+      → let registers = (now.threads id).registers in
+        Step now (with_thread now id rest
+          (assigned registers into (seen_by now.memory id (value_of place registers))))
+  stores_now : (id : ThreadId) (releases : Bool) (place value : Term) (rest : Code)
+      → (now.threads id).code ≡ stores releases place value rest
+      → let registers = (now.threads id).registers in
+        Step now (with_memory (with_thread now id rest registers) id now.memory.ram
+          (now.memory.buffers id
+            ++ [ record { patch = only_at (value_of place registers) (value_of value registers); is_unordered = not releases } ]))
+  chooses_now : (id : ThreadId) (test : Term) (if_zero otherwise : Code)
+      → (now.threads id).code ≡ chooses test if_zero otherwise
+      → let registers = (now.threads id).registers in
+        Step now (with_thread now id (cond (eqb (value_of test registers) 0) if_zero otherwise) registers)
+  -- These two are `flushes` and `flushes_early` of `threads`.
+  flushes : (id : ThreadId) (oldest : Store) (rest : List Store)
+      → now.memory.buffers id ≡ oldest ∷ rest
+      → Step now (with_memory now id (patched oldest.patch now.memory.ram) rest)
+  flushes_early : (id : ThreadId) (older : List Store) (patch : Patch) (newer : List Store) (stays : Bool)
+      → now.memory.buffers id ≡ older ++ record { patch = patch; is_unordered = true } ∷ newer
+      → IsWithin patch (λ address. not (any (λ (it : Store). is_some (it.patch address)) older))
+      → Step now (with_memory now id (patched patch now.memory.ram)
+          (older ++ record { patch = cond stays patch no_patch; is_unordered = true } ∷ newer))
+
+pub data Reaches (start : Ordered) : Ordered → Type 0 where
+  begun : Reaches start start
+  further : {now next : Ordered} → Reaches start now → Step now next → Reaches start next
+
+-- ## Data races
+
+-- The thread is about to access the place, or its store there still waits in its buffer.
+pub data Touches (now : Ordered) (id : ThreadId) (place : ℕ) : (writes is_plain : Bool) → Type 0 where
+  next_load : (acquires : Bool) (into : ℕ) (at : Term) (rest : Code)
+      → (now.threads id).code ≡ loads acquires into at rest
+      → value_of at (now.threads id).registers ≡ place
+      → Touches now id place Bool.false (not acquires)
+  next_store : (releases : Bool) (at value : Term) (rest : Code)
+      → (now.threads id).code ≡ stores releases at value rest
+      → value_of at (now.threads id).registers ≡ place
+      → Touches now id place true (not releases)
+  waiting : (older : List Store) (it : Store) (newer : List Store)
+      → now.memory.buffers id ≡ older ++ it ∷ newer
+      → is_some (it.patch place) ≡ true
+      → Touches now id place true it.is_unordered
+
+-- Two threads touch a place at once, one of them writes it, and one of the two accesses is plain.
+pub record Clashes (now : Ordered) : Type 0 where
+  pub one : ThreadId
+  pub other : ThreadId
+  pub are_two : one ≢ other
+  pub place : ℕ
+  pub writes : Bool
+  pub one_is_plain : Bool
+  pub other_is_plain : Bool
+  pub first : Touches now one place writes one_is_plain
+  pub second : Touches now other place true other_is_plain
+  pub is_plain : (one_is_plain || other_is_plain) ≡ true

@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- An experiment outside every build: does ARM's order explain itself by x86's, for programs without data races?
+
+pub mod Code
+pub mod Ordered
+pub mod Weak
+pub mod Statement

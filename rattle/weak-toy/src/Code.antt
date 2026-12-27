@@ -1,0 +1,23 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The toy's programs: a few threads without loops, whose registers and places hold numbers.
+
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+
+pub data Term : Type 0 where
+  number : ℕ → Term
+  register : ℕ → Term
+  combines : (ℕ → ℕ → ℕ) → Term → Term → Term
+
+abbrev pub value_of : Term → (registers : ℕ → ℕ) → ℕ
+value_of (number n) _ = n
+value_of (register r) registers = registers r
+value_of (combines f a b) registers = f (value_of a registers) (value_of b registers)
+
+pub data Code : Type 0 where
+  ends : Code
+  loads : (acquires : Bool) (into : ℕ) (place : Term) → Code → Code
+  stores : (releases : Bool) (place value : Term) → Code → Code
+  chooses : (test : Term) (if_zero otherwise : Code) → Code
