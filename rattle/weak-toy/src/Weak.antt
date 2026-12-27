@@ -68,59 +68,77 @@ bound_of (combines _ a b) bounds = larger (bound_of a bounds) (bound_of b bounds
 abbrev pub is_own : Writes → ThreadId → (n : ℕ) → Bool
 is_own writes id n = not (eqb n 0) && eqb (writes.numbered n).writer id
 
-mod _ (writes : Writes) (id : ThreadId) where
+mod _ (writes : Writes) (id : ThreadId) (now : Local) where
   -- What a load comes after: all that its thread and its address come after, and the write that it reads. A store of the
   -- thread's own may still wait in the processor then, so of that one only what it depends on counts.
-  abbrev pub load_bound : Local → (at place n : ℕ) → ℕ
-  load_bound now at place n =
-      larger (larger now.acquired at) (cond (is_own writes id n) (now.handed place) n)
+  abbrev pub load_bound : (place : Term) (n : ℕ) → ℕ
+  load_bound place n =
+      larger (larger now.acquired (bound_of place now.bounds))
+        (cond (is_own writes id n) (now.handed (value_of place now.registers)) n)
 
+  -- What a store depends on.
+  abbrev pub store_bound : (place value : Term) → ℕ
+  store_bound place value = larger (bound_of place now.bounds) (bound_of value now.bounds)
+
+  abbrev pub after_load : (acquires : Bool) (into : ℕ) (place : Term) (rest : Code) (n value : ℕ) → Local
+  after_load acquires into place rest n value = record now {
+    code = rest;
+    registers = assigned now.registers into value;
+    bounds = assigned now.bounds into (load_bound place n);
+    acquired = cond acquires (load_bound place n) now.acquired;
+    chosen = larger now.chosen (bound_of place now.bounds);
+    latest = larger now.latest (load_bound place n);
+    known = assigned now.known (value_of place now.registers) (larger (now.known (value_of place now.registers)) n);
+  }
+
+  abbrev pub after_store : (place value : Term) (rest : Code) (n : ℕ) → Local
+  after_store place value rest n = record now {
+    code = rest;
+    chosen = larger now.chosen (bound_of place now.bounds);
+    latest = larger now.latest n;
+    known = assigned now.known (value_of place now.registers) n;
+    handed = assigned now.handed (value_of place now.registers) (store_bound place value);
+    made = λ m. cond (eqb m n) true (now.made m);
+  }
+
+  abbrev pub after_choice : (test : Term) (if_zero otherwise : Code) → Local
+  after_choice test if_zero otherwise = record now {
+    code = cond (eqb (value_of test now.registers) 0) if_zero otherwise;
+    chosen = larger now.chosen (bound_of test now.bounds);
+  }
+
+  pub record MayRead (place : Term) (n value : ℕ) : Type 0 where
+    pub gives : Gives writes n (value_of place now.registers) value
+    pub is_newest : (m : ℕ)
+        → n < m
+        → m ≤ larger (larger now.acquired (bound_of place now.bounds)) (now.known (value_of place now.registers))
+        → IsNumber writes m
+        → (writes.numbered m).place ≢ value_of place now.registers
+
+  pub record MayMake (releases : Bool) (place value : Term) (n : ℕ) : Type 0 where
+    pub is_number : IsNumber writes n
+    pub is_write :
+        writes.numbered n
+        ≡ record { writer = id; place = value_of place now.registers; value = value_of value now.registers }
+    pub after_acquired : now.acquired < n
+    pub after_chosen : now.chosen < n
+    pub after_bound : store_bound place value < n
+    pub after_known : now.known (value_of place now.registers) < n
+    pub after_latest : releases ≡ true → now.latest < n
+
+mod _ (writes : Writes) (id : ThreadId) where
   pub data Moves (now : Local) : Local → Type 0 where
     loads_from : (acquires : Bool) (into : ℕ) (place : Term) (rest : Code) (n value : ℕ)
         → now.code ≡ loads acquires into place rest
-        → let at = value_of place now.registers in
-          let after = bound_of place now.bounds in
-          Gives writes n at value
-          → ((m : ℕ)
-              → n < m
-              → m ≤ larger (larger now.acquired after) (now.known at)
-              → IsNumber writes m
-              → (writes.numbered m).place ≢ at)
-          → let bound = load_bound now after at n in
-            Moves now (record now {
-              code = rest;
-              registers = assigned now.registers into value;
-              bounds = assigned now.bounds into bound;
-              acquired = cond acquires bound now.acquired;
-              chosen = larger now.chosen after;
-              latest = larger now.latest bound;
-              known = assigned now.known at (larger (now.known at) n);
-            })
+        → MayRead writes id now place n value
+        → Moves now (after_load writes id now acquires into place rest n value)
     stores_as : (releases : Bool) (place value : Term) (rest : Code) (n : ℕ)
         → now.code ≡ stores releases place value rest
-        → let at = value_of place now.registers in
-          let after = larger (bound_of place now.bounds) (bound_of value now.bounds) in
-          IsNumber writes n
-          → writes.numbered n ≡ record { writer = id; place = at; value = value_of value now.registers }
-          → now.acquired < n
-          → now.chosen < n
-          → after < n
-          → now.known at < n
-          → (releases ≡ true → now.latest < n)
-          → Moves now (record now {
-              code = rest;
-              chosen = larger now.chosen (bound_of place now.bounds);
-              latest = larger now.latest n;
-              known = assigned now.known at n;
-              handed = assigned now.handed at after;
-              made = λ m. cond (eqb m n) true (now.made m);
-            })
+        → MayMake writes id now releases place value n
+        → Moves now (after_store writes id now place value rest n)
     chooses_by : (test : Term) (if_zero otherwise : Code)
         → now.code ≡ chooses test if_zero otherwise
-        → Moves now (record now {
-            code = cond (eqb (value_of test now.registers) 0) if_zero otherwise;
-            chosen = larger now.chosen (bound_of test now.bounds);
-          })
+        → Moves now (after_choice writes id now test if_zero otherwise)
 
   pub data Runs (start : Local) : Local → Type 0 where
     begun : Runs start start

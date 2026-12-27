@@ -9,7 +9,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, IsWithin, Patch, Store, assigned, no_patch, patched, seen_by
 from WeakToy.Code use Code, Term, chooses, loads, stores, value_of
 from native.Bool use eqb
-from std.Bool use Bool, cond, not, true, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use none, some
@@ -42,22 +42,36 @@ with_memory now id ram buffer = record now {
   memory = record { ram = ram; buffers = assigned now.memory.buffers id buffer };
 }
 
+mod _ (now : Ordered) (id : ThreadId) where
+  -- What a term is to this thread.
+  abbrev pub term_at : Term → ℕ
+  term_at term = value_of term (now.threads id).registers
+
+  abbrev pub after_load : (into : ℕ) (place : Term) (rest : Code) → Ordered
+  after_load into place rest =
+      with_thread now id rest
+        (assigned (now.threads id).registers into (seen_by now.memory id (term_at place)))
+
+  abbrev pub after_store : (releases : Bool) (place value : Term) (rest : Code) → Ordered
+  after_store releases place value rest =
+      with_memory (with_thread now id rest (now.threads id).registers) id now.memory.ram
+        (now.memory.buffers id
+          ++ [ record { patch = only_at (term_at place) (term_at value); is_unordered = not releases } ])
+
+  abbrev pub after_choice : (test : Term) (if_zero otherwise : Code) → Ordered
+  after_choice test if_zero otherwise =
+      with_thread now id (cond (eqb (term_at test) 0) if_zero otherwise) (now.threads id).registers
+
 pub data Step (now : Ordered) : Ordered → Type 0 where
   loads_now : (id : ThreadId) (acquires : Bool) (into : ℕ) (place : Term) (rest : Code)
       → (now.threads id).code ≡ loads acquires into place rest
-      → let registers = (now.threads id).registers in
-        Step now (with_thread now id rest
-          (assigned registers into (seen_by now.memory id (value_of place registers))))
+      → Step now (after_load now id into place rest)
   stores_now : (id : ThreadId) (releases : Bool) (place value : Term) (rest : Code)
       → (now.threads id).code ≡ stores releases place value rest
-      → let registers = (now.threads id).registers in
-        Step now (with_memory (with_thread now id rest registers) id now.memory.ram
-          (now.memory.buffers id
-            ++ [ record { patch = only_at (value_of place registers) (value_of value registers); is_unordered = not releases } ]))
+      → Step now (after_store now id releases place value rest)
   chooses_now : (id : ThreadId) (test : Term) (if_zero otherwise : Code)
       → (now.threads id).code ≡ chooses test if_zero otherwise
-      → let registers = (now.threads id).registers in
-        Step now (with_thread now id (cond (eqb (value_of test registers) 0) if_zero otherwise) registers)
+      → Step now (after_choice now id test if_zero otherwise)
   -- These two are `flushes` and `flushes_early` of `threads`.
   flushes : (id : ThreadId) (oldest : Store) (rest : List Store)
       → now.memory.buffers id ≡ oldest ∷ rest
@@ -79,7 +93,7 @@ pub data Touches (now : Ordered) (id : ThreadId) (place : ℕ) : (writes is_plai
   next_load : (acquires : Bool) (into : ℕ) (at : Term) (rest : Code)
       → (now.threads id).code ≡ loads acquires into at rest
       → value_of at (now.threads id).registers ≡ place
-      → Touches now id place Bool.false (not acquires)
+      → Touches now id place false (not acquires)
   next_store : (releases : Bool) (at value : Term) (rest : Code)
       → (now.threads id).code ≡ stores releases at value rest
       → value_of at (now.threads id).registers ≡ place

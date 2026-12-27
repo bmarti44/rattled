@@ -9,7 +9,6 @@ from WeakToy.Code use Code, ends
 from WeakToy.Ordered use Clashes, Ordered, Reaches, begins
 from WeakToy.Weak use Local, WeakRun, Writes
 from std.List use []
-from std.Logic use ¬◌
 from std.Path use ◌≡◌
 
 abbrev pub HasNoRace : (start : ℕ → ℕ) (codes : ThreadId → Code) → Type 0
