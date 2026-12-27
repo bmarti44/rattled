@@ -266,6 +266,15 @@ With foreign code, C or Rust may also call the program on several threads, and n
 
 Its compiler has only the baseline generator, so `-O3` optimizes only the intermediate code there, and takes no `--no-fallback` and no `--profile`. As on x86-64, each function is first offered to the faster generators, and for ARM64 these decline every one. That each function then gets the baseline generator's code is tested there and not proved. The machine code of an `asm fn` is x86-64's, so a verdict on a program with one is refused. A build without a verdict runs the function's own body on every target. With `--unchecked`, where nothing checks a division, one by zero stops the program on x86-64 and gives 0 on ARM64.
 
+#### macOS
+
+A program for macOS needs macOS 15 or later and one of Apple's own processors, and checks neither. It asks macOS for everything through functions of `libSystem`, also what the runtime needs, by [one table of pointers](../targets/aarch64-macos/runtime/src/calls.rt) that macOS's loader fills. No theorem is about a whole process there yet, and none covers what these functions do. [The runtime's files](../targets/aarch64-macos/runtime/src/) say which function does the work of which Linux call. Trust also that:
+
+- **No function of `libSystem` takes more than 16 KiB of stack.** They run on a stack that macOS made, not on the program's own, and Apple states no bound. On the first thread the runtime keeps 32 KiB for them, and below that a page that nothing may touch, so one that needs more ends the process.
+- **The first thread's stack is as the loader leaves it,** with all of it mapped down to its limit. The program's stack is a part of that one. If there is too little room, the program says so and ends before `main`.
+
+A program may start threads, as on ARM64 Linux and with the same gap in what is proved. Starting another program goes through `posix_spawn`, so no code of ours runs in the child.
+
 ## What isn't claimed
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.
