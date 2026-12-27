@@ -37,6 +37,10 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 //library/std/tests/system/commands_waits:commands_waits_test
 //targets/aarch64-linux/tests/calls:calls.baseline_test
 //targets/aarch64-linux/tests/calls:calls_test
+//tests/buffer_lists/messages:messages.baseline_test
+//tests/buffer_lists/messages:messages_test
+//tests/buffer_lists/offsets:offsets.baseline_test
+//tests/buffer_lists/offsets:offsets_test
 
 == they set a limit on address space with `ulimit -v`, which macOS doesn't have
 //library/std/tests/threads/left_stacks:left_stacks.baseline_test
@@ -47,6 +51,85 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 == error: `..` can't be a program for macOS: it takes more than 1.75 GiB, or has an item whose alignment is more than 16 KiB
 //tests/alignment:standalone_8_mib_test
 
+== they raise the stack's limit above 64 MiB, which macOS refuses
+//tests/config:deeper_finishes.baseline_test
+//tests/config:deeper_finishes_test
+//tests/config:deeper_fits_the_default.baseline_test
+//tests/config:deeper_fits_the_default_test
+//tests/config:hosted_deeper_finishes.baseline_test
+//tests/config:hosted_deeper_finishes_test
+//tests/config:hosted_deeper_fits_the_default.baseline_test
+//tests/config:hosted_deeper_fits_the_default_test
+//tests/config:hosted_in_main_has_a_huge_limit.baseline_test
+//tests/config:hosted_in_main_has_a_huge_limit_test
+//tests/config:hosted_in_main_has_no_limit.baseline_test
+//tests/config:hosted_in_main_has_no_limit_test
+//tests/config:hosted_in_main_overflows_the_default.baseline_test
+//tests/config:hosted_in_main_overflows_the_default_test
+//tests/config:hosted_in_main_retries_with_less.baseline_test
+//tests/config:hosted_in_main_retries_with_less_test
+//tests/config:hosted_in_main_retries_with_the_default.baseline_test
+//tests/config:hosted_in_main_retries_with_the_default_test
+//tests/config:hosted_in_thread_fits_the_default.baseline_test
+//tests/config:hosted_in_thread_fits_the_default_test
+//tests/config:hosted_in_thread_overflows_the_default.baseline_test
+//tests/config:hosted_in_thread_overflows_the_default_test
+//tests/config:in_main_has_a_huge_limit.baseline_test
+//tests/config:in_main_has_a_huge_limit_test
+//tests/config:in_main_has_no_limit.baseline_test
+//tests/config:in_main_has_no_limit_test
+//tests/config:in_main_overflows_the_default.baseline_test
+//tests/config:in_main_overflows_the_default_test
+//tests/config:in_main_retries_with_less.baseline_test
+//tests/config:in_main_retries_with_less_test
+//tests/config:in_main_retries_with_the_default.baseline_test
+//tests/config:in_main_retries_with_the_default_test
+//tests/config:in_thread_fits_the_default.baseline_test
+//tests/config:in_thread_fits_the_default_test
+//tests/config:in_thread_ignores_a_limit_above_memory.baseline_test
+//tests/config:in_thread_ignores_a_limit_above_memory_test
+//tests/config:in_thread_overflows_the_default.baseline_test
+//tests/config:in_thread_overflows_the_default_test
+//tests/ffi/large_values:large_values.baseline_test
+//tests/ffi/large_values:large_values_test
+
+== never run here: a program with foreign code gets no verdict on macOS
+//tests/ffi/forged:forged.baseline_test
+//tests/ffi/forged:forged_test
+//tests/ffi/rust/handles:handles.baseline_test
+//tests/ffi/rust/handles:handles_test
+//tests/ffi/verdict:verdict.baseline_test
+//tests/ffi/verdict:verdict.o3_crates_test
+//tests/ffi/verdict:verdict.o3_test
+//tests/ffi/verdict:verdict_test
+
+== never run here: it proves `core`, which takes more memory than GitHub's Macs have
+//tests/first_programs/midpoint:midpoint_test
+
+== their C uses functions that only Linux has
+//tests/ffi/environment:cleared.baseline_test
+//tests/ffi/environment:cleared_test
+//tests/ffi/environment:replaced.baseline_test
+//tests/ffi/environment:replaced_test
+//tests/ffi/leap:leap.baseline_test
+//tests/ffi/leap:leap_test
+//tests/ffi/moved_strings:unknown.baseline_test
+//tests/ffi/moved_strings:unknown_test
+
+== it declares variadic functions as Linux allows, and tests/ffi/variadic is the same test for macOS
+//tests/ffi/signatures:signatures.baseline_test
+//tests/ffi/signatures:signatures_test
+
+== they expect that an empty list of buffers can be written, which macOS refuses
+//tests/buffer_lists:buffer_lists.baseline_test
+//tests/buffer_lists:buffer_lists_test
+
+== error: `..` passes a `..` by value to or from foreign code, but C's compilers and Rust's can disagree on where that goes, because of an array without elements in it; pass a pointer to it, or leave that array out
+//tests/ffi/empty_arrays:main.baseline_test
+//tests/ffi/empty_arrays:main_test
+//tests/ffi/empty_arrays:same.baseline_test
+//tests/ffi/empty_arrays:same_test
+
 == they link with the executable that holds the foreign code on Linux, and on macOS a dynamic library does
 //tests/alignment:foreign_16_kib_test
 //tests/alignment:foreign_8_mib_test
@@ -56,6 +139,26 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 == error: foreign code can't call the export `..` by its name on this target, so pass it a pointer to the function
 //tests/alignment:library_16_kib_test
 //tests/alignment:library_8_mib_test
+//tests/ffi/called:called.baseline_test
+//tests/ffi/called:called.o3_crates_test
+//tests/ffi/called:called.o3_test
+//tests/ffi/called:called_test
+//tests/ffi/early:early.baseline_test
+//tests/ffi/early:early_test
+//tests/ffi/endless:endless.baseline_test
+//tests/ffi/endless:endless_test
+//tests/ffi/images:fixed_test
+//tests/ffi/images:shared_test
+//tests/ffi/images:static_movable_test
+//tests/ffi/images:static_test
+//tests/ffi/library:baseline_test
+//tests/ffi/library:c_main_test
+//tests/ffi/library:o3_test
+//tests/ffi/rust/host:host_test
+//tests/ffi/wide_results:wide_results.baseline_test
+//tests/ffi/wide_results:wide_results.o3_crates_test
+//tests/ffi/wide_results:wide_results.o3_test
+//tests/ffi/wide_results:wide_results_test
 
 == it is about x86-64's instructions
 //tests/starting:processor_test

@@ -3,14 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # shell.sh TEST [ARGUMENT...]: runs a test on a Mac for ../../aarch64-linux/tests/run.py. The tests are written for GNU's
-# tools and for a bash with `inherit_errexit`, and Apple's bash is version 3.2. So it takes both from Homebrew. Nothing
-# that Bazel builds uses them.
+# tools and for a newer bash than Apple's, version 3.2. So it takes both from Homebrew. Nothing that Bazel builds uses them.
 
-homebrew=/opt/homebrew
-for tool in coreutils findutils gawk gnu-sed grep; do
-  PATH=$homebrew/opt/$tool/libexec/gnubin:$PATH
-done
-export PATH
-read -r first < "$1"
-[[ $first != '#!/bin/bash' ]] || exec "$homebrew/bin/bash" "$@"
-exec "$@"
+if [ -z "${BASH_ENV:-}" ]; then
+  for tool in coreutils findutils gawk gnu-sed grep; do
+    PATH=/opt/homebrew/opt/$tool/libexec/gnubin:$PATH
+  done
+  export PATH=/opt/homebrew/opt/bash/bin:$PATH BASH_ENV=$0
+  exec "$@"
+fi
+
+# Each script that begins with `#!/bin/bash` reads this file first, since $BASH_ENV names it.
+if [ "${BASH_VERSINFO[0]}" = 3 ] && [ -f "$0" ]; then
+  exec /opt/homebrew/bin/bash "$0" "$@"
+fi

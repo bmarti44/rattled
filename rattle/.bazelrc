@@ -13,5 +13,7 @@ test --test_timeout=600,1800,10800,14400
 common --enable_platform_specific_config
 build:macos --define=target=aarch64-macos --define=library=macos --macos_minimum_os=15.0
 build:macos --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin --host_action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
+# For Apple's <ucontext.h>.
+build:macos --copt=-D_XOPEN_SOURCE --copt=-D_DARWIN_C_SOURCE
 
 try-import %workspace%/user.bazelrc
