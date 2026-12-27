@@ -46,7 +46,7 @@ AnTT has accepted stale files. An inferred axiom or [misleading contract](THREAT
 
 ## Known bugs in the front end
 
-A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs a bug in the front end can let even checked safe code corrupt memory. There `unsafe` code also [can't rely](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) on a safe trait's bound, or on one of `Send` or `Sync`, which the [public inventory](../../docs/KNOWN_PROBLEMS.md) states as the limits `F24` and `F29`.
+A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs a bug in the front end can let even checked safe code corrupt memory. There `unsafe` code also [can't rely](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) on a safe trait's bound, on one of `Send` or `Sync`, or on one that only a constant's own type needs, which the [public inventory](../../docs/KNOWN_PROBLEMS.md) states as the limits `F24`, `F29` and `FE123`.
 
 ## Testing
 

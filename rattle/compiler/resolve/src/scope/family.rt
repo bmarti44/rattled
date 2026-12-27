@@ -93,8 +93,8 @@ impl<'a> Scope<'a> {
 
         let reduced = self.family_type(types, fact.shown(), family, witness, true)?;
 
-        // `traits::check_families` does this for each use that is in a header's table. One that has
-        // given way to its value is kept there only if it is in doubt.
+        // `traits::check_families` asks for the clauses of each use that is in a header's table. One
+        // that has given way to its value leaves a goal too if a clause is in doubt.
         if self.is_body {
             self.require_clauses(types, fact.shown(), family.id(), own)?;
         } else if let Reduced::Expanded(ty) = reduced

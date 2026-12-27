@@ -298,10 +298,11 @@ Its compiler has only the baseline generator, so `-O3` optimizes only the interm
 
 In a build without proofs, the front end alone judges lifetimes and bounds, and which types are `Send` or `Sync`, a future included. That is tested and not proved, so a bug there can let safe code corrupt memory. This is about programs with [checks](REFERENCE.md#a-program-without-proofs). `unchecked = True` or `--unchecked` drops the extra plain Rattle checks and proof-dependent obligations. The Rust dialect keeps its own checks.
 
-The [inventory](../../docs/KNOWN_PROBLEMS.md#the-list) states two limits here, and Rust has both. In each, a library's `unsafe` code that relies on [more than it may](REFERENCE.md#other-rules) can be broken by a caller's safe code:
+The [inventory](../../docs/KNOWN_PROBLEMS.md#the-list) states three limits here, and Rust has each of them. In each, a library's `unsafe` code that relies on [more than it may](REFERENCE.md#other-rules) can be broken by a caller's safe code:
 
 - **A safe trait's bound shows nothing more (`F24`).** An impl can meet it by way of itself, so nobody has shown what the trait's author meant it to say, even if the trait is sealed.
 - **Nor does a bound on `Send` or `Sync` (`F29`).** An impl of one of them can rest on itself too, so such a bound can't even show what another `unsafe trait` promises. A proved program refuses such an impl.
+- **Nor does a constant's own type show a bound that it needs (`FE123`).** Nobody who uses the constant shows it either, so the `unsafe` body of a closure there can't rely on it. Write the bound as a `where` on the impl.
 
 A verdict proves what the `unsafe` code itself does, whatever a bound was meant to say. The front end also wrongly accepts some programs with a bound or a lifetime that it doesn't check. They can get a verdict, which is about the code that runs.
 
