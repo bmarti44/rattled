@@ -74,7 +74,7 @@ rattle-run: proved that each function of midpoint is safe and keeps its contract
 150
 ```
 
-**What you know now:** no `low` and `high` make `midpoint` overflow. The program has no undefined behavior either, whatever it is given. This was proved before it ran, so nothing checks it at run time.
+**What you know now:** no `low` and `high` make `midpoint` overflow. This was proved before it ran, so nothing checks it at run time.
 
 **What you don't:** whether the answer is right. It isn't: the program says that 3 is halfway between 3 and 5.
 
@@ -160,7 +160,7 @@ git commit -m "A first program"
 "$rattle/verdict.sh" //:midpoint
 ```
 
-The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library again and has both kernels check it all. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why.
+The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library's crates again and has both kernels check it all, though the verdict speaks only for what the program reaches of them. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why.
 
 ## Where to go next
 
