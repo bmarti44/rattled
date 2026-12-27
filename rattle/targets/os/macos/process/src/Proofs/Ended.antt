@@ -19,7 +19,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 same_killed : {p q : Process} → p ≡ q → p.killed ≡ q.killed
 same_killed same = ap (λ (it : Process). it.killed) same
 
-own_kills_none : {p after : Process} {which : Own} → OwnStep p which after → after.killed ≡ p.killed
+pub own_kills_none : {p after : Process} {which : Own} → OwnStep p which after → after.killed ≡ p.killed
 own_kills_none (gives_errno _ _ same) = same_killed same
 own_kills_none (maps _ _ _ _ _ _ _ _ _ _ _ _ same) = same_killed same
 own_kills_none (refuses_map _ _ _ _ _ _ _ _ _ same) = same_killed same

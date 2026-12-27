@@ -1,0 +1,49 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Conditions that a computation decides, whatever the system is.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleLanguage.Options use is_some
+from native.Bool use all_below, all_below_of_forall, of_all_below
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst⁻¹, ◌≡◌
+
+pub none-is-some : {A P : Type 0} {a : A} → none ≡ some a → P
+none-is-some never = absurd (false≢true (ap is_some never))
+
+pub same-some : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+same-some {A} {a} same = ap (λ (it : Option A). elim it [ some inside ↦ inside | none ↦ a ]) same
+
+pub decide-test : (test : Bool) → Dec (test ≡ true)
+decide-test true = yes refl
+decide-test false = no false≢true
+
+pub decide-as : {P Q : Type 0} → (P → Q) → (Q → P) → Dec P → Dec Q
+decide-as to _ (yes holds) = yes (to holds)
+decide-as _ from (no fails) = no λ holds. fails (from holds)
+
+pub both : {P Q : Type 0} → Dec P → Dec Q → Dec (P × Q)
+both (yes one) (yes other) = yes (one, other)
+both (yes _) (no fails) = no λ holds. fails holds.1
+both (no fails) _ = no λ holds. fails holds.0
+
+pub either : {P Q : Type 0} → Dec P → Dec Q → Dec (P ⊎ Q)
+either (yes one) _ = yes (inl one)
+either (no _) (yes other) = yes (inr other)
+either (no one) (no other) = no (elim [ inl holds ↦ one holds | inr holds ↦ other holds ])
+
+pub unless : {P : Type 0} (test : Bool) → Dec P → Dec (cond test Unit P)
+unless true _ = yes tt
+unless false decided = decided
+
+pub of-some : {A : Type 0} {P : A → Type 0} (it : Option A) → ((a : A) → Dec (P a))
+    → Dec ((a : A) × (it ≡ some a) × P a)
+of-some none _ = no λ holds. none-is-some holds.1
+of-some {P = P} (some a) decide =
+    decide-as (λ holds. (a, refl, holds)) (λ holds. subst⁻¹ P (same-some holds.1) holds.2) (decide a)
+
+pub below : (count : ℕ) (test : ℕ → Bool) → Dec ((i : ℕ) → i < count → test i ≡ true)
+below count test = decide-as (of_all_below count test) (all_below_of_forall count test) (decide-test (all_below count test))

@@ -1,0 +1,737 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process always has a fair run to go on with, from each state that it can reach. `is_allowed` speaks only of fair
+-- runs, so it says something of every such state.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Bytes, access_of, load, stored, wrap
+from Arm64.State use Registers, reg, with_pc, with_reg
+from MacosProcess.Calls use
+    Answer, Keeps, Reading, answer_of, request_of, result_of, reading_of
+from MacosProcess.Loading use File, Launch, Starts
+from MacosProcess.Process use
+    Activity, Callee, CanFetch, CanLend, Own, OwnStep, Process, Readable, Returns, Step, Strays, Writable,
+    SIGSEGV, call_for, call_in, can_execute, in_pages, is_apart, is_own, is_sure, keeps_rules,
+    may_reach, overflow_word, page_bytes, pages_for, panic_word, reads_errno, report_reading, report_row,
+    touches_system, trap_signals, unmap_pages, with_activity, word_at
+from MacosProcess.Proofs.Bytes use IsBytes, instruction-keeps, nothing-filled, nothing-fits, store-keeps
+use MacosProcess.Proofs.Decide as Decide
+from MacosProcess.Proofs.Decide use both, none-is-some, same-some
+from MacosProcess.Proofs.Ended use own_kills_none
+use MacosProcess.Proofs.Rights as Rights
+from MacosProcess.Runs use CanWait, IsFair, IsNeverKilled, MayWait, Path, Reachable, Run
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use HangingCalls
+from RattleBehavior.Budget use bytes_for
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use all
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use macos_calls, same_name
+from native.Bool use eqb, eqb-eq-false_iff, ltb, ltb-eq-true_iff
+from native.Decide use dec_lt, ℕ_discrete
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## A reply that the world may always give
+
+-- Each function may fail with EPERM, but one whose result is unsigned: that one may give 0. Nothing is received.
+abbrev shown_of : Answer → ℤ
+shown_of Answer.unsigned = pos 0
+shown_of Answer.long = negsuc 0
+shown_of Answer.int = negsuc 0
+
+abbrev word_of : Answer → ℕ
+word_of Answer.unsigned = 0
+word_of Answer.long = 2 ^ 64 - 1
+word_of Answer.int = 2 ^ 64 - 1
+
+shows : (how : Answer) → shown_of how ≡ result_of how (word_of how) 1
+shows Answer.unsigned = refl
+shows Answer.long = refl
+shows Answer.int = refl
+
+abbrev reply_to : Row → SystemRequest → Exchange
+reply_to row request = record { request = request; received = []; result = shown_of (answer_of row.result) }
+
+abbrev may_give : List Event → SystemRequest → Row → Bool
+may_give trace request row = elim (macos_calls row.name) [
+  | some call ↦ call.allows trace (reply_to row request)
+  | none ↦ true
+]
+
+abbrev CanBeAnswered : Row → Type 0
+CanBeAnswered row = (trace : List Event) (request : SystemRequest) → may_give trace request row ≡ true
+
+rows-answered : (trace : List Event) (request : SystemRequest) → all (may_give trace request) rows ≡ true
+rows-answered _ _ = refl
+
+report-answered : CanBeAnswered report_row
+report-answered _ _ = refl
+
+-- What holds of each row holds of a call's.
+called-first : (test : Row → Bool) (first row : Row) (it at : Reading) (keeps : Bool) (others : Option (Row × Reading))
+    → test first ≡ true
+    → (others ≡ some (row, it) → test row ≡ true)
+    → cond keeps (some (first, at)) others ≡ some (row, it)
+    → test row ≡ true
+called-first test _ _ _ _ true _ holds _ found = subst (λ r. test r ≡ true) (ap (λ (p : Row × Reading). p.0) (same-some found)) holds
+called-first _ _ _ _ _ false _ _ later found = later found
+
+called-one : (test : Row → Bool) (first row : Row) (it : Reading) (skips : Bool) (read : Option Reading)
+    (others : Option (Row × Reading))
+    → test first ≡ true
+    → (others ≡ some (row, it) → test row ≡ true)
+    → cond skips others (elim read [
+        | some at ↦ cond (keeps_rules first at) (some (first, at)) others
+        | none ↦ others
+      ]) ≡ some (row, it)
+    → test row ≡ true
+called-one _ _ _ _ true _ _ _ later found = later found
+called-one _ _ _ _ false none _ _ later found = later found
+called-one test first row it false (some at) others holds later found =
+    called-first test first row it at (keeps_rules first at) others holds later found
+
+called-in : (test : Row → Bool) (list : List Row) (symbol : String) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
+    → all test list ≡ true
+    → call_in list symbol s bytes ≡ some (row, it)
+    → test row ≡ true
+unfolding call_in
+called-in _ [] _ _ _ _ _ _ found = none-is-some found
+called-in test (first ∷ rest) symbol s bytes row it holds found =
+    let each : (test first ≡ true) × (all test rest ≡ true) = (and-eq-true_iff (test first) (all test rest)).0 holds in
+    called-one test first row it (not (same_name first.symbol symbol)) (reading_of first s bytes)
+      (call_in rest symbol s bytes) each.0 (called-in test rest symbol s bytes row it each.1) found
+
+call-answered : (symbol : String) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
+    → call_for symbol s bytes ≡ some (row, it)
+    → CanBeAnswered row
+call-answered symbol s bytes row it found trace request =
+    called-in (may_give trace request) rows symbol s bytes row it (rows-answered trace request) found
+
+allows-reply : (call : Option SystemCall) (trace : List Event) (reply : Exchange)
+    → elim call [ some it ↦ it.allows trace reply | none ↦ true ] ≡ true
+    → elim call [
+        | some it ↦ cond (it.accepts reply.request.sent) (it.allows trace reply ≡ true) Unit
+        | none ↦ Unit
+      ]
+allows-reply none _ _ _ = tt
+allows-reply (some it) trace reply allows = go (it.accepts reply.request.sent)
+  where
+    go : (accepts : Bool) → cond accepts (it.allows trace reply ≡ true) Unit
+    go true = allows
+    go false = tt
+
+-- ## A return
+
+abbrev returning : Registers → (word : ℕ) → Registers
+returning s word = with_pc (s.x 30 % 2 ^ 64) (with_reg 0 word s)
+
+return-keeps : (s : Registers) (word : ℕ) → Keeps s (returning s word)
+return-keeps s word = record {
+  saved = λ n inside.
+      let low : 18 < n = (ltb-eq-true_iff 18 n).0 ((and-eq-true_iff (ltb 18 n) (ltb n 30)).0 inside).0 in
+      rw ((eqb-eq-false_iff _ _).1 (omega low)) refl;
+  stack = refl;
+  vectors = λ _ _. refl;
+  returns_to = refl;
+}
+
+-- The process as a function leaves it that gives this word and this `errno`.
+abbrev back : Process → (word errno : ℕ) → Bytes → Process
+back p word errno expected = record p {
+  registers = returning p.registers word;
+  bytes = stored 4 p.errno_at errno expected;
+  activity = Activity.running;
+}
+
+returns-as : (p after : Process) (word errno : ℕ) (error : Option ℕ) (expected : Bytes)
+    → elim error [ some number ↦ errno ≡ number | none ↦ Unit ]
+    → IsBytes expected
+    → after.registers ≡ returning p.registers word
+    → after.bytes ≡ stored 4 p.errno_at errno expected
+    → after.activity ≡ Activity.running
+    → Returns p expected error after
+returns-as p after word errno error expected is_error bytes registers memory active =
+    (subst⁻¹ (Keeps p.registers) registers (return-keeps p.registers word),
+     (errno, is_error, λ at _ _. ap (λ (f : Bytes). f at) memory), active,
+     subst⁻¹ IsBytes memory (store-keeps 4 p.errno_at errno expected bytes))
+
+-- ## The runtime's own functions
+
+-- When a step says what the function does.
+abbrev Asks : Process → Own → Type 0
+Asks p Own.error_address = p.errno_at < 2 ^ 64
+Asks p Own.map =
+    (reg p.registers 2 % 2 ^ 32 ≡ 3)
+    × ((reg p.registers 3 % 2 ^ 32 ≡ 0x1002) × ((reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1) × (reg p.registers 5 ≡ 0)))
+Asks p Own.unmap =
+    (reg p.registers 0 % page_bytes ≡ 0)
+    × ((0 < reg p.registers 1)
+      × ((is_apart p [ range (reg p.registers 0) (pages_for (reg p.registers 1) * page_bytes) ] ≡ true)
+        × ((page : ℕ)
+          → in_pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) page ≡ true
+          → p.can_unmap page ≡ true)))
+Asks p Own.protect =
+    (reg p.registers 0 % page_bytes ≡ 0)
+    × ((reg p.registers 1 ≡ page_bytes)
+      × ((reg p.registers 2 % 2 ^ 32 ≡ 0)
+        × ((is_apart p [ range (reg p.registers 0) page_bytes ] ≡ true)
+          × (is_own p (reg p.registers 0 / page_bytes) ≡ true))))
+Asks p Own.wait =
+    Readable p.pages (range (reg p.registers 0) (reg p.registers 2))
+    × (is_apart p [ range (reg p.registers 0) (reg p.registers 2) ] ≡ true)
+Asks _ Own.wait_at_most = Unit
+Asks _ Own.wake_one = Unit
+Asks _ Own.wake_all = Unit
+Asks _ Own.yield = Unit
+Asks p Own.exit = reg p.registers 0 % 2 ^ 32 < 256
+Asks _ Own.spawn = ⊥
+Asks _ Own.detach = ⊥
+Asks _ Own.end_thread = ⊥
+Asks p Own.handle = (reg p.registers 0 % 2 ^ 32 ≡ 13) × (reg p.registers 1 ≡ 1)
+Asks p Own.unblock =
+    (reg p.registers 0 % 2 ^ 32 ≡ 2)
+    × ((reg p.registers 2 ≡ 0)
+      × (Readable p.pages (range (reg p.registers 1) 4)
+        × ((is_apart p [ range (reg p.registers 1) 4 ] ≡ true)
+          × (load 4 (reg p.registers 1) p.bytes ≡ trap_signals))))
+Asks _ Own.write = ⊥
+Asks p Own.stack_limit =
+    (reg p.registers 0 % 2 ^ 32 ≡ 3)
+    × (Writable p.pages (range (reg p.registers 1) 16) × (is_apart p [ range (reg p.registers 1) 16 ] ≡ true))
+Asks p Own.self = p.thread_self < 2 ^ 64
+Asks p Own.stack_address = (reg p.registers 0 ≡ p.thread_self) × (p.stack_top < 2 ^ 64)
+Asks p Own.stack_size = (reg p.registers 0 ≡ p.thread_self) × (p.stack_bytes < 2 ^ 64)
+Asks _ Own.undescribed = ⊥
+
+asks-well : (p : Process) (which : Own) → Dec (Asks p which)
+asks-well p Own.error_address = dec_lt p.errno_at (2 ^ 64)
+asks-well p Own.map =
+    both (ℕ_discrete (reg p.registers 2 % 2 ^ 32) 3)
+      (both (ℕ_discrete (reg p.registers 3 % 2 ^ 32) 0x1002)
+        (both (ℕ_discrete (reg p.registers 4 % 2 ^ 32) (2 ^ 32 - 1)) (ℕ_discrete (reg p.registers 5) 0)))
+asks-well p Own.unmap =
+    both (ℕ_discrete (reg p.registers 0 % page_bytes) 0)
+      (both (dec_lt 0 (reg p.registers 1))
+        (both (Decide.decide-test (is_apart p [ range (reg p.registers 0) (pages_for (reg p.registers 1) * page_bytes) ]))
+          (Rights.each-page (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) p.can_unmap)))
+asks-well p Own.protect =
+    both (ℕ_discrete (reg p.registers 0 % page_bytes) 0)
+      (both (ℕ_discrete (reg p.registers 1) page_bytes)
+        (both (ℕ_discrete (reg p.registers 2 % 2 ^ 32) 0)
+          (both (Decide.decide-test (is_apart p [ range (reg p.registers 0) page_bytes ]))
+            (Decide.decide-test (is_own p (reg p.registers 0 / page_bytes))))))
+asks-well p Own.wait =
+    both (Rights.readable p.pages (range (reg p.registers 0) (reg p.registers 2)))
+      (Decide.decide-test (is_apart p [ range (reg p.registers 0) (reg p.registers 2) ]))
+asks-well _ Own.wait_at_most = yes tt
+asks-well _ Own.wake_one = yes tt
+asks-well _ Own.wake_all = yes tt
+asks-well _ Own.yield = yes tt
+asks-well p Own.exit = dec_lt (reg p.registers 0 % 2 ^ 32) 256
+asks-well _ Own.spawn = no λ never. never
+asks-well _ Own.detach = no λ never. never
+asks-well _ Own.end_thread = no λ never. never
+asks-well p Own.handle = both (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 13) (ℕ_discrete (reg p.registers 1) 1)
+asks-well p Own.unblock =
+    both (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 2)
+      (both (ℕ_discrete (reg p.registers 2) 0)
+        (both (Rights.readable p.pages (range (reg p.registers 1) 4))
+          (both (Decide.decide-test (is_apart p [ range (reg p.registers 1) 4 ]))
+            (ℕ_discrete (load 4 (reg p.registers 1) p.bytes) trap_signals))))
+asks-well _ Own.write = no λ never. never
+asks-well p Own.stack_limit =
+    both (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 3)
+      (both (Rights.writable p.pages (range (reg p.registers 1) 16))
+        (Decide.decide-test (is_apart p [ range (reg p.registers 1) 16 ])))
+asks-well p Own.self = dec_lt p.thread_self (2 ^ 64)
+asks-well p Own.stack_address = both (ℕ_discrete (reg p.registers 0) p.thread_self) (dec_lt p.stack_top (2 ^ 64))
+asks-well p Own.stack_size = both (ℕ_discrete (reg p.registers 0) p.thread_self) (dec_lt p.stack_bytes (2 ^ 64))
+asks-well _ Own.undescribed = no λ never. never
+
+is-word : {given word : ℕ} → given % 2 ^ 64 ≡ word → word < 2 ^ 64
+is-word same = omega same
+
+step-asks : {p after : Process} {which : Own} → OwnStep p which after → Asks p which
+step-asks (OwnStep.gives_errno _ word _) = is-word word
+step-asks (OwnStep.maps _ a b c d _ _ _ _ _ _ _ _) = (a, (b, (c, d)))
+step-asks (OwnStep.refuses_map _ a b c d _ _ _ _ _) = (a, (b, (c, d)))
+step-asks (OwnStep.unmaps a b c d _ _ _) = (a, (b, (c, d)))
+step-asks (OwnStep.protects a b c d e _ _ _) = (a, (b, (c, (d, e))))
+step-asks (OwnStep.refuses_protect _ a b c d e _ _ _ _ _) = (a, (b, (c, (d, e))))
+step-asks (OwnStep.waits_on _ a b _ _) = (a, b)
+step-asks (OwnStep.stops_waiting a b _ _) = (a, b)
+step-asks (OwnStep.waits_at_most _ _) = tt
+step-asks {p} (OwnStep.wakes which _ _) =
+    elim which [ inl one ↦ subst⁻¹ (Asks p) one tt | inr every ↦ subst⁻¹ (Asks p) every tt ]
+step-asks (OwnStep.yields _ _) = tt
+step-asks (OwnStep.exits small) = small
+step-asks (OwnStep.ignores a b _ _) = (a, b)
+step-asks (OwnStep.unblocks a b c d e _ _ _) = (a, (b, (c, (d, e))))
+step-asks (OwnStep.sizes_stack a b c _ _ _) = (a, (b, c))
+step-asks (OwnStep.names_self _ word _) = is-word word
+step-asks (OwnStep.gives_stack_top a _ word _) = (a, is-word word)
+step-asks (OwnStep.gives_stack_size a _ word _) = (a, is-word word)
+
+mod _ (p : Process) (bytes : IsBytes p.bytes) where
+  abbrev success : Process
+  success = back p 0 0 p.bytes
+
+  succeeds : Returns p p.bytes none success
+  succeeds = returns-as p success 0 0 none p.bytes tt bytes refl refl refl
+
+  gives : (word : ℕ) → Returns p p.bytes none (back p word 0 p.bytes)
+  gives word = returns-as p (back p word 0 p.bytes) word 0 none p.bytes tt bytes refl refl refl
+
+  own-step : (which : Own) → Asks p which → (after : Process) × OwnStep p which after
+  own-step Own.error_address small =
+      let errno : ℕ = load 4 p.errno_at p.bytes in
+      let after : Process = back p p.errno_at errno p.bytes in
+      (after, OwnStep.gives_errno
+        (returns-as p after p.errno_at errno (some errno) p.bytes refl bytes refl refl refl) (omega small) refl)
+  own-step Own.map (a, (b, (c, d))) =
+      let after : Process = record (back p (2 ^ 64 - 1) 12 p.bytes) {
+        mapped = p.mapped + bytes_for (reg p.registers 1);
+        refused = p.refused ++ [ reg p.registers 1 ];
+      } in
+      (after, OwnStep.refuses_map 12 a b c d omega omega
+        (returns-as p after (2 ^ 64 - 1) 12 (some 12) p.bytes refl bytes refl refl refl) refl refl)
+  own-step Own.unmap (a, (b, (c, d))) =
+      let after : Process = record success {
+        pages = unmap_pages p.pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1));
+        can_unmap =
+            λ page.
+              p.can_unmap page && not (in_pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) page);
+        unmappings = p.unmappings + 1;
+      } in
+      (after, OwnStep.unmaps a b c d (returns-as p after 0 0 none p.bytes tt bytes refl refl refl) refl refl)
+  own-step Own.protect (a, (b, (c, (d, e)))) =
+      let after : Process = back p (2 ^ 64 - 1) 12 p.bytes in
+      (after, OwnStep.refuses_protect 12 a b c d e omega omega
+        (returns-as p after (2 ^ 64 - 1) 12 (some 12) p.bytes refl bytes refl refl refl) refl refl)
+  own-step Own.wait (a, b) = (success, OwnStep.stops_waiting a b succeeds refl)
+  own-step Own.wait_at_most _ = (success, OwnStep.waits_at_most succeeds refl)
+  own-step Own.wake_one _ = (success, OwnStep.wakes (inl refl) succeeds refl)
+  own-step Own.wake_all _ = (success, OwnStep.wakes (inr refl) succeeds refl)
+  own-step Own.yield _ = (success, OwnStep.yields succeeds refl)
+  own-step Own.exit small = (with_activity p (Activity.exited (reg p.registers 0 % 2 ^ 32)), OwnStep.exits small)
+  own-step Own.spawn never = absurd never
+  own-step Own.detach never = absurd never
+  own-step Own.end_thread never = absurd never
+  own-step Own.handle (a, b) =
+      let after : Process = record success { ignores_broken_pipes = true } in
+      (after, OwnStep.ignores a b (returns-as p after 0 0 none p.bytes tt bytes refl refl refl) refl)
+  own-step Own.unblock (a, (b, (c, (d, e)))) =
+      let after : Process = record success { blocks_traps = false } in
+      (after, OwnStep.unblocks a b c d e (returns-as p after 0 0 none p.bytes tt bytes refl refl refl) refl refl)
+  own-step Own.write never = absurd never
+  own-step Own.stack_limit (a, (b, c)) =
+      let soft : Bytes = stored 8 (reg p.registers 1) p.stack_limit.0 p.bytes in
+      let limits : Bytes = stored 8 (wrap (reg p.registers 1 + 8)) p.stack_limit.1 soft in
+      let are_bytes : IsBytes limits = store-keeps 8 _ _ soft (store-keeps 8 _ _ p.bytes bytes) in
+      let after : Process = back p 0 0 limits in
+      (after, OwnStep.sizes_stack a b c (returns-as p after 0 0 none limits tt are_bytes refl refl refl) refl refl)
+  own-step Own.self small =
+      (back p p.thread_self 0 p.bytes, OwnStep.names_self (gives p.thread_self) (omega small) refl)
+  own-step Own.stack_address (a, small) =
+      (back p p.stack_top 0 p.bytes, OwnStep.gives_stack_top a (gives p.stack_top) (omega small) refl)
+  own-step Own.stack_size (a, small) =
+      (back p p.stack_bytes 0 p.bytes, OwnStep.gives_stack_size a (gives p.stack_bytes) (omega small) refl)
+  own-step Own.undescribed never = absurd never
+
+-- ## What each step keeps
+
+-- A call that waits is one that the world can answer.
+abbrev WaitsWell : Activity → Type 0
+WaitsWell Activity.running = Unit
+WaitsWell (Activity.calling row _) = CanBeAnswered row
+WaitsWell Activity.stuck = Unit
+WaitsWell (Activity.exited _) = Unit
+WaitsWell (Activity.signalled _) = Unit
+WaitsWell Activity.undefined = Unit
+
+abbrev IsGood : Process → Type 0
+IsGood p = IsBytes p.bytes × WaitsWell p.activity
+
+returned-good : (after : Process) → IsBytes after.bytes → after.activity ≡ Activity.running → IsGood after
+returned-good _ bytes active = (bytes, subst⁻¹ WaitsWell active tt)
+
+own-good : {p after : Process} {which : Own} → OwnStep p which after → IsBytes p.bytes → IsGood after
+own-good {after = after} (OwnStep.gives_errno returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.maps _ _ _ _ _ _ _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.refuses_map _ _ _ _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.unmaps _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.protects _ _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.refuses_protect _ _ _ _ _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good (OwnStep.waits_on _ _ _ _ same) bytes = subst⁻¹ IsGood same (bytes, tt)
+own-good {after = after} (OwnStep.stops_waiting _ _ returned _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.waits_at_most returned _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.wakes _ returned _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.yields returned _) _ = returned-good after returned.3 returned.2
+own-good (OwnStep.exits _) bytes = (bytes, tt)
+own-good {after = after} (OwnStep.ignores _ _ returned _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.unblocks _ _ _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.sizes_stack _ _ _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.names_self returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.gives_stack_top _ returned _ _) _ = returned-good after returned.3 returned.2
+own-good {after = after} (OwnStep.gives_stack_size _ returned _ _) _ = returned-good after returned.3 returned.2
+
+step-good : {p q : Process} → Step p q → IsGood p → IsGood q
+step-good {p} (Step.runs i _ _ _ _ _ _) good = (instruction-keeps i p.registers p.bytes good.0, tt)
+step-good (Step.panics _ _ _ _ _) good = (good.0, tt)
+step-good (Step.overflows _ _ _ _ _) good = (good.0, tt)
+step-good (Step.strays _ _ _) good = (good.0, tt)
+step-good (Step.faults _ _ _ _ _ _ _ _) good = (good.0, tt)
+step-good (Step.hangs _ _ _ _) good = (good.0, tt)
+step-good (Step.is_unknown _ _ _ _) good = (good.0, tt)
+step-good {p} (Step.calls symbol row it _ _ found _) good =
+    (good.0, call-answered symbol p.registers p.bytes row it found)
+step-good (Step.calls_badly _ _ _ _ _ _ _) good = (good.0, tt)
+step-good (Step.replies _ _ _ _ _ _ _ answers) _ = (answers.are_bytes, tt)
+step-good (Step.calls_unlisted _ _ _ _) good = (good.0, tt)
+step-good (Step.calls_own _ _ _ _ step) good = own-good step good.0
+step-good (Step.lacks_room _ _ _ _) good = (good.0, tt)
+step-good (Step.breaks_pipe _ _ _ _) good = (good.0, tt)
+step-good (Step.reports _ _ _ _ _ _) good = (good.0, report-answered)
+step-good (Step.reports_badly _ _ _) good = (good.0, tt)
+step-good (Step.calls_unknown _ _ _ _ _) good = (good.0, tt)
+step-good (Step.is_killed _ _) good = (good.0, tt)
+
+-- What is alive after a step was so before it.
+was-alive : {p q : Process} → Step p q → q.killed ≡ false → p.killed ≡ false
+was-alive (Step.runs _ _ _ _ _ _ _) alive = alive
+was-alive (Step.panics _ _ _ _ _) alive = alive
+was-alive (Step.overflows _ _ _ _ _) alive = alive
+was-alive (Step.strays _ _ _) alive = alive
+was-alive (Step.faults _ _ _ _ _ _ _ _) alive = alive
+was-alive (Step.hangs _ _ _ _) alive = alive
+was-alive (Step.is_unknown _ _ _ _) alive = alive
+was-alive (Step.calls _ _ _ _ _ _ _) alive = alive
+was-alive (Step.calls_badly _ _ _ _ _ _ _) alive = alive
+was-alive (Step.replies _ _ _ _ _ _ _ _) alive = alive
+was-alive (Step.calls_unlisted _ _ _ _) alive = alive
+was-alive (Step.calls_own _ _ _ _ step) alive = sym (own_kills_none step) ∙ alive
+was-alive (Step.lacks_room _ _ _ _) alive = alive
+was-alive (Step.breaks_pipe _ _ _ _) alive = alive
+was-alive (Step.reports _ _ _ _ _ _) alive = alive
+was-alive (Step.reports_badly _ _ _) alive = alive
+was-alive (Step.calls_unknown _ _ _ _ _) alive = alive
+was-alive (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
+
+-- ## A step from each state
+
+abbrev Moves : Process → Type 0
+Moves p = (q : Process) × Step p q × (q.killed ≡ p.killed)
+
+mod _ (p : Process) (active : p.activity ≡ Activity.running) where
+  -- An instruction, when nothing is bound at PC.
+  mod _ (free : p.bound p.registers.pc ≡ none) where
+    abbrev Barred : Type 0
+    Barred = (i : Instr) → CanFetch p → decode (word_at p) ≡ some i → may_reach p (access_of i p.registers) → ⊥
+
+    traps : (Strays p → ⊥) → Barred → (CanFetch p → ⊥) ⊎ ((i : Instr) × (decode (word_at p) ≡ some i)) → Moves p
+    traps clean barred why = go p.blocks_traps refl
+      where
+        go : (blocks : Bool) → p.blocks_traps ≡ blocks → Moves p
+        go true blocks = (_, Step.hangs active free blocks barred, refl)
+        go false opens = (_, Step.faults SIGSEGV (inl refl) active free opens clean barred why, refl)
+
+    knows : (i : Instr) → (Strays p → ⊥) → CanFetch p → decode (word_at p) ≡ some i → Moves p
+    knows i clean can is =
+        elim (Decide.unless (reads_errno p (access_of i p.registers)) (Rights.access p.pages (access_of i p.registers))) [
+          | no barred ↦
+              traps clean
+                (λ j _ other reaches.
+                  barred (subst (λ k. may_reach p (access_of k p.registers)) (same-some (sym other ∙ is)) reaches))
+                (inr (i, is))
+          | yes reaches ↦ go reaches (is_sure p i) refl
+        ]
+      where
+        go : may_reach p (access_of i p.registers) → (sure : Bool) → is_sure p i ≡ sure → Moves p
+        go reaches true sure = (_, Step.runs i active free can is sure reaches, refl)
+        go _ false unsure = (_, Step.is_unknown active free can (inr (i, is, unsure)), refl)
+
+    -- A word that the model doesn't know may be one of the runtime's two.
+    knows-none : CanFetch p → decode (word_at p) ≡ none → Moves p
+    knows-none can is = go p.blocks_traps refl
+      where
+        go : (blocks : Bool) → p.blocks_traps ≡ blocks → Moves p
+        go true blocks = (_, Step.hangs active free blocks (λ _ _ other _. none-is-some (sym is ∙ other)), refl)
+        go false opens = elim (ℕ_discrete (word_at p) panic_word) [
+          | yes panic ↦ (_, Step.panics active free opens can panic, refl)
+          | no other ↦ elim (ℕ_discrete (word_at p) overflow_word) [
+              | yes overflow ↦ (_, Step.overflows active free opens can overflow, refl)
+              | no neither ↦ (_, Step.is_unknown active free can (inl (is, other, neither)), refl)
+            ]
+        ]
+
+    strays-or-not : Dec (Strays p)
+    strays-or-not =
+        Decide.either (Decide.decide-test _)
+          (Decide.of-some (decode (word_at p)) λ i. Decide.decide-test (touches_system p (access_of i p.registers)))
+
+    fetches-or-not : Dec (CanFetch p)
+    fetches-or-not =
+        both (ℕ_discrete (p.registers.pc % 4) 0) (Decide.below 4 λ i. can_execute p.pages (wrap (p.registers.pc + i)))
+
+    instruction-moves : Moves p
+    instruction-moves = elim strays-or-not [
+      | yes strays ↦ (_, Step.strays active free strays, refl)
+      | no clean ↦ elim fetches-or-not [
+          | no cannot ↦ traps clean (λ _ can _ _. cannot can) (inl cannot)
+          | yes can ↦ go clean can (decode (word_at p)) refl
+        ]
+    ]
+      where
+        go : (Strays p → ⊥) → CanFetch p → (it : Option Instr) → decode (word_at p) ≡ it → Moves p
+        go clean can (some i) is = knows i clean can is
+        go _ can none is = knows-none can is
+
+  lends-or-not : (it : Reading) → Dec (CanLend p it)
+  lends-or-not it =
+      Decide.decide-as (λ holds. (holds.0, holds.1.0, holds.1.1)) (λ holds. (holds.0, (holds.1, holds.2)))
+        (both (Rights.all-readable p.pages it.reads)
+          (both (Rights.all-writable p.pages it.fills) (Decide.decide-test (is_apart p (it.reads ++ it.fills)))))
+
+  -- A call of a row's function.
+  call-moves : (symbol : String) → p.bound p.registers.pc ≡ some (Callee.system symbol) → Moves p
+  call-moves symbol bound = go (call_for symbol p.registers p.bytes) refl
+    where
+      go : (found : Option (Row × Reading)) → call_for symbol p.registers p.bytes ≡ found → Moves p
+      go none is = (_, Step.calls_unlisted symbol active bound is, refl)
+      go (some (row, it)) is = elim (lends-or-not it) [
+        | yes lends ↦ (_, Step.calls symbol row it active bound is lends, refl)
+        | no cannot ↦ (_, Step.calls_badly symbol row it active bound is cannot, refl)
+      ]
+
+  -- A panic's message.
+  report-moves : p.bound p.registers.pc ≡ some (Callee.own Own.write) → Moves p
+  report-moves bound = elim (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 2) [
+    | no other ↦ (_, Step.reports_badly active bound (λ _ two _ _. other two), refl)
+    | yes two ↦ go two (report_reading p.registers p.bytes) refl
+  ]
+    where
+      go : reg p.registers 0 % 2 ^ 32 ≡ 2 → (read : Option Reading) → report_reading p.registers p.bytes ≡ read → Moves p
+      go _ none is = (_, Step.reports_badly active bound (λ _ _ other _. none-is-some (sym is ∙ other)), refl)
+      go two (some it) is = elim (lends-or-not it) [
+        | yes lends ↦ (_, Step.reports it active bound two is lends, refl)
+        | no cannot ↦
+            (_, Step.reports_badly active bound
+              (λ _ _ other lends. cannot (subst (CanLend p) (same-some (sym other ∙ is)) lends)), refl)
+      ]
+
+  abbrev is_write : Own → Bool
+  is_write Own.write = true
+  is_write _ = false
+
+  own-moves : IsBytes p.bytes → (which : Own) → p.bound p.registers.pc ≡ some (Callee.own which) → is_write which ≡ false
+      → Moves p
+  own-moves bytes which bound differs = elim (asks-well p which) [
+    | yes asks ↦
+        let next : (after : Process) × OwnStep p which after = own-step p bytes which asks in
+        (next.0, Step.calls_own which next.0 active bound next.1, own_kills_none next.1)
+    | no other ↦
+        (_, Step.calls_unknown which active bound (λ same. false≢true (sym differs ∙ ap is_write same))
+          (λ _ step. other (step-asks step)), refl)
+  ]
+
+  running-moves : IsBytes p.bytes → Moves p
+  running-moves bytes = go (p.bound p.registers.pc) refl
+    where
+      go : (callee : Option Callee) → p.bound p.registers.pc ≡ callee → Moves p
+      go none free = instruction-moves free
+      go (some (Callee.system symbol)) bound = call-moves symbol bound
+      go (some (Callee.own Own.write)) bound = report-moves bound
+      go (some (Callee.own which)) bound = own-moves bytes which bound refl
+
+call-returns : (p : Process) (row : Row) (it : Reading) → p.activity ≡ Activity.calling row it → IsBytes p.bytes
+    → CanBeAnswered row
+    → Moves p
+call-returns p row it waits bytes can =
+    let how : Answer = answer_of row.result in
+    let reply : Exchange = reply_to row (request_of row it) in
+    let after : Registers = returning p.registers (word_of how) in
+    let now : Bytes = stored 4 p.errno_at 1 p.bytes in
+    (_, Step.replies row it reply after now waits
+      (allows-reply (macos_calls row.name) p.trace reply (can p.trace (request_of row it)))
+      (record {
+        is_its_reply = refl;
+        keeps = return-keeps p.registers (word_of how);
+        errno = 1;
+        result = shows how;
+        filled = p.bytes;
+        fills = nothing-filled it.fills p.bytes;
+        received_fit = nothing-fits it.fills;
+        memory = λ _ _ _. refl;
+        are_bytes = store-keeps 4 p.errno_at 1 p.bytes bytes;
+      }), refl)
+
+-- ## Runs
+
+abbrev number_of : Activity → ℕ
+number_of Activity.running = 0
+number_of (Activity.calling _ _) = 1
+number_of Activity.stuck = 2
+number_of (Activity.exited _) = 3
+number_of (Activity.signalled _) = 4
+number_of Activity.undefined = 5
+
+differ : {now one other : Activity} → now ≡ one → now ≡ other → eqb (number_of one) (number_of other) ≡ false → ⊥
+differ is_one is_other apart = (eqb-eq-false_iff _ _).0 apart (ap number_of (sym is_one ∙ is_other))
+
+-- No step leaves the process waiting for the same reply.
+call-ends : {p q : Process} (row : Row) (it : Reading) → Step p q → p.activity ≡ Activity.calling row it
+    → q.activity ≡ Activity.calling row it
+    → ⊥
+call-ends _ _ (Step.runs _ active _ _ _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.panics active _ _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.overflows active _ _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.strays active _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.faults _ _ active _ _ _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.hangs active _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.is_unknown active _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.calls _ _ _ active _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.calls_badly _ _ _ active _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.replies _ _ _ _ _ _ _ _) _ still = differ {one = Activity.running} refl still refl
+call-ends _ _ (Step.calls_unlisted _ active _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.calls_own _ _ active _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.lacks_room _ active _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.breaks_pipe _ _ _ _) _ still = differ {one = Activity.signalled 13} refl still refl
+call-ends _ _ (Step.reports _ active _ _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.reports_badly active _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.calls_unknown _ active _ _ _) waits _ = differ active waits refl
+call-ends _ _ (Step.is_killed signal _) _ still = differ {one = Activity.signalled signal} refl still refl
+
+mod _ (may_hang : HangingCalls) where
+  abbrev IsFairly : Process → Process → Type 0
+  IsFairly p q = CanWait p × (q ≡ p) → MayWait may_hang p
+
+  -- A step counts as a wait only where it changes nothing, and then the process may wait.
+  step-fair : {p q : Process} → Step p q → IsFairly p q
+  step-fair {p} {q} step (can, same) = go p.activity refl
+    where
+      go : (activity : Activity) → p.activity ≡ activity → MayWait may_hang p
+      go Activity.running is = absurd (subst (λ it. CanWait (with_activity p it)) is can)
+      go (Activity.calling row it) is =
+          absurd (call-ends row it step is (ap (λ (now : Process). now.activity) same ∙ is))
+      go Activity.stuck is = subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt
+      go (Activity.exited _) is = subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt
+      go (Activity.signalled _) is = subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt
+      go Activity.undefined is = subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt
+
+  -- What a run does next, without a kill.
+  abbrev GoesOn : Process → Type 0
+  GoesOn p =
+      (q : Process) × (Step p q ⊎ (CanWait p × (q ≡ p))) × IsFairly p q × (q.killed ≡ false) × IsGood q
+
+  goes-on : (p : Process) → IsGood p → p.killed ≡ false → GoesOn p
+  goes-on p good alive = go p.activity refl
+    where
+      moves : Moves p → GoesOn p
+      moves next = (next.0, inl next.1, step-fair next.1, next.2 ∙ alive, step-good next.1 good)
+      waits : CanWait p → MayWait may_hang p → GoesOn p
+      waits can may = (p, inr (can, refl), λ _. may, alive, good)
+      go : (activity : Activity) → p.activity ≡ activity → GoesOn p
+      go Activity.running active = moves (running-moves p active good.0)
+      go (Activity.calling row it) is = moves (call-returns p row it is good.0 (subst WaitsWell is good.1))
+      go Activity.stuck is =
+          waits (subst (λ it. CanWait (with_activity p it)) (sym is) tt)
+            (subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt)
+      go (Activity.exited _) is =
+          waits (subst (λ it. CanWait (with_activity p it)) (sym is) tt)
+            (subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt)
+      go (Activity.signalled _) is =
+          waits (subst (λ it. CanWait (with_activity p it)) (sym is) tt)
+            (subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt)
+      go Activity.undefined is =
+          waits (subst (λ it. CanWait (with_activity p it)) (sym is) tt)
+            (subst (λ it. MayWait may_hang (with_activity p it)) (sym is) tt)
+
+  -- A process that can go on so.
+  abbrev Alive : Type 0
+  Alive = (p : Process) × IsGood p × (p.killed ≡ false)
+
+  abbrev next_of : (now : Alive) → GoesOn now.0
+  next_of now = goes-on now.0 now.1 now.2
+
+  abbrev states_from : Alive → ℕ → Alive
+  states_from now zero = now
+  states_from now (suc time) =
+      let next : GoesOn (states_from now time).0 = next_of (states_from now time) in (next.0, next.4, next.3)
+
+  abbrev run_from : (now : Alive) → Run now.0
+  run_from now = record {
+    state = λ time. (states_from now time).0;
+    starts = refl;
+    steps = λ time. (next_of (states_from now time)).1;
+  }
+
+  -- A fair run from `start` through `now` that the world never kills.
+  abbrev pub FairlyThrough : (start now : Process) → Type 0
+  FairlyThrough start now =
+      (run : Run start) × IsFair may_hang run × IsNeverKilled run × ((time : ℕ) × (run.state time ≡ now))
+
+  from-here : (now : Alive) → FairlyThrough now.0 now.0
+  from-here now =
+      (run_from now, λ time. (next_of (states_from now time)).2,
+       λ time dead. false≢true (sym (states_from now time).2 ∙ dead), (zero, refl))
+
+  abbrev after_first : Process → (ℕ → Process) → ℕ → Process
+  after_first p _ zero = p
+  after_first _ later (suc time) = later time
+
+  steps-after : {p q : Process} → Step p q → (run : Run q) (time : ℕ)
+      → Step (after_first p run.state time) (after_first p run.state (suc time))
+        ⊎ (CanWait (after_first p run.state time)
+          × (after_first p run.state (suc time) ≡ after_first p run.state time))
+  steps-after {p} step run zero = inl (subst⁻¹ (Step p) run.starts step)
+  steps-after _ run (suc time) = run.steps time
+
+  one-before : {p q now : Process} → Step p q → p.killed ≡ false → FairlyThrough q now → FairlyThrough p now
+  one-before {p} {q} {now} step alive (run, fair, never, (at, is)) =
+      (record { state = after_first p run.state; starts = refl; steps = steps-after step run }, is_fair, is_never,
+       (suc at, is))
+    where
+      is_fair : (time : ℕ)
+          → CanWait (after_first p run.state time) × (after_first p run.state (suc time) ≡ after_first p run.state time)
+          → MayWait may_hang (after_first p run.state time)
+      is_fair zero = step-fair (subst⁻¹ (Step p) run.starts step)
+      is_fair (suc time) = fair time
+      is_never : (time : ℕ) → (after_first p run.state time).killed ≡ true → ⊥
+      is_never zero dead = false≢true (sym alive ∙ dead)
+      is_never (suc time) dead = never time dead
+
+  along : {count : ℕ} {start middle now : Process} → Path count start middle → middle.killed ≡ false
+      → FairlyThrough middle now
+      → FairlyThrough start now
+  along Path.here _ run = run
+  along (Path.further path step) alive run =
+      let before = was-alive step alive in along path before (one-before step before run)
+
+path-good : {count : ℕ} {start now : Process} → Path count start now → IsGood start → IsGood now
+path-good Path.here good = good
+path-good (Path.further path step) good = step-good step (path-good path good)
+
+-- Each state that a started process reaches, unless the world has killed it, lies on a fair run in which the world never
+-- does. The run has to be one without a kill: a kill makes any state part of a fair run, and `is_allowed` doesn't speak of
+-- such a run.
+abbrev pub FairRunExists : Type 0
+FairRunExists =
+    (file : File) (launch : Launch) (frame_room : ℕ) (may_hang : HangingCalls) (start : Process)
+    → Starts file launch frame_room start
+    → (now : Process)
+    → Reachable start now
+    → now.killed ≡ false
+    → FairlyThrough may_hang start now
+
+pub fair-run-exists : FairRunExists
+fair-run-exists _ _ _ may_hang start starts now (_, path) alive =
+    let good : IsGood start = (starts.holds_bytes, subst⁻¹ WaitsWell starts.is_new.0 tt) in
+    along may_hang path alive (from-here may_hang (now, path-good path good, alive))

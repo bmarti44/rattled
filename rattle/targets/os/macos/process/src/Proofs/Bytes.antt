@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Memory that holds bytes still does after a store, and after any instruction.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes, byte_count, load, set_bytes, stored
+from Arm64.Richer use Richer, Transfer
+use Arm64.RicherRuns as RicherRuns
+from Arm64.State use Registers, base, reg
+from MacosProcess.Calls use filled_in, received_fit
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from RattleLanguage.Bytes use Range
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub IsBytes : Bytes → Type 0
+IsBytes bytes = (address : ℕ) → bytes address < 256
+
+-- A test, and what follows when it passes and when it fails.
+pub by_test : {P : Type 0} (test : Bool) → (test ≡ true → P) → (test ≡ false → P) → P
+by_test true passes _ = passes refl
+by_test false _ fails = fails refl
+
+pub store-keeps : (count address word : ℕ) (bytes : Bytes) → IsBytes bytes → IsBytes (stored count address word bytes)
+unfolding stored
+store-keeps zero _ _ _ all at = all at
+store-keeps (suc count) address word bytes all at =
+    by_test (eqb at address)
+      (λ here. rw here omega)
+      λ other. rw other (store-keeps count (address + 1) (word / 256) bytes all at)
+
+richer-store-keeps : (count address word : ℕ) (bytes : Bytes) → IsBytes bytes
+    → IsBytes (RicherRuns.stored count address word bytes)
+unfolding RicherRuns.stored
+richer-store-keeps zero _ _ _ all at = all at
+richer-store-keeps (suc count) address word bytes all at =
+    by_test (eqb at address)
+      (λ here. rw here omega)
+      λ other. rw other (richer-store-keeps count (address + 1) (word / 256) bytes all at)
+
+richer-keeps : (it : Richer) (s : Registers) (bytes : Bytes) → IsBytes bytes → IsBytes (RicherRuns.bytes_after it s bytes)
+richer-keeps (Richer.moves Transfer.store _ _ _) _ bytes all at = richer-store-keeps _ _ _ bytes all at
+richer-keeps (Richer.moves_vector false _ _ _) _ bytes all at = richer-store-keeps _ _ _ bytes all at
+richer-keeps (Richer.store_release _ _ _) _ bytes all at = richer-store-keeps _ _ _ bytes all at
+richer-keeps _ _ _ all at = all at
+
+pub instruction-keeps : (i : Instr) (s : Registers) (bytes : Bytes) → IsBytes bytes → IsBytes (set_bytes i s bytes)
+instruction-keeps (Instr.str _ _ _ _ _) _ bytes all at = store-keeps _ _ _ bytes all at
+instruction-keeps (Instr.stur_q _ _ _) _ bytes all at = store-keeps _ _ _ bytes all at
+instruction-keeps (Instr.swpal _ _ _ _) _ bytes all at = store-keeps _ _ _ bytes all at
+instruction-keeps (Instr.ldaddal _ _ _ _) _ bytes all at = store-keeps _ _ _ bytes all at
+instruction-keeps (Instr.casal size own _ n) s bytes all at =
+    by_test (eqb (load (byte_count size) (base s n) bytes) (reg s own % 256 ^ byte_count size))
+      (λ same. rw same (store-keeps _ _ _ bytes all at))
+      λ other. rw other (all at)
+instruction-keeps (Instr.richer it) s bytes all at = richer-keeps it s bytes all at
+instruction-keeps _ _ _ all at = all at
+
+-- A reply that received nothing fits any buffers, and leaves them as they are.
+pub nothing-filled : (them : List Range) (bytes : Bytes) → filled_in them [] bytes ≡ some bytes
+unfolding filled_in
+nothing-filled [] _ = refl
+nothing-filled (_ ∷ rest) bytes = nothing-filled rest bytes
+
+pub nothing-fits : (them : List Range) → received_fit them [] ≡ true
+nothing-fits [] = refl
+nothing-fits (_ ∷ _) = refl

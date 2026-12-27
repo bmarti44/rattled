@@ -1,0 +1,75 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a step asks of the process's pages is decided too, though a range may be long.
+
+from Arm64.Execute use Access, wrap
+from MacosProcess.Process use
+    AllReadable, AllWritable, Pages, Readable, Writable, can_read, can_write, in_pages, may_access
+from MacosProcess.Proofs.Bytes use by_test
+from MacosProcess.Proofs.Decide use below, both, decide-as
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from RattleLanguage.Bytes use Range, range
+from native.Bool use ltb, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+-- ## Memory
+
+pub readable : (pages : Pages) (it : Range) → Dec (Readable pages it)
+readable pages it = below it.size λ i. can_read pages (wrap (it.start + i))
+
+pub writable : (pages : Pages) (it : Range) → Dec (Writable pages it)
+writable pages it = below it.size λ i. can_write pages (wrap (it.start + i))
+
+first-readable : {pages : Pages} {it : Range} {rest : List Range} → AllReadable pages (it ∷ rest)
+    → Readable pages it × AllReadable pages rest
+first-readable (AllReadable.one_more one others) = (one, others)
+
+pub all-readable : (pages : Pages) (them : List Range) → Dec (AllReadable pages them)
+all-readable _ [] = yes AllReadable.none_left
+all-readable pages (it ∷ rest) =
+    decide-as (λ holds. AllReadable.one_more holds.0 holds.1) first-readable
+      (both (readable pages it) (all-readable pages rest))
+
+first-writable : {pages : Pages} {it : Range} {rest : List Range} → AllWritable pages (it ∷ rest)
+    → Writable pages it × AllWritable pages rest
+first-writable (AllWritable.one_more one others) = (one, others)
+
+pub all-writable : (pages : Pages) (them : List Range) → Dec (AllWritable pages them)
+all-writable _ [] = yes AllWritable.none_left
+all-writable pages (it ∷ rest) =
+    decide-as (λ holds. AllWritable.one_more holds.0 holds.1) first-writable
+      (both (writable pages it) (all-writable pages rest))
+
+pub access : (pages : Pages) (it : Option Access) → Dec (may_access pages it)
+access _ none = yes tt
+access pages (some (Access.reads address size)) = readable pages (range address size)
+access pages (some (Access.writes address size)) = writable pages (range address size)
+access pages (some (Access.updates address size)) =
+    both (readable pages (range address size)) (writable pages (range address size))
+
+-- ## Pages
+
+in-below : (first count page : ℕ) → in_pages first count page ≡ true → page < first + count
+in-below first count page inside =
+    by_test (ltb page first)
+      (λ low. let before : page < first = (ltb-eq-true_iff page first).0 low in omega before)
+      λ high.
+        let last : (false || ltb page (first + count)) && not false ≡ true =
+            subst (λ low. (low || ltb page (first + count)) && not low ≡ true) high inside in
+        (ltb-eq-true_iff page (first + count)).0 ((and-eq-true_iff (ltb page (first + count)) true).0 last).0
+
+pub each-page : (first count : ℕ) (test : ℕ → Bool)
+    → Dec ((page : ℕ) → in_pages first count page ≡ true → test page ≡ true)
+each-page first count test =
+    decide-as
+      (λ all page inside.
+        subst (λ is. cond is (test page) true ≡ true) inside (all page (in-below first count page inside)))
+      (λ each page _.
+        by_test (in_pages first count page)
+          (λ inside. rw inside (each page inside))
+          λ outside. rw outside refl)
+      (below (first + count) λ page. cond (in_pages first count page) (test page) true)

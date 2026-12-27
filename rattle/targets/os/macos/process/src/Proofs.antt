@@ -7,3 +7,7 @@ pub mod Ended
 pub mod Inputs
 pub mod Claim
 pub mod Block
+pub mod Bytes
+pub mod Decide
+pub mod Rights
+pub mod Fair
