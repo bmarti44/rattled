@@ -23,10 +23,48 @@ import diff  # noqa: E402
 import measure  # noqa: E402
 import projects  # noqa: E402
 import second_reading  # noqa: E402
+import speed  # noqa: E402
 import tests  # noqa: E402
 
 
 class Scripts(unittest.TestCase):
+    def test_a_program_for_speed_has_its_plain_lines_in_plain_rattle_alone(self):
+        text = "// plain: #[unconfined]\npub fn main() {\n    sum += it.join().unwrap(); // plain: sum += it.join();\n}\n"
+        self.assertEqual(speed.in_plain(text), "#[unconfined]\npub fn main() {\n    sum += it.join();\n}\n")
+
+    def test_the_speed_of_a_build_that_prints_something_else_is_no_result(self):
+        with tempfile.TemporaryDirectory() as folder:
+            measured = speed.Measured(Path(folder), {"one": None, "other": None})
+            measured.results["sort"] = {"one": {"run": []}, "other": {"run": []}}
+            with mock.patch.object(speed, "measure", side_effect=[({"seconds": 1}, "a"), ({"seconds": 1}, "b")]):
+                measured.run_once("sort", 0)
+        self.assertEqual(measured.wrong, ["sort: other prints something else than one"])
+
+    def test_speed_is_red_if_anything_was_wrong_and_only_then(self):
+        for wrong in ([], ["sort: other prints something else than one"]):
+
+            def compiled(measured, rounds, wrong=wrong):
+                measured.results["inflate"] = {}
+                measured.wrong += wrong
+
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+                program = Path(folder, "ours", *speed.READY.values())
+                program.parent.mkdir(parents=True)
+                program.touch()
+                words = ["speed.py", f"{folder}/upstream", f"{folder}/ours", f"{folder}/work", "1", "1"]
+                with (
+                    mock.patch.object(sys, "argv", words),
+                    mock.patch.multiple(speed, said=mock.Mock(), facts=mock.Mock(return_value={}), report=lambda *_: "a table"),
+                    mock.patch.object(speed.Measured, "compile", compiled),
+                    mock.patch.object(speed.Measured, "run"),
+                    self.assertRaises(SystemExit) if wrong else contextlib.nullcontext() as ended,
+                ):
+                    speed.main()
+                kept = json.loads(Path(folder, "work/speed.json").read_text(encoding="utf-8"))
+            self.assertEqual(kept["wrong"], wrong)
+            if wrong:
+                self.assertIn(wrong[0], ended.exception.code)
+
     def test_a_part_that_ends_before_the_next_look(self):
         with mock.patch.object(measure, "used_gib", side_effect=[3.0, 5.0, 4.0]):
             meter = measure.Meter()
