@@ -15,6 +15,7 @@ rattle_logic(
         "//targets/os/linux/calls": "LinuxCalls",
         "//targets/os/macos/process": "MacosProcess",
         "//targets/os/linux/process": "LinuxProcess",
+        "//targets/os/linux/threads": "LinuxThreads",  # after the one with one thread, which it imports
     },
     visibility = ["//targets/aarch64-linux/verified:__pkg__"],
 )
@@ -44,6 +45,7 @@ rattle_library(
         "//targets/aarch64-linux/kernel:linux_kernel",
         "//targets/aarch64-linux/routines:arm64_linux_routines",
         "//targets/aarch64-linux/start:linux_start",
+        "//targets/aarch64-linux/threads:linux_threads",
         "//targets/cpu/arm64/backed:arm64_backed",
         "//targets/cpu/arm64/loading:arm64_loading",
         "//targets/cpu/arm64/theory:arm64_theory",

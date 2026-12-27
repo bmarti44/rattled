@@ -23,7 +23,7 @@ serves-alone = record {
   later = λ _ to old new same. one-thread {abi = to} {image = new} (sym (same-kernel {old = old} {new = new} same {abi = to}));
 }
 
-same-threads-kernel : {old new : Image} → code_bytes new ≡ code_bytes old → {abi : Abi arm64_program}
+pub same-threads-kernel : {old new : Image} → code_bytes new ≡ code_bytes old → {abi : Abi arm64_program}
     → threads_kernel {abi = abi} new (pieces_in new) ≡ threads_kernel {abi = abi} old (pieces_in old)
 same-threads-kernel {old} {new} same_code {abi} = λ i.
     let pieces = pieces_among (same_code i) in
