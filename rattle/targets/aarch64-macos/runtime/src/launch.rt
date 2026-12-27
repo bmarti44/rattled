@@ -117,6 +117,7 @@ fn make_room(asm: &mut Assembler)
     let next = asm.label_here();
     raw(asm, PUSH_ZEROS);
     asm.emit(Alu(Sub, Rsi, Imm(1)));
+    asm.emit(Alu(Cmp, Rsi, Imm(0)));
     asm.jump(JumpIf(Condition::NotEqual), next);
     raw(asm, FIND_COPY);
 }

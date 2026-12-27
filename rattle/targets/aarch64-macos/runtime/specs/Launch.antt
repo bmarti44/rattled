@@ -48,6 +48,7 @@ PushesZeros = WithLabel λ next.
     Binds next
     ▹ Words [ 0xF81F_0FFF, 0xF900_07FF ]
     ▹ Is (Alu Sub Rsi (Imm (pos 1)))
+    ▹ Is (Alu Cmp Rsi (Imm (pos 0)))
     ▹ RefersToLabel (JumpIf NotEqual) next
 
 -- If less than 64 KiB would be left of the stack, it gives up before it writes anything.

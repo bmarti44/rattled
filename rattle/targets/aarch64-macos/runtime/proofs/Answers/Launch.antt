@@ -48,6 +48,7 @@ launch-make_room-returns-clause-appends known =
         known.label_here-next.ensures.appends
         ▸ known.raw-2.ensures.appends
         ▸ known.emit-6.ensures.appends
+        ▸ known.emit-7.ensures.appends
         ▸ known.jump.ensures.appends)
     ▸ known.raw-3.ensures.appends
 
