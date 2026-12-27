@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
-// Where no theorem covers an executable, `verdict` says so, and a target may take no optimized one.
+// Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
+// optimized one.
 
 //! What each proving step reads and writes.
 
@@ -662,7 +663,8 @@ fn note_limits(limits: CompilationConfig) -> Result<(), String> {
         return Ok(());
     }
     disk::note(&format!(
-        "this verdict is for {}, and the program may abort where it exceeds that",
+        "{} for {}, and the program may abort where it exceeds that",
+        axioms::subject(),
         messages::limits(limits)
     ))
 }
@@ -694,7 +696,8 @@ fn note_space(config: RuntimeConfig) -> Result<(), String> {
         return Ok(());
     }
     disk::note(&format!(
-        "this verdict is for `--stack-size {} --table-space {}`, and the program may abort where it needs more",
+        "{} for `--stack-size {} --table-space {}`, and the program may abort where it needs more",
+        axioms::subject(),
         config.stack_size(),
         config.table_space()
     ))

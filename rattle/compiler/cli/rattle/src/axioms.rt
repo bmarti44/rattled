@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target without verdicts has only proofs that rest on them.
 
 //! The axioms of a program: one contract for each import of foreign code, and those of the logic that its
 //! build accepts.
@@ -8,12 +9,16 @@ use cli::render::printable;
 use prover::Import;
 
 const HEADING: &str =
-    "this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold";
+    "conditional: the program's MIR keeps `main`'s contract if these axioms hold";
 
 const TRUSTED: &str =
     "Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.\nNo theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.\n";
 
-const LOGIC_HEADING: &str = "this verdict is conditional: its proofs may use these axioms";
+/// What there is of a program. Where no theorem covers an executable, that is no verdict.
+#[never_panics]
+pub fn subject() -> &'static str {
+    if runtime::HAS_VERDICT { "this verdict is" } else { "these proofs are" }
+}
 
 /// One of the paths has to allow each import.
 #[never_panics]
@@ -52,7 +57,7 @@ fn allows(path: &str, name: &str) -> bool {
 
 #[never_panics]
 pub fn list(imports: &[Import], of_logic: &[String]) -> String {
-    let mut text = format!("{HEADING}\n\n");
+    let mut text = format!("{} {HEADING}\n\n", subject());
     for import in imports {
         describe(import, &mut text);
     }
@@ -66,7 +71,8 @@ pub fn list(imports: &[Import], of_logic: &[String]) -> String {
 
 #[never_panics]
 pub fn list_of_logic(descriptions: &[String]) -> String {
-    let mut text = format!("{LOGIC_HEADING}\n");
+    let its_proofs = if runtime::HAS_VERDICT { "its proofs" } else { "they" };
+    let mut text = format!("{} conditional: {its_proofs} may use these axioms\n", subject());
     for description in descriptions {
         text.push('\n');
         text.push_str(description.as_str());

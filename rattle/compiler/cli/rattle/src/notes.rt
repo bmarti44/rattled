@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: nothing about what `-O3` declined where a target has no optimizing generator.
 
 //! Tells what an optimizer gave up on.
 
@@ -11,7 +12,8 @@ use fallback::{Fallback, describe_all};
 #[unconfined]
 pub fn of_build(built: &Built, wants_notes: bool) -> Result<(), String> {
     of_retries(&built.retries)?;
-    if built.optimized < built.offered {
+    // Without such a generator that is each function, and `config::workers` has said so.
+    if o3_worker::COMPILES && built.optimized < built.offered {
         disk::note(&format!(
             "O3 declined {} of {} functions, which aren't optimized",
             built.offered - built.optimized,
