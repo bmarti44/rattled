@@ -1,11 +1,11 @@
 -- Changed by the Rattled project: a program may wait for one child, and kill a process.
--- If this fails, the table of system calls has changed, so run library/std/generate-linux.sh.
+-- If this fails, the table of system calls has changed, so run library/std/generate-calls.sh linux.
 from Prim.Native.String use String
 from RattleLinuxSignatures.Shapes use shapes
 from std.List use [], map, ◌∷◌
 from std.Path use refl, ◌≡◌
 
--- generate-linux.sh wrote the rest of this file.
+-- generate-calls.sh wrote the rest of this file.
 is_current : map (λ (it : String × _). it.0) shapes ≡
     [ "read", "write", "open", "openat", "openat2", "lseek", "pread64", "pwrite64", "sendfile",
     "copy_file_range", "splice", "tee", "close", "dup", "dup2", "dup3", "close_range_cloexec",
