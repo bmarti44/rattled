@@ -1,0 +1,469 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The runtime's start prepares a program on ARM64 Linux:** from the process's first instruction to `main`'s. This is what
+-- `IsStart.prepares` asks for.
+--
+-- The two first words are this target's own. Then comes the start that x86-64 Linux has too (`Preparing`), and from the claimed
+-- stack on what is shared by ARM64's systems (`Prepared` in `cpu/arm64/backed`).
+
+from LinuxProcess.Loading use File, Launch, Starts, largest_stack
+from LinuxProcess.Process use Process
+from LinuxProcess.Proofs.Stack use claims_from, lowest_probe, room, tops
+from LinuxProcess.Theorem use stack_size_at
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use has-code
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    IsBacked, IsClaimed, Place, base_abi, base_host, build_at, cached, claimed_pages, code-image-has, comes_later, image-cases,
+    layouts, loaded_first, symbols, written_first
+from Rattle.arm64_backed.specs.Lemmas.Given use is-placed, is_runtime, main, reserve
+use Rattle.arm64_backed.specs.Lemmas.Prepared as Shared
+from Rattle.arm64_backed.specs.Lemmas.Prepared use
+    IsOurs, bounds-written, file-loaded, item-written, settings-loaded, settings-written
+from Rattle.arm64_linking.specs.Objects use FitsBackend
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_there, fits_there, is-linux, linux, program_there, source_there
+from Rattle.arm64_linux_backed.specs.Lemmas.Kept use holds-image, image-is-fixed
+from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
+from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use has_strings, path_end
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough
+from Rattle.arm64_linux_routines.specs.Lemmas.Provided use overflow-word
+from Rattle.arm64_linux_routines.specs.Lemmas.Serving use exits, linux_has_kernel
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.assembler.specs.Assembler use Contains, Fragment, HasFragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Follows use HasCode, Runs, core_of
+from Rattle.assembler.specs.Loaded use HasText, Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.link.specs.Link use definitions_of
+from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.linux_routines.specs.Lemmas.Claiming use usual_size
+use Rattle.linux_routines.specs.Lemmas.Preparing as Preparing
+from Rattle.linux_start.specs.Lemmas.Answering use answers-start, looks-for-none
+from Rattle.linux_start.specs.Lemmas.FirstWords use keeps_first_stack
+from Rattle.object.specs.Symbol use entry_of
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use RecordsBounds
+from Rattle.runtime.specs.Launch use FindsTop, RunsProgram, StartCode, max_stack
+from Rattle.runtime.specs.Object use breakpoint, ignore_action, wants_clock
+from Rattle.runtime.specs.Routines use FillsTables, Hole
+from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Lemmas.Bridge use HoldsImage, shows_itself
+from Rattle.runtime_routines.specs.Lemmas.Filled use HasEntries, Space, filled_in, launched_ram, load_address
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
+    Mapped, all_entries, has_entries_for, input_places, linked_of, may_be_written
+from Rattle.runtime_routines.specs.Lemmas.Memory.Space use
+    IsSpace, bounded_ram, pointers_are_kept, prepared_has_bytes, prepared_ram
+from Rattle.x64_refinement.specs.Interface use abi_for
+from Rattle.x64_refinement.specs.Linking use ways_in
+use RattleBehavior.Behavior
+from RattleBehavior.Behavior use Shows, Status, is_deadlocked
+from RattleDenotation.Platform use Event
+from RattleFunction.Processor use Cpu, Image, Routine
+from RattleInstances.Behavior use IsSafe
+from RattleInstances.Declaring use declaring
+from RattleInstances.Machine use no_steps
+from RattleInstances.Program use Instances
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleMachine.Machine use State, faulted, halted, start
+from RattleMachine.Statics use Placement as StaticPlacement, initial_memory
+from RattleMemory.Result use undefined
+from RattleThreads.Machine use Host
+from RattleThreads.Start use IsPreparedIn, Prepares, no_pages, prepares_more, rights_with
+from native.List use get_elem?, length, replicate
+from std.Bool use Bool, false, true
+from std.HLevel use ⊥_prop
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ∥∥₁_elim
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- ## Steps of the processor's own
+
+-- The start may run any instruction that has rights enough.
+runs-first : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (Then : Range → Cpu arm64_program.Registers → Type 0) {Next : Cpu arm64_program.Registers → Type 0}
+    {now : Cpu arm64_program.Registers}
+    → Runs arm64_program host.image (rights_with host none) Next now
+    → ((last : Cpu arm64_program.Registers) → Next last → Prepares host Then none last)
+    → Prepares host Then none now
+runs-first host Then {now = now} (Runs.arrives done) rest = rest now done
+runs-first host Then (Runs.advances may_run next) rest =
+    prepares_more may_run λ after step. runs-first host Then (next after step) rest
+
+-- ## Sizes
+
+pub is-most : max_stack ≤ largest_stack
+is-most = omega
+
+-- The runtime takes at most the size that the program's configuration has.
+usual-fits : (launch : Launch) (default : ℕ) → usual_size launch.stack_limit.0 default ≤ stack_size_at launch default
+usual-fits launch default = grind_qf
+
+usual-is-small : (limit default : ℕ) → usual_size limit default ≤ 2 ^ 46
+usual-is-small limit default = grind_qf
+
+-- ## A safe program's first memory is defined
+
+abbrev IsNoFault : State → Type 0
+IsNoFault (halted faulted _) = ⊥
+IsNoFault _ = Unit
+
+shows-no-fault : {state : State} {status : Status} {shown : List Event} → Shows state status shown → IsNoFault state
+shows-no-fault (is_deadlocked {state = halted _ _} never) = absurd never
+shows-no-fault _ = tt
+
+pub is-defined : (source : Behavior.Source) (declared : Instances) → IsSafe (declaring source declared)
+    → (placement : StaticPlacement source.program.declarations.target)
+    → ¬ (initial_memory (Behavior.as_loaded source.config source.program) placement ≡ undefined)
+is-defined source _ safe placement never =
+    ∥∥₁_elim (safe faulted [] (halted faulted [], (placement, ap (start source.main) never), no_steps (halted faulted [])))
+      ⊥_prop λ (_, _, shows). shows-no-fault shows
+
+-- ## The program at its first instruction
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
+    (loaded : IsLoaded it.objects p starts.base starts.end) (is_low : IsStackLowEnough starts.stack_top) where
+  abbrev own : LinuxProgram
+  own = program_there it starts loaded is_low
+
+  abbrev mapped : Mapped
+  mapped = mapped_of own
+
+  abbrev linked : Linked
+  linked = linked_of mapped
+
+  abbrev source : Behavior.Source
+  source = source_there it starts loaded is_low
+
+  abbrev backs : IsBacked linux source mapped
+  backs = backed_there it starts loaded is_low
+
+  abbrev sp : ℕ
+  sp = p.registers.sp
+
+  abbrev limit : ℕ
+  limit = p.stack_limit.0
+
+  -- Where the start may probe.
+  abbrev pub room_there : Range
+  room_there = room (lowest_probe starts max_stack is-most) sp
+
+  abbrev symbol_for : Routine → Option Symbol
+  symbol_for = symbols backs no_pages limit room_there
+
+  abbrev abi : Abi arm64_program
+  abi = base_abi backs no_pages limit room_there
+
+  abbrev pub host_there : Host (processor_of arm64_program (base_abi backs no_pages limit room_there))
+  host_there = base_host backs no_pages limit room_there
+
+  abbrev image : Image
+  image = host_there.image
+
+  abbrev Then : Range → Cpu arm64_program.Registers → Type 0
+  Then = IsPreparedIn host_there (layouts backs no_pages limit room_there)
+
+  abbrev has_clock : Bool
+  has_clock = wants_clock it.program.wanted
+
+  abbrev default : ℕ
+  default = given.config.stack_size
+
+  abbrev tables : ℕ
+  tables = (is_runtime it).tables
+
+  abbrev Fills : Fragment
+  Fills = FillsTables (is_runtime it).ids (holes_of (definitions_of it.objects))
+
+  -- ## Its code
+
+  first-code : HasCode image linked
+  first-code = code-image-has mapped no_pages symbol_for
+
+  start-code : HasFragment linked (linked.address (Symbols.Runtime Runtime.Start))
+      (StartCode has_clock (main it) default tables (pos (reserve it)) Fills)
+  start-code =
+      subst
+        (λ (holes : List Hole).
+          HasFragment linked (linked.address (Symbols.Runtime Runtime.Start))
+            (StartCode has_clock (main it) default tables (pos (reserve it)) (FillsTables (is_runtime it).ids holes)))
+        it.program.has_holes
+        (is-placed it mapped refl Runtime.Start
+          (StartCode has_clock (main it) default tables (pos (reserve it))
+            (FillsTables (is_runtime it).ids (is_runtime it).holes))
+          (is_runtime it).start)
+
+  abbrev at : Placement
+  at = record {
+    image = linked;
+    base = linked.address (Symbols.Runtime Runtime.Start);
+    offset = start-code.offset;
+    has_label = start-code.has_label;
+  }
+
+  overflow-code : HasFragment linked (linked.address (Symbols.Runtime Runtime.Overflow)) (Contains breakpoint)
+  overflow-code = is-placed it mapped refl Runtime.Overflow (Contains breakpoint) (is_runtime it).overflow
+
+  has-overflow : HasWord image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
+      × (linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0)
+  has-overflow = overflow-word {image = image} {linked = linked} first-code overflow-code
+
+  abbrev kernel : HasKernel arm64_program abi host_there.kernel image linked
+  kernel = linux_has_kernel {abi = abi} {image = image} {linked = linked} refl has-overflow.0 has-overflow.1
+
+  abbrev action : ℕ
+  action = linked.address (Symbols.Runtime Runtime.IgnoreAction)
+
+  action-text : HasText linked.text action ignore_action.bytes
+  action-text =
+      (is-placed it mapped refl Runtime.IgnoreAction (Contains ignore_action) (is_runtime it).action).meets.has_text
+
+  action-is-loaded : (a : ℕ) → in_range (range action 32) a ≡ true → loaded_first mapped no_pages a ≡ true
+  unfolding replicate
+  action-is-loaded a inside =
+      let bounds : (action ≤ a) × (a < action + 32) = grind_qf only inside in
+      let here : action + (a - action) ≡ a = omega only bounds in
+      let within : a - action < length ignore_action.bytes = omega only bounds in
+      let found = first-code (action + (a - action)) _ (action-text.byte (a - action) within) in
+      subst (λ (place : ℕ). loaded_first mapped no_pages place ≡ true) here
+        (image-is-fixed own symbol_for (action + (a - action)) _ found.0).0
+
+  -- ## What the shared start takes
+
+  is-above-null : (0 < sp) × (0 < linked.address (Symbols.Runtime Runtime.Settings)) × (0 < action)
+  is-above-null =
+      let above = mapped.program.has_bounds.is_above_null in
+      (omega only (starts.is_above_null, starts.stack_is_above, starts.has_stack, starts.is_end), omega only above,
+        omega only above)
+
+  same-limit : limit ≡ launch.stack_limit.0
+  same-limit = ap (λ (limits : ℕ × ℕ). limits.0) starts.has_limit.0
+
+  is-below : sp + 4096 < 2 ^ 47
+  is-below = omega only (is_low, starts.has_stack)
+
+  -- From SP up to its top, the first stack counts as loaded.
+  stack-loaded : (a : ℕ) → sp ≤ a → a < starts.stack_top → loaded_first mapped no_pages a ≡ true
+  stack-loaded a above below = grind_qf only (above, below)
+
+  -- The start leaves SP where it is, so nothing comes with the claim but the stack itself.
+  none-later : (a : ℕ) → comes_later mapped a ≡ false
+  none-later a = grind_qf only starts.has_stack
+
+  abbrev CanPrepare : Type 0
+  CanPrepare =
+      Preparing.CanPrepare arm64_program abi host_there linked (main it) Fills default tables (reserve it) p.bytes
+        (input_places mapped) (λ _. Unit) kernel sp
+
+  can-prepare : CanPrepare
+  can-prepare = record {
+    follows = arm64_follows;
+    answers =
+        answers-start {abi = abi} {host = host_there} {linked = linked} refl has-overflow.0 has-overflow.1 first-code
+          action-text is-above-null.2;
+    has_code = first-code;
+    holds_image = holds-image own symbol_for;
+    image_is_fixed = image-is-fixed own symbol_for;
+    base = at.base;
+    offset = at.offset;
+    has_label = at.has_label;
+    action_is_loaded = action-is-loaded;
+    has_settings = (settings-loaded mapped no_pages, settings-written mapped no_pages);
+    has_bounds = bounds-written mapped no_pages;
+    has_sizes = ((is_runtime it).reserve_fits, is-above-null.1);
+    end = path_end starts;
+    has_strings = has_strings starts is_low (loaded_first mapped no_pages) stack-loaded;
+    has_room =
+        let high = (claims_from starts max_stack is-most).is_high in
+        let above = tops starts max_stack is-most in
+        (omega only tt, omega only (high, is-above-null.0), omega only (high, same-limit), omega only above,
+          omega only is-below);
+    has_clock = has_clock;
+    looks_up = λ failed writable s _ _ is_at words. looks-for-none has_clock _ _ s is_at (words.0, words.1);
+  }
+
+  -- ## Once the stack is claimed
+
+  abbrev Claimed : Space → Type 0
+  Claimed =
+      Preparing.IsClaimed arm64_program abi host_there linked (main it) Fills default tables (reserve it) p.bytes
+        (input_places mapped) (λ _. Unit)
+
+  mod _ (space : Space) (claimed : Claimed space) where
+    is-space : IsSpace mapped space
+    is-space = record {
+      has_tables = omega only (claimed.has_tables, (is_runtime it).has_page);
+      has_size = omega only (claimed.has_size, usual-is-small limit default);
+      is_inside = omega only (claimed.has_stack, is-below);
+      is_apart = λ a inside. grind_qf only (claimed.is_free a inside, none-later a);
+      has_bytes = λ a inside. (claimed.is_free a inside).1;
+    }
+
+    is-claimed : IsClaimed source mapped linux.above space
+    is-claimed = record {
+      is_space = is-space;
+      has_size =
+          let same : usual_size limit default ≡ usual_size launch.stack_limit.0 default =
+            ap (λ (size : ℕ). usual_size size default) same-limit in
+          omega only (claimed.has_size, same, usual-fits launch default);
+      has_room = claimed.has_stack.1;
+      ends = omega only claimed.has_stack;
+      is_all = λ a later. absurd (grind_qf only (later, none-later a));
+    }
+
+    abbrev place : Place backs no_pages limit room_there
+    place = (space, is-claimed)
+
+    same-pages : claimed_pages backs no_pages limit room_there place ≡ space.stack
+    same-pages =
+        let same_size : space.stack.size + 0 ≡ space.stack.size = omega only tt in
+        ap (range space.stack.start) same_size
+
+    is-fixed : (a n : ℕ)
+        → image.bytes a ≡ some n
+        → (loaded_first mapped no_pages a ≡ true) × (may_be_written mapped a ≡ false) × (in_range space.stack a ≡ false)
+    is-fixed a n found =
+        let fixed = image-is-fixed own symbol_for a n found in
+        (fixed.0, grind_qf only (fixed.1, none-later a), grind_qf only (fixed.0, claimed.is_free a))
+
+    none-above : (a : ℕ) → in_range (range (end_of space.stack) linux.above) a ≡ true → comes_later mapped a ≡ true
+    none-above _ never = absurd (grind_qf only never)
+
+    -- ## The pointers
+
+    listed : HasEntries linked (loaded_first mapped no_pages) (written_first mapped)
+        (launched_ram linked space (bounded_ram mapped)) (all_entries mapped)
+    listed =
+        has_entries_for mapped (loaded_first mapped no_pages) (written_first mapped)
+          (λ a inside. file-loaded mapped no_pages a (grind_qf only inside)) (item-written mapped no_pages)
+          (launched_ram linked space (bounded_ram mapped)) (pointers_are_kept mapped space is-space)
+
+    is-prepared-ram :
+        filled_in (load_address linked) (all_entries mapped) (launched_ram linked space (bounded_ram mapped))
+        ≡ prepared_ram mapped space
+    is-prepared-ram =
+        let is_base : load_address linked ≡ mapped.program.base = omega only mapped.program.has_bounds.first in
+        ap (λ (base : ℕ). filled_in base (all_entries mapped) (launched_ram linked space (bounded_ram mapped))) is_base
+
+    -- ## The tables, and then `main`
+
+    abbrev fits : FitsBackend source
+    fits = record { is_for_x86 = it.fits.is_for_x86; depth_fits = it.fits.depth_fits }
+
+    fills-there : HoldsFills source.program it.program.choices.tables.needs it.program.choices.tables.has_globals
+        it.program.statics.compiled (is_runtime it).ids (holes_of (definitions_of it.objects))
+    fills-there =
+        subst
+          (HoldsFills given.program it.program.choices.tables.needs it.program.choices.tables.has_globals
+            it.program.statics.compiled (is_runtime it).ids)
+          it.program.has_holes it.program.fills
+
+    ours : IsOurs (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there backs
+    ours = record { same_tables = λ _ _. refl; same_image = λ _ _. refl }
+
+    prepared-image : HoldsImage image (prepared_ram mapped space)
+    prepared-image =
+        (prepared_has_bytes mapped space is-space,
+          λ a n found.
+            elim (image-cases mapped no_pages a n found) [
+              | inl text ↦
+                  Shared.text-is-prepared (is_same_image own) source it.program.choices it.program.code fits
+                    it.program.statics fills-there backs ours no_pages limit room_there (fits_there it starts loaded is_low) place
+                    space.stack same-pages is-fixed none-above a n text.1
+              | inr never ↦ absurd (grind_qf only never.0)
+            ])
+
+    -- The runtime calls `main` itself, or its thunk if its body is another's.
+    entry : (by_thunk : Bool) → (by_thunk ≡ true → it.program.choices.tables.has_thunk it.program.main ≡ true)
+        → (way : ℕ) × (ways_in it.program.choices.tables.has_thunk
+              (λ callee choice. get_elem? (callee.id ∷ it.program.choices.tables.copies callee) choice)
+              (record { id = it.program.main; generic_args = [] }) way
+            ≡ some (entry_of by_thunk it.program.main))
+    entry false _ = (0, refl)
+    entry true has_thunk = (1, rw (has_thunk refl) refl)
+
+    abbrev place_image : Image
+    place_image = (build_at backs no_pages limit room_there place).host.image
+
+    place-code : HasCode place_image linked
+    place-code = has-code backs no_pages limit room_there place
+
+    place-overflow : HasWord place_image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000
+        × (linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0)
+    place-overflow = overflow-word {image = place_image} {linked = linked} place-code overflow-code
+
+    abbrev place_kernel :
+        HasKernel arm64_program (abi_for arm64_program (cached backs.interface (backs.cache place.0 place.1.is_space)))
+          (build_at backs no_pages limit room_there place).host.kernel place_image linked
+    place_kernel =
+        linux_has_kernel {abi = abi_for arm64_program (cached backs.interface (backs.cache place.0 place.1.is_space))}
+          {image = place_image} {linked = linked} (is-linux backs limit room_there place) place-overflow.0 place-overflow.1
+
+    abbrev Final : (final : ℕ → ℕ) → Type 0
+    Final =
+        Preparing.IsFinal arm64_program abi host_there linked (main it) Fills default tables (reserve it) p.bytes
+          (input_places mapped) (λ _. Unit) Then space
+
+    is-final : IsSafe (declaring source instances) → (t : Core)
+        → HoldsImage image t.bytes
+        → Shared.Made (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there backs ours
+            no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed none-above
+            t.bytes
+        → Final t.bytes
+    is-final safe t still_image made = record {
+      holds_image = still_image;
+      is_prepared = λ there to registers is_ours calls on_stack.
+          let (way, is_way) = entry it.program.by_thunk it.program.has_entry in
+          Shared.is-prepared (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there
+            backs ours no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed
+            none-above refl (is-defined source instances safe) way it.program.main it.program.has_main is_way
+            (omega only (claimed.has_stack, starts.stack_aligned)) place_kernel there is_ours
+            (subst⁻¹ (HasCode place_image) is_ours place-code) (record { registers = registers; bytes = t.bytes }) to
+            (record {
+              middle = calls.middle;
+              first = calls.first;
+              rest = record { middle = calls.rest.middle; first = calls.rest.first; rest = (exits, calls.rest.rest) };
+            })
+            on_stack made;
+    }
+
+    finishes : IsSafe (declaring source instances)
+        → Preparing.CanFinish arm64_program abi host_there linked (main it) Fills default tables (reserve it) p.bytes
+            (input_places mapped) (λ _. Unit) Then space
+    finishes safe = record {
+      entries = all_entries mapped;
+      listed = listed;
+      fills = λ there from to s is_ours code on_stack has_bytes rest.
+          let same : s.bytes ≡ prepared_ram mapped space = has_bytes ∙ is-prepared-ram in
+          Shared.fills-tables (is_same_image own) source it.program.choices it.program.code fits it.program.statics fills-there
+            backs ours no_pages limit room_there (fits_there it starts loaded is_low) place space.stack same-pages is-fixed
+            none-above kernel there is_ours (subst⁻¹ (HasCode image) is_ours first-code) from to s code on_stack
+            (subst⁻¹ (HoldsImage image) same prepared-image) (λ a _. ap (λ (ram : ℕ → ℕ). ram a) same)
+            λ t still_on still_image made. rest t still_on (is-final safe t still_image made);
+    }
+
+  -- ## All of it
+
+  -- **The start prepares the program,** or gives up when there is no room for its stack.
+  pub prepares : IsSafe (declaring source instances)
+      → Prepares host_there (IsPreparedIn host_there (layouts backs no_pages limit room_there)) none
+          (record { registers = p.registers; bytes = p.bytes })
+  unfolding can-prepare
+  prepares safe =
+      let first : Cpu arm64_program.Registers = record { registers = p.registers; bytes = p.bytes } in
+      let is_at : p.registers.pc ≡ at.base = mapped.program.starts in
+      runs-first host_there Then {now = first}
+        (keeps_first_stack {at = at}
+          {Rest = FindsTop ▹ RecordsBounds ▹ RunsProgram has_clock (main it) default tables (pos (reserve it)) Fills}
+          first first-code start-code.meets
+          (is_at, omega only (is_at, loaded.starts_in_code.is_aligned), omega only is-below))
+        λ last kept.
+          Preparing.prepares arm64_program abi host_there linked (main it) Fills default tables (reserve it) p.bytes
+            (input_places mapped) (λ _. Unit) can-prepare Then (λ space claimed. finishes space claimed safe)
+            last.registers.pc start-code.to (core_of arm64_program last) kept.code kept.registers kept.bytes
+            last.registers (shows_itself arm64_follows last)
