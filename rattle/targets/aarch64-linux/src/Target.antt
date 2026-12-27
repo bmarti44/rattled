@@ -20,6 +20,7 @@ the_target = aarch64_linux
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
 
--- Linux gives a process no memory from here on. It would only near a hint, and the runtime gives none.
+-- Linux gives a process no memory from here on. It would only near a hint, or to grow pages in place, and the runtime asks
+-- for neither there.
 abbrev pub user_end : ℕ
 user_end = 2 ^ 48

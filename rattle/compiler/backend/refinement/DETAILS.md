@@ -57,7 +57,7 @@ These definitions are trusted, with [MIR's semantics](../../../logic/semantics/R
   - if a `signalfd` of the process, even an inherited one, could read it though the program hasn't subscribed to it.
 
   std makes no such block, and makes such a `signalfd` only in its raw `os::linux::signalfd4`, and in `Signals::new` just before that subscribes. In each of these cases, `keeps` holds at every state before the signal is sent, but nothing covers the rest, in which threads may still make calls. In the model, one thread may start a call again while another takes the signal, which MIR's trace wouldn't show.
-- The executable doesn't change and stays readable. Each of its pages can be brought in, which a hole on a full tmpfs can't. No other process changes the limit on its stack. A lack of memory doesn't make Linux fail in a way that the model lacks (L17 and L18 in `CLAIM.md`).
+- The executable doesn't change and stays readable. Each of its pages can be brought in, which a hole on a full tmpfs can't. No other process changes the limit on its stack. A lack of memory doesn't make Linux fail in a way that the model lacks (L17 and L18 in `CLAIM.md`). So Linux doesn't run out of memory for its own tables in the middle of a call: a copy to or from a page with the right for it doesn't fail, and a `mremap` that moves pages leaves none of the old ones.
 - Linux doesn't refuse to grow `main`'s stack where the executable touches it within its limit. Ours grows it only by a system call, and tries smaller sizes if that is refused, as under `ulimit -v`. The theorems cover that.
 - Every timed wait expires, though Linux may treat one of centuries as endless.
 - If Linux grows the first stack where the model doesn't, as it may for a profiler, the run doesn't depend on it.
