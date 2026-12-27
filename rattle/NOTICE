@@ -81,7 +81,7 @@ Apache-2.0. It is a changed version of this product, and its files keep the head
   interface, link, theory, linking, loading and witness.
 - In targets/os/macos, most of macho and process is from it, and much of macho/reads.
 - In targets/aarch64-macos, most of the words in the runtime's code are, with much of launch.rt and part of
-  their proofs.
+  their proofs. In hosted/lemmas, much of Calling, Far, Fragments and Request is.
 - In logic/macos, most of calls is, and parts of host and signatures.
 Each of its files that we changed says so, and some files of ours have parts of it. Git has its author as the
 author of the commits that brought them.

@@ -1,0 +1,819 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project, from roscopeco's port: one lemma runs any straight words, one more register is saved,
+-- and a few words of a service's own may stand before the call.
+
+-- The runtime's calls of libSystem on the chip: the words before the call and after it.
+
+from Arm64.Decode use Index, Instr, Logic, Size, Sum, decode
+from Arm64.Execute use Access, access_of, execute, load, signed, wrap
+from Arm64.Richer use Place, Richer, Transfer
+from Arm64.State use Registers, base, reg
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, machine_of, wanted
+from Rattle.arm64_theory.specs.Lemmas.Control use may_read_word, reads_word
+from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, Stands, can_use, ends, no_hole, then, word_at
+from Rattle.assembler.specs.Encoding use number, words_of
+from Rattle.assembler.specs.Follows use Allows, HasImage, ReadsImage, Runs, core_of
+from Rattle.assembler.specs.Instructions use Instruction, Register, RelativeOp
+from Rattle.assembler.specs.Loaded use displace, sign_extend
+from Rattle.assembler.specs.Machine use Core, set_register
+from Rattle.assembler.types use R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
+from Rattle.macos_hosted.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Memory use
+    load-outside, load-stored8, load8-same, richer-load-outside, richer-load-stored8, richer-load8
+from Rattle.runtime.specs.Kernel use arguments, restore, save
+use RattleFunction.Processor as Processor
+from RattleFunction.Processor use Cpu, Image, Rights, plain
+from RattleLanguage.Bytes use range
+from native.Bits use zero-bit_or
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Straight words
+
+-- What an instruction leaves.
+abbrev pub left : Instr → Cpu Registers → Cpu Registers
+left i now = cpu_of (execute i (machine_of now))
+
+-- One word of the image, run.
+pub runs-word : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (now : Cpu Registers)
+    {word : ℕ} (i : Instr)
+    → HasWord image now.registers.pc word → now.registers.pc % 4 ≡ 0 → decode word ≡ some i → can_use i ≡ true
+    → MayAccess (plain readable writable) i now.registers (access_of i now.registers)
+    → Runs arm64_chip image (plain readable writable) Then (left i now)
+    → Runs arm64_chip image (plain readable writable) Then now
+runs-word now i has aligned means usable may rest = on (first_step has aligned means usable may rest)
+
+-- The words mean these instructions, each of which goes on to the next word.
+pub data Means : List ℕ → List Instr → Type 0 where
+  no_more : Means [] []
+  and_then : {word : ℕ} {i : Instr} {words : List ℕ} {them : List Instr}
+      → decode word ≡ some i
+      → can_use i ≡ true
+      → ((s : Cpu Registers) → (left i s).registers.pc ≡ wrap (s.registers.pc + 4))
+      → Means words them
+      → Means (word ∷ words) (i ∷ them)
+
+abbrev pub after_all : List Instr → Cpu Registers → Cpu Registers
+after_all [] s = s
+after_all (i ∷ them) s = after_all them (left i s)
+
+-- Each may make its access, from the state that those before it leave.
+abbrev pub MayAll : (readable writable : ℕ → Bool) → List Instr → Cpu Registers → Type 0
+MayAll readable writable [] s = Unit
+MayAll readable writable (i ∷ them) s =
+    MayAccess (plain readable writable) i s.registers (access_of i s.registers)
+    × MayAll readable writable them (left i s)
+
+-- Straight words, run from the first to the last.
+pub all-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} {words : List ℕ}
+    {them : List Instr}
+    → Means words them → (start : ℕ) (now : Cpu Registers)
+    → HasWords image start words → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 4 * length words < 2 ^ 47
+    → MayAll readable writable them now
+    → Then (after_all them now)
+    → Runs arm64_chip image (plain readable writable) Then now
+all-run no_more start now _ _ _ _ _ done = Runs.arrives done
+all-run {image} {readable} {writable} {Then} (and_then {i = i} means usable goes_on more) start now (then first others) at
+    aligned low may done =
+    runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now i (word_at at first)
+      (omega (at, aligned)) means usable may.0
+      (all-run {image = image} {readable = readable} {writable = writable} {Then = Then} more (start + 4) (left i now) others
+        (goes_on now ∙ omega (at, low)) (omega aligned) (omega low) may.1 done)
+
+pub all-pc : {words : List ℕ} {them : List Instr} → Means words them → (start : ℕ) (now : Cpu Registers)
+    → now.registers.pc ≡ start → start + 4 * length words < 2 ^ 47
+    → (after_all them now).registers.pc ≡ start + 4 * length words
+all-pc no_more start now at _ = omega at
+all-pc (and_then {i = i} _ _ goes_on more) start now at low =
+    all-pc more (start + 4) (left i now) (goes_on now ∙ omega (at, low)) (omega low) ∙ omega
+
+-- Words one after another.
+pub split_words : {image : Image} (first : List ℕ) {address : ℕ} {rest : List ℕ}
+    → HasWords image address (first ++ rest)
+    → HasWords image address first × HasWords image (address + 4 * length first) rest
+split_words {image} [] {address} {rest} words =
+    (ends, subst (λ at. HasWords image at rest) {x = address} (omega only) words)
+split_words {image} (word ∷ first) {address} {rest} (then it words) =
+    let (some_words, others) = split_words first words in
+    (then it some_words, subst (λ at. HasWords image at rest) (omega only) others)
+
+-- The first word and the rest.
+pub split : {image : Image} {address word : ℕ} {rest : List ℕ} → HasWords image address (word ∷ rest)
+    → HasWord image address word × HasWords image (address + 4) rest
+split (then first others) = (first, others)
+
+-- The chip's runs one after another: from where the first arrives, the second.
+pub chip-then : {image : Image} {rights : Rights} {P Q : Cpu Registers → Type 0} {now : Cpu Registers}
+    → Runs arm64_chip image rights P now → ((after : Cpu Registers) → P after → Runs arm64_chip image rights Q after)
+    → Runs arm64_chip image rights Q now
+chip-then (Runs.arrives here) more = more _ here
+chip-then (Runs.advances may after) more = Runs.advances may (λ next step. chip-then (after next step) more)
+
+-- ## Registers in slots above SP
+
+-- `str xr, [sp, #offset]` and `ldr xr, [sp, #offset]`
+abbrev pub saves : (offset r : ℕ) → Instr
+saves offset r = Instr.richer (Richer.moves Transfer.store 3 (Place.ahead 31 offset) r)
+
+abbrev pub loads : (offset r : ℕ) → Instr
+loads offset r = Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 31 offset) r)
+
+-- Slots, as an offset from SP and a register's number: their stores, and then the rest.
+abbrev pub stores_of : List (ℕ × ℕ) → List Instr → List Instr
+stores_of [] rest = rest
+stores_of ((offset, r) ∷ slots) rest = saves offset r ∷ stores_of slots rest
+
+abbrev pub loads_of : List (ℕ × ℕ) → List Instr → List Instr
+loads_of [] rest = rest
+loads_of ((offset, r) ∷ slots) rest = loads offset r ∷ loads_of slots rest
+
+abbrev pub after_stores : List (ℕ × ℕ) → Cpu Registers → Cpu Registers
+after_stores [] s = s
+after_stores ((offset, r) ∷ slots) s = after_stores slots (left (saves offset r) s)
+
+abbrev pub after_loads : List (ℕ × ℕ) → Cpu Registers → Cpu Registers
+after_loads [] s = s
+after_loads ((offset, r) ∷ slots) s = after_loads slots (left (loads offset r) s)
+
+-- Every slot is within `size` bytes.
+abbrev pub all_fit : (size : ℕ) → List (ℕ × ℕ) → Bool
+all_fit size [] = true
+all_fit size ((offset, _) ∷ slots) = leb (offset + 8) size && all_fit size slots
+
+pub stack-aligned : (s : Registers) → s.sp % 16 ≡ 0 → eqb (s.sp % 16) 0 ≡ true
+stack-aligned s aligned = (eqb-eq-true_iff _ _).1 aligned
+
+pub store-may : {readable writable : ℕ → Bool} (size offset r bottom : ℕ) (s : Registers)
+    → s.sp % 2 ^ 64 ≡ bottom → bottom % 16 ≡ 0 → offset + 8 ≤ size → bottom + size < 2 ^ 47
+    → ((a : ℕ) → bottom ≤ a → a < bottom + size → writable a ≡ true)
+    → MayAccess (plain readable writable) (saves offset r) s (access_of (saves offset r) s)
+store-may size offset r bottom s at aligned fits low room = (
+    record {
+      each = λ a above below. room a (omega (at, fits, low, above)) (omega (at, fits, low, below));
+      is_low = omega (at, fits, low);
+    },
+    stack-aligned s (omega (at, aligned)),
+    tt)
+
+pub load-may : {readable writable : ℕ → Bool} (size offset r bottom : ℕ) (s : Registers)
+    → s.sp % 2 ^ 64 ≡ bottom → bottom % 16 ≡ 0 → offset + 8 ≤ size → bottom + size < 2 ^ 47
+    → ((a : ℕ) → bottom ≤ a → a < bottom + size → readable a ≡ true)
+    → MayAccess (plain readable writable) (loads offset r) s (access_of (loads offset r) s)
+load-may size offset r bottom s at aligned fits low room = (
+    record {
+      each = λ a above below. room a (omega (at, fits, low, above)) (omega (at, fits, low, below));
+      is_low = omega (at, fits, low);
+    },
+    stack-aligned s (omega (at, aligned)),
+    tt)
+
+pub stores-may : {readable writable : ℕ → Bool} (size : ℕ) (slots : List (ℕ × ℕ)) (rest : List Instr) (bottom : ℕ)
+    (s : Cpu Registers)
+    → s.registers.sp % 2 ^ 64 ≡ bottom → bottom % 16 ≡ 0 → all_fit size slots ≡ true → bottom + size < 2 ^ 47
+    → ((a : ℕ) → bottom ≤ a → a < bottom + size → writable a ≡ true)
+    → MayAll readable writable rest (after_stores slots s)
+    → MayAll readable writable (stores_of slots rest) s
+stores-may size [] rest bottom s _ _ _ _ _ more = more
+stores-may {readable} {writable} size ((offset, r) ∷ slots) rest bottom s at aligned fit low room more =
+    let parts = (and-eq-true_iff (leb (offset + 8) size) (all_fit size slots)).0 fit in
+    (store-may {readable = readable} {writable = writable} size offset r bottom s.registers at aligned
+      ((leb-eq-true_iff _ _).0 parts.0) low room,
+     stores-may {readable = readable} {writable = writable} size slots rest bottom (left (saves offset r) s) at aligned parts.1
+       low room more)
+
+pub loads-may : {readable writable : ℕ → Bool} (size : ℕ) (slots : List (ℕ × ℕ)) (rest : List Instr) (bottom : ℕ)
+    (s : Cpu Registers)
+    → s.registers.sp % 2 ^ 64 ≡ bottom → bottom % 16 ≡ 0 → all_fit size slots ≡ true → bottom + size < 2 ^ 47
+    → ((a : ℕ) → bottom ≤ a → a < bottom + size → readable a ≡ true)
+    → MayAll readable writable rest (after_loads slots s)
+    → MayAll readable writable (loads_of slots rest) s
+loads-may size [] rest bottom s _ _ _ _ _ more = more
+loads-may {readable} {writable} size ((offset, r) ∷ slots) rest bottom s at aligned fit low room more =
+    let parts = (and-eq-true_iff (leb (offset + 8) size) (all_fit size slots)).0 fit in
+    (load-may {readable = readable} {writable = writable} size offset r bottom s.registers at aligned
+      ((leb-eq-true_iff _ _).0 parts.0) low room,
+     loads-may {readable = readable} {writable = writable} size slots rest bottom (left (loads offset r) s) at aligned parts.1
+       low room more)
+
+-- A byte that no slot has stays.
+pub stores-outside : (size : ℕ) (slots : List (ℕ × ℕ)) (bottom a : ℕ) (s : Cpu Registers)
+    → s.registers.sp % 2 ^ 64 ≡ bottom → all_fit size slots ≡ true → bottom + size < 2 ^ 47
+    → (a < bottom) ⊎ (bottom + size ≤ a)
+    → (after_stores slots s).bytes a ≡ s.bytes a
+stores-outside size [] bottom a s _ _ _ _ = refl
+stores-outside size ((offset, r) ∷ slots) bottom a s at fit low apart =
+    let parts = (and-eq-true_iff (leb (offset + 8) size) (all_fit size slots)).0 fit in
+    let fits : offset + 8 ≤ size = (leb-eq-true_iff _ _).0 parts.0 in
+    stores-outside size slots bottom a (left (saves offset r) s) at parts.1 low apart
+    ∙ richer-stored-outside 8 ((base s.registers 31 + offset) % 2 ^ 64) (reg s.registers r) s.bytes a
+        (omega (at, fits, low, apart))
+
+-- No slot reaches into the 8 bytes at an offset.
+abbrev pub miss : (offset : ℕ) → List (ℕ × ℕ) → Bool
+miss offset [] = true
+miss offset ((other, _) ∷ slots) = (leb (offset + 8) other || leb (other + 8) offset) && miss offset slots
+
+-- The last to write at an offset is this register's.
+abbrev pub has_last : (offset r : ℕ) → List (ℕ × ℕ) → Bool
+has_last offset r [] = false
+has_last offset r ((other, t) ∷ slots) =
+    (eqb other offset && (eqb t r && miss offset slots)) || has_last offset r slots
+
+pub either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b _ = inl refl
+either false b holds = inr holds
+
+pub stores-miss : (size : ℕ) (slots : List (ℕ × ℕ)) (bottom offset : ℕ) (s : Cpu Registers)
+    → s.registers.sp % 2 ^ 64 ≡ bottom → all_fit size slots ≡ true → bottom + size < 2 ^ 47 → offset + 8 ≤ size
+    → miss offset slots ≡ true
+    → load 8 (bottom + offset) (after_stores slots s).bytes ≡ load 8 (bottom + offset) s.bytes
+stores-miss size [] bottom offset s _ _ _ _ _ = refl
+stores-miss size ((other, r) ∷ slots) bottom offset s at fit low small missed =
+    let parts = (and-eq-true_iff (leb (other + 8) size) (all_fit size slots)).0 fit in
+    let fits : other + 8 ≤ size = (leb-eq-true_iff _ _).0 parts.0 in
+    let missing = (and-eq-true_iff (leb (offset + 8) other || leb (other + 8) offset) (miss offset slots)).0 missed in
+    let apart : (offset + 8 ≤ other) ⊎ (other + 8 ≤ offset) =
+        elim (either (leb (offset + 8) other) (leb (other + 8) offset) missing.0) [
+          | inl below ↦ inl ((leb-eq-true_iff _ _).0 below)
+          | inr above ↦ inr ((leb-eq-true_iff _ _).0 above)
+        ] in
+    stores-miss size slots bottom offset (left (saves other r) s) at parts.1 low small missing.1
+    ∙ richer-load-outside 8 ((base s.registers 31 + other) % 2 ^ 64) (reg s.registers r) (bottom + offset) 8 s.bytes
+        (omega (at, fits, low, small, apart))
+
+pub stores-hold : (size : ℕ) (slots : List (ℕ × ℕ)) (bottom offset r : ℕ) (s : Cpu Registers)
+    → s.registers.sp % 2 ^ 64 ≡ bottom → all_fit size slots ≡ true → bottom + size < 2 ^ 47 → offset + 8 ≤ size
+    → has_last offset r slots ≡ true
+    → load 8 (bottom + offset) (after_stores slots s).bytes ≡ reg s.registers r % 2 ^ 64
+stores-hold size [] bottom offset r s _ _ _ _ never = absurd (false≢true never)
+stores-hold size ((other, t) ∷ slots) bottom offset r s at fit low small last =
+    let parts = (and-eq-true_iff (leb (other + 8) size) (all_fit size slots)).0 fit in
+    let next = left (saves other t) s in
+    elim (either (eqb other offset && (eqb t r && miss offset slots)) (has_last offset r slots) last) [
+      | inl here ↦
+          let more = (and-eq-true_iff (eqb other offset) (eqb t r && miss offset slots)).0 here in
+          let it = (and-eq-true_iff (eqb t r) (miss offset slots)).0 more.1 in
+          let same : other ≡ offset = (eqb-eq-true_iff _ _).0 more.0 in
+          let mine : t ≡ r = (eqb-eq-true_iff _ _).0 it.0 in
+          let place : bottom + offset ≡ (base s.registers 31 + other) % 2 ^ 64 = omega (at, same, low, small) in
+          stores-miss size slots bottom offset next at parts.1 low small it.1
+          ∙ ap (λ a. load 8 a next.bytes) place
+          ∙ richer-load-stored8 ((base s.registers 31 + other) % 2 ^ 64) (reg s.registers t) s.bytes
+          ∙ ap (λ n. reg s.registers n % 2 ^ 64) mine
+      | inr later ↦ stores-hold size slots bottom offset r next at parts.1 low small later
+    ]
+
+-- ## The save
+
+-- The words that save what a function of libSystem may change.
+abbrev pub save_words : List ℕ
+save_words = save
+
+-- `str x2, [sp, #-128]!`
+abbrev pub first_save : Instr
+first_save = Instr.str Size.bits64 Index.pre 2 31 384
+
+abbrev pub early_saves : List (ℕ × ℕ)
+early_saves = [
+  (8, 3), (16, 4), (24, 5), (32, 6), (40, 7), (48, 8), (56, 9), (64, 10), (72, 12), (80, 13), (88, 14), (96, 15), (104, 30)
+]
+
+-- X16 holds the flags by then.
+abbrev pub late_saves : List (ℕ × ℕ)
+late_saves = [ (112, 16), (120, 1) ]
+
+abbrev pub save_instructions : List Instr
+save_instructions = first_save ∷ stores_of early_saves (Instr.mrs_nzcv 16 ∷ stores_of late_saves [])
+
+abbrev pub after_early : Cpu Registers → Cpu Registers
+after_early now = left (Instr.mrs_nzcv 16) (after_stores early_saves (left first_save now))
+
+abbrev pub after_save : Cpu Registers → Cpu Registers
+after_save now = after_stores late_saves (after_early now)
+
+pub save-means : Means save_words save_instructions
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+save-means = 
+    and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    no_more))))))))))))))))
+
+-- The stack that it needs: 128 bytes below an aligned SP.
+pub record HasBytes (allows : ℕ → Bool) (sp : ℕ) : Type 0 where
+  pub is_deep : 128 ≤ sp % 2 ^ 64
+  pub is_low : sp % 2 ^ 64 < 2 ^ 47
+  pub is_aligned : sp % 16 ≡ 0
+  pub each : (a : ℕ) → sp % 2 ^ 64 - 128 ≤ a → a < sp % 2 ^ 64 → allows a ≡ true
+
+pub first-may : {readable writable : ℕ → Bool} (s : Registers) → HasBytes writable s.sp
+    → MayAccess (plain readable writable) first_save s (access_of first_save s)
+first-may s room = (
+    record {
+      each = λ a above below. room.each a (omega (room.is_deep, above)) (omega (room.is_deep, room.is_low, below));
+      is_low = omega (room.is_deep, room.is_low);
+    },
+    stack-aligned s room.is_aligned,
+    tt)
+
+-- What the save leaves: SP 128 below, and every other register but X16 as it was.
+pub save-sp : (now : Cpu Registers) → 128 ≤ now.registers.sp % 2 ^ 64
+    → (after_save now).registers.sp % 2 ^ 64 ≡ now.registers.sp % 2 ^ 64 - 128
+save-sp now deep = omega deep
+
+pub save-x : (now : Cpu Registers) (n : ℕ) → eqb n 16 ≡ false → eqb n 31 ≡ false
+    → (after_save now).registers.x n ≡ now.registers.x n
+save-x now n other not_sp = rw (other, not_sp) refl
+
+pub save-may : {readable writable : ℕ → Bool} (now : Cpu Registers) → HasBytes writable now.registers.sp
+    → MayAll readable writable save_instructions now
+save-may {readable} {writable} now room =
+    let bottom = now.registers.sp % 2 ^ 64 - 128 in
+    let first = left first_save now in
+    let at : first.registers.sp % 2 ^ 64 ≡ bottom = omega room.is_deep in
+    let aligned : bottom % 16 ≡ 0 = omega (room.is_deep, room.is_aligned) in
+    let low : bottom + 128 < 2 ^ 47 = omega (room.is_deep, room.is_low) in
+    let each : (a : ℕ) → bottom ≤ a → a < bottom + 128 → writable a ≡ true =
+        λ a above below. room.each a above (omega (room.is_deep, below)) in
+    (first-may {readable = readable} {writable = writable} now.registers room,
+     stores-may {readable = readable} {writable = writable} 128 early_saves (Instr.mrs_nzcv 16 ∷ stores_of late_saves []) bottom
+       first at aligned refl low each
+       (tt, stores-may {readable = readable} {writable = writable} 128 late_saves [] bottom (after_early now) at aligned refl low
+         each tt))
+
+pub save-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (start : ℕ) (now : Cpu Registers)
+    → HasWords image start save_words → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 68 < 2 ^ 47
+    → HasBytes writable now.registers.sp
+    → Then (after_save now)
+    → Runs arm64_chip image (plain readable writable) Then now
+save-runs {image} {readable} {writable} {Then} start now words at aligned low room done =
+    all-run {image = image} {readable = readable} {writable = writable} {Then = Then} save-means start now words at aligned low
+      (save-may {readable = readable} {writable = writable} now room) done
+
+-- The save writes no byte but the 128 below SP.
+pub save-outside : (now : Cpu Registers) (a : ℕ) → 128 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47
+    → (a < now.registers.sp % 2 ^ 64 - 128) ⊎ (now.registers.sp % 2 ^ 64 ≤ a)
+    → (after_save now).bytes a ≡ now.bytes a
+save-outside now a deep high apart =
+    let bottom = now.registers.sp % 2 ^ 64 - 128 in
+    let first = left first_save now in
+    let at : first.registers.sp % 2 ^ 64 ≡ bottom = omega deep in
+    let low : bottom + 128 < 2 ^ 47 = omega (deep, high) in
+    let out : (a < bottom) ⊎ (bottom + 128 ≤ a) = omega (deep, apart) in
+    stores-outside 128 late_saves bottom a (after_early now) at refl low out
+    ∙ stores-outside 128 early_saves bottom a first at refl low out
+    ∙ stored-outside 8 (wrap (base now.registers 31 + signed 9 384)) (reg now.registers 2) now.bytes a (omega (deep, high, apart))
+
+-- Where the save put a register: in its slot below where SP was.
+pub saved-early : (now : Cpu Registers) (offset r : ℕ)
+    → 128 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47 → offset + 8 ≤ 128
+    → has_last offset r early_saves ≡ true → miss offset late_saves ≡ true
+    → load 8 (now.registers.sp % 2 ^ 64 - 128 + offset) (after_save now).bytes ≡ reg (left first_save now).registers r % 2 ^ 64
+saved-early now offset r deep high small last missed =
+    let bottom = now.registers.sp % 2 ^ 64 - 128 in
+    let first = left first_save now in
+    let at : first.registers.sp % 2 ^ 64 ≡ bottom = omega deep in
+    let low : bottom + 128 < 2 ^ 47 = omega (deep, high) in
+    stores-miss 128 late_saves bottom offset (after_early now) at refl low small missed
+    ∙ stores-hold 128 early_saves bottom offset r first at refl low small last
+
+pub saved-1 : (now : Cpu Registers) → 128 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47
+    → load 8 (now.registers.sp % 2 ^ 64 - 128 + 120) (after_save now).bytes ≡ now.registers.x 1 % 2 ^ 64
+saved-1 now deep high =
+    let value : reg (after_early now).registers 1 % 2 ^ 64 ≡ now.registers.x 1 % 2 ^ 64 = omega in
+    stores-hold 128 late_saves (now.registers.sp % 2 ^ 64 - 128) 120 1 (after_early now) (omega deep) refl (omega (deep, high))
+      omega refl
+    ∙ value
+
+pub saved-2 : (now : Cpu Registers) → 128 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47
+    → load 8 (now.registers.sp % 2 ^ 64 - 128 + 0) (after_save now).bytes ≡ now.registers.x 2 % 2 ^ 64
+saved-2 now deep high =
+    let bottom = now.registers.sp % 2 ^ 64 - 128 in
+    let first = left first_save now in
+    let at : first.registers.sp % 2 ^ 64 ≡ bottom = omega deep in
+    let low : bottom + 128 < 2 ^ 47 = omega (deep, high) in
+    let place : bottom + 0 ≡ wrap (base now.registers 31 + signed 9 384) = omega deep in
+    let value : reg now.registers 2 % 2 ^ 64 ≡ now.registers.x 2 % 2 ^ 64 = omega in
+    stores-miss 128 late_saves bottom 0 (after_early now) at refl low omega refl
+    ∙ stores-miss 128 early_saves bottom 0 first at refl low omega refl
+    ∙ ap (λ a. load 8 a first.bytes) place
+    ∙ load-stored8 (wrap (base now.registers 31 + signed 9 384)) (reg now.registers 2) now.bytes
+    ∙ value
+
+-- ## The arguments
+
+-- The words that move Linux's arguments to Apple's.
+abbrev pub argument_words : List ℕ
+argument_words = arguments
+
+-- `rdi`, `rsi`, `r10`, `r8` and `r9` to X0, X1, X3, X4 and X5.
+abbrev pub argument_instructions : List Instr
+argument_instructions = [
+  Instr.logic Logic.orr 0 31 7, Instr.logic Logic.orr 1 31 6, Instr.logic Logic.orr 3 31 10, Instr.logic Logic.orr 4 31 8,
+  Instr.logic Logic.orr 5 31 9
+]
+
+abbrev pub after_arguments : Cpu Registers → Cpu Registers
+after_arguments now = after_all argument_instructions now
+
+pub argument-means : Means argument_words argument_instructions
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+argument-means = 
+    and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    no_more))))
+
+pub argument-values : (now : Cpu Registers)
+    → ((after_arguments now).registers.x 0 ≡ now.registers.x 7 % 2 ^ 64)
+      × ((after_arguments now).registers.x 1 ≡ now.registers.x 6 % 2 ^ 64)
+      × ((after_arguments now).registers.x 3 ≡ now.registers.x 10 % 2 ^ 64)
+      × ((after_arguments now).registers.x 4 ≡ now.registers.x 8 % 2 ^ 64)
+      × ((after_arguments now).registers.x 5 ≡ now.registers.x 9 % 2 ^ 64)
+argument-values now = (zero-bit_or _, zero-bit_or _, zero-bit_or _, zero-bit_or _, zero-bit_or _)
+
+-- ## The slot's load and the call
+
+-- `ldr x16, [x11, #(8 * slot)]` and `blr x16`
+abbrev pub slot_load : ℕ → Instr
+slot_load slot = Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 11 (8 * slot)) 16)
+
+abbrev pub call_x16 : Instr
+call_x16 = Instr.richer (Richer.call_register 16)
+
+-- Each slot's word decodes so, as `refl` shows for a slot that is a number.
+abbrev pub IsSlotLoad : ℕ → Type 0
+IsSlotLoad slot = decode (0xF940_0170 + slot * 1024) ≡ some (slot_load slot)
+
+pub is_call_x16 : decode 0xD63F_0200 ≡ some call_x16
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+is_call_x16 = refl
+
+abbrev pub after_slot_call : ℕ → Cpu Registers → Cpu Registers
+after_slot_call slot now = left call_x16 (left (slot_load slot) now)
+
+-- X16 holds what the slot holds, X30 the address after the call, and PC is X16.
+pub slot-call-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0}
+    (table slot pc : ℕ) (now : Cpu Registers)
+    → IsSlotLoad slot
+    → HasWords image pc [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ]
+    → now.registers.pc ≡ pc → now.registers.x 11 % 2 ^ 64 ≡ table → pc % 4 ≡ 0 → pc + 8 < 2 ^ 47
+    → Allows (plain readable writable) (wanted (some (Access.reads ((table + 8 * slot) % 2 ^ 64) 8)))
+    → Then (after_slot_call slot now)
+    → Runs arm64_chip image (plain readable writable) Then now
+slot-call-runs {image} {readable} {writable} {Then} table slot pc now decodes words at in_x11 aligned low allowed done =
+    let w0 = split words in
+    let w1 = split w0.1 in
+    let fine : Allows (plain readable writable) (wanted (access_of (slot_load slot) now.registers)) =
+        subst (λ v. Allows (plain readable writable) (wanted (some (Access.reads ((v + 8 * slot) % 2 ^ 64) 8))))
+          (sym in_x11) allowed in
+    let next = left (slot_load slot) now in
+    runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now (slot_load slot)
+      (word_at at w0.0) (omega (at, aligned)) decodes refl (fine, refl, tt)
+      (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} next call_x16
+        (word_at (omega (at, low)) w1.0) (omega (at, aligned, low)) is_call_x16 refl tt (Runs.arrives done))
+
+pub slot-call-pc : (slot : ℕ) (now : Cpu Registers)
+    → (after_slot_call slot now).registers.pc
+      ≡ Arm64.RicherRuns.load_bytes 8 ((now.registers.x 11 % 2 ^ 64 + 8 * slot) % 2 ^ 64) now.bytes % 2 ^ 64
+slot-call-pc slot now = refl
+
+pub slot-call-x30 : (slot : ℕ) (now : Cpu Registers)
+    → (after_slot_call slot now).registers.x 30 ≡ (wrap (now.registers.pc + 4) + 4) % 2 ^ 64
+slot-call-x30 slot now = refl
+
+-- But for X16 and X30 the registers are as they were, and memory.
+pub slot-call-x : (slot : ℕ) (now : Cpu Registers) (n : ℕ) → eqb n 16 ≡ false → eqb n 30 ≡ false
+    → (after_slot_call slot now).registers.x n ≡ now.registers.x n
+slot-call-x slot now n not16 not30 = rw (not16, not30) refl
+
+pub slot-call-keeps : (slot : ℕ) (now : Cpu Registers)
+    → ((after_slot_call slot now).registers.sp ≡ now.registers.sp) × ((after_slot_call slot now).bytes ≡ now.bytes)
+slot-call-keeps slot now = (refl, refl)
+
+-- ## The table's address
+
+-- The table's address in R11: a run from the state before it to `loaded`, at `land`, with SP and memory as they were.
+-- `LoadAddress` near (`near-table`), or through a stub when the linker puts the table out of its reach.
+pub record LoadsTable (image : Image) (rights : Rights) (table land : ℕ)
+    (before loaded : Cpu Registers) : Type 0 where
+  pub runs : Runs arm64_chip image rights (λ c. c ≡ loaded) before
+  pub stands : Stands no_hole (set_register R11 table (core_of arm64_chip before)) land loaded
+  pub sp : loaded.registers.sp ≡ before.registers.sp
+  pub bytes : loaded.bytes ≡ before.bytes
+
+pub sign-same : (n : ℕ) → signed 32 n ≡ sign_extend 32 n
+unfolding sign_extend
+sign-same n = grind_qf only
+
+abbrev pub after_load_address : Cpu Registers → Cpu Registers
+after_load_address now =
+    left (Instr.branch 2) (left (Instr.sum Sum.add 11 16 17) (left (Instr.ldrsw_literal 17 3) (left (Instr.adr 16 20) now)))
+
+pub load-address-exact : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0}
+    (distance pc : ℕ) (now : Cpu Registers)
+    → HasWords image pc (words_of (Instruction.Relative (RelativeOp.LoadAddress R11) distance))
+    → ReadsImage image (plain readable writable)
+    → now.registers.pc ≡ pc → pc % 4 ≡ 0 → pc + 20 < 2 ^ 47
+    → Then (after_load_address now)
+    → Runs arm64_chip image (plain readable writable) Then now
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+load-address-exact {image} {readable} {writable} {Then} distance pc now words reads at aligned low done =
+    let w0 = split words in
+    let w1 = split w0.1 in
+    let w2 = split w1.1 in
+    let w3 = split w2.1 in
+    let w4 = split w3.1 in
+    let s1 = left (Instr.adr 16 20) now in
+    let s2 = left (Instr.ldrsw_literal 17 3) s1 in
+    let s3 = left (Instr.sum Sum.add 11 16 17) s2 in
+    let place : wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3)) ≡ pc + 16 = grind_qf only (at, low) in
+    let fine : Allows (plain readable writable) (wanted (access_of (Instr.ldrsw_literal 17 3) s1.registers)) =
+        subst⁻¹ (λ a. Allows (plain readable writable) (some (Processor.reads (range a 4)))) place
+          (may_read_word readable writable reads (omega low) (word_at (omega (at, low)) w4.0)) in
+    runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now (Instr.adr 16 20) (word_at at w0.0)
+      (omega (at, aligned)) refl refl tt
+      (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s1 (Instr.ldrsw_literal 17 3)
+        (word_at (omega (at, low)) w1.0) (omega (at, aligned, low)) refl refl (fine, refl, tt)
+        (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s2 (Instr.sum Sum.add 11 16 17)
+          (word_at (omega (at, low)) w2.0) (omega (at, aligned, low)) refl refl tt
+          (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s3 (Instr.branch 2)
+            (word_at (omega (at, low)) w3.0) (omega (at, aligned, low)) refl refl tt (Runs.arrives done))))
+
+-- Every state stands for its own core.
+pub stands-self : (now : Cpu Registers) (pc : ℕ) → now.registers.pc ≡ pc → Stands no_hole (core_of arm64_chip now) pc now
+stands-self now pc at = record {
+  is_at = at;
+  register = λ r _. refl;
+  xmm = λ x. refl;
+  wide = refl;
+  flags = λ c known. absurd (false≢true known);
+  bytes = refl;
+}
+
+-- The core with R11 the address named, 20 bytes on.
+pub near-table : {image : Image} {readable writable : ℕ → Bool} (distance pc : ℕ) (now : Cpu Registers)
+    → HasWords image pc (words_of (Instruction.Relative (RelativeOp.LoadAddress R11) distance))
+    → HasImage image now.bytes → ReadsImage image (plain readable writable)
+    → now.registers.pc ≡ pc → pc % 4 ≡ 0 → pc + 20 < 2 ^ 47
+    → LoadsTable image (plain readable writable) (displace (pc + 20) distance) (pc + 20) now (after_load_address now)
+near-table {image} {readable} {writable} distance pc now words has reads at aligned low =
+    let w4 = split (split (split (split (split words).1).1).1).1 in
+    let place : wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3)) ≡ pc + 16 = grind_qf only (at, low) in
+    let word : load 4 (wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3))) now.bytes ≡ distance =
+        rw place (reads_word now.bytes has (word_at (omega (at, low)) w4.0)) in
+    let from : wrap (now.registers.pc + signed 21 20) % 2 ^ 64 ≡ pc + 20 = grind_qf only (at, low) in
+    let r11 : (after_load_address now).registers.x 11 % 2 ^ 64 ≡ displace (pc + 20) distance =
+        rw (from, word, sign-same distance) (omega only) in
+    let regs : (r : Register) → (after_load_address now).registers.x (number r) % 2 ^ 64
+        ≡ (set_register R11 (displace (pc + 20) distance) (core_of arm64_chip now)).register r = elim [
+        | Rax ↦ refl
+        | Rcx ↦ refl
+        | Rdx ↦ refl
+        | Rbx ↦ refl
+        | Rsp ↦ refl
+        | Rbp ↦ refl
+        | Rsi ↦ refl
+        | Rdi ↦ refl
+        | R8 ↦ refl
+        | R9 ↦ refl
+        | R10 ↦ refl
+        | R11 ↦ r11
+        | R12 ↦ refl
+        | R13 ↦ refl
+        | R14 ↦ refl
+        | R15 ↦ refl
+      ] in
+    record {
+      runs = load-address-exact {image = image} {readable = readable} {writable = writable}
+        {Then = λ c. c ≡ after_load_address now} distance pc now words reads at aligned low refl;
+      stands = record {
+        is_at = omega (at, low);
+        register = λ r _. regs r;
+        xmm = λ x. refl;
+        wide = refl;
+        flags = λ c known. absurd (false≢true known);
+        bytes = refl;
+      };
+      sp = refl;
+      bytes = refl;
+    }
+
+-- ## A request: the save, the arguments, the service's own words, the table's address, and the call
+
+-- Where the table's load starts.
+abbrev pub before_table : (changing : List Instr) → Cpu Registers → Cpu Registers
+before_table changing now = after_all changing (after_arguments (after_save now))
+
+-- Where the slot's load starts, once the table is in R11.
+abbrev pub before_slot :
+    (loading : Cpu Registers → Cpu Registers) (changing : List Instr) → Cpu Registers → Cpu Registers
+before_slot loading changing now = loading (before_table changing now)
+
+pub request-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} {changes : List ℕ}
+    {changing : List Instr}
+    (loading : Cpu Registers → Cpu Registers) (table slot start : ℕ) (now : Cpu Registers)
+    → Means changes changing
+    → IsSlotLoad slot
+    → HasWords image start save_words → HasWords image (start + 68) argument_words → HasWords image (start + 88) changes
+    → HasWords image (start + 108 + 4 * length changes) [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ]
+    → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 116 + 4 * length changes < 2 ^ 47
+    → HasBytes writable now.registers.sp
+    → MayAll readable writable changing (after_arguments (after_save now))
+    → LoadsTable image (plain readable writable) table (start + 108 + 4 * length changes) (before_table changing now)
+        (before_slot loading changing now)
+    → Allows (plain readable writable) (wanted (some (Access.reads ((table + 8 * slot) % 2 ^ 64) 8)))
+    → Then (after_slot_call slot (before_slot loading changing now))
+    → Runs arm64_chip image (plain readable writable) Then now
+request-runs {image} {readable} {writable} {Then} {changes} {changing} loading table slot start now means decodes saving moving
+    changed calling at aligned low room may loads_it allowed done =
+    let R = Runs arm64_chip image (plain readable writable) Then in
+    let saved = after_save now in
+    let moved = after_arguments saved in
+    let L = before_slot loading changing now in
+    let at_saved : saved.registers.pc ≡ start + 68 = all-pc save-means start now at (omega low) in
+    let at_moved : moved.registers.pc ≡ start + 88 = all-pc argument-means (start + 68) saved at_saved (omega low) ∙ omega in
+    let in_x11 : L.registers.x 11 % 2 ^ 64 ≡ table = loads_it.stands.register R11 refl in
+    let at_L : R L =
+        slot-call-runs {image = image} {readable = readable} {writable = writable} {Then = Then} table slot
+          (start + 108 + 4 * length changes) L decodes calling loads_it.stands.is_at in_x11 (omega aligned) (omega low) allowed
+          done in
+    let loaded : R (before_table changing now) = chip-then loads_it.runs (λ d is. subst R (sym is) at_L) in
+    let changing_runs : R moved =
+        chip-then (all-run {image = image} {readable = readable} {writable = writable} {Then = R} means (start + 88) moved
+          changed at_moved (omega aligned) (omega low) may loaded) (λ _ inner. inner) in
+    let moving_runs : R saved =
+        chip-then (all-run {image = image} {readable = readable} {writable = writable} {Then = R} argument-means (start + 68)
+          saved moving at_saved (omega aligned) (omega low) (tt, (tt, (tt, (tt, (tt, tt))))) changing_runs) (λ _ inner. inner) in
+    chip-then (save-runs {image = image} {readable = readable} {writable = writable} {Then = R} start now saving at aligned
+      (omega low) room moving_runs) (λ _ inner. inner)
+
+-- ## The restore
+
+abbrev pub restore_words : List ℕ
+restore_words = restore
+
+-- `ldr x2, [sp], #128`
+abbrev pub last_load : Instr
+last_load = Instr.ldr Size.bits64 Index.post 2 31 128
+
+abbrev pub first_loads : List (ℕ × ℕ)
+first_loads = [ (112, 16) ]
+
+abbrev pub later_loads : List (ℕ × ℕ)
+later_loads = [
+  (120, 1), (8, 3), (16, 4), (24, 5), (32, 6), (40, 7), (48, 8), (56, 9), (64, 10), (72, 12), (80, 13), (88, 14), (96, 15),
+  (104, 30)
+]
+
+abbrev pub restore_instructions : List Instr
+restore_instructions = loads_of first_loads (Instr.msr_nzcv 16 ∷ loads_of later_loads (last_load ∷ []))
+
+abbrev pub before_last : Cpu Registers → Cpu Registers
+before_last now = after_loads later_loads (left (Instr.msr_nzcv 16) (after_loads first_loads now))
+
+abbrev pub after_restore : Cpu Registers → Cpu Registers
+after_restore now = left last_load (before_last now)
+
+pub restore-means : Means restore_words restore_instructions
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+restore-means = 
+    and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    (and_then refl refl (λ s. refl)
+    no_more))))))))))))))))
+
+-- From SP, where the save left it, the restore reads the 128 bytes there back and moves SP above them.
+pub restore-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (start : ℕ)
+    (now : Cpu Registers)
+    → HasWords image start restore_words → now.registers.pc ≡ start → start % 4 ≡ 0 → start + 68 < 2 ^ 47
+    → now.registers.sp % 16 ≡ 0 → now.registers.sp % 2 ^ 64 + 128 < 2 ^ 47
+    → ((a : ℕ) → now.registers.sp % 2 ^ 64 ≤ a → a < now.registers.sp % 2 ^ 64 + 128 → readable a ≡ true)
+    → Then (after_restore now)
+    → Runs arm64_chip image (plain readable writable) Then now
+restore-runs {image} {readable} {writable} {Then} start now words at aligned low even high room done =
+    let bottom = now.registers.sp % 2 ^ 64 in
+    let next = left (Instr.msr_nzcv 16) (after_loads first_loads now) in
+    let divides : bottom % 16 ≡ 0 = omega even in
+    let last : MayAccess (plain readable writable) last_load (before_last now).registers
+          (access_of last_load (before_last now).registers) = (
+        record { each = λ a above below. room a (omega (high, above)) (omega (high, below)); is_low = omega high },
+        stack-aligned (before_last now).registers even,
+        tt) in
+    all-run {image = image} {readable = readable} {writable = writable} {Then = Then} restore-means start now words at aligned low
+      (loads-may {readable = readable} {writable = writable} 128 first_loads
+        (Instr.msr_nzcv 16 ∷ loads_of later_loads (last_load ∷ [])) bottom now refl divides refl high room
+        (tt, loads-may {readable = readable} {writable = writable} 128 later_loads (last_load ∷ []) bottom next refl divides refl
+          high room (last, tt)))
+      done
+
+-- What the restore leaves: SP 128 higher, memory as it was, and X0 and X11 too.
+pub restored-sp : (now : Cpu Registers) → (after_restore now).registers.sp ≡ (now.registers.sp % 2 ^ 64 + 128) % 2 ^ 64
+restored-sp now = refl
+
+pub restored-bytes : (now : Cpu Registers) → (after_restore now).bytes ≡ now.bytes
+restored-bytes now = refl
+
+pub restored-0 : (now : Cpu Registers) → (after_restore now).registers.x 0 ≡ now.registers.x 0
+restored-0 now = refl
+
+-- And each register that has a slot is read from there.
+abbrev pub slot_word : Cpu Registers → ℕ → ℕ
+slot_word now offset = Arm64.RicherRuns.load_bytes 8 ((now.registers.sp % 2 ^ 64 + offset) % 2 ^ 64) now.bytes
+
+-- From the save to the restore: if the 128 bytes are as the save left them, all but `rax` and `r11` are the caller's.
+pub restore-keeps : (now back : Cpu Registers)
+    → 128 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47
+    → back.registers.sp % 2 ^ 64 ≡ now.registers.sp % 2 ^ 64 - 128
+    → ((b : ℕ) → now.registers.sp % 2 ^ 64 - 128 ≤ b → b < now.registers.sp % 2 ^ 64 → back.bytes b ≡ (after_save now).bytes b)
+    → (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false
+    → (after_restore back).registers.x n % 2 ^ 64 ≡ now.registers.x n % 2 ^ 64
+restore-keeps now back deep high lower kept = by_number
+  where
+    from_slot : (offset r : ℕ) → offset + 8 ≤ 128
+        → load 8 (now.registers.sp % 2 ^ 64 - 128 + offset) (after_save now).bytes ≡ now.registers.x r % 2 ^ 64
+        → slot_word back offset % 2 ^ 64 ≡ now.registers.x r % 2 ^ 64
+    from_slot offset r small saved =
+        let place : (back.registers.sp % 2 ^ 64 + offset) % 2 ^ 64 ≡ now.registers.sp % 2 ^ 64 - 128 + offset =
+            omega (lower, deep, high, small) in
+        let read : slot_word back offset ≡ now.registers.x r % 2 ^ 64 =
+            richer-load8 _ back.bytes
+            ∙ ap (λ a. load 8 a back.bytes) place
+            ∙ load8-same _ back.bytes (after_save now).bytes
+                (λ b above below. kept b (omega (deep, above)) (omega (deep, small, below)))
+            ∙ saved in
+        omega read
+
+    from_early : (offset r : ℕ) → offset + 8 ≤ 128
+        → has_last offset r early_saves ≡ true → miss offset late_saves ≡ true
+        → reg (left first_save now).registers r % 2 ^ 64 ≡ now.registers.x r % 2 ^ 64
+        → slot_word back offset % 2 ^ 64 ≡ now.registers.x r % 2 ^ 64
+    from_early offset r small last missed value =
+        from_slot offset r small (saved-early now offset r deep high small last missed ∙ value)
+
+    second : (after_restore back).registers.x 2 % 2 ^ 64 ≡ now.registers.x 2 % 2 ^ 64
+    second =
+        let place : back.registers.sp % 2 ^ 64 ≡ now.registers.sp % 2 ^ 64 - 128 + 0 = omega lower in
+        let read : (after_restore back).registers.x 2 ≡ now.registers.x 2 % 2 ^ 64 =
+            ap (λ a. load 8 a back.bytes) place
+            ∙ load8-same _ back.bytes (after_save now).bytes (λ b above below. kept b (omega (deep, above)) (omega (deep, below)))
+            ∙ saved-2 now deep high in
+        omega read
+
+    by_number : (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false
+        → (after_restore back).registers.x n % 2 ^ 64 ≡ now.registers.x n % 2 ^ 64
+    by_number zero _ never _ = absurd (false≢true (sym never))
+    by_number (suc zero) _ _ _ = from_slot 120 1 omega (saved-1 now deep high)
+    by_number (suc (suc zero)) _ _ _ = second
+    by_number (suc (suc (suc zero))) _ _ _ = from_early 8 3 omega refl refl omega
+    by_number (suc (suc (suc (suc zero)))) _ _ _ = from_early 16 4 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc zero))))) _ _ _ = from_early 24 5 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc zero)))))) _ _ _ = from_early 32 6 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ _ = from_early 40 7 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ _ = from_early 48 8 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ _ _ = from_early 56 9 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ _ _ = from_early 64 10 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ _ never = absurd (false≢true (sym never))
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ _ = from_early 72 12 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ _ = from_early 80 13 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ _ = from_early 88 14 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ _ = from_early 96 15 omega refl refl omega
+    by_number (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))))))) small _ _ = absurd (omega small)
