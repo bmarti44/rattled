@@ -388,6 +388,17 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → OwnStep p map after
   -- From a page's start, and only pages that the thread mapped. macOS would take away the system's too, and the stack
   -- that the function runs on.
+  --
+  -- This has no refusal, since macOS has none left for such a call. By the sources of xnu 12377.121.6 (`munmap` in
+  -- `bsd/kern/kern_mman.c`, and `osfmk/vm`):
+  -- - The conditions exclude what `munmap_sanitize` refuses: an address inside a page, no bytes, or a sum that wraps. They also
+  --   exclude holes, addresses outside the map, and mappings that macOS keeps for good (`vm_map_delete_preflight`).
+  -- - Splitting a mapping can't fail for want of memory: `_vm_map_entry_create` waits until it has some (`NOFAIL`).
+  -- - No signal cuts the wait for another thread's or the kernel's use of the pages short. `munmap` passes no flag for that, so
+  --   `vmrl_wait_interrupt` gives `THREAD_UNINT`.
+  -- - A range over more than one mapping is refused only in a process with guard objects (`vm_guard_object_check_op_range`).
+  --   `imgact_setup_guard_objects` in `bsd/kern/kern_exec.c` gives them to a program only for an entitlement, and `Loading`
+  --   assumes that there is none.
   unmaps : {after : Process}
       → (reg p.registers 0 % page_bytes ≡ 0) → (0 < reg p.registers 1)
       → is_apart p [ range (reg p.registers 0) (pages_for (reg p.registers 1) * page_bytes) ] ≡ true

@@ -15,6 +15,10 @@
 -- **Assumed**, here and in the definitions that this names:
 -- - macOS accepts the file's signature. Checking it needs SHA-256, and this doesn't check it. The file stays as it is while
 --   the process runs, since macOS reads its pages as they are needed.
+-- - **The signature gives no entitlements.** Ours has none: it's a list of hashes (`sign` in `../../macho/src/lib.rt`). But
+--   neither `executable_of` nor the writer's contract (`Writes`) says what is in a signature. So `Starts` and the theorem's
+--   premises can also hold for a file that somebody signed again, and an entitlement can change what macOS does. With
+--   `com.apple.security.hardened-process`, `munmap` refuses more than `Process` says (`unmaps`).
 -- - Each function that dyld binds is Apple's. The environment variable `DYLD_INSERT_LIBRARIES` can put another in front.
 -- - The process has one thread at its start, and Apple's functions start none.
 -- - The process doesn't ignore SIGILL, SIGTRAP, SIGSEGV or SIGBUS (`SIG_IGN`) from its start. If it did, a panic would
