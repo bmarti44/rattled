@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the tables have room for a page of the target.
 
 -- What the start code has to do before `main`, and what it needs of the program for that.
 
@@ -13,6 +14,7 @@ from Rattle.object.types use
     Settings, contents-Contents as Kinds, contents-Pointer as Pointer, symbol-Symbol as Symbol,
     symbol-Symbol as Symbols
 from RattleTables.Table use IsIn
+from RattleTarget.Target use page_size
 from std.Bool use true
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
@@ -34,7 +36,7 @@ mod _ (address : Symbol → ℕ) where
 pub record CanStart (objects : List Object) : Type 0 where
   pub can_link : CanLink objects
   pub tables : ℕ
-  pub has_room : 4096 ≤ tables
+  pub has_room : page_size ≤ tables
   pub settings : Definition
   pub has_settings :
       IsIn settings (definitions_of objects) × (symbol_of settings ≡ Symbols.Runtime Settings)

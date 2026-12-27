@@ -22,6 +22,7 @@ from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range, end_of, range
 from RattleLemmas.Quantifiers use All
 from RattleTables.Table use IsIn
+from RattleTarget.Target use page_size
 from native.List use get_or, length
 from std.Bool use Bool, false, true
 from std.List use List, []
@@ -141,7 +142,7 @@ pub record Mapped : Type 0 where
       IsIn settings layout.items
       × (symbol_of settings ≡ Symbols.Runtime Settings)
       × (settings.contents ≡ Kinds.Zeroed (128 + layout.tables) 8)
-  pub has_room : 4096 ≤ layout.tables
+  pub has_room : page_size ≤ layout.tables
   pub told :
       (load 8 (settings_start layout) layout.ram ≡ (table_space layout).start)
       × (load 8 (settings_start layout + 8) layout.ram ≡ layout.tables)
