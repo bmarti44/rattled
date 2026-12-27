@@ -1,0 +1,80 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The routine of each call that a program may name asks Linux.** The runtime's contract lets a routine refuse only where the
+-- runtime's list doesn't have the call's name, and that list has each row of the table.
+
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_linux_routines.specs.Built use RowCode
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.base.specs.Text use Text
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each
+from Rattle.runtime.specs.Calls use RoutineCode, answered, is_answered
+from Rattle.runtime.specs.Kernel use Calls, CallsNamed
+from Rattle.runtime.specs.Vdso use CallCode
+from RattleLemmas.Text use codes
+from native.List use get_elem?
+from std.Bool use Bool, false≢true, true
+from std.List use map
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- ## Names
+
+abbrev has_answer : Row → Bool
+has_answer r = is_answered (codes r.name)
+
+each-has-one : map has_answer rows ≡ map (λ _. true) rows
+unfolding answered
+each-has-one = refl
+
+pub row-is-answered : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → is_answered (codes r.name) ≡ true
+row-is-answered = at-each has_answer (λ _. true) rows each-has-one
+
+pub exit-is-answered : is_answered (codes "exit_group") ≡ true
+unfolding answered
+exit-is-answered = refl
+
+-- ## Code
+
+-- What is said of code may be said in another way.
+abbrev pub Gives : Fragment → Fragment → Type 0
+Gives Before After = (at : Placement) (from to : ℕ) → Before at from to → After at from to
+
+pub past : {First Rest Other : Fragment} → Gives Rest Other → Gives (First ▹ Rest) (First ▹ Other)
+past gives at _ to it = record { middle = it.middle; first = it.first; rest = gives at it.middle to it.rest }
+
+pub both : {First Rest Second Other : Fragment} → Gives First Second → Gives Rest Other → Gives (First ▹ Rest) (Second ▹ Other)
+both one other at from to it =
+    record { middle = it.middle; first = one at from it.middle it.first; rest = other at it.middle to it.rest }
+
+pub as-is : {It : Fragment} → Gives It It
+as-is _ _ _ it = it
+
+pub there : {linked : Linked} {address : ℕ} {Before After : Fragment} → Gives Before After
+    → HasFragment linked address Before
+    → HasFragment linked address After
+there {address = address} gives has = record {
+  offset = has.offset;
+  has_label = has.has_label;
+  to = has.to;
+  meets = gives _ address has.to has.meets;
+}
+
+asks-only : (number : ℕ) → Gives (CallsNamed true number) (Calls number)
+asks-only _ _ _ _ (inl asks) = asks
+asks-only _ _ _ _ (inr refuses) = absurd (false≢true (sym refuses.0))
+
+if-answered : (number narrow : ℕ) → Gives (CallCode true number narrow) (RowCode number narrow)
+if-answered number _ = past (past (past (past (past (past (past (past (both (asks-only number) as-is))))))))
+
+-- **What the runtime's contract says of a call's routine is what the proofs about routines ask for.**
+pub asks-linux : {linked : Linked} {address : ℕ} (call : Text × ℕ × ℕ) → is_answered call.0 ≡ true
+    → HasFragment linked address (RoutineCode call)
+    → HasFragment linked address (RowCode call.1 call.2)
+asks-linux {linked} {address} call has_answer has =
+    there (if-answered call.1 call.2)
+      (subst (λ test. HasFragment linked address (CallCode test call.1 call.2)) has_answer has)

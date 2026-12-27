@@ -45,8 +45,8 @@ from std.Path use ◌≡◌
 abbrev pub Own : (number : ℕ) → Fragment
 Own number at from to = (is_among number mapped ≡ true) × Calls number at from to
 
--- The routine for a call of this number. `CallCode` of `../runtime/specs/Vdso.antt` is this, where the runtime knows the
--- call. For any other it has code that refuses it, and then there is no such routine.
+-- The routine for a call of this number that asks Linux. The runtime's `RoutineCode` is this for each name that it answers
+-- (`asks-linux` of `../lemmas/Answering.antt`). For any other it may refuse, and then there is no such routine.
 abbrev pub RowCode : (number narrow : ℕ) → Fragment
 RowCode number narrow = When (eqb number 228) Nothing ▹ SystemCallBy narrow (Calls number)
 
