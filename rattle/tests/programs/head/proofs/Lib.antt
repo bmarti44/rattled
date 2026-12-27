@@ -1,9 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it holds on a system that caps how much one call reads.
+-- Changed by the Rattled project: it holds on a system that caps how much one call reads, and `Guarantee` says what the verdict
+-- claims.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+mod Guarantee
+
 from Prim.Native.Nat use suc, ℕ
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.head.crate.needs as needs

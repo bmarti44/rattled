@@ -1,0 +1,29 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `tests/programs/head` claims: it only reads its input and writes its output, and if it exits with 0, its output is the
+-- first line of its input. It may panic. Then the report of that panic doesn't count as output.
+
+from Rattle.head.specs use Kept, Plain, PrintedFirstLine
+from RattleDescriptions.Io.Sessions use AlwaysInSessions, Log
+from RattleDescriptions.Program use EndsInSessions
+from RattleGenerated.Logic.Special use Both
+from RattleGuarantees.Guarantee use AfterEachCall, Claim, OfCalls, apart_from_reports
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use true
+from std.Option use none
+from std.Path use ◌≡◌
+
+abbrev Always : Log → Type 0
+Always log = Kept Plain log
+
+abbrev pub claim : Inputs → Claim {0, 0}
+claim _ = apart_from_reports (record {
+  always = AfterEachCall (AlwaysInSessions Always);
+  ensures =
+      OfCalls (EndsInSessions Always λ status log. Both {0, _, _} (Unit {0}) (status ≡ 0 → PrintedFirstLine log));
+  may_panic = true;
+  total = none;
+  detaches = true;
+  limit = none;
+})

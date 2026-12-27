@@ -24,7 +24,7 @@ SMALL_COMPILER = {
     "aarch64-linux": "targets/aarch64-linux/verified",
     "aarch64-macos": "targets/aarch64-macos/verified",
 }
-PROGRAMS = ["tests/programs/cat", "tests/programs/inputs/variable"]
+PROGRAMS = ["tests/programs/cat", "tests/programs/head", "tests/programs/inputs/variable"]
 PARTS = ["src", "specs", "lemmas", "proofs"]
 # The sources that a rule makes, with where a recheck that is given a file of MIR has them from. This can't compare them, so
 # a new one needs somebody to look whether both ways give the same file.
