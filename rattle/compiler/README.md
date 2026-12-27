@@ -1,5 +1,7 @@
 # Map of the compiler
 
+<!-- Changed by the Rattled project: a program for macOS has a row where step 10 is explained. -->
+
 This page helps you find the right folder for a change, and its tests. Paths start at this folder unless they are links. [`cli/rattle/src/main.rt`](cli/rattle/src/main.rt) picks the command, and [`driver/`](driver/src/lib.rt) runs steps 1 to 9 for one crate.
 
 ## From source text to machine code
@@ -22,8 +24,9 @@ Step 10 depends on the build:
 | Build | Starts in | MIR to MIR | MIR to x86-64 |
 |---|---|---|---|
 | dev, unproved | `backend/build/objects/` | `backend/passes/quick-specialize/` | `backend/codegen/quick/` |
-| O3 (`rattle build -O3`), and every proved program | `backend/build/` | [By preset](backend/build/README.md) | [By preset](backend/build/README.md) |
+| O3 (`rattle build -O3`), and every proved program, but for macOS | `backend/build/` | [By preset](backend/build/README.md) | [By preset](backend/build/README.md) |
 | `rattle build --baseline` | `driver/src/back.rt` | None | `backend/codegen/baseline/` |
+| A program for macOS whose build asks for a verdict | `backend/build/plain/` | It only prunes | `backend/codegen/baseline/` |
 
 A proof takes the results of steps 1 to 8 to `proving/prover/`, in [four steps](proving/prover/src/lib.rt): contracts, theorem, typing and verdict. For the theorem, `borrowck/` gives its solution to `proving/derivation/`, `proving/proof-terms/` turns that into goals and a proof, and AnTT checks it. The verdict's executable then comes from `backend/build/`.
 

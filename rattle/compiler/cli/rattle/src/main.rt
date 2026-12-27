@@ -22,6 +22,7 @@ mod ids;
 mod inputs;
 mod interpret;
 mod notes;
+mod plain;
 mod proofs;
 mod proved;
 mod sources;

@@ -7,12 +7,17 @@
 #![total]
 #![never_panics]
 
+ghost { from Rattle.executable_file.specs.File use IsFileFor };
+
 use object::Rope;
 
 /// Whether it is the linker's own file. Only then may a later link change the last one's in its place.
 pub const IS_LINKERS: bool = true;
 
 /// The file to write in place of the linker's, if the target needs another. `path` is where it goes.
-pub fn for_target(_path: &str, _linked: &Rope) -> Result<Option<Rope>, String> {
+pub fn for_target(_path: &str, _linked: &Rope) -> Result<Option<Rope>, String>
+    ensures other { (file : List ℕ) → result ≡ Ok (Some file) → IsFileFor _linked.now file }
+    ensures same { result ≡ Ok None → IsFileFor _linked.now _linked.now }
+{
     Ok(None)
 }

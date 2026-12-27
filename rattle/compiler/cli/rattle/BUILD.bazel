@@ -28,6 +28,7 @@ rattle_binary(
         "//compiler/backend/bodies:mir_library",
         "//compiler/backend/build/assembled",
         "//compiler/backend/build/objects",
+        "//compiler/backend/build/plain:plain_build",
         "//compiler/backend/build:backend",
         "//compiler/backend/codegen",
         "//compiler/backend/codegen/optimizing/worker:o3_worker",

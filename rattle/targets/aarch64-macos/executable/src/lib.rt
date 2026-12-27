@@ -8,12 +8,7 @@
 #![total]
 #![never_panics]
 
-ghost { from Rattle.arm64_macho.specs use texts };
-ghost { from Rattle.arm64_macho.specs.Linked use IsMadeOf };
-ghost { from Rattle.runtime.specs.Calls use imports };
-ghost { from RattleLemmas.Text use codes };
-ghost { from RattleOwnership.References use RefValue };
-ghost { from std.List use map };
+ghost { from Rattle.executable_file.specs.File use IsFileFor };
 
 use object::Rope;
 
@@ -22,13 +17,10 @@ use object::Rope;
 pub const IS_LINKERS: bool = false;
 
 /// The file to write in place of the linker's, if the target needs another. `path` is where it goes. The last part
-/// of that names the signature. The file names the functions that the runtime's specs do, in the order of their slots.
+/// of that names the signature.
 pub fn for_target(path: &str, linked: &Rope) -> Result<Option<Rope>, String>
-    ensures {
-        (file : List ℕ) → result ≡ Ok (Some file)
-        → (names : List (RefValue (List ℕ))) × (name : ℕ)
-          × (texts names ≡ map codes imports) × IsMadeOf linked.now names name file
-    }
+    ensures other { (file : List ℕ) → result ≡ Ok (Some file) → IsFileFor linked.now file }
+    ensures same { result ≡ Ok None → IsFileFor linked.now linked.now }
 {
     let name = path.rsplit('/').next().unwrap_or(path);
     match arm64_macho::from_linked(&linked.to_vec(), runtime::IMPORTS, name) {

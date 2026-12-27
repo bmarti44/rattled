@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Plain` is new.
 
 pub mod Allows
+pub mod Plain
 pub mod TheConstants

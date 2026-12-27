@@ -1,0 +1,113 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: modelled on `proved`, for a target that needs another file than the linker's.
+
+//! Makes a program's executable, once its MIR's proofs are checked, for a target whose loader needs another file than the
+//! linker's. The contracts here speak only of what the baseline generator makes of the program's own MIR, so nothing is
+//! optimized, and they say nothing yet about what the file does as a process. As in `proved`, it is trusted that what antt
+//! accepted (`WasChecked`) makes the verdict's crates `IsVerified`, and the steps around the calls.
+//!
+//! The contracts of `executable` and `write` are trusted too where they are used. This crate is proved only for x86-64,
+//! whose file is the linker's own, and only macOS runs these two. No theorem may rest on them before they have a crate that
+//! is proved for macOS.
+
+ghost { from Rattle.codegen.specs.Program use code_of };
+ghost { from Rattle.rattle.specs.Plain use IsProgramsFile };
+ghost { from Rattle.sparse_file.specs.Writing use MayWrite, Writes };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from std.List use map };
+
+use cli::arguments::{Arguments, Level};
+use cli::messages;
+use executable_file::for_target;
+use object::Rope;
+use plain_build::Refused;
+use pool::Pool;
+use prover::Verdict;
+use runtime::RuntimeConfig;
+use std::fs::File;
+use std::io;
+
+/// Refuses what only an optimized build takes, before anything is proved. No level is the default, which means this
+/// build here. It has one try, and never goes on with less, so `--no-fallback` holds anyway.
+#[never_panics]
+pub fn check_level(arguments: &Arguments<'_>) -> Result<(), String> {
+    if matches!(arguments.level(), Level::O3) || arguments.fuel.is_some() {
+        return Err(String::from(
+            "error: on this target a verdict goes only with the baseline generator, so leave out `-O3` and \
+             `--fuel`; only a build without a verdict can be optimized",
+        ));
+    }
+    Ok(())
+}
+
+#[never_panics]
+#[unconfined]
+pub fn executable<level l>(
+    arguments: &Arguments<'_>,
+    verdict: &Verdict,
+    sizes: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Rope, String>
+where
+    l >= 1,
+    logic l
+    ensures {
+        let it = verdict.now in
+        let config = record sizes { uses_avx512 = it.uses_avx512 } in
+        IfOk result (IsProgramsFile it.limits config (map code_of it.crates) it.main)
+    }
+{
+    let config = sizes.with_avx512(verdict.uses_avx512());
+    let built = plain_build::build(verdict.crates(), verdict.main(), verdict.limits(), config, pool);
+    let linked = match built {
+        Ok(bytes) => Rope::from_vec(bytes),
+        Err(refused) => return Err(explained(arguments, &refused)),
+    };
+    match for_target(arguments.output, &linked)? {
+        Some(file) => Ok(file),
+        None => Ok(linked),
+    }
+}
+
+/// Writes only such a file.
+#[never_panics]
+pub fn write<level l>(
+    file: &mut File,
+    bytes: &Rope,
+    verdict: &Verdict,
+    sizes: RuntimeConfig,
+) -> io::Result<()>
+where
+    l >= 1,
+    logic l
+    requires allowed { MayWrite File-ghosts.allows file.old }
+    requires made {
+        let it = verdict.now in
+        let config = record sizes { uses_avx512 = it.uses_avx512 } in
+        IsProgramsFile it.limits config (map code_of it.crates) it.main bytes.now
+    }
+    ensures { IfOk result λ _. Writes file.old [] file.new bytes.now }
+{
+    sparse_file::write_rope(file, bytes)
+}
+
+#[never_panics]
+fn explained(arguments: &Arguments<'_>, refused: &Refused) -> String {
+    match refused {
+        Refused::Build(error) => format!(
+            "error: {}",
+            messages::build_error(error, &format!("{}::main", arguments.crate_name))
+        ),
+        Refused::Call(function, call) => format!(
+            "error: `{}` makes the system call `{call}`, which a verdict for this target doesn't allow; only a build \
+             without a verdict can make it",
+            function.as_str()
+        ),
+        Refused::Thread(function) => format!(
+            "error: `{}` starts a thread, which a verdict for this target doesn't allow; only a build without a \
+             verdict can start one",
+            function.as_str()
+        ),
+    }
+}

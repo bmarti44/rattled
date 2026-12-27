@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a target that has no verdict yet may need another file than the linker's.
+// Changed by the Rattled project: a target may need another file than the linker's, which `plain` makes.
 
 //! Makes a proved program's executable. [`executable`] ensures that its bytes are built from the
 //! verdict's crates, and [`write_built`] writes only such bytes. Two things are trusted: that what antt
@@ -15,7 +15,7 @@ ghost { from RattleLemmas.Results use IfOk };
 ghost { from std.List use map };
 
 use crate::ids::Ids;
-use crate::{bodies, config, notes};
+use crate::{bodies, config, notes, plain};
 use backend::{Built, Config, Program, Retry};
 use cli::arguments::Arguments;
 use cli::{disk, messages, mir_file};
@@ -37,14 +37,21 @@ pub fn write_executable(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<(), String> {
-    let bytes = executable(arguments, verdict, config, pool)?;
-    ids.with_own()?;
-    if !(IS_LINKERS || runtime::HAS_VERDICT) {
-        // No theorem is about this file yet, so it is written as in a build without a verdict. A target that has one
-        // needs contracts here first, as `write_built` has for the linker's file.
-        return disk::write_executable(arguments.output, &bytes);
+    if !IS_LINKERS {
+        let bytes = plain::executable(arguments, verdict, config, pool)?;
+        ids.with_own()?;
+        disk::note("the baseline generator compiled this program, and no optimization ran")?;
+        let (mut file, partial) = disk::begin_executable(arguments.output)?;
+        let outcome = plain::write(&mut file, &bytes, verdict, config).map_err(|error| disk::cannot(
+            "write",
+            arguments.output,
+            &error,
+        ));
+        return disk::end_executable(arguments.output, file, &partial, outcome);
     }
 
+    let bytes = executable(arguments, verdict, config, pool)?;
+    ids.with_own()?;
     let (mut file, partial) = disk::begin_executable(arguments.output)?;
     let outcome = write_built(&mut file, &bytes, verdict, config).map_err(|error| disk::cannot(
         "write",

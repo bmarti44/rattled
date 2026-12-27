@@ -1,0 +1,12 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the file of an executable is of the one that the linker wrote.
+
+from Prim.Native.Nat use ℕ
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Linux starts the linker's own.
+abbrev pub IsFileFor : (linked file : List ℕ) → Type 0
+IsFileFor linked file = linked ≡ file

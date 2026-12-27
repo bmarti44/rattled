@@ -1,0 +1,19 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the file of an executable is of the one that the linker wrote.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_macho.specs use texts
+from Rattle.arm64_macho.specs.Linked use IsMadeOf
+from Rattle.runtime.specs.Calls use imports
+from RattleLemmas.Text use codes
+from RattleOwnership.References use RefValue
+from std.List use List, map
+from std.Path use ◌≡◌
+
+-- It names the functions that the runtime's specs do, in the order of their slots. `name` is the signature's.
+abbrev pub IsFileFor : (linked file : List ℕ) → Type 0
+IsFileFor linked file =
+    (names : List (RefValue (List ℕ))) × (name : ℕ)
+    × (texts names ≡ map codes imports) × IsMadeOf linked names name file

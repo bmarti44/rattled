@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the executable of a verdict is of its program, on a target whose loader needs another file than the linker's.
+
+from Prim.Native.Nat use ℕ
+from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.plain_build.specs.Builds use Builds
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Limits use CompilationConfig
+from std.List use List
+
+abbrev pub IsProgramsFile :
+    (limits : CompilationConfig) (config : RuntimeConfig) (crates : List CrateCode) (main : ℕ) (file : List ℕ) → Type 1
+IsProgramsFile limits config crates main file =
+    (linked : List ℕ) × Builds limits config crates main linked × IsFileFor linked file
