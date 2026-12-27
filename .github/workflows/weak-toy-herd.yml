@@ -1,0 +1,62 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# A trial: compares `Weak` in rattle/weak-toy with Arm's model, on random programs.
+name: Weak toy herd
+on:
+  push:
+    branches: [weak-toy]
+    paths: [.github/workflows/weak-toy-herd.yml]
+permissions:
+  contents: read
+concurrency:
+  group: weak-toy-herd
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  herd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kept
+        with:
+          path: ~/.opam
+          key: herd7-42ebda15f16d-ubuntu-24.04
+      - name: Install herd7
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy opam ocaml-nox m4 pkg-config libgmp-dev > /dev/null
+          if [ ! -d ~/.opam/herd ]; then
+            opam init --bare --no-setup --yes
+            opam switch create herd ocaml-system --yes
+            opam pin add --switch=herd --yes herdtools7 \
+              git+https://github.com/herd/herdtools7#42ebda15f16d7b63073e80cc168fd56c6271f63e
+          fi
+          opam exec --switch=herd -- herd7 -version
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: ~/.opam
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      - name: Compare
+        run: |
+          set +o pipefail
+          cd rattle/weak-toy
+          python3 -B search.py --litmus "$RUNNER_TEMP/tests" --count 6000 --seed 5
+          cd "$RUNNER_TEMP"
+          # herd7 takes a label that starts with `P0` for a thread.
+          find tests -name '*.litmus' -exec sed -E -i 's/\bP([0-9])END\b/E\1/g; s/\bP([0-9])L([0-9]+)\b/L\1\2/g' {} +
+          opam exec --switch=herd -- herd7 -model aarch64.cat tests/T00000.litmus tests/T00001.litmus
+          find tests -name '*.litmus' | sort | xargs -P 4 -n 50 sh -c \
+            'opam exec --switch=herd -- timeout 900 herd7 -model aarch64.cat "$@" > "out.$$" 2> "err.$$"' sh || true
+          cat out.* > log
+          echo "Warnings:"; cat err.* | sed -E 's/T[0-9]{5}/T/; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -12 | cut -c1-300
+          cd "$GITHUB_WORKSPACE/rattle/weak-toy"
+          for rule in "" chosen handed latest bounds known acquired "loads wait"; do
+            python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 ${rule:+--drop "$rule"} || true
+          done

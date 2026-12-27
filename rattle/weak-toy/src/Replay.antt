@@ -1,0 +1,206 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The ordered machine at a time: all writes up to that number are in memory, and later ones wait in their buffers.
+--
+-- A thread may be held back at one of its steps, its `cap`. What it writes from there on is left out.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, assigned, patched, seen_by
+from RattleThreads.Proofs.Landing.Facts use
+    assigned_at, assigned_off, both_true, eqb_differs, eqb_same, is_false, never_both, patched_at, patched_off,
+    same_or_not, true_or_false
+from WeakToy.Basics use assigned_all, assigned_both, assigned_three, larger-is, larger-left, larger-right
+from WeakToy.Buffer use
+    Waits, adds, finds, grown, in_buffer, in_memory, lands, nothing, passes, sane_at, touches, waits_on
+from WeakToy.Code use Code, Term, value_of
+from WeakToy.Order use address_is_chosen, value_agrees
+from WeakToy.Ordered use
+    Ordered, Reaches, Step, Thread, after_choice, after_load, after_store, begins, chooses_now, flushes, flushes_early,
+    further, loads_now, only_at, stores_now, with_memory
+from WeakToy.Trace use Does, Trace, makes, picks, reads
+from WeakToy.Weak use Gives, IsNumber, Local, Write, Writes, begins_alone, bound_of, is_own, larger, load_bound
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) → Trace writes id)
+    (begin : (id : ThreadId) → (traces id).first ≡ begins_alone (codes id))
+    (cap : ThreadId → ℕ) (cap_low : (id : ThreadId) → cap id ≤ (traces id).len) (limit : ℕ) where
+  abbrev pub at : ThreadId → ℕ → Local
+  at id i = (traces id).at i
+
+  -- Whether the write is made before its thread's cap.
+  abbrev pub is_kept : ℕ → Bool
+  is_kept n = (at (writes.numbered n).writer (cap (writes.numbered n).writer)).made n
+
+  abbrev pub ram_at : (time place : ℕ) → ℕ
+  ram_at zero place = writes.start place
+  ram_at (suc time) place =
+      cond (is_kept (suc time) && eqb place (writes.numbered (suc time)).place) (writes.numbered (suc time)).value
+        (ram_at time place)
+
+  pub ram_has : (time n place value : ℕ)
+      → n ≤ time
+      → Gives writes n place value
+      → (n ≡ 0) ⊎ (is_kept n ≡ true)
+      → ((k : ℕ) → n < k → k ≤ time → is_kept k ≡ true → (writes.numbered k).place ≢ place)
+      → ram_at time place ≡ value
+  ram_has zero n place value below gives _ _ = elim gives [
+    | inl (_, is_start) ↦ sym is_start
+    | inr (is_number, _, _) ↦ absurd (omega (below, is_number.0))
+  ]
+  ram_has (suc time) n place value below gives kept newest =
+      let test = is_kept (suc time) && eqb place (writes.numbered (suc time)).place in
+      let here = (writes.numbered (suc time)).value in
+      elim (same_or_not n (suc time)) [
+        | inl same ↦ elim gives [
+          | inl (is_zero, _) ↦ absurd (omega (is_zero, same))
+          | inr (_, there, has) ↦
+              let is_here : place ≡ (writes.numbered (suc time)).place =
+                sym there ∙ ap (λ x. (writes.numbered x).place) same in
+              let is_kept_here : is_kept (suc time) ≡ true =
+                elim kept [
+                  | inl is_zero ↦ absurd (omega (is_zero, same))
+                  | inr it ↦ subst (λ x. is_kept x ≡ true) same it
+                ] in
+              ap (λ x. cond x here (ram_at time place))
+                (ap (λ x. x && eqb place (writes.numbered (suc time)).place) is_kept_here ∙ eqb_same is_here)
+              ∙ ap (λ x. (writes.numbered x).value) (sym same) ∙ has
+        ]
+        | inr differs ↦
+            let is_other : test ≡ false =
+              is_false test λ holds.
+                let both = both_true (is_kept (suc time)) (eqb place (writes.numbered (suc time)).place) holds in
+                newest (suc time) (omega (below, differs)) omega both.0
+                  (sym ((eqb-eq-true_iff place (writes.numbered (suc time)).place).0 both.1)) in
+            ap (λ x. cond x here (ram_at time place)) is_other
+            ∙ ram_has time n place value (omega (below, differs)) gives kept
+                λ k above low. newest k above (omega low)
+      ]
+
+  kept_is_number : (n : ℕ) → is_kept n ≡ true → IsNumber writes n
+  kept_is_number n kept =
+      let id = (writes.numbered n).writer in
+      (sane_at writes id (traces id) (codes id) (begin id) (cap id) (cap_low id)).is_number n kept
+
+  -- One thread after some of its steps. A register whose bound isn't below the limit may have any value.
+  pub record Fits (time : ℕ) (id : ThreadId) (i : ℕ) (thread : Thread) (buffer : List Store) : Type 0 where
+    pub code : thread.code ≡ (at id i).code
+    pub registers : (r : ℕ) → (at id i).bounds r < limit → thread.registers r ≡ (at id i).registers r
+    pub waits : Waits writes id (traces id) (codes id) (begin id) limit time i buffer
+
+  pub record World (time : ℕ) (reached : ThreadId → ℕ) (now : Ordered) : Type 0 where
+    pub ram : (place : ℕ) → now.memory.ram place ≡ ram_at time place
+    pub fits : (id : ThreadId) → Fits time id (reached id) (now.threads id) (now.memory.buffers id)
+
+  pub starts_so : World 0 (λ _. 0) (begins writes.start codes)
+  starts_so = record {
+    ram = λ _. refl;
+    fits = λ id.
+        let is_first : at id 0 ≡ begins_alone (codes id) = (traces id).starts ∙ begin id in
+        record {
+          code = sym (ap (λ (it : Local). it.code) is_first);
+          registers = λ r _. sym (ap (λ (it : Local). it.registers r) is_first);
+          waits = nothing;
+        };
+  }
+
+  -- ## A thread takes a step
+
+  abbrev MovesOn : (time : ℕ) (reached : ThreadId → ℕ) (now : Ordered) (id : ThreadId) → Type 0
+  MovesOn time reached now id =
+      (next : Ordered) × Step now next × World time (assigned reached id (suc (reached id))) next
+
+  -- What the caller knows of the write that a load reads.
+  pub record MayHear (time : ℕ) (id : ThreadId) (next : Local) (read : ℕ) : Type 0 where
+    pub own : is_own writes id read ≡ true → next.made read ≡ true
+    pub others : is_own writes id read ≡ false → read ≤ time ⊎ limit ≤ read
+    pub is_kept : read ≤ time → (read ≡ 0) ⊎ (is_kept read ≡ true)
+
+  mod _ {time : ℕ} {reached : ThreadId → ℕ} {now : Ordered} (world : World time reached now)
+      (id : ThreadId) (below : reached id < (traces id).len) (is_low : time < limit) where
+    abbrev i : ℕ
+    i = reached id
+
+    abbrev old : Local
+    old = at id i
+
+    sees_place : (place : Term) → bound_of place old.bounds < limit
+        → value_of place (now.threads id).registers ≡ value_of place old.registers
+    sees_place place low = value_agrees place old.bounds _ _ (world.fits id).registers low
+
+    -- What a load of the ordered machine finds.
+    sees_value : (acquires : Bool) (place : Term) (n value acquired : ℕ)
+        → Gives writes n (value_of place old.registers) value
+        → ((m : ℕ)
+            → n < m
+            → m ≤ larger old.acquired (old.known (value_of place old.registers))
+            → 1 ≤ m × m ≤ writes.count
+            → (writes.numbered m).place ≢ value_of place old.registers)
+        → larger old.acquired (cond (acquires && not (is_own writes id n)) n 0) ≡ time
+        → MayHear time id old n
+        → load_bound writes id old place n < limit
+        → seen_by now.memory id (value_of place old.registers) ≡ value
+    sees_value acquires place n value _ gives newest is_time may low =
+        let there = value_of place old.registers in
+        let waits = (world.fits id).waits in
+        let base = larger old.acquired (bound_of place old.bounds) in
+        let last = cond (is_own writes id n) (old.handed there) n in
+        let below_limit : last < limit = omega (low, larger-right base last) in
+        let is_early : is_own writes id n ≡ false → n ≤ time = λ others.
+          elim (may.others others) [
+            | inl it ↦ it
+            | inr late ↦
+                absurd (omega (late, subst (λ x. cond x (old.handed there) n < limit) others below_limit))
+          ] in
+        let sane = sane_at writes id (traces id) (codes id) (begin id) i (omega below) in
+        let had : now.memory.ram there ≡ ram_at time there = world.ram there in
+        elim (finds writes id (traces id) (codes id) (begin id) limit waits (omega below) there) [
+          | in_buffer k late made is_there latest shows ↦
+              let is_known = subst (λ x. k ≤ old.known x) is_there (sane.is_known k made) in
+              let above : k ≤ n =
+                elim (omega : (k ≤ n) ⊎ (n < k)) [
+                  | inl it ↦ it
+                  | inr passed ↦
+                      absurd (newest k passed (omega (is_known, larger-right old.acquired (old.known there)))
+                        (sane.is_number k made) is_there)
+                ] in
+              elim (true_or_false (is_own writes id n)) [
+                | inr others ↦ absurd (omega (is_early others, above, late))
+                | inl own ↦ elim gives [
+                  | inl (is_zero, _) ↦ absurd (omega (is_zero, above, late))
+                  | inr (_, also, has) ↦
+                      let same : k ≡ n = omega (above, latest n (may.own own) also) in
+                      shows (subst (λ x. cond x (old.handed there) n < limit) own below_limit) now.memory.ram
+                      ∙ ap (λ x. (writes.numbered x).value) same ∙ has
+                ]
+              ]
+          | in_memory all_in shows ↦
+              let landed : n ≤ time =
+                elim (true_or_false (is_own writes id n)) [
+                  | inr others ↦ is_early others
+                  | inl own ↦ elim gives [
+                    | inl (is_zero, _) ↦ omega is_zero
+                    | inr (_, also, _) ↦ all_in n (may.own own) also
+                  ]
+                ] in
+              shows now.memory.ram ∙ had
+              ∙ ram_has time n there value landed gives (may.is_kept landed) λ k above low kept is_there.
+                  let is_number = kept_is_number k kept in
+                  elim (larger-is old.acquired (cond (acquires && not (is_own writes id n)) n 0)) [
+                    | inl is ↦
+                        newest k above
+                          (omega (low, is, is_time, larger-left old.acquired (old.known there))) is_number is_there
+                    | inr is ↦ absurd (omega (above, low, is, is_time, part (acquires && not (is_own writes id n)) n))
+                  ]
+        ]
+      where
+        part : (test : Bool) (n : ℕ) → cond test n 0 ≤ n
+        part true _ = omega
+        part false _ = omega

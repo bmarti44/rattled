@@ -5,7 +5,7 @@
 
 What it costs to order every load instead stands in [LOADS.md](LOADS.md).
 
-An experiment, outside every build. `src/Statement.antt` says: if no run of a program on the machine with store buffers (`src/Ordered.antt`, over the buffers of `threads`) has a data race, then every run that `src/Weak.antt` allows ends as some run on that machine does. Plain loads and stores would then need no barrier on ARM.
+An experiment, outside every build. `src/Statement.antt` says: if no run of a program on the machine with store buffers (`src/Ordered.antt`, over the buffers of `threads`, though a store that lands early leaves no empty one behind) has a data race, then every run that `src/Weak.antt` allows ends as some run on that machine does. Plain loads and stores would then need no barrier on ARM.
 
 ## Why `Weak` allows at least what ARM does
 

@@ -44,6 +44,11 @@ value_agrees (combines f a b) bounds one two same below =
       value_agrees b bounds one two same (omega (below, larger-right (bound_of a bounds) (bound_of b bounds))) in
     ap (λ x. f x (value_of b one)) left ∙ ap (f (value_of a two)) right
 
+-- The bound of an address is within what later stores wait for.
+pub address_is_chosen : (acquires : Bool) (full b : ℕ) → b ≤ full → b ≤ cond acquires full b
+address_is_chosen true _ _ it = it
+address_is_chosen false _ _ _ = omega
+
 added : (test old : Bool) → old ≡ true → cond test true old ≡ true
 added true _ _ = refl
 added false _ is_old = is_old
@@ -60,25 +65,40 @@ mod _ (writes : Writes) (id : ThreadId) where
     pub acquired : now.acquired ≤ next.acquired
     pub chosen : now.chosen ≤ next.chosen
     pub latest : now.latest ≤ next.latest
+    pub known : (place : ℕ) → now.known place ≤ next.known place
     pub made : (m : ℕ) → now.made m ≡ true → next.made m ≡ true
 
   pub grows : {now next : Local} {read : ℕ} → Does writes id now read next → Grows now next
-  grows {now} (reads acquires _ place _ n _ _ _) = record {
+  grows {now} (reads _ _ place _ n _ _ _) = record {
     acquired = larger-left _ _;
     chosen = larger-left _ _;
     latest = larger-left _ _;
+    known = λ p. elim (same_or_not p (value_of place now.registers)) [
+      | inl same ↦
+          subst⁻¹ (λ x. now.known p ≤ x) (assigned_at now.known _ same)
+            (subst⁻¹ (λ x. now.known x ≤ larger (now.known (value_of place now.registers)) n) same
+              (larger-left _ _))
+      | inr differs ↦ subst⁻¹ (λ x. now.known p ≤ x) (assigned_off now.known _ differs) omega
+    ];
     made = λ _ it. it;
   }
-  grows {now} (makes _ _ _ _ n _ _) = record {
+  grows {now} (makes _ place _ _ n _ may) = record {
     acquired = omega;
     chosen = larger-left _ _;
     latest = larger-left _ _;
+    known = λ p. elim (same_or_not p (value_of place now.registers)) [
+      | inl same ↦
+          subst⁻¹ (λ x. now.known p ≤ x) (assigned_at now.known n same)
+            (subst⁻¹ (λ x. now.known x ≤ n) same (omega may.after_known))
+      | inr differs ↦ subst⁻¹ (λ x. now.known p ≤ x) (assigned_off now.known n differs) omega
+    ];
     made = λ m. added (eqb m n) (now.made m);
   }
   grows (picks _ _ _ _) = record {
     acquired = omega;
     chosen = larger-left _ _;
     latest = omega;
+    known = λ _. omega;
     made = λ _ it. it;
   }
 
@@ -237,6 +257,18 @@ mod _ (writes : Writes) (id : ThreadId) where
           ];
         })
 
+  -- What a load has read, it knows. It makes nothing.
+  pub read_is_known : {now next : Local} {read : ℕ}
+      → Does writes id now read next
+      → (read ≡ 0) ⊎ (IsNumber writes read × read ≤ next.known (place_of read))
+  read_is_known {now} (reads _ _ place _ n _ _ may) = elim may.gives [
+    | inl start ↦ inl start.0
+    | inr (is_number, there, _) ↦
+        inr (is_number, subst⁻¹ (λ x. n ≤ x) (assigned_at now.known _ there) (larger-right _ _))
+  ]
+  read_is_known (makes _ _ _ _ _ _ _) = inl refl
+  read_is_known (picks _ _ _ _) = inl refl
+
   -- Either the step leaves what the thread's last store to the place depends on, or it makes one there.
   pub handed_or_stored : {now next : Local} {read : ℕ}
       → Does writes id now read next
@@ -317,7 +349,7 @@ mod _ (writes : Writes) (id : ThreadId) where
           | inr high ↦
               absurd (omega (high, chosen,
                 larger-right now.chosen (cond acquires bound (bound_of place now.bounds)),
-                chosen_has acquires (bound_of place now.bounds) bound
+                address_is_chosen acquires bound (bound_of place now.bounds)
                   (omega (larger-left base last, larger-right now.acquired (bound_of place now.bounds)))))
         ] in
       let base_is_low : base ≤ now.acquired = larger-within omega place_is_low in
@@ -338,10 +370,6 @@ mod _ (writes : Writes) (id : ThreadId) where
                 (omega (chosen, larger-right now.chosen (cond acquires bound (bound_of place now.bounds)))));
         }, is_late)
     where
-      chosen_has : (test : Bool) (b full : ℕ) → b ≤ full → b ≤ cond test full b
-      chosen_has true _ _ it = it
-      chosen_has false _ _ _ = omega
-
       last_splits : (own : Bool) (handed read : ℕ) {low high : ℕ}
           → handed ≤ low ⊎ high ≤ handed
           → (own ≡ false → read ≤ low ⊎ high ≤ read)

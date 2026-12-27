@@ -6,7 +6,7 @@
 from Prim.Native.Nat use ℕ
 from RattleLanguage.Options use any, is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, IsWithin, Patch, Store, assigned, no_patch, patched, seen_by
+from RattleThreads.Buffers use Buffered, IsWithin, Patch, Store, assigned, patched, seen_by
 from WeakToy.Code use Code, Term, chooses, loads, stores, value_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, not, true, ◌||◌
@@ -72,15 +72,16 @@ pub data Step (now : Ordered) : Ordered → Type 0 where
   chooses_now : (id : ThreadId) (test : Term) (if_zero otherwise : Code)
       → (now.threads id).code ≡ chooses test if_zero otherwise
       → Step now (after_choice now id test if_zero otherwise)
-  -- These two are `flushes` and `flushes_early` of `threads`.
+  -- These two are `flushes` and `flushes_early` of `threads`. There a store that lands early may also stay in the buffer,
+  -- or leaves an empty one behind. The theorem says more without that: fewer runs have to be free of races, and the run
+  -- that it finds is one of them.
   flushes : (id : ThreadId) (oldest : Store) (rest : List Store)
       → now.memory.buffers id ≡ oldest ∷ rest
       → Step now (with_memory now id (patched oldest.patch now.memory.ram) rest)
-  flushes_early : (id : ThreadId) (older : List Store) (patch : Patch) (newer : List Store) (stays : Bool)
+  flushes_early : (id : ThreadId) (older : List Store) (patch : Patch) (newer : List Store)
       → now.memory.buffers id ≡ older ++ record { patch = patch; is_unordered = true } ∷ newer
       → IsWithin patch (λ address. not (any (λ (it : Store). is_some (it.patch address)) older))
-      → Step now (with_memory now id (patched patch now.memory.ram)
-          (older ++ record { patch = cond stays patch no_patch; is_unordered = true } ∷ newer))
+      → Step now (with_memory now id (patched patch now.memory.ram) (older ++ newer))
 
 pub data Reaches (start : Ordered) : Ordered → Type 0 where
   begun : Reaches start start
