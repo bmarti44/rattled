@@ -32,6 +32,10 @@ def where_it_runs(value, other):
     """`value` of the target whose system the code being built runs on, and `other` on Linux."""
     return select({it.runs_on: value(it) for it in TARGETS if it.runs_on} | {"//conditions:default": other})
 
+def where_it_is_made(value, other):
+    """`value` of the target whose system the code being built runs on, if that system builds it too, and `other` elsewhere."""
+    return select({it.made_on: value(it) for it in TARGETS if it.made_on} | {"//conditions:default": other})
+
 # What only the target has in the logic of the compiler's own proofs, for its system and for its processor.
 LOGIC_OF_ITS_SYSTEM = for_targets(lambda it: it.logic, {})
 LOGIC_OF_ITS_PROCESSOR = for_targets(lambda it: it.processor_logic, {})

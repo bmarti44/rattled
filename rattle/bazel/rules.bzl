@@ -29,13 +29,13 @@ TODO(crate-ids): give each crate an id apart from its name.
 """
 
 load(":dev.bzl", "dev_script")
-load(":foreign.bzl", "FOREIGN_ATTRIBUTES", "ForeignInfo", "compile_shims", "foreign_info", "image_library", "link_image")
+load(":foreign.bzl", "FOREIGN_ATTRIBUTES", "ForeignInfo", "compile_shims", "foreign_info", "image_library", "link_image", "link_library")
 load(":instead.bzl", "with_files_instead")
 load(":limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load(":malloc.bzl", "MALLOC_TUNING")
 load(":proofs.bzl", "PROOF_ATTRIBUTES", "ProofInfo", "crate_name", "crate_words", "if_io_tests", "is_io_harness", "is_library", "prove_and_compile", "prove_crate")
 load(":visibility.bzl", "visible_by_default")
-load("//targets:all.bzl", "where_it_runs")
+load("//targets:all.bzl", "where_it_is_made", "where_it_runs")
 
 CrateInfo = provider(
     doc = "A compiled crate.",
@@ -215,11 +215,13 @@ def _link(ctx, step, extension, objects, options = [], images = []):
 def _image(ctx):
     """The options that name a program's foreign code, and the files that those need.
 
-    On macOS that is a library beside the program, which has the crate's name. The compiler doesn't read it, and no rule
-    makes it yet.
+    On macOS that is a library beside the program, and the compiler doesn't read it. Only a Mac can make it, so elsewhere
+    the program just names one with the crate's name.
     """
     image = ctx.executable.image
-    return ["--image", image.path if image else crate_name(ctx) + ".dylib"], [image] if image else []
+    if image:
+        return ["--image", image.path], [image]
+    return ["--image", ctx.file.library.basename if ctx.file.library else crate_name(ctx) + ".dylib"], []
 
 def _check_level(ctx):
     if ctx.attr.o3 and ctx.attr.baseline:
@@ -341,7 +343,9 @@ def _test_impl(ctx):
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     command = " ".join([file.short_path for file in files])
     ctx.actions.write(script, '#!/bin/sh\nexec %s "$@"\n' % command, is_executable = True)
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data))]
+    # On a Mac a harness may have a library.
+    libraries = [harness[DefaultInfo].default_runfiles for harness in (ctx.attr.harness, ctx.attr.io_harness)]
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data).merge_all(libraries))]
 
 def _dev_impl(ctx):
     return [dev_script(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED))]
@@ -357,7 +361,8 @@ def _imports_impl(ctx):
 def _hosted_binary_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
     executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), *_image(ctx))
-    return [crate, DefaultInfo(executable = _publish(ctx, executable)), OutputGroupInfo(mir = crate.mir)]
+    runfiles = ctx.runfiles(ctx.files.library)
+    return [crate, DefaultInfo(executable = _publish(ctx, executable), runfiles = runfiles), OutputGroupInfo(mir = crate.mir)]
 
 def _check_axioms(ctx):
     """Foreign code can run with no import, as a constructor does."""
@@ -377,6 +382,11 @@ def _conditional_binary_impl(ctx):
     published = _publish(ctx, executable)
     files = depset([published, listed])
     return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]))]
+
+_IMAGE = {
+    "image": attr.label(doc = "The executable with a program's foreign code.", executable = True, cfg = "target"),
+    "library": attr.label(doc = "What macOS has instead, if this is a Mac.", allow_single_file = True),
+}
 
 _STEP_ATTRIBUTES = LIMIT_ATTRIBUTES | {
     "is_compiler": attr.bool(doc = "Whether it is a compiler for the chosen target. Then one for another target may build it."),
@@ -457,12 +467,12 @@ _shims = rule(implementation = _shims_impl, attrs = _ATTRIBUTES)
 _imports = rule(implementation = _imports_impl, attrs = _LINK_ATTRIBUTES)
 _hosted_binary = rule(
     implementation = _hosted_binary_impl,
-    attrs = _LINK_ATTRIBUTES | _RUNTIME_CONFIG | {"image": attr.label(executable = True, cfg = "target")},
+    attrs = _LINK_ATTRIBUTES | _RUNTIME_CONFIG | _IMAGE,
     executable = True,
 )
 _conditional_binary = rule(
     implementation = _conditional_binary_impl,
-    attrs = _LINK_ATTRIBUTES | _FALLBACK | _RUNTIME_CONFIG | PROOF_ATTRIBUTES | {"image": attr.label(executable = True, cfg = "target")},
+    attrs = _LINK_ATTRIBUTES | _FALLBACK | _RUNTIME_CONFIG | PROOF_ATTRIBUTES | _IMAGE,
     executable = True,
 )
 
@@ -608,12 +618,17 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
     image = _identifier(name) + "_image"
     link_image(image, crate, name + ".imports")
-    image = where_it_runs(lambda it: None, image) # only Linux has one
+    library = _identifier(name) + "_library"
+    link_library(library, crate, name + ".imports")
+    common |= {
+        "image": where_it_runs(lambda it: None, image),  # only Linux has one
+        "library": where_it_is_made(lambda it: library, None),
+    }
     if foreign:
         proving = _among(attributes, ["large", "logic", "proof_megabytes"])
-        _conditional_binary(name = name, axioms = axioms, crate = crate, fallback = fallback, image = image, profile = profile, **(common | level | config | proving))
+        _conditional_binary(name = name, axioms = axioms, crate = crate, fallback = fallback, profile = profile, **(common | level | config | proving))
     else:
-        _hosted_binary(name = name, crate = crate, image = image, **(common | level | config))
+        _hosted_binary(name = name, crate = crate, **(common | level | config))
 
 def rattle_exports(name, crate, tags = [], **kwargs):
     """A C library with the functions that `crate` and the crates below it export.

@@ -305,6 +305,8 @@ A program for macOS needs macOS 15 or later and one of Apple's own processors, a
 
 A program may start threads, and no theorem covers one that does on macOS. If a build asks for a verdict, the compiler refuses one that does, and one that starts another program, since our model of a macOS process has neither yet. For the same reason it refuses calls that take a list of buffers (`readv`, `writev`, `preadv`, `pwritev`, `sendmsg` and `recvmsg`). It refuses an `asm fn` too, whose machine code is x86-64's. A program for macOS that has foreign code [names a dynamic library](../compiler/backend/abi/ffi/README.md#on-macos) with it, and gets no verdict, not even one with axioms. Starting another program goes through `posix_spawn`, so no code of ours runs in the child.
 
+The compiler that runs on macOS is two files, `rattle` and beside it `rattle.dylib`, which has AnTT. Whoever can replace either one can change what it proves, so compare the SHA-256 of both. `rattle --version` also prints which build of AnTT the library has. That shows two files that were mixed up, but a hostile library can print anything.
+
 ## What isn't claimed
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.
