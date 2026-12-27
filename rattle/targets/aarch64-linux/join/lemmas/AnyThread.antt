@@ -41,7 +41,7 @@ at-another table id new other differ = ap (λ is. cond is new (table other)) ((e
 
 -- ## Stores
 
-through-both : (older newer : List Store) (ram : ℕ → ℕ) → through (older ++ newer) ram ≡ through newer (through older ram)
+pub through-both : (older newer : List Store) (ram : ℕ → ℕ) → through (older ++ newer) ram ≡ through newer (through older ram)
 through-both [] _ _ = refl
 through-both (oldest ∷ rest) newer ram = through-both rest newer (patched oldest.patch ram)
 
@@ -52,7 +52,7 @@ sees-one-more memory id piece =
     ap (λ (list : List Store). through list memory.ram) (at-its-own memory.buffers id (memory.buffers id ++ [ piece ]))
     ∙ through-both (memory.buffers id) [ piece ] memory.ram
 
-no-pieces : (memory : Buffered) (id : ThreadId) → memory ≡ with_pieces memory id []
+pub no-pieces : (memory : Buffered) (id : ThreadId) → memory ≡ with_pieces memory id []
 no-pieces memory id = ap (λ (buffers : ThreadId → List Store). record memory { buffers = buffers }) (fun_ext same)
   where
     same : (other : ThreadId) → memory.buffers other ≡ assigned memory.buffers id (memory.buffers id ++ []) other
@@ -63,7 +63,7 @@ no-pieces memory id = ap (λ (buffers : ThreadId → List Store). record memory 
         ∙ sym (ap (λ is. cond is (memory.buffers id ++ []) (memory.buffers other)) is))
       (λ isn't. sym (ap (λ is. cond is (memory.buffers id ++ []) (memory.buffers other)) isn't))
 
-one-by-one : (memory : Buffered) (id : ThreadId) (piece : Store) (rest : List Store)
+pub one-by-one : (memory : Buffered) (id : ThreadId) (piece : Store) (rest : List Store)
     → with_pieces (with_pieces memory id [ piece ]) id rest ≡ with_pieces memory id (piece ∷ rest)
 one-by-one memory id piece rest =
     ap (λ (buffers : ThreadId → List Store). record memory { buffers = buffers }) (fun_ext λ other. same other (eqb other id))
@@ -89,7 +89,7 @@ mod _ {processor : Processor} (host : Host processor) where
   one-more id (then_steps other goes first more) goes_on step = then_steps other goes first (one-more id more goes_on step)
 
   -- With no step.
-  is-there : {id : ThreadId} {before : processor.Registers} {service : Service} (now : Process processor) (phase : Phase)
+  pub is-there : {id : ThreadId} {before : processor.Registers} {service : Service} (now : Process processor) (phase : Phase)
       → now.tasks id ≡ in_kernel before service phase
       → Arrives host now id before service phase now.memory now.trace
   is-there now _ is = record {
@@ -102,7 +102,7 @@ mod _ {processor : Processor} (host : Host processor) where
   }
 
   -- With one step before the rest.
-  then-arrives : {id : ThreadId} {before : processor.Registers} {service : Service} {now : Process processor} {phase : Phase}
+  pub then-arrives : {id : ThreadId} {before : processor.Registers} {service : Service} {now : Process processor} {phase : Phase}
       {memory : Buffered} {trace : List Event} (middle : Process processor) (label : Label)
       → now.ended ≡ none
       → ProcessStep host now id label middle

@@ -54,7 +54,7 @@ bytes-same one other start (suc size) same = λ i.
     same start omega omega i
     ∷ bytes-same one other (suc start) size (λ a above below. same a (omega (above)) (omega (below))) i
 
-parts-same : (one other : ℕ → ℕ) (parts : List Range)
+pub parts-same : (one other : ℕ → ℕ) (parts : List Range)
     → ((a : ℕ) → in_ranges parts a ≡ true → one a ≡ other a)
     → map (λ (part : Range). bytes_in one part.start part.size) parts
       ≡ map (λ (part : Range). bytes_in other part.start part.size) parts
@@ -65,7 +65,7 @@ parts-same one other (part ∷ rest) same = λ i.
     ∷ parts-same one other rest (λ a inside. same a (or-right (in_range part a) (in_ranges rest a) inside)) i
 
 -- What a reply leaves at an address depends on nothing else that was there.
-filled-same : (parts : List Range) (received : List (List ℕ)) (one other : ℕ → ℕ) (a : ℕ)
+pub filled-same : (parts : List Range) (received : List (List ℕ)) (one other : ℕ → ℕ) (a : ℕ)
     → one a ≡ other a
     → filled_with parts received one a ≡ filled_with parts received other a
 filled-same [] _ _ _ _ same = same
@@ -78,7 +78,7 @@ filled-same (part ∷ parts) (first ∷ rest) one other a same =
 
 -- ## What the world may reply
 
-may-allows : (request : SystemRequest) (trace : List Event) (reply : Exchange) (its_call : SystemCall)
+pub may-allows : (request : SystemRequest) (trace : List Event) (reply : Exchange) (its_call : SystemCall)
     → linux_calls request.name ≡ some its_call
     → its_call.accepts request.sent ≡ true
     → MayReply request trace reply
