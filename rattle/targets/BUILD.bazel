@@ -14,10 +14,10 @@ load("//bazel:choice.bzl", "choice")
 # files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
-    only_on = {
-        "aarch64": "aarch64-linux",
-        "darwin_arm64": "aarch64-macos",
-    },
+    only_on = select({
+        "@platforms//os:macos": {"aarch64": "aarch64-macos"},
+        "//conditions:default": {"aarch64": "aarch64-linux"},
+    }),
     values = [
         "x86_64-linux",
         "aarch64-linux",
