@@ -49,4 +49,4 @@ bazelisk shutdown # it takes memory that the prover's build needs
 echo "== the compiler for ARM64 that runs there"
 build //targets/aarch64-linux/tests:rattle.whole
 install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/whole
-sha256sum build/rattle build/image build/whole
+sha256sum build/image build/whole # and not build/rattle, since tools/ci/ready.py takes that for the compiler of the run
