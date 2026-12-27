@@ -21,7 +21,7 @@ from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, site_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, Site
 from Rattle.runtime_routines.specs.Lemmas.Releasing use IsSwap
 from Rattle.runtime_theory.specs.Lemmas.Spawn use
-    AfterSwap, GivesUp, IsCloning, IsFinding, IsMapping, runs_spawn, wanted_size
+    AfterSwap, GivesUp, IsCloning, IsFinding, IsMapping, linux_calls, runs_spawn, wanted_size
 from Rattle.runtime_theory.specs.Lemmas.Threads use
     child_begins, stack_fits, stack_of, unmaps_region
 from Rattle.runtime_routines.specs.Lemmas.Swapping use
@@ -216,7 +216,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
 
       abbrev may_take : Bool
       may_take =
-          eqb (wanted_size site built.has_locals.1 (defaults built) (has_frame is_called.1 refl))
+          eqb (wanted_size site built.has_locals.1 (linux_calls build.host.image) (defaults built) (has_frame is_called.1 refl))
             built.default_size
 
       finds : (test : Bool)
@@ -236,7 +236,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
               ≡ chip.program_counter start.registers =
             cc only (is_called.0, built.entry Routine.spawn refl) in
           rw same at (
-            (runs_spawn site built.has_locals.1 (defaults built) (has_frame is_called.1 refl)
+            (runs_spawn site built.has_locals.1 (linux_calls build.host.image) (defaults built) (has_frame is_called.1 refl)
                 (build.region_size asked) test (are_words Rdi, are_words Rsi)
                 (rw (has_u64 Rdx is_called.1.has_arguments.1.1.0) (sym (built.region_size asked)))
                 is_test (built.has_default_size.1 start.bytes has_image)).from

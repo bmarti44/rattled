@@ -73,8 +73,11 @@ CallsMmapBy Own flags =
 abbrev pub CallsMmap : (flags : ℤ) → Fragment
 CallsMmap flags = CallsMmapBy Calls flags
 
+abbrev pub MapsStackBy : (Own : (number : ℕ) → Fragment) → Fragment
+MapsStackBy Own = CallsMmapBy Own (pos 0x2_0022)
+
 abbrev pub MapsStack : Fragment
-MapsStack = CallsMmap (pos 0x2_0022)
+MapsStack = MapsStackBy Calls
 
 abbrev pub AdvisesOnHugePagesBy : (Own : (number : ℕ) → Fragment) → Fragment
 AdvisesOnHugePagesBy Own = WithLabel λ done.
@@ -211,13 +214,16 @@ FindsThreadPointer =
 abbrev pub EntersRegion : (reserve : ℤ) → Fragment
 EntersRegion reserve = EntersStack reserve ▹ FindsThreadPointer
 
-abbrev pub UnmapsRegion : Register → Fragment
-UnmapsRegion region =
+abbrev pub UnmapsRegionBy : (Own : (number : ℕ) → Fragment) → Register → Fragment
+UnmapsRegionBy Own region =
     Is (Mov Rdi (Reg region))
     ▹ LoadsLocalsSize
     ▹ Is (Alu Add Rsi (Reg Rcx))
     ▹ Is (Alu Sub Rsi (Reg Rdi))
-    ▹ Calls 11
+    ▹ Own 11
+
+abbrev pub UnmapsRegion : Register → Fragment
+UnmapsRegion region = UnmapsRegionBy Calls region
 
 -- ## Slots
 
@@ -372,8 +378,8 @@ RunsMain main reserve Fills =
     ▹ IgnoresBrokenPipes
     ▹ CallsMain main
 
-abbrev pub EndsChild : (reserve : ℤ) → Fragment
-EndsChild reserve = WithLabel λ not_left. WithLabel λ gone.
+abbrev pub EndsChildBy : (Own : (number : ℕ) → Fragment) (reserve : ℤ) → Fragment
+EndsChildBy Own reserve = WithLabel λ not_left. WithLabel λ gone.
     FindsDefaultSize reserve
     ▹ FindsStackEnd Rbx
     ▹ Is (Alu Cmp Rsi (Reg Rsp))
@@ -382,47 +388,56 @@ EndsChild reserve = WithLabel λ not_left. WithLabel λ gone.
     ▹ OffersTo (pos 120) gone
     ▹ Binds not_left
     ▹ Is (Mov Rsi (Reg Rsp))
-    ▹ UnmapsRegion Rbx
+    ▹ UnmapsRegionBy Own Rbx
     ▹ Binds gone
     ▹ Is (Mov Rdi (Imm (pos 0)))
-    ▹ Calls 60
+    ▹ Own 60
 
-abbrev pub RunsChild : (reserve : ℤ) → Fragment
-RunsChild reserve =
+abbrev pub EndsChild : (reserve : ℤ) → Fragment
+EndsChild reserve = EndsChildBy Calls reserve
+
+abbrev pub RunsChildBy : (Own : (number : ℕ) → Fragment) (reserve : ℤ) → Fragment
+RunsChildBy Own reserve =
     Is (Mov Rbx (Reg Rdx))
     ▹ EntersRegion reserve
     ▹ Is (Mov Rdi (Reg R8))
     ▹ Is (Mov R10 (Reg R9))
     ▹ Is (Mov Rax (Mem (offset_from R10 (negsuc 7))))
     ▹ Is (CallIndirect Rax)
-    ▹ EndsChild reserve
+    ▹ EndsChildBy Own reserve
 
-abbrev pub SplitsThreads : (reserve : ℤ) (child clone_failed map_failed : Label) → Fragment
-SplitsThreads reserve child clone_failed map_failed =
+abbrev pub RunsChild : (reserve : ℤ) → Fragment
+RunsChild reserve = RunsChildBy Calls reserve
+
+abbrev pub SplitsThreadsBy :
+    (Own : (number : ℕ) → Fragment) (reserve : ℤ) (child clone_failed map_failed : Label) → Fragment
+SplitsThreadsBy Own reserve child clone_failed map_failed =
     JumpsIfFailed clone_failed
     ▹ RefersToLabel (JumpIf Equal) child
     ▹ Is (Mov Rax (Imm (pos 1)))
     ▹ Is Ret
     ▹ Binds clone_failed
-    ▹ UnmapsRegion Rdx
+    ▹ UnmapsRegionBy Own Rdx
     ▹ Binds map_failed
-    ▹ MakesRoom reserve
+    ▹ MakesRoomBy Own reserve
     ▹ Is (Mov Rax (Imm (pos 0)))
     ▹ Is Ret
     ▹ Binds child
-    ▹ RunsChild reserve
+    ▹ RunsChildBy Own reserve
 
-abbrev pub Clones : (reserve : ℤ) (child clone_failed map_failed : Label) → Fragment
-Clones reserve child clone_failed map_failed =
+-- `Starts` is the target's code that starts a thread.
+abbrev pub ClonesBy :
+    (Own : (number : ℕ) → Fragment) (Starts : Fragment) (reserve : ℤ) (child clone_failed map_failed : Label) → Fragment
+ClonesBy Own Starts reserve child clone_failed map_failed =
     JumpsIfFailed map_failed
     ▹ Is (Mov Rdx (Reg Rax))
     ▹ Is (Mov Rdi (Imm (pos 0x5_0f00)))
     ▹ FindsStackEnd Rdx
-    ▹ StartsThread
-    ▹ SplitsThreads reserve child clone_failed map_failed
+    ▹ Starts
+    ▹ SplitsThreadsBy Own reserve child clone_failed map_failed
 
-abbrev pub FindsRegion : Fragment
-FindsRegion = WithLabel λ fresh. WithLabel λ taken. WithLabel λ found.
+abbrev pub FindsRegionBy : (Own : (number : ℕ) → Fragment) → Fragment
+FindsRegionBy Own = WithLabel λ fresh. WithLabel λ taken. WithLabel λ found.
     Is (Alu Cmp Rdx (Reg R9))
     ▹ RefersToLabel (JumpIf NotEqual) fresh
     ▹ TakesFrom (pos 112) R8
@@ -434,11 +449,14 @@ FindsRegion = WithLabel λ fresh. WithLabel λ taken. WithLabel λ found.
     ▹ Is (Mov Rax (Reg R8))
     ▹ RefersToLabel Jump found
     ▹ Binds fresh
-    ▹ MapsStack
+    ▹ MapsStackBy Own
     ▹ Binds found
 
-abbrev pub SpawnCode : (reserve : ℤ) → Fragment
-SpawnCode reserve = WithLabel λ child. WithLabel λ clone_failed. WithLabel λ map_failed.
+abbrev pub FindsRegion : Fragment
+FindsRegion = FindsRegionBy Calls
+
+abbrev pub SpawnCodeBy : (Own : (number : ℕ) → Fragment) (Starts : Fragment) (reserve : ℤ) → Fragment
+SpawnCodeBy Own Starts reserve = WithLabel λ child. WithLabel λ clone_failed. WithLabel λ map_failed.
     LoadsSettings Rax
     ▹ Is (Mov Rax (Mem (offset_from Rax (pos 16))))
     ▹ Is (Alu Cmp Rdx (Imm (pos 0)))
@@ -448,7 +466,10 @@ SpawnCode reserve = WithLabel λ child. WithLabel λ clone_failed. WithLabel λ 
     ▹ Is (Store Bits64 (offset_from Rsp (negsuc 15)) Rsi)
     ▹ Is (Mov Rsi (Reg Rdx))
     ▹ FindsRegionSize reserve
-    ▹ FindsRegion
+    ▹ FindsRegionBy Own
     ▹ Is (Mov R8 (Mem (offset_from Rsp (negsuc 15))))
     ▹ Is (Mov R9 (Mem (offset_from Rsp (negsuc 7))))
-    ▹ Clones reserve child clone_failed map_failed
+    ▹ ClonesBy Own Starts reserve child clone_failed map_failed
+
+abbrev pub SpawnCode : (reserve : ℤ) → Fragment
+SpawnCode reserve = SpawnCodeBy Calls StartsThread reserve

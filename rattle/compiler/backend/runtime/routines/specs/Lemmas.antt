@@ -24,4 +24,6 @@ pub mod Unmapping
 pub mod Releasing
 pub mod Swapping
 pub mod Mapping
+pub mod Slots
+pub mod Spawn
 pub mod Report
