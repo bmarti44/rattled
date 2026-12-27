@@ -17,8 +17,9 @@
 -- **For threads (Phase 9):** 1 and 3 speak of the registers of the thread that calls, whatever is in memory, and `Does` of
 -- the rest of the process as it is at the `svc`, not at the piece's start. With one thread the two are the same.
 --
--- Nothing here is trusted. Who gives each premise stands beside it: **7** what the words do on the processor, **D** the file
--- in memory, **F** the relation with the machine with threads, whose proof gives what a sound thread keeps to.
+-- Nothing here is trusted. The crate that gives each premise stands beside it: `linux_kernel` what the words do on the
+-- processor, `arm64_linux_backed` the file in memory, and `linux_join` the relation with the machine with threads, whose proof
+-- gives what a sound thread keeps to.
 
 from Arm64.Execute use Bytes, load, stored, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
@@ -85,7 +86,7 @@ pub record OnlyWrites (may_write : (address : ℕ) → Bool) (p now : Process) :
 -- ## What has to hold at a piece
 
 -- The process holds the program's code, and nothing that the program may ask of Linux changes it. Every service leaves this as
--- it is, which is proved here. **D** gives it at the first instruction, and **F** keeps it.
+-- it is, which is proved here. `arm64_linux_backed` gives it at the first instruction, and `linux_join` keeps it.
 --
 -- `image` has only the code as its bytes. The runtime's settings and the constants with pointers aren't among them, since the
 -- start fills those in. The structure that `sets_up` names is: it stands among the code.
@@ -122,8 +123,8 @@ pub record CanLend (p : Process) (find : Bytes → Option Transfer) : Type 0 whe
       → (has_right (λ it. it.write) p.pages address ≡ true) × (has_right (λ it. it.read) p.pages address ≡ true)
         × (address < user_end)
 
--- What the process has to give for a service, beyond what the registers say. **F** gives all of it, from what the theorem
--- about threads says of each sound thread. Beside each stands the field of `IsSound`.
+-- What the process has to give for a service, beyond what the registers say. `linux_join` gives all of it, from what the
+-- theorem about threads says of each sound thread. Beside each stands the field of `IsSound`.
 abbrev pub Permits : Process → Service → Type 0
 Permits p (unmaps part) = AreItsOwn p part  -- `unmapping`
 Permits p (discards part) = AreItsOwn p part  -- `discarding`
@@ -349,8 +350,8 @@ mod _ {image : Image} (words : WordsRun image) where
 
   -- ## The statement
 
-  -- **1. A piece does its service.** `IsMapOf` is **D**'s: the linker put the words there. The rest is **F**'s, whose
-  -- relation has it between any two instructions.
+  -- **1. A piece does its service.** `IsMapOf` is `linux_kernel`'s `is-map`. The rest is `linux_join`'s, whose relation has it
+  -- between any two instructions.
   abbrev pub DoesItsService : Type 0
   DoesItsService =
       (pieces : Pieces) (p : Process) (piece : Piece) (service : Service)

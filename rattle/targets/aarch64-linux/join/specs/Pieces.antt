@@ -67,7 +67,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) w
     abbrev pub PiecesFollow : Type 0
     PiecesFollow = FollowsWhere λ asked. (service : Service) × (asked ≡ some service)
 
-    -- **What F has to prove, in two parts.** `FollowsSource` says that each state that threads' machine reaches is sound.
+    -- **What this crate proves, in two parts.** `FollowsSource` says that each state that threads' machine reaches is sound.
     abbrev pub OwesInstructions : Source → Type 1
     OwesInstructions source =
         IsLinux → FollowsSource host source first → IsLow → ORDERS_LOADS ≡ false → InstructionsFollow

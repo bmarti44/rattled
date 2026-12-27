@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **Each piece of the runtime's:** `OwesPieces`. E says what the process does in it, and threads' machine does the same.
+-- **Each piece of the runtime's:** `OwesPieces`. `linux_serving` says what the process does in it, and threads' machine does the same.
 
 from LinuxProcess.Process use Activity, Process
 from Prim.Native.Nat use ℕ
@@ -42,7 +42,7 @@ the-piece none _ it never = absurd (none-ne-some it never)
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
     {p : Process} (is_linux : IsLinux host) (is_low : IsLow) (plainly : ORDERS_LOADS ≡ false) (words : WordsRun host.image)
     (sound : IsSound host inner 0) (it : Agrees host inner p) (is_running : p.activity ≡ Activity.running) where
-  -- From each place where E's run through the piece ends.
+  -- From each place where `linux_serving`'s run through the piece ends.
   ends-each : {piece : Piece} {service : Service} {f : Process}
       → pieces_in host.image p.registers.pc ≡ some piece
       → service_of host.image piece p.registers ≡ some service

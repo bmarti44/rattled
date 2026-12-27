@@ -39,7 +39,7 @@ mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch
     pub is_linux : IsLinux host
     pub has_limit : host.stack_limit ≡ p.stack_limit.0
 
-    -- ## The claim. `most` is the size that the build's configuration names.
+    -- ## The claim. `most` is the most that the runtime ever claims, `max_stack`.
     pub most : ℕ
     pub is_most : most ≤ largest_stack
     pub has_room : host.stack_room ≡ room (lowest_probe starts most is_most) p.registers.sp

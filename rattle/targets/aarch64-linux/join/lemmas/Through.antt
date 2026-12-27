@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- From a run through a piece, as E's `Goes` has it, to a step of the relation. Threads' machine enters its kernel at the piece's
--- first step. Its other steps come where the process shows something, or where the piece ends.
+-- From a run through a piece, as `linux_serving`'s `Goes` has it, to a step of the relation. Threads' machine enters its kernel at
+-- the piece's first step. Its other steps come where the process shows something, or where the piece ends.
 --
 -- It goes as macOS's `join/lemmas/Through.antt`.
 
