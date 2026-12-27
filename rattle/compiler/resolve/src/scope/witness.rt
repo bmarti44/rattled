@@ -215,7 +215,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Likewise for what an alias's table keeps, as only its type is copied.
+    /// Likewise for what an alias's table keeps, as only its type is copied. A body keeps none of it.
     pub(super) fn keep_bounds_of(
         &mut self,
         types: &mut Inference,
@@ -227,6 +227,9 @@ impl<'a> Scope<'a> {
         requires arguments { HasAll types.old.table arguments.now.terms }
         ensures { Continues self.old self.new types.old types.new }
     {
+        if self.is_body {
+            return;
+        }
         let table = alias.own_table();
         for index in 0..table.len() {
             let ty = Ty::from_index(index);
