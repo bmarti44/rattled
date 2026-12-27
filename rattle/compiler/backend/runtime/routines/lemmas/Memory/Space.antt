@@ -19,7 +19,7 @@ from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
     has_no_pointer, image_of, input_places, is_below_stack, is_fixed, is_in_item, is_not_bounds,
     is_outside_locals, is_per_thread, is_present, item_holds, item_is_inside, linked_of,
     locals_are_zeros, locals_range, may_be_written, not_in_other_item, owns_bounds, owns_settings,
-    owns_slots, owns_tables, same_or_apart, same_owner, settings_are_not_bounds, settings_bytes,
+    owns_slots, owns_tables, pointers_range, same_or_apart, same_owner, settings_are_not_bounds, settings_bytes,
     settings_range, slots_range
 from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use get_or-zeros
 from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use
@@ -279,14 +279,11 @@ mod _ (mapped : Mapped) (space : Space) where
               stored_is_pointwise 8 at space.start _ _ address
                 (grind_qf only (inside, settings_are_present address inside, it.is_apart address))))
 
-    pub still_has_entries :
-        HasEntries
-          (linked_of mapped)
-          (is_present mapped)
-          (may_be_written mapped)
-          (launched_ram (linked_of mapped) space (bounded_ram mapped))
-          (all_entries mapped)
-    still_has_entries = has_entries mapped launched λ address inside.
+    -- Neither the settings nor the bounds lie among the pointers.
+    pub pointers_are_kept : (address : ℕ)
+        → in_range (pointers_range mapped) address ≡ true
+        → launched_ram (linked_of mapped) space (bounded_ram mapped) address ≡ mapped.ram address
+    pointers_are_kept address inside =
         let never : ¬ (in_range (settings_range mapped) address ≡ true) = λ also.
           grind_qf only (inside, (owns_settings mapped address also).is_inside,
             (item_is_inside mapped mapped.has_settings.0).0) in
@@ -294,3 +291,12 @@ mod _ (mapped : Mapped) (space : Space) where
         ∙ beside_bounds _ (input_places mapped) _ address (
             is_not_bounds mapped address λ owns.
               grind_qf only (inside, owns.is_inside, (item_is_inside mapped owns.is_item).0))
+
+    pub still_has_entries :
+        HasEntries
+          (linked_of mapped)
+          (is_present mapped)
+          (may_be_written mapped)
+          (launched_ram (linked_of mapped) space (bounded_ram mapped))
+          (all_entries mapped)
+    still_has_entries = has_entries mapped launched pointers_are_kept
