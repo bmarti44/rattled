@@ -5,6 +5,7 @@
 
 pub mod Filled
 pub mod Bounds
+pub mod Inputs
 pub mod Memory
 pub mod Requests
 pub mod Bridge

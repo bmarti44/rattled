@@ -1,0 +1,74 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What memory holds of the arguments and the environment, number by number, and where their lists end. This is the form in
+-- which `Mapped` has them.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.assembler.specs.Machine use load
+from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach, bounds_from
+from Rattle.x64_refinement.specs.Convention use word_bytes
+from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-load, word_bytes-zero
+from RattleLinuxInputs.Inputs use pointers_to, terminated
+from native.List use get_or, length, length-append
+from native.Nat use suc-mul
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub in_a_row : (size : ℕ) (ram : ℕ → ℕ) (first later : List ℕ) (start : ℕ)
+    → HoldsEach size ram first start
+    → HoldsEach size ram later (start + length first * size)
+    → HoldsEach size ram (first ++ later) start
+in_a_row size ram [] later start _ holds = subst (HoldsEach size ram later) (omega only) holds
+in_a_row size ram (own ∷ first) later start holds more =
+    (holds.0,
+      in_a_row size ram first later (start + size) holds.1
+        (subst (HoldsEach size ram later) (omega only (suc-mul (length first) size)) more))
+
+pub list_length :
+    (offset : ℕ) (strings : List (List ℕ)) → length (pointers_to offset strings) ≡ length strings + 1
+list_length _ [] = refl
+list_length offset (text ∷ rest) = omega only (list_length (offset + length text + 1) rest)
+
+mod _ (ram : ℕ → ℕ) (are_bytes : (address : ℕ) → ram address < 256) where
+  pub bytes_held : (numbers : List ℕ) (start : ℕ)
+      → ((i : ℕ) → i < length numbers → ram (start + i) ≡ get_or numbers i 0)
+      → HoldsEach 1 ram numbers start
+  bytes_held [] _ _ = tt
+  bytes_held (first ∷ rest) start same =
+      let own : ram start ≡ first = ap ram (omega only) ∙ same 0 (omega only) in
+      (λ i inside.
+          let is_first : i ≡ 0 = omega only inside in
+          let here : start + i ≡ start = omega only is_first in
+          ap ram here ∙ own
+          ∙ sym (ap (word_bytes first) is_first ∙ word_bytes-zero first ∙ omega only (own, are_bytes start)),
+        bytes_held rest (start + 1) λ i inside.
+          let onward : start + 1 + i ≡ start + suc i = omega only in
+          ap ram onward ∙ same (suc i) (omega only inside))
+
+  pub words_held : (numbers : List ℕ) (start : ℕ)
+      → ((i : ℕ) → i < length numbers → load 8 (start + 8 * i) ram ≡ get_or numbers i 0)
+      → HoldsEach 8 ram numbers start
+  words_held [] _ _ = tt
+  words_held (first ∷ rest) start same =
+      let here : start ≡ start + 8 * 0 = omega only in
+      let own : load 8 start ram ≡ first = ap (λ at. load 8 at ram) here ∙ same 0 (omega only) in
+      (λ i inside.
+          let byte : word_bytes (load 8 start ram) i ≡ ram (start + i) =
+            omega only (word_bytes-load 8 start i ram inside, are_bytes (start + i)) in
+          sym byte ∙ ap (λ word. word_bytes word i) own,
+        words_held rest (start + 8) λ i inside.
+          let onward : start + 8 + 8 * i ≡ start + 8 * suc i = omega only in
+          ap (λ at. load 8 at ram) onward ∙ same (suc i) (omega only inside))
+
+-- Where the lists and the strings end.
+pub bounds_are_placed : (texts list : ℕ) (arguments environment : List (List ℕ))
+    → let bounds = bounds_from texts list arguments environment in
+      (bounds.after_envp ≡ list + 8 * (length arguments + 1 + length environment + 1))
+      × (bounds.end ≡ texts + length (terminated arguments) + length (terminated environment))
+bounds_are_placed texts list arguments environment =
+    let middle = length (terminated arguments) in
+    (omega only
+        (length-append (pointers_to 0 arguments) (pointers_to middle environment), list_length 0 arguments,
+          list_length middle environment),
+      omega only (length-append (terminated arguments) (terminated environment)))
