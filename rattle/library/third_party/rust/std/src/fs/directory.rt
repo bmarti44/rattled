@@ -218,7 +218,8 @@ impl Debug for DirEntry {
     }
 }
 
-/// The names in what `Logged::read_entries` gave, which include `.` and `..`. It ends at a malformed entry.
+/// The names in what `Logged::read_entries` gave. On Linux they include `.` and `..`, and macOS gives neither. It ends
+/// at a malformed entry.
 #[derive(Drop)]
 pub struct Names<'a> {
     entries: &'a [u8],

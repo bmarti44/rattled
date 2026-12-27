@@ -210,6 +210,7 @@ The files in `specs/Lemmas/`, for other crates' proofs. `specs/System/Lemmas/Net
 
 | File | What it has |
 |---|---|
+| `Asked` | That a write hands over the start of the bytes, and how much |
 | `BTree` | A map's comparisons have their laws |
 | `Claims` | What `Own` and `Kept` say of a whole program, when they are `main`'s `always io` |
 | `Debug` | For an impl of `Debug` that says what it shows, and uses a helper |

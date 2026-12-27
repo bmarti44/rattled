@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a read or a write may ask for less than the whole buffer.
 
 -- A program states its claim on logs, and these carry that to `File`'s ghost.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.std.specs.System.Chosen use asked, asked_bytes
 from Rattle.std.specs.System.Files use AllowsClosing, WithFiles, MayMake, over, stage_of
 from Rattle.std.specs.System.Fs.Clauses use
     Agree, Following, Ghost, IsOpenWith, IsOver, IsRead, IsWrite, MayDo, MayGoOn, MayStart,
@@ -11,6 +13,7 @@ from Rattle.std.specs.System.Fs.Clauses use
     no_run, progress
 from Rattle.std.specs.System.Io use bytes_in, bytes_out, bytes_read, count_of, decode
 from Rattle.std.specs.System.Io.Streams use Accepts, count_in
+from Rattle.std.specs.Lemmas.Asked use asked_length, asked_start
 from Rattle.std.specs.Lemmas.Io use read_adds_input, write_adds_output
 from Rattle.std.specs.Lemmas.StreamsKnown use IsOnRecord
 from RattleDenotation.Platform use Exchange
@@ -108,7 +111,9 @@ pub prints : (before : Option Session) (taken : List ℕ) (after : Option Sessio
     → printed after ≡ printed before ++ taken
 prints (some _) _ (some _) (_, _, inl nothing, _, is) = grind append-nil
 prints (some out) _ (some _) (given, _, inr (call, any, write, added, answer), _, is) =
-    grind only (one_print out given call write any, same_count call.result call, added.0, answer, is)
+    let sends : 0 < length (asked_bytes given) = omega only (any, asked_length given) in
+    grind only (one_print out (asked_bytes given) call write sends, asked_start (count_of call) given write.at_most,
+      same_count call.result call, added.0, answer, is)
 prints none _ _ (_, _, never, _, _) = absurd never
 prints (some _) _ none (_, _, never, _, _) = absurd never
 
@@ -275,7 +280,7 @@ scans start (some _) _ _ _ (some _) so_far (inl (_, answer, same)) took =
     (still.0, grind only (still.1, answer, append-nil))
 scans start (some input) old _ _ (some now) _ (inr (call, any, read, added, begins, answer)) took =
     (still_same start input now took.0 (same_after input call added.0),
-      grind only (one_scan input (length old) call read any, same_count call.result call, added.0,
+      grind only (one_scan input (asked (length old)) call read (omega only any), same_count call.result call, added.0,
         begins, answer, took.1, append_assoc))
 scans _ none _ _ _ _ _ never _ = absurd never
 scans _ (some _) _ _ _ none _ never _ = absurd never

@@ -8,6 +8,7 @@ from Prim.Native.Nat use ℕ
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.System.Io.ToEnd {𝓁} use as_answer, same_answer
 from Rattle.std.specs.Lemmas.Streams use bytes
+from Rattle.std.specs.System.Chosen use asked
 from Rattle.std.specs.System.Descriptors use ReadsFrom
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, decode
 from Rattle.std.specs.System.Io.Streams use Answer, Received, Tries, count_in, no_step, one_more
@@ -22,7 +23,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- What `described(read(file, buffer))` gives.
 as_stream : {file : ℕ} {before after : List Exchange} (old : List ℕ) {new : List ℕ}
     {result : Result ℕ io-Errno} {answer : Answer ℕ}
-    → (it : Reads file (length old) before after) × StartsWith new it.call
+    → (it : Reads file (asked (length old)) before after) × StartsWith new it.call
       × (result ≡ decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
     → answer ≡ as_answer result
     → ReadsFrom file before old new answer after

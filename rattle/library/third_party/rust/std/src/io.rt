@@ -1,7 +1,7 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: the module `read` is `reading`, as `read` is a function,
 // `read_to_end` is public, and `read_exact` and `fill_random` are new; it names the system by
-// `os::system`.
+// `os::system`, and may ask it for less than the whole buffer.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -33,6 +33,7 @@ mod vectored;
 
 use core::result;
 use crate::intrinsics;
+use crate::intrinsics::calls::{asked_in, asked_of};
 use crate::os::system;
 use vectored::lists;
 pub(crate) use error::{Message, described, message};
@@ -91,14 +92,14 @@ pub fn read(file: u32, buffer: &mut [u8]) -> result::Result<usize, Errno>
     panics_only_if { ⊥ }
 
     requires io { 0 < length buffer.old }
-    always io { specs.io.Own (specs.io.Reads file (length buffer.old) io.old) io.log }
+    always io { specs.io.Own (specs.io.Reads file (specs.system.asked (length buffer.old)) io.old) io.log }
     ensures io {
-        (it : specs.io.Reads file (length buffer.old) io.old io.new)
+        (it : specs.io.Reads file (specs.system.asked (length buffer.old)) io.old io.new)
         × specs.io.StartsWith buffer.new it.call
         × (result ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
     }
 {
-    decode(system::read(file, buffer))
+    decode(system::read(file, asked_in!(buffer)))
 }
 
 /// Writes the start of the bytes, and returns how many that was.
@@ -110,13 +111,13 @@ pub fn write(file: u32, bytes: &[u8]) -> result::Result<usize, Errno>
     spec { λ run. limited_to (λ _ file _. call_on "write" file) this-clauses run }
 
     requires io { 0 < length bytes.now }
-    always io { specs.io.Own (specs.io.Writes file bytes.now io.old) io.log }
+    always io { specs.io.Own (specs.io.Writes file (specs.system.asked_bytes bytes.now) io.old) io.log }
     ensures io {
-        (it : specs.io.Writes file bytes.now io.old io.new)
+        (it : specs.io.Writes file (specs.system.asked_bytes bytes.now) io.old io.new)
         × (result ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
     }
 {
-    decode(system::write(file, bytes))
+    decode(system::write(file, asked_of!(bytes)))
 }
 
 /// Linux checks even an empty buffer's address, and nothing says that a slice's is low enough.

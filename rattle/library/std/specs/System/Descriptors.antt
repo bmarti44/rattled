@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `ReadsWhole`, for `read_exact`, and `HasEnded`.
+-- Changed by the Rattled project: `ReadsWhole`, for `read_exact`, and `HasEnded`. A system may give less than a
+-- whole buffer at once.
 
 -- A descriptor as a stream, whose state is the program's calls so far.
 
 from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Chosen use asked
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, bytes_read, decode
 from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, ReadsToEnd, Received
 from RattleGenerated.Prelude use Err, Ok
@@ -16,7 +18,7 @@ from std.Path use ◌≡◌
 mod _ (file : ℕ) where
   abbrev pub ReadsFrom : Reading (List Exchange) ℕ
   ReadsFrom before old new result after =
-      (it : Reads file (length old) before after) × StartsWith new it.call
+      (it : Reads file (asked (length old)) before after) × StartsWith new it.call
       × (result ≡ decode Ok Err it.call.result)
 
   abbrev pub ReadsRest : Reading (List Exchange) ℕ
@@ -26,8 +28,9 @@ mod _ (file : ℕ) where
   abbrev pub ReadsWhole : Reading (List Exchange) (Unit {0})
   ReadsWhole = ReadsExact ReadsFrom
 
+  -- For room of some size.
   abbrev pub ReadsSome : (before after : List Exchange) → Type 0
-  ReadsSome before after = (size : ℕ) × Reads file size before after
+  ReadsSome before after = (size : ℕ) × Reads file (asked size) before after
 
   -- The last call was a read that gave nothing, as at the file's end.
   abbrev pub HasEnded : (now : List Exchange) → Type 0

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it names the system by `os::system`, and a call may ask it for less than the whole
+// buffer.
 
 //! This is its own module so that `use std::fs::*` doesn't make `read` and `write` ambiguous.
 
@@ -20,17 +21,18 @@ pub trait Logged<level l> logic l {
     ghost allows: { specs.fs.Ends → specs.fs.Model → Type l };
     ghost file: { Self → specs.fs.OpenFile };
 
-    /// Fills the start of the buffer, and returns how many bytes that was. It is 0 at the end of the file.
+    /// Fills the start of the buffer, and returns how many bytes that was. It is 0 at the end of the file. This and
+    /// the others that read or write may ask the system for less than the whole buffer.
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize>
         requires not_empty { 0 < length buffer.old }
         requires allowed {
             specs.fs.MayDo allows (file self.old).session
-              (specs.fs.IsRead (file self.old).descriptor (length buffer.old))
+              (specs.fs.IsRead (file self.old).descriptor (specs.system.asked (length buffer.old)))
         }
         ensures same_length { length buffer.new ≡ length buffer.old }
         ensures reads {
             (call : specs.io.Exchange)
-            × specs.fs.IsRead (file self.old).descriptor (length buffer.old) call
+            × specs.fs.IsRead (file self.old).descriptor (specs.system.asked (length buffer.old)) call
             × specs.fs.Made (file self.old) call (file self.new)
             × specs.io.StartsWith buffer.new call
             × (result ≡ specs.io.decode Ok Err call.result)
@@ -40,11 +42,11 @@ pub trait Logged<level l> logic l {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize>
         requires not_empty { 0 < length bytes.now }
         requires allowed {
-            specs.fs.MayDo allows (file self.old).session (specs.fs.IsWrite (file self.old).descriptor bytes.now)
+            specs.fs.MayDo allows (file self.old).session (specs.fs.IsWrite (file self.old).descriptor (specs.system.asked_bytes bytes.now))
         }
         ensures {
             (call : specs.io.Exchange)
-            × specs.fs.IsWrite (file self.old).descriptor bytes.now call
+            × specs.fs.IsWrite (file self.old).descriptor (specs.system.asked_bytes bytes.now) call
             × specs.fs.Made (file self.old) call (file self.new)
             × (result ≡ specs.io.decode Ok Err call.result)
         };
@@ -134,11 +136,11 @@ pub trait Logged<level l> logic l {
     fn read_at(&mut self, buffer: &mut [u8], offset: usize) -> io::Result<usize>
         requires {
             specs.fs.MayDo allows (file self.old).session
-              (specs.control.IsReadAt (file self.old).descriptor (length buffer.old) offset)
+              (specs.control.IsReadAt (file self.old).descriptor (specs.system.asked (length buffer.old)) offset)
         }
         ensures {
             specs.control.Did (file self.old) (file self.new)
-              (specs.control.IsReadAt (file self.old).descriptor (length buffer.old) offset)
+              (specs.control.IsReadAt (file self.old).descriptor (specs.system.asked (length buffer.old)) offset)
               λ call. specs.system.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
         }
         ensures same_length { length buffer.new ≡ length buffer.old }
@@ -148,17 +150,17 @@ pub trait Logged<level l> logic l {
     fn write_at(&mut self, bytes: &[u8], offset: usize) -> io::Result<usize>
         requires {
             specs.fs.MayDo allows (file self.old).session
-              (specs.control.IsWriteAt (file self.old).descriptor bytes.now offset)
+              (specs.control.IsWriteAt (file self.old).descriptor (specs.system.asked_bytes bytes.now) offset)
         }
         ensures {
             specs.control.Did (file self.old) (file self.new)
-              (specs.control.IsWriteAt (file self.old).descriptor bytes.now offset)
+              (specs.control.IsWriteAt (file self.old).descriptor (specs.system.asked_bytes bytes.now) offset)
               λ call. result ≡ specs.io.decode Ok Err call.result
         }
         ensures at_most { (count : ℕ) → result ≡ Ok count → count ≤ length bytes.now };
 
     /// Fills the start of the buffer with a directory's next entries, which `Names` can read. It returns how many
-    /// bytes that was, which is 0 after the last. `File::open` opens a directory too.
+    /// bytes that was, on every system, and 0 after the last. `File::open` opens a directory too.
     fn read_entries(&mut self, buffer: &mut [u8]) -> io::Result<usize>
         requires fits { 0 < length buffer.old × length buffer.old < 2 ^ 32 }
         requires allowed {
@@ -168,6 +170,7 @@ pub trait Logged<level l> logic l {
         ensures {
             specs.control.Did (file self.old) (file self.new)
               (specs.control.IsListing (file self.old).descriptor (length buffer.old))
-              λ call. specs.system.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
+              λ call. specs.system.AreFilled [ (buffer.old, buffer.new) ] call.received
+                × specs.system.Listed buffer.new call.result result
         };
 }

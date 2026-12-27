@@ -1,0 +1,54 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was in `Answers.antt`.
+
+-- What one `read` or `write` of `io.rt` asks and gives. Each system has its own limit for that, and so its own proofs.
+from RattleGenerated.Prelude use ThisTarget
+mod Asking {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.Transfers {𝓁} use
+    buffer_starts, count_at_most, length_taken, read_counts, write_counts
+from Rattle.std.specs.System.Io use Reads, Writes, count_of
+from native.List use get_or, length, length-take
+from std.List use [], ◌∷◌
+from std.Path use ap
+
+pub io-read-io-returns : needs.io-read-io-returns-goal
+io-read-io-returns it =
+    let (made, (is, ((same, starts), _))) = it.read.ensures.io in
+    let call = made.call in
+    let got = get_or call.received 0 [] in
+    let counts = read_counts call call.result made.is_call.1 in
+    let few : count_of call ≤ length got = count_at_most call (length got) call.result counts in
+    let reads : Reads it.args.file (length it.args.buffer.old) it.io.old it.read.io = record {
+      call = call;
+      is_next = made.is_next;
+      name = ap (λ asked. asked.name) made.is_call.0;
+      arguments = ap (λ asked. asked.arguments) made.is_call.0;
+      not_empty = it.requires.io;
+      at_most = omega only (few, same, ap length starts, length-take (length got) it.asked_in!borrow-read.new);
+      has_bytes = length_taken (count_of call) got few;
+    } in
+    record {
+      plain = grind;
+      io = (reads,
+          rw it.end-buffer (buffer_starts 0 0 call.received call.result it.asked_in!borrow-read.new counts starts),
+          rw (← is) it.decode.ensures.value);
+    }
+
+pub io-write-io-returns : needs.io-write-io-returns-goal
+io-write-io-returns it =
+    let (made, (is, _)) = it.write.ensures.io in
+    let call = made.call in
+    let sent = ap (λ asked. asked.sent) made.is_call.0 in
+    let writes : Writes it.args.file it.args.bytes.now it.io.old it.write.io = record {
+      call = call;
+      is_next = made.is_next;
+      name = ap (λ asked. asked.name) made.is_call.0;
+      arguments = ap (λ asked. asked.arguments) made.is_call.0;
+      not_empty = it.requires.io;
+      sent = sent;
+      at_most = grind only (sent, count_at_most call _ call.result (write_counts call call.result made.is_call.1));
+    } in
+    record { plain = grind; io = (writes, rw (← is) it.decode.ensures.value) }

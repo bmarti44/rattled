@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what `read_to_end` and `read_exact` do to a program's calls.
+-- Changed by the Rattled project: what `read_to_end` and `read_exact` do to a program's calls. A write may hand over
+-- less than all.
 
 -- What one more read or write does to a program's calls, and what a loop of them does.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.std.specs.Lemmas.Asked use asked_start
 from Rattle.std.specs.System.Descriptors use HasEnded, IsReading, ReadsFrom, ReadsRest, ReadsWhole
 from Rattle.std.specs.System.Io use
     Reads, ReadsList, Transfers, Writes, WritesList, WritesOn, bytes_gathered, bytes_in, bytes_out,
@@ -248,7 +250,8 @@ writes_transfer {input} {output} {read} {written} so_far (one_more_write _ after
     let count = count_of it.call in
     (sent ++ take count left,
       append_assoc sent _ _ ∙ ap (sent ++◌) (take-drop count left) ∙ is_all,
-      subst (Transfers input output after read) (append_assoc written sent _)
+      subst (Transfers input output after read)
+        (ap ((written ++ sent) ++◌) (asked_start count left it.at_most) ∙ append_assoc written sent _)
         (write_transfers until_then it))
 
 -- `main` starts here.

@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a read or a write may ask for less than the whole buffer.
 
 use core::marker::Owns;
 use crate::intrinsics;
+use crate::intrinsics::calls::{asked_in, asked_of};
 use crate::io::{self, Errno, decode};
 
 /// Standard output, as a session of its own. So each thread that has one can print, in any order.
@@ -31,16 +33,16 @@ impl StdoutSession {
     #[partial]
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize>
         requires not_empty { 0 < length bytes.now }
-        requires allowed { specs.fs.MayDo StdoutSession-ghosts.allows self.old (specs.fs.IsWrite 1 bytes.now) }
+        requires allowed { specs.fs.MayDo StdoutSession-ghosts.allows self.old (specs.fs.IsWrite 1 (specs.system.asked_bytes bytes.now)) }
         ensures {
             (call : specs.io.Exchange)
-            × specs.fs.IsWrite 1 bytes.now call
+            × specs.fs.IsWrite 1 (specs.system.asked_bytes bytes.now) call
             × specs.fs.Added self.old call self.new
             × (result ≡ specs.io.decode Ok Err call.result)
         }
         panics_only_if { ⊥ }
     {
-        io::described(self.call_write(bytes))
+        io::described(self.call_write(asked_of!(bytes)))
     }
 
     #[partial]
@@ -98,18 +100,18 @@ impl StdinSession {
     #[partial]
     pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize>
         requires not_empty { 0 < length buffer.old }
-        requires allowed { specs.fs.MayDo StdinSession-ghosts.allows self.old (specs.fs.IsRead 0 (length buffer.old)) }
+        requires allowed { specs.fs.MayDo StdinSession-ghosts.allows self.old (specs.fs.IsRead 0 (specs.system.asked (length buffer.old))) }
         ensures same_length { length buffer.new ≡ length buffer.old }
         ensures reads {
             (call : specs.io.Exchange)
-            × specs.fs.IsRead 0 (length buffer.old) call
+            × specs.fs.IsRead 0 (specs.system.asked (length buffer.old)) call
             × specs.fs.Added self.old call self.new
             × specs.io.StartsWith buffer.new call
             × (result ≡ specs.io.decode Ok Err call.result)
         }
         panics_only_if { ⊥ }
     {
-        io::described(self.call_read(buffer))
+        io::described(self.call_read(asked_in!(buffer)))
     }
 
     #[partial]

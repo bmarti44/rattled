@@ -6,6 +6,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
 from Rattle.std.specs.System.Names use has_flag
 from std.Bool use Bool, not, ◌&&◌, ◌||◌
+from std.List use List
 
 -- The working directory, for a path that starts from there.
 abbrev pub AT_FDCWD : ℕ
@@ -23,6 +24,16 @@ CLOCK_MONOTONIC = 1
 
 abbrev pub EOVERFLOW : ℕ
 EOVERFLOW = 75
+
+-- ---- How much a read or a write asks for
+
+-- Of a buffer of this size. Another system may refuse a call for so much, and then it is less.
+abbrev pub asked : (size : ℕ) → ℕ
+asked size = size
+
+-- The part of the bytes that one write hands over.
+abbrev pub asked_bytes : (bytes : List ℕ) → List ℕ
+asked_bytes bytes = bytes
 
 -- ---- How a file is opened
 

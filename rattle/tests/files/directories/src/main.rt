@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says what each system gives.
 
-//! Makes the directory `made`, lists it and removes it, under a claim. Its status is how many entries it saw.
+//! Makes the directory `made`, lists it and removes it, under a claim. Its status is how many entries it saw:
+//! 2 on Linux, which are `.` and `..`, and 0 on macOS.
 
 use std::fs::File;
 use std::fs::logged::{Logged, Names};

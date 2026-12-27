@@ -6,10 +6,14 @@
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from Rattle.std.specs.System.Calls use request
+from Rattle.std.specs.System.Io use decode
 from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
 from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use ℤ
 from native.List use length
 from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
 
 -- ---- On a file's descriptor
 
@@ -30,6 +34,10 @@ mod _ (descriptor : ℕ) where
   -- It asks for a directory's next entries.
   abbrev pub listing : (size : ℕ) → SystemRequest
   listing size = request "getdents64" [ descriptor, size ] []
+
+-- What `read_entries` makes of that call's answer, once the buffer starts with these entries.
+abbrev pub Listed : (entries : List ℕ) (answer : ℤ) (result : Result ℕ ℕ) → Type 0
+Listed _ answer result = result ≡ decode Ok Err answer
 
 -- ---- By path
 

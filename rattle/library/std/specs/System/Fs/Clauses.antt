@@ -1,11 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it takes the system from `System.Chosen`.
+-- Changed by the Rattled project: it takes the system from `System.Chosen`, and how much that takes at once.
 
 -- What the clauses of `File`, `StdinSession` and `StdoutSession` say.
 
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
-from Rattle.std.specs.System.Chosen use AT_FDCWD, CREATING, OPENING, PATH_MAX
+from Rattle.std.specs.System.Chosen use AT_FDCWD, CREATING, OPENING, PATH_MAX, asked, asked_bytes
 pub from Rattle.std.specs.System.Chosen use may_open
 from Rattle.std.specs.System.Files use AreFiles, Kept, WithFiles, open_as, over, stage_in
 from Rattle.std.specs.System.Io use StartsWith, bytes_read, count_of, decode
@@ -198,7 +198,7 @@ abbrev pub ReadsOnce : Reading OpenFile ℕ
 ReadsOnce before old new result after =
     ((length old ≡ 0) × (result ≡ Ok 0) × (after ≡ before))
     ⊎ ((call : Exchange) × 0 < length old
-      × IsRead before.descriptor (length old) call
+      × IsRead before.descriptor (asked (length old)) call
       × Made before call after
       × StartsWith new call
       × (result ≡ decode Ok Err call.result))
@@ -207,7 +207,7 @@ abbrev pub ScansOnce : Reading Session ℕ
 ScansOnce before old new result after =
     ((length old ≡ 0) × (result ≡ Ok 0) × (after ≡ before))
     ⊎ ((call : Exchange) × 0 < length old
-      × IsRead 0 (length old) call
+      × IsRead 0 (asked (length old)) call
       × Added before call after
       × StartsWith new call
       × (result ≡ decode Ok Err call.result))
@@ -216,7 +216,7 @@ abbrev pub WritesOnce : Writing OpenFile ℕ
 WritesOnce before bytes result after =
     ((length bytes ≡ 0) × (result ≡ Ok 0) × (after ≡ before))
     ⊎ ((call : Exchange) × 0 < length bytes
-      × IsWrite before.descriptor bytes call
+      × IsWrite before.descriptor (asked_bytes bytes) call
       × Made before call after
       × (result ≡ decode Ok Err call.result))
 
@@ -224,7 +224,7 @@ abbrev pub PrintsOnce : Writing Session ℕ
 PrintsOnce before bytes result after =
     ((length bytes ≡ 0) × (result ≡ Ok 0) × (after ≡ before))
     ⊎ ((call : Exchange) × 0 < length bytes
-      × IsWrite 1 bytes call
+      × IsWrite 1 (asked_bytes bytes) call
       × Added before call after
       × (result ≡ decode Ok Err call.result))
 

@@ -127,4 +127,18 @@ macro_rules! rename_file {
     };
 }
 
-pub(crate) use {rename_file, sync_data, sync_file};
+/// The part of some bytes that one write hands over, `specs.system.asked_bytes`. Linux takes any size.
+macro_rules! asked_of {
+    ($bytes:expr) => {
+        $bytes
+    };
+}
+
+/// The start of a buffer that one read fills, `specs.system.asked` of its size.
+macro_rules! asked_in {
+    ($buffer:expr) => {
+        $buffer
+    };
+}
+
+pub(crate) use {asked_in, asked_of, rename_file, sync_data, sync_file};

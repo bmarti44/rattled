@@ -7,6 +7,16 @@
 use crate::fs::File;
 use crate::intrinsics;
 
+/// What `read_entries` returns, from the call's answer and the filled buffer: `specs.system.Listed`. Linux's answer is
+/// the entries' size already.
+macro_rules! listed {
+    ($answer:expr, $entries:expr) => {
+        to_count($answer)
+    };
+}
+
+pub(super) use listed;
+
 impl File {
     #[partial]
     pub(super) fn call_read_entries(&mut self, buffer: &mut [u8], size: u32) -> isize
