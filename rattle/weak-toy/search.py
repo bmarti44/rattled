@@ -16,7 +16,9 @@ import argparse, json, multiprocessing, os, random, re, sys, time
 
 PLACES = 4
 REGISTERS = 5
-RULES = ["acquired", "chosen", "handed", "latest", "bounds", "known", "free loads"]
+# Before the comparison with herd7, `Weak` also let a load wait for what its address depends on.
+OLD = "loads wait"
+RULES = ["acquired", "chosen", "handed", "latest", "bounds", "known", OLD]
 
 # A term: (value, register or None, takes the register's value). The term's value is `value`, plus the register's if
 # the third is true. With a register and False it only depends on it, as `eor` with itself does.
@@ -179,7 +181,7 @@ def weak(program, drop=frozenset(), with_memory=False):
             chosen_next = max(chosen, 0 if "chosen" in drop else place_bound)
             if code[0] == "L":
                 _, acquires, into, _, rest = code
-                floor = max(acquired, place_bound if "free loads" not in drop else 0, known[place])
+                floor = max(acquired, place_bound if OLD in drop else 0, known[place])
                 for n in range(count + 1):
                     # The numbers above n up to `floor` aren't to this place.
                     over = range(n + 1, min(floor, count) + 1)
@@ -210,10 +212,10 @@ def weak(program, drop=frozenset(), with_memory=False):
                         bound = max(acquired, place_bound)
                     floor_next, stores_next = acquired, chosen_next
                     if acquires and "acquired" not in drop:
-                        if "free loads" in drop:
-                            floor_next, stores_next = max(acquired, 0 if own else n), max(chosen_next, bound)
-                        else:
+                        if OLD in drop:
                             floor_next = bound
+                        else:
+                            floor_next, stores_next = max(acquired, 0 if own else n), max(chosen_next, bound)
                     for value in found:
                         asks = n and not made[n] and not asked[n]
                         if asks:

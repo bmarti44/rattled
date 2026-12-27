@@ -7,20 +7,24 @@ An experiment, outside every build. `src/Statement.antt` says: if no run of a pr
 
 ## Why `Weak` allows at least what ARM does
 
-Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved. Below, "comes after n" means later in that line than write n.
+Take a run that Arm's model allows ([`aarch64.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64.cat), [`aarch64hwreqs.cat`](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat), read on 2026-12-27). Its relation `ob` has no cycle, so put all accesses in one line that respects it, and number the writes along the line. This is argued on paper, not proved, and `search.py` compares it with `herd7`. Below, "comes after n" means later in that line than write n.
 
 | `Weak` asks | Arm has |
 |---|---|
 | Of two writes to a place, the later one has the higher number | `ca & ext` in `Exp-obs`, `lmws` within a thread |
 | Every access comes after what an acquire before it read: `acquired` | `[A \| Q]; po; [M]` in `bob`, and `rf & ext` |
 | A store comes after what its address and value depend on: `after` | `addr`, `data` in `dob`, and the same for `CSEL` in `pob` |
-| A store comes after what an earlier branch or address depends on: `chosen` | `ctrl; [W]` and `addr; [M]; po; [W]` in `dob`, and `pob` |
-| A load of the thread's own waiting store comes after what that one depends on: `handed` | `addr; [M]; lmrs; [R]` and `data; [M]; lmrs; [R]` in `dob` |
+| A store comes after what an earlier branch, address or acquire depends on: `chosen` | `ctrl; [W]` and `addr; [M]; po; [W]` in `dob`, `pob`, and `pick-lob` |
+| What depends on a load of the thread's own waiting store depends on what that one did: `handed` | `lmrs` in `dtrm`, so in `data`, `addr`, `ctrl` and their `pick` forms |
 | A release comes after all that the thread read or wrote: `latest` | `[M]; po; [L]` in `bob` |
 | A store has a higher number than what the thread knows of its place: `known` | `coRW`, `coWM` |
 | A load reads no write older than one it comes after, or than one it knows | `ca & ext` for the first; `coWM` and `Exp-haz-ob` for the second |
 
-`Weak` leaves out what else Arm orders (`LDAR` after `STLR`, barriers, updates), so it allows more. It has no accesses of several bytes, no updates and no endless runs. Those come after the experiment.
+A load waits for nothing that its address depends on. Arm orders the two if the address was computed (`addr` in `dob`), but not if `csel` or `csinc` picked it (`pob` has only stores), and the generator emits both. `Weak` can't tell them apart.
+
+A load of a store that the same thread makes later isn't refused by its own step. But then `known` refuses that store, and so `all_made` the run.
+
+`Weak` leaves out what else Arm orders (addresses of loads, `LDAR` after `STLR`, barriers, updates), so it allows more. It has no accesses of several bytes, no updates and no endless runs. Those come after the experiment.
 
 ## Why it isn't the study's `Weak`
 

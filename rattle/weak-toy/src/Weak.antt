@@ -41,7 +41,7 @@ pub record Local : Type 0 where
   pub registers : ℕ → ℕ
   pub bounds : ℕ → ℕ  -- for each register, a write that its value comes after
   pub acquired : ℕ  -- every later access comes after this write
-  pub chosen : ℕ  -- every later store does, since a branch or an address depends on it
+  pub chosen : ℕ  -- every later store does: a branch, an address or an acquire depends on it
   pub latest : ℕ  -- a later release does
   pub known : ℕ → ℕ  -- for each place, the last write that the thread has read or made there
   pub handed : ℕ → ℕ  -- for each place, a write that the thread's own last store there depends on
@@ -69,8 +69,9 @@ abbrev pub is_own : Writes → ThreadId → (n : ℕ) → Bool
 is_own writes id n = not (eqb n 0) && eqb (writes.numbered n).writer id
 
 mod _ (writes : Writes) (id : ThreadId) (now : Local) where
-  -- What a load comes after: all that its thread and its address come after, and the write that it reads. A store of the
-  -- thread's own may still wait in the processor then, so of that one only what it depends on counts.
+  -- What a store that depends on this load comes after. A store of the thread's own may still wait in the processor when
+  -- the load reads it, so of that one only what it depends on counts. No later load waits for any of it: ARM doesn't
+  -- order a load after what `csel` has picked its address from.
   abbrev pub load_bound : (place : Term) (n : ℕ) → ℕ
   load_bound place n =
       larger (larger now.acquired (bound_of place now.bounds))
@@ -85,8 +86,8 @@ mod _ (writes : Writes) (id : ThreadId) (now : Local) where
     code = rest;
     registers = assigned now.registers into value;
     bounds = assigned now.bounds into (load_bound place n);
-    acquired = cond acquires (load_bound place n) now.acquired;
-    chosen = larger now.chosen (bound_of place now.bounds);
+    acquired = larger now.acquired (cond (acquires && not (is_own writes id n)) n 0);
+    chosen = larger now.chosen (cond acquires (load_bound place n) (bound_of place now.bounds));
     latest = larger now.latest (load_bound place n);
     known = assigned now.known (value_of place now.registers) (larger (now.known (value_of place now.registers)) n);
   }
@@ -111,7 +112,7 @@ mod _ (writes : Writes) (id : ThreadId) (now : Local) where
     pub gives : Gives writes n (value_of place now.registers) value
     pub is_newest : (m : ℕ)
         → n < m
-        → m ≤ larger (larger now.acquired (bound_of place now.bounds)) (now.known (value_of place now.registers))
+        → m ≤ larger now.acquired (now.known (value_of place now.registers))
         → IsNumber writes m
         → (writes.numbered m).place ≢ value_of place now.registers
 
