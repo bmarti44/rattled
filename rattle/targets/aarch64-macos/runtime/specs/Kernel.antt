@@ -14,7 +14,7 @@ from Rattle.assembler.types use
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbols
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
-from RattleIntegers.Integer use pos, ℤ
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use eqb
 from native.List use length
 from std.Bool use cond
@@ -97,7 +97,7 @@ Calls number =
     cond (eqb number 24) (CallsHost 10 [] Int) (
     cond (eqb number 231) (CallsHost 1 [ 0xD340_1C00 ] Any) (
     cond (eqb number 60) (CallsHost 20 [] Any) (
-    cond (eqb number 25) (Words [ 0x9280_0160 ]) (
+    cond (eqb number 25) (Is (Mov Rax (Imm (negsuc 11)))) (
     cond (eqb number 28) Nothing (
     Words [ 0xD420_0020 ])))))))))))))
 

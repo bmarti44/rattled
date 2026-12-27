@@ -162,9 +162,6 @@ const ONLY_BUFFER: &[u32] = &[0xF940_0422, 0xF940_0021];
 /// `ubfx x0, x0, #0, #8`. The backend leaves anything above a `u8`, and macOS shows a parent more than 8 bits.
 pub const ONLY_STATUS: &[u32] = &[0xD340_1C00];
 
-/// `mov x0, #-12`, which is minus ENOMEM.
-const NO_MEMORY: &[u32] = &[0x9280_0160];
-
 /// `sxtw x0, w0`
 const SIGN_EXTEND: &[u32] = &[0x9340_7C00];
 
@@ -203,7 +200,7 @@ pub fn call(asm: &mut Assembler, number: u16)
         SYS_SCHED_YIELD => call_host(asm, SCHED_YIELD, &[], Answer::Int),
         SYS_EXIT_GROUP => call_host(asm, EXIT, ONLY_STATUS, Answer::Any),
         SYS_EXIT => call_host(asm, PTHREAD_EXIT, &[], Answer::Any),
-        SYS_MREMAP => raw(asm, NO_MEMORY),
+        SYS_MREMAP => asm.emit(Mov(Rax, Imm(-12))), // minus ENOMEM
         SYS_MADVISE => {}
         _ => raw(asm, STOP),
     }
