@@ -8,7 +8,8 @@
 //!
 //! Each function is total, and the crate only allocates (`specs/Allows.antt`). `write`'s contract says which bytes the
 //! file has, all but the UUID's and the signature's: of those it only says how many there are. That `codesign` accepts
-//! the signature is only tested, by `tests/check.py`. No test shows yet that a Mac which enforces signatures does.
+//! the signature is only tested, by `tests/check.py`. No test that we repeat shows that a Mac which enforces signatures
+//! does, since GitHub's don't enforce them. The eight programs of `tests/check.py` have started once on such a Mac, by hand.
 //! Nothing says yet that macOS's loader makes the image of the file.
 //!
 //! **A limit:** a program's code, constants and static variables take at most 1.75 GiB on macOS (`ROOM`).

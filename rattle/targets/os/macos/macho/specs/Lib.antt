@@ -328,7 +328,8 @@ file_of s constants code variables entry imports foreign library name id tail =
 -- of `name` bytes: the file's bytes, all but those of `id` and `tail`, and what it checked.
 --
 -- Of `id`, the UUID, and of `tail`, the signature, it only says how long they are. That `codesign` accepts the signature
--- is only tested, by `tests/check.py`. No test shows yet that a Mac which enforces signatures does.
+-- is only tested, by `tests/check.py`. No test that we repeat shows that a Mac which enforces signatures does, since
+-- GitHub's don't enforce them. The eight programs of `tests/check.py` have started once on such a Mac, by hand.
 abbrev pub Writes : (constants : List ℕ) (constants_size : ℕ) (code : List ℕ) (code_size : ℕ) (variables : List ℕ)
     (variables_size entry : ℕ) (imports foreign : List (List ℕ)) (library : Option (List ℕ)) (name : ℕ) (file : List ℕ)
     → Type 0

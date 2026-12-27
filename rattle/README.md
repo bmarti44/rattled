@@ -49,7 +49,7 @@ echo hello | bazel run //tests/programs/cat   # prove a program that copies its 
 bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
-The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. This is a development build. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. This is a development build. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). With a compiler for macOS in `build/rattle`, it says that of a program for macOS, still on x86-64 Linux, and [assumes other things](docs/THREAT_MODEL_DETAILS.md#macos). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
 
 ## Versions
 

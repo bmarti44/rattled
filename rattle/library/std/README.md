@@ -161,6 +161,7 @@ An integer in bytes needs no function of its own:
 
 ### On macOS
 
+- **A proved program may read its input by lines** (`read_line`, `lines`), read an exact length (`read_exact`), and read through a `BufReader` or a `dyn Read`. It gets no verdict if it reads or writes several buffers in one call (`read_vectored`, `write_vectored`), sends or receives a message by its header, or starts a thread or another program. A method counts as called if any code that `main` can reach calls its trait's method of that name, on whatever type.
 - **One read or write asks for at most 2³¹ - 1 bytes,** since macOS refuses more. A longer one does as much, and says so in its count, as any read or write may. `read_exact`, `read_to_end`, `write_all` and `fs::read` go on until all is done. A claim that names a call's exact size sees the smaller number: `specs.system.asked` says which, and is the size itself on Linux.
 - **Several buffers together can have at most 2³¹ - 1 bytes.** `read_vectored`, `write_vectored`, `send_message`, `receive_message` and the like give an error of kind `InvalidInput` for more, and read or write nothing. Give fewer or smaller buffers in one call. The library makes no such list itself out of one large slice.
 - An IPv6 address's zone has to be a number, as in `fe80::1%14`. `netstat -I en0` shows an interface's as `<Link#14>`. With a name, as in `fe80::1%en0`, the look-up fails, and a `nameserver` line that has one is skipped.
