@@ -20,9 +20,13 @@ from WeakToy.Statement use HasNoRace
 from WeakToy.Trace use Trace
 from WeakToy.Weak use IsNumber, Local, Writes, begins_alone, is_own
 from native.Bool use eqb
-from std.Bool use Bool, and-false, false, not, or-true, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, and-false, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+second_is_plain : (one : Bool) {releases : Bool} → releases ≡ false → one || not releases ≡ true
+second_is_plain true _ = refl
+second_is_plain false plain = ap (λ x. not x) plain
 
 mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) → Trace writes id)
     (begin : (id : ThreadId) → (traces id).first ≡ begins_alone (codes id)) where
@@ -251,7 +255,8 @@ mod _ (writes : Writes) (codes : ThreadId → Code) (traces : (id : ThreadId) �
                                 ∙ ap (λ x. (at held x).registers r) is_there)
                               (omega (by.place_is_chosen, it.chosen, is_in, soon))
                             ∙ by.is_place);
-                      is_plain = ap (λ x. _ || not x) is_plain ∙ or-true _;
+                      is_plain = second_is_plain (not (loaded writes other ((traces other).does j there) some_write).acquires)
+                          is_plain;
                     })
             ] in
         let (reached, now, _, stage) = sweep caps caps_low limit calm never_misses last omega in
