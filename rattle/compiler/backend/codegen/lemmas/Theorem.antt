@@ -139,7 +139,7 @@ mod _ (limits : CompilationConfig) (config : RuntimeConfig) (sides : Sides)
   abbrev source : Source
   source = record { program = the_program; main = main_call sides.main; config = config }
 
-  names_calls : CallOnly (by_name wanted) the_program.functions
+  names_calls : CallOnly (by_name wanted) true the_program.functions
   names_calls id f found =
       let all = functions_of sides.crates.now in
       let (it, listed, same) =

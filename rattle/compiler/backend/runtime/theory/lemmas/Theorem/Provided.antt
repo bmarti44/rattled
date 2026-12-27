@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the condition on its calls also says that it may start threads.
 
 -- What the theorem needs of the runtime, and the sizes that it shares with Linux.
 
@@ -31,7 +32,7 @@ from X86.Base.Bits use toNat
 from X86User.Abi.Limits use taskSize
 from X86User.Linux.Execve.Loaded use Launch
 from X86User.Linux.Settings use usual
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -44,8 +45,8 @@ pub record HasRuntime (source : Behavior.Source) (objects : List Object) : Type 
   pub object : Object
   pub is_linked : IsIn objects object
   pub wanted : ℕ → Bool
-  pub names_calls : CallOnly (λ name. wanted (item_id [ codes name ])) source.program.functions
-  pub foreign : (may_call : String → Bool) → ForeignKeeps may_call source.program.foreign
+  pub names_calls : CallOnly (λ name. wanted (item_id [ codes name ])) true source.program.functions
+  pub foreign : (may_call : String → Bool) → ForeignKeeps may_call true source.program.foreign
   pub is_runtime :
       IsRuntime wanted (entry_of by_thunk main) source.config (reserved_stack source.program) object
 

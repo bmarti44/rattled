@@ -22,7 +22,7 @@ from RattleRoutines.Tree use Routine, pieces_of, tree_of
 from RattleRoutines.Verified use trees_of
 from RattleTables.Proofs.Lists use inspect
 from RattleTables.Table use IsIn
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -100,10 +100,10 @@ holds_routines _ bytes_of _ defined _ routines assembled = record {
   ];
   makes_no_system_call = λ may_call id arguments result. elim (tree_at routines id) [
     | inl is_absent ↦
-        subst⁻¹ (Keeps may_call) (λ i. is_absent i arguments result)
-          (no_foreign_keeps may_call id arguments result)
+        subst⁻¹ (Keeps may_call true) (λ i. is_absent i arguments result)
+          (no_foreign_keeps may_call true id arguments result)
     | inr (routine, _, has_tree) ↦
-        subst⁻¹ (Keeps may_call) (λ i. has_tree i arguments result)
+        subst⁻¹ (Keeps may_call true) (λ i. has_tree i arguments result)
           (makes_no_system_call may_call routine.code result
             (pieces_of routine.parameters arguments))
   ];

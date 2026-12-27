@@ -46,7 +46,7 @@ pub record HoldsProgram (source : Behavior.Source) (objects : List Object) : Typ
   pub by_thunk : Bool  -- the runtime calls `main`'s thunk
   pub has_entry : by_thunk ≡ true → choices.tables.has_thunk main ≡ true
   pub wanted : ℕ → Bool  -- the system calls that have a routine
-  pub names_calls : CallOnly (λ name. wanted (system_call_id name)) source.program.functions
+  pub names_calls : CallOnly (λ name. wanted (system_call_id name)) true source.program.functions
   pub has_runtime :
       (runtime : Object) × IsIn runtime objects
       × IsRuntime wanted

@@ -60,7 +60,7 @@ is_served runtime = record {
   wanted = runtime.wanted;
   has_enough = λ _ _ _ _ _.
       let has_call = λ (name : String). runtime.wanted (item_id [ codes name ]) in
-      reaches_only has_call runtime.names_calls (runtime.foreign has_call);
+      reaches_only has_call true runtime.names_calls (runtime.foreign has_call);
   is_runtime = runtime.is_runtime;
 }
 

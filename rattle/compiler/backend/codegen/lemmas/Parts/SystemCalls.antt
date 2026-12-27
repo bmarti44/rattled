@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the condition on its calls also says that it may start threads.
 
 -- Collecting the system calls that some MIR names.
 
@@ -21,7 +22,7 @@ from RattleLanguage.Options use all
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use Arms, Body, Statement, skip, ◌⨾◌
 from RattleLemmas.Quantifiers use AllZip
-from std.Bool use ◌&&◌
+from std.Bool use true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌
@@ -46,14 +47,14 @@ mod _ (wanted : Wanted) where
   mutual
     pub suits_all : (body : Body) (after : List Statement)
         → all (suits_statement wanted) (all_in_body body after)
-          ≡ (calls_only (by_name wanted) body && all (suits_statement wanted) after)
+          ≡ (calls_only (by_name wanted) true body && all (suits_statement wanted) after)
     suits_all skip _ = refl
     suits_all (first ⨾ rest) after =
         grind_qf only (in_statement first (all_in_body rest after), suits_all rest after)
 
     in_statement : (it : Statement) (after : List Statement)
         → all (suits_statement wanted) (it ∷ all_in_statement it after)
-          ≡ (statement_calls_only (by_name wanted) it && all (suits_statement wanted) after)
+          ≡ (statement_calls_only (by_name wanted) true it && all (suits_statement wanted) after)
     in_statement (Mir.with_storage _ _ body) after = suits_all body after
     in_statement (Mir.with_witness _ _ _ _ body) after = suits_all body after
     in_statement (Statement.cond _ on_true on_false) after =
@@ -65,7 +66,7 @@ mod _ (wanted : Wanted) where
 
     in_arms : (arms : Arms) (after : List Statement)
         → all (suits_statement wanted) (all_in_arms arms after)
-          ≡ (arms_call_only (by_name wanted) arms && all (suits_statement wanted) after)
+          ≡ (arms_call_only (by_name wanted) true arms && all (suits_statement wanted) after)
     in_arms (Mir.arm _ body rest) after =
         grind_qf only (suits_all body (all_in_arms rest after), in_arms rest after)
     in_arms (Mir.otherwise body) after = suits_all body after
@@ -75,7 +76,7 @@ mod _ (wanted : Wanted) where
       → SuitsBody (enter entry f).body wanted
   suits_entered Entry-variants.Start _ suits = suits
   suits_entered (Entry-variants.Resume _ _ count) f suits =
-      grind_qf only (entries_call_only (by_name wanted) f.body count suits)
+      grind_qf only (entries_call_only (by_name wanted) true f.body count suits)
 
   pub suits_function :
       (it : Function) → SuitsBody (body_of it.body) wanted → SuitsBody (function_of it).body wanted

@@ -1,19 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: also whether a program may start a thread.
 
--- The system calls that a program's text names. `Proofs/Calls` shows that it makes no others.
+-- The system calls that a program's text names, and whether it may start a thread. `Proofs/Calls` shows that it does nothing
+-- else of the two.
 
 from Prim.Native.String use String
 from RattleLanguage.Syntax use
     Arms, Body, Function, FunctionId, Rvalue, Statement, arm, assign, block, intrinsic, loop,
-    otherwise, skip, switch, system_call, with_storage, with_witness, ◌⨾◌
+    otherwise, skip, spawn, switch, system_call, with_storage, with_witness, ◌⨾◌
 from std.Bool use Bool, true, ◌&&◌
 from std.Option use Option, some
 from std.Path use ◌≡◌
 
-mod _ (may_call : (name : String) → Bool) where
+mod _ (may_call : (name : String) → Bool) (may_spawn : Bool) where
   abbrev pub rvalue_calls_only : Rvalue → Bool
   rvalue_calls_only (intrinsic (system_call name) _) = may_call name
+  rvalue_calls_only (intrinsic spawn _) = may_spawn
   rvalue_calls_only _ = true
 
   abbrev mutual

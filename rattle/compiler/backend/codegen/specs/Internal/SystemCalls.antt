@@ -35,11 +35,11 @@ pub record Gains (old new : Calls) (Then : Wanted → Type 0) : Type 0 where
 
 -- This ignores the bodies inside it.
 abbrev pub suits_statement : Wanted → Statement → Bool
-suits_statement wanted (assign _ rvalue) = rvalue_calls_only (by_name wanted) rvalue
+suits_statement wanted (assign _ rvalue) = rvalue_calls_only (by_name wanted) true rvalue
 suits_statement _ _ = true
 
 abbrev pub SuitsBody : Body → Wanted → Type 0
-SuitsBody body wanted = calls_only (by_name wanted) body ≡ true
+SuitsBody body wanted = calls_only (by_name wanted) true body ≡ true
 
 abbrev pub SuitsFunction : Wanted → Named Function → Type 0
 SuitsFunction wanted it = SuitsBody (body_of it.item.body) wanted

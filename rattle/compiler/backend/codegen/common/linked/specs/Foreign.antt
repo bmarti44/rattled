@@ -43,4 +43,4 @@ pub record HoldsForeign (uses_avx512 : Bool) (foreign : Foreign) (definitions : 
       → (foreign id ≡ no_foreign_code id)
         ⊎ ((it : DefinesCode definitions (Symbols.Function id)) × RunsAsForeign uses_avx512 foreign
               id it.code)
-  pub makes_no_system_call : (may_call : String → Bool) → ForeignKeeps may_call foreign
+  pub makes_no_system_call : (may_call : String → Bool) → ForeignKeeps may_call true foreign

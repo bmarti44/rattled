@@ -9,14 +9,14 @@ from Rattle.object.specs.Object use Definition
 from RattleDenotation.Program use no_foreign_code
 from RattleInstances.Proofs.Calls.Trees use Foreign, no_foreign_keeps
 from RattleTables.Table use IsIn
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List
 from std.Logic use inl, inr
 from std.Path use refl
 
 pub holds_no_foreign : {uses_avx512 : Bool} (definitions : List Definition)
     → HoldsForeign uses_avx512 no_foreign_code definitions
-holds_no_foreign _ = record { each = λ _. inl refl; makes_no_system_call = no_foreign_keeps }
+holds_no_foreign _ = record { each = λ _. inl refl; makes_no_system_call = λ may_call. no_foreign_keeps may_call true }
 
 pub holds_among_more : {uses_avx512 : Bool} {foreign : Foreign} {part whole : List Definition}
     → ((it : Definition) → IsIn it part → IsIn it whole)
