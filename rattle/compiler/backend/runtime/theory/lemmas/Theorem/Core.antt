@@ -29,7 +29,8 @@ from Rattle.linux.specs.Lemmas.Follows.Mapping.Stack use
     floor_is_high, pointer_is_aligned, pointer_is_below_top, size_fits, top_is_low
 from Rattle.linux.specs.Lemmas.Follows.Scene use linux_host
 use Rattle.linux.specs.Lemmas.Follows.Space as Pages
-from Rattle.linux.specs.Lemmas.Linked use IsLinkedAt, linked_is_executable, rows_ignore_trace
+from Rattle.linux.specs.Lemmas.Linked use IsLinkedAt, linked_is_executable
+from Rattle.linux_routines.specs.Lemmas.Refusals use rows_ignore_trace
 from Rattle.linux.specs.Settings use launched
 from Rattle.object.specs.Object use Definition, Object
 from Rattle.object.types use

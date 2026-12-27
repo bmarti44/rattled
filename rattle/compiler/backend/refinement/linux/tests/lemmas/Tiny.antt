@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: a proof that it uses is in another crate.
+
 -- The tiny file meets all that the linker has to prove, so those premises don't conflict. It
 -- overflows its stack at once, which the theorem allows.
 
@@ -8,7 +10,8 @@ from Rattle.linux.specs.Lemmas.Follows.Mapping.Stack use
     floor_is_below, pointer_is_high, segment_is_below_floor
 from Rattle.linux.specs.Lemmas.Follows.Scene use linux_host
 from Rattle.linux.specs.Lemmas.Follows.Space use Loading
-from Rattle.linux.specs.Lemmas.Linked use IsLinkedAt, rows_ignore_trace
+from Rattle.linux.specs.Lemmas.Linked use IsLinkedAt
+from Rattle.linux_routines.specs.Lemmas.Refusals use rows_ignore_trace
 from Rattle.linux.specs.Lemmas.Services use
     Resumes, checked_call, has_settings, no_service, row_service, service_at, service_with, services
 from Rattle.linux.specs.Settings use launched

@@ -1,10 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: that a refusal changes no answer is in `linux_routines`, for both of Linux's processors.
 
 -- What is left for the linker to prove of a file.
 
 from Prim.Native.Nat use ℕ
-from Prim.Native.String use String
 from Rattle.linux.specs.Executable use HasNoWritableCode
 from Rattle.linux.specs.Internal.Executable use IsExecutableOf, IsHost
 from Rattle.linux.specs.Internal.Settings use launched
@@ -12,14 +12,10 @@ from Rattle.linux.specs.Lemmas.Executable use chip_of, first_process, is_executa
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Loaded use IsLoadedAs, first_mapped
 from Rattle.linux.specs.Lemmas.Follows.Scene use linux_host
 from Rattle.linux.specs.Lemmas.Follows.Space use Loading
-from Rattle.linux.specs.Lemmas.Operands use IsListed, is_indirect, which_row
 from Rattle.x86_processor.specs.Instruction use Host, registers_of
 from Rattle.x86_processor.specs.Processor use Abi, x86
 from RattleBehavior.Locals use LocalsNeed
-from RattleDenotation.Platform use Event, Exchange, SystemCall
 from RattleInstances.Behavior use IsSafe, Source
-from RattleLinux.Proofs use by_list, rows
-from RattleLinux.SystemCalls use linux_calls
 from RattleThreads.Proofs.Theorem use threads_are_correct
 from RattleThreads.Start use IsStart, Layouts
 from RattleThreads.Theorem use IsLinked
@@ -31,19 +27,7 @@ use X86User.Linux.Host as Linux
 from X86User.Linux.State use Boot
 from std.Bool use true
 from std.List use List
-from std.Option use some
-from std.Path use refl, ◌≡◌
-
-pub rows_ignore_trace : (name : String) (row : SystemCall) (a b : List Event) (it : Exchange)
-    → linux_calls name ≡ some row
-    → row.allows a it ≡ row.allows b it
-rows_ignore_trace name row a b it found = each (which_row name row found)
-  where
-    each : {own : String} {call : SystemCall}
-        → IsListed rows own call
-        → call.allows a it ≡ call.allows b it
-    each (is_indirect (by_list _)) = refl
-    each _ = refl
+from std.Path use ◌≡◌
 
 pub record IsLinkedAt (source : Source) (chip : Host) (loaded : ProcessImage) (boot : Boot)
     (launch : Launch) : Type 1 where

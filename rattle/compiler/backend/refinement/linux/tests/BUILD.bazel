@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a proof that it uses is in another crate.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -13,6 +14,7 @@ rattle_library(
     deps = [
         "//compiler/backend/refinement/linux",
         "//compiler/backend/refinement/x86:x86_processor",
+        "//compiler/backend/runtime/linux:linux_routines",
         "//compiler/backend/x86/encode/parts",
         "//compiler/backend/x86/inst:x64",
         "//compiler/backend/x86/machine",

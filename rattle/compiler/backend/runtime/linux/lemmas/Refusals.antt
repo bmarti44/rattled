@@ -1,0 +1,73 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What Linux may answer to a call doesn't depend on what happened before. So a refusal of memory or of a thread, which only
+-- the trace of the machine with threads shows, changes no answer. `IsLinked.ignores_refusals` asks for this.
+
+from Prim.Native.String use String
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleLanguage.Options use bind, find
+from RattleLinux.Proofs use
+    Indirect, Row, as_computed, call_of, computed, indirect_call, indirect_calls, indirect_row, last_calls, rows
+from RattleLinux.SystemCalls use exit_group, linux_calls, report, same_name, start_process
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+abbrev Ignores : SystemCall → Type 0
+Ignores call = (a b : List Event) (it : Exchange) → call.allows a it ≡ call.allows b it
+
+record AllIgnore (found : Option SystemCall) : Type 0 where
+  each : (call : SystemCall) → found ≡ some call → Ignores call
+
+abbrev the_call : String × SystemCall → Option SystemCall
+the_call it = some it.1
+
+either : (is_first : Bool) (first : String × SystemCall) (later : Option (String × SystemCall))
+    → Ignores first.1
+    → AllIgnore (bind later the_call)
+    → AllIgnore (bind (cond is_first (some first) later) the_call)
+either true _ _ ignores _ = record { each = λ call same. subst Ignores (some-injective _ call same) ignores }
+either false _ _ _ others = others
+
+mod _ (name : String) where
+  abbrev search : List (String × SystemCall) → Option (String × SystemCall)
+  search = find λ (it : String × SystemCall). same_name it.0 name
+
+  indirect_ignores : (it : Indirect) → Ignores (indirect_call it)
+  indirect_ignores (Indirect.by_list _) = λ _ _ _. refl
+  indirect_ignores (Indirect.by_header _) = λ _ _ _. refl
+  indirect_ignores (Indirect.by_attribute _) = λ _ _ _. refl
+
+  in_last : (among : List Indirect) → AllIgnore (bind (search (last_calls among)) the_call)
+  in_last [] =
+      either (same_name "exit_group" name) ("exit_group", exit_group) none (λ _ _ _. refl)
+        (record { each = λ call never. absurd (none-ne-some call never) })
+  in_last (first ∷ rest) =
+      either (same_name (indirect_row first).name name) ((indirect_row first).name, indirect_call first)
+        (search (last_calls rest)) (indirect_ignores first) (in_last rest)
+
+  in_rows : (among : List Row)
+      → AllIgnore
+          (bind
+            (search (map (λ (it : Row). (it.name, call_of it)) among ++ last_calls indirect_calls)) the_call)
+  in_rows [] = in_last indirect_calls
+  in_rows (first ∷ rest) =
+      either (same_name first.name name) (first.name, call_of first)
+        (search (map (λ (it : Row). (it.name, call_of it)) rest ++ last_calls indirect_calls)) (λ _ _ _. refl)
+        (in_rows rest)
+
+  all_ignore : AllIgnore (bind (search computed) the_call)
+  all_ignore =
+      let own = map (λ (it : Row). (it.name, call_of it)) rows ++ last_calls indirect_calls in
+      either (same_name "report" name) ("report", report) (search (("start_process", start_process) ∷ own))
+        (λ _ _ _. refl)
+        (either (same_name "start_process" name) ("start_process", start_process) (search own) (λ _ _ _. refl)
+          (in_rows rows))
+
+pub rows_ignore_trace : (name : String) (row : SystemCall) (a b : List Event) (it : Exchange)
+    → linux_calls name ≡ some row
+    → row.allows a it ≡ row.allows b it
+rows_ignore_trace name row a b it found =
+    (subst AllIgnore (as_computed name) (all_ignore name)).each row found a b it
