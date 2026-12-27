@@ -122,6 +122,7 @@ kernel-start_thread-returns-clause-appends known =
         ▸ known.emit-10.ensures.appends
         ▸ known.jump-3.ensures.appends
         ▸ (rw (← known.label-to_child.ensures.value) at known.bind.ensures.appends)
+        ▸ known.raw-3.ensures.appends
         ▸ known.emit-11.ensures.appends
         ▸ (rw known.at-4.ensures.value at known.emit-12.ensures.appends)
         ▸ (rw known.at-5.ensures.value at known.emit-13.ensures.appends)
