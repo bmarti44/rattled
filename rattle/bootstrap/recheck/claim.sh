@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it finds the library of the chosen target.
+# Changed by the Rattled project: it finds the library of the chosen target, and a list of crates can have comments.
 
 # claim.sh PROGRAM FOLDER: lays out the claim, and the crates that it cites under the names that the prover uses.
 
@@ -47,7 +47,7 @@ while read -r crate folder; do
   [ ! -d "$root/$folder/lemmas" ] || cp -rLT "$root/$folder/lemmas" "$out/Rattle-$crate-specs/src/Lemmas"
   crate_library "$crate" specs
   written "$crate" crate-declarations
-done < <(tac "$here/claims/$1.crates")
+done < <(tac "$here/claims/$1.crates" | grep -v '^#')
 
 mkdir -p "$out/Claim/src"
 cp "$here/claims/$1.antt" "$out/Claim/src/Wanted.antt"

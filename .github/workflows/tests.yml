@@ -213,6 +213,11 @@ jobs:
           ANTT: ${{ github.workspace }}/antt/target/release/antt
         run: tools/ci/measure.py reference rattle/reference/check.sh
 
+      - name: Read the claims that a recheck compares with
+        env:
+          ANTT: ${{ github.workspace }}/antt/target/release/antt
+        run: tools/ci/measure.py claims rattle/bootstrap/recheck/read-claims.sh
+
       - name: Run the reference's tests, which takes half an hour
         env:
           ANTT: ${{ github.workspace }}/antt/target/release/antt
