@@ -25,6 +25,7 @@ unsafe extern "C" {
 }
 
 fn main() {
-    let e = [Inner { b: [], a: 1.5 }; 2];
-    assert!(twice_repeated(Value { x: 2, e }).x == 4);
+    let e = [Inner { b: [], a: 1.5 }, Inner { b: [], a: 2.5 }];
+    let it = twice_repeated(Value { x: 2, e });
+    assert!(it.x == 4 && it.e[0].a == 1.5 && it.e[1].a == 2.5);
 }

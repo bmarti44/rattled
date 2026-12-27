@@ -25,7 +25,7 @@ load("//tests/ffi/taken_names:refused.bzl", "refused_join_test")
     }.items()
 ]
 
-# These don't link, so nothing builds them.
+# These don't link for x86-64, so nothing builds them.
 REFUSED = {
     "large": "twice_large",
     "nested": "twice_nested",
@@ -33,6 +33,12 @@ REFUSED = {
     "repeated": "twice_repeated",
     "returned": "a_returned",
 }
+
+# For ARM64 only a struct of floats alone is refused. There the others link, and their values arrive.
+REFUSED_ON_ARM64 = [
+    "nested",
+    "other",
+]
 
 [
     rattle_binary(
@@ -45,13 +51,18 @@ REFUSED = {
     for name in REFUSED
 ]
 
+MESSAGE = "%s` passes a `%s::Value` by value to or from foreign code, but %s can disagree"
+
 [
     refused_join_test(
         name = name + "_test",
         size = "small",
         crate = name + ".crate",
         image = name + "_image",
-        message = "%s` passes a `%s::Value` by value to or from foreign code, but GCC and Clang can disagree" % (function, name),
+        message = select({
+            "//targets:arm64_linux": MESSAGE % (function, name, "C's compilers and Rust's") if name in REFUSED_ON_ARM64 else "",
+            "//conditions:default": MESSAGE % (function, name, "GCC and Clang"),
+        }),
     )
     for name, function in REFUSED.items()
 ]

@@ -18,5 +18,6 @@ unsafe extern "C" {
 }
 
 fn main() {
-    assert!(a_returned().b == 2.5);
+    let it = a_returned();
+    assert!(it.a == 1.5 && it.b == 2.5);
 }

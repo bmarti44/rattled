@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: one test expects another text for each target.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -11,5 +12,17 @@ load("//tests:defs.bzl", "errors_test")
         expected = src.removesuffix(".rt") + ".stderr",
         deps = ["//library/core"],
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"], exclude = ["target.rt"])
 ]
+
+# Its error names the compiler's target.
+errors_test(
+    name = "target_test",
+    size = "small",
+    src = "target.rt",
+    expected = select({
+        "//targets:arm64_linux": "target-aarch64-linux.stderr",
+        "//conditions:default": "target.stderr",
+    }),
+    deps = ["//library/core"],
+)
