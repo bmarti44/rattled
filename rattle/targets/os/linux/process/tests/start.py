@@ -8,13 +8,15 @@ start.py PROGRAM
 
 It reads the file by the same rules as `executable_of` in ../src/Loading.antt, written again here, since AnTT can't evaluate
 that over a file of this size. It does so for several arguments, environments and limits of the stack, for the file as it is
-and for copies that ask for another alignment, each a few times, since Linux chooses the addresses at random.
+and for copies that ask for another alignment, each a few times, since Linux chooses the addresses at random. Once it gives
+Linux as many strings as it takes, and then a byte more, which Linux has to refuse.
 
 It can't notice a change that was made only in `Starts`, since the conditions here are written by hand from it. Of a long run
 of zeros it reads only both ends.
 """
 
 import ctypes
+import errno
 import os
 import re
 import resource
@@ -28,6 +30,8 @@ PAGE = 4096
 USER_END = 2**48
 LARGEST_STACK = (2**47 - 4096) // 6
 LARGEST_EXECUTABLE = 2**43
+MOST_STRINGS = 6 * 2**20
+LONGEST_STRING = 2**17  # with its zero
 TIMES = 20
 
 PTRACE_TRACEME, PTRACE_KILL, PTRACE_GETREGSET = 0, 8, 0x4204
@@ -94,8 +98,10 @@ class Started:
             resource.setrlimit(resource.RLIMIT_STACK, limit)
             if libc.ptrace(PTRACE_TRACEME, 0, None, None) == 0:
                 libc.execve(path, *lists)
-            os._exit(1)
+            os._exit(ctypes.get_errno())
         _, status = os.waitpid(self.id, 0)
+        if os.WIFEXITED(status):
+            raise OSError(os.WEXITSTATUS(status), "Linux doesn't start it")
         # Linux stops a traced process with this signal once it has loaded the program.
         is_at_start = os.WIFSTOPPED(status) and os.WSTOPSIG(status) == signal.SIGTRAP
         assert is_at_start, f"it doesn't stop at its start: {status:#x}"
@@ -188,6 +194,7 @@ def check_inputs(it, path, arguments, environment, top):
         check(it.word(at) == 0, "a list ends with 0")
         at += 8
     check(at <= first, "the strings are above the lists")
+    check(string <= first + MOST_STRINGS, f"the strings take at most 6 MiB: {string - first} bytes")
     check(it.read(string, len(path) + 1) == path + b"\0", "the path follows the last string")
     end = string + len(path) + 1
     check(end < top <= end + PAGE, f"the stack ends {top - end} bytes above it")
@@ -208,6 +215,25 @@ def check_start(data, path, arguments, environment, limit, is_aligned):
     check(it.control == 0, f"FPCR is 0: {it.control:#x}")
     it.end()
     return base
+
+
+def check_most(data, path, hard, is_aligned):
+    """Linux counts each string with its zero, the path's too, and 8 bytes for the address of each but the path."""
+    if hard != resource.RLIM_INFINITY and hard < 4 * MOST_STRINGS:
+        print(f"NOT TRIED: as many strings as Linux takes, since that needs a limit of {4 * MOST_STRINGS}")
+        return
+    limit = (4 * MOST_STRINGS, hard)  # they may take a quarter of it
+    count, rest = divmod(MOST_STRINGS - len(path) - 1, LONGEST_STRING + 8)
+    strings = [b"x" * (LONGEST_STRING - 1)] * count + [b"y" * (rest - 9)]
+    half = len(strings) // 2
+    check_start(data, path, strings[:half], strings[half:], limit, is_aligned)
+    try:
+        Started(path, strings[:half], [*strings[half:-1], strings[-1] + b"y"], limit).end()
+        refusal = None
+    except OSError as error:
+        refusal = error.errno
+    check(refusal == errno.E2BIG, f"Linux takes no byte more than {MOST_STRINGS}: {refusal}")
+    print(f"{len(strings)} strings, which with the path and their addresses take {MOST_STRINGS} bytes, and then one byte more")
 
 
 def main(program):
@@ -243,6 +269,7 @@ def main(program):
                         bases.add(check_start(asks, os.fsencode(path), arguments, environment, limit, is_aligned))
                         started += 1
                 print(f"alignment {align:#x}, limits {limit}: {len(bases)} different bases")
+        check_most(data, os.fsencode(Path(folder, f"aligned-{own}")), hard, aligns or own == PAGE)
     check(started > 0, "at least one process was started")
     print(f"{started} starts, {len(failures)} differences")
     sys.exit(bool(failures))

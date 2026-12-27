@@ -200,6 +200,9 @@ pub record HoldsInputs (launch : Launch) (p : Process) (stack_top : ℕ) : Type 
   pub is_path : HoldsString p.bytes path launch.path
   pub lists_end :
       p.registers.sp + 8 + 8 * (length launch.arguments + 1) + 8 * (length launch.environment + 1) ≤ strings
+  -- With the path they take at most 6 MiB, whatever the limit of the stack is (`bprm_stack_limits` in `fs/exec.c`). The strings
+  -- of a script's `#!` line go through the same check (`load_script` in `fs/binfmt_script.c`).
+  pub are_few : path ≤ strings + 6 * 2 ^ 20
   -- Linux puts 8 bytes above the path (`create_init_stack_vma` in `mm/vma_exec.c`), so the path's zero isn't the last byte
   -- of a stack that ends at 2^48. This leaves room for more.
   pub path_ends : (path + length launch.path + 1 < stack_top) × (stack_top ≤ path + length launch.path + 1 + page_bytes)
