@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: only this line.
+// Changed by the Rattled project: it also looks at X29 and at the floating-point mode.
 //
 // long measure(void *function, const long arguments[8], void *stack_top, long *changed)
 //
 // Calls the function with arguments 0 to 5 in X0 to X5 and 6 and 7 on the stack at SP, as Apple's convention has
 // those after C's `...`, on a stack whose top is `stack_top`. X19 to X28 and D8 to D15 hold sentinels. `changed`
-// gets a bit for each of them that the call didn't keep: bits 0 to 9 for X19 to X28, 10 to 17 for D8 to D15.
+// gets a bit for each of them that the call didn't keep: bits 0 to 9 for X19 to X28, 10 to 17 for D8 to D15, 18 for X29,
+// which leads to this function's frame. Bit 19 is for a floating-point mode (FPCR) other than 0 after the call.
     .text
     .globl _measure
     .p2align 2
@@ -135,6 +136,14 @@ _measure:
     cset x12, ne
     orr x10, x10, x12, lsl #17
     ldr x9, [sp], #16
+    add x11, x9, #160
+    cmp x29, x11
+    cset x12, ne
+    orr x10, x10, x12, lsl #18
+    mrs x11, fpcr
+    cmp x11, #0
+    cset x12, ne
+    orr x10, x10, x12, lsl #19
     mov sp, x9
     ldr x3, [sp, #144]
     str x10, [x3]

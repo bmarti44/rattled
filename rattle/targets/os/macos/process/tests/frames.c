@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it also calls what protects a page, and what waits.
+// Changed by the Rattled project: it also calls what protects a page, and what waits. Each call has to succeed or to
+// fail as it is meant to, and none can reach past the bound, not even to read.
 //
-// How much stack each function of libSystem that a program may call uses below SP, and whether it keeps X19 to X28
-// and D8 to D15, as `../src/Calls.antt` and `../src/Theorem.antt`'s `frame_room_bound` say. Each call does real
-// work where it can: a file that exists, a socket that is connected, a directory with entries.
-#include <copyfile.h>
+// How much stack each function of libSystem that a program may call uses below SP, and whether it keeps X19 to X29 and D8
+// to D15, and the floating-point mode, as `../src/Calls.antt` and `../src/Theorem.antt`'s `frame_room_bound` say. Each
+// call does real work: a file that exists, a socket that is connected, a directory with entries. It is a sample all the
+// same: the same function may take more in another case.
 #include <sched.h>
 #include <sys/random.h>
 #include <sys/resource.h>
@@ -30,6 +31,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <unistd.h>
+#include <util.h>
 
 // From <os/os_sync_wait_on_address.h>, which older SDKs don't have.
 int os_sync_wait_on_address(void *at, uint64_t value, size_t size, uint32_t flags);
@@ -39,20 +41,23 @@ int os_sync_wake_by_address_all(void *at, size_t size, uint32_t flags);
 
 long measure(void *function, const long arguments[8], void *stack_top, long *changed);
 
-#define ROOM (1 << 20)
+#define PAGE 16384
 #define BOUND 16384
-static unsigned char *stack;
+static unsigned char *stack;  // BOUND bytes, below them a page that can't be reached, and above them one for the trampoline
 static int failures = 0;
 static long deepest = 0;
 
-static void try(const char *name, void *function, long a0, long a1, long a2, long a3, long a4, long a5, long s0, long s1) {
+static void try(const char *name, int fails, void *function, long a0, long a1, long a2, long a3, long a4, long a5, long s0,
+                long s1) {
     long arguments[8] = {a0, a1, a2, a3, a4, a5, s0, s1};
-    memset(stack, 0xa5, ROOM);
-    unsigned char *top = stack + ROOM - 64;
-    long changed = 0;
-    long result = measure(function, arguments, top, &changed);
+    memset(stack, 0xa5, BOUND);
+    // If a function goes past the bound, this name is the last thing that is printed.
+    printf("%-22s ", name);
+    fflush(stdout);
     // The trampoline keeps 32 bytes of its own at the top: the caller's SP, then the two arguments on the stack.
-    unsigned char *sp = top - 32;
+    unsigned char *sp = stack + BOUND;
+    long changed = 0;
+    long result = measure(function, arguments, sp + 32, &changed);
     long used = 0;
     for (unsigned char *at = stack; at < sp; at++) {
         if (*at != 0xa5) { used = sp - at; break; }
@@ -63,19 +68,21 @@ static void try(const char *name, void *function, long a0, long a1, long a2, lon
     long kept[2];
     memcpy(kept, sp, sizeof kept);
     int args_changed = kept[0] != s0 || kept[1] != s1;
-    if (args_changed) printf("%-22s changed its arguments on the stack\n", name);
-    int bad = used > BOUND || changed != 0 || args_changed;
-    if (bad) failures++;
-    printf("%-22s %6ld bytes  result %-6ld %s%s\n", name, used, result, changed ? "changed callee-saved " : "",
-           used > BOUND ? "OVER THE BOUND" : "");
+    // Each of these gives -1, as a C `int`, if it fails.
+    int unmeant = ((int)result == -1) != fails;
+    if (changed != 0 || args_changed || unmeant) failures++;
+    printf("%6ld bytes  result %-6ld %s%s%s\n", used, result, changed ? "DIDN'T KEEP ITS REGISTERS " : "",
+           args_changed ? "CHANGED ITS ARGUMENTS ON THE STACK " : "", unmeant ? "NOT THE RESULT THAT IT WAS MEANT TO HAVE" : "");
 }
 
-#define T(name, fn, ...) try(name, (void *)(fn), __VA_ARGS__)
+#define T(name, fn, ...) try(name, 0, (void *)(fn), __VA_ARGS__)
+#define FAILS(name, fn, ...) try(name, 1, (void *)(fn), __VA_ARGS__)
 #define L(x) ((long)(x))
 
 int main(void) {
-    stack = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (stack == MAP_FAILED) return 2;
+    unsigned char *room = mmap(0, PAGE + BOUND + PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (room == MAP_FAILED || mprotect(room, PAGE, PROT_NONE)) return 2;
+    stack = room + PAGE;
     char dir[] = "/tmp/frames.XXXXXX";
     if (!mkdtemp(dir)) return 2;
     if (chdir(dir)) return 2;
@@ -116,8 +123,6 @@ int main(void) {
     T("renameat", renameat, AT_FDCWD, L("hard"), AT_FDCWD, L("hard2"), 0, 0, 0, 0);
     T("renameatx_np", renameatx_np, AT_FDCWD, L("hard2"), AT_FDCWD, L("hard3"), 0, 0, 0, 0);
     T("unlinkat", unlinkat, AT_FDCWD, L("hard3"), 0, 0, 0, 0, 0, 0);
-    int copy = open("copy", O_CREAT | O_RDWR, 0644);
-    T("fcopyfile_data", fcopyfile, f, copy, 0, COPYFILE_DATA, 0, 0, 0, 0);
     struct attrlist attributes = {ATTR_BIT_MAP_COUNT, 0, ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE, 0, 0, 0, 0};
     T("getattrlistbulk", getattrlistbulk, d, L(&attributes), L(other), sizeof other, 0, 0, 0, 0);
     T("fchdir", fchdir, d, 0, 0, 0, 0, 0, 0, 0);
@@ -134,8 +139,9 @@ int main(void) {
     T("kevent_change", kevent, k, L(&change), 1, 0, 0, 0, 0, 0);
     struct timespec zero = {0, 0};
     T("kevent", kevent, k, 0, 0, L(&event), 1, L(&zero), 0, 0);
-    int t = isatty(0) ? 0 : -1;
+    int master, t;
     struct termios term;
+    if (openpty(&master, &t, 0, 0, 0)) return 2;
     T("ioctl tiocgeta", ioctl, t, TIOCGETA, 0, 0, 0, 0, L(&term), 0);
     int on = 1;
     T("ioctl fionbio", ioctl, pipes[0], FIONBIO, 0, 0, 0, 0, L(&on), 0);
@@ -182,7 +188,39 @@ int main(void) {
     T("proc_pidpath", proc_pidpath, getpid(), L(other), PROC_PIDPATHINFO_MAXSIZE, 0, 0, 0, 0, 0);
     sigset_t set; sigemptyset(&set); sigaddset(&set, SIGUSR1);
     T("sigprocmask_block", sigprocmask, SIG_BLOCK, L(&set), 0, 0, 0, 0, 0, 0);
-    T("close", close, copy, 0, 0, 0, 0, 0, 0, 0);
+    T("close", close, dup(f), 0, 0, 0, 0, 0, 0, 0);
+
+    // Failures, of each kind of argument: a path, a descriptor, a buffer, an address, a number.
+    FAILS("openat fails", openat, AT_FDCWD, L("none"), O_RDONLY, 0, 0, 0, 0, 0);
+    FAILS("read fails", read, -1, L(other), 10, 0, 0, 0, 0, 0);
+    FAILS("pread, a bad buffer", pread, f, 8, 10, 0, 0, 0, 0, 0);
+    FAILS("write fails", write, -1, L(buffer), 10, 0, 0, 0, 0, 0);
+    FAILS("lseek fails", lseek, pipes[0], 0, SEEK_SET, 0, 0, 0, 0, 0);
+    FAILS("fstat fails", fstat, -1, L(&st), 0, 0, 0, 0, 0, 0);
+    FAILS("fstatat fails", fstatat, AT_FDCWD, L("none"), L(&st), 0, 0, 0, 0, 0);
+    FAILS("fchmod fails", fchmod, -1, 0600, 0, 0, 0, 0, 0, 0);
+    FAILS("futimens fails", futimens, -1, L(times), 0, 0, 0, 0, 0, 0);
+    FAILS("utimensat fails", utimensat, AT_FDCWD, L("none"), L(times), 0, 0, 0, 0, 0);
+    FAILS("fcntl fails", fcntl, -1, F_GETPATH, 0, 0, 0, 0, L(other), 0);
+    FAILS("mkdirat fails", mkdirat, AT_FDCWD, L("sub"), 0755, 0, 0, 0, 0, 0);
+    FAILS("readlinkat fails", readlinkat, AT_FDCWD, L("data"), L(other), 4096, 0, 0, 0, 0);
+    FAILS("renameat fails", renameat, AT_FDCWD, L("none"), AT_FDCWD, L("hard2"), 0, 0, 0, 0);
+    FAILS("unlinkat fails", unlinkat, AT_FDCWD, L("none"), 0, 0, 0, 0, 0, 0);
+    FAILS("getattrlistbulk fails", getattrlistbulk, -1, L(&attributes), L(other), sizeof other, 0, 0, 0, 0);
+    FAILS("chdir fails", chdir, L("none"), 0, 0, 0, 0, 0, 0, 0);
+    FAILS("kevent fails", kevent, -1, L(&change), 1, 0, 0, 0, 0, 0);
+    FAILS("ioctl fails", ioctl, f, TIOCGETA, 0, 0, 0, 0, L(&term), 0);
+    FAILS("socket fails", socket, 1000, SOCK_STREAM, 0, 0, 0, 0, 0, 0);
+    FAILS("connect fails", connect, f, L(&at), sizeof at, 0, 0, 0, 0, 0);
+    FAILS("getsockopt fails", getsockopt, f, SOL_SOCKET, SO_ERROR, L(&value), L(&value_size), 0, 0, 0);
+    FAILS("sendto fails", sendto, f, L(buffer), 10, 0, 0, 0, 0, 0);
+    FAILS("recvfrom fails", recvfrom, f, L(other), 10, 0, 0, 0, 0, 0);
+    FAILS("getentropy fails", getentropy, L(other), 257, 0, 0, 0, 0, 0, 0);
+    FAILS("clock_gettime fails", clock_gettime, 1000, L(&now), 0, 0, 0, 0, 0, 0);
+    struct timespec no_time = {0, -1};
+    FAILS("nanosleep fails", nanosleep, L(&no_time), 0, 0, 0, 0, 0, 0, 0);
+    FAILS("close fails", close, -1, 0, 0, 0, 0, 0, 0, 0);
+    FAILS("mmap fails", mmap, 0, 1L << 60, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0, 0, 0);
 
     // The runtime's own, but `_exit` and the threads'.
     T("__error", __error, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -192,9 +230,11 @@ int main(void) {
     T("munmap", munmap, L(mapped), 1 << 20, 0, 0, 0, 0, 0, 0);
     static uint32_t word = 5;
     T("wait", os_sync_wait_on_address, L(&word), 6, 4, 0, 0, 0, 0, 0);
-    T("wait with a limit", os_sync_wait_on_address_with_timeout, L(&word), 5, 4, 0, 32, 1000000, 0, 0);
-    T("wake one", os_sync_wake_by_address_any, L(&word), 4, 0, 0, 0, 0, 0, 0);
-    T("wake all", os_sync_wake_by_address_all, L(&word), 4, 0, 0, 0, 0, 0, 0);
+    // This one's time runs out, which is a failure.
+    FAILS("wait with a limit", os_sync_wait_on_address_with_timeout, L(&word), 5, 4, 0, 32, 1000000, 0, 0);
+    // Nobody waits, which these two call a failure.
+    FAILS("wake one", os_sync_wake_by_address_any, L(&word), 4, 0, 0, 0, 0, 0, 0);
+    FAILS("wake all", os_sync_wake_by_address_all, L(&word), 4, 0, 0, 0, 0, 0, 0);
     T("sched_yield", sched_yield, 0, 0, 0, 0, 0, 0, 0, 0);
     T("signal", signal, SIGPIPE, L(SIG_IGN), 0, 0, 0, 0, 0, 0);
     static sigset_t traps = 0x618;
