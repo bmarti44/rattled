@@ -603,7 +603,9 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 
 ### What stays slow
 
-- **A loop that checks sums or products of its data for overflow.** It takes one element at a time, where a loop without the checks takes eight and more. A matrix product of `i32` ran 10 to 14 times slower with them. Every program without proofs has these checks, and the Rust dialect has them in each build. Rust has the same problem: with `-C overflow-checks=on`, `rustc` made that loop 4 to 4.6 times slower. Checks of an index often move out of the loop, but not always: through `&Vec` the same product ran 27 times slower, so lend slices. There are four ways out:
+[Speed](SPEED.md) has measurements against Rust and upstream's compiler. These are the known slow spots:
+
+- **A loop that checks sums or products of its data for overflow.** It takes one element at a time, where a loop without the checks takes eight and more. A matrix product of `i32` ran 4 to 14 times slower with them, depending on the processor. Every program without proofs has these checks, and the Rust dialect has them in each build. Rust has the same problem: with `-C overflow-checks=on`, `rustc` made that loop 3.3 to 7 times slower, depending on the processor. Checks of an index often move out of the loop, but not always: through `&Vec` the same product ran 27 times slower, so lend slices. There are four ways out:
   - Write the loop in plain Rattle and build the whole program proved. Then it has no checks. A proved crate in a program without proofs keeps them.
   - Write `wrapping_add` and `wrapping_mul`, if wrapping is what you mean.
   - Use `Simd`, whose operators wrap. `strict_add` and `strict_sub` panic instead.
