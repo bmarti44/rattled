@@ -298,7 +298,7 @@ const GIVE_SIZES: &[u32] = &[
 /// `mov w0, w0`
 const ZERO_EXTEND: &[u32] = &[0x2A00_03E0];
 
-/// Restores, and returns to the address on the program's stack.
+/// Restores, and returns to the address on the program's stack with the two words that the assembler has for `Ret`.
 const LEAVE: &[u32] = &[
     0xF940_13E3, // ldr x3, [sp, #32]
     0xF940_17E4, // ldr x4, [sp, #40]
@@ -308,8 +308,8 @@ const LEAVE: &[u32] = &[
     0xF940_27EE, // ldr x14, [sp, #72]
     0xF940_2BEF, // ldr x15, [sp, #80]
     0xF846_07F0, // ldr x16, [sp], #96
-    0xF840_849E, // ldr x30, [x4], #8
-    0xD65F_03C0, // ret
+    0xF840_8490, // ldr x16, [x4], #8
+    0xD61F_0200, // br x16
 ];
 
 /// The routine for one of [`CALLS`].

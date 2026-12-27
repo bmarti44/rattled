@@ -27,7 +27,7 @@ enter = [
 abbrev pub leave : List ℕ
 leave = [
   0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF, 0xF846_07F0,
-  0xF840_849E, 0xD65F_03C0
+  0xF840_8490, 0xD61F_0200
 ]
 
 abbrev pub copy_header : List ℕ
