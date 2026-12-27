@@ -1,0 +1,53 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds for any target now, which says how it gets past the instructions.
+
+-- A thread ends without touching memory.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Follows use Chip, Quietly, settles, waits
+from Rattle.assembler.specs.Lemmas.Runs use label_is_low
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At
+from Rattle.runtime_routines.specs.Lemmas.Spawn use Exits, JumpsOut
+from Rattle.runtime_routines.specs.Threads use HasThreads
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use plain
+from RattleLanguage.Options use is_some
+from RattleThreads.Build use Build
+from RattleThreads.Stubs use Leaves, leaves_next
+from std.Bool use false
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (kernel : HasKernel chip (abi_for chip interface) build.host.kernel build.host.image linked) where
+  pub leaves_quietly : {now : chip.Registers}
+      → Quietly chip build.host.image (Leaves build) now
+      → Leaves build now
+  leaves_quietly (settles there) = there
+  leaves_quietly (waits may_run _ goes) =
+      let readable = λ (address : ℕ). is_some (build.host.image.bytes address) in
+      let writable = λ (_ : ℕ). false in
+      leaves_next (kernel.is_not_run (plain readable writable) _ (may_run readable writable λ _. 0))
+        (λ bytes _. may_run readable writable bytes)
+        λ bytes after _ step. leaves_quietly (goes readable writable bytes after step)
+
+  mod _ (threads : HasThreads chip interface linked build kernel) where
+    pub leaves : {pc : ℕ} {s : Core}
+        → Exits build.host.image kernel.Calls pc
+        → At chip (λ cpu. Leaves build cpu.registers) pc s
+    leaves {pc} {s} exits registers shows =
+        threads.passes exits.at _ pc _ registers s exits.has_code exits.code.first tt tt shows
+          λ last _ shown. threads.ends exits.at _ exits.to last _ exits.has_code exits.code.rest shown
+
+    pub leaves_by_jump : {pc : ℕ} {s : Core}
+        → JumpsOut build.host.image kernel.Calls pc s
+        → At chip (λ cpu. Leaves build cpu.registers) pc s
+    leaves_by_jump {pc} {s} it registers shows =
+        let (distance, is, target) = it.code in
+        threads.passes it.at _ pc it.to registers s it.has_code is tt
+          (rw target (label_is_low it.at it.label), rw it.is_taken) shows
+          λ last _ shown. leaves it.exits last (rw (it.is_taken, target) at shown)

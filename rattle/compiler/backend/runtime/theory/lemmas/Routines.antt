@@ -5,7 +5,6 @@
 
 -- Each routine does what its MIR operation needs.
 
-pub mod Regions
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.assembler.specs.Follows use Chip
@@ -32,7 +31,8 @@ from Rattle.runtime_theory.specs.Lemmas.Messages use
     uses_list
 from Rattle.runtime_theory.specs.Lemmas.Process use does_start
 from Rattle.runtime_theory.specs.Lemmas.Requests use gets_to_call, site_of
-from Rattle.runtime_theory.specs.Lemmas.Routines.Regions use does_spawn
+from Rattle.runtime_routines.specs.Lemmas.Spawning use does_spawn
+from Rattle.runtime_theory.specs.Lemmas.Threads use starts_by, threads_by
 from Rattle.runtime_theory.specs.Lemmas.Runs use does_nothing
 from Rattle.runtime_theory.specs.Lemmas.Simple use passed_words, runs_system_call
 from Rattle.runtime_theory.specs.Lemmas.SystemCalls use AreHeld, are_passed, is_a_transfer, is_cleared
@@ -318,7 +318,8 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       does_remap (supplied_by built) region known start is_region built.routines.remap
         (λ _. refl) _ _ _
   does (IsRoutine.spawns {asked}) = λ called.
-      inl (does_spawn built region known start is_region _ _ _ asked called)
+      inl (does_spawn (supplied_by built) (regions_by built) (threads_by built) (starts_by built)
+          built.routines.spawn region known start is_region _ _ _ asked called)
   does IsRoutine.waits =
       does_wait (supplied_by built) region known start is_region built.routines.wait gets_to_call
         gets_to_call to_yield (λ _ _ _ fits. to_wait fits) _ _ _ _

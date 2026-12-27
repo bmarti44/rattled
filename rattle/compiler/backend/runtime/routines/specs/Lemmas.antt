@@ -26,4 +26,8 @@ pub mod Swapping
 pub mod Mapping
 pub mod Slots
 pub mod Spawn
+pub mod Leaving
+pub mod Locking
+pub mod Threads
+pub mod Spawning
 pub mod Report

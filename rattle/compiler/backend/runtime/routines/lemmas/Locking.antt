@@ -1,0 +1,143 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own; an atomic instruction may
+-- take several steps, of which one makes the access; `Swapping.antt` has what empties a slot. The target says where addresses
+-- end.
+
+-- The instructions that fill a slot or clear a region, as the theorem about threads asks for them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Follows use Chip, Shows
+from Rattle.assembler.specs.Lemmas.Bytes use load-lt
+from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
+from Rattle.assembler.specs.Machine use
+    Core, destination, effective, exchanged, execute, set_flags, set_register, stored
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use Bits64, CompareSwap, Locked, Rax, StoreRelease
+from Rattle.runtime_routines.specs.Layout use settings_address
+from Rattle.runtime_routines.specs.Lemmas.Asking use gets
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At, load_is_long
+from Rattle.runtime_routines.specs.Lemmas.Requests use Goal
+from Rattle.runtime_routines.specs.Lemmas.Slots use Clearing, IsExchange
+from Rattle.runtime_routines.specs.Lemmas.Swapping use
+    GetsNear, finds_value, gets_nearer, leaves_value, may_lock, quietly_so, runs_from_near, seen,
+    seen_bytes, seen_image, shows_with
+from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use Cpu, updates, writes
+from RattleLanguage.Bytes use in_range, range
+from RattleThreads.Build use Build, slot_at, slot_value
+use RattleThreads.Stubs
+from RattleThreads.Stubs use Clears, IsAtLock
+from native.Bool use eqb
+from std.Bool use Bool, cond, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+stores_zeros : (count start : ℕ) (bytes : ℕ → ℕ) (address : ℕ)
+    → in_range (range start count) address ≡ true
+    → stored count start 0 bytes address ≡ 0
+unfolding stored
+stores_zeros zero _ _ _ inside = absurd (grind_qf only inside)
+stores_zeros (suc count) start bytes address inside =
+    grind_qf only (inside, stores_zeros count (start + 1) bytes address)
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))} where
+  pub clears_from : {scratch : ℕ → Bool} (count from : ℕ) (Then : Stubs.Condition build)
+      → ((cpu : Cpu chip.Registers) → GetsNear chip build Then cpu → Then cpu)
+      → (cpu : Cpu chip.Registers)
+      → GetsNear chip build (Clears build scratch count from Then) cpu
+      → Clears build scratch count from Then cpu
+  clears_from zero _ _ then_from = then_from
+  clears_from (suc _) _ _ _ = runs_from_near
+
+  mod _ (supplied : Supplied chip interface linked build) (regions : HasRegions linked build) where
+    -- After the access the thread may still be on its way, so each condition has to allow for that.
+    pub at_exchange :
+        {Then : ℕ → Goal} {new pc : ℕ} {s : Core} (index : ℕ) (Done : ℕ → Stubs.Condition build)
+        → index < 2
+        → ((old : ℕ) (cpu : Cpu chip.Registers) → GetsNear chip build (Done old) cpu → Done old cpu)
+        → IsExchange build.host.image (settings_address linked + (112 + 8 * index)) new Then pc s
+        → ((old next : ℕ) (last : Core) → Then old next last → At chip (Done old) next last)
+        → At chip
+            (GetsNear chip build (
+              IsAtLock build index
+                λ found left cpu. (left ≡ cond (eqb found 0) new found) × Done found cpu))
+            pc s
+    at_exchange {new} {pc} {s} index Done below done_from it afterwards registers shows =
+        let i = Locked CompareSwap Bits64 it.place it.register in
+        let new_fits : new < 2 ^ 64 =
+          rw (← ap (λ register. register it.register) shows.register ∙ it.has_words.1)
+            (supplied.follows.are_words registers it.register) in
+        quietly_so
+            (supplied.follows.executes_atomic build.host.image it.at (updates (slot_at build index)) i
+              pc it.next registers s it.has_code it.is shows tt)
+            λ ready makes has_image found small _.
+          let now = seen regions index below s ready has_image.0 found small in
+          let is_slot : effective it.place s ≡ (slot_at build index).start =
+            omega only (it.is_at, regions.has_slots.0) in
+          let allowed = may_lock regions index below s ready has_image.0 found small in
+          let value = slot_value build index found in
+          let finds = finds_value regions index below s ready has_image.0 found small in
+          let (may_run, steps) =
+            makes now.bytes (seen_bytes regions index below s ready has_image.0 found small)
+              (seen_image regions index below s ready has_image.0 found small has_image) tt
+              (rw is_slot (refl, allowed.0, omega only allowed.1)) in
+          (may_run,
+            λ after step.
+              let (result, gives, same_bytes, near) = steps after step in
+              -- What it finds is less than 2^64, so it is all of the slot's value.
+              let value_fits : value < 2 ^ 64 = slot_fits index found small in
+              let lands : (last : chip.Registers)
+                  → Shows chip last (destination i it.next now) (execute i it.next result now)
+                  → Done value (record { registers = last; bytes = s.bytes }) =
+                λ last shown.
+                  let fits : result < 2 ^ 64 =
+                    grind_qf only (supplied.follows.are_words last Rax,
+                      ap (λ register. register Rax) shown.register) in
+                  let is_found : result ≡ value = omega only (fits, rw is_slot at gives, finds) in
+                  rw is_found at (
+                    afterwards result it.next _ (it.after result) last
+                      (shows_with (set_flags (exchanged (eqb result 0)) (set_register Rax result s))
+                        shown (refl, refl, refl, rw (is_slot, it.has_words.0, finds, is_found)))) in
+              (ap (slot_value build index)
+                    (rw (is_slot, it.has_words.0, it.has_words.1, finds) at same_bytes)
+                  ∙ leaves_value regions index below s ready has_image.0 found small
+                      (cond (eqb value 0) new value) (grind_qf only (new_fits, value_fits)),
+                done_from value _ (quietly_so near lands)))
+      where
+        slot_fits : (index : ℕ) (found : ℕ → ℕ) → ((address : ℕ) → found address < 256)
+            → slot_value build index found < 2 ^ 64
+        slot_fits index found small =
+            rw (← load_is_long found (slot_at build index).start small)
+              (load-lt 8 (slot_at build index).start found)
+
+    mod _ {scratch : ℕ → Bool} {Then : Goal} (Done : Stubs.Condition build)
+        (done_from : (cpu : Cpu chip.Registers) → GetsNear chip build Done cpu → Done cpu)
+        (afterwards : (pc : ℕ) (s : Core) → Then pc s → At chip Done pc s) where
+      pub clears : (count from : ℕ)
+          → (from % 8 ≡ 0) × IsUserEnd (from + 8 * count)
+          → (pc : ℕ) (s : Core) → Clearing build.host.image scratch count from Then pc s
+          → At chip (Clears build scratch count from Done) pc s
+      clears zero _ _ pc s done registers shows = afterwards pc s done registers shows
+      clears (suc count) from fits _ _ runs registers shows = gets_nearer (
+          gets supplied.follows _ runs
+            (λ pc s it registers shows.
+              let i = StoreRelease Bits64 it.place it.register in
+              quietly_so
+                  (supplied.follows.executes_atomic build.host.image it.at (writes (range from 8)) i pc
+                    it.next registers s it.has_code it.is shows tt)
+                  λ _ makes has_image.
+                let (may_run, steps) =
+                  makes s.bytes has_image.0 has_image.1 (rw it.is_at fits.0)
+                    (rw it.is_at (refl, fits.0, omega only fits.1)) in
+                (may_run,
+                  λ after step.
+                    let (_, _, same_bytes, near) = steps after step in
+                    (λ address inside.
+                        ap (λ bytes. bytes address) (rw (it.is_at, it.has_zero) at same_bytes)
+                        ∙ stores_zeros 8 from s.bytes address inside,
+                      clears_from count (from + 8) Done done_from _ (quietly_so near λ last shown.
+                        clears count (from + 8) (omega only fits) it.next s it.after last
+                          (shows_with s shown (refl, refl, refl, refl))))))
+            registers shows)

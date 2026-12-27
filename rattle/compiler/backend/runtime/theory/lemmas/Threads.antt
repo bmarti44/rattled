@@ -1,247 +1,139 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: how `main` begins and finishes is shared by all targets.
+-- Changed by the Rattled project: how a thread begins and finishes is shared by all targets. This is what they ask of
+-- x86-64 Linux.
 
--- How a thread begins and finishes.
+-- What x86-64 Linux supplies for the routine that starts a thread, and how `main` begins.
 
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
-from Rattle.assembler.specs.Follows use AllPass, Chip, core_of
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.assembler.specs.Assembler use Is, Placement
+from Rattle.assembler.specs.Follows use AllPass, Allows, Chip, HasCode, Shows, core_of
 from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Lemmas.Runs use Runs
 from Rattle.assembler.specs.Loaded use Linked
-from Rattle.assembler.specs.Machine use Core, load
-from Rattle.assembler.types use R10, Rdi
+from Rattle.assembler.specs.Machine use
+    CanExecute, Core, access_of, destination, execute, immediate_word, set_register
+from Rattle.assembler.types use
+    Imm, JumpIf, Mov, Rax, Relative, instruction-Instruction as Instruction
 from Rattle.object.types use symbol-Symbol as Symbols
-from Rattle.runtime_theory.specs.Built use IsBuilt, locals_size
-from Rattle.runtime_theory.specs.Lemmas.Asking use IsWaiting, asks, asks_reading, gets, gets_reading
-from Rattle.runtime_theory.specs.Lemmas.Bridge use At, shows_itself
-from Rattle.runtime_theory.specs.Lemmas.Kernel use IsSystemCall, kernel_of
-from Rattle.runtime_theory.specs.Lemmas.Leaving use leaves
-from Rattle.runtime_theory.specs.Lemmas.Locking use at_exchange, defaults, leaves_by_jump
-use Rattle.runtime_theory.specs.Lemmas.MainThread as Shared
-from Rattle.runtime_theory.specs.Lemmas.Regions use IsFirstCall, Stack
-from Rattle.runtime_theory.specs.Lemmas.Requests use Goal
-from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, symbol_is_low
-from Rattle.runtime_theory.specs.Lemmas.Spawn use
-    ChildBegins, ChildEnds, Exits, IsChildsCall, IsOffer, has_default_size, unmap_words
-from Rattle.runtime_theory.specs.Lemmas.Start use MainEnds
-from Rattle.runtime_theory.specs.Lemmas.Words use write_pointer
-from Rattle.runtime_theory.specs.Linux use Means, to_unmap
+from Rattle.runtime.specs.Kernel use StartsThread
+from Rattle.runtime_routines.specs.Lemmas.Bridge use AreBytes
+from Rattle.runtime_routines.specs.Lemmas.MainThread use IsUsable, MainEnds, main_begins as begins, stack_of
+from Rattle.runtime_routines.specs.Lemmas.Regions use IsFirstCall
+from Rattle.runtime_routines.specs.Lemmas.Swapping use shows_with
+from Rattle.runtime_routines.specs.Threads use HasStarts, HasThreads, IsAside
+from Rattle.runtime_theory.specs.Built use IsBuilt
+from Rattle.runtime_theory.specs.Lemmas.Kernel use IsSystemCall, gets_to_call, kernel_of, regions_by
+from Rattle.runtime_theory.specs.Linux use Names, to_clone, to_end_thread, to_map_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Operations use call
-from RattleFunction.Processor use Cpu, Routine, in_cache
-from RattleFunction.Proofs.Blocks use by_test
-from RattleIntegers.Integer use ℤ
-from RattleLanguage.Bytes use Range, end_of, range
+from RattleFunction.Processor use Cpu, Rights, plain
+from RattleLanguage.Bytes use range
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use FunctionId, Ty, u8
 from RattleLanguage.Types use scalar
-from RattleLanguage.Value use Callee, Pointer, ptr, to_function, unit
-from RattleThreads.Build use ArePages, Build, Region, pages_under, region_in
-from RattleThreads.Kernel use unmaps
-from RattleThreads.Stubs use
-    Begins, Condition, Finishes, HasImage, IsAtLock, IsPublicIn, Knowledge, Leaves, Offers,
-    UnmapsOwn, stack_below
-from native.List use get_or
-from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from RattleThreads.Build use Build, Region
+from RattleThreads.Stubs use Begins, Knowledge, Leaves, has_left, leaves_next
+from std.Bool use Bool, false
 from std.List use [], ◌∷◌
-from std.Logic use inl, inr
 from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, subst⁻¹, ◌∙◌, ◌≡◌
 
 mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     {build : Build (processor_of chip (abi_for chip interface))}
     (built : IsBuilt chip interface linked build) where
-  abbrev pub stack_of : Region → Stack
-  stack_of = Shared.stack_of chip interface linked build
+  mod _ (at : Placement) {from to : ℕ} (registers : chip.Registers) (s : Core)
+      (has_code : HasCode build.host.image at.image) (shows : Shows chip registers from s) where
+    abbrev rights : Rights
+    rights = plain (λ address. is_some (build.host.image.bytes address)) λ _. false
 
-  abbrev pub IsUsable : Region → Type 0
-  IsUsable = Shared.IsUsable chip interface linked build
+    abbrev found : (bytes : ℕ → ℕ) → Core
+    found bytes = record s { bytes = bytes }
 
-  mod _ (pages : Range) (are_pages : ArePages build pages) where
-    pub stack_fits :
-        IsUsable (region_in build pages)
-        × (end_of (region_in build pages).stack + locals_size linked ≡ pages.size + pages.start)
-    stack_fits = omega only (are_pages, built.has_locals, built.least_region_size)
+    -- One step of the thread, whatever is in memory.
+    steps_aside : (i : Instruction)
+        → Is i at from to
+        → ((bytes : ℕ → ℕ) → CanExecute i to (found bytes))
+        → ((bytes : ℕ → ℕ) → Allows rights (access_of i (found bytes)))
+        → ((bytes : ℕ → ℕ) (last : chip.Registers) (result : ℕ)
+            → Shows chip last (destination i to (found bytes)) (execute i to result (found bytes))
+            → Leaves build last)
+        → Leaves build registers
+    steps_aside i is can allowed next =
+        let runs = λ (bytes : ℕ → ℕ) (are_bytes : AreBytes bytes).
+          built.takes_one_step build.host.image at rights i from to registers (found bytes) has_code is
+            (shows_with (found bytes) shows (refl, refl, refl, refl)) are_bytes built.has_bytes
+            (can bytes) (allowed bytes) tt in
+        leaves_next (built.is_linux.is_not_run rights _ (runs (λ _. 0) λ _. omega).0)
+          (λ bytes has_image. (runs bytes has_image.0).0)
+          λ bytes after has_image step.
+            let (result, _, shown, _) = (runs bytes has_image.0).1 after step in
+            next bytes after.registers result shown
 
-    pub unmaps_region : (size : ℕ)
-        → size ≡ pages.size
-        → Means
-            (unmap_words build.host.image linked
-              (defaults built)
-              (stack_of (region_in build pages)))
-            (unmaps (range pages.start size))
-    unmaps_region size is_size =
-        let same : end_of (region_in build pages).stack + locals_size linked - pages.start ≡ size =
-          omega only (stack_fits, is_size) in
-        rw same (to_unmap are_pages.0 (omega only (stack_fits, is_size)))
+    pub passes_by : (i : Instruction)
+        → Is i at from to
+        → IsAside i
+        → CanExecute i to s
+        → ((last : chip.Registers) (result : ℕ)
+            → Shows chip last (destination i to s) (execute i to result s)
+            → Leaves build last)
+        → Leaves build registers
+    passes_by (Mov r (Imm n)) is _ _ next =
+        steps_aside (Mov r (Imm n)) is (λ _. tt) (λ _. tt) λ _ last result shown.
+          next last result
+            (shows_with (set_register r (immediate_word n) s) shown (refl, refl, refl, refl))
+    passes_by (Relative (JumpIf c) distance) is _ can next =
+        steps_aside (Relative (JumpIf c) distance) is (λ _. can) (λ _. tt) λ _ last result shown.
+          next last result (shows_with s shown (refl, refl, refl, refl))
+    passes_by _ _ never _ _ = absurd never
 
-  mod _ (pages : Range) (are_pages : ArePages build pages) where
-    abbrev region : Region
-    region = region_in build pages
+  abbrev pub threads_by : HasThreads chip interface linked build (kernel_of built)
+  threads_by = record {
+    Starts = StartsThread;
+    gets_to_start = gets_to_call;
+    maps_stack = to_map_stack;
+    clones = λ above. to_clone (omega above);
+    forks = λ parent child pc _ _ it is_at forks.
+        let (is_next, is_zero, same) =
+          built.is_linux.forks parent child pc it.call is_at forks in
+        (is_next ∙ it.ends, is_zero, same);
+    passes = λ at i _ _ registers s has_code is aside can shows next.
+        passes_by at registers s has_code shows i is aside can next;
+    ends = λ at _ _ registers s has_code code shows.
+        passes_by at registers s has_code shows (Mov Rax (Imm _)) code.first tt tt λ last _ ready.
+          has_left (
+            built.is_linux.serves last _ [ 60 ] _
+              (record { at = at; has_code = has_code; next = _; is = code.rest })
+              ready.is_at (subst⁻¹ (Names [ 60 ]) ready.register refl) to_end_thread);
+  }
 
-    abbrev scratch : ℕ → Bool
-    scratch = stack_below build region (end_of region.stack)
-
-    then_leaves : (cpu : Cpu chip.Registers)
-        → IsWaiting chip (IsSystemCall build.host.image) scratch
-            (λ _ next _. Exits build.host.image next) cpu
-        → (result : ℤ) (after : chip.Registers)
-        → build.host.kernel.Resumes cpu.registers result after
-        → Leaves build after
-    then_leaves cpu waiting result after resumes =
-        leaves built (waiting.request.after 0 waiting.s omega λ _ _. refl) after
-          ((built.is_linux.resumes cpu.registers after waiting.pc result waiting.request.call.call
-              waiting.shows.is_at resumes).0
-            ∙ waiting.request.call.ends)
-
-    means_unmap :
-        Means
-          (unmap_words build.host.image linked (defaults built) (stack_of region))
-          (unmaps (pages_under build region))
-    means_unmap =
-        unmaps_region pages are_pages _
-          (omega only ((stack_fits pages are_pages).1, built.has_locals.0))
-
-    offers : {IfFull : Goal} (index : ℕ) (Else : Condition build)
-        → index < 2
-        → ((pc : ℕ) (s : Core) → IfFull pc s → At chip Else pc s)
-        → (pc : ℕ) (s : Core)
-        → IsOffer build.host.image linked
-            (defaults built)
-            (112 + 8 * index)
-            (stack_of region)
-            IfFull pc s
-        → At chip
-            (IsAtLock build index λ found left cpu.
-              (found ≡ 0 → (left ≡ region.stack.start) × Leaves build cpu.registers)
-              × (¬ (found ≡ 0) → (left ≡ found) × Else cpu))
-            pc s
-    offers index Else below if_full _ _ it registers shows has_image found small fits =
-        let runs =
-          at_exchange built index
-            (λ old cpu. (old ≡ 0 → Leaves build cpu.registers) × (¬ (old ≡ 0) → Else cpu)) below it
-            (λ _ next last after later shown.
-              (λ is_empty. leaves_by_jump built (after.0 is_empty) later shown,
-                λ is_full. if_full next last (after.1 is_full) later shown))
-            registers shows has_image found small fits in
-        (runs.0,
-          λ after step.
-            let (is_left, done) = runs.1 after step in
-            (λ is_empty. (grind_qf only (is_left, is_empty), done.0 is_empty),
-              λ is_full. (grind_qf only (is_left, is_full), done.1 is_full)))
-
-    child_ends : (pc : ℕ) (s : Core) (may_offer : Bool)
-        → has_default_size build.host.image linked (defaults built) (stack_of region) ≡ may_offer
-        → ChildEnds build.host.image linked (defaults built) (stack_of region) pc s
-        → At chip (Finishes build 1 region unit) pc s
-    child_ends _ s false differs ends registers shows = inl (
-        asks_reading built.follows (kernel_of built)
-            (λ address. scratch address || (defaults built).constant address) _
-          (λ _ wanted. grind_qf only wanted)
-          (λ has_image. ends scratch false differs (built.has_default_size.1 s.bytes has_image))
-          means_unmap then_leaves registers shows)
-    child_ends pc s true same ends registers shows =
-        let size : region.stack.size + build.locals_size ≡ build.region_size 0 =
-          grind_qf only (same, built.has_locals.0) in
-        inr (ap (range pages.start) size,
-          gets_reading built.follows
-              (λ address. scratch address || (defaults built).constant address)
-            scratch (λ _. false) _ _ pc s (λ _ wanted. grind_qf only wanted)
-            (λ has_image. ends scratch true same (built.has_default_size.1 s.bytes has_image))
-            (λ next last _.
-              offers 0 (Offers build region 1 (UnmapsOwn build region)) omega
-                (λ _ _ runs. gets built.follows _ runs (
-                  offers 1 (UnmapsOwn build region) omega
-                    λ _ _ unmapping. asks built.follows (kernel_of built) _ unmapping means_unmap
-                        then_leaves))
-                next last)
-            registers shows)
-
-  pub child_begins : (n : ℕ) (pages : Range)
-      → ArePages build pages
-      → (known : Knowledge build) (callee : Callee) (origin : ℕ) (argument : Pointer)
-        (first : Cpu chip.Registers)
-      → IsPublicIn build known (to_function origin callee)
-      → IsPublicIn build known argument.provenance
-      → ChildBegins build.host.image linked
-          (defaults built)
-          (stack_of (region_in build pages))
-          origin argument.address
-          (chip.program_counter first.registers)
-          (core_of chip first)
-      → Begins build
-          (suc n)
-          (region_in build pages)
-          known
-          (call callee [ ptr argument ] (scalar Ty.unit))
-          first
-  child_begins n pages are_pages known callee origin argument first is_function is_public begins
-        is_reachable holds_tables =
-      let region = region_in build pages in
-      let (usable, is_whole) = stack_fits pages are_pages in
-      let scratch = stack_below build region (stack_of region).top in
-      let in_tables = λ (address : ℕ).
-        in_cache build.host.image address
-        && ((abi_for chip interface).cache build.source.program build.host.image).is_fixed
-            known.tables address in
-      let readable =
-        λ (address : ℕ). is_some (build.host.image.bytes address) || in_tables address in
-      let thunk = load 8 (origin - 8) first.bytes in
-      let descriptor = λ (has_image : HasImage build first.bytes).
-        built.has_descriptors region known first.bytes origin callee is_reachable holds_tables
-          has_image is_function in
-      gets_reading built.follows readable scratch in_tables _
-        (IsChildsCall build.host.image linked (defaults built) (stack_of region) origin
-          argument.address thunk)
-        _ (core_of chip first) (λ _ wanted. grind_qf only wanted)
-        (λ has_image.
-          let it = descriptor has_image in
-          begins readable scratch (it.has_room, it.is_readable)
-            (Shared.may_push chip interface linked build region usable)
-            (rw it.has_code (symbol_is_low linked it.symbol)))
-        (λ _ last has_image (is_call, has_argument, has_descriptor) registers shows.
-          let now = Shared.same_call shows is_call in
-          let in_rdi : chip.register registers Rdi ≡ argument.address =
-            rw shows.register has_argument in
-          let in_r10 : chip.register registers R10 ≡ origin = rw shows.register has_descriptor in
-          let it = descriptor has_image in
-          (suc it.way,
-            ((built.entry (Routine.function callee (scalar Ty.unit) (suc it.way)) it.has_symbol
-                ∙ ap some (sym (now.is_at ∙ it.has_code)),
-              Shared.is_start chip interface linked build region usable
-                built.thread_pointer_offset _ _ _ _ callee [ ptr argument ] (scalar Ty.unit) now
-                refl
-                (by_test interface.returns_by_size (λ is. rw is) λ is. rw is)
-                (write_pointer (Shared.Described chip interface linked build known) known.memory
-                    _ built.is_for_x86 argument _ (built.follows.are_words registers Rdi) is_public
-                    in_rdi,
-                  tt)
-                (rw in_r10 it.is_in_cache)),
-            λ _ _ final returned.
-              child_ends pages are_pages _ (core_of chip final) _ refl
-                (rw (← returned.is_back.0) at (
-                  now.afterwards (core_of chip final)
-                    (ap (λ saved. get_or saved 0 0) returned.keeps_registers, returned.is_back.1)))
-                final.registers (shows_itself built.follows final))))
-        first.registers (shows_itself built.follows first)
+  abbrev pub starts_by : HasStarts chip interface linked build (regions_by built)
+  starts_by = record {
+    locals = (built.has_locals.0, omega only built.has_locals.2);
+    has_align = built.has_align;
+    least_region_size = built.least_region_size;
+    region_size = built.region_size;
+    thread_pointer_offset = built.thread_pointer_offset;
+    has_descriptors = built.has_descriptors;
+  }
 
   pub main_begins :
       (way : ℕ) (id : FunctionId) (entry : Symbols) (known : Knowledge build)
       (first : Cpu chip.Registers) (region : Region)
       → interface.way_in (record { id = id; generic_args = [] }) way ≡ some entry
-      → IsUsable region
+      → IsUsable chip interface linked build region
       → ((readable writable : ℕ → Bool)
-          → AllPass writable (range ((stack_of region).top - 8) 8)
+          → AllPass writable (range ((stack_of chip interface linked build region).top - 8) 8)
           → Runs build.host.image readable writable
               (IsFirstCall linked
-                (stack_of region)
+                (stack_of chip interface linked build region)
                 (linked.address entry)
-                (MainEnds build.host.image))
+                (MainEnds build.host.image (IsSystemCall build.host.image)))
               (chip.program_counter first.registers)
               (core_of chip first))
       → Begins build 0 region known
           (call (record { id = id; generic_args = [] }) [] (scalar (Ty.int u8)))
           first
   main_begins =
-      Shared.main_begins chip interface linked build built.follows (kernel_of built)
+      begins chip interface linked build built.follows (kernel_of built)
         built.is_for_x86 built.thread_pointer_offset (λ routine _. built.entry routine)

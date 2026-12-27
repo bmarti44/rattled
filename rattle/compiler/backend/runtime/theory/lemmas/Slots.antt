@@ -1,7 +1,0 @@
--- Copyright 2026 Anthropic PBC
--- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what it had is in `runtime_routines`, for all targets.
-
--- The files here still find it under this name.
-
-pub from Rattle.runtime_routines.specs.Lemmas.Slots use Clearing, IsExchange

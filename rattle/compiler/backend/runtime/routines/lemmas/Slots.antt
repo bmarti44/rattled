@@ -75,7 +75,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {scratch : ℕ 
         → (s.register Rdi ≡ from)
           × (s.register R9 ≡ from + 8 * suc count)
           × (s.register Rax ≡ 0)
-          × (s.register R9 < 2 ^ 48)
+          × (s.register R9 < 2 ^ 49)
         → IsClearing site.image from
             (Clearing site.image scratch count (from + 8) (Runs site.image scratch scratch Then))
             (label_address site.at next)
@@ -125,7 +125,7 @@ mod _ (site : Site) (has_locals : 0 < locals_size site.at.image) {scratch : ℕ 
     pub clears_locals : (count from : ℕ)
         → (8 * suc count ≡ locals_size site.at.image)
           × (from + locals_size site.at.image ≡ first.register R8 + first.register Rsi)
-          × (first.register R8 + first.register Rsi < 2 ^ 48)
+          × (first.register R8 + first.register Rsi < 2 ^ 49)
         → Performs
             (task_of site scratch (
               IsClearing site.image from (
