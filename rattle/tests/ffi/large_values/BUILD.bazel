@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: GCC has this option only for x86-64.
+# Changed by the Rattled project: GCC has this option only for x86-64. Nothing else runs beside the test on a machine of 16 GB.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//tests:defs.bzl", "program_test")
@@ -21,6 +21,9 @@ program_test(
     interpret = False,
     proved = False,
     status = 42,
-    tags = ["manual"],
+    tags = [
+        "manual",
+        "resources:memory:22000",
+    ],
     ulimits = ["-s unlimited"],
 )
