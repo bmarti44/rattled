@@ -8,6 +8,9 @@ ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as sta
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from RattleLemmas.Tests use IsTrue };
 
+/// Whether a proved program that is built with `--baseline` takes this build. Here every proved program does.
+pub const IS_BASELINE: bool = true;
+
 /// The proof looks each of them up in the logic's table.
 const SERVED: &[&str] = &[
     "report",

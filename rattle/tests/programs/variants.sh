@@ -1166,6 +1166,17 @@ check_hello() {
 
     edit $source 'let text' 'std::lang::rust::native::thread::scope(|scope| drop(scope.defer(|| {}))); let text'
     proves hello 'deferring a closure'
+
+    if [ "$(uname -m)" = aarch64 ]; then
+        # The build that ARM64 Linux's theorem about a process is for.
+        verdict_options=(--baseline)
+        proves hello 'going without the optimizer'
+        grep -q 'this is no verdict' "$work/errors"
+
+        edit $source 'let text' 'drop(std::thread::spawn(|| {})); let text'
+        fails hello 'starting a thread there' "starts a thread, which a verdict for this target doesn't allow"
+        verdict_options=()
+    fi
 }
 
 # Each marked pointer would take the contract of an unmarked one.

@@ -8,6 +8,9 @@ ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as sta
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from RattleLemmas.Tests use IsTrue };
 
+/// Whether a proved program that is built with `--baseline` takes this build. Here the optimizing one is proved too.
+pub const IS_BASELINE: bool = false;
+
 pub(crate) fn is_served(name: &[u8]) -> bool
     ensures { IsTrue result → serves (name_of name.now) ≡ true }
 {

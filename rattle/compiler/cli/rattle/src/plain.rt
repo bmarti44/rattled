@@ -1,12 +1,24 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! The errors of a build that the crate `plain_executable` makes, which is a proved program's for a target whose loader
-//! needs another file than the linker's.
+//! When the crate `plain_executable` makes a proved program, and the errors of that build.
 
 use cli::arguments::{Arguments, Level};
 use cli::messages;
+use executable_file::IS_LINKERS;
+use plain_build::IS_BASELINE;
 use plain_executable::Refused;
+
+/// Whether this target has the build at all. x86-64 Linux doesn't, and as a constant this tells the proof there that it
+/// never runs.
+pub const IS_THERE: bool = !IS_LINKERS || IS_BASELINE;
+
+/// Always where the loader needs another file than the linker's. On ARM64 Linux only `--baseline` asks for it, since this
+/// build refuses every program that starts a thread.
+#[never_panics]
+pub fn is_due(arguments: &Arguments<'_>) -> bool {
+    !IS_LINKERS || (IS_BASELINE && matches!(arguments.level(), Level::Baseline))
+}
 
 /// Refuses what only an optimized build takes, before anything is proved. No level is the default, which means this
 /// build here. It has one try, and never goes on with less, so `--no-fallback` holds anyway.

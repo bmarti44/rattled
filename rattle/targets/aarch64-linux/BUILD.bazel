@@ -5,13 +5,13 @@ load("//bazel:antt.bzl", "antt_library")
 
 # The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, `expand` and
 # `prover`. Each run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of
-# //targets/cpu/arm64. `plain_build` is here for its own files. `lanes`, `pruned` and `pruning`, which it calls, are left
-# out on purpose: no compiler for ARM64 Linux uses it yet, so they come in with the theorem about a process there.
-# Eleven more rest on the crates here: those three, `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`,
-# `driver`, `cli` and `plain_executable`. They are proved only for x86-64, but for those three and the last two on macOS,
-# since a compiler that runs on ARM64 is built without proofs. `flat` has files of its own too, but its proof needs what a
-# build ensures of a whole process, and ARM64 has no such statement yet. The same goes for `specializing`, `objects`,
-# `beside`, `assembled`, `backend` and `rattle`: they rest on `flat` or on that.
+# //targets/cpu/arm64. The theorem about a process is in `program`, whose test proves every crate below it, such as `lanes`,
+# `pruned` and `pruning`. `plain_executable` isn't below the theorem, but makes the file that it is about.
+# Seven more rest on the crates here: `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`, `driver` and `cli`.
+# They are proved only for x86-64, but for `cli` on macOS, since a compiler that runs on ARM64 is built without proofs.
+# `flat` has files of its own too, but its proof needs what an optimizing build ensures of a whole process, and ARM64 has
+# no such statement. The same goes for `specializing`, `objects`, `beside`, `assembled`, `backend` and `rattle`: they rest
+# on `flat` or on that.
 test_suite(
     name = "proofs",
     tests = [
@@ -34,6 +34,7 @@ test_suite(
         "//compiler/backend/runtime/routines:runtime_routines_test",
         "//compiler/backend/runtime:runtime_test",
         "//compiler/backend/x86/assembler:assembler_test",
+        "//compiler/cli/plain:plain_executable_test",
         "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
         "//targets/aarch64-linux/answers:linux_answers_test",

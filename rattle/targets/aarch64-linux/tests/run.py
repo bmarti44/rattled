@@ -12,8 +12,8 @@ GROUP is one of these:
               What proves the compiler isn't here.
   variants    the longest of those others, alone. Each part takes some of its programs
 
-No program gets a verdict for ARM64. So the programs are built as if none asked for one, which saves days of proofs. It
-changes the rules in this checkout for that. Once Phase 8 gives programs for ARM64 a verdict, that goes.
+No program gets a verdict for ARM64. So all but a few programs are built as if none asked for one, which saves days of
+proofs. It changes the rules in this checkout for that. Once Phase 8 gives programs for ARM64 a verdict, that goes.
 
 ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
 
@@ -37,8 +37,14 @@ ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
 # What these prove is what they test. For the others Bazel would prove much that they don't.
 PROOFS = ("_theorem_test", "_checked_test", "_proves_test", "_verdict_test")
-# This compares a program that `rattle verdict` makes with Bazel's, so Bazel has to make it so too.
-AS_PROVED = "//tests/release:run_test"
+# The first compares a program that `rattle verdict` makes with Bazel's, so Bazel has to make it so too. The others are
+# programs of the build that the theorem about a process is for.
+AS_PROVED = (
+    "//tests/release:run_test",
+    "//tests/programs/cat:cat.baseline_test",
+    "//tests/programs/head:head.baseline_test",
+    "//tests/programs/inputs/variable:variable.baseline_test",
+)
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
 TIMES = 200
@@ -61,7 +67,7 @@ def missing():
 
 
 def runs_program(rule):
-    if rule["name"] == AS_PROVED:
+    if rule["name"] in AS_PROVED:
         return False
     return rule["ruleClass"] in ("_run_test", "_crate_test", "interpreter_test") or "runs_program" in value(rule, "tags")
 

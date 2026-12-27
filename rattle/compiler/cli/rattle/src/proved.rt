@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a target may need another file than the linker's, which `plain_executable` makes.
+// Changed by the Rattled project: a target may need another file than the linker's, or prove only the plain build. Then
+// `plain_executable` makes the program.
 
 //! Makes a proved program's executable. [`executable`] ensures that its bytes are built from the
 //! verdict's crates, and [`write_built`] writes only such bytes. Two things are trusted: that what antt
@@ -20,7 +21,6 @@ use backend::{Built, Config, Program, Retry};
 use cli::arguments::Arguments;
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
-use executable_file::IS_LINKERS;
 use object::Rope;
 use pool::Pool;
 use prover::Verdict;
@@ -37,7 +37,7 @@ pub fn write_executable(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<(), String> {
-    if !IS_LINKERS {
+    if plain::IS_THERE && plain::is_due(arguments) {
         let bytes = plain_executable::executable(arguments.output, verdict, config, pool)
             .map_err(|refused| plain::explained(arguments, &refused))?;
         ids.with_own()?;

@@ -4,8 +4,8 @@
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
-# Only `rattle` uses it, and only on macOS. It is a crate of its own because `rattle` is proved for x86-64 Linux alone, and
-# this one for macOS too.
+# Only `rattle` uses it, for macOS and for ARM64 Linux. It is a crate of its own because `rattle` is proved for x86-64 Linux
+# alone, and this one for those two too.
 rattle_library(
     name = "plain_executable",
     proves_on_build = False,

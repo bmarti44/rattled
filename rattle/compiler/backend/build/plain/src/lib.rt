@@ -20,6 +20,7 @@ mod calls;
 mod served;
 
 use base::{ItemId, Name};
+pub use calls::IS_BASELINE;
 use codegen::{BuildError, NoBackend, Unit};
 use lanes::context;
 use limits::CompilationConfig;
