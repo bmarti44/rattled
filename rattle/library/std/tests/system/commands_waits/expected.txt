@@ -1,0 +1,37 @@
+ended before: Some(ExitStatus(unix_wait_status(1792)))
+again: Some(ExitStatus(unix_wait_status(1792))) Some(ExitStatus(unix_wait_status(1792))) ExitStatus(unix_wait_status(1792))
+ended before: Some(ExitStatus(unix_wait_status(0)))
+  "before, out\n", "err\n"
+the pipes are closed: true
+again: Some(ExitStatus(unix_wait_status(0)))
+  "before, out\n", "err\n"
+still runs: None
+it waited: true
+without waiting: None
+killed: Some(ExitStatus(unix_wait_status(9)))
+cat: Some(ExitStatus(unix_wait_status(0)))
+it returned at once: true
+at the limit: 300
+full: None
+read: Some(ExitStatus(unix_wait_status(0)))
+  300005, 200000
+just full: Some(ExitStatus(unix_wait_status(0)))
+read: Some(ExitStatus(unix_wait_status(0)))
+  365541, 200000
+in slices: ExitStatus(unix_wait_status(768)), more than one: true
+  "1\n2\n3\n4\n5\n", "-1\n-2\n-3\n-4\n-5\n"
+yes: None
+it wrote: true
+killed: Some(ExitStatus(unix_wait_status(9)))
+one pipe is closed: None
+it goes on: Some(ExitStatus(unix_wait_status(0)))
+  "out\n", "end\n"
+the shell: Some(ExitStatus(unix_wait_status(0)))
+it returned at once: true
+  "from the shell\n", still open: true
+ended: ExitStatus(unix_wait_status(0))
+the shell: Some(ExitStatus(unix_wait_status(0)))
+it returned at once: true
+  true, still open: true
+ended: ExitStatus(unix_wait_status(0))
+many at once: 50

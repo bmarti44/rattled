@@ -698,7 +698,7 @@ allowances = [
   ("process::child::read_both", calls_named [ "close", "poll", "read" ]),
   ("process::child::read_rest", calls_named [ "close", "read" ]),
   ("process::child::read_some", calls_named [ "read" ]),
-  ("process::child::wait_for_either", calls_named [ "poll" ]),
+  ("process::child::wait_for_any", calls_named [ "poll" ]),
   ("process::child::wait_once", calls_named [ "waitpid" ]),
   ("process::command", allocations),
   ("process::command::impl-Command::output", calls_named [ "close", "fcntl_dupfd_cloexec", "fcntl_getpath", "fcntl_setfd", "fstatat", "openat", "pipe", "poll", "read", "start_process", "waitpid" ]),

@@ -184,7 +184,7 @@ pub from Rattle.std.crate.proofs.System.Io.Answers {𝓁} use io-decode
 pub from Rattle.std.crate.proofs.System.Io.Standard {𝓁} use
     io-shared_stream-ERROR-invariants, io-shared_stream-OUTPUT-invariants
 pub from Rattle.std.crate.proofs.System.Linux.Starting {𝓁} use
-    process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form,
+    process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form,
     process-starting-start_process-by_hand
 pub from Rattle.std.crate.proofs.System.Linux.Wrappers {𝓁} use
     os-macos-exit-by_hand, os-macos-read-by_hand, os-macos-read-io-by_hand, os-macos-write-by_hand,

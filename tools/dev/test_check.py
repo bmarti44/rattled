@@ -116,6 +116,16 @@ class PlantedFaults(unittest.TestCase):
         self.problem("no,no,,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
+    def test_call_that_arm64_lacks(self):
+        table = self.copy / "rattle/targets/aarch64-linux/runtime/src/kernel.rt"
+        table.write_text(re.sub(r'.*"ioctl_fionread".*\n', "", table.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertEqual(self.check(), "FAIL calls")
+
+    def test_calls_under_another_name(self):
+        lists = self.copy / "rattle/library/std/specs/Allows.antt"
+        lists.write_text(lists.read_text(encoding="utf-8").replace("calls_named", "only_calls"), encoding="utf-8")
+        self.assertEqual(self.check(), "FAIL generated, calls")
+
     def test_changed_with_no_notice(self):
         self.append("antt/lib/src/Algebra.antt", "-- x\n")
         self.assertEqual(self.check(), "FAIL notices")

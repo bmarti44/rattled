@@ -99,10 +99,10 @@ OWN_NAMES = {
     "TERMIOS_BYTES": "sizeof(struct termios)",
 }
 TYPES = {"u8": "unsigned char", "u16": "unsigned short", "i32": "int", "i64": "long", "usize": "unsigned long"}
-# These are std's own, and macOS never sees them, but for `NO_LIMIT` and `UNCHANGED`, which are -1, and `BACKLOG`, which
-# may be any number.
+# These are std's own, and macOS never sees them, but for `NOTHING`, `NO_LIMIT` and `UNCHANGED`, which are -1, and
+# `BACKLOG`, which may be any number.
 NOT_IN_C = {
-    *("AT_EMPTY_PATH", "BACKLOG", "NO_LIMIT", "SOCK_CLOEXEC", "UNCHANGED"),
+    *("AT_EMPTY_PATH", "BACKLOG", "NOTHING", "NO_LIMIT", "SOCK_CLOEXEC", "UNCHANGED"),
     *("DEFAULT_CAPACITY", "ROOM", "SMALL_CAPACITY", "STEP_BYTES", "TEXTS_CAPACITY", "USUAL_PATH_BYTES"),  # sizes
     *("BEING_WRITTEN", "EMPTY", "PENDING", "YIELDS_TO_A_WRITE"),  # in a shared stream
     *("ARGUMENTS", "ARGV", "ENVP", "PAST_POINTERS", "PAST_STRINGS", "VARIABLES"),  # in the program's arguments

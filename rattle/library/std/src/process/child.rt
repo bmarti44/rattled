@@ -8,6 +8,7 @@ use crate::os::fd::{AsRawFd, OwnedFd, checked};
 use crate::os::linux;
 use crate::process::command::Output;
 use crate::process::status::{Ending, ExitStatus};
+use crate::time::{Duration, Instant};
 use crate::vec::Vec;
 
 const P_PID: u32 = 1;
@@ -22,7 +23,13 @@ const CLD_DUMPED: u8 = 3;
 const SIGKILL: u8 = 9;
 
 const POLLIN: u8 = 1;
+/// Linux passes over an entry with this in place of a descriptor.
+const NOTHING: u32 = 0xffff_ffff;
 const NO_LIMIT: u32 = 0xffff_ffff;
+/// In milliseconds, about 24 days.
+const LONGEST_WAIT: u32 = 0x7fff_ffff;
+
+const FIONREAD: u32 = 0x541b;
 
 const INTERRUPTED: isize = -4;
 const NO_SUCH_PROCESS: isize = -3;
@@ -98,6 +105,79 @@ impl Child {
         self.collect(WEXITED | WNOHANG)
     }
 
+    /// Like `wait`, but `None` if the program still runs after `limit`. As in `wait`, this closes `stdin`.
+    ///
+    /// It reads nothing, and a program whose pipe is full waits until something does. `wait_reading` does both.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_timeout(&mut self, limit: Duration) -> io::Result<Option<ExitStatus>>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        if let Some(status) = self.ended {
+            return Ok(Some(status));
+        }
+        let (stdout, stderr) = (self.stdout.take(), self.stderr.take());
+        let answer = self.wait_reading(&mut Vec::new(), &mut Vec::new(), limit);
+        self.stdout = stdout;
+        self.stderr = stderr;
+        answer
+    }
+
+    /// Like `wait_timeout`, and meanwhile appends what comes out of the pipes in `self.stdout` and `self.stderr`.
+    /// After `None` or an error, what was read is there too, and a later call goes on.
+    ///
+    /// Once the program has ended, it reads what is in the pipes and returns, so `Some` means that all that the
+    /// program itself wrote is there. It doesn't wait for others that still have a pipe open, such as a program that
+    /// this one started. What they write later can be read from the pipe, which stays in `self`. A pipe that has come
+    /// to its end is closed, and `None` takes its place.
+    ///
+    /// Nothing else may read from a copy of these pipes meanwhile, or this may wait for longer. If another process traces
+    /// the program, as a debugger does, and doesn't let go of it when it ends, this asks again and again until the limit.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_reading(
+        &mut self,
+        stdout: &mut Vec<u8>,
+        stderr: &mut Vec<u8>,
+        limit: Duration
+    ) -> io::Result<Option<ExitStatus>>
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        self.stdin = None;
+        // A limit that no clock reaches is none.
+        let deadline = Instant::try_now()?.checked_add(limit);
+        while self.ended.is_none() {
+            let left = time_left(deadline)?;
+            let watched = [self.watched()?, number_of(&self.stdout), number_of(&self.stderr)];
+            let [has_ended, has_output, has_errors] = wait_for_any(watched, left)?;
+            if has_output {
+                read_or_close(&mut self.stdout, stdout)?;
+            }
+            if has_errors {
+                read_or_close(&mut self.stderr, stderr)?;
+            }
+            if has_ended {
+                self.collect(WEXITED | WNOHANG)?;
+            }
+            if left == 0 && self.ended.is_none() {
+                return Ok(None);
+            }
+        }
+        read_waiting(&mut self.stdout, stdout)?;
+        read_waiting(&mut self.stderr, stderr)?;
+        Ok(self.ended)
+    }
+
+    fn watched(&self) -> io::Result<u32> {
+        match &self.descriptor {
+            Some(descriptor) => Ok(descriptor.descriptor),
+            None => Err(Error::with_message(message!(Other, "Linux had no descriptor left to watch the child by"))),
+        }
+    }
+
     #[partial]
     #[never_panics]
     #[unconfined]
@@ -132,11 +212,7 @@ impl Child {
         let Some(descriptor) = &self.descriptor else {
             return Err(Error::with_message(message!(Other, "Linux has no descriptor left to kill the child by")));
         };
-        let descriptor = descriptor.descriptor;
-        if descriptor > 0x7fff_ffff {
-            return Err(Error::with_message(message!(InvalidData, "Linux gave a descriptor that is too large")));
-        }
-        let answer = linux::pidfd_send_signal_kill(descriptor, SIGKILL as u32, &DETAILS, 0);
+        let answer = linux::pidfd_send_signal_kill(in_31_bits(descriptor.descriptor)?, SIGKILL as u32, &DETAILS, 0);
         if answer != NO_SUCH_PROCESS {
             checked(answer)?;
         }
@@ -210,7 +286,8 @@ fn read_both(
     second_bytes: &mut Vec<u8>
 ) -> io::Result<()> {
     loop {
-        let (first_ready, second_ready) = wait_for_either(&first, &second)?;
+        let watched = [NOTHING, first.as_raw_fd().cast_unsigned(), second.as_raw_fd().cast_unsigned()];
+        let [_, first_ready, second_ready] = wait_for_any(watched, NO_LIMIT)?;
         if first_ready && !read_some(&first, first_bytes)? {
             return read_rest(second, second_bytes);
         }
@@ -248,18 +325,99 @@ fn read_some(pipe: &PipeReader, bytes: &mut Vec<u8>) -> io::Result<bool> {
     }
 }
 
-/// Which of the two has bytes or has ended. Neither, if a signal cut the wait.
+/// Which of these descriptors has bytes or has ended, or is a child that has. None, if the time is over or a signal cut
+/// the wait. The time is in milliseconds.
 #[partial]
 #[never_panics]
 #[unconfined]
-fn wait_for_either(first: &PipeReader, second: &PipeReader) -> io::Result<(bool, bool)> {
-    let [a, b, c, d] = first.as_raw_fd().to_le_bytes();
-    let [e, f, g, h] = second.as_raw_fd().to_le_bytes();
-    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
-    let answer = linux::poll(&mut entries, 2, NO_LIMIT);
+fn wait_for_any(watched: [u32; 3], limit: u32) -> io::Result<[bool; 3]> {
+    let [first, second, third] = watched;
+    let [a, b, c, d] = first.to_le_bytes();
+    let [e, f, g, h] = second.to_le_bytes();
+    let [i, j, k, l] = third.to_le_bytes();
+    let mut entries = [
+        a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0, i, j, k, l, POLLIN, 0, 0, 0,
+    ];
+    let answer = linux::poll(&mut entries, 3, limit);
     if answer == INTERRUPTED {
-        return Ok((false, false));
+        return Ok([false, false, false]);
     }
     checked(answer)?;
-    Ok((entries[6] != 0, entries[14] != 0))
+    Ok([entries[6] != 0, entries[14] != 0, entries[22] != 0])
+}
+
+/// In milliseconds, and rounded up, so that it is 0 only once the time is over.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn time_left(deadline: Option<Instant>) -> io::Result<u32> {
+    let Some(deadline) = deadline else {
+        return Ok(NO_LIMIT);
+    };
+    let left = deadline.saturating_duration_since(Instant::try_now()?);
+    Ok((left.as_nanos().saturating_add(999_999) / 1_000_000).min(LONGEST_WAIT as u128) as u32)
+}
+
+fn number_of(pipe: &Option<PipeReader>) -> u32 {
+    match pipe {
+        Some(pipe) => pipe.as_raw_fd().cast_unsigned(),
+        None => NOTHING,
+    }
+}
+
+/// Reads what is there, and closes the pipe if nothing will come any more.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_or_close(pipe: &mut Option<PipeReader>, bytes: &mut Vec<u8>) -> io::Result<()> {
+    let goes_on = match pipe {
+        Some(open) => read_some(open, bytes)?,
+        None => true,
+    };
+    if !goes_on {
+        *pipe = None;
+    }
+    Ok(())
+}
+
+/// Reads at least what is in the pipe now, and closes it if that was all. Somebody may still write to it, and without
+/// an end, so this can't wait for it to be empty.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_waiting(pipe: &mut Option<PipeReader>, bytes: &mut Vec<u8>) -> io::Result<()> {
+    let mut left = match pipe {
+        Some(open) => size_in(open)?,
+        None => 0,
+    };
+    while left > 0 && pipe.is_some() {
+        let before = bytes.len();
+        read_or_close(pipe, bytes)?;
+        left = left.saturating_sub(bytes.len().saturating_sub(before));
+    }
+    let [_, is_ready, _] = wait_for_any([NOTHING, number_of(pipe), NOTHING], 0)?;
+    if is_ready {
+        read_or_close(pipe, bytes)?;
+    }
+    Ok(())
+}
+
+/// How many bytes are in the pipe.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn size_in(pipe: &PipeReader) -> io::Result<usize> {
+    let mut size = [0; 4];
+    checked(linux::ioctl_fionread(in_31_bits(pipe.as_raw_fd().cast_unsigned())?, FIONREAD, &mut size))?;
+    Ok(u32::from_le_bytes(size) as usize)
+}
+
+/// Some calls take a descriptor only if it fits in 31 bits, as all of Linux's do.
+fn in_31_bits(descriptor: u32) -> io::Result<u32>
+    ensures { (number : ℕ) → result ≡ Ok number → number ≤ 0x7fff_ffff }
+{
+    if descriptor > 0x7fff_ffff {
+        return Err(Error::with_message(message!(InvalidData, "Linux gave a descriptor that is too large")));
+    }
+    Ok(descriptor)
 }

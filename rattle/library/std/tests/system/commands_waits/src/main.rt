@@ -1,0 +1,222 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Waits for programs with a time limit, and reads what they write meanwhile.
+
+use std::io;
+use std::os::linux;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Longer than any of these programs needs, and shorter than those that are meant to be stopped.
+const PLENTY: Duration = Duration::from_secs(60);
+
+const SHORT: Duration = Duration::from_millis(100);
+
+#[unconfined]
+fn main() -> io::Result<()> {
+    // What this program inherits itself isn't its children's.
+    let _ = linux::close_range_cloexec(3, u32::MAX, 4);
+    ended_before()?;
+    still_running()?;
+    just_at_the_limit()?;
+    more_than_a_pipe_holds()?;
+    in_slices()?;
+    without_an_end()?;
+    a_pipe_ends_early()?;
+    a_grandchild_holds_the_pipe()?;
+    a_grandchild_writes_without_an_end()?;
+    many_at_once()?;
+    Ok(())
+}
+
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(script);
+    command
+}
+
+#[unconfined]
+fn with_pipes(script: &str) -> io::Result<Child> {
+    shell(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+}
+
+#[unconfined]
+fn ended_before() -> io::Result<()> {
+    let mut child = shell("exit 7").spawn()?;
+    thread::sleep(Duration::from_millis(300));
+    println!("ended before: {:?}", child.wait_timeout(Duration::ZERO)?);
+    println!("again: {:?} {:?} {:?}", child.wait_timeout(Duration::ZERO)?, child.try_wait()?, child.wait()?);
+
+    let mut child = with_pipes("echo out; echo err >&2")?;
+    thread::sleep(Duration::from_millis(300));
+    let (mut stdout, mut stderr) = (b"before, ".to_vec(), Vec::new());
+    println!("ended before: {:?}", child.wait_reading(&mut stdout, &mut stderr, Duration::ZERO)?);
+    show(&stdout, &stderr);
+    println!("the pipes are closed: {}", child.stdout.is_none() && child.stderr.is_none());
+    println!("again: {:?}", child.wait_reading(&mut stdout, &mut stderr, Duration::ZERO)?);
+    show(&stdout, &stderr);
+    Ok(())
+}
+
+#[unconfined]
+fn show(stdout: &Vec<u8>, stderr: &Vec<u8>) {
+    println!("  {:?}, {:?}", String::from_utf8_lossy(stdout), String::from_utf8_lossy(stderr));
+}
+
+#[unconfined]
+fn still_running() -> io::Result<()> {
+    let mut child = Command::new("/bin/sleep").arg("300").spawn()?;
+    let start = Instant::now();
+    println!("still runs: {:?}", child.wait_timeout(SHORT)?);
+    println!("it waited: {}", start.elapsed() >= SHORT);
+    println!("without waiting: {:?}", child.wait_timeout(Duration::ZERO)?);
+    child.kill()?;
+    // No clock reaches this limit.
+    println!("killed: {:?}", child.wait_timeout(Duration::MAX)?);
+
+    // It ends once its input does, and the wait closes that.
+    let mut cat = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
+    println!("cat: {:?}", cat.wait_timeout(PLENTY)?);
+    println!("it returned at once: {}", start.elapsed() < PLENTY);
+    Ok(())
+}
+
+/// The end and the limit come at about the same time, so either may be first. No child may be lost.
+#[unconfined]
+fn just_at_the_limit() -> io::Result<()> {
+    let mut well = 0_u32;
+    for round in 0..300 {
+        let mut child = Command::new("/bin/sleep").arg("0.01").spawn()?;
+        let limit = Duration::from_micros(10_000 + round % 30 * 100);
+        let status = match child.wait_timeout(limit)? {
+            Some(status) => status,
+            None => child.wait()?,
+        };
+        if status.success() {
+            well = well.wrapping_add(1);
+        }
+    }
+    println!("at the limit: {well}");
+    Ok(())
+}
+
+#[unconfined]
+fn more_than_a_pipe_holds() -> io::Result<()> {
+    let script = "head -c 300000 /dev/zero; head -c 200000 /dev/zero >&2; head -c 5 /dev/zero";
+    let mut child = with_pipes(script)?;
+    // Nobody reads, so the program waits.
+    println!("full: {:?}", child.wait_timeout(Duration::from_millis(500))?);
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    println!("read: {:?}", child.wait_reading(&mut stdout, &mut stderr, PLENTY)?);
+    println!("  {}, {}", stdout.len(), stderr.len());
+
+    // It ends with a full pipe.
+    let mut child = with_pipes("head -c 65536 /dev/zero")?;
+    println!("just full: {:?}", child.wait_timeout(PLENTY)?);
+    println!("read: {:?}", child.wait_reading(&mut stdout, &mut stderr, Duration::ZERO)?);
+    println!("  {}, {}", stdout.len(), stderr.len());
+    Ok(())
+}
+
+/// What was read stays, however often the time is over.
+#[unconfined]
+fn in_slices() -> io::Result<()> {
+    let mut child = with_pipes("for i in 1 2 3 4 5; do echo $i; echo -$i >&2; sleep 0.1; done; exit 3")?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut slices = 0_u32;
+    let status = loop {
+        match child.wait_reading(&mut stdout, &mut stderr, Duration::from_millis(20))? {
+            Some(status) => break status,
+            None => slices = slices.wrapping_add(1),
+        }
+    };
+    println!("in slices: {status:?}, more than one: {}", slices > 1);
+    show(&stdout, &stderr);
+    Ok(())
+}
+
+#[unconfined]
+fn without_an_end() -> io::Result<()> {
+    let mut yes = Command::new("/usr/bin/yes").stdout(Stdio::piped()).spawn()?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    println!("yes: {:?}", yes.wait_reading(&mut stdout, &mut stderr, SHORT)?);
+    println!("it wrote: {}", stdout.starts_with(b"y\ny\n"));
+    yes.kill()?;
+    println!("killed: {:?}", yes.wait_reading(&mut stdout, &mut stderr, PLENTY)?);
+    Ok(())
+}
+
+/// The program closes one pipe and goes on. That pipe is closed here too, and the other is still read.
+#[unconfined]
+fn a_pipe_ends_early() -> io::Result<()> {
+    let mut child = with_pipes("echo out; exec >&-; sleep 2; echo end >&2")?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    while child.stdout.is_some() {
+        if child.wait_reading(&mut stdout, &mut stderr, Duration::from_millis(10))?.is_some() {
+            println!("it ended first");
+            break;
+        }
+    }
+    println!("one pipe is closed: {:?}", child.try_wait()?);
+    println!("it goes on: {:?}", child.wait_reading(&mut stdout, &mut stderr, PLENTY)?);
+    show(&stdout, &stderr);
+    Ok(())
+}
+
+/// The shell ends at once, and `sleep` keeps the pipe open. What the shell wrote is there, and the pipe is too.
+#[unconfined]
+fn a_grandchild_holds_the_pipe() -> io::Result<()> {
+    let mut child = with_pipes("sleep 300 & echo $! >&2; echo from the shell")?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    println!("the shell: {:?}", child.wait_reading(&mut stdout, &mut stderr, PLENTY)?);
+    println!("it returned at once: {}", start.elapsed() < PLENTY);
+    println!("  {:?}, still open: {}", String::from_utf8_lossy(&stdout), child.stdout.is_some());
+    end_it(&stderr)
+}
+
+#[unconfined]
+fn a_grandchild_writes_without_an_end() -> io::Result<()> {
+    let mut child = with_pipes("echo from the shell; yes & echo $! >&2; sleep 0.2")?;
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    println!("the shell: {:?}", child.wait_reading(&mut stdout, &mut stderr, PLENTY)?);
+    println!("it returned at once: {}", start.elapsed() < PLENTY);
+    println!("  {}, still open: {}", stdout.starts_with(b"from the shell\ny\n"), child.stdout.is_some());
+    end_it(&stderr)
+}
+
+/// Kills the program whose number a shell printed.
+#[unconfined]
+fn end_it(number: &Vec<u8>) -> io::Result<()> {
+    let number = String::from_utf8_lossy(number);
+    println!("ended: {:?}", Command::new("/bin/kill").arg("-KILL").arg(number.trim()).status()?);
+    Ok(())
+}
+
+/// One thread looks after all of them, a moment each in turn.
+#[unconfined]
+fn many_at_once() -> io::Result<()> {
+    let mut running = Vec::new();
+    for _ in 0..50 {
+        running.push((with_pipes("head -c 100000 /dev/zero; sleep 0.2; echo end >&2")?, Vec::new(), Vec::new()));
+    }
+    let mut well = 0_u32;
+    while !running.is_empty() {
+        let mut others = Vec::new();
+        for (mut child, mut stdout, mut stderr) in running {
+            match child.wait_reading(&mut stdout, &mut stderr, Duration::from_millis(1))? {
+                Some(status) if status.success() && stdout.len() == 100000 && stderr == b"end\n" => {
+                    well = well.wrapping_add(1);
+                }
+                Some(status) => println!("wrong: {status:?}, {}, {stderr:?}", stdout.len()),
+                None => others.push((child, stdout, stderr)),
+            }
+        }
+        running = others;
+    }
+    println!("many at once: {well}");
+    Ok(())
+}

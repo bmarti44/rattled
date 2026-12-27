@@ -8,6 +8,7 @@ use crate::os::fd::{AsRawFd, checked};
 use crate::os::macos;
 use crate::process::command::Output;
 use crate::process::status::{Ending, ExitStatus};
+use crate::time::Duration;
 use crate::vec::Vec;
 
 const WNOHANG: u32 = 1;
@@ -15,6 +16,8 @@ const WNOHANG: u32 = 1;
 const SIGKILL: u32 = 9;
 
 const POLLIN: u8 = 1;
+/// macOS passes over an entry with this in place of a descriptor.
+const NOTHING: u32 = 0xffff_ffff;
 const NO_LIMIT: u32 = 0xffff_ffff;
 
 const INTERRUPTED: isize = -4;
@@ -83,6 +86,35 @@ impl Child {
         ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
     {
         self.collect(WNOHANG)
+    }
+
+    /// On macOS this gives an error of the kind `Unsupported`, unless a wait already told how the program ended.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_timeout(&mut self, _limit: Duration) -> io::Result<Option<ExitStatus>>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        if let Some(status) = self.ended {
+            return Ok(Some(status));
+        }
+        Err(no_limited_wait())
+    }
+
+    /// On macOS this gives an error of the kind `Unsupported`, and reads nothing. `wait_with_output` reads both pipes.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_reading(
+        &mut self,
+        _stdout: &mut Vec<u8>,
+        _stderr: &mut Vec<u8>,
+        _limit: Duration
+    ) -> io::Result<Option<ExitStatus>>
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        Err(no_limited_wait())
     }
 
     #[partial]
@@ -157,6 +189,10 @@ impl Child {
     }
 }
 
+fn no_limited_wait() -> Error {
+    Error::with_message(message!(Unsupported, "a wait for a program can't have a limit on macOS yet"))
+}
+
 /// `None` if the child still runs, which it can only with `WNOHANG`, or if it has stopped.
 #[partial]
 #[never_panics]
@@ -202,7 +238,8 @@ fn read_both(
     second_bytes: &mut Vec<u8>
 ) -> io::Result<()> {
     loop {
-        let (first_ready, second_ready) = wait_for_either(&first, &second)?;
+        let watched = [NOTHING, first.as_raw_fd().cast_unsigned(), second.as_raw_fd().cast_unsigned()];
+        let [_, first_ready, second_ready] = wait_for_any(watched, NO_LIMIT)?;
         if first_ready && !read_some(&first, first_bytes)? {
             return read_rest(second, second_bytes);
         }
@@ -240,18 +277,23 @@ fn read_some(pipe: &PipeReader, bytes: &mut Vec<u8>) -> io::Result<bool> {
     }
 }
 
-/// Which of the two has bytes or has ended. Neither, if a signal cut the wait.
+/// Which of these descriptors has bytes or has ended. None, if the time is over or a signal cut the wait. The time is in
+/// milliseconds.
 #[partial]
 #[never_panics]
 #[unconfined]
-fn wait_for_either(first: &PipeReader, second: &PipeReader) -> io::Result<(bool, bool)> {
-    let [a, b, c, d] = first.as_raw_fd().to_le_bytes();
-    let [e, f, g, h] = second.as_raw_fd().to_le_bytes();
-    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
-    let answer = macos::poll(&mut entries, 2, NO_LIMIT);
+fn wait_for_any(watched: [u32; 3], limit: u32) -> io::Result<[bool; 3]> {
+    let [first, second, third] = watched;
+    let [a, b, c, d] = first.to_le_bytes();
+    let [e, f, g, h] = second.to_le_bytes();
+    let [i, j, k, l] = third.to_le_bytes();
+    let mut entries = [
+        a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0, i, j, k, l, POLLIN, 0, 0, 0,
+    ];
+    let answer = macos::poll(&mut entries, 3, limit);
     if answer == INTERRUPTED {
-        return Ok((false, false));
+        return Ok([false, false, false]);
     }
     checked(answer)?;
-    Ok((entries[6] != 0, entries[14] != 0))
+    Ok([entries[6] != 0, entries[14] != 0, entries[22] != 0])
 }

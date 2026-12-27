@@ -63,6 +63,7 @@ const SAME: &[(&str, u16)] = &[
     ("setxattrat", 463),
     ("fcntl_dupfd_cloexec", 25),
     ("ioctl_tcgets", 29),
+    ("ioctl_fionread", 29),
     ("ioctl_fionbio", 29),
     ("ioctl_tiocoutq", 29),
     ("rt_sigprocmask_block", 135),

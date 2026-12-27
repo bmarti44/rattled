@@ -238,7 +238,18 @@ def generated(tree):
     return tree.run(command) if same else []
 
 
-RULES = [python, shell, rust, workflows, root, links, problems, notices, merged, owner, short, private, quiet, generated]
+def calls(tree):
+    """ARM64's compiler refuses a program whose call has no entry there, and only a run on such a machine would show it."""
+    lists, table = "rattle/library/std/specs/Allows.antt", "rattle/targets/aarch64-linux/runtime/src/kernel.rt"
+    names = set(re.findall(r'"(\w+)"', " ".join(re.findall(r"\bcalls_named \[([^\]]*)\]", tree.read(lists)))))
+    if not names:
+        return [f"{lists}: no call is found in it. Does `calls_named [` have another name now?"]
+    # The runtime has a routine of its own for this one, made of several calls.
+    missing = names - set(re.findall(r'"(\w+)"', tree.read(table))) - {"start_process"}
+    return [f"{table}: std makes the call {name}, which has no entry here" for name in sorted(missing)]
+
+
+RULES = [python, shell, rust, workflows, root, links, problems, notices, merged, owner, short, private, quiet, generated, calls]
 
 
 # ---- The tests

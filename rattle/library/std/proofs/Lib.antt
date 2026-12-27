@@ -187,7 +187,7 @@ pub from Rattle.std.crate.proofs.System.Linux.Attributes {𝓁} use
     os-linux-getxattrat-by_hand, os-linux-getxattrat-io-by_hand, os-linux-setxattrat-by_hand,
     os-linux-setxattrat-io-by_hand
 pub from Rattle.std.crate.proofs.System.Linux.Starting {𝓁} use
-    process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form,
+    process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form,
     process-starting-start_process-by_hand
 pub from Rattle.std.crate.proofs.System.Linux.Vectored {𝓁} use
     os-linux-vectored-read_vectored_with-by_hand, os-linux-vectored-read_vectored_with-io-by_hand,

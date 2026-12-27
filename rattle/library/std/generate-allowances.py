@@ -63,6 +63,12 @@ OWN = {
     "fs::working::current_exe": ["getpid", "proc_pidpath"],
     "process::child::impl-Child::kill": ["kill_sigkill", "waitpid"],
     "process::child::impl-Child::of": None,
+    "process::child::impl-Child::wait_reading": None,
+    "process::child::impl-Child::wait_timeout": None,
+    "process::child::read_or_close": None,
+    "process::child::read_waiting": None,
+    "process::child::size_in": None,
+    "process::child::time_left": None,
     "process::starting::start_child": None,
     "process::starting::try_path": ["start_process"],
     "process::starting::search": [

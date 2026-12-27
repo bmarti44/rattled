@@ -180,7 +180,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       returning refl
       leaving [ "permit", "ends" ] refl (plainly G _ (each_after []) answer r)
 
-pub process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form :
-    needs.process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form-goal
-process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form _ =
-    next_entry (next_entry no_entries)
+pub process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form :
+    needs.process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form-goal
+process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form _ =
+    next_entry (next_entry (next_entry no_entries))
