@@ -255,6 +255,13 @@ def check_strings(it, arguments, environment):
     # lldb hands over the environment in an order of its own, and adds one entry.
     listed = sorted(it.strings(it.register("x2")))
     check(listed == sorted([*environment, "OS_ACTIVITY_DT_MODE=enable"]), "X2 lists the environment, and lldb's own entry")
+    sp = it.register("sp")
+    for name, at in (("arguments", it.register("x1")), ("environment", it.register("x2"))):
+        strings = list(it.strings(at))
+        places = [(it.word(at + 8 * i), len(string.encode()) + 1) for i, string in enumerate(strings)]
+        places.append((at, 8 * (len(strings) + 1)))
+        low, high = min(start for start, _ in places), max(start + size for start, size in places)
+        check(sp <= low and high < 2**47, f"the {name} lie from {low:#x} to {high:#x}, above SP at {sp:#x} (`IsAbove`)")
 
 
 def check_stack(file, it, slide):

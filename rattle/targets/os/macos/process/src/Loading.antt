@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the runtime may protect a page, only files with our writer's own layout are read, an
--- argument holds no zero, and it says what else is assumed.
+-- argument holds no zero and lies above SP, and it says what else is assumed.
 
 -- How macOS starts an executable, as far as our files need. **This file is trusted.**
 --
@@ -25,7 +25,7 @@
 -- - The stack has 64 KiB below SP at the start (`first_stack_room`). With a limit (`ulimit -s`) of 64 KiB or less, or with
 --   arguments that take most of the stack, it hasn't, and then nothing is claimed.
 -- - dyld puts the image where all of it is below 2^47 (`fits`).
--- - The arguments and the environment take at most 1 MiB (`most_strings`).
+-- - The arguments and the environment take at most 1 MiB (`most_strings`), and lie above SP and below 2^47 (`IsAbove`).
 -- - A function of libSystem uses at most `frame_room_bound` of the stack (`Theorem`), and leaves the arguments that it
 --   gets on the stack as they are (`Calls`).
 -- - Of the memory that isn't the process's own, only `errno` is described. libSystem keeps its own data there.
@@ -34,7 +34,7 @@
 -- `writev`, `preadv`, `pwritev`, `sendmsg`, `recvmsg` and `start_process`. A program that makes one gets no theorem.
 
 from Arm64.Execute use Bytes, load
-from RattleLanguage.Bytes use range
+from RattleLanguage.Bytes use Range, range
 from MacosProcess.Process use Activity, Callee, Own, Pages, Process, Readable, Rights, Writable, page_bytes
 from Prim.Native.Nat use bit_and, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
@@ -401,22 +401,27 @@ pub record Launch : Type 0 where
   pub environment : List (List ℕ)
   pub stack_limit : ℕ × ℕ  -- RLIMIT_STACK
 
--- A string at `at`: its bytes, none of them zero, then a zero, all of it readable.
-abbrev pub HoldsString : Bytes → Pages → (at : ℕ) → List ℕ → Type 0
-HoldsString bytes pages at string =
+-- Where a string or a list of them may lie: it can be read, and no function that is called with this SP touches it. Tested
+-- by `../tests/start.py`.
+abbrev pub IsAbove : Pages → (sp : ℕ) → Range → Type 0
+IsAbove pages sp range = Readable pages range × (sp ≤ range.start) × (range.start + range.size < 2 ^ 47)
+
+-- A string at `at`: its bytes, none of them zero, and then a zero.
+abbrev pub HoldsString : Bytes → Pages → (sp at : ℕ) → List ℕ → Type 0
+HoldsString bytes pages sp at string =
     (is_string string ≡ true)
     × ((i : ℕ) → i < length string → bytes (at + i) % 256 ≡ get_or string i 0)
     × (bytes (at + length string) % 256 ≡ 0)
-    × Readable pages (range at (length string + 1))
+    × IsAbove pages sp (range at (length string + 1))
 
 -- A list at `at`: the address of each string, 8 bytes each, and then 0.
-pub data HoldsStrings (bytes : Bytes) (pages : Pages) : (at : ℕ) → List (List ℕ) → Type 0 where
-  ends : {at : ℕ} → load 8 at bytes ≡ 0 → Readable pages (range at 8) → HoldsStrings bytes pages at []
+pub data HoldsStrings (bytes : Bytes) (pages : Pages) (sp : ℕ) : (at : ℕ) → List (List ℕ) → Type 0 where
+  ends : {at : ℕ} → load 8 at bytes ≡ 0 → IsAbove pages sp (range at 8) → HoldsStrings bytes pages sp at []
   next : {at : ℕ} {string : List ℕ} {rest : List (List ℕ)}
-      → HoldsString bytes pages (load 8 at bytes) string
-      → Readable pages (range at 8)
-      → HoldsStrings bytes pages (at + 8) rest
-      → HoldsStrings bytes pages at (string ∷ rest)
+      → HoldsString bytes pages sp (load 8 at bytes) string
+      → IsAbove pages sp (range at 8)
+      → HoldsStrings bytes pages sp (at + 8) rest
+      → HoldsStrings bytes pages sp at (string ∷ rest)
 
 -- What the strings of a list take: their bytes, the zero that ends each, and 8 bytes for each one's address.
 unfoldable pub strings_size : List (List ℕ) → ℕ
@@ -515,8 +520,8 @@ pub record Starts (file : File) (launch : Launch) (frame_room : ℕ) (p : Proces
   -- and it is apart from the image.
   pub stack_apart : (end_of executable.segments + slide ≤ p.stack_top - p.stack_bytes) ⊎ (p.stack_top ≤ image_base + slide)
   pub counts : p.registers.x 0 % 2 ^ 32 ≡ length launch.arguments
-  pub arguments : HoldsStrings p.bytes p.pages (p.registers.x 1 % 2 ^ 64) launch.arguments
-  pub environment : HoldsStrings p.bytes p.pages (p.registers.x 2 % 2 ^ 64) launch.environment
+  pub arguments : HoldsStrings p.bytes p.pages p.registers.sp (p.registers.x 1 % 2 ^ 64) launch.arguments
+  pub environment : HoldsStrings p.bytes p.pages p.registers.sp (p.registers.x 2 % 2 ^ 64) launch.environment
   pub strings_fit : strings_size launch.arguments + strings_size launch.environment ≤ most_strings
   pub returns_to_dyld : (p.system ((p.registers.x 30 % 2 ^ 64) / page_bytes) ≡ true) × (p.bound (p.registers.x 30 % 2 ^ 64) ≡ none)
   pub errno_apart : p.system (p.errno_at / page_bytes) ≡ true
