@@ -8,7 +8,7 @@ from Arm64.Decode use decode, decode_more
 from Arm64.Execute use wrap
 from Arm64.Richer use decode_richer
 from Arm64.State use Registers, with_pc, with_reg
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_chip
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use Quietly
@@ -18,6 +18,7 @@ from Rattle.linux_kernel.specs.Lemmas.Asking use
 from Rattle.linux_kernel.specs.Lemmas.Straight use
     Leads, around_call, at-barrier, barrier_count, few-barriers, is-one-word, leads-on, leads-then, moved, moves,
     past_barrier, pauses-at-call, raised, raises, stays, words-after
+from Rattle.linux_kernel.specs.Services use value
 from Rattle.runtime.specs.Kernel use enter, flags_in_second, flags_in_third, in_order, leave
 from RattleFunction.Processor use Image
 from RattleLanguage.Syntax use i64
@@ -31,6 +32,20 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- What Linux leaves when it answers, with `left` in X8. The process's `returned` and `with_number` say the same.
 abbrev pub answered : (answer left : ℕ) → Registers → Registers
 answered answer left now = with_reg 8 left (with_pc (wrap (now.pc + 4)) (with_reg 0 answer now))
+
+-- What those words count on, whatever the call asked for.
+pub record HasAside (before : ℕ) (s now : Registers) : Type 0 where
+  pub is_at : now.pc ≡ s.pc + 4 * before
+  pub is_lower : now.sp % 2 ^ 64 ≡ (s.sp % 2 ^ 64 + (2 ^ 64 - 16)) % 2 ^ 64
+  pub has_aside :
+      (value now 19 ≡ value s 2) × (value now 20 ≡ value s 3) × (value now 21 ≡ value s 4) × (value now 22 ≡ value s 5)
+      × (value now 23 ≡ value s 8)
+  pub keeps_others : (n : ℕ) → 6 ≤ n → n < 16 → eqb n 8 ≡ false → now.x n ≡ s.x n
+
+pub aside-of : {own before : ℕ} {s now : Registers} → AtRequest own before s now → HasAside before s now
+aside-of at = record {
+  is_at = at.is_at; is_lower = at.is_lower; has_aside = at.has_aside; keeps_others = at.keeps_others;
+}
 
 -- Since the answer, the registers that the last words need, or that the program has back, are as they were.
 pub record Still (now r : Registers) : Type 0 where
@@ -50,7 +65,7 @@ pub record Still (now r : Registers) : Type 0 where
   pub x23 : r.x 23 ≡ now.x 23
   pub stack : r.sp ≡ now.sp
 
-abbrev restored : Registers → Registers
+abbrev pub restored : Registers → Registers
 restored r = raised (moved 8 23 (moved 5 22 (moved 4 21 (moved 3 20 (moved 2 19 r)))))
 
 leaving : (r : Registers) → Leads leave r (restored r)
@@ -60,14 +75,14 @@ leaving r =
     moves 5 22 refl refl refl (moves 8 23 refl refl refl (raises refl stays)))))
 
 -- The registers from X6 on that hold still, but for X8.
-kept-high : {own before : ℕ} {s now r : Registers} (number : ℕ) → AtRequest own before s now
+kept-high : {before : ℕ} {s now r : Registers} (number : ℕ) → HasAside before s now
     → 6 ≤ number → number < 16 → eqb number 8 ≡ false
     → r.x number ≡ now.x number
     → r.x number % 2 ^ 64 ≡ s.x number % 2 ^ 64
 kept-high number at above below other still =
     ap (λ word. word % 2 ^ 64) (still ∙ at.keeps_others number above below other)
 
-kept : {own before : ℕ} {s now r : Registers} → AtRequest own before s now → Still now r
+kept : {before : ℕ} {s now r : Registers} → HasAside before s now → Still now r
     → (number : ℕ) → number < 16 → keeps number ≡ true
     → (restored r).x number % 2 ^ 64 ≡ s.x number % 2 ^ 64
 kept _ _ zero _ never = absurd (false≢true never)
@@ -94,30 +109,51 @@ kept {r = r} at still (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (su
 kept _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) never _ =
     absurd (omega never)
 
--- From after `before` to the end of the call's words, which are those and `leave`.
-pub resumes-after : {image : Image} {own count : ℕ} {s now r : Registers} (number : ℕ) (before : List ℕ) (answer : ℕ)
+-- From after `before` to the end of the call's words, which are those and `leave`: the processor gets to `restored r`, whatever is
+-- in memory,
+pub gets-back : {image : Image} {Then : Registers → Type 0} {s r : Registers} (number : ℕ) (before : List ℕ)
     → IsThere image s.pc (call number)
     → words_of_call number ≡ before ++ leave
     → s.pc + 4 * length before + 24 < 2 ^ 64
     → r.pc ≡ s.pc + 4 * length before
-    → AtRequest own count s now → Still now r
-    → r.x 0 ≡ answer → answer < 2 ^ 64
-    → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) r
-resumes-after {image} {s = s} {r = r} number before answer there words fits is_at at still gives is_word =
+    → Then (restored r)
+    → Quietly arm64_chip image Then r
+gets-back {image} {s = s} {r = r} number before there words fits is_at here =
     let all_words : HasWords image s.pc (before ++ leave) =
         subst (λ list. HasWords image s.pc list) words (words-at number there) in
     let its_words : HasWords image r.pc (leave ++ []) =
         subst (λ a. HasWords image a leave) (sym is_at) (words-after before all_words) in
+    leads-on {rest = []} (leaving r) its_words (omega (is_at, there.is_aligned)) (omega (is_at, fits)) here
+
+-- and that is what the program has back.
+pub has-resumed : {count : ℕ} {s now r : Registers} (number : ℕ) (before : List ℕ) (answer : ℕ)
+    → words_of_call number ≡ before ++ leave
+    → r.pc ≡ s.pc + 4 * length before
+    → HasAside count s now → Still now r
+    → r.x 0 ≡ answer → answer < 2 ^ 64
+    → Resumes (call number) s (from_bits i64 answer) (restored r)
+has-resumed {s = s} {r = r} number before answer words is_at at still gives is_word =
     let all_size : size_of (call number) ≡ 4 * (length before + 6) =
         ap (λ list. 4 * length list) words ∙ ap (λ n. 4 * n) (length-append before leave) in
-    let aligned : r.pc % 4 ≡ 0 = omega (is_at, there.is_aligned) in
     let same_answer : answer % 2 ^ 64 ≡ answer = omega is_word in
-    leads-on {rest = []} (leaving r) its_words aligned (omega (is_at, fits)) (record {
+    record {
       goes_on = omega (is_at, all_size);
       has_result = ap (λ word. from_bits i64 (word % 2 ^ 64)) gives ∙ ap (from_bits i64) same_answer;
       keeps_others = kept at still;
       keeps_stack = omega (still.stack, at.is_lower);
-    })
+    }
+
+pub resumes-after : {image : Image} {count : ℕ} {s now r : Registers} (number : ℕ) (before : List ℕ) (answer : ℕ)
+    → IsThere image s.pc (call number)
+    → words_of_call number ≡ before ++ leave
+    → s.pc + 4 * length before + 24 < 2 ^ 64
+    → r.pc ≡ s.pc + 4 * length before
+    → HasAside count s now → Still now r
+    → r.x 0 ≡ answer → answer < 2 ^ 64
+    → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) r
+resumes-after {s = s} {r = r} number before answer there words fits is_at at still gives is_word =
+    gets-back {s = s} number before there words fits is_at
+      (has-resumed {r = r} number before answer words is_at at still gives is_word)
 
 pub still-answered : (answer left : ℕ) (now : Registers) → Still now (past_barrier (answered answer left now))
 still-answered answer left now = record {
@@ -129,24 +165,35 @@ still-answered answer left now = record {
 abbrev pub to_linux : (own : ℕ) → List ℕ
 to_linux own = (0xD280_0008 + own * 32) ∷ (around_call ++ [ 0xD400_0001 ])
 
--- `before` has the call's words up to the `svc`, and that too.
-pub resumes-at-once : {image : Image} {own count : ℕ} {s now : Registers} (number : ℕ) (before : List ℕ) (answer left : ℕ)
+-- The last words past the barrier, from anywhere. `before` has the call's words up to the `svc`, and that too.
+pub gets-past : {image : Image} {Then : Registers → Type 0} {s r : Registers} (number : ℕ) (before : List ℕ)
+    → IsThere image s.pc (call number)
+    → words_of_call number ≡ before ++ (around_call ++ leave)
+    → s.pc + 4 * length before + 28 < 2 ^ 64
+    → r.pc ≡ s.pc + 4 * length before
+    → Quietly arm64_chip image Then (past_barrier r)
+    → Quietly arm64_chip image Then r
+gets-past {image} {s = s} {r} number before there words fits is_at goes =
+    let its_words : HasWords image r.pc (around_call ++ leave) =
+        subst (λ a. HasWords image a (around_call ++ leave)) (sym is_at)
+          (words-after before (subst (λ list. HasWords image s.pc list) words (words-at number there))) in
+    leads-then {rest = leave} (pauses-at-call r) its_words (omega (is_at, there.is_aligned)) (omega (is_at, is-one-word, fits))
+      goes
+
+pub resumes-at-once : {image : Image} {count : ℕ} {s now : Registers} (number : ℕ) (before : List ℕ) (answer left : ℕ)
     → IsThere image s.pc (call number)
     → words_of_call number ≡ before ++ (around_call ++ leave)
     → words_of_call number ≡ (before ++ around_call) ++ leave
     → length (before ++ around_call) ≡ length before + barrier_count
     → length before ≡ count + 1
     → s.pc + 4 * length before + 28 < 2 ^ 64
-    → AtRequest own count s now
+    → HasAside count s now
     → answer < 2 ^ 64
     → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
 resumes-at-once {image} {s = s} {now} number before answer left there words words_too size_too size fits at is_word =
     let r = answered answer left now in
     let is_at : r.pc ≡ s.pc + 4 * length before = omega (at.is_at, size, fits) in
-    let its_words : HasWords image r.pc (around_call ++ leave) =
-        subst (λ a. HasWords image a (around_call ++ leave)) (sym is_at)
-          (words-after before (subst (λ list. HasWords image s.pc list) words (words-at number there))) in
-    leads-then {rest = leave} (pauses-at-call r) its_words (omega (is_at, there.is_aligned)) (omega (is_at, is-one-word, fits))
+    gets-past {s = s} number before there words fits is_at
       (resumes-after {r = past_barrier r} number (before ++ around_call) answer there words_too
         (omega (size_too, few-barriers, fits)) (omega (at-barrier r, is_at, size_too)) at (still-answered answer left now) refl
         is_word)
@@ -160,12 +207,12 @@ pub comes-back : {image : Image} {number : ℕ} {s now : Registers} (answer left
     → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
 comes-back answer left opens _ there fits at is_word =
     resumes-at-once 257 (enter ++ in_order ++ flags_in_third ++ to_linux 56) answer left there refl refl refl refl
-      (omega (few-barriers, fits)) at is_word
+      (omega (few-barriers, fits)) (aside-of at) is_word
 comes-back answer left makes_pipe _ there fits at is_word =
     resumes-at-once 293 (enter ++ in_order ++ flags_in_second ++ to_linux 59) answer left there refl refl refl refl
-      (omega (few-barriers, fits)) at is_word
+      (omega (few-barriers, fits)) (aside-of at) is_word
 comes-back _ _ gives_status never _ _ _ _ = absurd (false≢true (sym never))
 comes-back _ _ gives_status_of_path never _ _ _ _ = absurd (false≢true (sym never))
 comes-back {number = number} answer left (plain own words before _ _ _ _) _ there fits at is_word =
     resumes-at-once number (enter ++ in_order ++ [] ++ to_linux own) answer left there words words refl
-      (ap (λ n. n + 1) (sym before)) (omega (few-barriers, fits)) at is_word
+      (ap (λ n. n + 1) (sym before)) (omega (few-barriers, fits)) (aside-of at) is_word

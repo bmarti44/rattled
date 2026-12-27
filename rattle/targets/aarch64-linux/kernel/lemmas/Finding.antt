@@ -36,11 +36,16 @@ among-same : (wanted : ℕ) (list : List (ℕ × ℕ))
 among-same _ [] = refl
 among-same wanted (it ∷ rest) = ap (λ later. eqb it.0 wanted || later) (among-same wanted rest)
 
+at-later : (first : Bool) {others : Bool} → others ≡ true → first || others ≡ true
+at-later true _ = refl
+at-later false is = is
+
 -- `is-listed` in `Rows` has it for the call of every row.
 pub listed-among : (wanted : ℕ) → is_listed wanted ≡ true → is_among wanted mapped ≡ true
 listed-among wanted is =
-    ap (λ later. eqb 257 wanted || (eqb 293 wanted || (eqb 5 wanted || (eqb 262 wanted || later)))) (among-same wanted same)
-    ∙ is
+    ap (λ later. eqb 56 wanted || (eqb 257 wanted || (eqb 293 wanted || (eqb 5 wanted || (eqb 262 wanted || later)))))
+      (among-same wanted same)
+    ∙ at-later (eqb 56 wanted) is
 
 -- ## Their words tell them apart
 

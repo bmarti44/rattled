@@ -1,0 +1,46 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the trusted text says of a thread's start, beside what `threads_kernel` says. **Both are about the same threads:** where the
+-- machine's kernel starts one, the process asks Linux for one, and each that Linux may start there is one that `Forks` allows.
+
+from Arm64.State use Registers
+from LinuxThreads.Process use Asks, AsksForThread, Process, child_of, registers_of
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.linux_kernel.specs.Kernel use IsThere, call
+from Rattle.linux_kernel.specs.Lemmas.Cloning use IsCloning, child-begins
+from Rattle.linux_kernel.specs.Services use rdi, rsi
+from Rattle.linux_kernel.specs.Threads use Begins, thread_service
+from RattleFunction.Processor use Image
+from RattleLanguage.Options use only_if
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, starts_thread
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, true, ◌&&◌
+from std.Option use none-ne-some, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+only-so : (test : Bool) {service : Service} → only_if test service ≡ some service → test ≡ true
+only-so true _ = refl
+only-so false {service} never = absurd (none-ne-some service never)
+
+pub asks-for-thread : {s : Registers} (p : Process) (id : ThreadId)
+    → thread_service 56 s ≡ some starts_thread
+    → IsCloning s (registers_of p id)
+    → Asks p id 220
+    → AsksForThread p id
+asks-for-thread {s} p id is at asks =
+    let (flags, stack) =
+        (and-eq-true_iff (eqb (rdi s) 0x5_0f00) (ltb 16 (rsi s))).0
+          (only-so (eqb (rdi s) 0x5_0f00 && ltb 16 (rsi s)) is) in
+    let is_above : 16 < rsi s = (ltb-eq-true_iff _ _).0 stack in
+    (asks, at.has_flags ∙ (eqb-eq-true_iff _ _).0 flags, omega (at.has_stack, is_above))
+
+-- **The new thread runs `clone`'s last words, and then is as `Begins` says.** Other threads may do what they like meanwhile.
+pub new-thread-begins : {image : Image} {s : Registers} (p : Process) (id : ThreadId) (left_too : ℕ)
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → IsCloning s (registers_of p id)
+    → Quietly arm64_chip image (Begins s) (child_of (registers_of p id) left_too)
+new-thread-begins p id left_too there fits at = child-begins left_too there fits at

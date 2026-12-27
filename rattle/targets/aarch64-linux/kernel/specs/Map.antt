@@ -20,9 +20,9 @@ from std.Option use Option, none, some
 
 -- ## The calls
 
--- Each call of x86-64 Linux's that has a service here.
+-- Each call of x86-64 Linux's that has a service here. 56 is `clone`, which has one only where there are threads.
 abbrev pub mapped : List ℕ
-mapped = 257 ∷ 293 ∷ 5 ∷ 262 ∷ map (λ (it : ℕ × ℕ). it.0) same
+mapped = 56 ∷ 257 ∷ 293 ∷ 5 ∷ 262 ∷ map (λ (it : ℕ × ℕ). it.0) same
 
 abbrev pub is_among : (wanted : ℕ) → List ℕ → Bool
 is_among _ [] = false

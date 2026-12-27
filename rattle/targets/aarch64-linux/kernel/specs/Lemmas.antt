@@ -18,3 +18,4 @@ pub mod Telling
 pub mod Digests
 pub mod Deriving
 pub mod Passing
+pub mod Cloning

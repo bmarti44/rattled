@@ -160,6 +160,8 @@ else_among first number rest here others is =
 
 laid-as : (number : ℕ) → is_among number mapped ≡ true → LaidAs number
 laid-as number =
+    else_among 56 number (257 ∷ 293 ∷ 5 ∷ 262 ∷ numbers_of same)
+      (record { own = 220; first = in_order; more = [ 0xD100_4021 ]; after = []; code = as_is; words = refl }) (
     else_among 257 number (293 ∷ 5 ∷ 262 ∷ numbers_of same)
       (record { own = 56; first = in_order; more = flags_in_third; after = []; code = as_is; words = refl }) (
     else_among 293 number (5 ∷ 262 ∷ numbers_of same)
@@ -168,7 +170,7 @@ laid-as number =
       (record { own = 80; first = status_of_file; more = []; after = status; code = as_is; words = refl }) (
     else_among 262 number (numbers_of same)
       (record { own = 79; first = status_of_path; more = []; after = status; code = as_is; words = refl }) (
-    in-same number same each-plainly))))
+    in-same number same each-plainly)))))
 
 -- ## On the map
 

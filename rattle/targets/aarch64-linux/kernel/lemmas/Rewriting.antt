@@ -19,7 +19,7 @@ from Rattle.assembler.specs.Follows use AllPass, Quietly, Runs, advances, arrive
 from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use AtRequest, IsAsking, words-at
 from Rattle.linux_kernel.specs.Lemmas.Ordered use HasBarrier, no-access, ordered-step, ordered_chip, without-barriers
-from Rattle.linux_kernel.specs.Lemmas.Resuming use Still, answered, resumes-after, to_linux
+from Rattle.linux_kernel.specs.Lemmas.Resuming use Still, answered, aside-of, resumes-after, to_linux
 from Rattle.linux_kernel.specs.Lemmas.Status use rewritten, status-written
 from Rattle.linux_kernel.specs.Lemmas.Straight use
     around_call, at-barrier, barrier-left, barrier_count, cpu_at, few-barriers, for_all, for_loads, left, next, past_barrier,
@@ -477,7 +477,7 @@ mod _ {image : Image} {number : ℕ} {s now : Registers} {readable writable : �
       ends_so last left_bytes is_last still gives =
           quietly-runs {readable = readable} {writable = writable} left_bytes
             (resumes-after number (before ++ (around_call ++ status)) answer there words_too
-              (omega (size_too, few-barriers, few-words, fits)) (omega (is_last, is_at, size_too)) at still gives is_word)
+              (omega (size_too, few-barriers, few-words, fits)) (omega (is_last, is_at, size_too)) (aside-of at) still gives is_word)
 
       succeeds : HasWords image (past_barrier r).pc (status ++ leave) → answer ≡ 0
           → Goes (rewritten place bytes) (cpu_at (past_barrier r) bytes)

@@ -138,10 +138,10 @@ each-served =
 
 -- ## The words
 
-abbrev aside : Registers → Registers
+abbrev pub aside : Registers → Registers
 aside s = moved 23 8 (moved 22 5 (moved 21 4 (moved 20 3 (moved 19 2 (lowered s)))))
 
-abbrev ordered : Registers → Registers
+abbrev pub ordered : Registers → Registers
 ordered s = moved 5 9 (moved 4 8 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))))
 
 in-order : (own : ℕ) → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → (s : Registers)
@@ -253,10 +253,10 @@ for-pipe s =
 
 -- ## Up to the `svc`
 
-over : {n : ℕ} (d : ℕ) → d < n → eqb n d ≡ false
+pub over : {n : ℕ} (d : ℕ) → d < n → eqb n d ≡ false
 over _ above = (eqb-eq-false_iff _ _).1 (omega above)
 
-under : {n : ℕ} (d : ℕ) → n < d → eqb n d ≡ false
+pub under : {n : ℕ} (d : ℕ) → n < d → eqb n d ≡ false
 under _ below = (eqb-eq-false_iff _ _).1 (omega below)
 
 for_six : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → (k : ℕ) → k < 6 → P k
@@ -293,7 +293,7 @@ Onwards image Then Asks =
     → Quietly arm64_chip image Then t
 
 -- These words lead there.
-gets-near : {image : Image} {Then Asks : Registers → Type 0} {words rest : List ℕ} {s t : Registers}
+pub gets-near : {image : Image} {Then Asks : Registers → Type 0} {words rest : List ℕ} {s t : Registers}
     → Leads words s t → HasWords image s.pc (words ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
     → t.pc ≡ s.pc + 4 * length words → length words ≤ 20

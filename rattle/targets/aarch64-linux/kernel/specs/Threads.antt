@@ -1,0 +1,71 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What Linux does for a program with threads, as the machine sees it: `Kernel.antt`, and two calls more. A thread starts another with `clone`, and ends with `exit`.
+--
+-- This is a step of the proof and no part of what the theorem says. If it says something wrong, a proof fails.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_kernel.specs.Kernel use Piece, Pieces, call, keeps, linux_host, linux_kernel, size_of
+from Rattle.linux_kernel.specs.Services use rdi, rsi
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use only_if
+from RattleThreads.Kernel use Kernel, Service, ends_thread, starts_thread
+from RattleThreads.Machine use Host
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.Option use Option, none, some
+from std.Path use ap, ◌≡◌
+
+-- By x86-64 Linux's numbers: `clone` with the flags for a thread and a stack, and `exit`. The words take 16 from the stack's
+-- address before Linux sees it, and it must not be 0 then: a thread that names no stack shares its parent's.
+abbrev pub thread_service : (number : ℕ) → Registers → Option Service
+thread_service number s =
+    cond (eqb number 56) (only_if (eqb (rdi s) 0x5_0f00 && ltb 16 (rsi s)) starts_thread)
+      (cond (eqb number 60) (some ends_thread) none)
+
+abbrev pub thread_service_at : Option Piece → Registers → Option Service
+thread_service_at (some (call number)) s = thread_service number s
+thread_service_at _ _ = none
+
+-- **How a new thread is at the end of `clone`'s words,** which it too runs from the `svc` on. X16 to X30, the vector registers and
+-- the flags may be anything, as in `Resumes`.
+pub record Begins (parent child : Registers) : Type 0 where
+  pub goes_on : child.pc ≡ parent.pc + size_of (call 56)
+  pub has_zero : child.x 0 % 2 ^ 64 ≡ 0
+  -- Also `rsp`, which is a register like others here. So the runtime itself puts the new stack there.
+  pub keeps_others : (n : ℕ) → n < 16 → keeps n ≡ true → child.x n % 2 ^ 64 ≡ parent.x n % 2 ^ 64
+  -- ARM64's SP is what `rsi` names. The words ask Linux for 16 bytes less, and the last of them adds these again.
+  pub has_stack : child.sp % 2 ^ 64 ≡ rsi parent
+
+-- No other piece starts a thread.
+abbrev pub BeginsFrom : Option Piece → (parent child : Registers) → Type 0
+BeginsFrom (some (call number)) parent child = (number ≡ 56) × Begins parent child
+BeginsFrom _ _ _ = ⊥
+
+-- **It differs from `linux_kernel` in three things only:** two services more, and what a new thread starts with.
+abbrev pub threads_kernel : {abi : Abi arm64_program} → Image → Pieces → Kernel (processor_of arm64_program abi)
+threads_kernel {abi} image pieces =
+    let one : Kernel (processor_of arm64_program abi) = linux_kernel image pieces in
+    record one {
+      service_at = λ s. elim (thread_service_at (pieces s.pc) s) [ some service ↦ some service | none ↦ one.service_at s ];
+      Forks = λ parent. BeginsFrom (pieces parent.pc) parent;
+    }
+
+-- For whoever asks for neither, the two are the same.
+pub same-service : {abi : Abi arm64_program} (image : Image) (pieces : Pieces) (s : Registers)
+    → thread_service_at (pieces s.pc) s ≡ none
+    → (threads_kernel {abi = abi} image pieces).service_at s ≡ (linux_kernel {abi = abi} image pieces).service_at s
+same-service {abi} image pieces s neither =
+    ap (λ (own : Option Service).
+        elim own [ some service ↦ some service | none ↦ (linux_kernel {abi = abi} image pieces).service_at s ]) neither
+
+abbrev pub threads_host :
+    {abi : Abi arm64_program} → Image → Pieces → (is_loaded is_loaded_writable : ℕ → Bool) (stack_limit : ℕ) (room : Range)
+    → Host (processor_of arm64_program abi)
+threads_host image pieces is_loaded is_loaded_writable stack_limit room =
+    record (linux_host image pieces is_loaded is_loaded_writable stack_limit room) { kernel = threads_kernel image pieces }

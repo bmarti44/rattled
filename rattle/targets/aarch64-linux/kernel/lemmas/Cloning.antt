@@ -1,0 +1,213 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the runtime's words for `clone` do, to the thread that runs them and to the one that they start.
+--
+-- Linux starts the new thread behind the `svc`, so it runs the same last words as its parent. These add 16 to SP. That is why the
+-- words take 16 from the stack's address first, which no other call's words do.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Execute use wrap
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers, reg, with_pc, with_reg
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, then
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, barrier
+from Rattle.assembler.specs.Follows use Chip, Quietly, settles, waits
+from Rattle.linux_kernel.specs.Kernel use IsThere, Pieces, Resumes, call, size_of
+from Rattle.linux_kernel.specs.Lemmas.Asking use Onwards, aside, gets-near, ordered, over, under, words-at
+from Rattle.linux_kernel.specs.Lemmas.Resuming use
+    HasAside, answered, gets-back, gets-past, has-resumed, restored, resumes-at-once, still-answered, to_linux
+from Rattle.linux_kernel.specs.Lemmas.Straight use
+    Leads, around_call, at-barrier, barrier_count, few-barriers, is-one-word, leads-on, lessened, lessens, lowers, moves, next,
+    numbers, past_barrier, pauses-at-call, stays, with_x
+from Rattle.linux_kernel.specs.Services use rdi, rsi, value
+from Rattle.linux_kernel.specs.Threads use Begins, BeginsFrom
+from Rattle.runtime.specs.Kernel use enter, in_order, leave
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Proofs.Value use to_bits-from_bits
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits, to_bits
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Up to the `svc`
+
+asks : (s : Registers)
+    → Leads (enter ++ in_order ++ [ 0xD100_4021 ] ++ [ 0xD280_0008 + 220 * 32 ]) s (with_x 8 220 (lessened 1 1 16 (ordered s)))
+unfolding decode decode_more decode_richer
+asks s =
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 3 10 refl refl refl (
+    moves 4 8 refl refl refl (moves 5 9 refl refl refl (
+    lessens 1 1 16 refl refl refl (
+    numbers 8 220 refl refl stays))))))))))))
+
+-- What Linux finds there, and what the last words need.
+pub record IsCloning (s now : Registers) : Type 0 where
+  pub aside : HasAside (13 + barrier_count) s now
+  pub is_aligned : now.pc % 4 ≡ 0
+  pub has_number : now.x 8 % 2 ^ 32 ≡ 220
+  pub has_flags : value now 0 ≡ rdi s
+  pub has_stack : value now 1 ≡ (rsi s + (2 ^ 64 - 16)) % 2 ^ 64
+
+-- From the first word to those around the `svc`.
+clones-near : {image : Image} {Then : Registers → Type 0} (s : Registers)
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → Onwards image Then (IsCloning s)
+    → Quietly arm64_chip image Then s
+clones-near s there fits onwards =
+    let number_there = with_x 8 220 (lessened 1 1 16 (ordered s)) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = IsCloning s} {rest = leave} (asks s) (words-at 56 there) there.is_aligned fits omega omega onwards (record {
+      aside = record {
+        is_at = omega at;
+        is_lower = omega;
+        has_aside = (omega, omega, omega, omega, omega);
+        keeps_others = λ n above below other.
+          rw (other, over 1 (omega above), over 5 (omega above), over 4 (omega above), over 3 (omega above),
+              over 0 (omega above), under 23 (omega below), under 22 (omega below), under 21 (omega below),
+              under 20 (omega below), under 19 (omega below)) refl;
+      };
+      is_aligned = omega (at, there.is_aligned);
+      has_number = refl;
+      has_flags = omega;
+      has_stack = omega;
+    })
+
+pub comes-to-clone : {image : Image} (s : Registers)
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → Quietly arm64_chip image (IsCloning s) s
+comes-to-clone s there fits = clones-near s there fits λ t rest words aligned low cloning.
+    leads-on {rest = 0xD400_0001 ∷ (around_call ++ rest)} (pauses-at-call t) words aligned (omega (is-one-word, low)) cloning
+
+-- The thread is at a full barrier right before `clone`'s `svc`, and one comes right behind it.
+pub record IsNearClone (image : Image) (s t : Registers) : Type 0 where
+  pub is_barrier : IsNext image t Instr.dmb_ish
+  pub is_low : t.pc + 8 < 2 ^ 64
+  pub is_call : HasWord image (t.pc + 4) 0xD400_0001
+  pub is_behind : HasWord image (t.pc + 8) after_all
+  pub clones_then : IsCloning s (next t)
+
+-- **Where loads are ordered, it gets to that barrier first.**
+pub comes-to-pause : {image : Image} (s : Registers)
+    → ORDERS_LOADS ≡ true
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → Quietly arm64_chip image (IsNearClone image s) s
+unfolding decode decode_more decode_richer
+comes-to-pause {image} s ordered there fits = clones-near s there fits λ t rest words aligned low cloning.
+    settles (near ORDERS_LOADS ordered t rest words aligned low cloning)
+  where
+    near : (orders : Bool) → orders ≡ true
+        → (t : Registers) (rest : List ℕ)
+        → HasWords image t.pc (barrier orders after_all ++ (0xD400_0001 ∷ (barrier orders after_all ++ rest)))
+        → t.pc % 4 ≡ 0 → t.pc + 8 < 2 ^ 64
+        → IsCloning s (cond orders (next t) t)
+        → IsNearClone image s t
+    near true _ t _ (then first (then call_there (then behind _))) aligned low cloning = record {
+      is_barrier =
+        is_next {registers = t} first aligned refl refl;
+      is_low = low;
+      is_call = call_there;
+      is_behind = subst (λ a. HasWord image a after_all) omega behind;
+      clones_then = cloning;
+    }
+    near false never _ _ _ _ _ _ = absurd (false≢true never)
+
+-- ## Behind it
+
+-- The thread that asked is back like after any other call.
+pub parent-goes-on : {image : Image} {s now : Registers} (answer left : ℕ)
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → IsCloning s now
+    → answer < 2 ^ 64
+    → Quietly arm64_chip image (Resumes (call 56) s (from_bits i64 answer)) (answered answer left now)
+parent-goes-on answer left there fits at is_word =
+    resumes-at-once 56 (enter ++ in_order ++ [ 0xD100_4021 ] ++ to_linux 220) answer left there refl refl refl refl
+      (omega (few-barriers, fits)) at.aside is_word
+
+pub weaken-quietly : {chip : Chip} {image : Image} {Then After : chip.Registers → Type 0} {now : chip.Registers}
+    → ((last : chip.Registers) → Then last → After last)
+    → Quietly chip image Then now
+    → Quietly chip image After now
+weaken-quietly so (settles there) = settles (so _ there)
+weaken-quietly {chip} {image} {Then} {After} so (waits may keeps goes) =
+    waits may keeps λ readable writable bytes after step.
+      weaken-quietly {chip = chip} {image = image} {Then = Then} {After = After} so (goes readable writable bytes after step)
+
+only-zero : (word : ℕ) → word < 2 ^ 64 → from_bits i64 word ≡ from_bits i64 0 → word ≡ 0
+only-zero word small is =
+    sym (to_bits-from_bits i64 word small) ∙ ap (to_bits i64) is ∙ to_bits-from_bits i64 0 omega
+
+-- The registers with which Linux starts the new thread, from those of its parent at the `svc`: 0 for an answer, anything in X8,
+-- and the stack that X1 names. The process's `child_of` says the same.
+abbrev pub child_from : (left : ℕ) → Registers → Registers
+child_from left now = record (with_pc (wrap (now.pc + 4)) (with_reg 8 left (with_reg 0 0 now))) { sp = reg now 1 }
+
+-- Where it is at the end of the words.
+abbrev pub child_last : (left : ℕ) → Registers → Registers
+child_last left now = restored (past_barrier (child_from left now))
+
+mod _ {image : Image} {s now : Registers} (left : ℕ) (there : IsThere image s.pc (call 56)) (fits : s.pc + 160 < 2 ^ 64)
+    (at : IsCloning s now) where
+  abbrev up_to_call : List ℕ
+  up_to_call = enter ++ in_order ++ [ 0xD100_4021 ] ++ to_linux 220
+
+  is-behind : (child_from left now).pc ≡ s.pc + 4 * length up_to_call
+  is-behind = omega (at.aside.is_at, fits, few-barriers)
+
+  -- **The new thread gets to the end of the words, whatever is in memory,**
+  pub child-gets : Quietly arm64_chip image (λ last. last ≡ child_last left now) (child_from left now)
+  child-gets =
+      gets-past {s = s} 56 up_to_call there refl (omega (few-barriers, fits)) is-behind
+        (gets-back {s = s} 56 (up_to_call ++ around_call) there refl (omega (few-barriers, fits))
+          (omega (at-barrier (child_from left now), is-behind)) refl)
+
+  -- **and is as `Begins` says there.** For the words it's a thread that asked with an SP of `rsi`, and got the answer 0.
+  pub child-has : Begins s (child_last left now)
+  child-has =
+      let as_asked : Registers = record s { sp = rsi s } in
+      let on_new : Registers = record now { sp = value now 1 } in
+      let it : HasAside (13 + barrier_count) as_asked on_new = record {
+            is_at = at.aside.is_at;
+            is_lower = omega at.has_stack;
+            has_aside = at.aside.has_aside;
+            keeps_others = at.aside.keeps_others;
+          } in
+      let back : Resumes (call 56) as_asked (from_bits i64 0) (child_last left now) =
+          has-resumed {s = as_asked} {now = on_new} {r = past_barrier (child_from left now)} 56 (up_to_call ++ around_call) 0 refl
+            (omega (at-barrier (child_from left now), is-behind)) it (still-answered 0 left on_new) refl omega in
+      record {
+        goes_on = back.goes_on;
+        has_zero = only-zero ((child_last left now).x 0 % 2 ^ 64) omega back.has_result;
+        keeps_others = back.keeps_others;
+        has_stack = omega back.keeps_stack;
+      }
+
+pub child-begins : {image : Image} {s now : Registers} (left : ℕ)
+    → IsThere image s.pc (call 56) → s.pc + 160 < 2 ^ 64
+    → IsCloning s now
+    → Quietly arm64_chip image (Begins s) (child_from left now)
+child-begins {image} {s} {now} left there fits at =
+    weaken-quietly {chip = arm64_chip} {image = image} {Then = λ last. last ≡ child_last left now} {After = Begins s}
+      (λ _ is. subst⁻¹ (Begins s) is (child-has left there fits at)) (child-gets left there fits at)
+
+-- A thread that asked is past the `svc`, so not at the end yet.
+pub goes-further : {s now : Registers} {answer left : ℕ} {result : ℤ} → s.pc + 160 < 2 ^ 64 → IsCloning s now
+    → Resumes (call 56) s result (answered answer left now) → ⊥
+goes-further fits at back =
+    let size : size_of (call 56) ≡ 4 * (20 + 2 * barrier_count) = refl in
+    omega (back.goes_on, size, at.aside.is_at, few-barriers, fits)
+
+-- So `Forks` of `threads_kernel` has it.
+pub is-fork : {pieces : Pieces} {s last : Registers} → pieces s.pc ≡ some (call 56) → Begins s last
+    → BeginsFrom (pieces s.pc) s last
+is-fork {s = s} {last} is it = subst (λ found. BeginsFrom found s last) (sym is) (refl, it)
