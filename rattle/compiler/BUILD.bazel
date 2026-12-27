@@ -58,10 +58,11 @@ _BACKEND = {
 rattle_logic(
     name = "backend_logic",
     tags = ["manual"],
-    libraries = select({
-        "//targets:arm64": _BACKEND | {"//targets/cpu/arm64/model": "Arm64"},
-        "//conditions:default": _BACKEND,
-    }) | _MACOS,
+    # In the order that the logic of //targets/cpu/arm64/theory has, whose files the generator's proofs use.
+    libraries = _BACKEND | _MACOS | select({
+        "//targets:arm64": {"//targets/cpu/arm64/model": "Arm64"},
+        "//conditions:default": {},
+    }),
     visibility = ["//visibility:public"],
 )
 
