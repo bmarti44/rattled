@@ -1,62 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: all but the first instruction and the calls is in `linux_routines`, for both processors.
+-- Changed by the Rattled project: all but how x86-64 makes the calls is in `linux_routines`, for both processors.
 
 -- Finding the top of the stack and its size, and claiming it, on x86-64.
 
-from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.assembler.specs.Assembler use Fragment
-from Rattle.assembler.specs.Follows use AllPass
-from Rattle.assembler.specs.Loaded use IsUserAddress
-from Rattle.assembler.specs.Machine use Core
-from Rattle.assembler.types use Rsp
-pub from Rattle.linux_routines.specs.Lemmas.Claiming use
-    AfterProbe, AsksLinux, HasSize, IsAsking, IsMeasuring, IsProbing, IsTrying, Loop, accepts,
-    measures, picks_most, picks_sizes, probe_for, probes, retries, usual_size
-pub from Rattle.linux_routines.specs.Lemmas.FirstStack use top_above
-from Rattle.linux_routines.specs.Lemmas.FirstStack use HasStrings
-from Rattle.object.types use symbol-Symbol as Symbol
-from Rattle.runtime.specs.Inputs use bounds_symbol
-from Rattle.runtime.specs.Launch use StartCode
-pub from Rattle.runtime_routines.specs.Lemmas.Entering use IsOverflow, overflows
-from Rattle.runtime_theory.specs.Lemmas.Bounds use Bounds, with_bounds
+pub from Rattle.linux_routines.specs.Lemmas.Claiming use AsksLinux, usual_size
 from Rattle.runtime_theory.specs.Lemmas.Kernel use IsSystemCall, gets_to_call
-from Rattle.runtime_theory.specs.Lemmas.Runs use Performs, Site, plainly, ◌◁◌
 from RattleFunction.Processor use Image
-from RattleIntegers.Integer use pos
-from RattleLanguage.Bytes use range
-from std.Bool use Bool
-from std.Path use ◌≡◌
 
 pub asks_linux : (image : Image) → AsksLinux image (IsSystemCall image)
 asks_linux image = record {
   for_memory = gets_to_call;
   for_limit = gets_to_call;
   for_stack = gets_to_call;
+  for_pipes = gets_to_call;
 }
-
-pub finds_top :
-    (site : Site) (main : Symbol) (Fills : Fragment) (default tables reserve rsp top : ℕ)
-    (has_clock : Bool) (readable writable : ℕ → Bool) (s : Core) (bounds : Bounds) (end : ℕ)
-    → let at = site.at.image.address bounds_symbol in
-      HasStrings readable s.bytes rsp bounds end
-      → AllPass writable (range at 48)
-      → (s.register Rsp ≡ rsp) × IsUserAddress rsp × (top_above end ≡ top)
-      → Performs
-          (record {
-            site = site;
-            readable = readable;
-            writable = writable;
-            Then = λ pc last.
-                IsMeasuring site (IsSystemCall site.image) main Fills default tables reserve rsp top
-                  has_clock pc last
-                × (last.bytes ≡ with_bounds at bounds s.bytes);
-          })
-          (StartCode has_clock main default tables (pos reserve) Fills)
-          s
-finds_top site main Fills default tables reserve rsp top has_clock readable writable _ bounds end it
-      may_write has =
-    plainly
-    ◁ measures site (IsSystemCall site.image) main Fills default tables reserve rsp top
-        (asks_linux site.image) has_clock readable writable _ bounds end it may_write
-        (has.0, has.0, has.1, has.2)

@@ -1,71 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a target says how its code makes a request, and what comes before the tables
--- is in `runtime_routines`.
+-- Changed by the Rattled project: a target says how its code makes a request, what comes before the tables
+-- is in `runtime_routines`, and the call of `main` is in `linux_routines`.
 
 -- The process's first instructions.
 
-from Prim.Native.Nat use ℕ
-from Rattle.assembler.specs.Assembler use ◌▹◌
-from Rattle.assembler.specs.Machine use Core
-from Rattle.assembler.types use Syscall
-from Rattle.object.types use IgnoreAction, symbol-Symbol as Symbol, symbol-Symbol as Symbols
-from Rattle.runtime.specs.Routines use CallsMain, IgnoresBrokenPipes
 pub from Rattle.runtime_routines.specs.Lemmas.Filled use
     Entry, HasEntries, HoldsSettings, IsListed, Space, filled_in, load_address, told_bytes,
     with_settings
 from Rattle.runtime_theory.specs.Lemmas.Kernel use IsSystemCall
 use Rattle.runtime_theory.specs.Lemmas.MainThread as Shared
-from Rattle.runtime_theory.specs.Lemmas.Regions use IsOnStack, Stack
-from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, task_of
-from Rattle.runtime_theory.specs.Lemmas.Runs use
-    Performs, Site, plainly, regroups, stops, takes_address, ◌◁◌
-from Rattle.runtime_theory.specs.Linux use IsAt, Names
+from Rattle.runtime_theory.specs.Lemmas.Requests use Goal
 from RattleFunction.Processor use Image
-from std.Bool use false
-from std.List use List, [], ◌∷◌
-from std.Path use refl, ◌≡◌
-
-abbrev pub ignore_words : (action : ℕ) → List ℕ
-ignore_words action = [ 13, 13, action, 0, 8 ]
-
--- All that is left is to ignore `SIGPIPE`, and then to call `main`.
-pub record IsReady (site : Site) (main : Symbol) (stack : Stack) (wanted : ℕ → ℕ) (pc : ℕ)
-    (s : Core) : Type 0 where
-  pub call : IsAt site.image Syscall pc
-  pub names : Names (ignore_words (site.at.image.address (Symbols.Runtime IgnoreAction))) s.register
-  pub to : ℕ
-  pub code : CallsMain main site.at call.next to
-  pub on_stack : IsOnStack site.at.image stack s
-  pub has_bytes : s.bytes ≡ wanted
-
-pub gets_ready : (site : Site) (main : Symbol) (stack : Stack) (s : Core)
-    → IsOnStack site.at.image stack s
-    → Performs
-        (task_of site (λ _. false) (IsReady site main stack s.bytes))
-        (IgnoresBrokenPipes ▹ CallsMain main)
-        s
-gets_ready site _ _ _ on_stack =
-    regroups
-    ◁ plainly
-    ◁ regroups
-    ◁ takes_address
-    ◁ regroups
-    ◁ plainly
-    ◁ regroups
-    ◁ plainly
-    ◁ regroups
-    ◁ plainly
-    ◁ record {
-      from = λ code. stops (record {
-        call = record { at = site.at; has_code = site.has_code; next = _; is = code.first };
-        names = refl;
-        to = _;
-        code = code.rest;
-        on_stack = on_stack;
-        has_bytes = refl;
-      });
-    }
 
 abbrev pub MainEnds : Image → Goal
 MainEnds image = Shared.MainEnds image (IsSystemCall image)

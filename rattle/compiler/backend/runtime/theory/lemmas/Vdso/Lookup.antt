@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `HasLookedUp` is in `linux_routines`.
 
 -- Whatever the vDSO's first page holds, the lookup ends with zero or with the symbol's address.
 
@@ -13,6 +14,7 @@ from Rattle.assembler.types use
     Alu, Bits16, Bits32, Bits64, Bits8, Cmp, Imm, Load, Mem, Mov, MovAbs, R10, R11, R12, R13, R8,
     R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Rsi, Rsp, Store, instruction-Address as Address,
     instruction-Register as Register, instruction-Width as Width
+from Rattle.linux_routines.specs.Lemmas.Preparing use HasLookedUp
 from Rattle.runtime.specs.Routines use LoadsSettings, offset_from
 from Rattle.runtime.specs.Vdso use
     ChecksHeader, Expects, FindsClock, FindsDynamicSection, FindsLibrary, FindsSymbols, FindsTable,
@@ -587,13 +589,6 @@ mod _ (site : Site) (IsClock : ℕ → Type 0) where
   abbrev at : ℕ
   at = settings_address site.at.image
 
-  pub record HasLookedUp (Rest : Fragment) (top rsp pc : ℕ) (s : Core) : Type 0 where
-    pub to : ℕ
-    pub code : Rest site.at pc to
-    pub holds_clock : IsClock (load 8 (settings_address site.at.image + 24) s.bytes)
-    pub has_settings : s.register Rdi ≡ settings_address site.at.image
-    pub has_words : (s.register Rbp ≡ top) × (s.register Rsp ≡ rsp)
-
   pub may_record :
       {Rest : Fragment} {top rsp : ℕ} {fixed : ℕ → Bool} {ram : ℕ → ℕ}
       (readable writable : ℕ → Bool) (s : Core) (has_clock : Bool)
@@ -609,7 +604,7 @@ mod _ (site : Site) (IsClock : ℕ → Type 0) where
             site = site;
             readable = readable;
             writable = writable;
-            Then = HasLookedUp Rest top rsp;
+            Then = HasLookedUp site IsClock Rest top rsp;
           })
           (When has_clock RecordsClock ▹ Rest)
           s

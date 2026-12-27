@@ -53,6 +53,7 @@ pub record AsksLinux (image : Image) (IsCall : CallForm) : Type 0 where
   pub for_memory : GetsToCall image IsCall 99 (Calls 99)
   pub for_limit : GetsToCall image IsCall 97 (Calls 97)
   pub for_stack : GetsToCall image IsCall 14 (Calls 14)
+  pub for_pipes : GetsToCall image IsCall 13 (Calls 13)
 
 -- The code may have put the call's number in `rax`.
 pub record IsLike (s now : Core) : Type 0 where
@@ -104,7 +105,7 @@ mod _ (site : Site) (IsCall : CallForm) (main : Symbol) (Fills : Fragment)
   }
 
   -- The code is at its request.
-  asks_with :
+  pub asks_with :
       {number : ℕ} {readable writable : ℕ → Bool} {Then : Goal} {Rest : Fragment} {s : Core}
       (words : List ℕ)
       → GetsToCall site.image IsCall number (Calls number)
