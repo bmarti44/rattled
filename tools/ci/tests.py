@@ -5,11 +5,11 @@
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
-those marked `manual`, which `//...` skips. Only OTHER_TARGETS are left out if no target is named, since
-they need an option. It also finds all else that upstream's two commands for tests build, since only a
-build checks the proofs of some crates. What has no result, such as a test whose program didn't build,
-has failed. Options are for Bazel: --norun_validations leaves out the proofs that no proved program or
-library rests on, such as those of a program's own tests.
+those marked `manual`, which `//...` skips. If no target is named, only OTHER_TARGETS and ONLY_ARM64 are
+left out, since they need an option or another machine. It also finds all else that upstream's two commands
+for tests build, since only a build checks the proofs of some crates. What has no result, such as a test
+whose program didn't build, has failed. Options are for Bazel: --norun_validations leaves out the proofs
+that no proved program or library rests on, such as those of a program's own tests.
 """
 
 import json
@@ -39,6 +39,8 @@ OTHER_TARGETS = (
     "//targets/os/macos/macho/reads/...",
     "//targets/aarch64-macos/hosted/...",
 )
+# These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them.
+ONLY_ARM64 = "attr(target_compatible_with, 'cpu:aarch64', //...)"
 
 
 def query(expression, *options):
@@ -53,7 +55,7 @@ def all_targets(targets):
     skipped = f"attr(tags, '\\bmanual\\b', $wanted) + kind('^(filegroup|alias) ', $wanted) except {named}"
     chosen = f"tests($wanted) + (kind(' rule$', $wanted) except ({skipped}) except kind('^test_suite ', $wanted))"
     # It would be too long for a command with a list of hundreds of targets in each place.
-    wanted = f"set({' '.join(targets)})" if targets else f"(//... except ({' + '.join(OTHER_TARGETS)}))"
+    wanted = f"set({' '.join(targets)})" if targets else f"(//... except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64])}))"
     chosen = f"let wanted = {wanted} in {chosen}"
     if not targets:
         chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else

@@ -1,0 +1,22 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:logic.bzl", "logic_test")
+
+filegroup(
+    name = "core",
+    srcs = ["//library/core"],
+    output_group = "code",
+    tags = ["manual"],
+)
+
+# The program that the compiler makes and runs is for ARM64, so only ../run.py has this test.
+logic_test(
+    name = "relinked_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = [":core"],
+    program = "relinked.sh",
+    tags = ["runs_program"],
+    target_compatible_with = ["@platforms//cpu:aarch64"],
+)

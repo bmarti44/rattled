@@ -268,12 +268,25 @@ esac
             tests.all_targets([])
             tests.all_targets(["//a:a_test"])
         # In brackets, since Bazel's `a except b + c` has all of `c`.
-        left_out = f"(//... except ({' + '.join(tests.OTHER_TARGETS)}))"
+        left_out = f"(//... except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64])}))"
         self.assertEqual([left_out in call.args[0] for call in query.call_args_list], [True, False])
         job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, job)  # the whole folder, so that no later test in it is forgotten
         self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\barm64\b.*\]")
+
+    def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
+        """run.py leaves out what the job above takes, and never a test that only this machine can run."""
+        root = CI.parents[1]
+        run = (root / "rattle/targets/aarch64-linux/tests/run.py").read_text(encoding="utf-8")
+        self.assertIn("""ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"\n""", run)
+        self.assertIn('any("cpu:aarch64" in it for it in value(rule, "target_compatible_with"))', run)
+        job = (root / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8").partition("\n  tests:\n")[2]
+        self.assertIn("    runs-on: ubuntu-24.04-arm\n", job.partition("\n  antt:\n")[0])
+        parts = re.findall(r"^ +- (\w+ \d/\d)$", job, re.MULTILINE)
+        sizes = {"programs": 4, "others": 3, "variants": 3}
+        self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
+        self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
 
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
