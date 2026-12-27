@@ -1,0 +1,419 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When what Linux answers can be written byte by byte, as `AreWritten` says of `getrlimit` and `sysinfo`. That is
+-- decided: such an answer changes only a few bytes, and each of them has to be in the buffer, or to be the same as
+-- before.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use reg
+from LinuxProcess.Process use Own, Writable
+use LinuxProcess.Process as One
+from LinuxProcess.Proofs.Decided use GivesLimit, gives-limit-or-not, writable
+from LinuxThreads.Order use each_byte
+from LinuxThreads.Process use AreWritten, answer_for, gives_answer, is_among
+from LinuxThreads.Proofs.Started use split
+from MacosProcess.Calls use written
+from MacosProcess.Proofs.Bytes use by_test
+from MacosProcess.Proofs.Decide use both, decide-as, decide-test, each-below, either
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from RattleLanguage.Bytes use Range, range
+use RattleLanguage.Options as Options
+from RattleThreads.Buffers use through
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Decide use dec_lt, ℕ_discrete
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.List use List, [], all, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Bytes that are written one after the other
+
+abbrev Writes : Type 0
+Writes = List (ℕ × ℕ)
+
+abbrev are_inside : List Range → Writes → Bool
+are_inside fills writes = Options.all (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) writes
+
+-- Memory after one of them.
+abbrev put : (address byte : ℕ) → Bytes → Bytes
+put address byte old = through (each_byte [ (address, byte) ]) old
+
+put-one : (here : Bool) (byte old : ℕ) → elim (cond here (some byte) none) [ some n ↦ n | none ↦ old ] ≡ cond here byte old
+put-one true _ _ = refl
+put-one false _ _ = refl
+
+put-here : (address byte : ℕ) (old : Bytes) (other : ℕ) → eqb other address ≡ true → put address byte old other ≡ byte
+put-here address byte old other is =
+    put-one (eqb other address) byte (old other) ∙ ap (λ here. cond here byte (old other)) is
+
+put-elsewhere : (address byte : ℕ) (old : Bytes) (other : ℕ) → eqb other address ≡ false
+    → put address byte old other ≡ old other
+put-elsewhere address byte old other is =
+    put-one (eqb other address) byte (old other) ∙ ap (λ here. cond here byte (old other)) is
+
+-- A byte that they change is in the buffers, and is a byte now.
+is-changed : (fills : List Range) (writes : Writes) (before : Bytes) (at : ℕ) → are_inside fills writes ≡ true
+    → (through (each_byte writes) before at ≡ before at)
+      ⊎ ((is_among fills at ≡ true) × (through (each_byte writes) before at < 256))
+is-changed _ [] _ _ _ = inl refl
+is-changed fills ((address, byte) ∷ rest) before at inside =
+    let (own, others) = (and-eq-true_iff (is_among fills address && ltb byte 256) (are_inside fills rest)).0 inside in
+    let (within, small) = (and-eq-true_iff (is_among fills address) (ltb byte 256)).0 own in
+    elim (is-changed fills rest (put address byte before) at others) [
+      | inr changed ↦ inr changed
+      | inl same ↦
+          by_test (eqb at address)
+            (λ here.
+              let now = same ∙ put-here address byte before at here in
+              inr (subst⁻¹ (λ it. is_among fills it ≡ true) ((eqb-eq-true_iff at address).0 here) within,
+                   subst⁻¹ (λ (n : ℕ). n < 256) now ((ltb-eq-true_iff byte 256).0 small)))
+            λ other. inl (same ∙ put-elsewhere address byte before at other)
+    ]
+
+-- Memory differs in these places at most. Can bytes that are written one after the other make the difference?
+mod _ (fills : List Range) (count : ℕ) (place : ℕ → ℕ) (before after : Bytes) where
+  abbrev Stays : ℕ → Type 0
+  Stays at = after at ≡ before at
+
+  abbrev Outside : Type 0
+  Outside = (at : ℕ) → ((i : ℕ) → i < count → place i ≡ at → Stays at) → Stays at
+
+  abbrev Fits : ℕ → Type 0
+  Fits i = Stays (place i) ⊎ ((is_among fills (place i) ≡ true) × (after (place i) < 256))
+
+  -- They bring each byte to where it has to be, but for some that stay.
+  abbrev AreRight : Writes → (limit : ℕ) → Type 0
+  AreRight writes limit =
+      (are_inside fills writes ≡ true)
+      × ((start : Bytes) (at : ℕ)
+          → (through (each_byte writes) start at ≡ after at)
+            ⊎ ((through (each_byte writes) start at ≡ start at)
+                × ((i : ℕ) → i < limit → place i ≡ at → Stays at)))
+
+  up-to : (limit at : ℕ) → (place limit ≡ at → Stays at) → ((i : ℕ) → i < limit → place i ≡ at → Stays at)
+      → (i : ℕ) → i < suc limit → place i ≡ at → Stays at
+  up-to limit at here lower i low is =
+      elim (ℕ_discrete i limit) [
+        | yes last ↦ here (subst (λ it. place it ≡ at) last is)
+        | no other ↦ lower i (omega only (low, other)) is
+      ]
+
+  one-more : (limit : ℕ) → Fits limit → (writes : Writes) → AreRight writes limit
+      → (more : Writes) × AreRight more (suc limit)
+  one-more limit (inl same) writes (inside, right) =
+      (writes,
+       (inside, λ start at.
+         elim (right start at) [
+           | inl done ↦ inl done
+           | inr rest ↦ inr (rest.0, up-to limit at (λ is. subst Stays is same) rest.1)
+         ]))
+  one-more limit (inr (within, small)) writes (inside, right) =
+      let own = (and-eq-true_iff (is_among fills (place limit)) (ltb (after (place limit)) 256)).1
+        (within, (ltb-eq-true_iff (after (place limit)) 256).1 small) in
+      ((place limit, after (place limit)) ∷ writes,
+       ((and-eq-true_iff (is_among fills (place limit) && ltb (after (place limit)) 256) (are_inside fills writes)).1
+          (own, inside),
+        λ start at.
+          elim (right (put (place limit) (after (place limit)) start) at) [
+            | inl done ↦ inl done
+            | inr rest ↦
+                by_test (eqb at (place limit))
+                  (λ here.
+                    inl (rest.0 ∙ put-here (place limit) (after (place limit)) start at here
+                      ∙ sym (ap after ((eqb-eq-true_iff at (place limit)).0 here))))
+                  λ other.
+                    inr (rest.0 ∙ put-elsewhere (place limit) (after (place limit)) start at other,
+                         up-to limit at (λ is. absurd ((eqb-eq-false_iff at (place limit)).0 other (sym is))) rest.1)
+          ]))
+
+  pick : (limit : ℕ) → ((i : ℕ) → i < limit → Fits i) → (writes : Writes) × AreRight writes limit
+  pick zero _ = ([], (refl, λ _ _. inr (refl, λ _ low. absurd (omega only low))))
+  pick (suc limit) each =
+      let (writes, right) = pick limit (λ i low. each i (omega only low)) in one-more limit (each limit omega) writes right
+
+  are-written : Outside → ((i : ℕ) → i < count → Fits i) → (writes : Writes) × AreWritten fills before after writes
+  are-written outside each =
+      let (writes, (inside, right)) = pick count each in
+      (writes, record {
+        are_inside = inside;
+        end_as = λ at. elim (right before at) [
+          | inl done ↦ done
+          | inr rest ↦ rest.0 ∙ sym (outside at rest.1)
+        ];
+      })
+
+  fits-of : (writes : Writes) → AreWritten fills before after writes → (i : ℕ) → Fits i
+  fits-of writes written i =
+      elim (is-changed fills writes before (place i) written.are_inside) [
+        | inl same ↦ inl (sym (written.end_as (place i)) ∙ same)
+        | inr changed ↦ inr (changed.0, subst (λ (n : ℕ). n < 256) (written.end_as (place i)) changed.1)
+      ]
+
+  written-or-not : Outside → Dec ((writes : Writes) × AreWritten fills before after writes)
+  written-or-not outside =
+      decide-as (are-written outside) (λ found i _. fits-of found.0 found.1 i)
+        (each-below {P = Fits} count λ i.
+          either (ℕ_discrete (after (place i)) (before (place i)))
+            (both (decide-test (is_among fills (place i))) (dec_lt (after (place i)) 256)))
+
+-- ## Where the model writes
+
+stored-changes : (count start word : ℕ) (bytes : Bytes) (at : ℕ)
+    → (stored count start word bytes at ≡ bytes at) ⊎ ((i : ℕ) × (i < count) × (start + i ≡ at))
+unfolding stored
+stored-changes zero _ _ _ _ = inl refl
+stored-changes (suc count) start word bytes at =
+    by_test (eqb at start)
+      (λ here. let is = (eqb-eq-true_iff at start).0 here in inr (0, omega, omega only is))
+      λ other.
+        elim (stored-changes count (start + 1) (word / 256) bytes at) [
+          | inl same ↦ inl (rw other same)
+          | inr (i, low, is) ↦ inr (suc i, omega only low, omega only is)
+        ]
+
+stored-one : (address byte : ℕ) (bytes : Bytes) (at : ℕ)
+    → stored 1 address byte bytes at ≡ cond (eqb at address) (byte % 256) (bytes at)
+unfolding stored
+stored-one _ _ _ _ = refl
+
+-- The place of each byte of a list, since addresses go around at the end.
+abbrev place_from : (address i : ℕ) → ℕ
+place_from address zero = address
+place_from address (suc i) = place_from (wrap (address + 1)) i
+
+written-changes : (it : List ℕ) (address : ℕ) (bytes : Bytes) (at : ℕ)
+    → (written it address bytes at ≡ bytes at) ⊎ ((i : ℕ) × (i < length it) × (place_from address i ≡ at))
+unfolding written
+written-changes [] _ _ _ = inl refl
+written-changes (byte ∷ more) address bytes at =
+    elim (written-changes more (wrap (address + 1)) (stored 1 address byte bytes) at) [
+      | inr (i, low, is) ↦ inr (suc i, omega only low, is)
+      | inl same ↦
+          by_test (eqb at address)
+            (λ here. inr (0, omega, sym ((eqb-eq-true_iff at address).0 here)))
+            λ other.
+              inl (same ∙ stored-one address byte bytes at ∙ ap (λ here. cond here (byte % 256) (bytes at)) other)
+    ]
+
+one-small : (here : Bool) (byte old : ℕ) → (here ≡ false → old < 256) → cond here (byte % 256) old < 256
+one-small true _ _ _ = omega
+one-small false _ _ small = small refl
+
+-- Each place of the list holds a byte afterwards, whatever the list has.
+stays-small : (it : List ℕ) (address : ℕ) (bytes : Bytes) (at : ℕ) → bytes at < 256 → written it address bytes at < 256
+unfolding written
+stays-small [] _ _ _ small = small
+stays-small (byte ∷ more) address bytes at small =
+    stays-small more (wrap (address + 1)) (stored 1 address byte bytes) at
+      (subst⁻¹ (λ (n : ℕ). n < 256) (stored-one address byte bytes at)
+        (one-small (eqb at address) byte (bytes at) λ _. small))
+
+holds-small : (it : List ℕ) (address : ℕ) (bytes : Bytes) (i : ℕ) → i < length it
+    → written it address bytes (place_from address i) < 256
+unfolding written
+holds-small [] _ _ _ low = absurd (omega only low)
+holds-small (byte ∷ more) address bytes zero _ =
+    stays-small more (wrap (address + 1)) (stored 1 address byte bytes) address
+      (subst⁻¹ (λ (n : ℕ). n < 256) (stored-one address byte bytes address)
+        (one-small (eqb address address) byte (bytes address)
+          λ other. absurd ((eqb-eq-false_iff address address).0 other refl)))
+holds-small (byte ∷ more) address bytes (suc i) low =
+    holds-small more (wrap (address + 1)) (stored 1 address byte bytes) i (omega only low)
+
+-- ## An answer that leaves as much as it can as it was
+
+abbrev byte_or_zero : ℕ → ℕ
+byte_or_zero n = cond (ltb n 256) n 0
+
+byte-is-small : (n : ℕ) → ltb (byte_or_zero n) 256 ≡ true
+byte-is-small n =
+    by_test (ltb n 256)
+      (λ small. ap (λ is. ltb (cond is n 0) 256) small ∙ small)
+      λ large. ap (λ is. ltb (cond is n 0) 256) large
+
+byte-is-same : (n : ℕ) → n < 256 → byte_or_zero n % 256 ≡ n
+byte-is-same n small =
+    let kept : n % 256 ≡ n = omega only small in
+    ap (λ is. cond is n 0 % 256) ((ltb-eq-true_iff n 256).1 small) ∙ kept
+
+same_again : (count address : ℕ) → Bytes → List ℕ
+same_again zero _ _ = []
+same_again (suc count) address before = byte_or_zero (before address) ∷ same_again count (wrap (address + 1)) before
+
+again-length : (count address : ℕ) (before : Bytes) → length (same_again count address before) ≡ count
+unfolding same_again
+again-length zero _ _ = refl
+again-length (suc count) address before = ap suc (again-length count (wrap (address + 1)) before)
+
+again-small : (count address : ℕ) (before : Bytes)
+    → all (same_again count address before) (λ byte. ltb byte 256) ≡ true
+unfolding all same_again
+again-small zero _ _ = refl
+again-small (suc count) address before =
+    (and-eq-true_iff (ltb (byte_or_zero (before address)) 256)
+        (all (same_again count (wrap (address + 1)) before) (λ byte. ltb byte 256))).1
+      (byte-is-small (before address), again-small count (wrap (address + 1)) before)
+
+again-keeps : (count address : ℕ) (before bytes : Bytes) (at : ℕ) → before at < 256 → bytes at ≡ before at
+    → written (same_again count address before) address bytes at ≡ before at
+unfolding written same_again
+again-keeps zero _ _ _ _ _ same = same
+again-keeps (suc count) address before bytes at small same =
+    let byte = byte_or_zero (before address) in
+    let now : stored 1 address byte bytes at ≡ before at =
+      stored-one address byte bytes at
+      ∙ by_test {P = cond (eqb at address) (byte % 256) (bytes at) ≡ before at} (eqb at address)
+          (λ here.
+            ap (λ is. cond is (byte % 256) (bytes at)) here
+            ∙ subst (λ it. byte_or_zero (before it) % 256 ≡ before at) ((eqb-eq-true_iff at address).0 here)
+                (byte-is-same (before at) small))
+          (λ other. ap (λ is. cond is (byte % 256) (bytes at)) other ∙ same) in
+    again-keeps count (wrap (address + 1)) before (stored 1 address byte bytes) at small now
+
+-- ## The two calls
+
+mod _ (p : One.Process) where
+  -- `getrlimit` writes two words, of which the second can start at the first address again.
+  abbrev limits_at : ℕ
+  limits_at = reg p.registers 1
+
+  abbrev limit_bytes : Bytes
+  limit_bytes = stored 8 (wrap (limits_at + 8)) p.stack_limit.1 (stored 8 limits_at p.stack_limit.0 p.bytes)
+
+  abbrev limit_place : ℕ → ℕ
+  limit_place i = cond (ltb i 8) (limits_at + i) (wrap (limits_at + 8) + (i - 8))
+
+  first-word : (i : ℕ) → i < 8 → limit_place i ≡ limits_at + i
+  first-word i low =
+      ap (λ is. cond is (limits_at + i) (wrap (limits_at + 8) + (i - 8))) ((ltb-eq-true_iff i 8).1 low)
+
+  second-word : (i : ℕ) → limit_place (8 + i) ≡ wrap (limits_at + 8) + i
+  second-word i =
+      let back : 8 + i - 8 ≡ i = omega in
+      ap (λ is. cond is (limits_at + (8 + i)) (wrap (limits_at + 8) + (8 + i - 8)))
+        ((ltb-eq-false_iff (8 + i) 8).1 omega)
+      ∙ ap (λ it. wrap (limits_at + 8) + it) back
+
+  limit-outside : Outside (answer_for 163 p) 16 limit_place p.bytes limit_bytes
+  limit-outside at only_there =
+      elim (stored-changes 8 (wrap (limits_at + 8)) p.stack_limit.1 (stored 8 limits_at p.stack_limit.0 p.bytes) at) [
+        | inr (i, low, is) ↦ only_there (8 + i) (omega only low) (second-word i ∙ is)
+        | inl same ↦
+            elim (stored-changes 8 limits_at p.stack_limit.0 p.bytes at) [
+              | inr (j, below_it, is) ↦ only_there j (omega only below_it) (first-word j below_it ∙ is)
+              | inl first ↦ same ∙ first
+            ]
+      ]
+
+  -- `sysinfo` writes 112 bytes of its choice.
+  abbrev machine_at : ℕ
+  machine_at = reg p.registers 0
+
+  abbrev machine_bytes : List ℕ → Bytes
+  machine_bytes it = written it machine_at p.bytes
+
+  abbrev machine_place : ℕ → ℕ
+  machine_place = place_from machine_at
+
+  abbrev HasRoom : ℕ → Type 0
+  HasRoom i = (is_among (answer_for 179 p) (machine_place i) ≡ true) ⊎ (p.bytes (machine_place i) < 256)
+
+  machine-outside : (it : List ℕ) → length it ≡ 112
+      → Outside (answer_for 179 p) 112 machine_place p.bytes (machine_bytes it)
+  machine-outside it is_long at only_there =
+      elim (written-changes it machine_at p.bytes at) [
+        | inl same ↦ same
+        | inr (i, low, is) ↦ only_there i (omega only (low, is_long)) is
+      ]
+
+  abbrev AreWrites : (number : ℕ) → Bytes → Type 0
+  AreWrites number after = (writes : Writes) × AreWritten (answer_for number p) p.bytes after writes
+
+  abbrev again : List ℕ
+  again = same_again 112 machine_at p.bytes
+
+  machine-written : ((i : ℕ) → i < 112 → HasRoom i) → AreWrites 179 (machine_bytes again)
+  machine-written room =
+      let is_long = again-length 112 machine_at p.bytes in
+      are-written (answer_for 179 p) 112 machine_place p.bytes (machine_bytes again) (machine-outside again is_long)
+        λ i low.
+          elim (room i low) [
+            | inl within ↦ inr (within, holds-small again machine_at p.bytes i (omega only (low, is_long)))
+            | inr small ↦ inl (again-keeps 112 machine_at p.bytes p.bytes (machine_place i) small refl)
+          ]
+
+  has-room : (it : List ℕ) → length it ≡ 112 → AreWrites 179 (machine_bytes it) → (i : ℕ) → i < 112 → HasRoom i
+  has-room it is_long (writes, are) i low =
+      elim (fits-of (answer_for 179 p) 112 machine_place p.bytes (machine_bytes it) writes are i) [
+        | inl same ↦
+            inr (subst (λ (n : ℕ). n < 256) same (holds-small it machine_at p.bytes i (omega only (low, is_long))))
+        | inr changed ↦ inl changed.0
+      ]
+
+  -- What either call answers.
+  abbrev AnswerIs : (number : ℕ) → Bytes → Type 0
+  AnswerIs number after =
+      cond (eqb number 163) (GivesLimit p × (after ≡ limit_bytes)) (
+        cond (eqb number 179)
+          (Writable p.pages (range machine_at 112)
+            × ((it : List ℕ) × (length it ≡ 112) × (after ≡ machine_bytes it)))
+          (Unit {0}))
+
+  own-answers : {number : ℕ} {after : One.Process} → Own p number after → AnswerIs number after.bytes
+  own-answers (Own.maps _ _ _ _ _) = tt
+  own-answers (Own.refuses_map _ _ _ _) = tt
+  own-answers (Own.unmaps _) = tt
+  own-answers (Own.refuses_unmap _ _ _ _) = tt
+  own-answers (Own.remaps _ _ _ _ _ _ _) = tt
+  own-answers (Own.refuses_remap _ _ _ _ _) = tt
+  own-answers (Own.advises _ _ _) = tt
+  own-answers (Own.discards _ _ _ _ _ _) = tt
+  own-answers (Own.waits _ _ _ _ _) = tt
+  own-answers (Own.returns_from_wait _ _ _ _ _) = tt
+  own-answers (Own.wakes _ _ _) = tt
+  own-answers Own.yields = tt
+  own-answers Own.exits = tt
+  own-answers (Own.ignores _ _ _ _ _) = tt
+  own-answers (Own.gives_limit is_stack can_write) = ((is_stack, can_write), refl)
+  own-answers (Own.describes_machine it is_long _ can_write) = (can_write, (it, is_long, refl))
+  own-answers (Own.probes _ _) = tt
+  own-answers (Own.grows _ _ _) = tt
+  own-answers (Own.refuses_to_grow _ _ _) = tt
+
+  abbrev pub Answered : ℕ → Type 0
+  Answered number = (after : One.Process) × Own p number after × AreWrites number after.bytes
+
+  limit-or-not : Dec (Answered 163)
+  limit-or-not =
+      decide-as
+        (λ found. (_, Own.gives_limit found.0.0 found.0.1, found.1))
+        (λ answered.
+          let is : GivesLimit p × (answered.0.bytes ≡ limit_bytes) = own-answers answered.1 in
+          (is.0, subst (AreWrites 163) is.1 answered.2))
+        (both (gives-limit-or-not p)
+          (written-or-not (answer_for 163 p) 16 limit_place p.bytes limit_bytes limit-outside))
+
+  machine-or-not : Dec (Answered 179)
+  machine-or-not =
+      decide-as
+        (λ found.
+          (_,
+            Own.describes_machine again (again-length 112 machine_at p.bytes) (again-small 112 machine_at p.bytes) found.0,
+           machine-written found.1))
+        (λ answered.
+          let is : Writable p.pages (range machine_at 112)
+              × ((it : List ℕ) × (length it ≡ 112) × (answered.0.bytes ≡ machine_bytes it)) = own-answers answered.1 in
+          (is.0, has-room is.1.0 is.1.1 (subst (AreWrites 179) is.1.2 answered.2)))
+        (both (writable p.pages (range machine_at 112))
+          (each-below {P = HasRoom} 112 λ i.
+            either (decide-test (is_among (answer_for 179 p) (machine_place i))) (dec_lt (p.bytes (machine_place i)) 256)))
+
+  pub answered-or-not : (number : ℕ) → gives_answer number ≡ true → Dec (Answered number)
+  answered-or-not number gives =
+      elim (split (eqb number 163) (eqb number 179) gives) [
+        | inl is ↦ subst⁻¹ (λ it. Dec (Answered it)) ((eqb-eq-true_iff number 163).0 is) limit-or-not
+        | inr is ↦ subst⁻¹ (λ it. Dec (Answered it)) ((eqb-eq-true_iff number 179).0 is) machine-or-not
+      ]

@@ -39,10 +39,10 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## A reply that the world may always give, with nothing written
 
-abbrev reply_with : ℤ → SystemRequest → Exchange
+abbrev pub reply_with : ℤ → SystemRequest → Exchange
 reply_with result request = record { request = request; received = []; result = result }
 
-abbrev Allows : Option SystemCall → List Event → Exchange → Type 0
+abbrev pub Allows : Option SystemCall → List Event → Exchange → Type 0
 Allows call trace reply = elim call [
   | some it ↦ cond (it.accepts reply.request.sent) (it.allows trace reply ≡ true) Unit
   | none ↦ Unit
@@ -64,7 +64,7 @@ is-word (pos _) small = grind only small
 is-word (negsuc _) small = grind only small
 
 -- A call that gives a file's status can't succeed and write nothing. So it needs an error, which its row allows.
-abbrev MayFail : Option SystemCall → Type 0
+abbrev pub MayFail : Option SystemCall → Type 0
 MayFail call =
     (trace : List Event) (request : SystemRequest)
     → elim call [ some it ↦ it.allows trace (reply_with (negsuc 0) request) | none ↦ true ] ≡ true
@@ -79,17 +79,17 @@ fails-with : (call : Option SystemCall) → MayFail call → (trace : List Event
 fails-with none _ _ _ = tt
 fails-with (some call) may trace request = if-asked (call.accepts request.sent) (may trace request)
 
-abbrev CanReply : Form → (name : String) → Type 0
+abbrev pub CanReply : Form → (name : String) → Type 0
 CanReply Form.gives_status name = MayFail (linux_calls name)
 CanReply Form.plain _ = Unit
 CanReply (Form.opens _) _ = Unit
 
-abbrev Reply : Form → SystemRequest → List Event → Type 0
+abbrev pub Reply : Form → SystemRequest → List Event → Type 0
 Reply form request trace =
     (result : ℤ) × (answer : ℕ) × (answer < 2 ^ 64) × (result ≡ from_bits i64 answer) × Wrote form answer [] []
     × Allows (linux_calls request.name) trace (reply_with result request)
 
-reply-to : (form : Form) (request : SystemRequest) (trace : List Event) → CanReply form request.name
+pub reply-to : (form : Form) (request : SystemRequest) (trace : List Event) → CanReply form request.name
     → Reply form request trace
 reply-to Form.gives_status request trace can =
     (negsuc 0, 2 ^ 64 - 1, omega, refl, inr (omega, refl, inl refl),
@@ -104,11 +104,11 @@ reply-to (Form.opens _) request trace _ =
      allowed)
 
 -- What holds of each row holds of the one that a call finds.
-data Each (Is : Row → Type 0) : List Row → Type 0 where
+pub data Each (Is : Row → Type 0) : List Row → Type 0 where
   none_left : Each Is []
   one_more : {row : Row} {rest : List Row} → Is row → Each Is rest → Each Is (row ∷ rest)
 
-abbrev OfRow : Row → Type 0
+abbrev pub OfRow : Row → Type 0
 OfRow row = CanReply row.form row.name
 
 plain-rows : (names : List (String × ℕ)) {others : List Row} → Each OfRow others
@@ -116,7 +116,7 @@ plain-rows : (names : List (String × ℕ)) {others : List Row} → Each OfRow o
 plain-rows [] last = last
 plain-rows (_ ∷ names) last = Each.one_more tt (plain-rows names last)
 
-rows-reply : Each OfRow rows
+pub rows-reply : Each OfRow rows
 rows-reply =
     plain-rows plain_rows
       {others = [
@@ -154,7 +154,7 @@ found-here : (Is : Row → Type 0) (first : Row) (found : Row × Reading) (skips
 found-here _ _ _ true _ _ _ later is = later is
 found-here Is first found false read others holds later is = found-first Is first found read others holds later is
 
-found-in : (Is : Row → Type 0) (list : List Row) (number : ℕ) (p : Process) (found : Row × Reading)
+pub found-in : (Is : Row → Type 0) (list : List Row) (number : ℕ) (p : Process) (found : Row × Reading)
     → Each Is list
     → call_in list number p.registers p.bytes ≡ some found
     → Is found.0

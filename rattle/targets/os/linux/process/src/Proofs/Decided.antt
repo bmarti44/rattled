@@ -31,7 +31,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Several conditions at once
 
-three : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × B × C)
+pub three : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × B × C)
 three (yes a) (yes b) (yes c) = yes (a, b, c)
 three (no never) _ _ = no λ it. never it.0
 three (yes _) (no never) _ = no λ it. never it.1
@@ -56,10 +56,10 @@ six {A} {B} {C} {D} {E} {F} a b c d e f = go (three a b c) (three d e f)
 always : Dec (Unit {0})
 always = yes tt
 
-impossible : Dec ⊥
+pub impossible : Dec ⊥
 impossible = no λ never. never
 
-implies : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
+pub implies : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
 implies _ (yes holds) = yes λ _. holds
 implies (yes holds) (no fails) = no λ gives. fails (gives holds)
 implies (no never) (no _) = yes λ holds. absurd (never holds)
@@ -70,10 +70,10 @@ choose false _ other = other
 
 -- ## Memory
 
-readable : (pages : Pages) (it : Range) → Dec (Readable pages it)
+pub readable : (pages : Pages) (it : Range) → Dec (Readable pages it)
 readable pages it = below it.size λ i. has_right (λ rights. rights.read) pages (wrap (it.start + i))
 
-writable : (pages : Pages) (it : Range) → Dec (Writable pages it)
+pub writable : (pages : Pages) (it : Range) → Dec (Writable pages it)
 writable pages it = below it.size λ i. has_right (λ rights. rights.write) pages (wrap (it.start + i))
 
 first-of : {Is : Range → Type 0} {it : Range} {rest : List Range} → All Is (it ∷ rest) → Is it × All Is rest
@@ -84,14 +84,14 @@ all-of _ [] = yes All.none_left
 all-of decide (it ∷ rest) =
     decide-as (λ holds. All.one_more holds.0 holds.1) first-of (both (decide it) (all-of decide rest))
 
-access : (pages : Pages) (it : Option Access) → Dec (MayAccess pages it)
+pub access : (pages : Pages) (it : Option Access) → Dec (MayAccess pages it)
 access _ none = yes tt
 access pages (some (Access.reads address size)) = readable pages (range address size)
 access pages (some (Access.writes address size)) = writable pages (range address size)
 access pages (some (Access.updates address size)) =
     both (readable pages (range address size)) (writable pages (range address size))
 
-can-lend : (p : Process) (it : Reading) → Dec (CanLend p it)
+pub can-lend : (p : Process) (it : Reading) → Dec (CanLend p it)
 can-lend p it = both (all-of (readable p.pages) it.reads) (all-of (writable p.pages) it.fills)
 
 -- ## Pages
@@ -221,7 +221,7 @@ mod _ (p : Process) where
       (reg p.registers 0 % 2 ^ 32 ≡ SIGPIPE) × Readable p.pages (range (reg p.registers 1) 32)
       × (load 8 (reg p.registers 1) p.bytes ≡ 1) × (reg p.registers 2 ≡ 0) × (reg p.registers 3 ≡ 8)
 
-  abbrev GivesLimit : Type 0
+  abbrev pub GivesLimit : Type 0
   GivesLimit = (reg p.registers 0 % 2 ^ 32 ≡ 3) × Writable p.pages (range (reg p.registers 1) 16)
 
   abbrev grown_pages : ℕ
@@ -275,7 +275,7 @@ mod _ (p : Process) where
         (ℕ_discrete (load 8 (reg p.registers 1) p.bytes) 1) (ℕ_discrete (reg p.registers 2) 0)
         (ℕ_discrete (reg p.registers 3) 8)
 
-  gives-limit-or-not : Dec GivesLimit
+  pub gives-limit-or-not : Dec GivesLimit
   gives-limit-or-not =
       both (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 3) (writable p.pages (range (reg p.registers 1) 16))
 
@@ -321,7 +321,7 @@ mod _ (p : Process) where
   own-asks (Own.grows asks low free) = (asks, inr (low, inl free))
   own-asks (Own.refuses_to_grow asks low free) = (asks, inr (low, inr free))
 
-  abbrev OwnStep : ℕ → Type 0
+  abbrev pub OwnStep : ℕ → Type 0
   OwnStep number = (after : Process) × Own p number after
 
   -- The step for one number, and then those for the numbers after it.
@@ -390,19 +390,19 @@ mod _ (p : Process) where
                         by-number number 179 own-describes (
                           by-number number 135 own-probes own-none))))))))))
 
-  own-or-none : (number : ℕ) → Dec (OwnStep number)
+  pub own-or-none : (number : ℕ) → Dec (OwnStep number)
   own-or-none number = decide-as (own-step number) (λ found. own-asks found.1) (is-described number)
 
   -- ## What happens next
 
   -- The word at PC, and the number of the call that the thread would make there.
-  abbrev word_here : ℕ
+  abbrev pub word_here : ℕ
   word_here = load 4 p.registers.pc p.bytes
 
-  abbrev number_here : ℕ
+  abbrev pub number_here : ℕ
   number_here = reg p.registers 8 % 2 ^ 32
 
-  is-at : (word : ℕ) → Dec (IsAtWord p word)
+  pub is-at : (word : ℕ) → Dec (IsAtWord p word)
   is-at word =
       three (ℕ_discrete (p.registers.pc % 4) 0)
         (below 4 λ i. has_right (λ rights. rights.execute) p.pages (wrap (p.registers.pc + i)))
@@ -414,7 +414,7 @@ mod _ (p : Process) where
   abbrev RunsOne : Type 0
   RunsOne = IsAtWord p word_here × ((i : Instr) × (decode word_here ≡ some i) × Runs i)
 
-  abbrev found_row : Option (Row × Reading)
+  abbrev pub found_row : Option (Row × Reading)
   found_row = call_in rows number_here p.registers p.bytes
 
   abbrev AsksWorld : Type 0
@@ -423,12 +423,12 @@ mod _ (p : Process) where
   abbrev AsksItself : Type 0
   AsksItself = IsAtWord p call_word × OwnStep number_here
 
-  abbrev IsToErrors : Type 0
+  abbrev pub IsToErrors : Type 0
   IsToErrors =
       (reg p.registers 0 % 2 ^ 32 ≡ 2) × (reg p.registers 2 ≡ 1) × (reg p.registers 3 ≡ 2 ^ 64 - 1)
       × (reg p.registers 4 ≡ 0) × (reg p.registers 5 % 2 ^ 32 ≡ 0)
 
-  abbrev found_text : Option Reading
+  abbrev pub found_text : Option Reading
   found_text = read_all 0 report_kinds (text_at p) p.bytes nothing_read
 
   abbrev HasText : Type 0
@@ -451,7 +451,7 @@ mod _ (p : Process) where
   asks-world-or-not =
       both (is-at call_word) (of-some {P = λ it. CanLend p it.1} found_row λ it. can-lend p it.1)
 
-  to-errors-or-not : Dec IsToErrors
+  pub to-errors-or-not : Dec IsToErrors
   to-errors-or-not =
       five (ℕ_discrete (reg p.registers 0 % 2 ^ 32) 2) (ℕ_discrete (reg p.registers 2) 1)
         (ℕ_discrete (reg p.registers 3) (2 ^ 64 - 1)) (ℕ_discrete (reg p.registers 4) 0)

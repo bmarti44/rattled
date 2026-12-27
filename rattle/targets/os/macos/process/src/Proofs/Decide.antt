@@ -64,3 +64,30 @@ find-below (suc count) test = go (test count) refl (find-below count test)
         | yes last ↦ false≢true (sym fails ∙ subst (λ i. test i ≡ true) last found.2)
         | no other ↦ none_lower (found.0, omega only (found.1, other), found.2)
       ]
+
+-- The same for any condition that is decided, and not only for a test.
+pub each-below : {P : ℕ → Type 0} (count : ℕ) → ((i : ℕ) → Dec (P i)) → Dec ((i : ℕ) → i < count → P i)
+each-below zero _ = yes λ _ low. absurd (omega only low)
+each-below {P} (suc count) decide = go (decide count) (each-below count decide)
+  where
+    go : Dec (P count) → Dec ((i : ℕ) → i < count → P i) → Dec ((i : ℕ) → i < suc count → P i)
+    go (no fails) _ = no λ all. fails (all count omega)
+    go (yes _) (no fails) = no λ all. fails λ i low. all i (omega only low)
+    go (yes here) (yes lower) = yes λ i low.
+      elim (ℕ_discrete i count) [
+        | yes last ↦ subst⁻¹ P last here
+        | no other ↦ lower i (omega only (low, other))
+      ]
+
+pub some-below : {P : ℕ → Type 0} (count : ℕ) → ((i : ℕ) → Dec (P i)) → Dec ((i : ℕ) × (i < count) × P i)
+some-below zero _ = no λ found. absurd (omega only found.1)
+some-below {P} (suc count) decide = go (decide count) (some-below count decide)
+  where
+    go : Dec (P count) → Dec ((i : ℕ) × (i < count) × P i) → Dec ((i : ℕ) × (i < suc count) × P i)
+    go (yes here) _ = yes (count, omega, here)
+    go (no _) (yes (i, low, holds)) = yes (i, omega only low, holds)
+    go (no fails) (no none_lower) = no λ found.
+      elim (ℕ_discrete found.0 count) [
+        | yes last ↦ fails (subst P last found.2)
+        | no other ↦ none_lower (found.0, omega only (found.1, other), found.2)
+      ]

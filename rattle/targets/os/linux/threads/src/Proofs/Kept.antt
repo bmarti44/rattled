@@ -1,0 +1,220 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `IsWell` holds after each step if it held before it: a thread that hasn't started has done nothing and has nothing
+-- waiting, and each call that waits is one that the world can reply to.
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers
+from LinuxCalls.Table use rows
+from LinuxProcess.Proofs.Fair use OfRow, found-in, rows-reply
+from LinuxThreads.Order use Acts, Lands, Passes
+from LinuxThreads.Process use Doing, Mover, Next, Process, Step, Thread, doing_of, sleeps_at, view
+from LinuxThreads.Proofs.Decided use can_go, next-can
+from LinuxThreads.Proofs.Started use AreWell, IsUnused, IsWell, WaitsWell, has-started
+from LinuxThreads.Runs use Path
+from MacosProcess.Proofs.Bytes use by_test
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Decide use dec_lt
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Tables of threads
+
+pub assigned-other : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → (other ≡ id → ⊥)
+    → assigned table id new other ≡ table other
+assigned-other table id new other differs =
+    ap (λ is. cond is new (table other)) ((eqb-eq-false_iff other id).1 differs)
+
+pub assigned-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → other ≡ id
+    → assigned table id new other ≡ new
+assigned-own table id new other is = ap (λ it. cond it new (table other)) ((eqb-eq-true_iff other id).1 is)
+
+mod _ {threads : ThreadId → Thread} {count : ℕ} {buffers : ThreadId → List Store}
+    (well : AreWell threads count buffers) where
+  -- A thread that has started does something else.
+  changes : {id : ThreadId} (new : Thread) → id < count → WaitsWell new.doing
+      → AreWell (assigned threads id new) count buffers
+  changes {id} new low waits = record {
+    none_beyond = λ other beyond.
+        subst⁻¹ (λ (it : Thread). IsUnused it (buffers other))
+          (assigned-other threads id new other λ is. absurd (omega only (is, beyond, low)))
+          (well.none_beyond other beyond);
+    waits_well = λ other.
+        by_test {P = WaitsWell (assigned threads id new other).doing} (eqb other id)
+          (λ here. subst⁻¹ (λ is. WaitsWell (cond is new (threads other)).doing) here waits)
+          λ there. subst⁻¹ (λ is. WaitsWell (cond is new (threads other)).doing) there (well.waits_well other);
+  }
+
+  -- Its stores change.
+  stores : {id : ThreadId} (new : List Store) → id < count → AreWell threads count (assigned buffers id new)
+  stores {id} new low = record {
+    none_beyond = λ other beyond.
+        subst⁻¹ (λ (it : List Store). IsUnused (threads other) it)
+          (assigned-other buffers id new other λ is. absurd (omega only (is, beyond, low)))
+          (well.none_beyond other beyond);
+    waits_well = well.waits_well;
+  }
+
+  -- Another one starts.
+  starts : (new : Thread) → WaitsWell new.doing
+      → AreWell (assigned threads count new) (suc count) (assigned buffers count [])
+  starts new waits = record {
+    none_beyond = λ other beyond.
+        let differs : other ≡ count → ⊥ = λ is. absurd (omega only (is, beyond)) in
+        subst⁻¹ (λ (it : Thread). IsUnused it (assigned buffers count [] other))
+          (assigned-other threads count new other differs)
+          (subst⁻¹ (λ (it : List Store). IsUnused (threads other) it) (assigned-other buffers count [] other differs)
+            (well.none_beyond other (omega only beyond)));
+    waits_well = λ other.
+        by_test {P = WaitsWell (assigned threads count new other).doing} (eqb other count)
+          (λ here. subst⁻¹ (λ is. WaitsWell (cond is new (threads other)).doing) here waits)
+          λ there. subst⁻¹ (λ is. WaitsWell (cond is new (threads other)).doing) there (well.waits_well other);
+  }
+
+  abbrev awake_if : Bool → ThreadId → Thread
+  awake_if is other = cond is (record (threads other) { doing = Doing.woken }) (threads other)
+
+  abbrev awake : (ThreadId → Bool) → ThreadId → Thread
+  awake are other = awake_if (are other) other
+
+  -- Sleepers wake. None of them is one that hasn't started.
+  wakes : (are : ThreadId → Bool) (address : ℕ)
+      → ((other : ThreadId) → are other ≡ true → sleeps_at (threads other).doing address ≡ true)
+      → AreWell (awake are) count buffers
+  wakes are address sleep = record {
+    none_beyond = λ other beyond.
+        let unused = well.none_beyond other beyond in
+        by_test {P = IsUnused (awake are other) (buffers other)} (are other)
+          (λ is.
+            absurd (false≢true (subst (λ (it : Doing). sleeps_at it address ≡ true) unused.0 (sleep other is))))
+          λ not_there.
+            subst⁻¹ (λ is. IsUnused (awake_if is other) (buffers other)) not_there unused;
+    waits_well = λ other.
+        by_test {P = WaitsWell (awake are other).doing} (are other)
+          (λ is.
+            subst⁻¹ (λ it. WaitsWell (awake_if it other).doing) is tt)
+          λ not_there.
+            subst⁻¹ (λ it. WaitsWell (awake_if it other).doing) not_there (well.waits_well other);
+  }
+
+acts-keep : {i : Instr} {s : Registers} {threads : ThreadId → Thread} {count : ℕ} {memory : Buffered} {id : ThreadId}
+    {after : Buffered} → Acts i s memory id after → id < count → AreWell threads count memory.buffers
+    → AreWell threads count after.buffers
+acts-keep (Acts.computes _ _) _ well = well
+acts-keep (Acts.loads _ _ _ _) _ well = well
+acts-keep (Acts.stores _ _ _ _) low well = stores well _ low
+acts-keep (Acts.stores_bytes _ _ _ _ _ _) low well = stores well _ low
+acts-keep (Acts.updates _ _ _ _) _ well = well
+
+-- ## Each step
+
+next-keeps : {p : Process} {id : ThreadId} {after : Process} → Next p id after → id < p.count → IsWell p → IsWell after
+next-keeps (Next.runs _ _ _ acts) low well = changes (acts-keep acts low well) _ low tt
+next-keeps (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.has_loaded _ _ _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.panics _ _) _ well = well
+next-keeps (Next.overflows _ _) _ well = well
+next-keeps {p} {id = id} (Next.asks number row it _ _ found _ _) low well =
+    changes well _ low (found-in OfRow rows number (view p id) (row, it) rows-reply found)
+next-keeps (Next.reports _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.enters _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.serves _ _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.answers _ _ _ _ _ _ _ _) low well = changes (stores well _ low) _ low tt
+next-keeps (Next.starts_thread _ _ _ _ _ _ _ _ _) low well = starts (changes well _ low tt) _ tt
+next-keeps (Next.refuses_thread _ _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.ends _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.sleeps _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.returns_from_wait _ _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.times_out _ _ _ _ _ _) low well = changes well _ low tt
+next-keeps (Next.wakes_up _ _ _) low well = changes well _ low tt
+next-keeps (Next.wakes are _ _ _ _ woken _ _) low well = changes (wakes well are _ woken.sleep) _ low tt
+
+pub next-killed : {p : Process} {id : ThreadId} {after : Process} → Next p id after → after.killed ≡ p.killed
+next-killed (Next.runs _ _ _ _) = refl
+next-killed (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.has_loaded _ _ _ _ _ _ _ _) = refl
+next-killed (Next.panics _ _) = refl
+next-killed (Next.overflows _ _) = refl
+next-killed (Next.asks _ _ _ _ _ _ _ _) = refl
+next-killed (Next.reports _ _ _ _ _) = refl
+next-killed (Next.enters _ _ _ _ _ _) = refl
+next-killed (Next.serves _ _ _ _ _ _ _) = refl
+next-killed (Next.answers _ _ _ _ _ _ _ _) = refl
+next-killed (Next.starts_thread _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.refuses_thread _ _ _ _ _ _ _) = refl
+next-killed (Next.ends _ _ _ _ _ _) = refl
+next-killed (Next.sleeps _ _ _ _ _ _) = refl
+next-killed (Next.returns_from_wait _ _ _ _ _ _ _) = refl
+next-killed (Next.times_out _ _ _ _ _ _) = refl
+next-killed (Next.wakes_up _ _ _) = refl
+next-killed (Next.wakes _ _ _ _ _ _ _ _) = refl
+
+-- Whoever takes a step has started.
+goes-started : {p : Process} {id : ThreadId} → IsWell p → can_go (doing_of p id) ≡ true → id < p.count
+goes-started {p} {id} well can =
+    has-started p well id λ is. false≢true (subst (λ it. can_go it ≡ true) is can)
+
+abbrev is_empty : List Store → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+stores-started : {p : Process} {id : ThreadId} {some_stores : List Store} → IsWell p → p.memory.buffers id ≡ some_stores
+    → is_empty some_stores ≡ false
+    → id < p.count
+stores-started {p} {id} well has waits =
+    elim (dec_lt id p.count) [
+      | yes low ↦ low
+      | no high ↦
+          absurd (false≢true (sym waits ∙ ap is_empty (sym has ∙ (well.none_beyond id (omega only high)).1)))
+    ]
+
+has-one : (older newer : List Store) (one : Store) → is_empty (older ++ one ∷ newer) ≡ false
+has-one [] _ _ = refl
+has-one (_ ∷ _) _ _ = refl
+
+lands-keep : {p : Process} {id : ThreadId} {memory : Buffered} → Lands p.memory id memory → IsWell p
+    → AreWell p.threads p.count memory.buffers
+lands-keep {p} (Lands.lands _ _ has) well = stores well _ (stores-started {p = p} well has refl)
+
+passes-keep : {p : Process} {id : ThreadId} {memory : Buffered} → Passes p.memory id memory → IsWell p
+    → AreWell p.threads p.count memory.buffers
+passes-keep {p} (Passes.passes older _ newer has _) well =
+    stores well _ (stores-started {p = p} well has (has-one older newer _))
+
+abbrev is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+pub step-keeps : {p : Process} {mover : Mover} {after : Process} → Step p mover after → IsWell p → IsWell after
+step-keeps {p} (Step.moves id _ next) well =
+    next-keeps next (goes-started {p = p} {id = id} well (next-can next)) well
+step-keeps (Step.is_lost _ _ _ _ _) well = well
+step-keeps (Step.races _ _ _ _ _ _ _) well = well
+step-keeps {p} (Step.lands _ _ lands) well = lands-keep {p = p} lands well
+step-keeps {p} (Step.passes _ _ passes) well = passes-keep {p = p} passes well
+step-keeps {p} (Step.replies id asked reads _ _ _ is _ _ _) well =
+    let low = has-started p well id λ absent. false≢true (ap is_calling (sym absent ∙ is)) in
+    changes (stores well _ low) _ low tt
+step-keeps (Step.breaks_pipe _ _ _ _ _ _) well = well
+step-keeps (Step.is_killed _ _) well = well
+
+pub path-keeps : {count : ℕ} {start now : Process} → Path count start now → IsWell start → IsWell now
+path-keeps Path.here well = well
+path-keeps (Path.further path step) well = step-keeps step (path-keeps path well)
+
+-- What is alive after a step was so before it.
+pub was-alive : {p : Process} {mover : Mover} {after : Process} → Step p mover after → after.killed ≡ false
+    → p.killed ≡ false
+was-alive (Step.moves _ _ next) alive = sym (next-killed next) ∙ alive
+was-alive (Step.is_lost _ _ _ _ _) alive = alive
+was-alive (Step.races _ _ _ _ _ _ _) alive = alive
+was-alive (Step.lands _ _ _) alive = alive
+was-alive (Step.passes _ _ _) alive = alive
+was-alive (Step.replies _ _ _ _ _ _ _ _ _ _) alive = alive
+was-alive (Step.breaks_pipe _ _ _ _ _ _) alive = alive
+was-alive (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
