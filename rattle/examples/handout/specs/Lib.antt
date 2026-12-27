@@ -1,0 +1,53 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌^◌
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+pub from Rattle.core.specs.Threads.Algebra.Halves use count
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub occurrences : ℕ → List ℕ → ℕ
+occurrences _ [] = 0
+occurrences i (x ∷ rest) = cond (eqb i x) 1 0 + occurrences i rest
+
+abbrev pub below : ℕ → List ℕ
+below zero = []
+below (suc n) = n ∷ below n
+
+-- More than any list has items.
+abbrev pub base : ℕ
+base = 2 ^ 64
+
+-- Its digits in this base say how often each number is in the list. So that of two lists together is the sum.
+abbrev pub weight : List ℕ → ℕ
+weight [] = 0
+weight (x ∷ rest) = base ^ x + weight rest
+
+-- ---- Halves, which count the weight of what a thread has taken
+
+abbrev pub names : List Owned → List ℕ
+names = map λ it. it.name
+
+abbrev pub total : List Owned → ℕ
+total [] = 0
+total (it ∷ rest) = count it + total rest
+
+abbrev pub Adds : (more : ℕ) (old new : Owned) → Type 0
+Adds more old new = (new.name ≡ old.name) × (count new ≡ count old + more)
+
+abbrev pub Takes : Option ℕ → (old new : Owned) → Type 0
+Takes none = Adds 0
+Takes (some item) = Adds (base ^ item)
+
+abbrev pub TakesAll : List ℕ → (old new : Owned) → Type 0
+TakesAll items = Adds (weight items)
+
+abbrev pub TakeAll : List ℕ → (old new : List Owned) → Type 0
+TakeAll items old new = (names new ≡ names old) × (total new ≡ total old + weight items)
+
+abbrev pub AreSame : (old new : List Owned) → Type 0
+AreSame = TakeAll []

@@ -22,7 +22,7 @@ out=$work/out
 mkdir -p "$out"
 cp -rL "$(dirname "$0")" "$here"
 cp -rL "$(dirname "$0")"/../../library/{access,alloc,arena,bump,core,global,heap,os,std} "$here"
-cp -rL "$(dirname "$0")"/../library/promised "$here"
+cp -rL "$(dirname "$0")"/../library/promised "$(dirname "$0")"/../../examples/handout "$here"
 chmod -R u+w "$here"
 
 # A variant that changes a claim has to fail at its proof, and not at the test of what is claimed.

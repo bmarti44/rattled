@@ -1,0 +1,110 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Lists
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+use Rattle.handout.crate.needs as needs
+from Rattle.handout.crate.proofs.Lists use
+    changed_in, each_once, length-names, named, names-append, parted, pulled, put_back, same_ends, total-append,
+    weight-append, weight-next
+from Rattle.handout.specs use names, total, weight
+from native.List use get_elem?, length, take, take-length
+from std.List use [], ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, length-names, names-append, total-append, weight-append, weight-next)
+
+-- ---- `compare_all`
+
+pub compare_all-update-requires {𝓁} : needs.compare_all-update-requires-goal {𝓁}
+compare_all-update-requires known =
+    (same_ends (pulled known.pop-one.ensures.last known.pop-one.ensures.rest known.in-Some.is)
+      (pulled known.pop-other.ensures.last known.pop-other.ensures.rest known.in-Some-pop.is) known.requires).1
+
+pub compare_all-compare_all-requires {𝓁} : needs.compare_all-compare_all-requires-goal {𝓁}
+compare_all-compare_all-requires known =
+    (same_ends (pulled known.pop-one.ensures.last known.pop-one.ensures.rest known.in-Some.is)
+      (pulled known.pop-other.ensures.last known.pop-other.ensures.rest known.in-Some-pop.is) known.requires).0
+
+pub compare_all-returns {𝓁} : needs.compare_all-returns-goal {𝓁}
+compare_all-returns known =
+    let ones = pulled known.pop-one.ensures.last known.pop-one.ensures.rest known.in-Some.is in
+    let others = pulled known.pop-other.ensures.last known.pop-other.ensures.rest known.in-Some-pop.is in
+    let (same, one, other, name, name') = known.update.ensures.value in
+    let (front, front') = known.compare_all.ensures.value in
+    ( put_back {more' = 0} ones.0 known.push.ensures.value front (name, omega only one)
+    , put_back {more' = 0} others.0 known.push-2.ensures.value front' (name', omega only (same, other)))
+
+pub compare_all-returns-clause-agree {𝓁} : needs.compare_all-returns-clause-agree-goal {𝓁}
+compare_all-returns-clause-agree known =
+    let ones = pulled known.pop-one.ensures.last known.pop-one.ensures.rest known.in-Some.is in
+    let others = pulled known.pop-other.ensures.last known.pop-other.ensures.rest known.in-Some-pop.is in
+    omega only (ap total ones.0, ap total others.0, total-append known.borrow-pop.new [ known.in-Some.field-0 ],
+      total-append known.borrow-pop-2.new [ known.in-Some-pop.field-0 ], known.update.ensures.value.0,
+      known.compare_all.ensures.agree)
+
+-- ---- `take`
+
+pub impl-Queue-take-closure-1-FnOnce-call_once-in_bounds-value {𝓁} :
+    needs.impl-Queue-take-closure-1-FnOnce-call_once-in_bounds-value-goal {𝓁}
+impl-Queue-take-closure-1-FnOnce-call_once-in_bounds-value known =
+    let all = known.args.parameter-1.old.taken in
+    omega only (at_bound (names all) known.args.self.index known.requires.lower, length-names all,
+      ap length known.deref_mut.ensures.before)
+
+pub impl-Queue-take-closure-1-FnOnce-call_once-note-requires {𝓁} :
+    needs.impl-Queue-take-closure-1-FnOnce-call_once-note-requires-goal {𝓁}
+impl-Queue-take-closure-1-FnOnce-call_once-note-requires known =
+    let found = sym (ap (λ it. get_elem? it known.args.self.index) known.deref_mut.ensures.before)
+      ∙ known.element-value.is in
+    grind only (named known.args.self.index found, known.requires.lower)
+
+pub impl-Queue-take-closure-1-FnOnce-call_once-invariant_of-state {𝓁} :
+    needs.impl-Queue-take-closure-1-FnOnce-call_once-invariant_of-state-goal {𝓁}
+impl-Queue-take-closure-1-FnOnce-call_once-invariant_of-state known =
+    let sum = (changed_in known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-value
+      known.element-value.is known.note.ensures.value.0).1 in
+    let was = known.ranges.parameter-1-field-0-invariant.all_recorded in
+    record { all_recorded = omega only (sum, was, weight-next known.args.parameter-1.old.next) }
+
+pub impl-Queue-take-closure-1-FnOnce-call_once-returns {𝓁} :
+    needs.impl-Queue-take-closure-1-FnOnce-call_once-returns-goal {𝓁}
+impl-Queue-take-closure-1-FnOnce-call_once-returns known =
+    let same = (changed_in known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-value
+      known.element-value.is known.note.ensures.value.0).0 in
+    let key = ap (λ it. names it.taken) known.end-state ∙ same in
+    record { lower = record { key = key; takes = known.note.ensures.value.1 } }
+
+-- ---- `run` and `hand_out`
+
+pub run-join-items-requires {𝓁} : needs.run-join-items-requires-goal {𝓁}
+run-join-items-requires known =
+    let own = pulled known.pop-last.ensures.last known.pop-last.ensures.rest known.in-Some.is in
+    let (at, fits) = parted own known.requires in
+    let all = names known.args.queue.now.state.first.taken in
+    ( record { lower = ap (λ n. get_elem? all n) known.len-index.ensures.value ∙ at }
+    , record { lower = fits })
+
+pub run-returns {𝓁} : needs.run-returns-goal {𝓁}
+run-returns known =
+    let own = pulled known.pop-last.ensures.last known.pop-last.ensures.rest known.in-Some.is in
+    let (one, others) = known.join-items.ensures.value in
+    let (same, sum) = put_back own.0 known.push.ensures.value others.lower one.lower in
+    (same, omega only (sum, ap weight known.append.ensures.elements,
+      weight-append known.join-items.result.0.0 known.join-items.result.1.0))
+
+pub hand_out-run-more-requires {𝓁} : needs.hand_out-run-more-requires-goal {𝓁}
+hand_out-run-more-requires known =
+    let all = names known.new-3.result.first.taken in
+    let is : names known.borrow-is_empty.new ≡ all = known.is_empty.ensures.value.0 ∙ known.running.invariant.0 in
+    is ∙ sym (take-length all) ∙ ap (λ n. take n all) (ap length (sym is) ∙ length-names known.borrow-is_empty.new)
+
+pub hand_out-returns {𝓁} : needs.hand_out-returns-goal {𝓁}
+hand_out-returns known =
+    each_once known.running.items known.args.count
+      (sym known.running.invariant.1 ∙ known.is_empty.ensures.all known.running-test.is)
+      (grind only (known.ranges-running.items-facts, known.wide_words.address_space))
+      (grind only (known.ranges.count, known.wide_words.address_space))

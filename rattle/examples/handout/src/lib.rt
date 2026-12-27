@@ -1,0 +1,156 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Threads take the numbers below `count` from a shared queue, and each number is taken exactly once.
+
+#![targets("64-bit")]
+
+ghost { from native.List use get_elem? as item_at };
+
+use std::algebra::Half;
+use std::cell::HasKey;
+use std::sync::KeyedMutex;
+use std::thread;
+
+/// Each thread has one `Half`, whose other one is here. Both record what the thread has taken, as one number, and exist
+/// only in proofs.
+#[derive(Drop)]
+struct State {
+    next: usize,
+    taken: Vec<Half>,
+    ghost all_recorded: { specs.total taken ≡ specs.weight (specs.below next) },
+}
+
+/// Whose halves these are never changes, so a thread knows that the other one of its own is there.
+impl HasKey for State {
+    ghost Key = { List ℕ };
+    ghost key = { λ state. specs.names state.taken };
+}
+
+/// Records in both halves that this number was taken.
+fn note(one: &mut Half, other: &mut Half, item: usize)
+    requires { one.old.name ≡ other.old.name }
+    ensures { specs.Takes (Some item) one.old one.new × specs.Takes (Some item) other.old other.new }
+{
+    one.update(other);
+}
+
+/// Two halves of one name have the same number, and to update them, even with no change, shows it.
+fn compare_all(ones: &mut Vec<Half>, others: &mut Vec<Half>)
+    requires { specs.names ones.old ≡ specs.names others.old }
+    ensures { specs.AreSame ones.old ones.new × specs.AreSame others.old others.new }
+    ensures agree { specs.total ones.old ≡ specs.total others.old }
+{
+    let Some(mut one) = ones.pop() else { return };
+    let Some(mut other) = others.pop() else { return };
+    one.update(&mut other);
+    compare_all(ones, others);
+    ones.push(one);
+    others.push(other);
+}
+
+#[derive(Drop)]
+struct Queue {
+    count: usize,
+    state: KeyedMutex<State>,
+}
+
+impl Queue {
+    /// Gives the next number to the thread that has this half, if there is one.
+    fn take(&self, index: usize, own: &mut Half) -> Option<usize>
+        requires { item_at (specs.names self.now.state.first.taken) index ≡ Some own.old.name }
+        ensures { specs.Takes result own.old own.new }
+    {
+        let count = self.count;
+        self.state.with(move |state|
+            requires { item_at (specs.names state.old.taken) index ≡ Some own.old.name }
+            ensures key { specs.names state.new.taken ≡ specs.names state.old.taken }
+            ensures takes { specs.Takes result own.old own.new }
+        {
+            let own = own;
+            let item = state.next;
+            if item >= count {
+                return None;
+            }
+            note(&mut state.taken[index], own, item);
+            state.next = item + 1;
+            Some(item)
+        })
+    }
+
+    /// Whether no number is left. If so, the threads' halves together say that each was taken once.
+    fn is_empty(&self, own: &mut Vec<Half>) -> bool
+        requires { specs.names own.old ≡ specs.names self.now.state.first.taken }
+        ensures { specs.AreSame own.old own.new }
+        ensures all { result ≡ true → specs.total own.old ≡ specs.weight (specs.below self.now.count) }
+    {
+        let count = self.count;
+        self.state.with(move |state|
+            requires { specs.names own.old ≡ specs.names state.old.taken }
+            ensures key { specs.names state.new.taken ≡ specs.names state.old.taken }
+            ensures same { specs.AreSame own.old own.new }
+            ensures all { result ≡ true → specs.total own.old ≡ specs.weight (specs.below count) }
+        {
+            compare_all(&mut state.taken, own);
+            state.next == count
+        })
+    }
+}
+
+/// What one thread does.
+fn work(queue: &Queue, index: usize, own: Half) -> (Vec<usize>, Half)
+    requires { item_at (specs.names queue.now.state.first.taken) index ≡ Some own.name }
+    ensures { specs.TakesAll result.0 own result.1 }
+{
+    let (mut items, mut own) = (Vec::new(), own);
+    'taking: while let Some(item) = queue.take(index, &mut own) {
+        // The work on an item goes here.
+        items.push(item);
+    }
+    (items, own)
+}
+
+/// Starts a thread for each of these halves. The result has all that they took.
+fn run(queue: &Queue, mut own: Vec<Half>) -> (Vec<usize>, Vec<Half>)
+    requires { specs.names own ≡ take (length own) (specs.names queue.now.state.first.taken) }
+    ensures { specs.TakeAll result.0 own result.1 }
+{
+    let Some(last) = own.pop() else { return (Vec::new(), own) };
+    let index = own.len();
+    let ((mut items, last), (mut others, mut own)) = thread::join(
+        move ||
+            requires { item_at (specs.names queue.now.state.first.taken) index ≡ Some last.name }
+            ensures { specs.TakesAll result.0 last result.1 }
+        { work(queue, index, last) },
+        move ||
+            requires { specs.names own ≡ take (length own) (specs.names queue.now.state.first.taken) }
+            ensures { specs.TakeAll result.0 own result.1 }
+        { run(queue, own) },
+    );
+    items.append(&mut others);
+    own.push(last);
+    (items, own)
+}
+
+/// Each number below `count` is once in the result, and nothing else is there. If `threads` is 0, it starts one, since
+/// with none this would never end.
+pub fn hand_out(count: usize, threads: usize) -> Vec<usize>
+    ensures { (i : ℕ) → specs.occurrences i result ≡ cond (ltb i count) 1 0 }
+{
+    let (mut taken, mut own) = (Vec::new(), Vec::new());
+    'opening: for _ in 0..threads.max(1) {
+        let (one, other) = Half::pair();
+        taken.push(one);
+        own.push(other);
+    }
+    let queue = Queue { count, state: KeyedMutex::new(State { next: 0, taken }) };
+
+    // Once is enough, but only the look at the end shows that.
+    let mut items = Vec::new();
+    'running: while !queue.is_empty(&mut own) {
+        let (mut more, back) = run(&queue, own);
+        items.append(&mut more);
+        own = back;
+    }
+    items
+}

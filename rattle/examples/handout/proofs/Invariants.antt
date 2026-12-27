@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌^◌
+from Rattle.handout.crate.given use compare_all-given, hand_out-given, note-given, work-given
+from Rattle.handout.specs use TakesAll, base, names, total, weight
+from std.Path use ◌≡◌
+
+abbrev pub note {𝓁} : note-given {𝓁}
+note = record { update-ghosts = λ args. record { change = λ count. count + base ^ args.item } }
+
+abbrev pub compare_all {𝓁} : compare_all-given {𝓁}
+compare_all = record { update-ghosts = record { change = λ count. count } }
+
+abbrev pub work {𝓁} : work-given {𝓁, _}
+work = record { taking = λ now. TakesAll now.items now.args.own now.own }
+
+abbrev pub hand_out {𝓁} : hand_out-given {𝓁, _}
+hand_out = record {
+  opening = λ now. (names now.own ≡ names now.taken) × (total now.own ≡ 0) × (total now.taken ≡ 0);
+  running = λ now. (names now.own ≡ names now.queue.state.first.taken) × (total now.own ≡ weight now.items);
+}

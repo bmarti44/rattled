@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on a prefix or distinct keys.
+# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on a prefix, distinct keys or
+# an exact share-out.
 
 # The cases of variants.sh that break the library's own bodies.
 
@@ -151,6 +152,11 @@ check_prefixes() {
 
     edit $crate/src/lib.rt 'b"GET "' 'b"GET"'
     fails $crate 'leaving the space in the key' key_of
+}
+
+check_handout() {
+    edit handout/src/lib.rt 'state.next = item + 1;' 'state.next = item;'
+    fails handout 'handing the same number out again' all_recorded
 }
 
 check_dangling() {

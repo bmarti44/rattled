@@ -1,0 +1,168 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a list's weight says, and lists of halves.
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take, with_last
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.handout.specs use Adds, base, below, count, names, occurrences, total, weight
+from native.Bool use ltb
+from native.List use get_elem?, length, length-map, length-take_of_le, map-take, set, take, take-take
+from native.Nat use
+    add-mul-div_left, add-mul-mod_self_left, div-eq_of_lt, lt_of_mul-lt-mul_right, mod-eq_of_lt,
+    mul-lt-mul_of_pos_right, pow-add, pow-le-pow_right, pow-suc
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Its digit at i is how often i is in the list
+
+mod _ (i : ℕ) where
+  abbrev unit : ℕ
+  unit = base ^ i
+
+  unit_pos : 0 < unit
+  unit_pos = pow-le-pow_right {n = base} omega {i = 0} {j = i} omega
+
+  -- The part of the lesser numbers is small, and that of the greater ones a multiple of the next unit.
+  parts : (xs : List ℕ) → (low high : ℕ)
+        × (weight xs ≡ low + unit * (occurrences i xs + base * high))
+        × (low * base ≤ length xs * unit)
+  parts [] = (0, 0, omega, omega)
+  parts (x ∷ rest) =
+      let (low, high, is, small) = parts rest in
+      let cases : (x < i) ⊎ ((x ≡ i) ⊎ (i < x)) = omega in
+      elim cases [
+        | inl less ↦
+            let next : base ^ x * base ≤ unit = grind only (pow-suc base x, pow-le-pow_right {n = base} omega less) in
+            let other : occurrences i (x ∷ rest) ≡ occurrences i rest = grind only less in
+            (low + base ^ x, high, grind only (is, other), omega only (small, next))
+        | inr (inl same) ↦
+            let one : occurrences i (x ∷ rest) ≡ 1 + occurrences i rest = grind only same in
+            (low, high, grind only (is, one, ap (λ n. base ^ n) same), omega only small)
+        | inr (inr more) ↦
+            let other : occurrences i (x ∷ rest) ≡ occurrences i rest = grind only more in
+            let sum : x ≡ i + (1 + (x - suc i)) = omega only more in
+            let split : base ^ x ≡ unit * (base * base ^ (x - suc i)) =
+                ap (λ n. base ^ n) sum ∙ pow-add base i (1 + (x - suc i))
+                ∙ ap (λ n. unit * n) (pow-add base 1 (x - suc i)) in
+            (low, high + base ^ (x - suc i), grind only (is, other, split), omega only small)
+      ]
+
+  few : (xs : List ℕ) → occurrences i xs ≤ length xs
+  few [] = omega
+  few (x ∷ rest) = grind only (few rest)
+
+  digit : (xs : List ℕ) → length xs < base → weight xs / unit % base ≡ occurrences i xs
+  digit xs short =
+      let (low, high, is, small) = parts xs in
+      let times = occurrences i xs in
+      let fits : low * base < unit * base = omega only (small, mul-lt-mul_of_pos_right {k = unit} short unit_pos) in
+      let quotient : weight xs / unit ≡ times + base * high =
+          ap (λ n. n / unit) is ∙ add-mul-div_left low (times + base * high) unit_pos
+          ∙ ap (λ n. n + (times + base * high)) (div-eq_of_lt (lt_of_mul-lt-mul_right base fits))
+          ∙ omega in
+      ap (λ n. n % base) quotient ∙ add-mul-mod_self_left times base high ∙ mod-eq_of_lt (omega only (few xs, short))
+
+  in_below : (n : ℕ) → occurrences i (below n) ≡ cond (ltb i n) 1 0
+  in_below zero = grind
+  in_below (suc n) = grind only (in_below n)
+
+length-below : (n : ℕ) → length (below n) ≡ n
+length-below zero = refl
+length-below (suc n) = omega only (length-below n)
+
+pub each_once : (xs : List ℕ) (n : ℕ) → weight xs ≡ weight (below n) → length xs < base → n < base
+    → (i : ℕ) → occurrences i xs ≡ cond (ltb i n) 1 0
+each_once xs n same short small i =
+    sym (digit i xs short) ∙ ap (λ it. it / base ^ i % base) same
+    ∙ digit i (below n) (omega only (length-below n, small)) ∙ in_below i n
+
+pub weight-append : (xs ys : List ℕ) → weight (xs ++ ys) ≡ weight xs + weight ys
+weight-append [] _ = omega
+weight-append (_ ∷ xs) ys = omega (weight-append xs ys)
+
+pub weight-next : (n : ℕ) → weight (below (n + 1)) ≡ base ^ n + weight (below n)
+weight-next n = let next : n + 1 ≡ suc n = omega in ap (λ it. weight (below it)) next
+
+-- ---- Halves
+
+pub names-append : (xs ys : List Owned) → names (xs ++ ys) ≡ names xs ++ names ys
+names-append [] _ = refl
+names-append (x ∷ xs) ys = ap (λ rest. x.name ∷ rest) (names-append xs ys)
+
+pub total-append : (xs ys : List Owned) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] _ = omega
+total-append (_ ∷ xs) ys = omega (total-append xs ys)
+
+pub length-names : (xs : List Owned) → length (names xs) ≡ length xs
+length-names xs = length-map xs (λ it. it.name)
+
+pub named : {all : List Owned} (i : ℕ) {it : Owned} → get_elem? all i ≡ some it
+    → get_elem? (names all) i ≡ some it.name
+named {all = []} _ found = absurd (grind only found)
+named {all = _ ∷ _} zero found = grind only found
+named {all = _ ∷ _} (suc i) found = named i found
+
+-- What is left when the last one goes, and which one that was.
+abbrev pub Pulled : (all rest : List Owned) (last : Owned) → Type 0
+Pulled all rest last =
+    (all ≡ rest ++ [ last ]) × (length all ≡ length rest + 1) × (names rest ≡ take (length rest) (names all))
+    × (get_elem? (names all) (length rest) ≡ some last.name)
+
+pub pulled : {all rest : List Owned} {last : Owned} {got : Option Owned} → got ≡ get_elem? all (length all - 1)
+    → rest ≡ take (length all - 1) all → got ≡ some last → Pulled all rest last
+pulled {all} {rest} {last} given left is =
+    let n = length all - 1 in
+    let found = sym given ∙ is in
+    let short : length rest ≡ n = ap length left ∙ length-take_of_le n all omega in
+    ( with_last all n omega found ∙ ap (λ it. it ++ [ last ]) (sym left)
+    , omega only (short, at_bound all n found)
+    , ap names left ∙ map-take (λ it. it.name) n all ∙ ap (λ k. take k (names all)) (sym short)
+    , ap (λ k. get_elem? (names all) k) short ∙ named n found)
+
+pub same_ends : {ones others rest rest' : List Owned} {one other : Owned} → Pulled ones rest one
+    → Pulled others rest' other → names ones ≡ names others → (names rest ≡ names rest') × (one.name ≡ other.name)
+same_ends {ones} {others} {rest} {rest'} (_, long, front, at) (_, long', front', at') same =
+    let even : length rest ≡ length rest' =
+        omega only (long, long', ap length same, length-names ones, length-names others) in
+    ( front ∙ (λ i. take (even i) (same i)) ∙ sym front'
+    , grind only (sym at ∙ (λ i. get_elem? (same i) (even i)) ∙ at'))
+
+-- The last half goes to one thread, and the rest to others.
+pub parted : {all : List ℕ} {own rest : List Owned} {last : Owned} → Pulled own rest last
+    → names own ≡ take (length own) all
+    → (get_elem? all (length rest) ≡ some last.name) × (names rest ≡ take (length rest) all)
+parted {all} {own} {rest} (_, long, front, at) fits =
+    let n = length rest in
+    let less : min n (length own) ≡ n = omega only long in
+    ( sym (at_take all (length own) n (omega only long)) ∙ ap (λ it. get_elem? it n) (sym fits) ∙ at
+    , front ∙ ap (λ it. take n it) fits ∙ take-take n (length own) all ∙ ap (λ k. take k all) less)
+
+pub put_back : {old new rest rest' : List Owned} {last last' : Owned} {more more' : ℕ}
+    → old ≡ rest ++ [ last ] → new ≡ rest' ++ [ last' ]
+    → (names rest' ≡ names rest) × (total rest' ≡ total rest + more)
+    → Adds more' last last' → (names new ≡ names old) × (total new ≡ total old + (more' + more))
+put_back {rest = rest} {rest' = rest'} {last = last} {last' = last'} is is' (same, sum) (name, adds) =
+    ( ap names is' ∙ names-append rest' [ last' ] ∙ (λ i. same i ++ [ name i ]) ∙ sym (names-append rest [ last ])
+        ∙ ap names (sym is)
+    , omega only (ap total is, ap total is', total-append rest [ last ], total-append rest' [ last' ], sum, adds))
+
+pub changed : (more : ℕ) (all : List Owned) (i : ℕ) (old new : Owned) → get_elem? all i ≡ some old → Adds more old new
+    → (names (set all i new) ≡ names all) × (total (set all i new) ≡ total all + more)
+changed _ [] _ _ _ found _ = absurd (grind only found)
+changed _ (_ ∷ _) zero _ _ found (name, adds) = (grind only (found, name), grind only (found, adds))
+changed more (x ∷ all) (suc i) old new found adds =
+    let (same, sum) = changed more all i old new found adds in
+    (ap (λ rest. x.name ∷ rest) same, omega only sum)
+
+-- The same through the slice that indexing makes.
+pub changed_in : {all all' slots slots' : List Owned} {i more : ℕ} {old new : Owned} → slots ≡ all → slots' ≡ all'
+    → slots' ≡ set slots i new → get_elem? slots i ≡ some old → Adds more old new
+    → (names all' ≡ names all) × (total all' ≡ total all + more)
+changed_in {slots} {i} {more} {old} {new} before after is found adds =
+    let (same, sum) = changed more slots i old new found adds in
+    let all = sym after ∙ is in
+    (ap names all ∙ same ∙ ap names before, ap total all ∙ sum ∙ ap (λ it. total it + more) before)

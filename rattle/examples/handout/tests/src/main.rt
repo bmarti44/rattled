@@ -1,0 +1,27 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runs the threads, and ticks off each number that they took.
+
+fn is_right(count: usize, threads: usize) -> bool {
+    let taken = handout::hand_out(count, threads);
+    let is_whole = taken.len() == count;
+    let mut ticked = vec![false; count];
+    for item in taken {
+        match ticked.get_mut(item) {
+            Some(tick) if !*tick => *tick = true,
+            _ => return false,
+        }
+    }
+    is_whole
+}
+
+fn main() -> u8 {
+    // Zero threads count as one.
+    for threads in 0..9 {
+        if !(is_right(0, threads) && is_right(3, threads) && is_right(200, threads)) {
+            return 1;
+        }
+    }
+    0
+}
