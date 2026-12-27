@@ -1,0 +1,222 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the contract of the runtime's object gives the proofs about its routines.** The linker puts each of the object's
+-- definitions at its symbol (`is_placed`), and `HasRoutines` and `overflow` of `IsBuilt` follow.
+--
+-- The contract speaks of a call's words. The proofs about the routines also want to know that the words' map has them,
+-- so the first part says that of each call that these routines make.
+
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌<◌
+from Prim.Native.String use String
+from Rattle.arm64_linux_routines.specs.Built use HasRoutines, Own
+from Rattle.arm64_linux_routines.specs.Lemmas.Answering use
+    Gives, as-is, asks-linux, both, exit-is-answered, past, row-is-answered, there
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, and_word, has_words, no_words, then
+from Rattle.assembler.specs.Assembler use Contains, Fragment, HasFragment, Label, WithLabel
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Loaded use HasText, Linked
+from Rattle.base.specs.Item use item_id
+from Rattle.base.specs.Text use Text
+from Rattle.linux_kernel.specs.Lemmas.Deriving use number_of
+from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, mapped
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, entry_for
+from Rattle.linux_kernel.specs.Lemmas.Passing use bits_of
+from Rattle.object.specs.Code use little_endian
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Kernel use Calls, breakpoint, same
+from Rattle.runtime.specs.Object use HasIfWanted, IsRuntime, Provides, allowed, call_named, routine_for
+from Rattle.runtime.specs.Routines use
+    AdvisesOnHugePagesBy, CallsMmapBy, MakesRoomBy, MapCode, MapCodeBy, ReleasesBy, RemapCode, RemapCodeBy, ReportCode,
+    ReportCodeBy, UnmapCode, UnmapCodeBy
+from Rattle.x64_refinement.specs.Interface use Interface
+from RattleBehavior.Budget use RuntimeConfig
+from RattleCallTable.Abi.Sysno use Sysno
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos, ℤ
+from RattleLemmas.Text use codes
+from RattleLinux.Proofs use call_table
+from RattleLinux.SystemCalls use Entry, same_name
+from native.Bool use ltb, ltb-eq-true_iff
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, cond, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- ## Calls on the map
+
+within : {Before After : Label → Fragment} → ((label : Label) → Gives (Before label) (After label))
+    → Gives (WithLabel Before) (WithLabel After)
+within gives at from to it = record { label = it.label; code = gives it.label at from to it.code }
+
+owned : (number : ℕ) → is_among number mapped ≡ true → Gives (Calls number) (Own number)
+owned _ is_mapped _ _ _ code = (is_mapped, code)
+
+maps : Gives (Calls 9) (Own 9)
+unfolding same
+maps = owned 9 refl
+
+unmaps : Gives (Calls 11) (Own 11)
+unfolding same
+unmaps = owned 11 refl
+
+remaps : Gives (Calls 25) (Own 25)
+unfolding same
+remaps = owned 25 refl
+
+advises : Gives (Calls 28) (Own 28)
+unfolding same
+advises = owned 28 refl
+
+reports : Gives (Calls 328) (Own 328)
+unfolding same
+reports = owned 328 refl
+
+own-mmap : (flags : ℤ) → Gives (CallsMmapBy Calls flags) (CallsMmapBy Own flags)
+own-mmap _ = past (past (past (past (past maps))))
+
+own-advice : Gives (AdvisesOnHugePagesBy Calls) (AdvisesOnHugePagesBy Own)
+own-advice = within λ _. past (past (past (past (past (past (past (past (past (past (past (both advises as-is)))))))))))
+
+own-release : (slot reserve : ℤ) → Gives (ReleasesBy Calls slot reserve) (ReleasesBy Own slot reserve)
+own-release _ _ = within λ _. past (past (past (both unmaps as-is)))
+
+own-room : (reserve : ℤ) → Gives (MakesRoomBy Calls reserve) (MakesRoomBy Own reserve)
+own-room reserve = both (own-release (pos 112) reserve) (own-release (pos 120) reserve)
+
+own-map : (reserve : ℤ) → Gives (MapCode reserve) (MapCodeBy Own reserve)
+own-map reserve = within λ _.
+    past (past (both (own-mmap (pos 0x22)) (past (both own-advice (past (past (both (own-room reserve) as-is)))))))
+
+own-unmap : Gives UnmapCode (UnmapCodeBy Own)
+own-unmap = within λ _. within λ _. past (past (past (past (past (both advises (past (both unmaps as-is)))))))
+
+own-remap : Gives RemapCode (RemapCodeBy Own)
+own-remap = within λ _.
+    past (past (past (past (past (past (past (past (past (past (past (past (past (both remaps as-is)))))))))))))
+
+own-report : Gives ReportCode (ReportCodeBy Own)
+own-report = past (past (past (past (past (past (past (past (both reports as-is))))))))
+
+-- ## The word at an overflow
+
+overflow-bytes : code_bytes (0xD420_0000 ∷ 0 ∷ []) ≡ breakpoint.bytes
+unfolding code_bytes little_endian
+overflow-bytes = refl
+
+pub overflow-word : {image : Image} {linked : Linked} {address : ℕ}
+    → HasCode image linked
+    → HasFragment linked address (Contains breakpoint)
+    → HasWord image address 0xD420_0000 × (address % 4 ≡ 0)
+overflow-word {image} {linked} {address} has_code has =
+    let text = subst (λ bytes. HasText linked.text address bytes) (sym overflow-bytes)
+      has.meets.has_text in
+    let words = has_words image linked (0xD420_0000 ∷ 0 ∷ []) address has_code text
+      (and_word omega (and_word omega no_words)) in
+    (first-of words, has.meets.is_aligned.0)
+  where
+    first-of : {a word : ℕ} {rest : List ℕ} → HasWords image a (word ∷ rest) → HasWord image a word
+    first-of (then first _) = first
+
+-- ## The rows
+
+-- Where the logic's table has a name.
+abbrev index_in : List Entry → (name : String) → ℕ
+index_in [] _ = 0
+index_in (first ∷ rest) name = cond (same_name first.0 name) 0 (suc (index_in rest name))
+
+abbrev in_table : Row → Text × ℕ × ℕ
+in_table r = routine_for (get_or allowed (index_in allowed r.name) (entry_for r))
+
+abbrev asked_of : Row → Text × ℕ × ℕ
+asked_of r = (codes r.name, number_of r, bits_of r)
+
+each-in-table : map in_table rows ≡ map asked_of rows
+unfolding call_table
+each-in-table = refl
+
+each-is-inside : map (λ r. ltb (index_in allowed r.name) (length allowed)) rows ≡ map (λ _. true) rows
+unfolding call_table
+each-is-inside = refl
+
+abbrev exit_entry : Entry
+exit_entry = ("exit_group", Sysno.exit_group)
+
+exit-in-table : routine_for (get_or allowed (index_in allowed "exit_group") exit_entry) ≡ (codes "exit_group", 231, 0)
+unfolding call_table
+exit-in-table = refl
+
+exit-is-inside : ltb (index_in allowed "exit_group") (length allowed) ≡ true
+unfolding call_table
+exit-is-inside = refl
+
+-- ## All routines
+
+abbrev pub is_wanted : (wanted : ℕ → Bool) → (name : String) → Bool
+is_wanted wanted name = wanted (item_id [ codes name ])
+
+mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ → Bool} {main : Symbol}
+    {config : RuntimeConfig} {reserve : ℕ}
+    (is_runtime : IsRuntime wanted main config reserve runtime)
+    (names_calls : (name : String) → interface.system_call_id name ≡ item_id [ codes name ])
+    (is_placed : (name : Runtime) (Code : Fragment) → Provides runtime name Code
+        → HasFragment linked (linked.address (Symbols.Runtime name)) Code) where
+  has : {name : Runtime} {Code : Fragment} → Provides runtime name Code
+      → HasFragment linked (linked.address (Symbols.Runtime name)) Code
+  has {name} {Code} = is_placed name Code
+
+  -- A call's routine, by the identity that the compiled program has for its name.
+  at-name : (name : String) {Code : Fragment}
+      → HasFragment linked (linked.address (Symbols.Runtime (call_named (codes name)))) Code
+      → HasFragment linked (linked.address (Symbols.Runtime (Runtime.SystemCall (interface.system_call_id name)))) Code
+  at-name name {Code} =
+      subst (λ id. HasFragment linked (linked.address (Symbols.Runtime (Runtime.SystemCall id))) Code)
+        (sym (names_calls name))
+
+  -- What the logic's table has at an index, if that is known.
+  provided : (index : ℕ) (default : Entry) (call : Text × ℕ × ℕ)
+      → index < length allowed
+      → routine_for (get_or allowed index default) ≡ call
+      → HasIfWanted wanted runtime.definitions call
+  provided index default _ inside is =
+      subst (HasIfWanted wanted runtime.definitions) is (is_runtime.calls index default inside)
+
+  row-provided : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r
+      → HasIfWanted wanted runtime.definitions (asked_of r)
+  row-provided n r found =
+      provided (index_in allowed r.name) (entry_for r) (asked_of r)
+        ((ltb-eq-true_iff _ _).0
+          (at-each (λ r. ltb (index_in allowed r.name) (length allowed)) (λ _. true) rows each-is-inside n r found))
+        (at-each in_table asked_of rows each-in-table n r found)
+
+  exit-provided : HasIfWanted wanted runtime.definitions (codes "exit_group", 231, 0)
+  exit-provided =
+      provided (index_in allowed "exit_group") exit_entry (codes "exit_group", 231, 0)
+        ((ltb-eq-true_iff _ _).0 exit-is-inside) exit-in-table
+
+  -- **The runtime's object has every routine that the proofs ask for.**
+  pub has-routines : HasRoutines interface linked reserve
+  has-routines = record {
+    panic = has is_runtime.panic;
+    map = there (own-map (pos reserve)) (has is_runtime.map);
+    unmap = there own-unmap (has is_runtime.unmap);
+    remap = there own-remap (has is_runtime.remap);
+    wait = has is_runtime.wait;
+    wake = has is_runtime.wake;
+    has_call = is_wanted wanted;
+    calls = λ n r found is.
+        at-name r.name (asks-linux (asked_of r) (row-is-answered n r found) (has (row-provided n r found is)));
+    exit_group = λ is.
+        at-name "exit_group" (asks-linux (codes "exit_group", 231, 0) exit-is-answered (has (exit-provided is)));
+    report = λ is. at-name "report" (there own-report (has (is_runtime.report is)));
+  }
+
+  pub has-overflow : {image : Image} → HasCode image linked
+      → let address = linked.address (Symbols.Runtime Runtime.Overflow) in
+        HasWord image address 0xD420_0000 × (address % 4 ≡ 0)
+  has-overflow has_code = overflow-word has_code (has is_runtime.overflow)
