@@ -115,6 +115,7 @@ pub data Own : Type 0 where
   self : Own  -- `pthread_self`
   stack_address : Own  -- `pthread_get_stackaddr_np`
   stack_size : Own  -- `pthread_get_stacksize_np`
+  undescribed : Own  -- one that a program without a theorem calls, such as `posix_spawn`: no step says what it does
 
 -- A function of libSystem: one that rows of `logic/macos/calls` name as their symbol, or one of the runtime's own.
 pub data Callee : Type 0 where
@@ -380,9 +381,11 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
             refused = p.refused ++ [ reg p.registers 1 ];
           })
       → OwnStep p map after
-  -- From a page's start, and only pages that the thread mapped. macOS would take away the system's too.
+  -- From a page's start, and only pages that the thread mapped. macOS would take away the system's too, and the stack
+  -- that the function runs on.
   unmaps : {after : Process}
       → (reg p.registers 0 % page_bytes ≡ 0) → (0 < reg p.registers 1)
+      → is_apart p [ range (reg p.registers 0) (pages_for (reg p.registers 1) * page_bytes) ] ≡ true
       → ((page : ℕ)
           → in_pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) page ≡ true
           → p.can_unmap page ≡ true)
@@ -399,9 +402,11 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
             unmappings = p.unmappings + 1;
           })
       → OwnStep p unmap after
-  -- PROT_NONE for one page of the process's own, so that an access to it ends the process.
+  -- PROT_NONE for one page of the process's own, so that an access to it ends the process. It isn't one that the function
+  -- runs on.
   protects : {after : Process}
       → (reg p.registers 0 % page_bytes ≡ 0) → (reg p.registers 1 ≡ page_bytes) → (reg p.registers 2 % 2 ^ 32 ≡ 0)
+      → is_apart p [ range (reg p.registers 0) page_bytes ] ≡ true
       → is_own p (reg p.registers 0 / page_bytes) ≡ true
       → Returns p p.bytes none after
       → int_from after ≡ 0
@@ -414,6 +419,7 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → OwnStep p protect after
   refuses_protect : {after : Process} (error : ℕ)
       → (reg p.registers 0 % page_bytes ≡ 0) → (reg p.registers 1 ≡ page_bytes) → (reg p.registers 2 % 2 ^ 32 ≡ 0)
+      → is_apart p [ range (reg p.registers 0) page_bytes ] ≡ true
       → is_own p (reg p.registers 0 / page_bytes) ≡ true
       → Returns p p.bytes (some error) after
       → int_from after ≡ 2 ^ 32 - 1

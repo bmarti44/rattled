@@ -22,8 +22,8 @@
 --   If one is blocked, and was sent before the start, the process dies of it, which counts as killed from outside.
 -- - No debugger or other process changes this one, or handles its exceptions.
 -- - Floating point works as Arm's default has it (FPCR is 0), at the start and after each function.
--- - The stack has 64 KiB below SP at the start (`first_stack_room`). With a limit (`ulimit -s`) of 64 KiB or less it
---   hasn't, and then nothing is claimed.
+-- - The stack has 64 KiB below SP at the start (`first_stack_room`). With a limit (`ulimit -s`) of 64 KiB or less, or with
+--   arguments that take most of the stack, it hasn't, and then nothing is claimed.
 -- - dyld puts the image where all of it is below 2^47 (`fits`).
 -- - A function of libSystem uses at most `frame_room_bound` of the stack (`Theorem`), and leaves the arguments that it
 --   gets on the stack as they are (`Calls`).
@@ -129,9 +129,15 @@ command_here bytes =
     cond (eqb kind 0x8000_0034) (cond (eqb size 16) (some (fixups_command (u32_at bytes 8) (u32_at bytes 12))) none) (
     -- An entry's second number asks for a stack of its own size, and has to be 0.
     cond (eqb kind 0x8000_0028) (cond (eqb size 24 && eqb (u64_at bytes 16) 0) (some (entry_command (u64_at bytes 8))) none) (
-    cond (eqb kind 0xc) (elim (path_in size bytes) [ some path ↦ some (library_command path) | none ↦ none ]) (
+    -- libSystem, with the versions that the writer asks for. Any other last word could have flags in it.
+    cond (eqb kind 0xc) (
+      cond (has_words bytes 0 [ 0xc, 56, 24, 2, 88539136, 65536 ])
+        (elim (path_in size bytes) [ some path ↦ some (library_command path) | none ↦ none ])
+        none) (
     cond (eqb kind 0xe) (elim (path_in size bytes) [ some path ↦ some (loader_command path) | none ↦ none ]) (
-    cond (eqb kind 2 || eqb kind 0xb || eqb kind 0x32 || eqb kind 0x1b || eqb kind 0x1d) (some quiet) none)))))
+    -- For macOS 15.0, and built with its libraries.
+    cond (eqb kind 0x32) (cond (has_words bytes 0 [ 0x32, 24, 1, 983040, 983040, 0 ]) (some quiet) none) (
+    cond (eqb kind 2 || eqb kind 0xb || eqb kind 0x1b || eqb kind 0x1d) (some quiet) none))))))
 
 -- The commands from the start of these bytes, each after the last, `count` of them.
 unfoldable pub commands_here : (count : ℕ) → File → Option (List Command)
@@ -343,7 +349,8 @@ executable_of file =
 -- ## The functions that it binds
 
 -- The runtime's own, by their names in C. It reports through `write$NOCANCEL`, which no program calls, as a
--- program's `write` would be the same function.
+-- program's `write` would be the same function. Each name here and in the table has an address of its own, which
+-- `../tests/start.py` checks: with two names for one function, no process could satisfy `BindsAll`.
 abbrev pub own_names : List (String × Own)
 own_names = [
   ("__error", Own.error_address), ("mmap", Own.map), ("munmap", Own.unmap),
@@ -353,7 +360,15 @@ own_names = [
   ("sched_yield", Own.yield), ("_exit", Own.exit), ("pthread_create", Own.spawn), ("pthread_detach", Own.detach),
   ("pthread_exit", Own.end_thread), ("signal", Own.handle),
   ("pthread_sigmask", Own.unblock), ("write$NOCANCEL", Own.write), ("getrlimit", Own.stack_limit),
-  ("pthread_self", Own.self), ("pthread_get_stackaddr_np", Own.stack_address), ("pthread_get_stacksize_np", Own.stack_size)
+  ("pthread_self", Own.self), ("pthread_get_stackaddr_np", Own.stack_address), ("pthread_get_stacksize_np", Own.stack_size),
+  -- Each program names all that the runtime can call. Those below serve programs without a theorem: one that opens its
+  -- standard streams if they are closed, and one that starts another.
+  ("open$NOCANCEL", Own.undescribed), ("fcntl$NOCANCEL", Own.undescribed), ("posix_spawn", Own.undescribed),
+  ("posix_spawnattr_init", Own.undescribed), ("posix_spawnattr_destroy", Own.undescribed),
+  ("posix_spawnattr_setflags", Own.undescribed), ("posix_spawnattr_setsigmask", Own.undescribed),
+  ("posix_spawnattr_setsigdefault", Own.undescribed), ("posix_spawn_file_actions_init", Own.undescribed),
+  ("posix_spawn_file_actions_destroy", Own.undescribed), ("posix_spawn_file_actions_adddup2", Own.undescribed),
+  ("posix_spawn_file_actions_addinherit_np", Own.undescribed), ("posix_spawn_file_actions_addchdir_np", Own.undescribed)
 ]
 
 unfoldable pub own_in : List (String × Own) → List ℕ → Option Own
@@ -451,7 +466,7 @@ pub data BindsAll (p : Process) (base slide : ℕ) : List Bind → Type 0 where
       → BindsAll p base slide (b ∷ rest)
 
 -- macOS leaves at least this much of the first stack below SP. **Assumed**: the default is 8 MiB, but a process that is
--- started with a limit of 64 KiB has less.
+-- started with a limit of 64 KiB has less, and long arguments take from it too.
 abbrev pub first_stack_room : ℕ
 first_stack_room = 65536
 

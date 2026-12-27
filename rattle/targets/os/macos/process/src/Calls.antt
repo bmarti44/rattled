@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a function doesn't keep X18, may leave anything in the rest of a buffer, and changes
--- the system's own memory as it likes. MIR's rule for empty buffers holds here too.
+-- Changed by the Rattled project: a function doesn't keep X18, its reply lists all that it wrote into a buffer, and it
+-- changes the system's own memory as it likes. MIR's rule for empty buffers holds here too.
 
 -- A call of one of libSystem's functions, as a thread makes it. **This file is trusted.**
 --
