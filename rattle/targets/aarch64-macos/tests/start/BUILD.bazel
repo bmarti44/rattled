@@ -1,0 +1,14 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# ../run.py starts it in other ways too, on a Mac.
+program_test(
+    name = "start",
+    arguments = ["hello"],
+    output = "expected.txt",
+    interpret = False,
+    proved = False,
+    deps = ["//library/std"],
+)

@@ -36,7 +36,7 @@ RATTLE = Path(__file__).resolve().parents[3]
 BUILT = "build/arm64-tests/"
 # What the compiler for x86-64 writes. Only that one can list a crate's tests, and it reads only its own interfaces.
 LISTED = "build/x86-64-tests/"
-TARGET = "--define=target=aarch64-linux"
+TARGET = "--define=target=" + os.environ.get("TARGET", "aarch64-linux")
 SIZES = ("foreign_stack", "stack_size", "table_space")
 TWIN = "the baseline generator's twin of it is taken"
 ONLY_O3 = "only the optimizer builds it"

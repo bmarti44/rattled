@@ -1,0 +1,73 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starts and ends in the way that its first argument says.
+
+#![dialect(Rust)]
+
+use std::env;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+const THREADS: u64 = 40;
+
+const BYTES: usize = 64 << 20;
+
+fn main() -> u8 {
+    let mut arguments = env::args();
+    arguments.next();
+    let way = arguments.next().unwrap_or_default();
+    match way.as_str() {
+        "arguments" => {
+            for argument in arguments {
+                println!("{argument}");
+            }
+            println!("{}", env::var("RATTLED_TEST").unwrap_or_default());
+        }
+        "status" => return 7,
+        "memory" => println!("{}", fill()),
+        "panic" => panic!("as asked"),
+        "threads" => println!("{}", add_in_threads()),
+        "overflow" => println!("{}", count(u64::MAX)),
+        _ => println!("Hello from Rattled"),
+    }
+    0
+}
+
+/// Grows a vector byte by byte, twice, so that memory is mapped, moved and given back.
+fn fill() -> usize {
+    let mut sum = 0;
+    for _ in 0..2 {
+        let mut bytes = Vec::new();
+        for i in 0..BYTES {
+            bytes.push(i as u8);
+        }
+        sum += bytes.iter().filter(|byte| **byte == 255).count();
+    }
+    sum
+}
+
+/// Threads that wait for each other, more of them than the runtime keeps stacks for.
+fn add_in_threads() -> u64 {
+    let sum = Arc::new(Mutex::new(0));
+    let mut threads = Vec::new();
+    for i in 0..THREADS {
+        let sum = sum.clone();
+        threads.push(thread::spawn(move || {
+            for _ in 0..1000 {
+                *sum.lock().unwrap() += i;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }));
+    }
+    for one in threads {
+        one.join().unwrap();
+    }
+    *sum.lock().unwrap()
+}
+
+/// It needs a frame for each number.
+fn count(n: u64) -> u64 {
+    if n == 0 { 0 } else { 1 + count(n - 1) }
+}
