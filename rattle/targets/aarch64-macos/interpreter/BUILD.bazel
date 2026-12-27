@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The clocks that the interpreter has on macOS.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/interpreter")

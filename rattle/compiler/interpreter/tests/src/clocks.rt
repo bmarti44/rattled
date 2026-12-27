@@ -1,11 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the clock is one that macOS has too.
 
 //! Reading the clock, sleeping and timing out.
 
 use crate::build::*;
 use interpreter::{Options, Outcome, Program};
 use mir::{Intrinsic, Operand, Ty};
+
+/// Linux and macOS both have a clock of this number that doesn't tell the date.
+const CLOCK: u64 = 6;
 
 const EINTR: u128 = (1 << 64) - 4;
 
@@ -21,7 +25,7 @@ fn time(f: &mut Code, seconds: u64, nanoseconds: u64) -> Operand {
 
 fn returns_the_seconds(mut f: Code) -> Code {
     let read = time(&mut f, 0, 0);
-    f.system_call("clock_gettime", &[constant(U32, 1), read]);
+    f.system_call("clock_gettime", &[constant(U32, CLOCK), read]);
     let seconds = f.load(read, U64);
     f.returns(seconds);
     f

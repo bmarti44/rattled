@@ -27,6 +27,7 @@ test_suite(
         "//compiler/cli/plain:plain_executable_test",
         "//compiler/cli/sparse:sparse_file_test",
         "//compiler/cli:cli_test",
+        "//compiler/interpreter:interpreter_test",
         "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
     ],
