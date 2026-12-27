@@ -1,0 +1,10 @@
+{
+  "name": "RattleSystem",
+  "mounts": {
+    "RattleLinuxSignatures": "../linux/signatures",
+    "RattleSpecs": "../specs",
+    "native": "../../antt/lib/native",
+    "std": "../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

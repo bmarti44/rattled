@@ -1,11 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the folder that a release has, the flag `antt`, and what a target adds to the logic.
+# Changed by the Rattled project: the folder that a release has, the flag `antt`, and what the system and a target add to the logic.
 
 load(":limits.bzl", "LIMITS", "limit")
-load(":logic.bzl", "logic")
+load(":logic.bzl", "hashes_instead", "logic")
 load(":proofs.bzl", "checked_logic")
 load(":release.bzl", "release")
+load("//logic/system:stated.bzl", "OF_THE_SYSTEM", "OF_THE_TARGET")
 load("//targets:stated.bzl", "STATED")
 
 # The compiler that the rules run.
@@ -80,6 +81,8 @@ logic(
         "//logic/ownership": "RattleOwnership",
         "//logic/specs": "RattleSpecs",
         "//logic/linux/signatures": "RattleLinuxSignatures",
+    } | OF_THE_SYSTEM | {
+        "//logic/system": "RattleSystem",
         "//logic/descriptions": "RattleDescriptions",
         "//logic/generated": "RattleGenerated",
         "//logic/sep": "RattleSep",
@@ -97,10 +100,11 @@ logic(
     } | STATED,
 )
 
-filegroup(
+# What the compiler being built accepts. Its target's system may be another than that of the compiler at work.
+hashes_instead(
     name = "compiler_hashes",
-    srcs = [":stated_logic"],
-    output_group = "hashes",
+    libraries = OF_THE_TARGET,
+    logic = ":stated_logic",
     visibility = ["//compiler/proving/logic-hashes:__pkg__"],
 )
 

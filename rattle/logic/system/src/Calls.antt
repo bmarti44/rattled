@@ -1,0 +1,18 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `starts_with_command` was in `../../generated/src/Prelude/CallNames.antt`.
+
+-- What a theorem has to know of the system's calls. These are Linux's. A compiler for macOS has another file instead.
+
+from Prim.Native.Nat use zero
+from Prim.Native.String use String
+from RattleLinuxSignatures.Commands use commands
+from RattleLinuxSignatures.Signatures use look_up
+-- What a crate assumes of a call, by its name.
+pub from RattleLinuxSignatures.Signatures use signature_of
+from std.Bool use Bool, false, true
+from std.Option use none, some
+
+-- The command that picks a row is always the same number.
+abbrev pub starts_with_command : String → Bool
+starts_with_command name = elim (look_up commands name) [ some (zero, _) ↦ true | _ ↦ false ]

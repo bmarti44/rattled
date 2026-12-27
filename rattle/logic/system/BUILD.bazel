@@ -1,0 +1,25 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The calls of the system that a compiler makes programs for, as its theorems name them. Everything else in the logic gets
+# them from here. `src/` has Linux's, and so has an antt that runs without Bazel. A compiler for macOS is built by one for
+# Linux, whose logic has Linux's. So this goes by `library` and not by `target` (../../targets/BUILD.bazel).
+
+load("//bazel:antt.bzl", "antt_library")
+
+alias(
+    name = "system",
+    actual = select({
+        "//targets:runs_on_macos": "//targets/os/macos/calls",
+        "//conditions:default": ":linux",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+antt_library(
+    name = "linux",
+    deps = [
+        "//logic/linux/signatures",
+        "//logic/specs",
+    ],
+)

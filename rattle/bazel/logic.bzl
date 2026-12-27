@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a library can also be in the base already.
+# Changed by the Rattled project: a library can also be in the base already, and a compiler's target can have other ones.
 
 """The antt sources that the compiler reads when it proves a crate."""
 
@@ -29,6 +29,15 @@ def _root(files):
             fail("%s isn't a module of its library" % file.path)
     return root
 
+def _hashing(ctx, roots, libraries):
+    """The commands that print each library's name with the hash of its files."""
+    lines = []
+    for name, files in libraries.items():
+        folder = roots[name].dirname
+        paths = " ".join([file.path.removeprefix(folder + "/") for file in files])
+        lines.append("bash %s %s '%s' %s" % (ctx.file._script.path, name, folder.replace("'", "'\\''"), paths))
+    return lines
+
 def _logic_impl(ctx):
     base = ctx.attr.base[LogicInfo] if ctx.attr.base else None
     libraries = {}
@@ -45,11 +54,7 @@ def _logic_impl(ctx):
     sources = [file for files in libraries.values() for file in files]
 
     earlier = [base.hashes] if base else []
-    lines = ["cat " + file.path for file in earlier]
-    for name, files in libraries.items():
-        folder = roots[name].dirname
-        paths = " ".join([file.path.removeprefix(folder + "/") for file in files])
-        lines.append("bash %s %s '%s' %s" % (ctx.file._script.path, name, folder.replace("'", "'\\''"), paths))
+    lines = ["cat " + file.path for file in earlier] + _hashing(ctx, roots, libraries)
 
     hashes = ctx.actions.declare_file(ctx.label.name + ".hashes")
     ctx.actions.run_shell(
@@ -71,6 +76,34 @@ logic = rule(
     attrs = {
         "base": attr.label(doc = "A logic that this one adds to.", providers = [LogicInfo]),
         "libraries": attr.label_keyed_string_dict(doc = "Each library with its name, after those that it imports. The base may have it too."),
+        "_script": attr.label(default = "//bazel:hash_library.sh", allow_single_file = True),
+    },
+)
+
+def _hashes_instead_impl(ctx):
+    hashes = ctx.attr.logic[LogicInfo].hashes
+    if not ctx.attr.libraries:
+        return [DefaultInfo(files = depset([hashes]))]
+
+    libraries = {name: target[AnttLibraryInfo].srcs for target, name in ctx.attr.libraries.items()}
+    lines = _hashing(ctx, {name: _root(files) for name, files in libraries.items()}, libraries)
+    own = ctx.actions.declare_file(ctx.label.name + ".hashes")
+
+    # Where the logic has the last of them, all of them stand.
+    merge = "awk 'NR == FNR { own[$1]; last = $1; text = text $0 \"\\n\"; next } $1 == last { printf \"%s\", text } !($1 in own)'"
+    ctx.actions.run_shell(
+        command = "set -e\n{\n%s\n} > %s.own\n%s %s.own %s > %s" % ("\n".join(lines), own.path, merge, own.path, hashes.path, own.path),
+        inputs = [ctx.file._script, hashes] + [file for files in libraries.values() for file in files],
+        outputs = [own],
+    )
+    return [DefaultInfo(files = depset([own]))]
+
+hashes_instead = rule(
+    doc = "The hashes of a logic, but with those of some other libraries in the place of its own.",
+    implementation = _hashes_instead_impl,
+    attrs = {
+        "libraries": attr.label_keyed_string_dict(doc = "Each library with its name, after those that it imports. The logic has the last name."),
+        "logic": attr.label(mandatory = True, providers = [LogicInfo]),
         "_script": attr.label(default = "//bazel:hash_library.sh", allow_single_file = True),
     },
 )

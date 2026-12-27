@@ -19,7 +19,7 @@ choice(
 
 # `target` is what the compiler being built makes programs for. `library` is the system that the code being built now
 # runs on: a compiler for macOS still runs on Linux while it is built, with Linux's `std`. Only a program that such a
-# compiler then builds takes macOS's.
+# compiler then builds takes macOS's. A build's proofs name that system's calls too, as the compiler at work does.
 choice(
     name = "library",
     needs = {"macos": "target=aarch64-macos"},

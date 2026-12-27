@@ -1,0 +1,7 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a theorem has to know of macOS's calls. A compiler for macOS has this instead of
+-- `../../../../../logic/system/src/Calls.antt`.
+
+pub from RattleMacosSignatures.Signatures use signature_of, starts_with_command

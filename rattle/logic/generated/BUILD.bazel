@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the system's calls are those of the compiler's target.
 
 load("//bazel:antt.bzl", "antt_library")
 load("//bazel:trusted.bzl", "trusted_test")
@@ -11,7 +12,6 @@ antt_library(
         "//logic/descriptions",
         "//logic/guarantees",
         "//logic/linux/inputs",
-        "//logic/linux/signatures",
         "//logic/ownership",
         "//logic/semantics/denotation",
         "//logic/semantics/ieee",
@@ -19,6 +19,7 @@ antt_library(
         "//logic/semantics/language",
         "//logic/semantics/machine",
         "//logic/specs",
+        "//logic/system",
         "//logic/triples",
     ],
 )
@@ -36,11 +37,20 @@ trusted_test(
         "logic/descriptions",
         "logic/generated",
         "logic/linux/inputs",
-        "logic/linux/signatures",
         "logic/ownership",
         "logic/specs",
+        "logic/system",
         "logic/triples",
-    ],
+    ] + select({
+        "//targets:runs_on_macos": [
+            "logic/linux/calls",
+            "logic/linux/table",
+            "logic/macos/calls",
+            "logic/macos/signatures",
+            "targets/os/macos/calls",
+        ],
+        "//conditions:default": ["logic/linux/signatures"],
+    }),
     library = ":generated",
     with_proofs = [
         # Each has a definition that is built from a proof.
