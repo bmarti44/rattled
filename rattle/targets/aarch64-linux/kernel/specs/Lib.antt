@@ -7,5 +7,6 @@ pub mod Kernel
 pub mod Map
 pub mod Threads
 pub mod Answers
+pub mod Images
 pub mod Rows
 pub mod Lemmas

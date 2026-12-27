@@ -7,7 +7,7 @@
 from Arm64.State use Registers
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
-    AreNamed, IsRequest, MeansHere, at-word, by-number, finds-service, gets-to-own, linux_has_kernel
+    AreNamed, IsRequest, MeansHere, at-word, by-number, gets-to-own, kernel_by
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.assembler.specs.Assembler use Fragment, When, ◌▹◌
 from Rattle.assembler.specs.Follows use HasCode
@@ -16,7 +16,8 @@ from Rattle.assembler.specs.Loaded use HasText, Linked
 from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use Rbp, Rdi, Rsp
-from Rattle.linux_kernel.specs.Kernel use call, linux_kernel, service_of_call
+from Rattle.linux_kernel.specs.Answers use HasPieces
+from Rattle.linux_kernel.specs.Kernel use call, service_of_call
 from Rattle.linux_kernel.specs.Map use pieces_in
 from Rattle.linux_kernel.specs.Services use has_constant, rsi
 from Rattle.linux_routines.specs.Lemmas.Claiming use AsksLinux
@@ -29,7 +30,7 @@ from Rattle.runtime_routines.specs.Layout use settings_address
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use range
 from RattleTarget.Target use page_size
-from RattleThreads.Kernel use claims_stack, memory_size, reads_size, sets_up, stack_limit
+from RattleThreads.Kernel use Service, claims_stack, memory_size, reads_size, sets_up, stack_limit
 from RattleThreads.Machine use Host, code_bytes
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_or, length, replicate
@@ -106,7 +107,7 @@ asks-start image = record {
 }
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {linked : Linked}
-    (is_linux : host.kernel ≡ linux_kernel host.image (pieces_in host.image))
+    (pieces : HasPieces {abi = abi} host.image host.kernel)
     (has_overflow : HasWord host.image (linked.address (Symbols.Runtime Runtime.Overflow)) 0xD420_0000)
     (is_aligned : linked.address (Symbols.Runtime Runtime.Overflow) % 4 ≡ 0) where
   abbrev action : ℕ
@@ -121,27 +122,29 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let (is_byte, in_code) = has_code (action + i) _ (text.byte i inside) in
         rw in_code is_byte
 
+  asks-for : (s : Registers) (asked : ℕ) {service : Service}
+      → pieces_in host.image s.pc ≡ some (call asked)
+      → service_of_call host.image asked s ≡ some service
+      → host.kernel.service_at s ≡ some service
+  asks-for s asked is_there means = pieces.at_call s asked is_there ∙ pieces.knows asked s means
+
   pub answers-start : HasCode host.image linked → HasText linked.text action ignore_action.bytes → 0 < action
       → AnswersStart arm64_program abi host linked
-          (linux_has_kernel {abi = abi} {image = host.image} {linked = linked} is_linux has_overflow is_aligned)
+          (kernel_by {abi = abi} {image = host.image} {linked = linked} pieces has_overflow is_aligned)
   answers-start has_code text is_above = record {
     asks = asks-start host.image;
     tells_memory = λ s pc _ place request at_pc some_place.
-        finds-service {abi = abi} {image = host.image} {linked = linked} is_linux s (call request.asked)
-          (ap (pieces_in host.image) at_pc ∙ request.is_there)
-        ∙ memory-means place some_place host.image s request.asked request.names;
+        asks-for s request.asked (ap (pieces_in host.image) at_pc ∙ request.is_there)
+          (memory-means place some_place host.image s request.asked request.names);
     tells_limit = λ s pc _ place request at_pc some_place.
-        finds-service {abi = abi} {image = host.image} {linked = linked} is_linux s (call request.asked)
-          (ap (pieces_in host.image) at_pc ∙ request.is_there)
-        ∙ limit-means place some_place host.image s request.asked request.names;
+        asks-for s request.asked (ap (pieces_in host.image) at_pc ∙ request.is_there)
+          (limit-means place some_place host.image s request.asked request.names);
     claims = λ s pc _ probe request at_pc (some_probe, aligned).
-        finds-service {abi = abi} {image = host.image} {linked = linked} is_linux s (call request.asked)
-          (ap (pieces_in host.image) at_pc ∙ request.is_there)
-        ∙ probe-means probe some_probe aligned host.image s request.asked request.names;
+        asks-for s request.asked (ap (pieces_in host.image) at_pc ∙ request.is_there)
+          (probe-means probe some_probe aligned host.image s request.asked request.names);
     ignores = λ s pc _ request at_pc.
-        finds-service {abi = abi} {image = host.image} {linked = linked} is_linux s (call request.asked)
-          (ap (pieces_in host.image) at_pc ∙ request.is_there)
-        ∙ ignore-means host.image action is_above (action-is-there has_code text) {s = s} request.asked request.names;
+        asks-for s request.asked (ap (pieces_in host.image) at_pc ∙ request.is_there)
+          (ignore-means host.image action is_above (action-is-there has_code text) {s = s} request.asked request.names);
     memory_place = λ request. at-word 1 request.names;
     limit_place = λ request. at-word 2 request.names;
   }

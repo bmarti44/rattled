@@ -21,14 +21,15 @@ use Rattle.arm64_backed.specs.Lemmas.Prepared as Shared
 from Rattle.arm64_backed.specs.Lemmas.Prepared use
     IsOurs, bounds-written, file-loaded, item-written, settings-loaded, settings-written
 from Rattle.arm64_linking.specs.Objects use FitsBackend
-from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_there, fits_there, is-linux, linux, program_there, source_there
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use
+    backed_by, fits_there, linux, linux_by, pieces-there, program_there, source_there
 from Rattle.arm64_linux_backed.specs.Lemmas.Kept use holds-image, image-is-fixed
 from Rattle.arm64_linux_backed.specs.Lemmas.Started use is_same_image
 from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
 from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use has_strings, path_end
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_linux_routines.specs.Lemmas.Provided use overflow-word
-from Rattle.arm64_linux_routines.specs.Lemmas.Serving use exits, linux_has_kernel
+from Rattle.arm64_linux_routines.specs.Lemmas.Serving use exits, kernel_by
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
@@ -39,6 +40,7 @@ from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.link.specs.Link use definitions_of
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.linux_kernel.specs.Images use KernelFor, ServesImages
 from Rattle.linux_routines.specs.Lemmas.Claiming use usual_size
 use Rattle.linux_routines.specs.Lemmas.Preparing as Preparing
 from Rattle.linux_start.specs.Lemmas.Answering use answers-start, looks-for-none
@@ -126,7 +128,9 @@ is-defined source _ safe placement never =
 
 -- ## The program at its first instruction
 
-mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+-- With any kernel that answers at the runtime's pieces, whether it starts threads or not.
+mod _ {kernel_for : KernelFor} (serves : ServesImages kernel_for)
+    {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
     (loaded : IsLoaded it.objects p starts.base starts.end) where
   abbrev own : LinuxProgram
@@ -141,8 +145,8 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   abbrev source : Behavior.Source
   source = source_there it starts loaded
 
-  abbrev backs : IsBacked linux source mapped
-  backs = backed_there it starts loaded
+  abbrev backs : IsBacked (linux_by kernel_for) source mapped
+  backs = backed_by it starts loaded kernel_for
 
   abbrev sp : ℕ
   sp = p.registers.sp
@@ -215,7 +219,8 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   has-overflow = overflow-word {image = image} {linked = linked} first-code overflow-code
 
   abbrev kernel : HasKernel arm64_program abi host_there.kernel image linked
-  kernel = linux_has_kernel {abi = abi} {image = image} {linked = linked} refl has-overflow.0 has-overflow.1
+  kernel =
+      kernel_by {abi = abi} {image = image} {linked = linked} (serves.first abi image) has-overflow.0 has-overflow.1
 
   abbrev action : ℕ
   action = linked.address (Symbols.Runtime Runtime.IgnoreAction)
@@ -265,8 +270,8 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   can-prepare = record {
     follows = arm64_follows;
     answers =
-        answers-start {abi = abi} {host = host_there} {linked = linked} refl has-overflow.0 has-overflow.1 first-code
-          action-text is-above-null.2;
+        answers-start {abi = abi} {host = host_there} {linked = linked} (serves.first abi image) has-overflow.0
+          has-overflow.1 first-code action-text is-above-null.2;
     has_code = first-code;
     holds_image = holds-image own symbol_for;
     image_is_fixed = image-is-fixed own symbol_for;
@@ -402,8 +407,9 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
         HasKernel arm64_program (abi_for arm64_program (cached backs.interface (backs.cache place.0 place.1.is_space)))
           (build_at backs no_pages limit room_there place).host.kernel place_image linked
     place_kernel =
-        linux_has_kernel {abi = abi_for arm64_program (cached backs.interface (backs.cache place.0 place.1.is_space))}
-          {image = place_image} {linked = linked} (is-linux backs limit room_there place) place-overflow.0 place-overflow.1
+        kernel_by {abi = abi_for arm64_program (cached backs.interface (backs.cache place.0 place.1.is_space))}
+          {image = place_image} {linked = linked} (pieces-there serves backs limit room_there place) place-overflow.0
+          place-overflow.1
 
     abbrev Final : (final : ℕ → ℕ) → Type 0
     Final =

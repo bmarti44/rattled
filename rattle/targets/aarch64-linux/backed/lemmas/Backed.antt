@@ -9,7 +9,7 @@ from LinuxProcess.Process use Process
 from LinuxProcess.Theorem use launched, stack_size_at
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌, ◌≤◌
 from Rattle.arm64_backed.specs.Lemmas.Backed use
-    Fits, IsBacked, Place, System, base_host, build_at, cache_at, cached, layouts
+    Fits, IsBacked, Place, System, base_abi, base_host, build_at, cache_at, cached, layouts
 from Rattle.arm64_backed.specs.Lemmas.ByArm64 use backed
 from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runtime, needed, room-fits
 from Rattle.arm64_linking.specs.Objects use FitsBackend
@@ -18,6 +18,8 @@ from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.linux_kernel.specs.Answers use HasPieces
+from Rattle.linux_kernel.specs.Images use KernelFor, ServesImages, alone
 from Rattle.linux_kernel.specs.Kernel use linux_kernel
 from Rattle.linux_kernel.specs.Lemmas.Finding use same-kernel
 from Rattle.linux_kernel.specs.Map use pieces_in
@@ -34,15 +36,33 @@ from std.List use List
 from std.Path use ap, sym, ◌≡◌
 
 -- Linux finds a service by the words that are at the instruction, so its kernel depends on the image.
-abbrev pub linux : System
-linux = record {
+abbrev pub linux_by : KernelFor → System
+linux_by kernel = record {
   calls = linux_calls;
-  kernel = λ abi image. linux_kernel {abi = abi} image (pieces_in image);
+  kernel = kernel;
   ignores_trace = rows_ignore_trace;
   above = 0;
 }
 
--- Wherever the start has claimed the stack, the kernel is the one for the image that the build has there.
+-- With one thread.
+abbrev pub linux : System
+linux = linux_by alone
+
+-- Wherever the start has claimed the stack, the kernel answers at each piece of the image that the build has there.
+pub pieces-there : {kernel : KernelFor} (serves : ServesImages kernel) {source : Behavior.Source} {mapped : Mapped}
+    (backs : IsBacked (linux_by kernel) source mapped) (stack_limit : ℕ) (room : Range)
+    (place : Place backs no_pages stack_limit room)
+    → let host = (build_at backs no_pages stack_limit room place).host in
+      HasPieces {abi = abi_for arm64_program (cached backs.interface (cache_at backs no_pages stack_limit room place))}
+        host.image host.kernel
+pieces-there serves backs stack_limit room place =
+    let build = build_at backs no_pages stack_limit room place in
+    serves.later (base_abi backs no_pages stack_limit room)
+      (abi_for arm64_program (cached backs.interface (cache_at backs no_pages stack_limit room place)))
+      (base_host backs no_pages stack_limit room).image build.host.image
+      ((layouts backs no_pages stack_limit room).has_same_code place).bytes
+
+-- With one thread, it is the one for that image.
 pub is-linux : {source : Behavior.Source} {mapped : Mapped} (backs : IsBacked linux source mapped) (stack_limit : ℕ)
     (room : Range) (place : Place backs no_pages stack_limit room)
     → let host = (build_at backs no_pages stack_limit room place).host in
@@ -77,12 +97,16 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   abbrev pub source_there : Behavior.Source
   source_there = launched launch (needed it).0 given
 
-  abbrev pub backed_there : IsBacked linux source_there (mapped_of program_there)
-  backed_there =
+  -- With any kernel that Linux may have.
+  abbrev pub backed_by : (kernel : KernelFor) → IsBacked (linux_by kernel) source_there (mapped_of program_there)
+  backed_by kernel =
       let fits : FitsBackend source_there =
         record { is_for_x86 = it.fits.is_for_x86; depth_fits = it.fits.depth_fits } in
-      backed linux (is_same_image program_there) source_there it.program.choices it.program.code fits it.program.foreign
-        it.has_copies it.program.fits.has_calls
+      backed (linux_by kernel) (is_same_image program_there) source_there it.program.choices it.program.code fits
+        it.program.foreign it.has_copies it.program.fits.has_calls
+
+  abbrev pub backed_there : IsBacked linux source_there (mapped_of program_there)
+  backed_there = backed_by alone
 
   pub fits_there : Fits source_there (mapped_of program_there) no_pages
   fits_there =
