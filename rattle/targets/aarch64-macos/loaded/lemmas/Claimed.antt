@@ -20,7 +20,7 @@ from std.Path use refl, ◌≡◌
 -- The page after the image has the table of macOS's functions. It ends below dyld's stack.
 pub table_is_low : (own : MacosProgram)
     → (image_end (mapped_of own) + 16384 ≤ stack_start own.first)
-      × (image_end (mapped_of own) + 16384 + 4096 < 2 ^ 47)
+      × (image_end (mapped_of own) + 16384 + 16384 ≤ 2 ^ 47)
 table_is_low own =
     let image = own.loaded.image in
     let is_end : image_end (mapped_of own) ≡ image.base + image.offset (Marker LocalsEnd) = refl in

@@ -1,49 +1,28 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What a thread's stack and locals take, for `IsLinked.region_fits`.
---
--- Each system says how much a spawn maps for the size that it names. `least` counts the locals, the reserve and the first
--- call's 16 bytes, and `default` is what the settings hold.
+-- **A spawn asks the system for no more than the budget counts,** whatever size it names for the stack. `IsLinked.region_fits`
+-- takes this.
 
-from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.runtime_routines.specs.Layout use region_size_for
 from RattleBehavior.Budget use RuntimeConfig, bytes_for, thread_size
-from RattleTarget.Target use address_end, page_size
-from native.Bool use eqb
-from std.Bool use cond, false
-from std.Path use ap, ◌∙◌, ◌≡◌
+from RattleTarget.Target use page_size
+from std.Path use ◌≡◌
 
 abbrev pub in_whole_pages : (size : ℕ) → ℕ
 in_whole_pages size = (size + (page_size - 1)) / page_size * page_size
 
--- It is made of whole pages, has room for `least`, and takes no more than the budget counts. If the system refuses its size
+-- `default` is what the settings hold, and `least` counts the locals, the reserve and the first call's 16 bytes. The region
+-- is made of whole pages, has room for `least`, and takes no more than the budget counts. If the system refuses its size
 -- outright, then it refuses the size that the spawn names, too.
-abbrev pub RegionsFit : (size_for : (default least asked : ℕ) → ℕ) → Type 0
-RegionsFit size_for =
-    (config : RuntimeConfig) (default least asked : ℕ)
+pub regions-fit : (config : RuntimeConfig) (default least asked : ℕ)
     → in_whole_pages least ≤ config.thread_overhead
     → 0 < least
     → (default ≤ config.stack_size) × (config.stack_size ≤ 2 ^ 46) × (least ≤ 2 ^ 45)
-    → let size = size_for default least asked in
+    → let size = region_size_for default least asked in
       ((size % page_size ≡ 0) × least ≤ size)
       × bytes_for size ≤ thread_size config asked
       × (bytes_for size ≡ 0 → bytes_for (asked + config.thread_overhead) ≡ 0)
-
--- For macOS, whose programs start no thread yet, so a size that a spawn names counts for nothing. The code's own rule
--- wouldn't do with its larger pages: just below the end of the addresses there are a few sizes for which the region is
--- too large to ask for, and the size with the overhead isn't.
-abbrev pub region_size_for : (default least asked : ℕ) → ℕ
-region_size_for default least asked =
-    cond (eqb asked 0) (in_whole_pages (min default address_end + least)) (in_whole_pages least)
-
-pub regions-fit : RegionsFit region_size_for
-regions-fit config default least zero covers _ fits =
-    ((omega, omega), grind_qf only (covers, fits), λ never. absurd (grind_qf only (fits, never)))
-regions-fit config default least (suc n) covers some_need fits =
-    let whole = in_whole_pages least in
-    let is_named : eqb (suc n) 0 ≡ false = grind_qf in
-    let same : region_size_for default least (suc n) ≡ whole =
-      ap (λ test. cond test (in_whole_pages (min default address_end + least)) whole) is_named in
-    let taken : bytes_for whole ≡ whole = grind_qf only (some_need, fits) in
-    let sized : bytes_for (region_size_for default least (suc n)) ≡ whole = ap bytes_for same ∙ taken in
-    ((omega only same, omega only same), omega only (sized, covers), λ never. absurd (omega only (never, sized, some_need)))
+regions-fit _ _ _ _ covers _ fits =
+    ((omega, omega), grind_qf only (covers, fits), λ is_huge. grind_qf only (covers, fits, is_huge))

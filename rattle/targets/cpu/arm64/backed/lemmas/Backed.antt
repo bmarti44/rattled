@@ -9,14 +9,14 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
-from Rattle.arm64_backed.specs.Lemmas.Regions use RegionsFit, in_whole_pages
+from Rattle.arm64_backed.specs.Lemmas.Regions use in_whole_pages, regions-fit
 from Rattle.arm64_backed.specs.Lemmas.SameCode use has-same-code
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.base.specs.Item use item_id
 from Rattle.object.types use symbol-Symbol as Symbol
-from Rattle.runtime_routines.specs.Layout use first_local, locals_size, region_with
+from Rattle.runtime_routines.specs.Layout use first_local, locals_size, region_size_for
 from Rattle.runtime_routines.specs.Lemmas.Filled use Space, main_region
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use
     Mapped, image_of, is_present, linked_of, may_be_written, settings_range, text_range
@@ -62,11 +62,6 @@ pub record System : Type 1 where
   -- How many bytes the claim has above `main`'s stack. On macOS the start moves SP below them. Linux's start leaves SP at the
   -- claim's end.
   pub above : ℕ
-  -- How much a spawn maps for a stack of the size that it names, where 0 means the default.
-  pub region_size_for : (default least asked : ℕ) → ℕ
-  pub regions_fit : RegionsFit region_size_for
-  -- The map routine gives back the regions of the default size.
-  pub has_default : (default least : ℕ) → region_with default least ≡ region_size_for default least 0
 
 -- Before the claim.
 abbrev pub no_space : Space
@@ -231,7 +226,7 @@ mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : I
 
   abbrev pub build_at : (place : Place)
       → Build (processor_of arm64_program (abi_for arm64_program (cached backed.interface (cache_at place))))
-  build_at place = build_of mapped (host_at place) (system.region_size_for place.0.stack_size (least_size source mapped)) source
+  build_at place = build_of mapped (host_at place) (region_size_for place.0.stack_size (least_size source mapped)) source
 
   abbrev pub source_with : Source
   source_with = declaring source mapped.instances
@@ -286,10 +281,10 @@ mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : I
     implements = λ region _ f. backed.implements place.0 place.1.is_space region f;
     stubs = stubs place;
     is_laid_out =
-        is_laid_out mapped place.0 symbols (host_at place) (system.region_size_for place.0.stack_size (least_size source mapped))
+        is_laid_out mapped place.0 symbols (host_at place) (region_size_for place.0.stack_size (least_size source mapped))
           source (is-host fits place) place.1.is_space;
     region_fits = λ asked.
-        system.regions_fit source.config place.0.stack_size (least_size source mapped) asked fits.covers omega
+        regions-fit source.config place.0.stack_size (least_size source mapped) asked fits.covers omega
           (place.1.has_size, fits.is_small.0, fits.is_small.1);
     is_x86 = backed.is_for_target;
     same_calls = λ _. rw backed.has_calls refl;

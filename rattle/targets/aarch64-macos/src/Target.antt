@@ -24,9 +24,10 @@ the_target = aarch64_macos
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
 
--- Memory that a process gets ends here or below. This is the bound that x86-64 Linux has.
+-- Memory that a process gets ends here or below. A page is all below 2^47 (`os/macos/process`), so the last one that a
+-- process can have ends a page below that. By Apple's `mach/arm/vm_param.h`, it is 32 MiB below.
 abbrev pub user_end : ℕ
-user_end = 2 ^ 47 - 4096
+user_end = 2 ^ 47 - 16384
 
 -- Each address that a program works with, of code or of data, lies below this.
 abbrev pub address_end : ℕ

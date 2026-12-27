@@ -68,7 +68,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
           (inr (record {
             serves = threads-serve is_linux;
             has_bytes = has-bytes backs no_pages stack_limit room place;
-            starts = starts-are backs no_pages stack_limit room place (λ _ _ _. refl) is_small;
+            starts = starts-are backs no_pages stack_limit room place is_small;
           }))
 
   abbrev pub whole_source : Source

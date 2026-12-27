@@ -9,7 +9,6 @@
 from MacosProcess.Process use page_bytes
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, System, comes_later
-from Rattle.arm64_backed.specs.Lemmas.Regions use region_size_for, regions-fit
 from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
 from Rattle.macos_join.specs.Lemmas.Refusals use macos-ignores-trace
 from Rattle.macos_loaded.specs.Lemmas.Claimed use table_is_low
@@ -22,7 +21,7 @@ from RattleMacos.SystemCalls use macos_calls
 from RattleTarget.Target use user_end
 from std.Bool use true
 from std.Option use none
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
 -- The 16 bytes above `main`'s stack are part of the claim.
 abbrev pub macos : Pieces → System
@@ -31,9 +30,6 @@ macos pieces = record {
   kernel = λ abi _. macos_kernel {abi = abi} pieces;
   ignores_trace = macos-ignores-trace;
   above = 16;
-  region_size_for = region_size_for;
-  regions_fit = regions-fit;
-  has_default = λ _ _. refl;
 }
 
 abbrev pub no_pieces : Pieces

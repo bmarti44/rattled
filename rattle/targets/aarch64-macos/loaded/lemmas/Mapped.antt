@@ -96,7 +96,7 @@ mod _ (own : MacosProgram) where
       let ends =
         own.copied.texts + length (terminated own.launch.arguments)
         + length (terminated own.launch.environment) in
-      (list % 8 ≡ 0) × (own.copied.texts ≤ ends) × (list ≤ own.copied.texts) × (ends + 4096 ≤ 2 ^ 47)
+      (list % 8 ≡ 0) × (own.copied.texts ≤ ends) × (list ≤ own.copied.texts) × (ends + 16384 ≤ 2 ^ 47)
       × (stack_start own.first ≤ claimed_top list - 16) × (claimed_top list - 16 + 16 ≤ list)
   copy_is_placed =
       let stack = own.starts.dyld_stack in
