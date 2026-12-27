@@ -5,91 +5,42 @@
 
 from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Process
-from LinuxProcess.Proofs.Stack use lowest_probe, room
 from Prim.Native.Nat use ℕ
-from Rattle.arm64_backed.specs.Lemmas.Backed use
-    IsBacked, are-linked, base_abi, base_host, layouts, source_with, symbols
-from Rattle.arm64_linux_backed.specs.Lemmas.Backed use backed_there, fits_there, linux, program_there, source_there
-from Rattle.arm64_linux_backed.specs.Lemmas.Kept use holds, image-is-loaded
-from Rattle.arm64_linux_backed.specs.Lemmas.Rights use is-elsewhere, is-readable, is-writable
-from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use LinuxProgram, mapped_of
+from Rattle.arm64_linux_backed.specs.Lemmas.Backed use source_there
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
-from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linked.specs.Calls use is_served, may_spawn
 from Rattle.linux_join.specs.Theorem use IsGiven
 from Rattle.linux_kernel.specs.Lemmas.Images use serves-alone
-from Rattle.linux_program.specs.Lemmas.Started use is-start
+use Rattle.linux_program.specs.Lemmas.Started
 from Rattle.linux_program.specs.Lemmas.Stubbed use stubs-there
-from Rattle.linux_start.specs.Lemmas.Prepared use is-most
-from Rattle.object.types use symbol-Symbol as Symbol
-from Rattle.runtime.specs.Launch use max_stack
 use RattleBehavior.Behavior
 from RattleDenotation.Program use no_foreign_code
-from RattleFunction.Processor use Routine
 from RattleInstances.Behavior use IsSafe, Source
 from RattleInstances.Calls use CallOnly
 from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
-from RattleLanguage.Bytes use Range
-from RattleThreads.Machine use Host
-from RattleThreads.Start use Layouts, no_pages
 from std.List use List
-from std.Option use Option
 from std.Path use refl, ◌≡◌
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
     (loaded : IsLoaded it.objects p starts.base starts.end) where
-  abbrev pub own : LinuxProgram
-  own = program_there it starts loaded
-
-  abbrev pub source : Behavior.Source
+  abbrev source : Behavior.Source
   source = source_there it starts loaded
 
-  abbrev pub backs : IsBacked linux source (mapped_of own)
-  backs = backed_there it starts loaded
-
-  -- Where the start may claim the stack.
-  abbrev pub free : Range
-  free = room (lowest_probe starts max_stack is-most) p.registers.sp
-
-  abbrev pub abi : Abi arm64_program
-  abi = base_abi backs no_pages p.stack_limit.0 free
-
-  abbrev pub host : Host (processor_of arm64_program abi)
-  host = base_host backs no_pages p.stack_limit.0 free
-
   abbrev pub whole_source : Source
-  whole_source = source_with backs no_pages p.stack_limit.0 free
-
-  abbrev pub places : Layouts host whole_source
-  places = layouts backs no_pages p.stack_limit.0 free
-
-  abbrev symbol_for : Routine → Option Symbol
-  symbol_for = symbols backs no_pages p.stack_limit.0 free
+  whole_source = Started.whole_source serves-alone it starts loaded
 
   pub given-there : CallOnly is_served may_spawn given.program.functions
       → given.program.foreign ≡ no_foreign_code
       → IsSafe (declaring source instances)
       → IsGiven starts whole_source
   given-there asks has_no_foreign safe = record {
-    abi = abi;
-    host = host;
+    abi = Started.abi serves-alone it starts loaded;
+    host = Started.host serves-alone it starts loaded;
     is_linux = record { kernel = refl; calls = refl };
-    has_limit = refl;
-    most = max_stack;
-    is_most = is-most;
-    has_room = refl;
-    holds = holds own symbol_for;
-    image_is_loaded = image-is-loaded own symbol_for;
-    is_readable = is-readable own;
-    is_writable = is-writable own;
-    is_elsewhere = is-elsewhere own;
-    layouts = places;
-    are_linked =
-        are-linked backs no_pages p.stack_limit.0 free (fits_there it starts loaded)
-          (stubs-there it asks has_no_foreign starts loaded p.stack_limit.0 free);
-    is_start = is-start serves-alone it starts loaded safe;
+    program =
+        Started.has-program serves-alone it starts loaded
+          (stubs-there it asks has_no_foreign starts loaded p.stack_limit.0 (Started.free serves-alone it starts loaded)) safe;
   }

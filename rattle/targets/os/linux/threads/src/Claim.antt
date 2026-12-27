@@ -1,0 +1,81 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What it means for an executable with threads on ARM64 Linux to keep `main`'s contract. **This file is trusted.**
+--
+-- It is `os/linux/process/src/Claim.antt`, for the starts and runs of a process with threads. The executables, the inputs,
+-- the sizes, and what a run of MIR may show are the same. As there, nothing says that the number of a new file is never one
+-- that is still open.
+--
+-- **What is claimed of fair runs assumes that no thread is starved** (`Runs`): `has_cause` and `ends`. All else holds of
+-- any run.
+--
+-- Here it matters how large a thread's stack is by default, which `stack_size_at` takes from the launch. The runtime's own
+-- limit (`max_stack`) is a little lower than `largest_stack`. Between the two it takes the program's default instead, or
+-- that limit, and so asks for less than MIR may.
+
+from LinuxProcess.Loading use Executable, Launch, executable_of
+from LinuxProcess.Theorem use MayShow, inputs_of, launched
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Fate, Process, snapshot
+from LinuxThreads.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.String use String
+from RattleBehavior.Behavior use Allows, HangingCalls, Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Claim use KeepsClaim, source_of
+from RattleBehavior.Locals use LocalsNeed
+from RattleDenotation.Program use Program
+from RattleGuarantees.Calls use calls_of, count
+from RattleGuarantees.Guarantee use Assumptions, Claim
+from RattleLanguage.Syntax use FunctionId
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use false, true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- It has exited, or died of a signal, with all its threads. One whose threads all wait for ever hasn't ended.
+abbrev pub HasEnded : Process → Type 0
+HasEnded p = elim p.fate [
+  | Fate.exited _ ↦ Unit
+  | Fate.signalled _ ↦ Unit
+  | _ ↦ ⊥
+]
+
+pub record RunsWell {κ μ} (source : Source) (claim : Claim {κ, μ}) (may_hang : HangingCalls) (start : Process)
+    : Type (κ ⊔ μ) where
+  -- No run does anything that the model doesn't describe.
+  pub is_defined : Defined start
+  -- On any run, fair or not, and through a kill.
+  pub keeps : (now : Process) → Reachable start now → KeepsClaim linux_calls claim (snapshot now)
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  -- One run of MIR explains the whole run, and says which overflow it was, if any.
+  pub has_cause : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)
+  -- A fair run ends if the calls that the claim assumes to return do, and those it counts stop.
+  pub ends : (assumed : Assumptions)
+      → claim.total ≡ some assumed
+      → ((name : String) (arguments : List ℕ)
+          → assumed.returns name arguments ≡ true
+          → may_hang name arguments ≡ false)
+      → (run : Run start) → IsFair may_hang run
+      → (since : ℕ)
+      → ((time : ℕ)
+          → since ≤ time
+          → count assumed.finitely_many (calls_of (snapshot (run.state time)).trace)
+            ≡ count assumed.finitely_many (calls_of (snapshot (run.state since)).trace))
+      → ¬ ((time : ℕ) → ¬ (HasEnded (run.state time)))
+
+pub record MeetsClaim {κ μ} (defaults : RuntimeConfig) (program : Program) (main : FunctionId)
+    (claim : Inputs → Claim {κ, μ}) (file : List ℕ) : Type (κ ⊔ μ) where
+  pub loads : (it : Executable) × (executable_of file ≡ some it)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed program.declarations locals_size
+  pub runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+      → Starts file launch start
+      → RunsWell
+          (launched launch locals_size (source_of defaults program main))
+          (claim (inputs_of launch))
+          may_hang start

@@ -7,9 +7,14 @@ from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Process
 from LinuxProcess.Proofs.Stack use claims_from, lowest_probe
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌^◌
-from Rattle.linux_join.specs.Theorem use StartsMatching
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Relation use Agrees
+from Rattle.linux_join.specs.Runs use first_with
+from Rattle.linux_join.specs.Theorem use HasProgram, StartsMatching
 from RattleBehavior.Budget use Resource
 from RattleInstances.Behavior use Source
+from RattleThreads.Machine use Host
 from native.Bool use eqb-eq-false_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.Path use refl, subst, sym, ◌≡◌
@@ -20,51 +25,54 @@ only-loaded true _ = refl
 only-loaded false never = never
 
 mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (source : Source) where
+  -- Whatever its kernel is.
+  pub starts-agreeing : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+      → HasProgram starts source host
+      → Agrees host (first_with p.registers p.bytes) p
+  starts-agreeing it =
+      let (_, is_alive, trace, mapped, unmappings, refused, _) = starts.is_new in
+      record {
+        alone = λ n. rw ((eqb-eq-false_iff (suc n) 0).1 omega) refl;
+        drained = λ _. refl;
+        goes_on = refl;
+        is_alive = is_alive;
+        trace = sym trace;
+        ledger = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega mapped
+            | Resource.unmappings ↦ omega unmappings
+            | Resource.new_threads ↦ omega
+          ];
+          refused_maps = λ _. omega;
+          refused_threads = omega;
+        };
+        bytes = λ _ _. refl;
+        readable = λ a known. (it.is_readable a (only-loaded _ known)).0;
+        writable = λ a known. (it.is_writable a (only-loaded _ known)).1;
+        writable_loaded = λ a loaded. (it.is_writable a loaded).0;
+        low = λ a known. (it.is_readable a (only-loaded _ known)).1;
+        loaded_stays = λ _ _. (refl, refl);
+        can_unmap = λ _ never _. absurd (false≢true never);
+        leaving = λ _ never. absurd (false≢true never);
+        holds = it.holds;
+        image_is_loaded = it.image_is_loaded;
+        unclaimed = λ _. record {
+          floor = lowest_probe starts it.most it.is_most;
+          top = starts.stack_top;
+          sp = p.registers.sp;
+          can = claims_from starts it.most it.is_most;
+          is_room = it.has_room;
+          is_in_stack = (starts.has_stack.0, starts.has_stack.1);
+          nothing_yet = λ _. (refl, refl);
+          is_elsewhere = it.is_elsewhere;
+        };
+        ignores_pipes = λ never. absurd (false≢true never);
+        limit =
+            let (same, soft, hard) = starts.has_limit in
+            (sym it.has_limit, subst (λ (limit : ℕ × ℕ). limit.0 < 2 ^ 64) (sym same) soft,
+             subst (λ (limit : ℕ × ℕ). limit.1 < 2 ^ 64) (sym same) hard);
+      }
+
   pub starts-matching : StartsMatching starts source
   starts-matching it =
-      let (is_running, is_alive, trace, mapped, unmappings, refused, _) = starts.is_new in
-      record {
-        ready = refl;
-        is_running = is_running;
-        agrees = record {
-          alone = λ n. rw ((eqb-eq-false_iff (suc n) 0).1 omega) refl;
-          drained = λ _. refl;
-          goes_on = refl;
-          is_alive = is_alive;
-          trace = sym trace;
-          ledger = record {
-            asked = elim [
-              | Resource.mapped_bytes ↦ omega mapped
-              | Resource.unmappings ↦ omega unmappings
-              | Resource.new_threads ↦ omega
-            ];
-            refused_maps = λ _. omega;
-            refused_threads = omega;
-          };
-          bytes = λ _ _. refl;
-          readable = λ a known. (it.is_readable a (only-loaded _ known)).0;
-          writable = λ a known. (it.is_writable a (only-loaded _ known)).1;
-          writable_loaded = λ a loaded. (it.is_writable a loaded).0;
-          low = λ a known. (it.is_readable a (only-loaded _ known)).1;
-          loaded_stays = λ _ _. (refl, refl);
-          can_unmap = λ _ never _. absurd (false≢true never);
-          leaving = λ _ never. absurd (false≢true never);
-          holds = it.holds;
-          image_is_loaded = it.image_is_loaded;
-          unclaimed = λ _. record {
-            floor = lowest_probe starts it.most it.is_most;
-            top = starts.stack_top;
-            sp = p.registers.sp;
-            can = claims_from starts it.most it.is_most;
-            is_room = it.has_room;
-            is_in_stack = (starts.has_stack.0, starts.has_stack.1);
-            nothing_yet = λ _. (refl, refl);
-            is_elsewhere = it.is_elsewhere;
-          };
-          ignores_pipes = λ never. absurd (false≢true never);
-          limit =
-              let (same, soft, hard) = starts.has_limit in
-              (sym it.has_limit, subst (λ (limit : ℕ × ℕ). limit.0 < 2 ^ 64) (sym same) soft,
-               subst (λ (limit : ℕ × ℕ). limit.1 < 2 ^ 64) (sym same) hard);
-        };
-      }
+      record { ready = refl; is_running = starts.is_new.0; agrees = starts-agreeing it.program }

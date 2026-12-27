@@ -14,7 +14,6 @@
 -- most calls of the world fail. Nor does it say that a thread gets anywhere: one can wait for ever for a wake, or go
 -- around in a loop.
 
-from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Asked
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Fair use reply-to, reply_with
@@ -33,7 +32,7 @@ from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store, assigned
-from native.Bool use eqb, eqb-eq-false_iff
+from native.Bool use eqb
 from native.Decide use dec_lt, ℕ_discrete
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌∷◌
@@ -459,9 +458,7 @@ mod _ (may_hang : HangingCalls) where
   along (Path.further path step) alive run =
       let before = was-alive step alive in along path before (step-before step before run)
 
--- What the start has to have. **It is a premise that nothing supplies yet**: the trusted text doesn't say so far how a
--- process with threads starts. Whoever adds that has to show this of it. `one-thread-is-new` shows that there are such
--- starts.
+-- What the start has to have. `start-is-new` in `Begins` shows it of each one that `Loading` describes.
 pub record IsNew (start : Process) : Type 0 where
   -- Threads that haven't started: absent, with no store waiting and nothing that Linux read for them.
   pub none_beyond : (id : ThreadId) → start.count ≤ id → IsUnused (start.threads id) (stores_waiting start id)
@@ -495,7 +492,7 @@ pub fair-run-exists : FairRunExists
 fair-run-exists may_hang start new now (_, path) alive =
     along may_hang path alive (from-now may_hang now (path-keeps path (new-is-well start new)) alive)
 
--- ## There are such starts
+-- ## With one thread
 
 -- A process with one thread, as one with threads of which one has started.
 abbrev pub with_one_thread : One.Process → Process
@@ -521,23 +518,4 @@ with_one_thread one = record {
   refused = one.refused;
   starts = 0;
   refused_starts = 0;
-}
-
-abbrev is_calling : Doing → Bool
-is_calling (Doing.calling _ _) = true
-is_calling _ = false
-
-first-asks-nothing : (first : Bool) {asked : Asked} {reads : List Range}
-    → cond first Doing.running Doing.absent ≡ Doing.calling asked reads
-    → ⊥
-first-asks-nothing true same = false≢true (ap is_calling same)
-first-asks-nothing false same = false≢true (ap is_calling same)
-
-pub one-thread-is-new : (file : File) (launch : Launch) (one : One.Process) → Starts file launch one
-    → IsNew (with_one_thread one)
-one-thread-is-new _ _ _ _ = record {
-  none_beyond = λ id beyond.
-      let other : id ≡ 0 → ⊥ = λ is. absurd (omega only (is, beyond)) in
-      (ap (λ is. cond is Doing.running Doing.absent) ((eqb-eq-false_iff id 0).1 other), refl, refl);
-  none_asks = λ id _ _ is. first-asks-nothing (eqb id 0) is;
 }

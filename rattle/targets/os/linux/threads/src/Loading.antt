@@ -1,0 +1,32 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How Linux starts an executable that may have threads. **This file is trusted.**
+--
+-- Linux starts every program with one thread. So thread 0 has what `Starts` in `os/linux/process/src/Loading.antt` says,
+-- and nobody else is there. What that file assumes holds here too, but for two points:
+-- - The process may have more threads, which it starts itself. As there, nobody else changes it.
+-- - **The processor also has FEAT_LRCPC2,** for `LDAPUR`. A proved program doesn't check the processor.
+--
+-- Nothing that Linux wrote for the start waits here, such as the arguments. The first thread sees all of it, and so does
+-- each later one: Linux puts a new thread in a processor's queue under that queue's lock, and the processor takes the same
+-- lock before it runs the thread (`wake_up_new_task`, and the notes on program order above `try_to_wake_up`, in
+-- `kernel/sched/core.c` of 6.18). So what its parent's processor did before is seen.
+
+from LinuxProcess.Loading use File, Launch
+use LinuxProcess.Loading as One
+from LinuxThreads.Process use Doing, Fate, Process, doing_of, stores_waiting, view
+from RattleMemory.Memory use ThreadId
+from std.List use []
+from std.Path use ◌≡◌
+
+-- The process at its first instruction.
+pub record Starts (file : File) (launch : Launch) (p : Process) : Type 0 where
+  pub first : One.Starts file launch (view p 0)
+  -- `view` says nothing of what follows.
+  pub goes_on : p.fate ≡ Fate.goes_on
+  pub has_one : (p.count ≡ 1) × (doing_of p 0 ≡ Doing.running)
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → doing_of p id ≡ Doing.absent
+  pub none_waits : (id : ThreadId) → stores_waiting p id ≡ []
+  pub none_read : (id : ThreadId) → (p.threads id).kernel_read ≡ []
+  pub none_asked : (p.starts ≡ 0) × (p.refused_starts ≡ 0)

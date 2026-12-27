@@ -501,7 +501,7 @@ pub data Next (p : Process) (id : ThreadId) : Process → Type 0 where
       → Next p id (record (after_call p id (reads_for number (view p id)) (with_number one left)) {
           memory = with_stores p.memory id (each_byte writes);
         })
-  -- The new thread sees all that its parent did before.
+  -- The new thread sees all that its parent did before (`wake_up_new_task` in `kernel/sched/core.c`, see `Loading`).
   starts_thread : (number left left_too : ℕ)
       → doing_of p id ≡ running
       → AsksForThread p id
