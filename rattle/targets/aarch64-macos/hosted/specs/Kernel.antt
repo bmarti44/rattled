@@ -1,0 +1,157 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has our runtime's pieces, and macOS may refuse the stack.
+
+-- The kernel of the machine with threads, on macOS. There a service is one system call. Here it is a piece of the runtime's
+-- code that runs on dyld's stack, from its first word to its last.
+--
+-- Nothing here is trusted. `lemmas/` shows that a process does with each piece what this says, and the theorem about a whole
+-- program uses only that.
+
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, answer_of_form, changes_of, rdi, service_of_block, transfer_of
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleBehavior.Behavior use Status, exited
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use negsuc, ℤ
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMacos.SystemCalls use macos_calls
+from RattleThreads.Kernel use Kernel, Service, claims_stack, ends_process, finds_transfer
+from RattleThreads.Machine use Host
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The start's claim of the program's stack (`ClaimsStack`). dyld's stack becomes the program's, but for its lowest
+-- page, up to 16 bytes below a page that nothing may touch. Above that page stays the room for libSystem's functions.
+pub record Claim : Type 0 where
+  pub probe : ℕ  -- where dyld's stack starts
+  pub top : ℕ  -- that page's address
+  pub reserve : ℕ  -- what the start leaves free at the lower end of the program's stack
+  pub size : ℕ  -- of the piece
+  pub refused : ℕ  -- where the code goes on if there is too little room, or macOS doesn't protect the page
+
+pub data Piece : Type 0 where
+  -- `CallsHost`, from its first save to its last load.
+  block : Block → Piece
+  -- `CallCode`, up to its last two words. Those take the address to return to from the program's stack, and return.
+  row : (symbol : String) (form : ℕ) → Piece
+  -- `CallCode` for `exit`, which never comes back.
+  exits : Piece
+  claim : Claim → Piece
+  -- The word at which a panic or an overflow ends the process.
+  trap : Status → Piece
+
+-- ## How long a piece is
+
+abbrev pub answer_size : Option Answer → ℕ
+answer_size (some Long) = 44
+answer_size (some Int) = 48
+answer_size (some Any) = 0
+answer_size none = 4
+
+-- 17 words for the saves, 5 for the arguments, 7 for the call and 17 for the loads. A row has 13 before the arguments on the
+-- stack, 7 for the call, and 8 of its last 10.
+abbrev pub size_of : Piece → ℕ
+size_of (block it) = 184 + 4 * length (changes_of it) + answer_size (some (answer_of it))
+size_of (row _ form) = 112 + cond (eqb form 3 || eqb form 4) 8 0 + answer_size (answer_of_form form)
+size_of exits = 0
+size_of (claim it) = it.size
+size_of (trap _) = 4
+
+-- ## What it leaves
+
+-- The registers of the program's that it keeps, by their numbers. A block restores all but `rax` and `r11`. A row keeps those
+-- that C's convention keeps: `rbx`, `rsp`, `rbp`, and `r12` to `r15`.
+abbrev pub keeps : Piece → (number : ℕ) → Bool
+keeps (block _) n = cond (eqb n 0 || eqb n 11) false true
+keeps (row _ _) n = eqb n 3 || eqb n 4 || eqb n 5 || (leb 12 n && leb n 15)
+keeps (claim _) n = eqb n 3 || eqb n 5 || (leb 8 n && leb n 10) || eqb n 12 || eqb n 14 || eqb n 15
+keeps _ _ = false
+
+abbrev pub HasResult : (result : ℤ) → Registers → Type 0
+HasResult result after = from_bits i64 (after.x 0 % 2 ^ 64) ≡ result
+
+-- The two answers that the machine with threads knows to a claim.
+abbrev pub is_refused : ℤ
+is_refused = negsuc 13
+
+abbrev pub is_granted : ℤ
+is_granted = negsuc 21
+
+abbrev pub Answers : Piece → (before : Registers) (result : ℤ) (after : Registers) → Type 0
+-- The block calls `_exit`, which never comes back.
+Answers (block Block.exit) _ _ _ = ⊥
+-- Nothing reads `rax` after a block with `Any`, and it may hold anything.
+Answers (block it) before result after =
+    (after.pc ≡ before.pc + size_of (block it))
+    × elim (answer_of it) [ Any ↦ Unit | _ ↦ HasResult result after ]
+Answers (row symbol form) before result after =
+    (after.pc ≡ before.pc + size_of (row symbol form)) × HasResult result after
+Answers (claim it) before result after =
+    ((result ≡ is_refused) × (after.pc ≡ it.refused))
+    ⊎ ((result ≡ is_granted) × (after.pc ≡ before.pc + it.size)
+        × (after.x 13 % 2 ^ 64 ≡ it.probe + 16384) × (after.x 4 % 2 ^ 64 ≡ it.top - 16)
+        × (it.probe + it.reserve + 16416 ≤ it.top))
+Answers _ _ _ _ = ⊥
+
+-- The vector registers and the flags may be anything afterwards: C's functions change most of the first, and nothing in the
+-- proofs of the runtime or of the program's functions counts on either after a service. The blocks do restore the flags, as
+-- Linux's `syscall` would, but this doesn't promise it.
+pub record Resumes (piece : Piece) (before : Registers) (result : ℤ) (after : Registers) : Type 0 where
+  pub answers : Answers piece before result after
+  pub keeps_others : (n : ℕ) → n < 16 → keeps piece n ≡ true → after.x n % 2 ^ 64 ≡ before.x n % 2 ^ 64
+  -- SP is dyld's stack, and not the program's, which is `rsp`.
+  pub keeps_stack : after.sp % 2 ^ 64 ≡ before.sp % 2 ^ 64
+
+-- ## The kernel
+
+abbrev pub service_of : Piece → Registers → Option Service
+service_of (block it) s = service_of_block it s
+service_of (row symbol form) s = some (finds_transfer (transfer_of symbol form s))
+service_of exits s = some (ends_process (exited (rdi s % 256)))
+-- The claim's code takes the stack's start from `r14`, so with another value there it would claim another stack.
+service_of (claim it) s = only_if (eqb (s.x 14 % 2 ^ 64) it.probe) (claims_stack it.probe)
+service_of (trap status) _ = some (ends_process status)
+
+-- Which piece starts at an address of the loaded program.
+abbrev pub Pieces : Type 0
+Pieces = (address : ℕ) → Option Piece
+
+abbrev pub ResumesAt : Pieces → (before : Registers) (result : ℤ) (after : Registers) → Type 0
+ResumesAt pieces before result after = elim (pieces before.pc) [
+  | some piece ↦ Resumes piece before result after
+  | none ↦ ⊥
+]
+
+-- With one thread, nothing forks.
+abbrev pub macos_kernel : {abi : Abi arm64_program} → Pieces → Kernel (processor_of arm64_program abi)
+macos_kernel pieces = record {
+  service_at = λ s. bind (pieces s.pc) λ piece. service_of piece s;
+  Resumes = ResumesAt pieces;
+  Forks = λ _ _. ⊥;
+}
+
+-- `image` is the whole linked program, the words of its pieces included, and `room` what the claim can give.
+abbrev pub macos_host :
+    {abi : Abi arm64_program} → Pieces → Image → (is_loaded is_loaded_writable : ℕ → Bool) (stack_limit : ℕ) (room : Range)
+    → Host (processor_of arm64_program abi)
+macos_host pieces image is_loaded is_loaded_writable stack_limit room = record {
+  kernel = macos_kernel pieces;
+  image = image;
+  system_calls = macos_calls;
+  is_loaded = is_loaded;
+  is_loaded_writable = is_loaded_writable;
+  stack_limit = stack_limit;
+  stack_room = room;
+}

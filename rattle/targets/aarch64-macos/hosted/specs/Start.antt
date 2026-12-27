@@ -1,0 +1,63 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How the runtime's start leaves a macOS process before `RecordsBounds`: the arguments and the environment are copied to
+-- just below the first SP, SP is below the copy, and the registers have the copy's bounds.
+--
+-- Nothing here is trusted. `lemmas/` shows that a process gets here from `Starts`, or to the message about its stack, and the
+-- proof about the threads' machine goes on from here.
+
+from MacosProcess.Loading use first_stack_room
+from MacosProcess.Process use Process, can_read, running
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Machine use load
+from RattleLinuxInputs.Inputs use terminated
+from native.List use get_or, length
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Where each string starts, and then a null.
+abbrev pub addresses_from : (address : ℕ) → List (List ℕ) → List ℕ
+addresses_from _ [] = [ 0 ]
+addresses_from address (text ∷ rest) = address ∷ addresses_from (address + length text + 1) rest
+
+-- A list of strings at `list`, whose strings lie one after another from `address` on.
+pub record HasStrings (bytes : ℕ → ℕ) (list address : ℕ) (strings : List (List ℕ)) : Type 0 where
+  pub words : (i : ℕ) → i < length strings + 1 → load 8 (list + 8 * i) bytes ≡ get_or (addresses_from address strings) i 0
+  pub texts : (i : ℕ) → i < length (terminated strings) → bytes (address + i) ≡ get_or (terminated strings) i 0
+
+abbrev pub stack_start : Process → ℕ
+stack_start p = p.stack_top - p.stack_bytes
+
+-- `q` is the process `p` once `FindsTop` has run.
+pub record HasCopied (arguments environment : List (List ℕ)) (p q : Process) : Type 0 where
+  pub same : q ≡ record p { registers = q.registers; bytes = q.bytes; blocks_traps = false; activity = running }
+  pub holds_bytes : (address : ℕ) → q.bytes address < 256
+
+  -- The two lists are at SP, and the strings follow them.
+  pub list : ℕ
+  pub texts : ℕ
+  pub is_list : q.registers.sp ≡ list
+  pub is_aligned : list % 16 ≡ 0
+  pub are_texts : texts ≡ list + 8 * (length arguments + 1 + length environment + 1)
+  pub ends : texts + length (terminated arguments) + length (terminated environment) ≤ p.registers.sp
+  pub has_room : stack_start p + first_stack_room ≤ list
+  pub has_arguments : HasStrings q.bytes list texts arguments
+  pub has_environment :
+      HasStrings q.bytes (list + 8 * (length arguments + 1)) (texts + length (terminated arguments)) environment
+  pub keeps : (address : ℕ)
+      → address < 2 ^ 64
+      → can_read p.pages address ≡ true
+      → (address < stack_start p) ⊎ (p.registers.sp ≤ address)
+      → q.bytes address ≡ p.bytes address
+
+  -- What `RecordsBounds` stores, and the stack's start.
+  pub has_start : q.registers.x 2 % 2 ^ 64 ≡ texts
+  pub has_middle : q.registers.x 1 % 2 ^ 64 ≡ texts + length (terminated arguments)
+  pub has_end : q.registers.x 8 % 2 ^ 64 ≡ texts + length (terminated arguments) + length (terminated environment)
+  pub has_argv : q.registers.x 9 % 2 ^ 64 ≡ list
+  pub has_envp : q.registers.x 10 % 2 ^ 64 ≡ list + 8 * (length arguments + 1)
+  pub has_after_envp : q.registers.x 7 % 2 ^ 64 ≡ texts
+  pub has_stack : q.registers.x 14 % 2 ^ 64 ≡ stack_start p

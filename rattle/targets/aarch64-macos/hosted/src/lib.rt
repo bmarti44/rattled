@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that the runtime's code gives a program on macOS the services that the theorem about threads asks for, on
+//! the model of a process in `../../os/macos/process`. `specs/Services.antt` says which service each piece of that code
+//! is, and `specs/Kernel.antt` where the pieces are and what they keep. There is no Rattle code, and only a compiler for
+//! macOS needs it.
+
+#![total]

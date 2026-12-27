@@ -1,0 +1,182 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has our runtime's blocks, and the arguments on dyld's stack aren't the program's memory.
+
+-- Which service each block of the runtime's code is, as `compiler/backend/refinement/linux/specs/Lemmas/Services.antt` says
+-- it of Linux's calls.
+--
+-- A block is a `CallsHost` of `aarch64-macos/runtime/specs/Kernel.antt`. It finds its arguments where the runtime's code
+-- puts a system call's on Linux: in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`, which the chip has in X7, X6, X2, X10, X8
+-- and X9. Each service asks for just what the model's step for that function describes (`OwnStep`).
+
+from Arm64.Execute use Bytes, load, stored, wrap
+from Arm64.State use Registers
+from MacosProcess.Calls use Reading
+from MacosProcess.Process use call_for, page_bytes, report_reading, report_row
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleBehavior.Behavior use exited
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind, only_if
+from RattleMacos.Calls use Row
+from RattleThreads.Kernel use
+    Service, Transfer, ends_process, finds_transfer, maps, reads_size, sets_up, stack_limit, unmaps, waits, wakes, yields
+from native.Bool use eqb, ltb
+from native.List use drop
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- A register, by its number on the chip.
+abbrev pub value : Registers → (number : ℕ) → ℕ
+value s number = s.x number % 2 ^ 64
+
+abbrev pub rdi : Registers → ℕ
+rdi s = value s 7
+
+abbrev pub rsi : Registers → ℕ
+rsi s = value s 6
+
+abbrev pub rdx : Registers → ℕ
+rdx s = value s 2
+
+abbrev pub r10 : Registers → ℕ
+r10 s = value s 10
+
+abbrev pub r8 : Registers → ℕ
+r8 s = value s 8
+
+abbrev pub r9 : Registers → ℕ
+r9 s = value s 9
+
+-- ## The blocks
+
+-- Those that a program with one thread can run.
+pub data Block : Type 0 where
+  map unmap : Block
+  wait wait_at_most wake_one wake_all : Block
+  yield : Answer → Block  -- what waits instead of sleeping doesn't read the answer
+  limit : Block
+  ignore : Block  -- of SIGPIPE
+  report : Block
+  exit : Block
+
+abbrev pub slot_of : Block → ℕ
+slot_of exit = 1
+slot_of report = 2
+slot_of ignore = 5
+slot_of limit = 6
+slot_of map = 7
+slot_of unmap = 8
+slot_of (yield _) = 10
+slot_of wait = 11
+slot_of wait_at_most = 12
+slot_of wake_one = 13
+slot_of wake_all = 14
+
+-- The words between the moves of the arguments and the call.
+abbrev pub changes_of : Block → List ℕ
+changes_of map = [ 0xD282_0043 ]
+changes_of ignore = [ 0xD280_0021 ]
+changes_of report = [ 0xF940_0422, 0xF940_0021 ]
+changes_of exit = [ 0xD340_1C00 ]
+changes_of _ = []
+
+abbrev pub answer_of : Block → Answer
+answer_of map = Long
+answer_of report = Long
+answer_of unmap = Int
+answer_of limit = Int
+answer_of (yield answer) = answer
+answer_of _ = Any
+
+-- ## What a call reads and fills
+
+-- The arguments after C's `...` are on dyld's stack. The model counts them as the first bytes that the call reads, but they
+-- aren't the program's memory, and MIR's request doesn't have them.
+abbrev pub transfer_with : Row → Reading → Transfer
+transfer_with r it = record {
+  name = r.name;
+  arguments = it.arguments;
+  sent = drop (elim r.fixed [ some _ ↦ 1 | none ↦ 0 ]) it.reads;
+  unshown = 0;
+  filled = it.fills;
+  lent = none;
+}
+
+-- The runtime lists the one buffer of a report at `rsi`, and the block takes its address and size from there.
+abbrev pub report_transfer : (list : ℕ) → Bytes → Registers → Option Transfer
+report_transfer list bytes s =
+    let called = record s { x = λ n. cond (eqb n 1) (load 8 list bytes) (load 8 (list + 8) bytes) } in
+    bind (report_reading called bytes) λ it.
+    some (record (transfer_with report_row it) { sent = range list 16 ∷ it.reads; unshown = 1 })
+
+abbrev pub service_of_block : Block → Registers → Option Service
+-- `mmap(hint, size, PROT_READ | PROT_WRITE, .., -1, 0)`. The block sets the flags, and macOS may ignore the hint.
+service_of_block map s =
+    only_if (ltb 0 (rsi s) && eqb (rdx s) 3 && eqb (r8 s % 2 ^ 32) (2 ^ 32 - 1) && eqb (r9 s) 0) (maps (rsi s))
+service_of_block unmap s =
+    only_if (eqb (rdi s % page_bytes) 0 && ltb 0 (rsi s)) (unmaps (range (rdi s) (rsi s)))
+-- `os_sync_wait_on_address(address, value, 4, 0)`
+service_of_block wait s =
+    only_if (eqb (rdx s) 4 && eqb (r10 s) 0) (waits (rdi s) (rsi s % 2 ^ 32) none)
+-- It returns once its time is up, if not before. Nothing reads the answer, so it is as good as a yield.
+service_of_block wait_at_most s = only_if (eqb (rdx s) 4 && eqb (r10 s) 0) yields
+service_of_block wake_one s = only_if (eqb (rsi s) 4 && eqb (rdx s) 0) (wakes (rdi s) (some 1))
+service_of_block wake_all s = only_if (eqb (rsi s) 4 && eqb (rdx s) 0) (wakes (rdi s) none)
+service_of_block (yield _) _ = some yields
+-- `getrlimit(RLIMIT_STACK, limits)`
+service_of_block limit s = only_if (eqb (rdi s % 2 ^ 32) 3 && ltb 0 (rsi s)) (reads_size stack_limit (rsi s))
+-- `signal(SIGPIPE, SIG_IGN)`. The block sets the second argument, so what Linux reads at `rsi` isn't read.
+service_of_block ignore s = only_if (eqb (rdi s % 2 ^ 32) 13) (sets_up (range 0 0))
+service_of_block report s =
+    only_if (eqb (rdi s % 2 ^ 32) 2 && eqb (rdx s) 1) (finds_transfer λ bytes. report_transfer (rsi s) bytes s)
+service_of_block exit s = some (ends_process (exited (rdi s % 256)))
+
+-- ## The rows
+
+-- `CallCode` has a form for each way to pass the arguments and to answer. After two arguments (3) or three (4), the rest go
+-- on the stack. What form 2 gives can't be a failure.
+abbrev pub answer_of_form : (form : ℕ) → Option Answer
+answer_of_form form = cond (eqb form 0) (some Long) (cond (eqb form 2) none (some Int))
+
+-- The registers when a row's function is called, as far as it reads them.
+abbrev pub called_registers : Registers → Registers
+called_registers s = record s {
+  x = λ n.
+    cond (eqb n 0) (rdi s) (
+    cond (eqb n 1) (rsi s) (
+    cond (eqb n 3) (value s 1) (
+    cond (eqb n 4) (r8 s) (
+    cond (eqb n 5) (r9 s) (s.x n)))));
+  sp = wrap (s.sp + (2 ^ 64 - 96));
+}
+
+-- What the routine saves, from its stack pointer up.
+abbrev pub saved_by_row : Registers → (sp : ℕ) → Bytes → Bytes
+saved_by_row s sp bytes =
+    stored 8 (sp + 80) (value s 15) (
+    stored 8 (sp + 72) (value s 14) (
+    stored 8 (sp + 64) (value s 13) (
+    stored 8 (sp + 56) (value s 12) (
+    stored 8 (sp + 48) (value s 5) (
+    stored 8 (sp + 40) (value s 4) (
+    stored 8 (sp + 32) (value s 3) (
+    stored 8 sp (value s 16) bytes)))))))
+
+abbrev pub passed_on_stack : (form : ℕ) → (called : Registers) → Bytes → Bytes
+passed_on_stack form called bytes =
+    cond (eqb form 3) (stored 8 (called.sp + 8) (value called 3) (stored 8 called.sp (value called 2) bytes)) (
+    cond (eqb form 4) (stored 8 (called.sp + 8) (value called 4) (stored 8 called.sp (value called 3) bytes)) bytes)
+
+abbrev pub called_bytes : (form : ℕ) → Registers → Bytes → Bytes
+called_bytes form s bytes =
+    let called = called_registers s in
+    passed_on_stack form called (saved_by_row s called.sp bytes)
+
+-- What the routine for this function asks, if it starts with these registers and this memory.
+abbrev pub transfer_of : (symbol : String) (form : ℕ) → Registers → Bytes → Option Transfer
+transfer_of symbol form s bytes =
+    bind (call_for symbol (called_registers s) (called_bytes form s bytes)) λ found.
+    some (transfer_with found.0 found.1)
