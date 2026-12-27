@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call reads or writes.
 
 -- What one more read or write does to the calls so far.
 
@@ -8,14 +9,16 @@ from Rattle.cat.specs use Behind, Copying, HasFailed, IsDone, Lags, has_succeede
 from Rattle.std.specs.System.Io use
     Exchange, Reads, StartsWith, Writes, bytes_in, bytes_out, bytes_read, count_of, decode,
     is_transfer
+from Rattle.std.specs.Lemmas.Asked use asked_length, asked_start
 from Rattle.std.specs.Lemmas.Io use
     all_and_one_more, append_assoc, append_nothing, count_is, is_a_read, is_a_write, or_true,
     read_adds_input, read_adds_no_output, take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.specs.System.OwnNumbers use asked, asked_bytes
 from Rattle.std.types use io-Errno
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Options use all
-from native.List use drop, length, replicate, take
+from native.List use drop, length, replicate, take, take-length
 from std.Bool use false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -33,6 +36,19 @@ pub take_shortens : (count : ℕ) (bytes : List ℕ) → length (take count byte
 take_shortens zero _ = omega
 take_shortens (suc _) [] = omega
 take_shortens (suc count) (_ ∷ rest) = omega (take_shortens count rest)
+
+-- `cat` never has more than its buffer, and every system reads or writes that much at once.
+asks_all : (size : ℕ) → size ≤ 4096 → asked size ≡ size
+asks_all _ few = omega only few
+
+sends_all : (bytes : List ℕ) → length bytes ≤ 4096 → asked_bytes bytes ≡ bytes
+sends_all bytes few =
+    let all : length (asked_bytes bytes) ≡ length bytes =
+      asked_length bytes ∙ asks_all (length bytes) few in
+    sym (take-length (asked_bytes bytes))
+      ∙ ap (λ count. take count (asked_bytes bytes)) all
+      ∙ asked_start (length bytes) bytes (omega only all)
+      ∙ take-length bytes
 
 mod _ (io after : List Exchange) where
   still_copying : (call : Exchange)
@@ -75,15 +91,17 @@ mod _ (io after : List Exchange) where
           ∙ sym (write_adds_no_input it 0 ∙ append_nothing (bytes_in 0 io)))
 
   pub read_copies :
-      (size : ℕ) → Behind io [] × (size ≡ 4096) → Reads 0 size io after → Copying after
-  read_copies size (behind, is_full) it =
+      (size : ℕ) → Behind io [] × (size ≡ 4096) → Reads 0 (asked size) io after → Copying after
+  read_copies size (behind, is_full) given =
+      let it = subst (λ size. Reads 0 size io after) (asks_all size (omega only is_full)) given in
       (bytes_read it.call, after_read it behind.0, omega only (it.has_bytes, it.at_most, is_full))
 
   pub write_copies : (waiting : List ℕ)
       → Behind io waiting × (length waiting ≤ 4096)
-      → Writes 1 waiting io after
+      → Writes 1 (asked_bytes waiting) io after
       → Copying after
-  write_copies waiting (behind, few) it =
+  write_copies waiting (behind, few) given =
+      let it = subst (λ sent. Writes 1 sent io after) (sends_all waiting few) given in
       let count = count_of it.call in
       (drop count waiting, after_write it behind.0, omega only (drop_shortens count waiting, few))
 
@@ -119,14 +137,25 @@ mod _ (io after : List Exchange) where
             λ is_zero. ((io, it.call, it.is_next, (is_a_read it, answered ∙ ap pos is_zero)),
               subst (λ n. Behind after (take n buffer)) is_zero behind))
 
-    pub was_written : (waiting : List ℕ)
+    abbrev HasWritten : (bytes : List ℕ) → Type 0
+    HasWritten bytes =
+        (it : Writes 1 bytes io after) × (result ≡ decode Ok as_error it.call.result)
+
+    all_was_written : (waiting : List ℕ)
         → Behind io waiting
-        → (it : Writes 1 waiting io after) × (result ≡ decode Ok as_error it.call.result)
+        → HasWritten waiting
         → Outcome λ count. Behind after (drop count waiting)
-    was_written waiting before (it, is) =
+    all_was_written waiting before (it, is) =
         by_answer _ it.call it.call.result it.is_next (writing_copies it) refl is λ count answered.
           subst (λ n. Behind after (drop n waiting)) (count_is it.call count answered)
             (after_write it before.0, still_succeeding it.call it.is_next answered ∙ before.1)
+
+    pub was_written : (waiting : List ℕ)
+        → Behind io waiting × (length waiting ≤ 4096)
+        → HasWritten (asked_bytes waiting)
+        → Outcome λ count. Behind after (drop count waiting)
+    was_written waiting (before, few) given =
+        all_was_written waiting before (subst HasWritten (sends_all waiting few) given)
 
 pub empty_if_no_length : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
 empty_if_no_length [] _ = refl

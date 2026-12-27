@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call reads.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -15,6 +16,7 @@ from Rattle.std.specs.Lemmas.StreamsKnown use Keeps, adds_up, passes_through, se
 from Rattle.std.specs.System.Fs.Clauses use
     HasEnded, MayDo, MayStart, PrintsOnce, ScansHeld, Session, WritesHeld, next, no_run, progress
 from Rattle.std.specs.System.Io.Streams use Tries
+from Rattle.std.specs.System.OwnNumbers use asked
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Known use MayBe, Run
 from RattleDescriptions.Io.Sessions use Log, a_start, history
@@ -56,7 +58,7 @@ saw_end : (last : Option Session) (input : Session)
     → SawEnd input.calls
 saw_end (some _) _ (_, _, room, inl (empty, _, _)) = absurd (omega only (room, empty))
 saw_end (some last) _ (old, _, room, inr (call, _, read, added, _, answer)) = (last.calls, call,
-    length old, ap (λ (it : Session). it.calls) added.0, room, read,
+    asked (length old), ap (λ (it : Session). it.calls) added.0, omega only room, read,
     was_ok (λ error. error) call.result answer refl)
 saw_end none _ (_, _, _, never) = absurd never
 

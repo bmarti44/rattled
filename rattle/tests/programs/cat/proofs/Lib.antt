@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call reads or writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -22,13 +23,13 @@ pub write_all {𝓁} : write_all-needs {𝓁}
 write_all = record {
   loop-bytes-init = λ known. known.requires.io;
   write-written-requires = λ known. record { plain = tt; io = omega };
-  write-written-always = λ known. own_steps λ _. write_copies _ _ _ known.loop-bytes.invariant;
-  returns-in_err-written = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant.0 known.write-written.ensures.io) [
+  write-written-always = λ known. own_steps λ _. write_copies _ _ known.loop-bytes.bytes.now known.loop-bytes.invariant;
+  returns-in_err-written = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant known.write-written.ensures.io) [
     | inl (_, is, _) ↦ absurd cc
     | inr (_, _, has_failed) ↦ record { plain = tt; io = has_failed }
   ];
   split_at-bytes-requires = λ known. grind;
-  loop-bytes-preserved = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant.0 known.write-written.ensures.io) [
+  loop-bytes-preserved = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant known.write-written.ensures.io) [
     | inl (count, is, it) ↦
         let waiting = known.loop-bytes.bytes.now in
         let same : drop count waiting ≡ known.split_at-bytes.result.1.now = cc in
@@ -43,7 +44,7 @@ pub copy {𝓁} : copy-needs {𝓁}
 copy = record {
   loop-count-init = λ known. (known.requires.io, length-replicate 4096 0);
   read-count-requires = λ known. record { plain = tt; io = omega known.loop-count.invariant.1 };
-  read-count-always = λ known. own_steps λ _. read_copies _ _ _ known.loop-count.invariant;
+  read-count-always = λ known. own_steps λ _. read_copies _ _ (length known.loop-count.buffer) known.loop-count.invariant;
   returns-in_err-count = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.loop-count.invariant.0 known.read-count.ensures.io) [
     | inl (_, is, _) ↦ absurd cc
     | inr (_, _, has_failed) ↦ record { plain = tt; io = has_failed }

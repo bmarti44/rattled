@@ -12,14 +12,12 @@ the compiler says. It is an error if one can be built, or if the compiler says s
 //tests/programs/inputs/variable:variable_test
 //tests/programs/inputs/lines:lines_test
 //tests/programs/inputs/exact:exact_test
+//tests/programs/cat:cat_test
+//tests/programs/head:head_test
 //tests/programs/vec/app:app_test
 
 Its test names only one file, so it says that with its status, and copies nothing.
 //tests/programs/cp/whole:whole_test
-
-macOS writes and reads at most 2^31 - 1 bytes at once, and this program's proofs don't know that yet.
-== (Reads 0 (min (length known.loop-count.buffer) 2147483647) known.loop-count.io)
-//tests/programs/cat:cat_test
 
 The model of a macOS process has neither of these yet.
 == makes the system call `readv`, which a verdict for this target doesn't allow
