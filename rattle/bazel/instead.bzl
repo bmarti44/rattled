@@ -47,15 +47,17 @@ def _root_impl(ctx):
 
 _root = rule(implementation = _root_impl, attrs = {"srcs": attr.label()})
 
-def files_instead(crate, without = [], only = None):
+def files_instead(crate, over = None, without = [], only = None):
     """This package's files, and beside them those of the crate at other paths.
 
     Args:
       crate: the label of the crate.
+      over: another package with `files_instead` for the crate, such as the processor's for a system. Its files come first
+        for the paths that this package doesn't have.
       without: the paths in the crate's folder that this processor or system has no use for.
       only: the only paths there that it does have a use for, if it does the whole crate in another way.
     """
-    label = native.package_relative_label(crate)
+    label = native.package_relative_label(over or crate)
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
         _laid_out(
             name = name,
@@ -63,7 +65,7 @@ def files_instead(crate, without = [], only = None):
             is_other = only != None,
             only = only or [],
             own = native.glob([folder + "**" for folder in folders], allow_empty = True),
-            shared = label.same_package_label(label.name + "_files"),
+            shared = label.same_package_label(name if over else label.name + "_files"),
             visibility = ["//visibility:public"],
             without = without,
         )
