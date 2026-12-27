@@ -41,12 +41,30 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 //tests/buffer_lists/messages:messages_test
 //tests/buffer_lists/offsets:offsets.baseline_test
 //tests/buffer_lists/offsets:offsets_test
+//tests/library/formatting:failed_impl.baseline_test
+//tests/library/formatting:failed_impl_test
+//tests/library/formatting:failed_print.baseline_test
+//tests/library/formatting:failed_print_test
+//tests/library/io:backlog.baseline_test
+//tests/library/io:backlog_test
+//tests/library/io:extensions.baseline_test
+//tests/library/io:extensions_test
+//tests/library/io:failed_writes.baseline_test
+//tests/library/io:failed_writes_test
 
 == they set a limit on address space with `ulimit -v`, which macOS doesn't have
 //library/std/tests/threads/left_stacks:left_stacks.baseline_test
 //library/std/tests/threads/left_stacks:left_stacks_test
 //library/std/tests/threads/released:released.baseline_test
 //library/std/tests/threads/released:released_test
+//tests/library/io:many_readers.baseline_test
+//tests/library/io:many_readers_test
+//tests/library/pointers/heap:reclaimed.baseline_test
+//tests/library/pointers/heap:reclaimed_test
+//tests/library/pointers/heap:refused.baseline_test
+//tests/library/pointers/heap:refused_test
+//tests/library/pointers/heap:unclaimed.baseline_test
+//tests/library/pointers/heap:unclaimed_test
 
 == it aligns an item to 8 MiB, and a program for macOS can align to 16 KiB at most
 //tests/alignment:standalone_8_mib_test
