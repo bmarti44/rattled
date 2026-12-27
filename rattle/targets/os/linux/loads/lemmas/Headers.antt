@@ -1,0 +1,157 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the model of Linux reads in the headers that the linker writes.
+
+from LinuxProcess.Loading use File, Segment, has_header, has_others, is_there, number_at, segment_at
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.link.specs.Internal.Bytes use HasAt
+from Rattle.link.specs.Internal.Elf use
+    Bounds, encode_segment, headers, read_only_segment, segments, text_segment, writable_segment
+from Rattle.link.specs.Lemmas.Bytes use HasAt-slice
+from Rattle.link.types use elf-format-Segment as Written
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.List use get_or, length
+from native.Nat use add-zero
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Tests that pass
+
+pub also : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+also first second = rw (first, second) refl
+
+pub is_same : {a b : ℕ} → a ≡ b → eqb a b ≡ true
+is_same same = (eqb-eq-true_iff _ _).1 same
+
+pub is_most : {a b : ℕ} → a ≤ b → leb a b ≡ true
+is_most most = (leb-eq-true_iff _ _).1 most
+
+-- ## Numbers
+
+-- A number in a part of the file is the same one in the file.
+read_in : (whole part : List ℕ) (offset : ℕ)
+    → HasAt whole offset part
+    → (size i : ℕ) → i + size ≤ length part
+    → number_at size whole (offset + i) ≡ number_at size part i
+unfolding number_at
+read_in _ _ _ _ zero _ _ = refl
+read_in whole part offset has (suc size) i fits =
+    let here : get_or whole (offset + i) 0 ≡ get_or part i 0 = has.byte i (omega only fits) in
+    let next : offset + i + 1 ≡ offset + (i + 1) = omega in
+    rw (here, next, read_in whole part offset has size (i + 1) (omega only fits)) refl
+
+-- ## Program headers
+
+abbrev pub IsSmall : Written → Type 0
+IsSmall s =
+    (s.kind < 2 ^ 32) × (s.flags < 2 ^ 32) × (s.address < 2 ^ 64) × (s.file_size < 2 ^ 64) × (s.memory_size < 2 ^ 64)
+    × (s.alignment < 2 ^ 64)
+
+abbrev pub meant : Written → Segment
+meant s = record { address = s.address; size = s.memory_size; stored = s.file_size; align = s.alignment }
+
+-- `encode_segment`'s seven numbers.
+fields : (s : Written) → IsSmall s
+    → let bytes = encode_segment s in
+      (number_at 4 bytes 0 ≡ s.kind) × (number_at 4 bytes 4 ≡ s.flags) × (number_at 8 bytes 8 ≡ s.address)
+      × (number_at 8 bytes 16 ≡ s.address) × (number_at 8 bytes 32 ≡ s.file_size)
+      × (number_at 8 bytes 40 ≡ s.memory_size) × (number_at 8 bytes 48 ≡ s.alignment)
+unfolding number_at
+fields s (kind, flags, address, file_size, memory_size, alignment) =
+    (omega only kind, omega only flags, omega only address, omega only address, omega only file_size,
+      omega only memory_size, omega only alignment)
+
+-- What `segment_at` makes of the numbers that it reads.
+found : (type rights : ℕ) (s : Written) (kind flags offset address size stored align : ℕ)
+    → kind ≡ type → flags ≡ rights → offset ≡ s.address → address ≡ s.address
+    → stored ≡ s.file_size → size ≡ s.memory_size → align ≡ s.alignment
+    → cond (eqb kind type && eqb flags rights && eqb offset address)
+        (some (record { address = address; size = size; stored = stored; align = align }))
+        none
+      ≡ some (meant s)
+found type rights s _ _ _ _ _ _ _ kind_is flags_is offset_is address_is stored_is size_is align_is =
+    rw (kind_is, flags_is, offset_is, address_is, stored_is, size_is, align_is, is_same {a = type} {b = type} refl,
+      is_same {a = rights} {b = rights} refl, is_same {a = s.address} {b = s.address} refl) refl
+
+pub reads_segment : (file : File) (index : ℕ) (s : Written)
+    → IsSmall s
+    → HasAt file (64 + 56 * index) (encode_segment s)
+    → segment_at file index s.kind s.flags ≡ some (meant s)
+reads_segment file index s small has =
+    let at = 64 + 56 * index in
+    let bytes = encode_segment s in
+    let sized : length bytes ≡ 56 = refl in
+    let read = fields s small in
+    let first : number_at 4 file at ≡ number_at 4 file (at + 0) = ap (number_at 4 file) (sym (add-zero at)) in
+    found s.kind s.flags s
+      (number_at 4 file at) (number_at 4 file (at + 4)) (number_at 8 file (at + 8)) (number_at 8 file (at + 16))
+      (number_at 8 file (at + 40)) (number_at 8 file (at + 32)) (number_at 8 file (at + 48))
+      (first ∙ read_in file bytes at has 4 0 (omega only sized) ∙ read.0)
+      (read_in file bytes at has 4 4 (omega only sized) ∙ read.1)
+      (read_in file bytes at has 8 8 (omega only sized) ∙ read.2)
+      (read_in file bytes at has 8 16 (omega only sized) ∙ read.3)
+      (read_in file bytes at has 8 32 (omega only sized) ∙ read.4)
+      (read_in file bytes at has 8 40 (omega only sized) ∙ read.5)
+      (read_in file bytes at has 8 48 (omega only sized) ∙ read.6)
+
+-- ## The headers
+
+is_found : {it : Option Segment} {s : Segment} → it ≡ some s → is_there it ≡ true
+is_found same = ap is_there same
+
+pub record Reads (file : File) (bounds : Bounds) (entry : ℕ) : Type 0 where
+  pub header : has_header file ≡ true
+  pub others : has_others file ≡ true
+  pub constants : segment_at file 1 1 4 ≡ some (meant (read_only_segment bounds))
+  pub code : segment_at file 2 1 5 ≡ some (meant (text_segment bounds))
+  pub variables : segment_at file 3 1 6 ≡ some (meant (writable_segment bounds))
+  pub starts : number_at 8 file 24 ≡ entry
+
+-- The numbers of the file's own header.
+header_fields : (bounds : Bounds) (entry table : ℕ) → entry < 2 ^ 64
+    → let bytes = headers bounds entry table in
+      (number_at 8 bytes 0 ≡ 0x0001_0102_464C_457F) × (number_at 8 bytes 8 ≡ 0)
+      × (number_at 8 bytes 16 ≡ 0x0000_0001_00B7_0003) × (number_at 8 bytes 24 ≡ entry)
+      × (number_at 8 bytes 32 ≡ 64) × (number_at 8 bytes 48 ≡ 0x0038_0040_0000_0000)
+      × (number_at 2 bytes 56 ≡ 7)
+unfolding number_at
+header_fields _ entry _ small = (refl, refl, refl, omega only small, refl, refl, refl)
+
+pub reads_headers : (file : File) (bounds : Bounds) (entry table : ℕ)
+    → HasAt file 0 (headers bounds entry table)
+    → entry < 2 ^ 64
+    → (bounds.text ≤ bounds.variables) × (bounds.variables ≤ bounds.zeros) × (bounds.zeros ≤ bounds.end)
+      × (bounds.end + bounds.align < 2 ^ 64)
+    → Reads file bounds entry
+reads_headers file bounds entry table has small in_order =
+    let bytes = headers bounds entry table in
+    let sized : length bytes ≡ 456 = refl in
+    let read = header_fields bounds entry table small in
+    let at : (size i : ℕ) → i + size ≤ length bytes → number_at size file (0 + i) ≡ number_at size bytes i =
+        read_in file bytes 0 has in
+    let written = λ (i : ℕ). get_or (segments bounds) i (text_segment bounds) in
+    record {
+      header =
+          also (also (also (also (also (also
+            (is_most (omega only (has.fits, sized)))
+            (is_same (at 8 0 (omega only sized) ∙ read.0)))
+            (is_same (at 8 8 (omega only sized) ∙ read.1)))
+            (is_same (at 8 16 (omega only sized) ∙ read.2)))
+            (is_same (at 8 32 (omega only sized) ∙ read.4)))
+            (is_same (at 8 48 (omega only sized) ∙ read.5)))
+            (is_same (at 2 56 (omega only sized) ∙ read.6));
+      others =
+          also (also (also
+            (is_found (reads_segment file 0 (written 0) omega (HasAt-slice has 64 56 (omega only sized))))
+            (is_found (reads_segment file 4 (written 4) omega (HasAt-slice has 288 56 (omega only sized)))))
+            (is_found (reads_segment file 5 (written 5) omega (HasAt-slice has 344 56 (omega only sized)))))
+            (is_found (reads_segment file 6 (written 6) omega (HasAt-slice has 400 56 (omega only sized))));
+      constants =
+          reads_segment file 1 (written 1) (omega only in_order) (HasAt-slice has 120 56 (omega only sized));
+      code = reads_segment file 2 (written 2) (omega only in_order) (HasAt-slice has 176 56 (omega only sized));
+      variables = reads_segment file 3 (written 3) (omega only in_order) (HasAt-slice has 232 56 (omega only sized));
+      starts = at 8 24 (omega only sized) ∙ read.3;
+    }

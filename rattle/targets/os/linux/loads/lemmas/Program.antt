@@ -1,0 +1,255 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program of ours as ARM64 Linux starts it.
+
+from LinuxProcess.Loading use Executable, Launch, Places, Starts, end_of
+from LinuxProcess.Process use Pages, Process, Rights as PageRights, has_right, page_bytes, read_write
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_linux_loads.specs.Lemmas.Accepts use is_good, linux_takes, written, written_ends
+from Rattle.arm64_linux_loads.specs.Lemmas.Memory use IsPaged, has_range, has_rights
+from Rattle.arm64_linux_loads.specs.Program use
+    HasProgram, HasRights, HasSegments, IsLoaded, IsLowEnough, LinuxHas, ProgramAsMeant, StartsInCode, code_only,
+    read_only
+from Rattle.arm64_loading.specs.Lemmas.FromLinker use image_in
+from Rattle.link.specs.Internal.Elf use Bounds, MapsImage, body_of, bounds_of
+from Rattle.link.specs.Internal.Layout use address_in
+from Rattle.link.specs.Internal.Sections use end_of as end_of_section, start_of
+from Rattle.link.specs.Lemmas.Program use has_image, has_image-places
+from Rattle.link.specs.Lemmas.Segments use HasRanges, either_way, maps_segments, maps_segments-base
+from Rattle.link.specs.Lemmas.Start use StartItem, start_item, starts_with_code
+from Rattle.link.specs.Link use CanLink
+from Rattle.link.specs.Loading use executable
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.link.types use Tables, Text
+from Rattle.object.specs.Code use relocate
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start
+from RattleTarget.Target use page_size
+from native.Bool use eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use false, true
+from std.List use List
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- One side or the other of an address.
+at_either : {P : Type 0} (a b : ℕ) → (a < b → P) → (b ≤ a → P) → P
+at_either a b below above =
+    either_way (ltb a b) (λ is. below ((ltb-eq-true_iff _ _).0 is)) (λ is_not. above ((ltb-eq-false_iff _ _).0 is_not))
+
+-- Two tests of one fact.
+same_test : (a b c d : ℕ) → (a < b → c < d) → (b ≤ a → d ≤ c) → ltb a b ≡ ltb c d
+same_test a b c d below above =
+    at_either a b
+      (λ is. (ltb-eq-true_iff _ _).1 is ∙ sym ((ltb-eq-true_iff _ _).1 (below is)))
+      (λ is. (ltb-eq-false_iff _ _).1 is ∙ sym ((ltb-eq-false_iff _ _).1 (above is)))
+
+runs_on : (pages : Pages) (address : ℕ) (rights : PageRights)
+    → pages (address / page_bytes) ≡ some rights
+    → has_right (λ it. it.execute) pages address ≡ true
+    → rights.execute ≡ true
+runs_on pages address rights has runs =
+    sym (ap (λ found. elim found [ some it ↦ it.execute | none ↦ false ]) has) ∙ runs
+
+mod _ {objects : List Object} {file : List ℕ} (laid : LaidOut objects file) (can : CanLink objects)
+    (are_bytes : (i : ℕ) → get_or file i 0 < 256) {launch : Launch} {p : Process} (st : Starts file launch p) where
+  abbrev bounds : Bounds
+  bounds = bounds_of laid.layout.sizes
+
+  abbrev entry : ℕ
+  entry = address_in laid.layout (Runtime Start)
+
+  abbrev ours : Executable
+  ours = written bounds entry
+
+  -- What Linux read is what the linker wrote.
+  is_ours : st.executable ≡ ours
+  is_ours = cc only (st.parses, linux_takes laid can)
+
+  -- To the byte.
+  ends_there : st.end ≡ st.base + bounds.end
+  ends_there =
+      st.is_end ∙ ap (λ it. st.base + end_of it) is_ours ∙ ap (λ size. st.base + size) (written_ends (is_good laid can))
+
+  constants_there : Places file st.base p read_only ours.constants
+  constants_there = subst (λ it. Places file st.base p read_only it.constants) is_ours st.constants
+
+  code_there : Places file st.base p code_only ours.code
+  code_there = subst (λ it. Places file st.base p code_only it.code) is_ours st.code
+
+  variables_there : Places file st.base p read_write ours.variables
+  variables_there = subst (λ it. Places file st.base p read_write it.variables) is_ours st.variables
+
+  starts_there : p.registers.pc ≡ st.base + entry
+  starts_there = st.entry ∙ ap (λ it. st.base + it.entry) is_ours
+
+  constants_paged : IsPaged st.base ours.constants
+  constants_paged =
+      let good = is_good laid can in
+      record { starts = omega only st.is_aligned.0; size = omega only good.are_pages }
+
+  code_paged : IsPaged st.base ours.code
+  code_paged =
+      let good = is_good laid can in
+      record {
+        starts = omega only (st.is_aligned.0, good.are_pages);
+        size = omega only (good.are_pages, good.increase);
+      }
+
+  variables_paged : IsPaged st.base ours.variables
+  variables_paged =
+      let good = is_good laid can in
+      record {
+        starts = omega only (st.is_aligned.0, good.are_pages);
+        size = omega only (good.are_pages, good.increase);
+      }
+
+  ranges : HasRanges (LinuxHas p) file bounds st.base
+  ranges =
+      let good = is_good laid can in
+      let order = good.increase in
+      record {
+        constants = λ at part after before.
+            has_range are_bytes constants_paged
+              (λ i inside.
+                same_test i _ _ _ (λ _. omega only (inside, order))
+                  (λ past. absurd (omega only (inside, past))))
+              constants_there at part omega (omega only before);
+        code = λ at part after before.
+            has_range are_bytes code_paged
+              (λ i inside.
+                same_test i _ _ _ (λ _. omega only (inside, order))
+                  (λ past. absurd (omega only (inside, past))))
+              code_there at part after (omega only (before, order));
+        variables = λ at part after before.
+            has_range are_bytes variables_paged
+              (λ i _. same_test i _ _ _ (λ is. omega only (is, order)) (λ past. omega only (past, order)))
+              variables_there at part after (omega only (before, order));
+      }
+
+  constants_rights : HasRights p st.base (st.base + bounds.text) read_only
+  constants_rights address after before =
+      has_rights constants_paged constants_there address (omega only after) (omega only before)
+
+  code_rights : HasRights p (st.base + bounds.text) (st.base + bounds.variables) code_only
+  code_rights address after before =
+      has_rights code_paged code_there address (omega only after) (omega only (before, (is_good laid can).increase))
+
+  variables_rights : HasRights p (st.base + bounds.variables) (st.base + bounds.end) read_write
+  variables_rights address after before =
+      has_rights variables_paged variables_there address (omega only after)
+        (omega only (before, (is_good laid can).increase))
+
+  is_aligned : (st.base % page_size ≡ 0) × (st.base % laid.layout.sizes.align ≡ 0)
+  is_aligned = (st.is_aligned.0, subst (λ it. st.base % it.constants.align ≡ 0) is_ours st.is_aligned.1)
+
+  mod _ (is_low : IsLowEnough st.end) where
+    has_room : st.base + bounds.end + page_size ≤ 2 ^ 47
+    has_room = omega only (ends_there, is_low)
+
+    maps : MapsImage (LinuxHas p) (λ address. p.registers.pc ≡ address) laid.layout.sizes entry
+        (body_of laid.layout.sizes laid.pointers laid.rodata laid.text laid.variables)
+    maps = maps_segments laid ranges is_aligned st.is_above_null has_room starts_there
+
+    starts_at_base : maps.base ≡ st.base
+    unfolding maps
+    starts_at_base =
+        maps_segments-base laid ranges {starts_at = λ address. p.registers.pc ≡ address} is_aligned st.is_above_null
+          has_room starts_there
+
+    pub image : HasProgram objects p
+    image =
+        has_image objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches maps
+
+    places :
+        (image.base ≡ st.base) × (image.offset ≡ address_in laid.layout)
+        × (image.has_text.start ≡ start_of laid.layout.sizes Text)
+        × (image.has_text.end ≡ end_of_section laid.layout.sizes Text)
+        × (image.has_cache.start ≡ start_of laid.layout.sizes Tables)
+    unfolding image
+    places =
+        let all =
+          has_image-places objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables
+            laid.reaches maps in
+        (all.0 ∙ starts_at_base, all.1, all.2, all.3, all.4)
+
+    is_whole : image.base + image.offset (Marker LocalsEnd) ≡ st.end
+    unfolding address_in
+    is_whole =
+        let there : image.offset (Marker LocalsEnd) ≡ bounds.end = ap (λ f. f (Marker LocalsEnd)) places.1 in
+        omega only (places.0, there, ends_there)
+
+    segments : HasSegments objects p st.base st.end image
+    unfolding address_in
+    segments =
+        let order = (is_good laid can).increase in
+        let locals : image.offset (Marker LocalsStart) ≡ address_in laid.layout (Marker LocalsStart) =
+            ap (λ f. f (Marker LocalsStart)) places.1 in
+        record {
+          code_start = st.base + bounds.text;
+          code_end = st.base + bounds.variables;
+          has_code = (omega, omega only (places.0, places.2), omega only (places.0, places.3));
+          has_variables = (omega only (places.0, places.4), omega only (places.0, locals));
+          constants_rights = constants_rights;
+          code_rights = code_rights;
+          variables_rights =
+              subst (λ end. HasRights p (st.base + bounds.variables) end read_write) (sym ends_there) variables_rights;
+          what_runs = λ address after before runs.
+              at_either address (st.base + bounds.text)
+                (λ below.
+                  let never = runs_on p.pages address read_only (constants_rights address after below) runs in
+                  absurd (cc only never))
+                λ past_constants. at_either address (st.base + bounds.variables)
+                  (λ in_code. (past_constants, in_code))
+                  λ past_code.
+                    let inside : address < st.base + bounds.end = omega only (before, ends_there) in
+                    let never =
+                      runs_on p.pages address read_write (variables_rights address past_code inside) runs in
+                    absurd (cc only never);
+        }
+
+    starts_in_code : StartsInCode p objects image
+    starts_in_code =
+        let start : StartItem objects = start_item objects can in
+        let code = start.code in
+        let held = starts_with_code image start in
+        let offset = image.offset (Runtime Start) in
+        let bytes = relocate image.offset offset code.relocations code.bytes in
+        let pc : p.registers.pc ≡ image.base + offset = image.starts in
+        let there : LinuxHas p p.registers.pc executable bytes =
+            subst (λ at. LinuxHas p at executable bytes) (sym pc) held.has_bytes in
+        let whole : length code.bytes % 4 ≡ 0 = (eqb-eq-true_iff _ _).0 start.are_words in
+        record {
+          it = start.it;
+          is_there = start.is_there;
+          is_start = start.is_start;
+          code = code;
+          is_code = start.is_code;
+          has_bytes = there;
+          is_inside = (omega only (pc, held.is_inside), omega only (pc, held.is_inside));
+          is_aligned = omega only (pc, held.is_aligned, image.has_bounds.is_aligned.0);
+          can_run = λ some_code i early.
+              let bounds = image.has_bounds in
+              let last : image.has_text.end ≤ image.offset (Marker LocalsStart) = image.has_text.is_in_range.2 in
+              let low : (p.registers.pc + i) % 2 ^ 64 ≡ p.registers.pc + i =
+                  omega only (pc, early, some_code, whole, held.is_inside, last, bounds.has_locals, bounds.in_user_space) in
+              let has_byte : i < length bytes = omega only (early, some_code, whole, held.has_size) in
+              ap (has_right (λ it. it.execute) p.pages) low
+              ∙ ap (λ found. elim found [ some it ↦ it.execute | none ↦ false ]) (there i has_byte).1;
+        }
+
+    pub is_loaded : IsLoaded objects p st.base st.end
+    is_loaded = record {
+      image = image;
+      is_at = places.0;
+      is_whole = is_whole;
+      has_segments = segments;
+      image_for = image_in p.bytes st.holds_bytes (λ _ _ _ held i inside. (held i inside).0) image;
+      is_image = λ _. (refl, refl, refl, refl, refl, refl, refl, refl);
+      starts_in_code = starts_in_code;
+    }
+
+pub program_as_meant : ProgramAsMeant
+program_as_meant objects file can laid are_bytes =
+    (_, linux_takes laid can, λ launch p st is_low. is_loaded laid can are_bytes st is_low)

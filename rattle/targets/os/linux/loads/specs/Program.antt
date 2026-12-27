@@ -1,0 +1,132 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program of ours in a process that ARM64 Linux has just started: what of it is where, and where it starts.
+
+from LinuxProcess.Loading use Executable, Launch, Starts, executable_of
+from LinuxProcess.Process use Process, Rights as PageRights, has_right, page_bytes, read_write
+from Arm64.Execute use wrap
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_loading.specs.Image use Image, Inputs
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Link use CanLink, definitions_of
+from Rattle.link.specs.Loading use Rights, executable
+from Rattle.link.specs.Memory use HasImage
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.object.specs.Code use Code, relocate
+from Rattle.object.specs.Object use Definition, Object, symbol_of
+from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start, contents-Contents as Kind
+from RattleLemmas.Quantifiers use Contains
+from RattleTarget.Target use page_size
+from native.List use get_or, length
+from std.Bool use false, true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- A page's rights, of the linker's: each page can be read.
+abbrev pub page_rights : Rights → PageRights
+page_rights rights = record { read = true; write = rights.may_write; execute = rights.may_execute }
+
+abbrev pub read_only : PageRights
+read_only = record { read = true; write = false; execute = false }
+
+abbrev pub code_only : PageRights
+code_only = record { read = true; write = false; execute = true }
+
+-- The process has these bytes at `address`, on pages with these rights.
+abbrev pub LinuxHas : Process → (address : ℕ) → Rights → Bytes → Type 0
+LinuxHas p address rights bytes =
+    (i : ℕ) → i < length bytes
+    → (p.bytes (address + i) ≡ get_or bytes i 0)
+      × (p.pages ((address + i) / page_bytes) ≡ some (page_rights rights))
+
+-- Each address from `start` up to `end` is on a page with these rights.
+abbrev pub HasRights : Process → (start end : ℕ) → PageRights → Type 0
+HasRights p start end rights =
+    (address : ℕ) → start ≤ address → address < end → p.pages (address / page_bytes) ≡ some rights
+
+abbrev pub HasProgram : List Object → Process → Type 0
+HasProgram objects p = HasImage (LinuxHas p) (λ address. p.registers.pc ≡ address) objects
+
+-- The rights of all of the file, with no gap between its segments.
+pub record HasSegments (objects : List Object) (p : Process) (base end : ℕ) (image : HasProgram objects p) : Type 0 where
+  pub code_start : ℕ
+  pub code_end : ℕ
+  -- All of the program's code is in the code segment, and the cache and the thread locals are past it.
+  pub has_code :
+      (base ≤ code_start) × (code_start ≤ image.base + image.has_text.start)
+      × (image.base + image.has_text.end ≤ code_end)
+  pub has_variables :
+      (code_end ≤ image.base + image.has_cache.start) × (code_end ≤ image.base + image.offset (Marker LocalsStart))
+  pub constants_rights : HasRights p base code_start read_only  -- with the headers
+  pub code_rights : HasRights p code_start code_end code_only
+  pub variables_rights : HasRights p code_end end read_write
+  -- **Of the file, only the code segment can run.** Of what lies outside of it, such as the vDSO, this says nothing.
+  pub what_runs : (address : ℕ)
+      → base ≤ address
+      → address < end
+      → has_right (λ it. it.execute) p.pages address ≡ true
+      → (code_start ≤ address) × (address < code_end)
+
+-- The first instruction is the first of `Runtime::Start`'s code, which is all there, among the program's code.
+pub record StartsInCode (p : Process) (objects : List Object) (image : HasProgram objects p) : Type 0 where
+  pub it : Definition
+  pub is_there : Contains (definitions_of objects) it
+  pub is_start : symbol_of it ≡ Runtime Start
+  pub code : Code
+  pub is_code : it.contents ≡ Kind.Code code
+  pub has_bytes :
+      LinuxHas p p.registers.pc executable
+        (relocate image.offset (image.offset (Runtime Start)) code.relocations code.bytes)
+  pub is_inside :
+      (image.base + image.has_text.start ≤ p.registers.pc)
+      × (p.registers.pc + length code.bytes ≤ image.base + image.has_text.end)
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  -- The first word can be fetched. The linker takes a start without any code. The runtime's has some.
+  pub can_run : 0 < length code.bytes
+      → (i : ℕ) → i < 4
+      → has_right (λ it. it.execute) p.pages (wrap (p.registers.pc + i)) ≡ true
+
+-- The file is in memory from `base` up to `end`.
+pub record IsLoaded (objects : List Object) (p : Process) (base end : ℕ) : Type 0 where
+  pub image : HasProgram objects p
+  pub is_at : image.base ≡ base
+  -- To the byte: the linker's thread locals end with a page, and so do the pages that Linux maps.
+  pub is_whole : image.base + image.offset (Marker LocalsEnd) ≡ end
+  pub has_segments : HasSegments objects p base end image
+  -- The same image, as the theorem about the compiled code takes it, wherever the arguments' strings and lists are.
+  -- **It says nothing of a real start yet:** `Inputs.are_low` wants both below 2^47, and with addresses of 48 bits Linux's
+  -- stack, where they are, is always above that.
+  pub image_for : Inputs → Image objects
+  pub is_image : (inputs : Inputs)
+      → ((image_for inputs).inputs ≡ inputs) × ((image_for inputs).base ≡ image.base)
+        × ((image_for inputs).offset ≡ image.offset) × ((image_for inputs).ram ≡ p.bytes)
+        × ((image_for inputs).has_text.start ≡ image.has_text.start)
+        × ((image_for inputs).has_text.end ≡ image.has_text.end)
+        × ((image_for inputs).has_cache.start ≡ image.has_cache.start)
+        × ((image_for inputs).has_cache.end ≡ image.has_cache.end)
+  pub starts_in_code : StartsInCode p objects image
+
+-- **TEMPORARY, and false on ordinary kernels,** which put the file above 2^47. The linker's `HasBounds` asks for this. Once
+-- it says `≤ user_end` instead, `Starts.fits` is the proof, and this goes. Until then `LoadsAs` proves nothing of real use.
+-- It isn't the only such bound: `Inputs.are_low`, which `image_for` takes, has to change with it.
+abbrev pub IsLowEnough : (end : ℕ) → Type 0
+IsLowEnough end = end + page_size ≤ 2 ^ 47
+
+-- **ARM64 Linux loads this file as these objects:** the model of Linux takes the file, and whatever process it starts of
+-- it has the program as `IsLoaded` says. It rests on `Starts`, which is what we trust Linux to do.
+abbrev pub LoadsAs : List Object → (file : List ℕ) → Type 0
+LoadsAs objects file =
+    (it : Executable) × (executable_of file ≡ some it)
+    × ((launch : Launch) (p : Process) (st : Starts file launch p)
+        → IsLowEnough st.end
+        → IsLoaded objects p st.base st.end)
+
+-- **What it proves of a program,** as `program_as_meant` in `../lemmas/Program.antt`. `link` promises the first two of what
+-- it returns, and `Rope` that it holds bytes.
+abbrev pub ProgramAsMeant : Type 0
+ProgramAsMeant =
+    (objects : List Object) (file : List ℕ)
+    → CanLink objects → LaidOut objects file → ((i : ℕ) → get_or file i 0 < 256)
+    → LoadsAs objects file

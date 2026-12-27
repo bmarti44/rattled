@@ -1,0 +1,156 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The model of Linux takes each file of the linker's, as an executable with the three segments that the linker wrote.
+
+from LinuxProcess.Loading use
+    Executable, File, Segment, are_laid_out, end_of, executable_of, has_header, has_others, number_at, segment_at
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_linux_loads.specs.Lemmas.Headers use Reads, also, is_most, is_same, meant, reads_headers
+from Rattle.link.specs.Internal.Elf use Bounds, bounds_of, read_only_segment, text_segment, writable_segment
+from Rattle.link.specs.Internal.Layout use address_in
+from Rattle.link.specs.Lemmas.Alignment use is_pages
+from Rattle.link.specs.Lemmas.Segments use is_long
+from Rattle.link.specs.Lemmas.Start use start_is_in_text
+from Rattle.link.specs.Link use CanLink
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use Runtime, Start
+from native.Bool use ltb, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+is_less : {a b : ℕ} → a < b → ltb a b ≡ true
+is_less less = (ltb-eq-true_iff _ _).1 less
+
+-- What the linker keeps to, as far as Linux looks at it.
+pub record IsGood (file : File) (bounds : Bounds) (entry : ℕ) : Type 0 where
+  pub are_pages :
+      (bounds.text % 4096 ≡ 0) × (bounds.variables % 4096 ≡ 0) × (bounds.zeros % 4096 ≡ 0)
+      × (bounds.end % 4096 ≡ 0)
+  pub increase :
+      (0 < bounds.text) × (bounds.text < bounds.variables) × (bounds.variables ≤ bounds.zeros)
+      × (bounds.zeros < bounds.end)
+  pub in_file : bounds.zeros ≤ length file
+  pub aligns : (0 < bounds.align) × (2 ^ 63 % bounds.align ≡ 0) × (bounds.align % 4096 ≡ 0)
+  pub is_small : bounds.end + bounds.align ≤ 2 ^ 43
+  pub has_entry : (bounds.text ≤ entry) × (entry < bounds.variables) × (entry % 4 ≡ 0)
+
+abbrev pub written : Bounds → (entry : ℕ) → Executable
+written bounds entry = record {
+  constants = meant (read_only_segment bounds);
+  code = meant (text_segment bounds);
+  variables = meant (writable_segment bounds);
+  entry = entry;
+}
+
+-- Its pages end where the program does: the program's last page is whole.
+pub written_ends : {file : File} {bounds : Bounds} {entry : ℕ}
+    → IsGood file bounds entry
+    → end_of (written bounds entry) ≡ bounds.end
+written_ends good = omega only (good.are_pages, good.increase)
+
+-- In the order of `are_laid_out`, whose first test passes by itself. Each test's numbers are written out: AnTT doesn't find them
+-- once the tests are computed.
+is_laid_out : {file : File} {bounds : Bounds} {entry : ℕ}
+    → IsGood file bounds entry
+    → are_laid_out file (written bounds entry) ≡ true
+is_laid_out {file} {bounds} {entry} good =
+    let it = written bounds entry in
+    let pages = good.are_pages in
+    let order = good.increase in
+    let all =
+          also (also (also (also (also (also (also (also (also (also (also (also (also (also (also (
+          also (also (also (also (also
+          (is_same {a = it.code.address} {b = it.constants.size} (omega only order))
+          (is_same {a = it.variables.address} {b = it.code.address + it.code.size} (omega only order)))
+          (is_same {a = it.constants.size % 4096} {b = 0} (omega only pages)))
+          (is_same {a = it.code.size % 4096} {b = 0} (omega only (pages, order))))
+          (is_less {a = 0} {b = it.constants.size} (omega only order)))
+          (is_less {a = 0} {b = it.code.size} (omega only order)))
+          (is_less {a = 0} {b = it.variables.size} (omega only order)))
+          (is_same {a = it.constants.stored} {b = it.constants.size} refl))
+          (is_same {a = it.code.stored} {b = it.code.size} refl))
+          (is_most {a = it.variables.stored} {b = it.variables.size} (omega only order)))
+          (is_same {a = it.variables.stored % 4096} {b = 0} (omega only (pages, order))))
+          (is_most {a = it.variables.address + it.variables.stored} {b = length file} (omega only (order, good.in_file))))
+          (is_same {a = it.constants.align % 4096} {b = 0} good.aligns.2))
+          (is_same {a = 2 ^ 63 % it.constants.align} {b = 0} good.aligns.1))
+          (is_less {a = 0} {b = it.constants.align} good.aligns.0))
+          (is_same {a = it.code.align} {b = 4096} refl))
+          (is_same {a = it.variables.align} {b = 4096} refl))
+          (is_most {a = end_of it + it.constants.align} {b = 2 ^ 43} (omega only (pages, order, good.is_small))))
+          (is_same {a = it.entry % 4} {b = 0} good.has_entry.2))
+          (is_most {a = it.code.address} {b = it.entry} good.has_entry.0))
+          (is_less {a = it.entry} {b = it.code.address + it.code.size} (omega only (order, good.has_entry))) in
+    all
+
+-- `executable_of` for three segments that it finds.
+accepted : (make : Segment → Segment → Segment → Executable) (test : Executable → Bool)
+    (constants code variables : Option Segment) {c k v : Segment}
+    → constants ≡ some c → code ≡ some k → variables ≡ some v
+    → test (make c k v) ≡ true
+    → elim constants [
+        | none ↦ none
+        | some constants ↦
+            elim code [
+              | none ↦ none
+              | some code ↦
+                  elim variables [
+                    | none ↦ none
+                    | some variables ↦
+                        cond (test (make constants code variables)) (some (make constants code variables)) none
+                  ]
+            ]
+      ] ≡ some (make c k v)
+accepted make test _ _ _ constants_is code_is variables_is passes =
+    rw (constants_is, code_is, variables_is, passes) refl
+
+takes : {file : File} {bounds : Bounds} {entry : ℕ}
+    → Reads file bounds entry
+    → IsGood file bounds entry
+    → executable_of file ≡ some (written bounds entry)
+takes {file} {bounds} {entry} reads good =
+    let read : ℕ → Executable = λ at. record (written bounds entry) { entry = at } in
+    let laid : are_laid_out file (read (number_at 8 file 24)) ≡ true =
+        subst (λ at. are_laid_out file (read at) ≡ true) (sym reads.starts) (is_laid_out good) in
+    accepted
+      (λ constants code variables.
+        record { constants = constants; code = code; variables = variables; entry = number_at 8 file 24 })
+      (λ it. has_header file && has_others file && are_laid_out file it)
+      (segment_at file 1 1 4) (segment_at file 2 1 5) (segment_at file 3 1 6)
+      reads.constants reads.code reads.variables (also (also reads.header reads.others) laid)
+    ∙ ap (λ at. some (read at)) reads.starts
+
+mod _ {objects : List Object} {file : File} (laid : LaidOut objects file) (can : CanLink objects) where
+  abbrev bounds : Bounds
+  bounds = bounds_of laid.layout.sizes
+
+  abbrev entry : ℕ
+  entry = address_in laid.layout (Runtime Start)
+
+  pub is_good : IsGood file bounds entry
+  is_good =
+      let sizes = laid.layout.sizes in
+      let starts = start_is_in_text objects laid.is_layout can in
+      let is_large : 4096 ≤ sizes.align = omega only (sizes.aligns.1, sizes.widest.fits.1) in
+      record {
+        are_pages = omega;
+        increase = omega;
+        in_file = is_long laid;
+        aligns = (sizes.aligns.0.0, sizes.aligns.0.1, is_pages sizes.align sizes.aligns.0 is_large);
+        is_small = omega only sizes.fits;
+        has_entry = (starts.0, starts.1, omega only starts.2);
+      }
+
+  pub linux_takes : executable_of file ≡ some (written bounds entry)
+  linux_takes =
+      let good = is_good in
+      takes
+        (reads_headers file bounds entry laid.table laid.has_headers
+          (omega only (good.has_entry, good.increase, good.is_small))
+          (omega only good.increase, omega only good.increase, omega only good.increase, omega only good.is_small))
+        good

@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The proof that ARM64 Linux, as `../../process/src/Loading.antt` has it, loads a file of the linker's as the objects that it
+//! was made of. `specs/Program.antt` says what that is, and `lemmas/` has the proof. There is no Rattle code, and only a
+//! compiler for ARM64 Linux needs it.
+
+#![total]

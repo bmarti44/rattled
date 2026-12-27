@@ -38,6 +38,7 @@ OTHER_TARGETS = (
     "//targets/aarch64-linux/answers/...",
     "//targets/aarch64-linux/kernel/...",
     "//targets/os/linux/process/...",
+    "//targets/os/linux/loads/...",
     "//targets/os/macos/macho/reads/...",
     "//targets/aarch64-macos/hosted/...",
 )

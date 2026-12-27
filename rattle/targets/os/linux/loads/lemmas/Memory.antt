@@ -1,0 +1,61 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a process has where Linux put the three segments of the linker's file.
+
+from LinuxProcess.Loading use Places, Segment, byte_at
+from LinuxProcess.Process use Process, Rights as PageRights, page_bytes
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.arm64_linux_loads.specs.Program use HasRights, LinuxHas, page_rights
+from Rattle.link.specs.Lemmas.Segments use HasRange, loaded
+from Rattle.link.specs.Loading use Rights
+from native.Bool use ltb
+from native.List use get_or
+from std.Bool use cond
+from std.List use List
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+-- A whole number of pages.
+pub record IsPaged (base : ℕ) (it : Segment) : Type 0 where
+  pub starts : (base + it.address) % 4096 ≡ 0
+  pub size : it.size % 4096 ≡ 0
+
+pub has_rights : {file : List ℕ} {base : ℕ} {p : Process} {rights : PageRights} {it : Segment}
+    → IsPaged base it
+    → Places file base p rights it
+    → HasRights p (base + it.address) (base + it.address + it.size) rights
+has_rights {base} {p} {it} paged places address after before =
+    let start = base + it.address in
+    let page = (address - start) / 4096 in
+    let there : address / 4096 ≡ start / page_bytes + page = omega only (paged.starts, after) in
+    ap p.pages there ∙ places.pages page (omega only (paged.size, after, before))
+
+small_byte : (n : ℕ) → n < 256 → n % 256 ≡ n
+small_byte n small = omega only small
+
+-- The two tests are the same: the segment's stored bytes end where the file's zeros start, or the segment ends before.
+one_test : (file : List ℕ) (address i stored limit : ℕ)
+    → ((j : ℕ) → get_or file j 0 < 256)
+    → ltb i stored ≡ ltb (address + i) limit
+    → cond (ltb i stored) (byte_at file (address + i)) 0 ≡ loaded file limit (address + i)
+one_test file address i stored limit are_bytes same =
+    ap (λ byte. cond (ltb i stored) byte 0) (small_byte (get_or file (address + i) 0) (are_bytes (address + i)))
+    ∙ ap (λ test. cond test (get_or file (address + i) 0) 0) same
+
+pub has_range : {file : List ℕ} {base limit : ℕ} {p : Process} {rights : Rights} {it : Segment}
+    → ((i : ℕ) → get_or file i 0 < 256)
+    → IsPaged base it
+    → ((i : ℕ) → i < it.size → ltb i it.stored ≡ ltb (it.address + i) limit)
+    → Places file base p (page_rights rights) it
+    → HasRange (LinuxHas p) (loaded file limit) base it.address (it.address + it.size) rights
+has_range {file} {base} {limit} {p} {it} are_bytes paged same places at part after before holds i inside =
+    let k = at + i - it.address in
+    let there : base + at + i ≡ base + it.address + k = omega only after in
+    let back : it.address + k ≡ at + i = omega only after in
+    let within : k < it.size = omega only (after, before, inside) in
+    (ap p.bytes there
+      ∙ places.bytes k (omega only (within, paged.size))
+      ∙ one_test file it.address k it.stored limit are_bytes (same k within)
+      ∙ ap (loaded file limit) back
+      ∙ holds i inside,
+      has_rights paged places (base + at + i) (omega only after) (omega only (before, inside)))
