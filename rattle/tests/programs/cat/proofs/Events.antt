@@ -37,14 +37,14 @@ take_shortens zero _ = omega
 take_shortens (suc _) [] = omega
 take_shortens (suc count) (_ ∷ rest) = omega (take_shortens count rest)
 
--- `cat` never has more than its buffer, and every system reads or writes that much at once.
-asks_all : (size : ℕ) → size ≤ 4096 → asked size ≡ size
+-- Every system reads or writes this much at once, and `cat` never has more than its buffer.
+asks_all : (size : ℕ) → size ≤ 0x7fff_ffff → asked size ≡ size
 asks_all _ few = omega only few
 
 sends_all : (bytes : List ℕ) → length bytes ≤ 4096 → asked_bytes bytes ≡ bytes
 sends_all bytes few =
     let all : length (asked_bytes bytes) ≡ length bytes =
-      asked_length bytes ∙ asks_all (length bytes) few in
+      asked_length bytes ∙ asks_all (length bytes) (omega only few) in
     sym (take-length (asked_bytes bytes))
       ∙ ap (λ count. take count (asked_bytes bytes)) all
       ∙ asked_start (length bytes) bytes (omega only all)
@@ -90,11 +90,16 @@ mod _ (io after : List Exchange) where
           ∙ before.1
           ∙ sym (write_adds_no_input it 0 ∙ append_nothing (bytes_in 0 io)))
 
+  all_read_copies :
+      (size : ℕ) → Behind io [] × (size ≡ 4096) → Reads 0 size io after → Copying after
+  all_read_copies size (behind, is_full) it =
+      (bytes_read it.call, after_read it behind.0, omega only (it.has_bytes, it.at_most, is_full))
+
   pub read_copies :
       (size : ℕ) → Behind io [] × (size ≡ 4096) → Reads 0 (asked size) io after → Copying after
-  read_copies size (behind, is_full) given =
-      let it = subst (λ size. Reads 0 size io after) (asks_all size (omega only is_full)) given in
-      (bytes_read it.call, after_read it behind.0, omega only (it.has_bytes, it.at_most, is_full))
+  read_copies size before given =
+      all_read_copies size before
+        (subst (λ size. Reads 0 size io after) (asks_all size (omega only before.1)) given)
 
   pub write_copies : (waiting : List ℕ)
       → Behind io waiting × (length waiting ≤ 4096)
