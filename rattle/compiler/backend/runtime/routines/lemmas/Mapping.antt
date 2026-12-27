@@ -1,0 +1,113 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was a part of `Routines/Regions.antt`, and holds for any
+-- target now.
+
+-- The routine that maps pages does what its MIR operation needs.
+
+from Prim.Native.Nat use max, ℕ
+from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use Rdi
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Routines use MapCodeBy
+from Rattle.runtime_routines.specs.Kernel use to_advise, to_map
+from Rattle.runtime_routines.specs.Lemmas.Asking use asks, on_result
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At
+from Rattle.runtime_routines.specs.Lemmas.Pages use advice_for, needs_no_advice
+from Rattle.runtime_routines.specs.Lemmas.Requests use
+    Returning, asks_by, by_answer, site_of, skips_by
+from Rattle.runtime_routines.specs.Lemmas.Words use sign_of
+from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_routines.specs.Lemmas.Releasing use Releasing, runs_map
+from Rattle.runtime_routines.specs.Lemmas.Swapping use defaults, makes_room, runs_from_near
+from Rattle.x64_refinement.specs.Convention use in_word, reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Intrinsics use null
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Syntax use u64
+from RattleLanguage.Value use int, ptr
+from RattleMemory.Memory use pointer_into
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Stubs use DoesMap, Knowledge, MakesRoom
+from native.Bool use eqb
+from std.Bool use not, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+is_advice : (size : ℕ) → (advice_for size ≡ 14) ⊎ (advice_for size ≡ 15)
+is_advice size = by_answer (eqb size 0x20_0000) (λ is. inl (rw is refl)) λ is. inr (rw is refl)
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (regions : HasRegions linked build)
+    (region : Region) (known : Knowledge build) (start : Cpu chip.Registers)
+    (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      IsCalledAs, begins_with, first, gives_pointer, has_frame, has_u64, scratch, starts
+
+  pub does_map :
+      HasFragment linked
+          (linked.address (Symbols.Runtime Runtime.MapPages))
+          (MapCodeBy supplied.kernel.Calls (pos (reserved_stack build.source.program)))
+      → (size : ℕ)
+      → let arguments = [ int u64 (pos size) ] in
+        IsCalledAs Routine.map_pages arguments
+        → DoesMap build region known Routine.map_pages arguments start size
+  does_map code size (is_at, passed) =
+      let kernel = supplied.kernel in
+      let runs =
+        starts code (sym (supplied.entry Routine.map_pages refl) ∙ is_at) (
+          runs_map (site_of build.host.image supplied.has_code code) regions.has_locals kernel.Calls
+            (asks_by kernel kernel.always_asks.1) (has_frame passed refl) (defaults regions)
+            (kernel.asks 28) (asks_by kernel kernel.always_asks.0) (asks_by kernel)
+            (skips_by kernel)) in
+      let sized = rw (has_u64 Rdi passed.has_arguments.0) at runs in
+      by_answer (needs_no_advice (max 1 size) || not (kernel.asks 28))
+        (λ quiet. inl (
+            begins_with _ sized (kernel.knows (to_map omega)) λ _ waiting.
+              (λ error. on_result supplied.follows build kernel (negsuc error) _ waiting
+                  λ word _ _ is_word is_error after.
+                    gives_null (after.failed (sign_of word is_word (negsuc error) is_error)),
+                λ address block _ high.
+                  on_result supplied.follows build kernel (pos address) _ waiting
+                    λ word _ _ is_word is_address after.
+                      let sign = sign_of word is_word (pos address) is_address in
+                      gives_pointer [ in_word ] (pointer_into block address) (omega only high)
+                        ((rw sign.0 at after).succeeded (omega only high) quiet))))
+        λ advises. inr (
+            begins_with _ sized (kernel.knows (to_map omega)) λ _ waiting.
+              (λ error. on_result supplied.follows build kernel (negsuc error) _ waiting
+                  λ word _ _ is_word is_error after.
+                    gives_null (after.failed (sign_of word is_word (negsuc error) is_error)),
+                λ address block aligned low high.
+                  on_result supplied.follows build kernel (pos address) _ waiting
+                      λ word _ _ is_word is_address after.
+                    let sign = sign_of word is_word (pos address) is_address in
+                    asks supplied.follows kernel _
+                        ((rw sign.0 at after).advises (omega only high) advises)
+                      -- The kernel only promises 4096, but the address is a multiple of the page size.
+                      (kernel.knows (
+                        to_advise (aligned, omega only (aligned, low)) omega
+                          (is_advice (max 1 size))))
+                      λ _ advising result.
+                        on_result supplied.follows build kernel result _ advising
+                          λ _ _ _ _ _.
+                        gives_pointer [ in_word ] (pointer_into block address) (omega only high)))
+    where
+      gives_null : {pc : ℕ} {s : Core}
+          → Releasing build.host.image scratch (defaults regions) supplied.kernel.IsCall 112
+              (Releasing build.host.image scratch (defaults regions) supplied.kernel.IsCall 120
+                (Returning build.host.image scratch first λ word. word ≡ 0))
+              pc s
+          → At chip
+              (MakesRoom build region known Routine.map_pages [ int u64 (pos size) ] start
+                (ptr null))
+              pc s
+      gives_null =
+          makes_room supplied regions _ runs_from_near λ _ _. gives_pointer [ in_word ] null omega

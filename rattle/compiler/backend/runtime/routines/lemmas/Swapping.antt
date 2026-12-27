@@ -1,0 +1,286 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was a part of `Locking.antt`. An atomic instruction may take
+-- several steps now, of which one makes the access.
+
+-- The instructions that empty a slot, as the theorem about threads asks for them.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Follows use Chip, Quietly, Shows, settles, waits
+from Rattle.assembler.specs.Lemmas.Bytes use load-stored, load_cong
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Machine use Core, compute, destination, effective, execute, load, stored
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use Bits64, Locked, Swap
+from Rattle.runtime_routines.specs.Kernel use to_unmap
+from Rattle.runtime_routines.specs.Layout use settings_address
+from Rattle.runtime_routines.specs.Lemmas.Asking use asks_reading, gets, on_result
+from Rattle.runtime_routines.specs.Lemmas.Bridge use AreBytes, At, load_is_long, stored_byte
+from Rattle.runtime_routines.specs.Lemmas.Requests use Goal, Returning
+from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_routines.specs.Lemmas.Releasing use Defaults, IsSwap, Releasing
+from Rattle.x64_refinement.specs.Convention use reserved_stack
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleFunction.Processor use Cpu, Image, Processor, Rights, plain, updates
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Options use is_some
+from RattleThreads.Build use ArePages, Build, kept_at, slot_at, slot_value
+from RattleThreads.Kernel use unmaps
+from RattleThreads.Stubs use
+    Condition, HasImage, IsAtLock, OnResult, Releases, Requests, RunsTo, RunsWithin, has_run,
+    knows_image, runs_one, with_found
+from std.Bool use Bool, ◌||◌
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+still_bytes :
+    (start word : ℕ) (bytes : ℕ → ℕ) → AreBytes bytes → AreBytes (stored 8 start word bytes)
+still_bytes start word bytes are address =
+    omega only (are address, stored_byte 8 start word bytes address)
+
+mod _ {chip : Chip} where
+  pub shows_with : {registers : chip.Registers} {pc : ℕ} {s : Core} (other : Core)
+      → Shows chip registers pc s
+      → (other.register ≡ s.register)
+        × (other.xmm ≡ s.xmm)
+        × (other.wide ≡ s.wide)
+        × (other.flags ≡ s.flags)
+      → Shows chip registers pc other
+  shows_with _ shows same = record {
+    is_at = shows.is_at;
+    register = shows.register ∙ sym same.0;
+    xmm = shows.xmm ∙ sym same.1;
+    wide = shows.wide ∙ sym same.2;
+    flags = rw same.3 shows.flags;
+  }
+
+  pub quietly_so : {image : Image} {First Then : chip.Registers → Type 0} {now : chip.Registers}
+      → Quietly chip image First now
+      → ((last : chip.Registers) → First last → Then last)
+      → Quietly chip image Then now
+  quietly_so (settles there) so = settles (so _ there)
+  quietly_so (waits may_run keeps goes) so =
+      waits may_run keeps λ readable writable bytes after step.
+        quietly_so (goes readable writable bytes after step) so
+
+-- The thread gets there by steps that touch no memory.
+abbrev pub GetsNear :
+    (chip : Chip) {abi : Abi chip} (build : Build (processor_of chip abi))
+    → Condition build → Condition build
+GetsNear chip build Then cpu =
+    Quietly chip build.host.image
+      (λ last. Then (record { registers = last; bytes = cpu.bytes }))
+      cpu.registers
+
+mod _ {chip : Chip} {abi : Abi chip} {build : Build (processor_of chip abi)} where
+  runs_near : (readable writable : ℕ → Bool) {First Then : Condition build} (bytes : ℕ → ℕ)
+      {now : chip.Registers}
+      → Quietly chip build.host.image
+          (λ last. First (record { registers = last; bytes = bytes }))
+          now
+      → ((last : chip.Registers)
+          → First (record { registers = last; bytes = bytes })
+          → RunsTo build (plain readable writable) Then
+              (record { registers = last; bytes = bytes }))
+      → RunsTo build (plain readable writable) Then (record { registers = now; bytes = bytes })
+  runs_near _ _ _ (settles there) rest = rest _ there
+  runs_near readable writable {First = First} {Then = Then} bytes (waits may_run keeps goes) rest =
+      runs_one (may_run readable writable bytes) λ after step.
+        subst⁻¹
+          (λ (bytes : ℕ → ℕ).
+            RunsTo build (plain readable writable) Then
+              (record { registers = after.registers; bytes = bytes }))
+          (keeps readable writable bytes after step)
+          (runs_near readable writable {First = First} bytes
+            (goes readable writable bytes after step) rest)
+
+  runs_on : {rights : Rights} {First Then : Condition build} {cpu : Cpu chip.Registers}
+      → RunsTo build rights First cpu
+      → ((last : Cpu chip.Registers) → First last → RunsTo build rights Then last)
+      → RunsTo build rights Then cpu
+  runs_on (has_run done) rest = rest _ done
+  runs_on (knows_image runs) rest = knows_image λ has_image. runs_on (runs has_image) rest
+  runs_on (runs_one may_run runs) rest =
+      runs_one may_run λ after step. runs_on (runs after step) rest
+
+  pub gets_nearer : {scratch also : ℕ → Bool} {Then : Condition build} {cpu : Cpu chip.Registers}
+      → RunsWithin build scratch also (GetsNear chip build Then) cpu
+      → RunsWithin build scratch also Then cpu
+  gets_nearer {Then} runs readable writable may_write may_read =
+      runs_on (runs readable writable may_write may_read) λ last (same, near).
+        runs_near readable writable {First = Then} last.bytes near λ _ there. has_run (same, there)
+
+  pub runs_from_near :
+      {scratch also : ℕ → Bool} {Then : Condition build} (cpu : Cpu chip.Registers)
+      → GetsNear chip build (RunsWithin build scratch also Then) cpu
+      → RunsWithin build scratch also Then cpu
+  runs_from_near {scratch} {also} {Then} cpu near readable writable may_write may_read =
+      runs_near readable writable {First = RunsWithin build scratch also Then} cpu.bytes near
+        λ _ runs. runs readable writable may_write may_read
+
+mod _ {linked : Linked} {processor : Processor} {build : Build processor}
+    (regions : HasRegions linked build) where
+  abbrev pub defaults : Defaults linked (reserved_stack build.source.program)
+  defaults = record {
+    constant = λ address. is_some (build.host.image.bytes address);
+    default = regions.default_size;
+    size = build.region_size 0;
+    may_read = regions.has_default_size.0;
+    fits = regions.reserve_fits;
+    is_size = regions.region_size;
+  }
+
+  -- The thread finds these bytes in the slot, where any other thread may have written.
+  mod _ (index : ℕ) (below : index < 2) (s : Core) (registers : processor.Registers)
+      (are_bytes : AreBytes s.bytes) (found : ℕ → ℕ) (small : AreBytes found) where
+    abbrev slot : ℕ
+    slot = (slot_at build index).start
+
+    abbrev pub seen : Core
+    seen = record s {
+      bytes =
+          (with_found build index found (record { registers = registers; bytes = s.bytes })).bytes;
+    }
+
+    pub seen_bytes : AreBytes seen.bytes
+    seen_bytes address = grind_qf only (are_bytes address, small address)
+
+    -- The image holds no slot.
+    pub seen_image : HasImage build s.bytes
+        → (address n : ℕ) → build.host.image.bytes address ≡ some n → seen.bytes address ≡ n
+    seen_image has_image address n holds =
+        grind_qf only (below, holds, has_image.1 address n holds, regions.slots_are_free address)
+
+    pub finds_value : load 8 slot seen.bytes ≡ slot_value build index found
+    finds_value =
+        load_cong 8 slot slot found seen.bytes (λ i inside. grind_qf only inside)
+        ∙ load_is_long found slot small
+
+    pub leaves_value :
+        (word : ℕ) → word < 2 ^ 64 → slot_value build index (stored 8 slot word seen.bytes) ≡ word
+    leaves_value word fits =
+        sym (load_is_long _ slot (still_bytes slot word seen.bytes seen_bytes))
+        ∙ load-stored 8 slot word seen.bytes
+        ∙ omega only fits
+
+    pub may_lock : (slot % 8 ≡ 0) × IsUserAddress (slot + 8)
+    may_lock = omega only (regions.has_slots, below)
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (regions : HasRegions linked build) where
+  -- After the access the thread may still be on its way, so each condition has to allow for that.
+  pub at_swap :
+      {Then : ℕ → Goal} {pc : ℕ} {s : Core} (index : ℕ) (IfEmpty : Condition build)
+      (IfFound : ℕ → Condition build)
+      → index < 2
+      → ((cpu : Cpu chip.Registers) → GetsNear chip build IfEmpty cpu → IfEmpty cpu)
+      → ((found : ℕ)
+          → ArePages build (kept_at build found)
+          → (cpu : Cpu chip.Registers)
+          → GetsNear chip build (IfFound found) cpu
+          → IfFound found cpu)
+      → IsSwap build.host.image (settings_address linked + (112 + 8 * index)) Then pc s
+      → ((old next : ℕ) (last : Core)
+          → Then old next last
+          → At chip
+              (λ cpu.
+                (old ≡ 0 → IfEmpty cpu) × (ArePages build (kept_at build old) → IfFound old cpu))
+              next last)
+      → At chip
+          (GetsNear chip build (
+            IsAtLock build index λ found left cpu.
+              (left ≡ 0)
+              × (found ≡ 0 → IfEmpty cpu)
+              × (ArePages build (kept_at build found) → IfFound found cpu)))
+          pc s
+  at_swap {pc} {s} index IfEmpty IfFound below empty_from found_from it afterwards registers
+        shows =
+      let i = Locked Swap Bits64 it.place it.register in
+      quietly_so
+          (supplied.follows.executes_atomic build.host.image it.at (updates (slot_at build index)) i
+            pc it.next registers s it.has_code it.is shows tt)
+          λ ready makes has_image found small _.
+        let now = seen regions index below s ready has_image.0 found small in
+        let is_slot : effective it.place s ≡ (slot_at build index).start =
+          omega only (it.is_at, regions.has_slots.0) in
+        let allowed = may_lock regions index below s ready has_image.0 found small in
+        let (may_run, steps) =
+          makes now.bytes (seen_bytes regions index below s ready has_image.0 found small)
+            (seen_image regions index below s ready has_image.0 found small has_image) tt
+            (rw is_slot (refl, allowed.0, allowed.1)) in
+        (may_run,
+          λ after step.
+            let (result, gives, same_bytes, near) = steps after step in
+            let value = slot_value build index found in
+            let lands : (last : chip.Registers)
+                → Shows chip last (destination i it.next now) (execute i it.next result now)
+                → (value ≡ 0 → IfEmpty (record { registers = last; bytes = s.bytes }))
+                  × (ArePages build (kept_at build value)
+                      → IfFound value (record { registers = last; bytes = s.bytes })) =
+              λ last shown.
+                let fits : result < 2 ^ 64 =
+                  grind_qf only (supplied.follows.are_words last it.register,
+                    ap (λ register. register it.register) shown.register) in
+                let is_found : result ≡ value = omega only (fits,
+                  rw is_slot at gives,
+                  finds_value regions index below s ready has_image.0 found small) in
+                rw is_found at (
+                  afterwards result it.next _ (it.after result fits) last
+                    (shows_with (compute it.register result s) shown (refl, refl, refl, refl))) in
+            (ap (slot_value build index) (rw (is_slot, it.has_zero) at same_bytes)
+                ∙ leaves_value regions index below s ready has_image.0 found small 0 omega,
+              λ is_empty.
+                empty_from _ (quietly_so near λ last shown. (lands last shown).0 is_empty),
+              λ are_pages.
+                found_from value are_pages _
+                  (quietly_so near λ last shown. (lands last shown).1 are_pages)))
+
+  mod _ {scratch : ℕ → Bool} {Then : Goal} (Done : Condition build)
+      (done_from : (cpu : Cpu chip.Registers) → GetsNear chip build Done cpu → Done cpu)
+      (afterwards : (pc : ℕ) (s : Core) → Then pc s → At chip Done pc s) where
+    pub releases : (index : ℕ)
+        → index < 2
+        → (pc : ℕ) (s : Core)
+        → Releasing build.host.image scratch (defaults regions) supplied.kernel.IsCall
+            (112 + 8 * index) Then pc s
+        → At chip (Releases build scratch index Done) pc s
+    releases index below _ _ runs registers shows = gets_nearer (
+        gets supplied.follows _ runs
+          (λ _ _ it.
+            at_swap index Done
+              (λ found.
+                Requests build scratch (unmaps (kept_at build found))
+                  λ asking. (result : ℤ) → OnResult build scratch result Done asking)
+              below done_from (λ _ _. runs_from_near) it
+              λ old next last after registers shows.
+                (λ is_empty. afterwards next last (after.0 is_empty) registers shows,
+                  λ are_pages.
+                    asks_reading supplied.follows supplied.kernel
+                        (λ address. scratch address || (defaults regions).constant address) _
+                      (λ _ wanted. grind_qf only wanted)
+                      (λ has_image.
+                        after.1 (λ never. omega only (never, are_pages.1))
+                          (regions.has_default_size.1 last.bytes has_image))
+                      (supplied.kernel.knows (
+                        to_unmap are_pages.0 (omega only (are_pages.3, regions.least_region_size))))
+                      (λ _ waiting result.
+                        on_result supplied.follows build supplied.kernel result Done waiting
+                            λ _ pc s _ _. afterwards pc s)
+                      registers shows))
+          registers shows)
+
+  pub makes_room :
+      {scratch : ℕ → Bool} {start : Core} {pc : ℕ} {s : Core} (Done : Condition build)
+      → ((cpu : Cpu chip.Registers) → GetsNear chip build Done cpu → Done cpu)
+      → ((end : ℕ) (last : Core)
+          → Returning build.host.image scratch start (λ word. word ≡ 0) end last
+          → At chip Done end last)
+      → Releasing build.host.image scratch (defaults regions) supplied.kernel.IsCall 112
+          (Releasing build.host.image scratch (defaults regions) supplied.kernel.IsCall 120
+            (Returning build.host.image scratch start λ word. word ≡ 0))
+          pc s
+      → At chip (Releases build scratch 0 (Releases build scratch 1 Done)) pc s
+  makes_room {scratch} {pc} {s} Done done_from afterwards =
+      releases (Releases build scratch 1 Done) runs_from_near
+        (releases Done done_from afterwards 1 omega) 0 omega pc s

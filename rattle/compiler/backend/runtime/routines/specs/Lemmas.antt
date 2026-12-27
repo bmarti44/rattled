@@ -11,3 +11,9 @@ pub mod Words
 pub mod MainThread
 pub mod Calling
 pub mod Operands
+pub mod Pages
+pub mod Unmapping
+pub mod Releasing
+pub mod Swapping
+pub mod Mapping
+pub mod Report

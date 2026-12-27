@@ -1,0 +1,404 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was a part of `Simple.antt`, and holds for any target now.
+
+-- The routines that map, grow and unmap pages, as far as they make one call or two.
+
+from Prim.Native.Nat use max, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, Label, ◌▹◌
+from Rattle.assembler.specs.Lemmas.Runs use
+    Has, Performs, Site, Task, branches, branches_to, falls_through, here, keeps_low_bits, labeled,
+    labeled_first, later, looking_ahead, passes, plainly, regroups, selects, subtracts, within, ◌◁◌
+from Rattle.assembler.specs.Machine use Core, is_negative, load, set_register, wrap
+from Rattle.assembler.types use
+    Imm, Mov, R10, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rdi, Rdx, Reg, Ret, Rsi, Rsp
+from Rattle.runtime.specs.Routines use
+    AdvisesOnHugePagesBy, AtLeastOneByte, CallsMmapBy, JumpsIfFailed, RemapCodeBy, UnmapCodeBy
+from Rattle.runtime_routines.specs.Kernel use IsSkipped, Names
+from Rattle.runtime_routines.specs.Lemmas.Requests use
+    CallForm, CallsKernel, GetsToCall, Goal, HasFrame, IsBack, IsIntact, IsRequest, Returning,
+    SameOn, SkipsCall, checks, goes_past, in_frame, mmap_words, requests, requests_with, resume,
+    returns, returns_last, same_word, saved_registers, task_of
+from RattleIntegers.Integer use pos
+from RattleMemory.Result use Result
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev asking_for_pages : (flags : ℕ) → Core → Core
+asking_for_pages flags s = set_register R9 0 (
+    set_register R8 (2 ^ 64 - 1)
+      (set_register R10 flags (set_register Rdx 0x3 (set_register Rdi 0 s))))
+
+abbrev highest_start : Core → ℕ
+highest_start s = max (2 ^ 47 - 8192 - s.register Rdx) (s.register Rsp)
+
+abbrev pub asks_to_remap : Core → Bool
+asks_to_remap s =
+    ltb 0 (s.register Rsi)
+    && leb (s.register Rsi) (s.register Rdx)
+    && leb (s.register Rdx + 8192) (2 ^ 47)
+    && leb (s.register Rdi) (highest_start s)
+
+-- Zero for a multiple of a quarter of a huge page, but for one huge page.
+abbrev below_quarter : (size : ℕ) → ℕ
+below_quarter size = cond (eqb size 0x20_0000) size (wrap (size * 2 ^ 45))
+
+abbrev pub needs_no_advice : (size : ℕ) → Bool
+needs_no_advice size = eqb (below_quarter size) 0
+
+abbrev pub advice_for : (size : ℕ) → ℕ
+advice_for size = cond (eqb size 0x20_0000) 14 15
+
+four_later : {A B C D Code Rest : Fragment} {label : Label}
+    → Has Code label Rest
+    → Has (A ▹ B ▹ C ▹ D ▹ Code) label Rest
+four_later has = later (later (later (later has)))
+
+past_advice : {A B C D E F G Last Code Rest : Fragment} {label : Label}
+    → Has (Last ▹ Code) label Rest
+    → Has ((A ▹ B ▹ C ▹ D ▹ E ▹ F ▹ G ▹ Last) ▹ Code) label Rest
+past_advice has = four_within (within (later (within (later (within (later has))))))
+  where
+    four_within : {A B C D Last Code Rest : Fragment} {label : Label}
+        → Has (Last ▹ Code) label Rest
+        → Has ((A ▹ B ▹ C ▹ D ▹ Last) ▹ Code) label Rest
+    four_within has = within (later (within (later (within (later (within (later has)))))))
+
+mod _ {task : Task} {Rest : Fragment} {s : Core} where
+  pub at_least_one :
+      ((after : Core)
+        → after.register Rsi ≡ max 1 (s.register Rsi)
+        → (after.register R9 ≡ s.register R9) × (after.bytes ≡ s.bytes)
+        → IsIntact s after
+        → Performs task Rest after)
+      → Performs task (AtLeastOneByte ▹ Rest) s
+  at_least_one next = labeled_first λ _. regroups (plainly (regroups (
+        branches (within (later here)) refl
+          (λ some_bytes. next _ (grind_qf only some_bytes) (refl, refl) (refl, refl, refl))
+          λ no_bytes. regroups (plainly
+              (passes _ (next _ (grind_qf only no_bytes) (refl, refl) (refl, refl, refl)))))))
+
+mod _ {site : Site} {scratch : ℕ → Bool} (Own : (number : ℕ) → Fragment) {IsCall : CallForm}
+    where
+  pub requests_pages_with :
+      {s : Core} {Rest : Fragment} {flags size : ℕ} {Then : (result : ℕ) → Goal}
+      → GetsToCall site.image IsCall 9 (Own 9)
+      → s.register Rsi ≡ size
+      → ((after : Core)
+          → after.register Rax < 2 ^ 64
+          → (after.register Rsp ≡ s.register Rsp) × (after.register Rsi ≡ size)
+          → saved_registers after ≡ saved_registers s
+          → SameOn scratch s.bytes after.bytes
+          → (from to : ℕ) → Rest site.at from to
+          → Then (after.register Rax) from after)
+      → Performs
+          (task_of site scratch (IsRequest IsCall scratch (mmap_words flags size) Then))
+          (CallsMmapBy Own (pos flags) ▹ Rest)
+          s
+  requests_pages_with {s} {flags = flags} gets has_size next =
+      regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ plainly
+      ◁ regroups
+      ◁ plainly
+      ◁ requests_with gets (ap (mmap_words flags) has_size) λ result other fits.
+        next (resume result other (set_register Rax 9 (asking_for_pages flags s))) fits
+          (refl, has_size) refl
+
+mod _ (site : Site) {scratch : ℕ → Bool} {start : Core} (frame : HasFrame scratch start) where
+  abbrev pub Once :
+      (IsCall : CallForm) (words : List ℕ) (Result : (result returned : ℕ) → Type 0)
+      → Fragment → Core → Type 0
+  Once IsCall words Result = Performs (
+      task_of site scratch (
+        IsRequest IsCall scratch words
+          λ result. Returning site.image scratch start (Result result)))
+
+  pub still_intact : (s : Core)
+      → IsIntact start s
+      → (after : Core) → after.register Rsp ≡ s.register Rsp
+      → saved_registers after ≡ saved_registers s
+      → SameOn scratch s.bytes after.bytes
+      → IsIntact start after
+  still_intact s intact after same_stack keeps same = (same_stack ∙ intact.0, keeps ∙ intact.1,
+      same_word s.bytes after.bytes same (in_frame frame (start.register Rsp) omega) ∙ intact.2)
+
+  skipped_intact : {number : ℕ} {s after : Core}
+      → IsSkipped number s after
+      → IsIntact start s
+      → IsIntact start after
+  skipped_intact {s} {after} skipped intact =
+      let keeps : saved_registers after ≡ saved_registers s =
+        λ i. [ skipped.keeps Rbx refl i, skipped.keeps Rbp refl i, skipped.keeps R12 refl i,
+            skipped.keeps R13 refl i, skipped.keeps R14 refl i, skipped.keeps R15 refl i ] in
+      (skipped.keeps Rsp refl ∙ intact.0, keeps ∙ intact.1,
+        ap (load 8 (start.register Rsp)) skipped.same_bytes ∙ intact.2)
+
+  -- The code is about to ask for this, and could still return.
+  record IsReady (number : ℕ) (words : List ℕ) (now : Core) : Type 0 where
+    names : Names words (set_register Rax number now).register
+    intact : IsIntact start now
+
+  -- `Own` is how the target's code makes each call.
+  mod _ (Own : (number : ℕ) → Fragment) {s : Core} {Rest : Fragment} (intact : IsIntact start s)
+      where
+    pub skips_advice :
+        needs_no_advice (s.register Rsi) ≡ true
+        → Performs
+            (task_of site scratch (IsBack start λ it. it ≡ s.register Rax))
+            (AdvisesOnHugePagesBy Own ▹ Is Ret ▹ Rest)
+            s
+    skips_advice is_small = labeled_first λ _.
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ keeps_low_bits
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ selects (below_quarter (s.register Rsi)) refl refl
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ branches (past_advice here) refl (λ _. returns frame intact refl)
+            λ is_other. absurd (grind_qf only (is_other, is_small))
+
+    abbrev advice_words : List ℕ
+    advice_words = [ 28, s.register Rax, s.register Rsi, advice_for (s.register Rsi) ]
+
+    abbrev AfterAdvice : Label → Fragment
+    AfterAdvice done = (Is (Mov Rax (Reg Rdi)) ▹ Binds done) ▹ Is Ret ▹ Rest
+
+    to_advice : {Then : Goal}
+        → needs_no_advice (s.register Rsi) ≡ false
+        → ((done : Label) (now : Core)
+            → IsReady 28 advice_words now
+            → now.register Rdi ≡ s.register Rax
+            → Performs (task_of site scratch Then) (Own 28 ▹ AfterAdvice done) now)
+        → Performs (task_of site scratch Then) (AdvisesOnHugePagesBy Own ▹ Is Ret ▹ Rest) s
+    to_advice is_large next = labeled_first λ done.
+        regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ keeps_low_bits
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ selects (below_quarter (s.register Rsi)) refl refl
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ falls_through refl (grind_qf only is_large)
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ selects (advice_for (s.register Rsi)) refl refl
+        ◁ regroups
+        ◁ plainly
+        ◁ regroups
+        ◁ next done _ (record { names = refl; intact = intact }) refl
+
+    pub gives_advice : {IsCall : CallForm}
+        → GetsToCall site.image IsCall 28 (Own 28)
+        → needs_no_advice (s.register Rsi) ≡ false
+        → Once IsCall advice_words
+            (λ _ returned. returned ≡ s.register Rax)
+            (AdvisesOnHugePagesBy Own ▹ Is Ret ▹ Rest)
+            s
+    gives_advice gets is_large = to_advice is_large λ _ now ready has_address.
+        requests gets ready.names λ result other _ same.
+          regroups
+          ◁ plainly
+          ◁ passes _
+          ◁ returns frame (still_intact now ready.intact (resume result other now) refl refl same)
+              has_address
+
+    -- Without its advice the pages are as good.
+    pub drops_advice :
+        SkipsCall site.image 28 (Own 28)
+        → needs_no_advice (s.register Rsi) ≡ false
+        → Performs
+            (task_of site scratch (IsBack start λ it. it ≡ s.register Rax))
+            (AdvisesOnHugePagesBy Own ▹ Is Ret ▹ Rest)
+            s
+    drops_advice skips is_large = to_advice is_large λ _ _ ready has_address.
+        goes_past skips λ _ skipped.
+          regroups
+          ◁ plainly
+          ◁ passes _
+          ◁ returns frame (skipped_intact skipped ready.intact)
+              (skipped.keeps Rdi refl ∙ has_address)
+
+  mod _ (Own : (number : ℕ) → Fragment) {IsCall : CallForm}
+      (gets : GetsToCall site.image IsCall 11 (Own 11)) where
+    unmaps : {s : Core} {done : Label} {start_at size : ℕ}
+        → IsIntact start s
+        → (s.register Rdi ≡ start_at) × (s.register Rsi ≡ size)
+        → Once IsCall [ 11, start_at, size ] (λ result returned. returned ≡ result)
+            (Own 11 ▹ Binds done ▹ Is Ret)
+            s
+    unmaps {s} intact has = requests gets (rw (← has.0, ← has.1) refl) λ result other _ same.
+        passes _
+        ◁ returns_last frame (still_intact s intact (resume result other s) refl refl same) refl
+
+    pub runs_unmap :
+        0 < start.register Rsi × start.register Rsi < 0x4_0000
+        → Once IsCall
+            [ 11, start.register Rdi, start.register Rsi ]
+            (λ result returned. returned ≡ result)
+            (UnmapCodeBy Own) start
+    runs_unmap has_size = labeled λ _. labeled λ _.
+        plainly
+        ◁ falls_through refl (grind_qf only has_size)
+        ◁ plainly
+        ◁ branches (later (later here)) refl (λ _. unmaps (refl, refl, refl) (refl, refl))
+            λ is_large. absurd (grind_qf only (is_large, has_size))
+
+    pub runs_discard :
+        GetsToCall site.image IsCall 28 (Own 28)
+        → 0x4_0000 ≤ start.register Rsi
+        → Performs
+            (task_of site scratch (
+              IsRequest IsCall scratch [ 28, start.register Rdi, start.register Rsi, 4 ] λ _.
+                CallsKernel site.image IsCall scratch
+                  [ 11, start.register Rdi, start.register Rsi ]
+                  λ result. Returning site.image scratch start λ returned. returned ≡ result))
+            (UnmapCodeBy Own) start
+    runs_discard discards is_large = labeled λ _. labeled λ _.
+        plainly
+        ◁ falls_through refl (grind_qf only is_large)
+        ◁ plainly
+        ◁ falls_through refl (grind_qf only is_large)
+        ◁ plainly
+        ◁ requests discards refl λ result other _ same.
+          passes _
+          ◁ unmaps
+              (still_intact start (refl, refl, refl) (resume result other start) refl refl same)
+              (refl, refl)
+
+    pub skips_discard :
+        SkipsCall site.image 28 (Own 28)
+        → 0x4_0000 ≤ start.register Rsi
+        → Once IsCall
+            [ 11, start.register Rdi, start.register Rsi ]
+            (λ result returned. returned ≡ result)
+            (UnmapCodeBy Own) start
+    skips_discard skips is_large = labeled λ _. labeled λ _.
+        plainly
+        ◁ falls_through refl (grind_qf only is_large)
+        ◁ plainly
+        ◁ falls_through refl (grind_qf only is_large)
+        ◁ plainly
+        ◁ goes_past skips λ _ skipped.
+          passes _
+          ◁ unmaps (skipped_intact skipped (refl, refl, refl))
+              (skipped.keeps Rdi refl, skipped.keeps Rsi refl)
+
+  mod _ (Own : (number : ℕ) → Fragment) where
+    pub runs_empty_unmap :
+        start.register Rsi ≡ 0
+        → Performs (task_of site scratch (IsBack start λ _. Unit)) (UnmapCodeBy Own) start
+    runs_empty_unmap no_size = labeled λ _. labeled λ _.
+        plainly
+        ◁ branches (later (later (later (later (later (later here)))))) refl
+            (λ _. returns_last frame (refl, refl, refl) tt)
+            λ not_zero. absurd (grind_qf only (not_zero, no_size))
+
+    abbrev remap_words : List ℕ
+    remap_words = [ 25, start.register Rdi, start.register Rsi, start.register Rdx, 1 ]
+
+    abbrev AfterRemapping : Label → Fragment
+    AfterRemapping failed =
+        JumpsIfFailed failed ▹ Is Ret ▹ Binds failed ▹ Is (Mov Rax (Imm (pos 0))) ▹ Is Ret
+
+    to_remapping : {Then : Goal}
+        → asks_to_remap start ≡ true
+        → ((failed : Label) (now : Core)
+            → IsReady 25 remap_words now
+            → Performs (task_of site scratch Then) (Own 25 ▹ AfterRemapping failed) now)
+        → Performs (task_of site scratch Then) (RemapCodeBy Own) start
+    to_remapping asks next = labeled λ failed.
+        plainly
+        ◁ falls_through refl (grind_qf only asks)
+        ◁ plainly
+        ◁ falls_through refl (grind_qf only asks)
+        ◁ plainly
+        ◁ plainly
+        ◁ falls_through refl (grind_qf only asks)
+        ◁ subtracts (2 ^ 47 - 8192 - start.register Rdx) refl (grind_qf only asks) λ _.
+          plainly
+          ◁ selects (highest_start start) refl (grind_qf only frame.is_low)
+          ◁ plainly
+          ◁ falls_through refl (grind_qf only asks)
+          ◁ plainly
+          ◁ next failed _ (record { names = refl; intact = (refl, refl, refl) })
+
+    pub runs_remap : {IsCall : CallForm}
+        → GetsToCall site.image IsCall 25 (Own 25)
+        → asks_to_remap start ≡ true
+        → Once IsCall remap_words
+            (λ result returned. returned ≡ cond (is_negative result) 0 result)
+            (RemapCodeBy Own) start
+    runs_remap gets asks = to_remapping asks λ _ now ready.
+        requests gets ready.names λ result other fits same.
+          let after =
+            still_intact now ready.intact (resume result other now) refl refl same in
+          checks (later here) fits
+            (λ failed. plainly (returns_last frame after (grind_qf only failed)))
+            λ succeeded. returns frame after (grind_qf only succeeded)
+
+    -- It goes on as if the kernel had refused.
+    pub drops_remap :
+        SkipsCall site.image 25 (Own 25)
+        → asks_to_remap start ≡ true
+        → Performs (task_of site scratch (IsBack start λ it. it ≡ 0)) (RemapCodeBy Own) start
+    drops_remap skips asks = to_remapping asks λ _ _ ready.
+        goes_past skips λ _ skipped.
+          let has_failed = skipped.has_failed refl in
+          checks (later here) has_failed.1
+            (λ _. plainly (returns_last frame (skipped_intact skipped ready.intact) refl))
+            λ succeeded. absurd (omega only (has_failed.0, succeeded))
+
+    pub skips_remap :
+        asks_to_remap start ≡ false
+        → Performs (task_of site scratch (IsBack start λ it. it ≡ 0)) (RemapCodeBy Own) start
+    skips_remap skips = labeled λ failed.
+        looking_ahead (four_later (four_later (four_later (four_later here)))) λ leave.
+          plainly
+          ◁ branches_to failed refl (λ _. leave _ (gives_null (refl, refl, refl)))
+              λ has_size.
+                plainly
+                ◁ branches_to failed refl (λ _. leave _ (gives_null (refl, refl, refl)))
+                    λ grows.
+                      plainly
+                      ◁ plainly
+                      ◁ branches_to failed refl (λ _. leave _ (gives_null (refl, refl, refl)))
+                          λ fits.
+                            subtracts (2 ^ 47 - 8192 - start.register Rdx) refl (grind_qf only fits)
+                              λ _.
+                                plainly
+                                ◁ selects (highest_start start) refl (grind_qf only frame.is_low)
+                                ◁ plainly
+                                ◁ branches_to failed refl
+                                    (λ _. leave _ (gives_null (refl, refl, refl)))
+                                    λ is_low.
+                                      absurd (grind_qf only (skips, has_size, grows, fits, is_low))
+      where
+        gives_null : {s : Core}
+            → IsIntact start s
+            → Performs
+                (task_of site scratch (IsBack start λ it. it ≡ 0))
+                (Is (Mov Rax (Imm (pos 0))) ▹ Is Ret)
+                s
+        gives_null intact = plainly (returns_last frame intact refl)

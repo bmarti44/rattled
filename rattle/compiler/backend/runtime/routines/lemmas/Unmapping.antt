@@ -1,0 +1,184 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: these were in `Routines.antt`, and hold for any target now.
+
+-- The routines that unmap pages or grow them do what their MIR operations need.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.types use Rax, Rdi, Rdx, Rsi, Rsp
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Routines use RemapCodeBy, UnmapCodeBy
+from Rattle.runtime_routines.specs.Kernel use to_discard, to_remap, to_unmap
+from Rattle.runtime_routines.specs.Lemmas.Asking use asks, gets, on_result
+from Rattle.runtime_routines.specs.Lemmas.Bridge use shows_itself
+from Rattle.runtime_routines.specs.Lemmas.Requests use
+    CallsKernel, Returning, asks_by, by_answer, site_of, skips_by
+from Rattle.runtime_routines.specs.Lemmas.Words use write_pointer, write_unit
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.runtime_routines.specs.Lemmas.Pages use
+    asks_to_remap, drops_remap, runs_discard, runs_empty_unmap, runs_remap, runs_unmap,
+    skips_discard, skips_remap
+from Rattle.x64_refinement.specs.Convention use in_word
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Intrinsics use null
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use end_of, range
+from RattleLanguage.Syntax use u64
+from RattleLanguage.Value use Pointer, int, ptr, unit
+from RattleTarget.Target use page_size
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Kernel use unmaps
+from RattleThreads.Stubs use DoesRemap, DoesUnmap, Knowledge, RequestsOnly
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu chip.Registers) (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, IsCalledAs, begins_with, first, gives_pages, gives_unit, has_frame, has_pointer,
+      has_u64, scratch, starts
+
+  unmaps_once : (p : Pointer) (size : ℕ)
+      → IsCalledAs Routine.unmap_pages [ ptr p, int u64 (pos size) ]
+      → (p.address % page_size ≡ 0) × 0 < size
+      → CallsKernel build.host.image supplied.kernel.IsCall scratch
+          [ 11, first.register Rdi, first.register Rsi ]
+          (λ result. Returning build.host.image scratch first λ returned. returned ≡ result)
+          (chip.program_counter start.registers)
+          first
+      → RequestsOnly build region known Routine.unmap_pages [ ptr p, int u64 (pos size) ] start
+          (unmaps (range p.address size)) unit start
+  unmaps_once _ _ (_, passed) (is_aligned, some_bytes) runs =
+      let has_size = has_u64 Rsi passed.has_arguments.1.0 in
+      let has_start = (has_pointer Rdi passed.has_arguments.0).0 in
+      begins_with _ (rw (has_size, has_start) at runs)
+        (supplied.kernel.knows (to_unmap is_aligned some_bytes))
+        λ _. gives_unit [ in_word, in_word ]
+
+  pub does_unmap :
+      HasFragment linked
+          (linked.address (Symbols.Runtime Runtime.UnmapPages))
+          (UnmapCodeBy supplied.kernel.Calls)
+      → (p : Pointer) (size : ℕ)
+      → let arguments = [ ptr p, int u64 (pos size) ] in
+        IsCalledAs Routine.unmap_pages arguments
+        → DoesUnmap build region known Routine.unmap_pages arguments start p size
+  does_unmap code _ zero (is_at, passed) =
+      let site = site_of build.host.image supplied.has_code code in
+      let runs =
+        starts code (sym (supplied.entry Routine.unmap_pages refl) ∙ is_at)
+          (runs_empty_unmap site (has_frame passed refl) supplied.kernel.Calls
+            (has_u64 Rsi passed.has_arguments.1.0)) in
+      gets supplied.follows _ runs
+        (λ _ _ back _ shows after _. record {
+          has_result = write_unit (Described after) after.memory _ supplied.is_for_target _;
+          is_back = rw (shows.register, shows.is_at) back.is_back;
+          keeps_registers = rw shows.register back.keeps_registers;
+        })
+        start.registers (shows_itself supplied.follows start)
+  does_unmap code p (suc fewer) (is_at, passed) = λ is_aligned.
+      let kernel = supplied.kernel in
+      let site = site_of build.host.image supplied.has_code code in
+      let frame = has_frame passed refl in
+      let has_size = has_u64 Rsi passed.has_arguments.1.0 in
+      let has_start = (has_pointer Rdi passed.has_arguments.0).0 in
+      let is_entry = sym (supplied.entry Routine.unmap_pages refl) ∙ is_at in
+      let unmapping = asks_by kernel kernel.always_asks.1 in
+      let by_size : suc fewer < 0x4_0000 ⊎ 0x4_0000 ≤ suc fewer = omega in
+      elim by_size [
+        | inl small ↦
+            inl (
+              unmaps_once p (suc fewer) (is_at, passed) (is_aligned, omega) (
+                starts code is_entry (
+                  runs_unmap site frame kernel.Calls unmapping (omega only (has_size, small)))))
+        | inr large ↦
+            by_answer (kernel.asks 28)
+              (λ asks_too.
+                let runs =
+                  starts code is_entry
+                    (runs_discard site frame kernel.Calls unmapping (asks_by kernel asks_too)
+                      (omega only (has_size, large))) in
+                inr (
+                  begins_with _ (rw (has_size, has_start) at runs)
+                    (kernel.knows (to_discard is_aligned omega))
+                    λ _ waiting result. on_result supplied.follows build kernel result _ waiting
+                        λ _ _ _ _ _ rest.
+                      asks supplied.follows kernel _ rest (kernel.knows (to_unmap is_aligned omega))
+                        λ _. gives_unit [ in_word, in_word ]))
+              λ skips.
+                inl (
+                  unmaps_once p (suc fewer) (is_at, passed) (is_aligned, omega) (
+                    starts code is_entry (
+                      skips_discard site frame kernel.Calls unmapping (skips_by kernel skips)
+                        (omega only (has_size, large)))))
+      ]
+
+  -- The code leaves 8192 bytes below 2^47 free. MIR needs a page and 4096 bytes, so this is enough only
+  -- for pages of 4096. A target with larger ones may not ask for it.
+  pub does_remap :
+      HasFragment linked
+          (linked.address (Symbols.Runtime Runtime.RemapPages))
+          (RemapCodeBy supplied.kernel.Calls)
+      → (supplied.kernel.asks 25 ≡ true → page_size ≡ 4096)
+      → (p : Pointer) (size new_size : ℕ)
+      → let arguments = [ ptr p, int u64 (pos size), int u64 (pos new_size) ] in
+        IsCalledAs Routine.remap_pages arguments
+        → DoesRemap build region known Routine.remap_pages arguments start p size new_size
+  does_remap code has_small_pages p size new_size (is_at, passed) =
+      let kernel = supplied.kernel in
+      let site = site_of build.host.image supplied.has_code code in
+      let frame = has_frame passed refl in
+      let is_entry = sym (supplied.entry Routine.remap_pages refl) ∙ is_at in
+      by_answer (asks_to_remap first)
+        (λ asks_it.
+          by_answer (kernel.asks 25)
+            (λ asked.
+              let has_start = (has_pointer Rdi passed.has_arguments.0).0 in
+              let has_size = has_u64 Rsi passed.has_arguments.1.0 in
+              let has_new = has_u64 Rdx passed.has_arguments.1.1.0 in
+              let is_small = has_small_pages asked in
+              let is_inside : first.register Rsp < end_of region.stack =
+                omega only passed.has_result_place.is_above.1 in
+              let grows : 0 < size × size ≤ new_size × new_size + 8192 ≤ 2 ^ 47 =
+                grind_qf only (asks_it, has_size, has_new) in
+              let runs =
+                starts code is_entry
+                  (runs_remap site frame kernel.Calls (asks_by kernel asked) asks_it) in
+              inr ((grows.0, grows.1),
+                grind_qf only (asks_it, has_start, has_new, is_inside, is_small),
+                begins_with _ (rw (has_start, has_size, has_new) at runs)
+                  (kernel.knows (to_remap grows))
+                  λ _. gives_pages [ in_word, in_word, in_word ]))
+            λ skips.
+              gives_null (
+                starts code is_entry
+                  (drops_remap site frame kernel.Calls (skips_by kernel skips) asks_it)))
+        λ skips.
+          gives_null (starts code is_entry (skips_remap site frame kernel.Calls skips))
+    where
+      gives_null :
+          Returning build.host.image scratch first (λ it. it ≡ 0)
+            (chip.program_counter start.registers)
+            first
+          → DoesRemap build region known Routine.remap_pages
+              [ ptr p, int u64 (pos size), int u64 (pos new_size) ]
+              start p size new_size
+      gives_null runs = inl (
+          gets supplied.follows _ runs
+            (λ _ last back _ shows after _. record {
+              has_result = rw shows.register (
+                  write_pointer (Described after) after.memory _ supplied.is_for_target null
+                    (last.register Rax) omega tt back.has_result);
+              is_back = rw (shows.register, shows.is_at) back.is_back;
+              keeps_registers = rw shows.register back.keeps_registers;
+            })
+            start.registers (shows_itself supplied.follows start))

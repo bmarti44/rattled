@@ -1,0 +1,279 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine may use what its call allows as an answer. This holds for
+-- any target, which says itself what it reads in the list.
+
+-- The routine for a report builds a list of one buffer on its stack, and passes that to its kernel.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Lemmas.Bytes use load-stored, load_cong
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Site, finds, plainly, stores, ◌◁◌
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, load, set_register, stored
+from Rattle.assembler.specs.Running use processor_of
+from Rattle.assembler.types use R10, R8, R9, Rax, Rdi, Rdx, Rsi, Rsp
+from Rattle.object.types use symbol-Symbol as Symbol
+from Rattle.runtime.specs.Routines use ReportCodeBy
+from Rattle.runtime_routines.specs.Kernel use report_of, report_words
+from Rattle.runtime_routines.specs.Lemmas.Asking use asks, on_result
+from Rattle.runtime_routines.specs.Lemmas.Bridge use shows_itself, stored_byte
+from Rattle.runtime_routines.specs.Lemmas.Operands use
+    AreHeld, bind_found, gives_word, has_whole_frame, held, holds_operands, one_more_shared
+from Rattle.runtime_routines.specs.Lemmas.Requests use
+    CallForm, GetsToCall, Goal, HasFrame, IsRequest, Returning, SameOn, asks_by, by_answer,
+    in_frame, other_word, requests_with, resume, returns_last, same_word, site_of, task_of
+from Rattle.runtime_routines.specs.Supplied use Supplied
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
+from RattleCallTable.Linux.External.Signature use Param
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes, Range, in_range, range
+from RattleLanguage.Syntax use u64
+from RattleLanguage.Value use Pointer, Value, int, ptr
+from RattleLinux.SystemCalls use report
+from RattleLinux.Translation use Kind, add_operands, add_or_skip, kind_of, no_load, room_size, wide
+from RattleMemory.Memory use Memory
+from RattleThreads.Build use Build, IsRegion, Region
+from RattleThreads.Kernel use in_ranges
+from RattleThreads.Stubs use AllShared, DoesCall, HasBuilt, Knowledge, transfer_of, with_built
+from native.Bool use eqb, ltb
+from native.List use take
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev report_list : Core → Range
+report_list start = range (start.register Rsp - 16) 16
+
+abbrev with_report_list : Core → (address : ℕ) → ℕ
+with_report_list start =
+    stored 8 (start.register Rsp - 8) (start.register Rsi)
+      (stored 8 (start.register Rsp - 16) (start.register Rdi) start.bytes)
+
+-- ## The code
+
+abbrev asking : Core → Core
+asking start = set_register Rax 328 (
+    set_register R9 0 (
+      set_register R8 0 (
+        set_register R10 (2 ^ 64 - 1) (
+          set_register Rdx 1
+            (set_register Rsi (start.register Rsp - 16) (set_register Rdi 2 start))))))
+
+mod _ (site : Site) {scratch : ℕ → Bool} {start : Core} (frame : HasFrame scratch start)
+    (Own : (number : ℕ) → Fragment) {IsCall : CallForm}
+    (reports : GetsToCall site.image IsCall 328 (Own 328)) where
+  abbrev AfterReport : (result : ℕ) → Goal
+  AfterReport result pc s =
+      SameOn scratch (with_report_list start) s.bytes
+      × Returning site.image scratch start (λ it. it ≡ result) pc s
+
+  runs_report :
+      Performs
+        (task_of site scratch (
+          IsRequest IsCall scratch (report_words (start.register Rsp - 16)) AfterReport))
+        (ReportCodeBy Own) start
+  runs_report =
+      let top = start.register Rsp in
+      stores (top - 16) (omega only frame.is_low) (in_frame frame _ omega)
+      ◁ stores (top - 8) (omega only frame.is_low) (in_frame frame _ omega)
+      ◁ plainly
+      ◁ finds (top - 16) (omega only frame.is_low)
+      ◁ plainly
+      ◁ plainly
+      ◁ plainly
+      ◁ plainly
+      ◁ requests_with reports refl λ result other _ same _ _ code. (same,
+          (returns_last {site = site} {s = resume result other (asking start)}
+              {Result = λ it. it ≡ result} frame (refl, refl,
+                same_word (with_report_list start) other.bytes same (in_frame frame top omega)
+                  ∙ other_word top (top - 8) _ _ (omega only frame.is_low)
+                  ∙ other_word top (top - 16) _ _ (omega only frame.is_low))
+              refl).from
+            code)
+
+list_is_scratch : {scratch : ℕ → Bool} {start : Core}
+    → HasFrame scratch start
+    → (address : ℕ) → in_ranges [ report_list start ] address ≡ true
+    → scratch address ≡ true
+list_is_scratch frame address inside =
+    frame.is_scratch address (grind_qf only inside) (grind_qf only (inside, frame.is_low.0))
+
+-- ## What the kernel finds
+
+stored_is_byte : (count start word : ℕ) (bytes : ℕ → ℕ) (address : ℕ)
+    → in_range (range start count) address ≡ true
+    → stored count start word bytes address < 256
+unfolding stored
+stored_is_byte zero _ _ _ _ inside = absurd (grind_qf only inside)
+stored_is_byte (suc count) start word bytes address inside =
+    grind_qf only (inside, stored_is_byte count (start + 1) (word / 256) bytes address)
+
+mod _ (start : Core) (bytes : ℕ → ℕ) (is_low : 16 ≤ start.register Rsp)
+    (same : HasBuilt [ report_list start ] (with_report_list start) bytes) where
+  abbrev top : ℕ
+  top = start.register Rsp
+
+  abbrev with_text : ℕ → ℕ
+  with_text = stored 8 (top - 16) (start.register Rdi) start.bytes
+
+  is_list : (address : ℕ) → top - 16 ≤ address → address < top - 16 + 16
+      → bytes address ≡ with_report_list start address
+  is_list address above below = same address (grind_qf only (above, below))
+
+  list_has_bytes :
+      (address : ℕ) → top - 16 ≤ address → address < top - 16 + 16 → bytes address < 256
+  list_has_bytes address above below =
+      grind_qf only (is_list address above below, is_low, above, below,
+        stored_is_byte 8 (top - 8) (start.register Rsi) with_text address,
+        stored_byte 8 (top - 8) (start.register Rsi) with_text address,
+        stored_is_byte 8 (top - 16) (start.register Rdi) start.bytes address)
+
+  has_list :
+      start.register Rdi < 2 ^ 64 × start.register Rsi < 2 ^ 64
+      → (load 8 (top - 16) bytes ≡ start.register Rdi)
+        × (load 8 (top - 16 + 8) bytes ≡ start.register Rsi)
+  has_list are_words =
+      let is_next : top - 16 + 8 ≡ top - 8 = omega only is_low in
+      let reads = λ (at : ℕ) (inside : top - 16 ≤ at × at + 8 ≤ top - 16 + 16).
+        load_cong 8 at at (with_report_list start) bytes λ i below.
+          ap (◌% 256) (is_list (at + i) (omega only inside) (omega only (inside, below))) in
+      (reads (top - 16) omega
+          ∙ other_word (top - 16) (top - 8) _ _ (omega only is_low)
+          ∙ load-stored 8 (top - 16) (start.register Rdi) start.bytes
+          ∙ omega only are_words,
+        ap (λ at. load 8 at bytes) is_next
+          ∙ reads (top - 8) (omega only is_low)
+          ∙ load-stored 8 (top - 8) (start.register Rsi) with_text
+          ∙ omega only are_words)
+
+abbrev text_footprint : Pointer → (size : ℕ) → Footprint
+text_footprint text size = record {
+  arguments = [ size ];
+  sent = [ record { start = text; size = size * 1 } ];
+  filled = [];
+}
+
+abbrev text_kind : Kind
+text_kind = kind_of room_size (Param.inCounted 1)
+
+abbrev no_footprint : Footprint
+no_footprint = record { arguments = []; sent = []; filled = [] }
+
+has_size : (first : Value) (rest : List Value) (before after : Footprint)
+    → add_operands (first ∷ rest) 2 [ wide ] rest before ≡ some after
+    → (size : ℕ) × (rest ≡ [ int u64 (pos size) ])
+has_size _ [ int u64 (pos size) ] _ _ _ = (size, refl)
+has_size _ _ _ _ never = absurd (grind_qf only never)
+
+mod _ (start : Core) (memory : Memory) (word : ℕ → ℕ) (header list : Bytes) (footprint : Footprint)
+    (are_passed : (word 0 ≡ start.register Rdi) × (word 1 ≡ start.register Rsi)) where
+  -- The registers have a message that a report may have, and the list names the transfer.
+  abbrev NamesReport : Footprint → Type 0
+  NamesReport it =
+      AllShared memory it.sent
+      × AllShared memory it.filled
+      × ((0 < start.register Rsi) ⊎ (start.register Rdi ≡ 1))
+      × (report_of (start.register Rsp - 16) (start.register Rdi) (start.register Rsi)
+          ≡ with_built [ report_list start ] (no_load, no_load) (transfer_of "report" it))
+
+  abbrev IsReportNamed : List Value → Type 0
+  IsReportNamed operands =
+      AreHeld operands memory word
+      → report.footprint header list operands ≡ some footprint
+      → NamesReport footprint
+
+  text_is_named : (text : Pointer) (size : ℕ) (test : Bool)
+      → ltb 0 (size * 1) || eqb text.address 1 ≡ test
+      → IsReportNamed [ ptr text, int u64 (pos size) ]
+  text_is_named _ _ false fails _ found = absurd (none-ne-some footprint (rw fails at found))
+  text_is_named text size true passes holds found =
+      let (is_text, is_shared) = holds 0 (ptr text) omega refl in
+      let is_size = holds 1 (int u64 (pos size)) omega refl in
+      let has_text = sym are_passed.0 ∙ is_text in
+      let has_size = sym are_passed.1 ∙ is_size in
+      let times_one : size * 1 ≡ size = omega only in
+      let may_list : (0 < size) ⊎ (text.address ≡ 1) =
+        by_answer (ltb 0 size) (λ some_bytes. inl (grind_qf only some_bytes))
+          λ no_bytes. inr (grind_qf only (passes, no_bytes, times_one)) in
+      subst NamesReport (some-injective (text_footprint text size) footprint (rw passes at found))
+        (one_more_shared memory _ [] is_shared λ _ _ never. cc only never,
+          λ _ _ never. cc only never,
+          rw (has_text, has_size) may_list,
+          rw (has_text, has_size, times_one) refl)
+
+  report_is_named : (operands : List Value) → IsReportNamed operands
+  report_is_named (ptr text ∷ rest) holds found =
+      let (whole, is_whole, _) =
+        bind_found
+          (add_operands (ptr text ∷ rest) 2 [ text_kind, wide ] (ptr text ∷ rest) no_footprint) _
+          found in
+      let (before, _, later) =
+        bind_found (add_or_skip (ptr text ∷ rest) text_kind (ptr text) no_footprint) _ is_whole in
+      let (size, is_last) = has_size (ptr text) rest before whole later in
+      subst⁻¹ (λ it. IsReportNamed (ptr text ∷ it)) is_last (text_is_named text size _ refl) holds
+        found
+  report_is_named _ _ never = absurd (none-ne-some footprint never)
+
+-- ## The routine
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (region : Region) (known : Knowledge build)
+    (start : Cpu chip.Registers) (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      IsCalledAs, first, starts
+
+  pub does_report : {symbol : Symbol}
+      → symbol_in interface (Routine.system_call "report") ≡ some symbol
+      → HasFragment linked (linked.address symbol) (ReportCodeBy supplied.kernel.Calls)
+      → (operands values : List Value)
+      → take 6 values ≡ take 6 operands
+      → IsCalledAs (Routine.system_call "report") values
+      → DoesCall build region known (Routine.system_call "report") values start "report" operands
+          report
+  does_report is_symbol code operands values same called =
+      let kernel = supplied.kernel in
+      let frame = has_whole_frame supplied region known start is_region "report" values called in
+      let are_words = supplied.follows.are_words start.registers in
+      let list = first.register Rsp - 16 in
+      let runs =
+        starts code (sym (supplied.entry _ is_symbol) ∙ called.0) (
+          runs_report (site_of build.host.image supplied.has_code code) frame kernel.Calls
+            (asks_by kernel kernel.always_asks.3)) in
+      (λ _ never. cc only never,
+        λ header _ _. (λ _ never. cc only never,
+          λ listed footprint _ found.
+            let (are_sent, are_filled, may_list, is_transfer) =
+              report_is_named first known.memory (held supplied region known start is_region) header
+                listed footprint (refl, refl) operands
+                (holds_operands supplied region known start is_region "report" operands values same
+                  called) found in
+            let (find, means, finds) =
+              kernel.reports list (first.register Rdi) (first.register Rsi)
+                (omega only frame.is_low) may_list in
+            inr (refl, are_sent, are_filled, none, λ _ never. cc only never, [ report_list first ],
+              with_report_list first,
+              λ address inside. (list_is_scratch frame address inside, refl), find,
+              λ bytes built _ _ _.
+                finds bytes (list_has_bytes first bytes frame.is_low.0 built)
+                  (has_list first bytes frame.is_low.0 built (are_words Rdi, are_words Rsi))
+                ∙ ap some is_transfer,
+              asks supplied.follows kernel _ runs means
+                (λ _ waiting.
+                  (λ address inside.
+                      ap (λ bytes. bytes address) waiting.same_bytes
+                      ∙ (waiting.request.after 0 waiting.s omega λ _ _. refl).0 address
+                          (list_is_scratch frame address inside),
+                    tt,
+                    λ result may.
+                      on_result supplied.follows build kernel result _ waiting
+                          λ word pc s is_small is_result next.
+                        gives_word supplied region known start is_region "report" values result word
+                          pc s may.0 is_small is_result next.1))
+                start.registers (shows_itself supplied.follows start))))
