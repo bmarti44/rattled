@@ -1,0 +1,4 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program that ARM64 Linux has loaded, as the shared proofs about the runtime take it.

@@ -1,0 +1,150 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A program of ours on ARM64 Linux, as the proofs that know of no system take it:** the image from `IsLoaded`, and the
+-- arguments and the environment where Linux put them. Nothing is copied, so memory is that of the first instruction.
+--
+-- `main`'s stack is what the start claims below SP, and it ends at SP, since the start never moves that. The vDSO isn't in
+-- it, since no compiled function may use it.
+
+from LinuxProcess.Loading use Launch, Starts
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.arm64_linux_loaded.specs.Lemmas.Held use list_held, texts_held
+from Rattle.arm64_linux_loaded.specs.Lemmas.Strings use bounds_are, lists_at, strings_end
+from Rattle.arm64_linux_loads.specs.Program use IsLoaded, IsStackLowEnough, LinuxHas
+from Rattle.arm64_loading.specs.Lemmas.Lists use index_of
+from Rattle.arm64_loading.specs.Started use CanStart
+from Rattle.link.specs.Link use definitions_of
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.types use LocalsEnd, Marker
+from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach, addresses_count, addresses_from
+from Rattle.runtime_routines.specs.Lemmas.Inputs use in_a_row, list_length
+from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
+from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use range
+from RattleLinuxInputs.Inputs use Inputs, input_bytes, terminated
+use RattleTables.Table as Tables
+from native.List use length
+from std.List use List, [], ◌++◌
+from std.Path use refl, subst, ◌≡◌
+
+pub record LinuxProgram : Type 0 where
+  pub objects : List Object
+  pub file : List ℕ
+  pub launch : Launch
+  pub process : Process
+  pub starts : Starts file launch process
+  pub loaded : IsLoaded objects process starts.base starts.end
+  pub is_low : IsStackLowEnough starts.stack_top
+  pub can_start : CanStart objects
+  pub input_bounds : (it : Definition) × IsIn (definitions_of objects) it × IsInputBounds it
+  pub instances : Instances
+
+pub listed : {X : Type 0} (x : X) (all : List X) → Tables.IsIn x all → IsIn all x
+listed x all inside =
+    let at = index_of x all inside in
+    record { index = at.index; is_index = at.is_index; is_at = at.is_at }
+
+mod _ (own : LinuxProgram) where
+  abbrev inputs_of : Inputs
+  inputs_of = record { arguments = own.launch.arguments; environment = own.launch.environment }
+
+  pub strings_are_held : HoldsEach 1 own.process.bytes (input_bytes inputs_of) own.starts.inputs.strings
+  strings_are_held =
+      let inputs = own.starts.inputs in
+      let ram = own.process.bytes in
+      let are_bytes = own.starts.holds_bytes in
+      let middle : inputs.environment_strings
+            ≡ inputs.strings + length (terminated own.launch.arguments) * 1 =
+        omega only (strings_end inputs.arguments) in
+      in_a_row 1 ram (terminated own.launch.arguments) (terminated own.launch.environment) inputs.strings
+        (texts_held ram are_bytes inputs.arguments)
+        (subst (HoldsEach 1 ram (terminated own.launch.environment)) middle
+          (texts_held ram are_bytes inputs.environment))
+
+  pub lists_are_held :
+      let middle = own.starts.inputs.strings + length (terminated own.launch.arguments) in
+      HoldsEach 8 own.process.bytes
+        (addresses_from own.starts.inputs.strings own.launch.arguments
+          ++ (addresses_from middle own.launch.environment ++ []))
+        (lists_at own.starts)
+  lists_are_held =
+      let inputs = own.starts.inputs in
+      let ram = own.process.bytes in
+      let are_bytes = own.starts.holds_bytes in
+      let arguments = own.launch.arguments in
+      let environment = own.launch.environment in
+      let second = lists_at own.starts + 8 * (length arguments + 1) in
+      let first_list = addresses_from inputs.strings arguments in
+      let later : HoldsEach 8 ram (addresses_from inputs.environment_strings environment ++ []) second =
+        in_a_row 8 ram (addresses_from inputs.environment_strings environment) [] second
+          (list_held ram are_bytes inputs.environment) tt in
+      let middle : inputs.environment_strings ≡ inputs.strings + length (terminated arguments) =
+        omega only (strings_end inputs.arguments) in
+      let there : second ≡ lists_at own.starts + length first_list * 8 =
+        omega only (addresses_count inputs.strings 0 arguments, list_length 0 arguments) in
+      in_a_row 8 ram first_list
+        (addresses_from (inputs.strings + length (terminated arguments)) environment ++ []) (lists_at own.starts)
+        (list_held ram are_bytes inputs.arguments)
+        (subst
+          (HoldsEach 8 ram (addresses_from (inputs.strings + length (terminated arguments)) environment ++ [])) there
+          (subst (λ from. HoldsEach 8 ram (addresses_from from environment ++ []) second) middle later))
+
+  -- The file ends at or below SP.
+  pub stack_is_beyond :
+      own.loaded.image.base + own.loaded.image.offset (Marker LocalsEnd) ≤ own.process.registers.sp
+  stack_is_beyond = omega only (own.loaded.is_whole, own.starts.stack_is_above, own.starts.has_stack)
+
+  -- It computes, so that whoever takes it sees the image's places.
+  abbrev pub mapped_of : Mapped
+  mapped_of =
+      let starts = own.starts in
+      let inputs = starts.inputs in
+      let image = own.loaded.image in
+      let sp = own.process.registers.sp in
+      let bounds = bounds_are starts in
+      let moved =
+        with_strings_at own.can_start.can_link image (inputs.strings - image.base) (lists_at starts - image.base) in
+      let ends = moved.4 (Marker LocalsEnd) refl in
+      record {
+        objects = own.objects;
+        ram = own.process.bytes;
+        are_bytes = starts.holds_bytes;
+        has = LinuxHas own.process;
+        starts_at = λ address. own.process.registers.pc ≡ address;
+        program = moved.0;
+        holds = λ has i inside. (has i inside).0;
+        inputs = inputs_of;
+        first_stack = range sp (starts.stack_top - sp);
+        lists_at = lists_at starts;
+        strings_at = inputs.strings;
+        has_strings = omega only (moved.1, moved.2);
+        has_lists = omega only (moved.1, moved.3);
+        stack_is_above = omega only (moved.1, ends, stack_is_beyond);
+        stack_is_low = omega only (own.is_low, starts.has_stack);
+        inputs_fit =
+            omega only (starts.stack_aligned, starts.has_stack, inputs.lists_end, inputs.path_ends, bounds);
+        holds_strings = strings_are_held;
+        holds_lists = lists_are_held;
+        -- It is `argc`.
+        also_written = range sp 1;
+        written_is_above = omega only (moved.1, ends, stack_is_beyond);
+        written_is_below = omega only;
+        other = range 0 0;
+        other_is_low = λ _ inside. grind_qf only inside;
+        can_link = own.can_start.can_link;
+        pointers_fit = λ k d is_item i pointer is_pointer.
+            omega only
+              ((own.can_start.can_link.can_lay_out.are_placeable k d is_item).0.1 i pointer is_pointer);
+        tables = own.can_start.tables;
+        settings = own.can_start.settings;
+        has_settings =
+            (listed own.can_start.settings (definitions_of own.objects) own.can_start.has_settings.0,
+              (own.can_start.has_settings.1, own.can_start.has_settings.2));
+        input_bounds = own.input_bounds;
+        instances = own.instances;
+      }

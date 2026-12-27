@@ -1,0 +1,181 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the start's loops find on the first stack:** the arguments, the environment and the path, where Linux put them.
+-- `Starts` has them as Linux does it, and `HasStrings` as the loops read them.
+
+from LinuxProcess.Loading use HoldsString, HoldsStrings, Launch, Starts
+from LinuxProcess.Process use Process
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_linux_loads.specs.Program use IsStackLowEnough
+from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
+from Rattle.assembler.specs.Follows use AllPass
+from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Machine use load
+from Rattle.linux_routines.specs.Lemmas.FirstStack use EndsAt, HasStrings, HasText, Rises
+from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds, bounds_from
+from Rattle.runtime_routines.specs.Lemmas.Inputs use bounds_are_placed, list_length
+from RattleLanguage.Bytes use range
+from RattleLinuxInputs.Inputs use is_string, terminated
+use X86.Std.List as Model
+from native.List use get_or, length, length-append
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The loops count with the x86 model's `length`.
+same_length : (text : List ℕ) → Model.length text ≡ length text
+same_length [] = refl
+same_length (_ ∷ rest) = ap suc (same_length rest)
+
+-- The strings follow each other without a gap.
+pub strings_end : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
+    → HoldsStrings bytes to at from strings
+    → from + length (terminated strings) ≡ to
+strings_end (HoldsStrings.ends _) = omega
+strings_end (HoldsStrings.next {string} {rest} _ _ more) =
+    omega only (strings_end more, length-append string (0 ∷ terminated rest))
+
+points_there : {bytes : ℕ → ℕ} {to at from : ℕ} {strings : List (List ℕ)}
+    → HoldsStrings bytes to at from strings
+    → 0 < length strings
+    → load 8 at bytes ≡ from
+points_there (HoldsStrings.ends _) never = absurd (omega only never)
+points_there {bytes} {at} (HoldsStrings.next points _ _) _ = sym (same_load 8 at bytes) ∙ points
+
+load_one : (address : ℕ) (bytes : ℕ → ℕ) → load 1 address bytes ≡ bytes address % 256
+unfolding load
+load_one _ _ = omega
+
+-- The loops may read from `low` up to `limit`.
+mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) (low limit : ℕ) (is_low : IsUserAddress limit)
+    (may_read : (address : ℕ) → low ≤ address → address < limit → readable address ≡ true) where
+  passes : (start size : ℕ) → low ≤ start → start + size ≤ limit → AllPass readable (range start size)
+  passes start size above fits = record {
+    each = λ address after before. may_read address (omega only (above, after)) (omega only (before, fits));
+    is_low = omega only (fits, is_low);
+  }
+
+  has_text : (start : ℕ) (text : List ℕ)
+      → low ≤ start
+      → start + length text + 1 ≤ limit
+      → HoldsString ram start text
+      → HasText readable ram start text
+  has_text start [] above fits holds =
+      let is_end : ram start ≡ 0 = ap ram (omega only) ∙ holds.2 in
+      (passes start 1 above (omega only fits), load_one start ram ∙ omega only is_end)
+  has_text start (code ∷ rest) above fits holds =
+      let own : ram start ≡ code = ap ram (omega only) ∙ holds.1 0 (omega only) in
+      let is_code : (0 < code) × (code < 256) = grind_qf only holds.0 in
+      let others : is_string rest ≡ true = grind_qf only holds.0 in
+      let later : (i : ℕ) → i < length rest → ram (start + 1 + i) ≡ get_or rest i 0 =
+        λ i inside.
+          let onward : start + 1 + i ≡ start + suc i = omega only in
+          ap ram onward ∙ holds.1 (suc i) (omega only inside) in
+      let last : start + 1 + length rest ≡ start + suc (length rest) = omega only in
+      (passes start 1 above (omega only fits), load_one start ram ∙ omega only (own, is_code),
+        λ never. omega only (never, is_code),
+        has_text (start + 1) rest (omega only above) (omega only fits) (others, later, ap ram last ∙ holds.2))
+
+  ends_at : {start end : ℕ} {text : List ℕ}
+      → low ≤ start
+      → start + length text + 1 ≡ end
+      → end ≤ limit
+      → HoldsString ram start text
+      → EndsAt readable ram start end
+  ends_at {start} {text} above is_end fits holds =
+      (text, has_text start text above (omega only (is_end, fits)) holds, omega only (is_end, same_length text))
+
+  rises : {to at from : ℕ} {strings : List (List ℕ)} (best : ℕ)
+      → HoldsStrings ram to at from strings
+      → (low ≤ at) × (at + 8 * (length strings + 1) ≤ limit)
+      → (low ≤ from) × (to ≤ limit)
+      → best < from
+      → (strings ≡ [] → EndsAt readable ram best from)
+      → (highest : ℕ) × Rises readable ram (length strings) at best highest × EndsAt readable ram highest to
+  rises {at} best (HoldsStrings.ends is_null) lists _ _ before =
+      (best, (passes at 8 lists.0 (omega only lists), sym (same_load 8 at ram) ∙ is_null, refl), before refl)
+  rises {to} {at} {from} best (HoldsStrings.next {string} {rest} points holds more) lists texts is_above _ =
+      let points_to : load 8 at ram ≡ from = sym (same_load 8 at ram) ∙ points in
+      let text : EndsAt readable ram from (from + length string + 1) =
+        ends_at texts.0 refl (omega only (strings_end more, texts)) holds in
+      let (highest, later, last) =
+        rises from more (omega only lists) (omega only texts) (omega only) (λ _. text) in
+      (highest,
+        (passes at 8 lists.0 (omega only lists), omega only (points_to, is_above),
+          subst⁻¹ (λ found. Rises readable ram (length rest) (at + 8) found highest) points_to later),
+        last)
+
+mod _ {file : List ℕ} {launch : Launch} {p : Process} (starts : Starts file launch p) where
+  abbrev pub lists_at : ℕ
+  lists_at = p.registers.sp + 8
+
+  abbrev pub bounds_of : Bounds
+  bounds_of = bounds_from starts.inputs.strings lists_at launch.arguments launch.environment
+
+  -- Past the zero that ends the path.
+  abbrev pub path_end : ℕ
+  path_end = starts.inputs.path + length launch.path + 1
+
+  pub bounds_are :
+      (bounds_of.start ≡ starts.inputs.strings)
+      × (bounds_of.middle ≡ starts.inputs.environment_strings)
+      × (bounds_of.end ≡ starts.inputs.path)
+      × (bounds_of.argv ≡ lists_at)
+      × (bounds_of.envp ≡ lists_at + 8 * (length launch.arguments + 1))
+      × (bounds_of.after_envp
+          ≡ lists_at + 8 * (length launch.arguments + 1) + 8 * (length launch.environment + 1))
+  bounds_are =
+      let inputs = starts.inputs in
+      let placed = bounds_are_placed inputs.strings lists_at launch.arguments launch.environment in
+      let middle = strings_end inputs.arguments in
+      let end = strings_end inputs.environment in
+      (omega only, omega only middle, omega only (placed, middle, end), omega only,
+        omega only (list_length 0 launch.arguments), omega only placed)
+
+  pub inputs_are_low : IsStackLowEnough starts.stack_top → IsUserAddress path_end
+  inputs_are_low low = omega only (low, starts.inputs.path_ends)
+
+  pub has_strings : IsStackLowEnough starts.stack_top
+      → (readable : ℕ → Bool)
+      → ((address : ℕ) → p.registers.sp ≤ address → address < starts.stack_top → readable address ≡ true)
+      → HasStrings readable p.bytes p.registers.sp bounds_of path_end
+  has_strings low readable may_read =
+      let inputs = starts.inputs in
+      let sp = p.registers.sp in
+      let ram = p.bytes in
+      let arguments = length launch.arguments in
+      let variables = length launch.environment in
+      let within : (address : ℕ) → sp ≤ address → address < path_end → readable address ≡ true =
+        λ address above below. may_read address above (omega only (below, inputs.path_ends)) in
+      let middle = strings_end inputs.arguments in
+      let end = strings_end inputs.environment in
+      let (last_argument, has_arguments, first_ends) =
+        rises readable ram sp path_end (inputs_are_low low) within 0 inputs.arguments
+          (omega only (inputs.lists_end, middle, end))
+          (omega only (inputs.lists_end, middle, end)) (omega only inputs.lists_end)
+          (λ never. absurd (omega only (ap length never, inputs.has_name))) in
+      let (last, has_variables, last_ends) =
+        rises readable ram sp path_end (inputs_are_low low) within last_argument inputs.environment
+          (omega only (inputs.lists_end, middle, end))
+          (omega only (inputs.lists_end, middle, end)) (omega only first_ends.2) (λ _. first_ends) in
+      let list : lists_at + 8 * (arguments + 1) ≡ sp + 8 + 8 * arguments + 8 = omega only in
+      record {
+        arguments = arguments;
+        variables = variables;
+        last_argument = last_argument;
+        last = last;
+        has_first =
+            (passes readable ram sp path_end (inputs_are_low low) within (sp + 8) 8 (omega only)
+                (omega only (inputs.lists_end, middle, end)),
+              omega only (points_there inputs.arguments inputs.has_name));
+        has_arguments = has_arguments;
+        has_last_argument = subst⁻¹ (EndsAt readable ram last_argument) bounds_are.1 first_ends;
+        has_variables = subst (λ at. Rises readable ram variables at last_argument last) list has_variables;
+        has_last = subst⁻¹ (EndsAt readable ram last) bounds_are.2 last_ends;
+        has_path =
+            subst⁻¹ (λ at. EndsAt readable ram at path_end) bounds_are.2
+              (ends_at readable ram sp path_end (inputs_are_low low) within
+                (omega only (inputs.lists_end, middle, end)) refl (omega only) inputs.is_path);
+        has_lists = omega only bounds_are;
+      }

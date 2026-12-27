@@ -120,6 +120,11 @@ pub record IsLoaded (objects : List Object) (p : Process) (base end : ℕ) : Typ
 abbrev pub IsLowEnough : (end : ℕ) → Type 0
 IsLowEnough end = end + page_size ≤ 2 ^ 47
 
+-- The same for the stack, **as temporary, and as false on ordinary kernels.** The shared `Mapped` and each address of the
+-- assembler's proofs ask for it. Once they say `user_end`, `Starts.has_stack` and `HoldsInputs.path_ends` are the proof.
+abbrev pub IsStackLowEnough : (stack_top : ℕ) → Type 0
+IsStackLowEnough stack_top = stack_top + page_size ≤ 2 ^ 47
+
 -- **ARM64 Linux loads this file as these objects:** the model of Linux takes the file, and whatever process it starts of
 -- it has the program as `IsLoaded` says. It rests on `Starts`, which is what we trust Linux to do.
 abbrev pub LoadsAs : List Object → (file : List ℕ) → Type 0

@@ -1,0 +1,47 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments and the environment, number by number, where Linux put them.
+
+from LinuxProcess.Loading use HoldsStrings
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
+from Rattle.assembler.specs.Machine use load
+from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach, addresses_from
+from Rattle.runtime_routines.specs.Lemmas.Inputs use bytes_held, in_a_row, words_held
+from RattleLinuxInputs.Inputs use terminated
+from native.List use get_or, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (ram : ℕ → ℕ) (are_bytes : (address : ℕ) → ram address < 256) where
+  one_zero : (at : ℕ) → ram at ≡ 0 → (i : ℕ) → i < 1 → ram (at + i) ≡ get_or [ 0 ] i 0
+  one_zero at is_zero zero _ = let here : at + 0 ≡ at = omega only in ap ram here ∙ is_zero
+  one_zero _ _ (suc _) inside = absurd (omega only inside)
+
+  one_word : (at word : ℕ) → load 8 at ram ≡ word → (i : ℕ) → i < 1 → load 8 (at + 8 * i) ram ≡ get_or [ word ] i 0
+  one_word at _ is_word zero _ =
+      let here : at + 8 * 0 ≡ at = omega only in ap (λ place. load 8 place ram) here ∙ is_word
+  one_word _ _ _ (suc _) inside = absurd (omega only inside)
+
+  pub texts_held : {to at from : ℕ} {strings : List (List ℕ)}
+      → HoldsStrings ram to at from strings
+      → HoldsEach 1 ram (terminated strings) from
+  texts_held (HoldsStrings.ends _) = tt
+  texts_held {from} (HoldsStrings.next {string} {rest} _ holds more) =
+      let past = from + length string * 1 in
+      let is_past : from + length string ≡ past = omega only in
+      in_a_row 1 ram string (0 ∷ terminated rest) from (bytes_held ram are_bytes string from holds.1)
+        (in_a_row 1 ram [ 0 ] (terminated rest) past
+          (bytes_held ram are_bytes [ 0 ] past (one_zero past (ap ram (sym is_past) ∙ holds.2)))
+          (subst (HoldsEach 1 ram (terminated rest)) (omega only) (texts_held more)))
+
+  pub list_held : {to at from : ℕ} {strings : List (List ℕ)}
+      → HoldsStrings ram to at from strings
+      → HoldsEach 8 ram (addresses_from from strings) at
+  list_held {at} (HoldsStrings.ends is_null) =
+      words_held ram are_bytes [ 0 ] at (one_word at 0 (sym (same_load 8 at ram) ∙ is_null))
+  list_held {at} {from} (HoldsStrings.next {string} {rest} points _ more) =
+      in_a_row 8 ram [ from ] (addresses_from (from + length string + 1) rest) at
+        (words_held ram are_bytes [ from ] at (one_word at from (sym (same_load 8 at ram) ∙ points)))
+        (subst (HoldsEach 8 ram (addresses_from (from + length string + 1) rest)) (omega only) (list_held more))
