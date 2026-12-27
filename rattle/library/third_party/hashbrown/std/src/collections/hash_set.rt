@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone checks its keys, the hash depends on the builder, and the default
-// builder has a seed that differs from run to run.
+// Changed by the Rattled project: a clone checks its keys, the hash depends on the builder, the default builder has a
+// seed that differs from run to run, and what walks the keys says that none comes twice.
 
 //! A set that finds a key by its hash. It is a map with no values.
 
@@ -131,6 +131,9 @@ impl<K: Hash, S: BuildHasher> HashSet<K, S> {
     pub fn iter(&self) -> Iter<'_, K>
         ensures keys { result ≡ specs.counted.firsts (specs.hashed.entries self.now) }
         ensures fits { length result < 2 ^ 64 }
+        ensures is_set {
+            specs.hashed.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.now
+        }
     {
         self.map.keys()
     }
@@ -414,7 +417,11 @@ impl<K: Hash, S: BuildHasher + Drop> IntoIterator for HashSet<K, S> {
     type Item = K;
     type IntoIter = IntoIter<K>;
 
-    ghost into_iter_gives = { λ set made. (made ≡ specs.hashed.entries set) × length made < 2 ^ 64 };
+    ghost into_iter_gives = {
+        λ set made.
+            (made ≡ specs.hashed.entries set) × length made < 2 ^ 64
+            × specs.hashed.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) set
+    };
 
     fn into_iter(self) -> IntoIter<K> {
         let HashSet { map } = self;
@@ -427,7 +434,9 @@ impl<'a, K: Hash, S: BuildHasher> IntoIterator for &'a HashSet<K, S> {
     type IntoIter = Iter<'a, K>;
 
     ghost into_iter_gives = {
-        λ set made. (made ≡ specs.counted.firsts (specs.hashed.entries set.now)) × length made < 2 ^ 64
+        λ set made.
+            (made ≡ specs.counted.firsts (specs.hashed.entries set.now)) × length made < 2 ^ 64
+            × specs.hashed.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) set.now
     };
 
     fn into_iter(self) -> Iter<'a, K> {

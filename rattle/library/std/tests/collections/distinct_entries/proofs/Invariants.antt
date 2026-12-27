@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact, firsts
+use Rattle.distinct_entries.crate.given {𝓁} as asked_for
+from Rattle.distinct_entries.specs use count_of, times_of, total_in
+from std.Path use ◌≡◌
+
+abbrev pub add_all : asked_for.add_all-given
+add_all = record {
+  loop-key = λ now. (each : ℕ)
+      → count_of now.total.old each + total_in each now.key-iterator
+        ≡ count_of now.args.total.old each + count_of now.args.part.now each;
+}
+
+abbrev pub times : asked_for.times-given
+times = record { loop-item = λ now. now.times + times_of now.key now.item-iterator ≤ 1 }
+
+abbrev pub times_in_map : asked_for.times_in_map-given
+times_in_map = record { loop-item = λ now. now.times + times_of now.key (firsts now.item-iterator) ≤ 1 }
+
+abbrev pub times_in_tree : asked_for.times_in_tree-given
+times_in_tree = record {
+  loop-item = λ now. now.times + times_of now.key (firsts now.item-iterator.left) ≤ 1;
+}
+
+abbrev pub times_in_tree_set : asked_for.times_in_tree_set-given
+times_in_tree_set = record {
+  loop-item = λ now. IsExact now.item-iterator × now.times + times_of now.key now.item-iterator.left ≤ 1;
+}

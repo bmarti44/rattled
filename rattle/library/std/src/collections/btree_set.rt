@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clone checks its keys.
+// Changed by the Rattled project: a clone checks its keys, and a `for` loop over a set is told that they ascend.
 
 //! A set whose keys are kept in order.
 
@@ -508,6 +508,7 @@ impl<'a, K: Ord> IntoIterator for &'a BTreeSet<K> {
     ghost into_iter_gives = {
         λ set made.
           (made ≡ specs.walking.all_of (specs.btree.keys (specs.btree.entries set.now))) × made.len < 2 ^ 64
+            × specs.btree.IsValid K-Ord.cmp set.now
     };
 
     fn into_iter(self) -> Iter<'a, K> {
@@ -575,6 +576,7 @@ impl<K: Ord + Drop> IntoIterator for BTreeSet<K> {
     ghost into_iter_gives = {
         λ set made.
           (made.left ≡ specs.btree.keys (specs.btree.entries set)) × specs.counted.IsExact made × made.len < 2 ^ 64
+            × specs.btree.IsValid K-Ord.cmp set
     };
 
     fn into_iter(self) -> IntoIter<K> {

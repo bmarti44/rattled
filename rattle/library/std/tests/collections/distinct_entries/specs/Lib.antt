@@ -1,0 +1,29 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub eq : ℕ → ℕ → Bool
+eq x y = is_eq (nat_cmp x y)
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero none = 0
+or_zero (some n) = n
+
+abbrev pub count_of : Map ℕ ℕ → (key : ℕ) → ℕ
+count_of counts key = or_zero (lookup counts (eq key))
+
+-- The sum over all entries that have this key.
+abbrev pub total_in : (key : ℕ) → List (ℕ × ℕ) → ℕ
+total_in _ [] = 0
+total_in key (entry ∷ rest) = cond (eq key entry.0) entry.1 0 + total_in key rest
+
+-- How often the key is among these.
+abbrev pub times_of : (key : ℕ) → List ℕ → ℕ
+times_of _ [] = 0
+times_of key (item ∷ rest) = cond (eq key item) 1 0 + times_of key rest

@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the variants of `digits` and `prefixes`, and more time for all of them.
+# Changed by the Rattled project: the variants of `digits`, `prefixes` and `distinct_entries`, and more time for all
+# of them.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -32,6 +33,7 @@ logic_test(
         "//library/heap:heap_files",
         "//library/os:os_files",
         "//library/std:std_files",
+        "//library/std/tests/collections/distinct_entries:distinct_entries_files",
         "//library/std/tests/dangling:dangling_files",
         "//library/std/tests/exit_status:exit_status_files",
         "//tests/library/promised:promised_files",

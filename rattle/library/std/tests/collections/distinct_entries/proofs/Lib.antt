@@ -1,0 +1,133 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher, same_nat
+from Rattle.core.specs.Traits.Cmp use Less, is_eq, nat_cmp
+from Rattle.core.specs.Traits.Iterator.Counted use firsts
+use Rattle.distinct_entries.crate.needs {𝓁} as needs
+from Rattle.distinct_entries.specs use count_of, eq, or_zero, times_of, total_in
+from Rattle.std.specs.Collections.BTree use Ascends, Each
+from Rattle.std.specs.Collections.Hashed use AreDistinct, is_some, lookup, value_of
+pub from Rattle.std.specs.Lemmas.Lookups use with_maps as default_tactic
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+by_test : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+by_test true = inl refl
+by_test false = inr refl
+
+-- ---- What distinct keys give: of a key's entries, there is at most one
+
+total_is : (key : ℕ) (counts : List (ℕ × ℕ)) → AreDistinct eq counts → total_in key counts ≡ count_of counts key
+total_is _ [] _ = refl
+total_is key (entry ∷ rest) (alone, distinct) =
+    let left = total_is key rest distinct in
+    elim (by_test (eq key entry.0)) [
+      | inl e ↦
+          let none_left : count_of rest key ≡ 0 = ap (count_of rest) (same_nat key entry.0 e) ∙ ap or_zero alone in
+          grind only (left, none_left, e)
+      | inr e ↦ grind only (left, e)
+    ]
+
+times_is : {V : Type 0} (key : ℕ) (list : List (ℕ × V)) → AreDistinct eq list
+    → times_of key (firsts list) ≡ cond (is_some (value_of (eq key) list)) 1 0
+times_is _ [] _ = refl
+times_is key (entry ∷ rest) (alone, distinct) =
+    let left = times_is key rest distinct in
+    elim (by_test (eq key entry.0)) [
+      | inl e ↦
+          let none_left : value_of (eq key) rest ≡ none =
+              ap (λ one. value_of (eq one) rest) (same_nat key entry.0 e) ∙ alone in
+          grind only (left, none_left, e)
+      | inr e ↦ grind only (left, e)
+    ]
+
+at_most_one : (b : Bool) → cond b 1 0 ≤ 1
+at_most_one true = omega
+at_most_one false = omega
+
+once : {V : Type 0} (key : ℕ) (list : List (ℕ × V)) → AreDistinct eq list → times_of key (firsts list) ≤ 1
+once key list distinct =
+    omega only (times_is key list distinct, at_most_one (is_some (value_of (eq key) list)))
+
+none_above : {V : Type 0} (key : ℕ) (list : List (ℕ × V)) → Each (λ (it : ℕ × V). nat_cmp key it.0 ≡ Less) list
+    → times_of key (firsts list) ≡ 0
+none_above _ [] _ = refl
+none_above key (entry ∷ rest) (first, others) =
+    grind only (ap is_eq first, none_above key rest others)
+
+once_in_order : {V : Type 0} (key : ℕ) (list : List (ℕ × V)) → Ascends nat_cmp list → times_of key (firsts list) ≤ 1
+once_in_order _ [] _ = omega
+once_in_order key (entry ∷ rest) (above, ascends) =
+    elim (by_test (eq key entry.0)) [
+      | inl e ↦
+          let none_left : times_of key (firsts rest) ≡ 0 =
+              ap (λ one. times_of one (firsts rest)) (same_nat key entry.0 e) ∙ none_above entry.0 rest above in
+          grind only (none_left, e)
+      | inr e ↦ grind only (once_in_order key rest ascends, e)
+    ]
+
+-- ---- The sum of two maps' counts
+
+was_is : (found : Option ℕ) (was : ℕ) → ((had : ℕ) → found ≡ some had → was ≡ had) → (found ≡ none → was ≡ 0)
+    → or_zero found ≡ was
+was_is none _ _ absent = sym (absent refl)
+was_is (some had) _ present _ = sym (present had refl)
+
+pub add-returns : needs.add-returns-goal
+add-returns it other =
+    let key = it.args.key in
+    let entry = it.entry.ensures in
+    let kept = entry.same default_hasher in
+    let gives = it.or_insert.ensures.value default_hasher key entry.is_for in
+    let old = it.args.counts.old in
+    let was = it.or_insert.result.old in
+    let is = it.or_insert.result.new in
+    let at_key : count_of old key ≡ was =
+        ap or_zero (sym (kept.lookups key))
+        ∙ was_is (lookup it.entry.result.map.old (eq key)) was gives.if_present gives.if_absent in
+    let found : lookup it.args.counts.new (eq other) ≡ cond (eq key other) (some is) (lookup old (eq other)) =
+        ap (λ map. lookup map (eq other)) entry.writes_back
+        ∙ gives.assigns.lookups other
+        ∙ ap (λ rest. cond (eq key other) (some is) rest) (kept.lookups other) in
+    let sum : is ≡ was + it.args.more = it.end-value in
+    elim (by_test (eq key other)) [
+      | inl e ↦
+          let same : key ≡ other = same_nat key other e in
+          let before : count_of old other ≡ was = ap (count_of old) (sym same) ∙ at_key in
+          grind only (found, before, sum, e, same)
+      | inr e ↦ grind only (found, e)
+    ]
+
+pub add_all-loop-key-init : needs.add_all-loop-key-init-goal
+add_all-loop-key-init it each =
+    let distinct = (it.iter.ensures.is_map default_hasher).distinct in
+    grind only (total_is each it.args.part.now distinct, it.iter.ensures.entries)
+
+-- ---- How often a walk meets a key
+
+pub times-loop-item-init : needs.times-loop-item-init-goal
+times-loop-item-init it =
+    let distinct = (it.iter.ensures.is_set default_hasher).distinct in
+    grind only (once it.args.key it.args.set.now distinct, it.iter.ensures.keys)
+
+pub times_in_map-loop-item-init : needs.times_in_map-loop-item-init-goal
+times_in_map-loop-item-init it =
+    let distinct = (it.into_iter.ensures.value.2 default_hasher).distinct in
+    grind only (once it.args.key it.args.map.now distinct, it.into_iter.ensures.value.0)
+
+pub times_in_tree-loop-item-init : needs.times_in_tree-loop-item-init-goal
+times_in_tree-loop-item-init it =
+    let ascends = it.into_iter.ensures.value.2.ascends in
+    grind only (once_in_order it.args.key it.args.map.now ascends, it.into_iter.ensures.value.0)
+
+pub times_in_tree_set-loop-item-init : needs.times_in_tree_set-loop-item-init-goal
+times_in_tree_set-loop-item-init it =
+    let (all, exact, _, valid) = it.into_iter.ensures.value in
+    (exact, grind only (once_in_order it.args.key it.args.set valid.ascends, all))

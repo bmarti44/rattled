@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clone checks its keys, a program that goes wrong hears why, and an empty map has no backward range either.
+// Changed by the Rattled project: a clone checks its keys, a program that goes wrong hears why, an empty map has no
+// backward range either, and a `for` loop over a map is told that its keys ascend.
 
 //! A map whose keys are kept in order.
 
@@ -663,6 +664,7 @@ impl<'a, K: Ord, V> IntoIterator for &'a mut BTreeMap<K, V> {
     ghost into_iter_gives = {
         λ map made.
           specs.iter.LendsAll map made × made.len < 2 ^ 64 × (specs.btree.keys map.new ≡ specs.btree.keys map.old)
+            × specs.btree.IsValid K-Ord.cmp map.new
     };
 
     fn into_iter(self) -> IterMut<'a, K, V> {
@@ -675,7 +677,9 @@ impl<'a, K: Ord, V> IntoIterator for &'a BTreeMap<K, V> {
     type IntoIter = Iter<'a, K, V>;
 
     ghost into_iter_gives = {
-        λ map made. (made ≡ specs.walking.all_of (specs.btree.entries map.now)) × made.len < 2 ^ 64
+        λ map made.
+          (made ≡ specs.walking.all_of (specs.btree.entries map.now)) × made.len < 2 ^ 64
+            × specs.btree.IsValid K-Ord.cmp map.now
     };
 
     fn into_iter(self) -> Iter<'a, K, V> {
@@ -739,7 +743,9 @@ impl<K: Ord + Drop, V: Drop> IntoIterator for BTreeMap<K, V> {
     type IntoIter = IntoIter<K, V>;
 
     ghost into_iter_gives = {
-        λ map made. (made.left ≡ specs.btree.entries map) × specs.counted.IsExact made × made.len < 2 ^ 64
+        λ map made.
+          (made.left ≡ specs.btree.entries map) × specs.counted.IsExact made × made.len < 2 ^ 64
+            × specs.btree.IsValid K-Ord.cmp map
     };
 
     fn into_iter(self) -> IntoIter<K, V> {

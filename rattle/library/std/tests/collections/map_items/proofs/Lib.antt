@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what `into_iter` gives has one part more.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,7 +18,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 pub in_order-returns : needs.in_order-returns-goal
 in_order-returns it =
-    let (all, exact, _) = it.into_iter.ensures.value in
+    let (all, exact, _, _) = it.into_iter.ensures.value in
     let drains = collects_all (Lifted (WhileExact YieldsFirst)) it.into_iter.result _ it.collect.ensures.value in
     drains_exact {𝓁} it.into_iter.result it.collect.result exact drains ∙ all
 

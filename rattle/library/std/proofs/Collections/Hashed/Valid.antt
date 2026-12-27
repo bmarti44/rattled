@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a clone of a map checks its keys, and the hash depends on the builder.
+-- Changed by the Rattled project: a clone of a map checks its keys, the hash depends on the builder, and
+-- `iter_mut` says that no key comes twice.
 
 -- A `HashMap` keeps its invariant, and its methods their clauses.
 from RattleGenerated.Prelude use ThisTarget
@@ -160,6 +161,12 @@ collections-hash_map-map-impl-HashMap-K-V-S-iter_mut-invariant_of-self g it = re
       with_its_keys g.K-Eq.laws (it.invariant_of-self-field-0.is_valid fixed)
         it.iter_mut.ensures.keeps;
 }
+
+pub collections-hash_map-map-impl-HashMap-K-V-S-iter_mut-returns-clause-is_map :
+    needs.collections-hash_map-map-impl-HashMap-K-V-S-iter_mut-returns-clause-is_map-goal
+collections-hash_map-map-impl-HashMap-K-V-S-iter_mut-returns-clause-is_map g it fixed =
+    rw it.end-self
+      (with_its_keys g.K-Eq.laws (it.invariant_of-self-field-0.is_valid fixed) it.iter_mut.ensures.keeps).is_map
 
 pub collections-hash_map-map-impl-HashMap-K-V-S-2-get_disjoint_mut-invariant_of-self :
     needs.collections-hash_map-map-impl-HashMap-K-V-S-2-get_disjoint_mut-invariant_of-self-goal

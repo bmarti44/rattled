@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on a prefix.
+# Changed by the Rattled project: the module `read` is `reading`, and callers that rely on a prefix or distinct keys.
 
 # The cases of variants.sh that break the library's own bodies.
 
@@ -137,6 +137,13 @@ check_iterators() {
         iter-order-impl-DoubleEndedIterator-for-Peeking-I-T-next_back \
         iter-sources-impl-Iterator-for-Successors-T-F-next \
         iter-iterator-Iterator-{count,all,cmp,max} iter-traits-DoubleEndedIterator-rfold
+}
+
+check_distinct_entries() {
+    local crate=std/tests/collections/distinct_entries
+
+    edit $crate/src/lib.rt 'for (item, _) in map' 'for (_, item) in map'
+    fails $crate 'counting values, which can come twice' times_in_map
 }
 
 check_prefixes() {

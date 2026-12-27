@@ -1,0 +1,83 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Callers that rely on it that a map's or a set's iterator gives each key once.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+fn add(counts: &mut HashMap<u8, u64>, key: u8, more: u64)
+    requires { specs.count_of counts.old key + more < 2 ^ 64 }
+    ensures {
+        (other : ℕ)
+        → specs.count_of counts.new other ≡ specs.count_of counts.old other + cond (specs.eq other key) more 0
+    }
+{
+    *counts.entry(key).or_insert(0) += more;
+}
+
+/// Adds a part's counts to a total, as a program does with what each thread has counted.
+pub fn add_all(total: &mut HashMap<u8, u64>, part: &HashMap<u8, u64>)
+    requires { (each : ℕ) → specs.count_of total.old each + specs.count_of part.now each < 2 ^ 64 }
+    ensures {
+        (each : ℕ) → specs.count_of total.new each ≡ specs.count_of total.old each + specs.count_of part.now each
+    }
+{
+    for (key, more) in part.iter() {
+        add(total, *key, *more);
+    }
+}
+
+/// How often a walk over the set meets the key.
+#[total]
+pub fn times(set: &HashSet<u8>, key: u8) -> u8
+    ensures { result ≤ 1 }
+{
+    let mut times = 0;
+    for item in set.iter() {
+        if *item == key {
+            times += 1;
+        }
+    }
+    times
+}
+
+// ---- A `for` loop over the collection itself knows it too.
+
+#[total]
+pub fn times_in_map(map: &HashMap<u8, u8>, key: u8) -> u8
+    ensures { result ≤ 1 }
+{
+    let mut times = 0;
+    for (item, _) in map {
+        if *item == key {
+            times += 1;
+        }
+    }
+    times
+}
+
+#[total]
+pub fn times_in_tree(map: &BTreeMap<u8, u8>, key: u8) -> u8
+    ensures { result ≤ 1 }
+{
+    let mut times = 0;
+    for (item, _) in map {
+        if *item == key {
+            times += 1;
+        }
+    }
+    times
+}
+
+#[total]
+pub fn times_in_tree_set(set: BTreeSet<u8>, key: u8) -> u8
+    ensures { result ≤ 1 }
+{
+    let mut times = 0;
+    for item in set {
+        if item == key {
+            times += 1;
+        }
+    }
+    times
+}
