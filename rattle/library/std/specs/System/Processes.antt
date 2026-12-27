@@ -7,10 +7,12 @@ from Rattle.std.types use
     process-child-Child as Child, process-command-Command as Command,
     process-status-Ending as Ending, process-status-ExitStatus as ExitStatus
 pub from Rattle.std.types use process-command-Joined as Joined, process-command-Stdio as Stdio
+from Rattle.alloc.specs.Texts use HaveTexts
+from Rattle.core.specs.Traits.Iterator use Drains, Steps
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIntegers.Integer use ℤ, pos
 from std.Bool use Bool, false, true
-from std.List use List, []
+from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
 
 -- ---- Its end
@@ -64,3 +66,11 @@ HasPipesOr input others command child =
 
 abbrev pub HasPipes : Command → Child → Type 0
 HasPipes = HasPipesOr Joined.Inherit Joined.Inherit
+
+-- An iterator gives items until it ends, and these are their texts.
+abbrev pub GivesTexts {ℓ} :
+    {I S : Type 0} (steps : Steps {ℓ} I S) (has_text : S → List ℕ → Type 0) (source : I)
+    (texts : List (List ℕ))
+    → Type ℓ
+GivesTexts {S} steps has_text source texts =
+    (items : List S) × Drains steps source items × HaveTexts has_text items texts

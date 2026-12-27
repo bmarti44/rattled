@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The loop of `Command::args`.
+from RattleGenerated.Prelude use ThisTarget
+mod Processes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.alloc.specs.Texts use HaveTexts
+from Rattle.core.specs.Traits.Iterator use Yields
+use Rattle.std.crate.given {𝓁} as asked_for
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub process-command-push_all : (g : _) → asked_for.process-command-push_all-given g
+process-command-push_all g = record {
+  loop-argument = λ now.
+      (items : List _) × (texts : List (List ℕ))
+      × Yields g.I-Iterator.next_gives now.args.arguments items now.argument-iterator
+      × HaveTexts g.S-AsOsStr.as_ref_gives items texts
+      × (now.all.old ≡ now.args.all.old ++ texts);
+}

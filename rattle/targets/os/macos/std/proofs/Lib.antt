@@ -183,6 +183,9 @@ pub from Rattle.std.crate.proofs.System.Fs.Transfers {𝓁} use
 pub from Rattle.std.crate.proofs.System.Io.Answers {𝓁} use io-decode
 pub from Rattle.std.crate.proofs.System.Io.Standard {𝓁} use
     io-shared_stream-ERROR-invariants, io-shared_stream-OUTPUT-invariants
+pub from Rattle.std.crate.proofs.System.Processes {𝓁} use
+    process-command-push_all-loop-argument-init, process-command-push_all-loop-argument-preserved,
+    process-command-push_all-returns
 pub from Rattle.std.crate.proofs.System.Linux.Starting {𝓁} use
     process-child-wait_for_any-poll-answer-requires-clause-buffer_1_form,
     process-starting-start_process-by_hand

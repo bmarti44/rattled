@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A caller that relies on what `Command::args` promises.
+
+use std::process::Command;
+
+#[partial]
+pub fn listing(folder: &str) -> Command
+    ensures { result.arguments ≡ [ [ 45, 97 ], [ 45, 108 ], folder.now ] }
+{
+    let mut command = Command::new("ls");
+    command.arg("-a").args(["-l", folder]);
+    command
+}

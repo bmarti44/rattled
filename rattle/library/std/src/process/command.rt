@@ -154,7 +154,7 @@ impl Command {
             × (self.new ≡ result.new)
         }
     {
-        self.arguments.push(argument.as_ref().bytes.to_vec());
+        self.arguments.push(bytes_of(&argument));
         self
     }
 
@@ -164,10 +164,15 @@ impl Command {
         I: IntoIterator<Item = S> + Drop,
         I::IntoIter: Drop,
         S: AsOsStr + Drop,
-    {
-        for argument in arguments {
-            self.arg(argument);
+        ensures {
+            (made : I-IntoIter) × I-IntoIterator.into_iter_gives arguments made
+            × (all : List (List ℕ))
+            × specs.processes.GivesTexts I-IntoIter-Iterator.next_gives S-AsOsStr.as_ref_gives made all
+            × (result.old ≡ record self.old { arguments = self.old.arguments ++ all })
+            × (self.new ≡ result.new)
         }
+    {
+        push_all(&mut self.arguments, arguments.into_iter());
         self
     }
 
@@ -337,6 +342,26 @@ impl Command {
             return Err(Error::with_message(message!(InvalidInput, "nul byte found in provided data")));
         }
         Ok(())
+    }
+}
+
+#[partial]
+fn bytes_of<S: AsOsStr>(argument: &S) -> Vec<u8>
+    ensures { S-AsOsStr.as_ref_gives argument.now result }
+{
+    argument.as_ref().bytes.to_vec()
+}
+
+#[partial]
+fn push_all<S: AsOsStr + Drop, I: Iterator<Item = S> + Drop>(all: &mut Vec<Vec<u8>>, arguments: I)
+    ensures {
+        (added : List (List ℕ))
+        × specs.processes.GivesTexts I-Iterator.next_gives S-AsOsStr.as_ref_gives arguments added
+        × (all.new ≡ all.old ++ added)
+    }
+{
+    for argument in arguments {
+        all.push(bytes_of(&argument));
     }
 }
 

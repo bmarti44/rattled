@@ -1,0 +1,37 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Command::args` adds.
+from RattleGenerated.Prelude use ThisTarget
+mod Processes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Iterator use then_drains, yields_one_more
+from Rattle.std.crate.proofs.Joining {𝓁} use has_more
+use Rattle.std.crate.needs {𝓁} as needs
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub process-command-push_all-loop-argument-init : needs.process-command-push_all-loop-argument-init-goal
+process-command-push_all-loop-argument-init g it =
+    ([], [], record { lower = refl }, tt, sym (append-nil it.args.all.old))
+
+pub process-command-push_all-loop-argument-preserved :
+    needs.process-command-push_all-loop-argument-preserved-goal
+process-command-push_all-loop-argument-preserved g it =
+    let now = it.loop-argument.invariant in
+    let item = it.in-Some.field-0 in
+    let text = it.bytes_of.result in
+    (now.0 ++ [ item ], now.1 ++ [ text ],
+      yields_one_more g.I-Iterator.next_gives it.args.arguments now.0 {next = it.loop-argument.argument-iterator}
+        {after = it.borrow-next.new} now.2 (rw it.in-Some.is at it.next.ensures.value),
+      has_more _ now.0 now.1 item text now.3 it.bytes_of.ensures.value,
+      it.push.ensures.value ∙ ap (λ all. all ++ [ text ]) now.4 ∙ append_assoc it.args.all.old now.1 [ text ])
+
+pub process-command-push_all-returns : needs.process-command-push_all-returns-goal
+process-command-push_all-returns g it =
+    let now = it.loop-argument.invariant in
+    (now.1,
+      (now.0,
+        then_drains g.I-Iterator.next_gives it.args.arguments now.0 {next = it.loop-argument.argument-iterator}
+          {after = it.borrow-next.new} now.2 (rw it.in-None.is at it.next.ensures.value),
+        now.3),
+      it.end-all ∙ now.4)

@@ -1,0 +1,42 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.alloc.specs.Texts use HaveTexts
+use Rattle.command_arguments.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Traits.Iterator use Drains, Lifted, YieldsFirst
+from Rattle.std.specs.System.Processes use GivesTexts
+from RattleOwnership.References use RefValue
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+gives_all : {A : Type 0} (before xs : List A) → Drains {𝓁} (Lifted YieldsFirst) before xs → xs ≡ before
+gives_all _ [] (_, ends) = sym ends.lower.0
+gives_all _ (x ∷ xs) (next, step, others) = ap (λ rest. x ∷ rest) (gives_all next xs others) ∙ sym step.lower
+
+abbrev texts_of : List (RefValue (List ℕ)) → List (List ℕ)
+texts_of = map λ it. it.now
+
+are_theirs : (items : List (RefValue (List ℕ))) (texts : List (List ℕ))
+    → HaveTexts (λ it bytes. bytes ≡ it.now) items texts → texts ≡ texts_of items
+are_theirs [] [] _ = refl
+are_theirs (_ ∷ items) (_ ∷ texts) (is, others) = λ i. is i ∷ are_theirs items texts others i
+are_theirs [] (_ ∷ _) has = absurd has
+are_theirs (_ ∷ _) [] has = absurd has
+
+adds_these : (items : List (RefValue (List ℕ))) (all : List (List ℕ))
+    → GivesTexts {𝓁} (Lifted YieldsFirst) (λ it bytes. bytes ≡ it.now) items all → all ≡ texts_of items
+adds_these items all (given, gives, has) =
+    are_theirs given all has ∙ ap texts_of (gives_all items given gives)
+
+pub listing-returns : needs.listing-returns-goal
+listing-returns it =
+    let (_, _, is_new) = it.new-command.ensures.value in
+    let (_, is_text, was, became) = it.arg.ensures.value in
+    let (made, is_made, all, gives, was_next, became_next) = it.args-1.ensures.value in
+    (λ i. ((became ∙ became_next ∙ it.end-value ∙ was_next) i).arguments)
+    ∙ (λ i. (was i).arguments ++ all)
+    ∙ rw (is_new, is_text, adds_these made all gives, is_made) refl

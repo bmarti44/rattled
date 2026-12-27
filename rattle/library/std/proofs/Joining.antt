@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Processes` uses `has_more` too.
 
 -- Joining texts, and replacing matches.
 from RattleGenerated.Prelude use ThisTarget
@@ -36,7 +37,7 @@ one_more view separator before (first ∷ rest) part e =
           ∙ append_assoc (view first) (concat later rest) (later part)),
       refl)
 
-has_more : {S : Type 0} (has_text : S → List ℕ → Type 0) (parts : List S) (texts : List (List ℕ)) (part : S) (text : List ℕ)
+pub has_more : {S : Type 0} (has_text : S → List ℕ → Type 0) (parts : List S) (texts : List (List ℕ)) (part : S) (text : List ℕ)
     → HaveTexts has_text parts texts
     → has_text part text
     → HaveTexts has_text (parts ++ [ part ]) (texts ++ [ text ])

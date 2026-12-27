@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the module `read` is `reading`, there are `Digits` and joined slices of `Cow`s,
--- and `fs::read` and `fs::write` have no `File`.
+-- `fs::read` and `fs::write` have no `File`, and there are `Processes`.
 -- `library/std/generate-allowances.py macos` wrote this file from `library/std/proofs/Invariants.antt`.
 
 -- What std's goals are stated with, besides its contracts.
@@ -21,6 +21,7 @@ pub mod Net
 pub mod Ordered
 pub mod Path
 pub mod Positions
+pub mod Processes
 pub mod Linked
 pub mod Ring
 pub mod Rows
@@ -261,3 +262,5 @@ pub from Rattle.std.crate.invariants.Vec {𝓁} use
     slice-impl-Concat-for-a-CowSlice-b-T-concat, slice-copies-joined_len
 pub from Rattle.std.crate.invariants.Env {𝓁} use
     env-after_name, env-strings-first_variable, env-try_args, env-var_bytes
+pub from Rattle.std.crate.invariants.Processes {𝓁} use
+    process-command-push_all
