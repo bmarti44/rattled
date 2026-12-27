@@ -1,0 +1,7 @@
+error: this has to work for every lifetime, and doesn't
+  --> unlike_trait.rt:12:22
+   |
+12 | impl Silent for u8 { fn go<'x, 'y>(x: &'x u8, _: <&'y &'x u8 as Unit>::Out) -> &'y u8 { x } }
+   |                      ^
+
+found 1 error

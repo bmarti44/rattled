@@ -1,0 +1,7 @@
+error: a lifetime may not live long enough
+  --> unlike_impl.rt:12:64
+   |
+12 | impl Asks for u8 { fn go<'x, 'y>(x: &'x u8, _: ()) -> &'y u8 { x } }
+   |                                                                ^
+
+found 1 error

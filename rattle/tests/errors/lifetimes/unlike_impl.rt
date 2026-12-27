@@ -1,0 +1,12 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// An impl's method that doesn't write what its trait's method asks for can't rely on it, as in Rust.
+
+trait Unit { type Out; }
+impl<A> Unit for A { type Out = (); }
+
+trait Asks { fn go<'x, 'y>(x: &'x u8, _: <&'y &'x u8 as Unit>::Out) -> &'y u8; }
+impl Asks for u8 { fn go<'x, 'y>(x: &'x u8, _: ()) -> &'y u8 { x } }

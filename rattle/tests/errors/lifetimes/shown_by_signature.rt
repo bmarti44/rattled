@@ -1,0 +1,86 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Each function relies on a bound that a type inside an `<X as Trait>::Name` needs. If another type in its signature
+// shows the bound too, a call shows it by that one. Else the function asks for it. The functions without `bad` are
+// fine.
+
+use std::fmt::Debug;
+
+trait Unit { type Out; }
+impl<A> Unit for A { type Out = (); }
+trait Same { type Out; }
+impl<A> Same for A { type Out = A; }
+type Alias<A> = <A as Same>::Out;
+trait Of<A> { type Out; }
+impl<A> Of<A> for u8 { type Out = (); }
+trait Takes<A> {}
+
+fn result<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8) -> (Option<&'y &'x u8>, &'y u8) { (None, x) }
+fn argument<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<&'y &'x u8>) -> &'y u8 { x }
+fn alias<'x, 'y>(x: &'x u8, _: Option<Alias<&'y &'x u8>>) -> &'y u8 { x }
+fn parameter<'x, T: Debug + 'x>(it: T, _: Option<Alias<&'x T>>) -> Box<dyn Debug + 'x> { Box::new(it) }
+fn implied<'x, T: Debug>(it: T, _: Option<Alias<&'x T>>) -> Box<dyn Debug + 'x> { Box::new(it) }
+fn pointer<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<fn(&'y &'x u8)>) -> &'y u8 { x }
+fn object<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<Box<dyn Takes<&'y &'x u8>>>) -> &'y u8 { x }
+fn raw<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<*const &'y &'x u8>) -> &'y u8 { x }
+fn path<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: <u8 as Of<&'y &'x u8>>::Out) -> &'y u8 { x }
+fn apart<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<(&'x u8, &'y u8)>) -> &'y u8 { x }
+
+fn slice<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<&'y [&'x u8]>) -> &'y u8 { x }
+fn mut_slice<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: Option<&'y mut [&'x u8]>) -> &'y u8 { x }
+
+// Without an alias, these show it too.
+fn plain_pointer<'x, 'y>(x: &'x u8, _: Option<fn(&'y &'x u8)>) -> &'y u8 { x }
+fn plain_object<'x, 'y>(x: &'x u8, _: Option<Box<dyn Takes<&'y &'x u8>>>) -> &'y u8 { x }
+fn plain_raw<'x, 'y>(x: &'x u8, _: Option<*const &'y &'x u8>) -> &'y u8 { x }
+
+fn bad_result<'a, 'b>(x: &'a u8) -> &'b u8 { result((), x).1 }
+fn bad_argument<'a, 'b>(x: &'a u8) -> &'b u8 { argument((), x, None) }
+fn bad_alias<'a, 'b>(x: &'a u8) -> &'b u8 { alias(x, None) }
+fn bad_parameter<'a>(x: &'a u8) -> Box<dyn Debug + 'static> { parameter::<'static, &'a u8>(x, None) }
+fn bad_implied<'a>(x: &'a u8) -> Box<dyn Debug + 'static> { implied::<'static, &'a u8>(x, None) }
+fn bad_pointer<'a, 'b>(x: &'a u8) -> &'b u8 { pointer((), x, None) }
+fn bad_object<'a, 'b>(x: &'a u8) -> &'b u8 { object((), x, None) }
+fn bad_raw<'a, 'b>(x: &'a u8) -> &'b u8 { raw((), x, None) }
+fn bad_path<'a, 'b>(x: &'a u8) -> &'b u8 { path((), x, ()) }
+fn bad_apart<'a, 'b>(x: &'a u8) -> &'b u8 { apart((), x, None) }
+fn bad_slice<'a, 'b>(x: &'a u8) -> &'b u8 { slice((), x, None) }
+fn bad_mut_slice<'a, 'b>(x: &'a u8) -> &'b u8 { mut_slice((), x, None) }
+fn bad_plain_pointer<'a, 'b>(x: &'a u8) -> &'b u8 { plain_pointer(x, None) }
+fn bad_plain_object<'a, 'b>(x: &'a u8) -> &'b u8 { plain_object(x, None) }
+fn bad_plain_raw<'a, 'b>(x: &'a u8) -> &'b u8 { plain_raw(x, None) }
+
+type Long = Option<&'static [&'static u8]>;
+type MutLong = Option<&'static mut [&'static u8]>;
+fn call_slice<'a, F: Fn((), &'a u8, Long) -> &'static u8>(f: F, x: &'a u8) -> &'static u8 { f((), x, None) }
+fn bad_slice_longer<'a>(x: &'a u8, long: Long) -> &'static u8 { slice((), x, long) }
+fn bad_slice_value<'a>(x: &'a u8) -> &'static u8 { call_slice(slice, x) }
+fn bad_slice_to_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn((), &'a u8, Long) -> &'static u8 = slice;
+    f((), x, long)
+}
+fn bad_slice_to_general<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn((), &'x u8, Long) -> &'static u8 = slice;
+    f((), x, long)
+}
+fn bad_mut_slice_to_pointer<'a>(x: &'a u8, long: MutLong) -> &'static u8 {
+    let f: fn((), &'a u8, MutLong) -> &'static u8 = mut_slice;
+    f((), x, long)
+}
+
+fn all<'a: 'b, 'b>(x: &'a u8) -> [&'b u8; 8] {
+    let first = [result((), x).1, argument((), x, None), alias(x, None), pointer((), x, None)];
+    let second = [object((), x, None), raw((), x, None), path((), x, ()), apart((), x, None)];
+    [first[0], first[1], first[2], first[3], second[0], second[1], second[2], second[3]]
+}
+fn boxed<'a>(x: &'a u8) -> [Box<dyn Debug + 'a>; 2] { [parameter(x, None), implied(x, None)] }
+fn slices<'a: 'b, 'b>(x: &'a u8, long: Long) -> [&'b u8; 8] {
+    let f: fn((), &'a u8, Option<&'b [&'a u8]>) -> &'b u8 = slice;
+    let g: for<'y> fn((), &'a u8, Option<&'y mut [&'a u8]>) -> &'y u8 = mut_slice;
+    let plain = [plain_pointer(x, None), plain_object(x, None), plain_raw(x, None)];
+    let called = [slice((), x, long), mut_slice((), x, None), f((), x, long), g((), x, None)];
+    [plain[0], plain[1], plain[2], called[0], called[1], called[2], called[3], call_slice(slice, &1)]
+}

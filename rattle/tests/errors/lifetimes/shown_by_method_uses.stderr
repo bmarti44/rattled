@@ -1,0 +1,217 @@
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:35:63
+   |
+35 | fn bad_plain_call<'a>(x: &'a u8, long: Long) -> &'static u8 { <u8 as Plain>::go(x, long) }
+   |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:38:5
+   |
+38 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> shown_by_method_uses.rt:41:54
+   |
+41 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = <u8 as Plain>::go;
+   |                                                      ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:46:5
+   |
+46 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:49:9
+   |
+49 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u8 as Plain>::go;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:53:9
+   |
+53 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = <u8 as Plain>::go;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:56:64
+   |
+56 | fn bad_plain_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(<u8 as Plain>::go, x, long) }
+   |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:57:83
+   |
+57 | fn bad_plain_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(<u8 as Plain>::go, x, long) }
+   |                                                                                   ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:58:72
+   |
+58 | fn bad_plain_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(<u8 as Plain>::go, x, long) }
+   |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:70:77
+   |
+70 | fn bad_plain_any_call<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { T::go(x, long) }
+   |                                                                             ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:73:5
+   |
+73 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> shown_by_method_uses.rt:76:54
+   |
+76 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = T::go;
+   |                                                      ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:81:5
+   |
+81 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:84:9
+   |
+84 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:88:9
+   |
+88 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = T::go;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:91:78
+   |
+91 | fn bad_plain_any_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call(T::go, x, long) }
+   |                                                                              ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:92:97
+   |
+92 | fn bad_plain_any_longer_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call_longer(T::go, x, long) }
+   |                                                                                                 ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_method_uses.rt:93:86
+   |
+93 | fn bad_plain_any_shorter_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(T::go, x, long) }
+   |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:105:63
+    |
+105 | fn bad_named_call<'a>(x: &'a u8, long: Long) -> &'static u8 { <u16 as Named>::go(x, long) }
+    |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:108:5
+    |
+108 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+   --> shown_by_method_uses.rt:111:54
+    |
+111 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = <u16 as Named>::go;
+    |                                                      ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:116:5
+    |
+116 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:119:9
+    |
+119 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u16 as Named>::go;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:123:9
+    |
+123 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = <u16 as Named>::go;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:126:64
+    |
+126 | fn bad_named_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(<u16 as Named>::go, x, long) }
+    |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:127:83
+    |
+127 | fn bad_named_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(<u16 as Named>::go, x, long) }
+    |                                                                                   ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:128:72
+    |
+128 | fn bad_named_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(<u16 as Named>::go, x, long) }
+    |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:140:77
+    |
+140 | fn bad_named_any_call<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { T::go(x, long) }
+    |                                                                             ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:143:5
+    |
+143 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+   --> shown_by_method_uses.rt:146:54
+    |
+146 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = T::go;
+    |                                                      ^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:151:5
+    |
+151 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:154:9
+    |
+154 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:158:9
+    |
+158 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = T::go;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:161:78
+    |
+161 | fn bad_named_any_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call(T::go, x, long) }
+    |                                                                              ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:162:97
+    |
+162 | fn bad_named_any_longer_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call_longer(T::go, x, long) }
+    |                                                                                                 ^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_method_uses.rt:163:86
+    |
+163 | fn bad_named_any_shorter_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(T::go, x, long) }
+    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 36 errors

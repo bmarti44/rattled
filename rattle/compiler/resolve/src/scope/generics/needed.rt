@@ -62,17 +62,23 @@ pub(crate) fn with_needed_bounds(
         generics.parameters().len(),
     );
     scope.assume_all_needs(&mut types, &own, item, of_item);
-    scope.assume_all_needs(&mut types, &own, item, of_bounds);
     scope.assume_all_needs(&mut types, &own, outer, of_outer);
+    let first = item.with_more_outlives(&types, &scope.outlives, known);
+    let is_new = scope.outlives.len() > known;
+
+    // What the signature shows by itself isn't new. A trait's method that has the same types doesn't list it.
+    scope.assume_all_needs(&mut types, &own, item, standing_in(items, item));
+    let shown = scope.outlives.len();
+    scope.assume_all_needs(&mut types, &own, item, of_bounds);
 
     if types.take_flaw() {
         return Err(Error::Internal);
     } else if let Some(limit) = types.limit_reached() {
         return Err(Error::Reached(limit));
-    } else if scope.outlives.len() == known {
+    } else if !is_new && scope.outlives.len() == shown {
         return Ok(None);
     }
-    Ok(Some(item.with_more_outlives(&types, &scope.outlives, known)))
+    Ok(Some(first.with_more_outlives(&types, &scope.outlives, shown)))
 }
 
 /// The inherent impl of a constant or a function without a receiver, whose own header needn't name its type.
@@ -110,6 +116,39 @@ fn needing(items: &Items, item: &Item, again: &[ItemId], whole: bool) -> Vec<(Ty
         _ => {}
     }
     needing_among(items, item, walk, again, whole)
+}
+
+/// The references, structs and enums that a function takes or returns, and those in them. A slice is such a struct.
+/// Whoever uses the function shows that a reference's type outlives it, and what a type asks of its parameters.
+/// `borrowck` sees to that in three places. At a call, `walk::values::calls` requires the types of the arguments and of
+/// the result to be well formed. Where the function becomes a pointer, `rules::coercions::fit` requires what its own
+/// signature implies. And an impl's method has to imply no more than its trait's, which `impls::is_general_enough`
+/// checks. For a type that asks more, see `needing`.
+///
+/// Nobody shows what is only in a hidden type. These places do ask for what is in a raw pointer, a `dyn` or a
+/// function pointer, unless its own `for<..>` binds it. But that isn't taken into account, so the function lists it.
+fn standing_in(items: &Items, item: &Item) -> Vec<(Ty, bool)>
+    ensures { HasFirsts item.now.table result }
+{
+    let (table, mut found, mut walk) = (item.own_table(), Vec::new(), Preorder::empty());
+    if let ItemKind::Function(it) = item.kind() {
+        walk.enter(table.children_at(it.ty()));
+    }
+    while let Some(ty) = walk.next() {
+        let head = table.head_at(ty);
+        let is_shown = match head {
+            Head::Reference(_) => true,
+            Head::Named(id) => items.find(id).is_some() && !items.is_returned(id),
+            _ => false,
+        };
+        if is_shown {
+            found.push((ty, true));
+        }
+        if is_shown || matches!(head, Head::Array | Head::Tuple) {
+            walk.enter(table.children_at(ty));
+        }
+    }
+    found
 }
 
 /// Whether it holds types that a header may show nowhere else.

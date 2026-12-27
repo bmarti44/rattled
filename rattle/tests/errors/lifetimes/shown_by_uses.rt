@@ -1,0 +1,176 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A function relies on a bound that its signature shows. So each use shows it too, also one through a pointer.
+// Each `bad` use would make a reference `'static`. The `good` ones beside them are fine.
+
+use std::fmt::Debug;
+
+type Two<'x, 'y> = Option<(&'y &'x u8, &'y u8)>;
+type Long = Two<'static, 'static>;
+type Own<'a> = Two<'a, 'a>;
+type Static<'a> = fn(&'a u8, Long) -> &'static u8;
+type Any = for<'x, 'y> fn(&'x u8, Two<'x, 'y>) -> &'y u8;
+
+trait Same { type Out; }
+impl<A> Same for A { type Out = A; }
+type Alias<A> = <A as Same>::Out;
+trait Of<A> { type Out; }
+impl<A, B> Of<A> for B { type Out = B; }
+
+fn plain<'x, 'y>(x: &'x u8, _: Option<(&'y &'x u8, &'y u8)>) -> &'y u8 { x }
+fn alias<'x, 'y>(x: &'x u8, _: Option<(Alias<&'y &'x u8>, &'y u8)>) -> &'y u8 { x }
+fn argument<'x, 'y>(x: <&'x u8 as Of<&'y &'x u8>>::Out, _: Option<(&'y &'x u8, &'y u8)>) -> &'y u8 { x }
+fn parameter<'y, T: Debug + 'y>(x: T, _: Option<(Alias<&'y T>, &'y u8)>) -> Box<dyn Debug + 'y> { Box::new(x) }
+fn implied<'y, T: Debug>(x: T, _: Option<(Alias<&'y T>, &'y u8)>) -> Box<dyn Debug + 'y> { Box::new(x) }
+
+fn call<'a, F: Fn(&'a u8, Long) -> &'static u8>(f: F, x: &'a u8, long: Long) -> &'static u8 { f(x, long) }
+fn call_longer<F: for<'x> Fn(&'x u8, Long) -> &'static u8>(f: F, x: &u8, long: Long) -> &'static u8 { f(x, long) }
+fn call_shorter<'a, F>(f: F, x: &'a u8, long: Long) -> &'static u8
+where
+    F: for<'y> Fn(&'a u8, Two<'static, 'y>) -> &'y u8,
+{
+    f(x, long)
+}
+fn call_any<'a, F: for<'x, 'y> Fn(&'x u8, Two<'x, 'y>) -> &'y u8>(f: F, x: &'a u8) -> &'a u8 { f(x, None) }
+fn call_own<'a, F: Fn(&'a u8, Own<'a>) -> &'a u8>(f: F, x: &'a u8) -> &'a u8 { f(x, None) }
+fn call_boxed<'a, F: Fn(&'a u8, Long) -> Box<dyn Debug>>(f: F, x: &'a u8, long: Long) -> Box<dyn Debug> {
+    f(x, long)
+}
+
+fn bad_plain_call<'a>(x: &'a u8, long: Long) -> &'static u8 { plain(x, long) }
+fn bad_plain_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = plain;
+    f(x, long)
+}
+fn bad_plain_longer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = plain;
+    f(x, long)
+}
+fn bad_plain_shorter<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = plain;
+    f(x, long)
+}
+fn bad_plain_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = plain;
+    (f as Static<'a>)(x, long)
+}
+fn bad_plain_shorter_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = plain;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_plain_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(plain, x, long) }
+fn bad_plain_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(plain, x, long) }
+fn bad_plain_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(plain, x, long) }
+fn good_plain<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = plain;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = plain;
+    let h: Any = plain;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        plain(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(plain, x), call_any(plain, x),
+    ]
+}
+
+fn bad_alias_call<'a>(x: &'a u8, long: Long) -> &'static u8 { alias(x, long) }
+fn bad_alias_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = alias;
+    f(x, long)
+}
+fn bad_alias_longer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = alias;
+    f(x, long)
+}
+fn bad_alias_shorter<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = alias;
+    f(x, long)
+}
+fn bad_alias_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = alias;
+    (f as Static<'a>)(x, long)
+}
+fn bad_alias_shorter_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = alias;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_alias_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(alias, x, long) }
+fn bad_alias_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(alias, x, long) }
+fn bad_alias_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(alias, x, long) }
+fn good_alias<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = alias;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = alias;
+    let h: Any = alias;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        alias(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(alias, x), call_any(alias, x),
+    ]
+}
+
+fn bad_argument_call<'a>(x: &'a u8, long: Long) -> &'static u8 { argument(x, long) }
+fn bad_argument_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = argument;
+    f(x, long)
+}
+fn bad_argument_longer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = argument;
+    f(x, long)
+}
+fn bad_argument_shorter<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = argument;
+    f(x, long)
+}
+fn bad_argument_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = argument;
+    (f as Static<'a>)(x, long)
+}
+fn bad_argument_shorter_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = argument;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_argument_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(argument, x, long) }
+fn bad_argument_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(argument, x, long) }
+fn bad_argument_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(argument, x, long) }
+fn good_argument<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = argument;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = argument;
+    let h: Any = argument;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        argument(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(argument, x), call_any(argument, x),
+    ]
+}
+
+fn bad_parameter_call<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { parameter::<&'a u8>(x, long) }
+fn bad_parameter_pointer<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> {
+    let f: fn(&'a u8, Long) -> Box<dyn Debug> = parameter::<&'a u8>;
+    f(x, long)
+}
+fn bad_parameter_cast<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> {
+    let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = parameter::<&'a u8>;
+    (f as fn(&'a u8, Long) -> Box<dyn Debug>)(x, long)
+}
+fn bad_parameter_value<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { call_boxed(parameter::<&'a u8>, x, long) }
+fn good_parameter<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [Box<dyn Debug + 'a>; 3] {
+    let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = parameter::<&'a u8>;
+    [parameter(x, long), f(x, own), call_boxed(parameter::<&'static u8>, &1, long)]
+}
+
+fn bad_implied_call<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { implied::<&'a u8>(x, long) }
+fn bad_implied_pointer<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> {
+    let f: fn(&'a u8, Long) -> Box<dyn Debug> = implied::<&'a u8>;
+    f(x, long)
+}
+fn bad_implied_cast<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> {
+    let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = implied::<&'a u8>;
+    (f as fn(&'a u8, Long) -> Box<dyn Debug>)(x, long)
+}
+fn bad_implied_value<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { call_boxed(implied::<&'a u8>, x, long) }
+fn good_implied<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [Box<dyn Debug + 'a>; 3] {
+    let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = implied::<&'a u8>;
+    [implied(x, long), f(x, own), call_boxed(implied::<&'static u8>, &1, long)]
+}

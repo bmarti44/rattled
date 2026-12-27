@@ -1,0 +1,12 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// An impl's method can't rely on a bound that a caller through the trait doesn't show.
+
+trait Unit { type Out; }
+impl<A> Unit for A { type Out = (); }
+
+trait Silent { fn go<'x, 'y>(x: &'x u8, _: ()) -> &'y u8; }
+impl Silent for u8 { fn go<'x, 'y>(x: &'x u8, _: <&'y &'x u8 as Unit>::Out) -> &'y u8 { x } }

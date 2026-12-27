@@ -1,0 +1,173 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// The same for a trait's method, of which only the trait or only the impl writes the types with an alias.
+// Each `bad` use would make a reference `'static`. The `good` ones beside them are fine.
+
+type Two<'x, 'y> = Option<(&'y &'x u8, &'y u8)>;
+type Long = Two<'static, 'static>;
+type Own<'a> = Two<'a, 'a>;
+type Static<'a> = fn(&'a u8, Long) -> &'static u8;
+type Any = for<'x, 'y> fn(&'x u8, Two<'x, 'y>) -> &'y u8;
+
+trait Same { type Out; }
+impl<A> Same for A { type Out = A; }
+type Alias<A> = <A as Same>::Out;
+
+trait Plain { fn go<'x, 'y>(x: &'x u8, _: Option<(&'y &'x u8, &'y u8)>) -> &'y u8; }
+impl Plain for u8 { fn go<'x, 'y>(x: &'x u8, _: Option<(Alias<&'y &'x u8>, &'y u8)>) -> &'y u8 { x } }
+trait Named { fn go<'x, 'y>(x: &'x u8, _: Option<(Alias<&'y &'x u8>, &'y u8)>) -> &'y u8; }
+impl Named for u16 { fn go<'x, 'y>(x: &'x u8, _: Option<(&'y &'x u8, &'y u8)>) -> &'y u8 { x } }
+
+fn call<'a, F: Fn(&'a u8, Long) -> &'static u8>(f: F, x: &'a u8, long: Long) -> &'static u8 { f(x, long) }
+fn call_longer<F: for<'x> Fn(&'x u8, Long) -> &'static u8>(f: F, x: &u8, long: Long) -> &'static u8 { f(x, long) }
+fn call_shorter<'a, F>(f: F, x: &'a u8, long: Long) -> &'static u8
+where
+    F: for<'y> Fn(&'a u8, Two<'static, 'y>) -> &'y u8,
+{
+    f(x, long)
+}
+fn call_any<'a, F: for<'x, 'y> Fn(&'x u8, Two<'x, 'y>) -> &'y u8>(f: F, x: &'a u8) -> &'a u8 { f(x, None) }
+fn call_own<'a, F: Fn(&'a u8, Own<'a>) -> &'a u8>(f: F, x: &'a u8) -> &'a u8 { f(x, None) }
+
+fn bad_plain_call<'a>(x: &'a u8, long: Long) -> &'static u8 { <u8 as Plain>::go(x, long) }
+fn bad_plain_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = <u8 as Plain>::go;
+    f(x, long)
+}
+fn bad_plain_longer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = <u8 as Plain>::go;
+    f(x, long)
+}
+fn bad_plain_shorter<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = <u8 as Plain>::go;
+    f(x, long)
+}
+fn bad_plain_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u8 as Plain>::go;
+    (f as Static<'a>)(x, long)
+}
+fn bad_plain_shorter_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = <u8 as Plain>::go;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_plain_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(<u8 as Plain>::go, x, long) }
+fn bad_plain_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(<u8 as Plain>::go, x, long) }
+fn bad_plain_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(<u8 as Plain>::go, x, long) }
+fn good_plain<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u8 as Plain>::go;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = <u8 as Plain>::go;
+    let h: Any = <u8 as Plain>::go;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        <u8 as Plain>::go(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(<u8 as Plain>::go, x), call_any(<u8 as Plain>::go, x),
+    ]
+}
+
+fn bad_plain_any_call<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { T::go(x, long) }
+fn bad_plain_any_pointer<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = T::go;
+    f(x, long)
+}
+fn bad_plain_any_longer<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = T::go;
+    f(x, long)
+}
+fn bad_plain_any_shorter<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = T::go;
+    f(x, long)
+}
+fn bad_plain_any_cast<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+    (f as Static<'a>)(x, long)
+}
+fn bad_plain_any_shorter_cast<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = T::go;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_plain_any_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call(T::go, x, long) }
+fn bad_plain_any_longer_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call_longer(T::go, x, long) }
+fn bad_plain_any_shorter_value<'a, T: Plain>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(T::go, x, long) }
+fn good_plain_any<'a, T: Plain>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = T::go;
+    let h: Any = T::go;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        T::go(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(T::go, x), call_any(T::go, x),
+    ]
+}
+
+fn bad_named_call<'a>(x: &'a u8, long: Long) -> &'static u8 { <u16 as Named>::go(x, long) }
+fn bad_named_pointer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = <u16 as Named>::go;
+    f(x, long)
+}
+fn bad_named_longer<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = <u16 as Named>::go;
+    f(x, long)
+}
+fn bad_named_shorter<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = <u16 as Named>::go;
+    f(x, long)
+}
+fn bad_named_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u16 as Named>::go;
+    (f as Static<'a>)(x, long)
+}
+fn bad_named_shorter_cast<'a>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = <u16 as Named>::go;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_named_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(<u16 as Named>::go, x, long) }
+fn bad_named_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(<u16 as Named>::go, x, long) }
+fn bad_named_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(<u16 as Named>::go, x, long) }
+fn good_named<'a>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = <u16 as Named>::go;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = <u16 as Named>::go;
+    let h: Any = <u16 as Named>::go;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        <u16 as Named>::go(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(<u16 as Named>::go, x), call_any(<u16 as Named>::go, x),
+    ]
+}
+
+fn bad_named_any_call<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { T::go(x, long) }
+fn bad_named_any_pointer<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: Static<'a> = T::go;
+    f(x, long)
+}
+fn bad_named_any_longer<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'x> fn(&'x u8, Long) -> &'static u8 = T::go;
+    f(x, long)
+}
+fn bad_named_any_shorter<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8 = T::go;
+    f(x, long)
+}
+fn bad_named_any_cast<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+    (f as Static<'a>)(x, long)
+}
+fn bad_named_any_shorter_cast<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 {
+    let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = T::go;
+    (f as for<'y> fn(&'a u8, Two<'static, 'y>) -> &'y u8)(x, long)
+}
+fn bad_named_any_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call(T::go, x, long) }
+fn bad_named_any_longer_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call_longer(T::go, x, long) }
+fn bad_named_any_shorter_value<'a, T: Named>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(T::go, x, long) }
+fn good_named_any<'a, T: Named>(x: &'a u8, own: Own<'a>, long: Long) -> [&'a u8; 7] {
+    let f: fn(&'a u8, Own<'a>) -> &'a u8 = T::go;
+    let g: for<'y> fn(&'static u8, Two<'static, 'y>) -> &'y u8 = T::go;
+    let h: Any = T::go;
+    let i = f as fn(&'a u8, Long) -> &'a u8;
+    [
+        T::go(x, long), f(x, own), g(&1, long), h(x, own), i(x, long),
+        call_own(T::go, x), call_any(T::go, x),
+    ]
+}

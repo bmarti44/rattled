@@ -12,6 +12,7 @@ from Rattle.resolve.crate.given {𝓁} use
     scope-generics-needed-impl-Scope-a-has_outlives-given,
     scope-generics-needed-is_beyond_limits-given, scope-generics-needed-needing-given,
     scope-generics-needed-needing_among-given, scope-generics-needed-needing_in_bounds-given,
+    scope-generics-needed-standing_in-given,
     scope-generics-needed-impl-Scope-a-assume_all_needs-given
 from Rattle.resolve.specs.Scopes use Declares, IsOver, items_of
 from Rattle.resolve.specs.Terms use HasFirsts
@@ -83,4 +84,10 @@ scope-generics-needed-impl-Scope-a-assume_all_needs = record {
       × IsScope now.self.old
       × HasAll now.types.old.table now.own.now.terms
       × HasFirsts now.from.now.table now.ty-iterator;
+}
+
+abbrev pub scope-generics-needed-standing_in :
+    scope-generics-needed-standing_in-given {0}
+scope-generics-needed-standing_in = record {
+  loop-walk = λ now. HasAll now.item.now.table now.walk × HasFirsts now.item.now.table now.found;
 }

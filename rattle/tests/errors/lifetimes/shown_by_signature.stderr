@@ -1,0 +1,121 @@
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:40:46
+   |
+40 | fn bad_result<'a, 'b>(x: &'a u8) -> &'b u8 { result((), x).1 }
+   |                                              ^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:41:48
+   |
+41 | fn bad_argument<'a, 'b>(x: &'a u8) -> &'b u8 { argument((), x, None) }
+   |                                                ^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:42:45
+   |
+42 | fn bad_alias<'a, 'b>(x: &'a u8) -> &'b u8 { alias(x, None) }
+   |                                             ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:43:63
+   |
+43 | fn bad_parameter<'a>(x: &'a u8) -> Box<dyn Debug + 'static> { parameter::<'static, &'a u8>(x, None) }
+   |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:44:61
+   |
+44 | fn bad_implied<'a>(x: &'a u8) -> Box<dyn Debug + 'static> { implied::<'static, &'a u8>(x, None) }
+   |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:45:47
+   |
+45 | fn bad_pointer<'a, 'b>(x: &'a u8) -> &'b u8 { pointer((), x, None) }
+   |                                               ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:46:46
+   |
+46 | fn bad_object<'a, 'b>(x: &'a u8) -> &'b u8 { object((), x, None) }
+   |                                              ^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:47:43
+   |
+47 | fn bad_raw<'a, 'b>(x: &'a u8) -> &'b u8 { raw((), x, None) }
+   |                                           ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:48:44
+   |
+48 | fn bad_path<'a, 'b>(x: &'a u8) -> &'b u8 { path((), x, ()) }
+   |                                            ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:49:45
+   |
+49 | fn bad_apart<'a, 'b>(x: &'a u8) -> &'b u8 { apart((), x, None) }
+   |                                             ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:50:45
+   |
+50 | fn bad_slice<'a, 'b>(x: &'a u8) -> &'b u8 { slice((), x, None) }
+   |                                             ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:51:49
+   |
+51 | fn bad_mut_slice<'a, 'b>(x: &'a u8) -> &'b u8 { mut_slice((), x, None) }
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:52:53
+   |
+52 | fn bad_plain_pointer<'a, 'b>(x: &'a u8) -> &'b u8 { plain_pointer(x, None) }
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:53:52
+   |
+53 | fn bad_plain_object<'a, 'b>(x: &'a u8) -> &'b u8 { plain_object(x, None) }
+   |                                                    ^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:54:49
+   |
+54 | fn bad_plain_raw<'a, 'b>(x: &'a u8) -> &'b u8 { plain_raw(x, None) }
+   |                                                 ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:59:65
+   |
+59 | fn bad_slice_longer<'a>(x: &'a u8, long: Long) -> &'static u8 { slice((), x, long) }
+   |                                                                 ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:60:52
+   |
+60 | fn bad_slice_value<'a>(x: &'a u8) -> &'static u8 { call_slice(slice, x) }
+   |                                                    ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:63:5
+   |
+63 |     f((), x, long)
+   |     ^^^^^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> shown_by_signature.rt:66:58
+   |
+66 |     let f: for<'x> fn((), &'x u8, Long) -> &'static u8 = slice;
+   |                                                          ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_signature.rt:71:5
+   |
+71 |     f((), x, long)
+   |     ^^^^^^^^^^^^^^
+
+found 20 errors

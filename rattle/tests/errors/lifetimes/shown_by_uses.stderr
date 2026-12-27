@@ -1,0 +1,211 @@
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:43:63
+   |
+43 | fn bad_plain_call<'a>(x: &'a u8, long: Long) -> &'static u8 { plain(x, long) }
+   |                                                               ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:46:5
+   |
+46 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> shown_by_uses.rt:49:54
+   |
+49 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = plain;
+   |                                                      ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:54:5
+   |
+54 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:57:9
+   |
+57 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = plain;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:61:9
+   |
+61 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = plain;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:64:64
+   |
+64 | fn bad_plain_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(plain, x, long) }
+   |                                                                ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:65:83
+   |
+65 | fn bad_plain_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(plain, x, long) }
+   |                                                                                   ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:66:72
+   |
+66 | fn bad_plain_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(plain, x, long) }
+   |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:78:63
+   |
+78 | fn bad_alias_call<'a>(x: &'a u8, long: Long) -> &'static u8 { alias(x, long) }
+   |                                                               ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:81:5
+   |
+81 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> shown_by_uses.rt:84:54
+   |
+84 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = alias;
+   |                                                      ^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:89:5
+   |
+89 |     f(x, long)
+   |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:92:9
+   |
+92 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = alias;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:96:9
+   |
+96 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = alias;
+   |         ^
+
+error: a lifetime may not live long enough
+  --> shown_by_uses.rt:99:64
+   |
+99 | fn bad_alias_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(alias, x, long) }
+   |                                                                ^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:100:83
+    |
+100 | fn bad_alias_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(alias, x, long) }
+    |                                                                                   ^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:101:72
+    |
+101 | fn bad_alias_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(alias, x, long) }
+    |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:113:66
+    |
+113 | fn bad_argument_call<'a>(x: &'a u8, long: Long) -> &'static u8 { argument(x, long) }
+    |                                                                  ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:116:5
+    |
+116 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+   --> shown_by_uses.rt:119:54
+    |
+119 |     let f: for<'x> fn(&'x u8, Long) -> &'static u8 = argument;
+    |                                                      ^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:124:5
+    |
+124 |     f(x, long)
+    |     ^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:127:9
+    |
+127 |     let f: fn(&'a u8, Own<'a>) -> &'a u8 = argument;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:131:9
+    |
+131 |     let f: for<'y> fn(&'a u8, Two<'a, 'y>) -> &'y u8 = argument;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:134:67
+    |
+134 | fn bad_argument_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call(argument, x, long) }
+    |                                                                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:135:86
+    |
+135 | fn bad_argument_longer_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_longer(argument, x, long) }
+    |                                                                                      ^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:136:75
+    |
+136 | fn bad_argument_shorter_value<'a>(x: &'a u8, long: Long) -> &'static u8 { call_shorter(argument, x, long) }
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:148:70
+    |
+148 | fn bad_parameter_call<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { parameter::<&'a u8>(x, long) }
+    |                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:150:49
+    |
+150 |     let f: fn(&'a u8, Long) -> Box<dyn Debug> = parameter::<&'a u8>;
+    |                                                 ^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:154:9
+    |
+154 |     let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = parameter::<&'a u8>;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:157:82
+    |
+157 | fn bad_parameter_value<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { call_boxed(parameter::<&'a u8>, x, long) }
+    |                                                                                  ^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:163:68
+    |
+163 | fn bad_implied_call<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { implied::<&'a u8>(x, long) }
+    |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:165:49
+    |
+165 |     let f: fn(&'a u8, Long) -> Box<dyn Debug> = implied::<&'a u8>;
+    |                                                 ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:169:9
+    |
+169 |     let f: fn(&'a u8, Own<'a>) -> Box<dyn Debug + 'a> = implied::<&'a u8>;
+    |         ^
+
+error: a lifetime may not live long enough
+   --> shown_by_uses.rt:172:80
+    |
+172 | fn bad_implied_value<'a>(x: &'a u8, long: Long) -> Box<dyn Debug> { call_boxed(implied::<&'a u8>, x, long) }
+    |                                                                                ^^^^^^^^^^^^^^^^^
+
+found 35 errors

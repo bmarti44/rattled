@@ -1,0 +1,39 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// The same for a trait's method and that of its impl, where only one names the types by an alias. A caller through
+// the trait shows what the trait's method asks. The functions without `bad` are fine.
+
+trait Same { type Out; }
+impl<A> Same for A { type Out = A; }
+type Alias<A> = <A as Same>::Out;
+trait Unit { type Out; }
+impl<A> Unit for A { type Out = (); }
+
+trait Plain { fn go<'x, 'y>(&self, x: &'x u8, _: Option<&'y &'x u8>) -> &'y u8; }
+impl Plain for u8 { fn go<'x, 'y>(&self, x: &'x u8, _: Option<Alias<&'y &'x u8>>) -> &'y u8 { x } }
+trait Named { fn go<'x, 'y>(&self, x: &'x u8, _: Option<Alias<&'y &'x u8>>) -> &'y u8; }
+impl Named for u16 { fn go<'x, 'y>(&self, x: &'x u8, _: Option<&'y &'x u8>) -> &'y u8 { x } }
+trait Both { fn go<'x, 'y>(&self, x: &'x u8, _: <&'y &'x u8 as Unit>::Out) -> &'y u8; }
+impl Both for u32 { fn go<'x, 'y>(&self, x: &'x u8, _: <&'y &'x u8 as Unit>::Out) -> &'y u8 { x } }
+struct Holds<'h>(&'h u8);
+trait Lends { fn lend<'x>(it: &'x Self) -> &'x u8; }
+impl<'h> Lends for Holds<'h> { fn lend<'x>(it: Alias<&'x Self>) -> &'x u8 { it.0 } }
+
+fn plain<'a, 'b, T: Plain>(it: T, x: &'a u8) -> &'b u8 where 'a: 'b { it.go(x, None) }
+fn named<'a, 'b, T: Named>(it: T, x: &'a u8) -> &'b u8 where 'a: 'b { it.go(x, None) }
+fn both<'a, 'b, T: Both>(it: T, x: &'a u8) -> &'b u8 where 'a: 'b { it.go(x, ()) }
+fn lend<'a>(it: &'a Holds<'_>) -> &'a u8 { Holds::lend(it) }
+
+fn bad_plain<'a, 'b, T: Plain>(it: T, x: &'a u8) -> &'b u8 { it.go(x, None) }
+fn bad_plain_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u8.go(x, None) }
+fn bad_plain_dyn<'a, 'b>(it: &dyn Plain, x: &'a u8) -> &'b u8 { it.go(x, None) }
+fn bad_named<'a, 'b, T: Named>(it: T, x: &'a u8) -> &'b u8 { it.go(x, None) }
+fn bad_named_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u16.go(x, None) }
+fn bad_named_dyn<'a, 'b>(it: &dyn Named, x: &'a u8) -> &'b u8 { it.go(x, None) }
+fn bad_both<'a, 'b, T: Both>(it: T, x: &'a u8) -> &'b u8 { it.go(x, ()) }
+fn bad_both_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u32.go(x, ()) }
+fn bad_both_dyn<'a, 'b>(it: &dyn Both, x: &'a u8) -> &'b u8 { it.go(x, ()) }
+fn bad_lend<'a, 'b>(it: &'a Holds<'b>) -> &'b u8 { Holds::lend(it) }

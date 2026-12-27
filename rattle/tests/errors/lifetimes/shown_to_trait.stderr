@@ -1,0 +1,61 @@
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:30:62
+   |
+30 | fn bad_plain<'a, 'b, T: Plain>(it: T, x: &'a u8) -> &'b u8 { it.go(x, None) }
+   |                                                              ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:31:50
+   |
+31 | fn bad_plain_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u8.go(x, None) }
+   |                                                  ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:32:65
+   |
+32 | fn bad_plain_dyn<'a, 'b>(it: &dyn Plain, x: &'a u8) -> &'b u8 { it.go(x, None) }
+   |                                                                 ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:33:62
+   |
+33 | fn bad_named<'a, 'b, T: Named>(it: T, x: &'a u8) -> &'b u8 { it.go(x, None) }
+   |                                                              ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:34:50
+   |
+34 | fn bad_named_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u16.go(x, None) }
+   |                                                  ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:35:65
+   |
+35 | fn bad_named_dyn<'a, 'b>(it: &dyn Named, x: &'a u8) -> &'b u8 { it.go(x, None) }
+   |                                                                 ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:36:60
+   |
+36 | fn bad_both<'a, 'b, T: Both>(it: T, x: &'a u8) -> &'b u8 { it.go(x, ()) }
+   |                                                            ^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:37:49
+   |
+37 | fn bad_both_impl<'a, 'b>(x: &'a u8) -> &'b u8 { 1u32.go(x, ()) }
+   |                                                 ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:38:63
+   |
+38 | fn bad_both_dyn<'a, 'b>(it: &dyn Both, x: &'a u8) -> &'b u8 { it.go(x, ()) }
+   |                                                               ^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shown_to_trait.rt:39:52
+   |
+39 | fn bad_lend<'a, 'b>(it: &'a Holds<'b>) -> &'b u8 { Holds::lend(it) }
+   |                                                    ^^^^^^^^^^^^^^^
+
+found 10 errors
