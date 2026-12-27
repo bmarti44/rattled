@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What the code may do with a loan, and how a local comes by one.
 
@@ -149,7 +150,7 @@ mod _ (it : Run) (scope : Scope) {known : Known} {now : MirState} {any_bytes : B
         hidden_bytes start size is_whole source differs lies (start + i)
           (omega only, omega only inside) in
       let low = (valid.is_mapped (start + i) (grind_qf only hidden)).1 in
-      (grind_qf only (hidden, above, low), low)
+      (grind_qf only (hidden, above, low), omega only low)
 
   hidden_is_read : (start size : ℕ) (is_whole : Bool) (source : Source)
       → ¬ (source ≡ memory)

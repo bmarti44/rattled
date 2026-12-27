@@ -36,7 +36,7 @@ from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use FunctionId
 from RattleLemmas.Text use codes
-from RattleTarget.Target use the_target
+from RattleTarget.Target use the_target, user_end
 from RattleThreads.Build use Build, Region
 from RattleThreads.Kernel use Kernel
 from RattleThreads.Machine use Host, code_bytes
@@ -179,7 +179,7 @@ mod _ (source : Behavior.Source) (mapped : Mapped) where
     pub is_small : (source.config.stack_size ≤ 2 ^ 46) × (least_size ≤ 2 ^ 45)
     pub table_is_low : (address : ℕ)
         → in_range table address ≡ true
-        → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+        → (4096 ≤ address) × (address < user_end)
 
   -- What the start has when it goes on after the claim. `space.stack` ends `above` bytes below what was claimed.
   pub record IsClaimed (above : ℕ) (space : Space) : Type 0 where
@@ -251,7 +251,7 @@ mod _ {system : System} {source : Behavior.Source} {mapped : Mapped} (backed : I
   -- The claim's pages are the stack and what is above it.
   in-claimed : (place : Place) (address : ℕ)
       → in_range (claimed_pages place) address ≡ true
-      → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+      → (4096 ≤ address) × (address < user_end)
   in-claimed (space, claimed) address inside =
       grind_qf only (inside, claimed.is_space.is_inside, claimed.ends, present_is_low mapped address)
 

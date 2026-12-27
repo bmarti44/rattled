@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- What each event does to the ledger.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
 from RattleDenotation.Operations use AtomicOp, atomic, wait
 from RattleFunction.Processor use Setting, atomic
 from RattleLanguage.Bytes use Bytes
@@ -18,7 +19,7 @@ from RattleMachine.History use
 from RattleMachine.World use World, perform
 from RattleMemory.Memory use ThreadId, load_bytes
 from RattleMemory.Result use done, undefined
-from RattleTarget.Target use the_target
+from RattleTarget.Target use the_target, user_end
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, IsWithin, Patch, Store, after_action, assigned, loads, locks,
     no_patch, patched, seen_by, stores, written_by
@@ -418,7 +419,7 @@ mod _ (real : Buffered) (tags : Tags) (ledger : Ledger) (holds : Lands real tags
           λ _ _ it. inl it
 
     pub lands_woken : (address : ℕ)
-        → (address % 4 ≡ 0 → address + 4096 < 2 ^ 47 → real.buffers id ≡ [])
+        → (address % 4 ≡ 0 → address < user_end → real.buffers id ≡ [])
         → Lands real tags (record ledger { history = after_wake id address ledger.history })
     lands_woken address if_aligned =
         let after = after_wake id address ledger.history in
@@ -477,7 +478,7 @@ mod _ (real : Buffered) (tags : Tags) (ledger : Ledger) (holds : Lands real tags
 
       pub lands_waited : (expected : ℕ) (has_timeout : Bool) (current : Bytes)
           → IsPlaced ledger pointer 4 block
-          → pointer.address + 4096 < 2 ^ 47
+          → pointer.address < user_end
           → load_bytes world.memory pointer 4 4 ≡ done current
           → ((age : ℕ)
               → ¬ (perform the_target id (wait pointer expected has_timeout) age world ≡ undefined))

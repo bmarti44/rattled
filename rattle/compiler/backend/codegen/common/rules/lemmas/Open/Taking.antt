@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- A closed local that takes an open value's bytes, and an open local that takes a closed one's.
 
@@ -181,7 +182,8 @@ mod _ {it : Run} {scope : Scope} {known : Known} {now : MirState} {any_bytes : B
         | inr scratch ↦ scratch_is_own it scope valid settled _ scratch
       ] in
       let mapped = valid.is_mapped (start + i) (grind_qf only own.is_hidden) in
-      (grind_qf only (own_is_held (this it) (start + i) own (omega only mapped.1)), mapped.1)
+      (grind_qf only (own_is_held (this it) (start + i) own (omega only mapped.1)),
+        omega only mapped.1)
 
 -- One range has the property, and the other doesn't.
 pub apart_by : (Has : ℕ → Type 0) (first second size : ℕ)

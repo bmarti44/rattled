@@ -8,7 +8,7 @@
 --
 -- This is `Reaches` with kernel services in place of routines, and ranks in place of induction.
 
-from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from RattleBehavior.Behavior use exited, overflowed, panicked
 from RattleBehavior.Budget use bytes_for, thread_size
@@ -38,7 +38,7 @@ from RattleMachine.Thread use Caller, Computation, Thread, at_node, new_thread
 from RattleMachine.World use World, plain_access, start_call
 from RattleMemory.Memory use Memory, MemoryChoice, ThreadId, load_bytes, pointer_into
 from RattleMemory.Result use done, impossible
-from RattleTarget.Target use address_end, page_size, the_target
+from RattleTarget.Target use address_end, page_size, the_target, user_end
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegionSize, IsSlotValue, Region, kept_at, locals_in, pages_under, region_in,
@@ -323,7 +323,7 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
         → InSync processor (setting_of build region) now
         → spare ≡ no_spare
         → 0 < size × size ≤ new_size
-        → (pointer.address + new_size + (page_size + 4096) ≤ 2 ^ 47)
+        → (pointer.address + new_size + page_size ≤ user_end)
           ⊎ (pointer.address < end_of region.stack)
         → ((error : ℕ) → GoesOnAs (negsuc error) spare (next none) callers)
         → GetsPages spare next callers

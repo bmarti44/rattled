@@ -2,7 +2,7 @@
 
 -- Any image can be started: fill in every pointer, then say where the tables go.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.arm64_linking.specs.Mapped use is_fixed
 from Rattle.arm64_loading.specs.Image use Image, address_in
 from Rattle.arm64_loading.specs.Lemmas.Mapping use apart, item, is_below_end
@@ -16,6 +16,7 @@ from Rattle.object.types use
     LocalsEnd, Marker, Settings, contents-Pointer as Pointer, symbol-Symbol as Symbol,
     symbol-Symbol as Symbols
 from RattleTables.Table use IsIn
+from RattleTarget.Target use user_end
 from native.List use get_or
 from std.Bool use true
 from std.List use List, [], ◌∷◌
@@ -65,7 +66,7 @@ mod _ {objects : List Object} (can : CanStart objects) (image : Image objects) w
       let own = item can image can.settings listed in
       let is_at : settings_at ≡ image.base + image.offset (symbol_of can.settings) =
         ap (address_in image) (sym named) ∙ own.starts in
-      let fits : settings_at + 128 + can.tables + 4096 ≤ 2 ^ 47 =
+      let fits : settings_at + 128 + can.tables ≤ user_end =
         omega only (is_at, ap size_of zeroed, image.has_bounds.in_user_space,
           is_below_end can image can.settings.contents _ _ own.holds.is_in_range) in
       record {

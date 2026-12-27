@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- From the invariant to what a position's lines ask of a core, and back.
 
@@ -177,7 +178,8 @@ mod _ (it : Call) where
                 grind_qf only (may, hidden) in
               let own = own_is_spill address in
               (matches address outside, grind_qf only (own, outside));
-          are_low = λ address may. (mapped address (grind_qf only ((within address).0 may))).1;
+          are_low = λ address may.
+              omega only ((mapped address (grind_qf only ((within address).0 may))).1);
           may_read = λ address may.
               let read = (within address).0 may in (allows address).0 ∙ grind_qf only read;
           may_write = λ address may. (allows address).1 ∙ (within address).1 may;

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The load has the recipes and the constant tables where the table runtime expects them.
 --
@@ -47,8 +48,9 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped)
       let symbols = symbols_in choices mapped in
       record {
         is_x86_64 = fits.is_for_x86;
-        cache_fits = omega only (settings_are_inside mapped, mapped.has_room, mapped.is_low);
-        words_fit = omega only (mapped.has_cache, mapped.is_low);
+        cache_fits = omega only
+            (settings_are_inside mapped, mapped.has_room, mapped.is_low, mapped.ends_low);
+        words_fit = omega only (mapped.has_cache, mapped.is_low, mapped.ends_low);
         bytes_fit = λ address n found.
             let is_there = ap is_some found in
             let is_low = image_is_low mapped symbols address is_there in

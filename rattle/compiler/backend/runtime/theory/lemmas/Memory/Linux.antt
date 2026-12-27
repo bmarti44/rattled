@@ -103,6 +103,8 @@ mapped_of own =
       has_lists = own.has_lists;
       stack_is_above = is_above;
       stack_is_low = omega only (pointer_is_below_top valid, top_is_low valid);
+      strings_are_low =
+          omega only (strings_are_below valid, pointer_is_below_top valid, top_is_low valid);
       inputs_fit =
           omega only (lists_are_below valid, strings_are_below valid, pointer_is_below_top valid);
       holds_strings =
@@ -116,7 +118,7 @@ mapped_of own =
       written_is_above = is_above;
       written_is_below = omega only;
       other = own.vdso.bytes;
-      other_is_low = own.vdso.is_low;
+      other_is_low = λ address inside. omega only (own.vdso.is_low address inside);
       can_link = own.can_link;
       pointers_fit = own.pointers_fit;
       tables = own.tables;

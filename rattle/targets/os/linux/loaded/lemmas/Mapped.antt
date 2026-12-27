@@ -126,6 +126,7 @@ mod _ (own : LinuxProgram) where
         has_lists = omega only (moved.1, moved.3);
         stack_is_above = omega only (moved.1, ends, stack_is_beyond);
         stack_is_low = omega only (own.is_low, starts.has_stack);
+        strings_are_low = omega only (starts.has_stack, inputs.path_ends, bounds);
         inputs_fit =
             omega only (starts.stack_aligned, starts.has_stack, inputs.lists_end, inputs.path_ends, bounds);
         holds_strings = strings_are_held;

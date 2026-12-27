@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Casts and futexes, and what follows from an atomic access being free of races.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
 from RattleDenotation.Operations use atomic, plain, wait
 from RattleFunction.Agreement use Encodes, IsPublic, has_byte, is_real
 from RattleFunction.Operations use IsShared, number
@@ -16,6 +17,7 @@ use RattleMachine.History
 from RattleMachine.History use after_wake, conflict
 from RattleMachine.World use World
 from RattleMemory.Memory use Block, Memory, ThreadId, cast_pointer, exposes, find_block
+from RattleTarget.Target use user_end
 from RattleThreads.Buffers use Buffered, Covers, Patch, patched
 from RattleThreads.Build use Build, Region, setting_of
 from RattleThreads.Machine use word_at
@@ -195,7 +197,7 @@ mod _ {processor : Processor} (build : Build processor) where
               ∙ keeps number (grind_qf only (passes, away.core.space.sane number)))
 
     pub shared_on_wake : (address : ℕ)
-        → (address % 4 ≡ 0 → address + 4096 < 2 ^ 47 → whole.real.buffers id ≡ [])
+        → (address % 4 ≡ 0 → address < user_end → whole.real.buffers id ≡ [])
         → OnceRenewed build
             (Shared build)
             (record whole { world.history = after_wake id address whole.world.history })

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- A thread's start and its thread locals.
 
@@ -20,7 +21,7 @@ from RattleMemory.Memory use
     Block, Memory, ThreadId, find_block, is_stack, new_block, pointer_into, stack, thread_local
 from RattleMemory.Result use Result, done, ◌>>=◌
 from RattleMemory.ThreadLocals use is_copy_of, own_copy
-from RattleTarget.Target use the_target
+from RattleTarget.Target use the_target, user_end
 from RattleThreads.Buffers use assigned
 from RattleThreads.Build use ArePages, Build, in_region, region_in, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -115,7 +116,7 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
         own.region.locals ≤ place
         × place + size ≤ own.region.locals + build.locals_size
         × 4096 ≤ place
-        × place + size + 4096 ≤ 2 ^ 47
+        × place + size ≤ user_end
     place_fits =
         let inside = away.core.space.laid_out.locals_fit item size align offset has_offset in
         let bounds = region_bounds away.core.space id own.region away.settled.has_region in

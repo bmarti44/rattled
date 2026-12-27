@@ -137,6 +137,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         has_lists = omega only (moved.1, moved.3);
         stack_is_above = omega only beyond;
         stack_is_low = omega only stack-room;
+        strings_are_low = omega only stack-room;
         inputs_fit = omega only stack-room;
         holds_strings = tt;
         holds_lists =

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Waking some of the threads that wait at an address, in the middle machine.
 
@@ -282,7 +283,8 @@ mod _ {setup : Setup} {slot : ℕ} {local : Local setup} {now : Scene setup}
         requeues sees (without_slots chosen now.kernel.futexQueue) tasks_after finished
           (then_steps local.id sees.scene.is_running
             (by_kernel waker_task
-              (wakes_some is_woken result is_drained chosen_sleeps_at wakes_enough))
+              (wakes_some is_woken result (λ aligned low. is_drained aligned (omega only low))
+                chosen_sleeps_at wakes_enough))
             stays)
           (queue_shrinks sees.scene.queue chosen tasks_after
             (λ other id seated is_left.

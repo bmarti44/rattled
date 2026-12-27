@@ -82,7 +82,7 @@ mod _ (mapped : Mapped) (symbol_for : Routine → Option Symbol) where
         is_mapped =
             omega only
               ((placed mapped own).is_inside, ap (address_of mapped) own.has_symbol,
-                ap size_of own.has_contents, has_size, mapped.is_low);
+                ap size_of own.has_contents, has_size, mapped.is_low, mapped.ends_low);
         has_thunk = λ i within.
             let at_start : i ≡ 0 + i = omega only in
             constant_holds own i (omega only (within, has_size))

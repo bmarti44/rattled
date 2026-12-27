@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- The target says where addresses end.
 
 -- One instruction at a time.
 
@@ -89,15 +90,16 @@ mod _ {linked : Linked} {runner : Runner linked} (w : World runner) where
   mod _ {bytes : ℕ → ℕ} (well_formed : IsWellFormed runner.setting w.memory bytes) where
     pub readable_is_low : (address : ℕ) → may_read w address ≡ true → address + 4096 < 2 ^ 47
     readable_is_low address can_read =
-        (well_formed.is_mapped address (
+        omega only (well_formed.is_mapped address (
           by_test (any (λ (it : Block). has_byte address it && not it.writable) w.memory)
             (λ is_constant.
               let (id, it, is_at, has_it) = any_found _ w.memory is_constant in
               grind_qf only (any_at (has_byte address) w.memory id it is_at (grind_qf only has_it)))
-            λ is_not. grind_qf only (is_not, can_read))).1
+            λ is_not. grind_qf only (is_not, can_read)))
 
     pub writable_is_low : (address : ℕ) → may_write address ≡ true → address + 4096 < 2 ^ 47
-    writable_is_low address can_write = (well_formed.is_mapped address (grind_qf only can_write)).1
+    writable_is_low address can_write =
+        omega only (well_formed.is_mapped address (grind_qf only can_write))
 
     allows :
         (access : Option Access) → HasBytes access → MayAccess access → Allows (rights_of w) access

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- MIR steps, loads and stores, and Mid follows later.
 
@@ -281,7 +282,7 @@ mod _ (this : Activation) (slots : Slots) (now : MirState) (to : Pointer) (size 
               let low = (well_formed.is_mapped (to.address + i) (grind_qf only was_taken)).1 in
               let shown =
                 block_is_shown this laid_out id old (to.address + i) points.1 (reached.1 _ is_in) in
-              (rw points.0 (grind_qf only (is_taken, low, shown, inside)), low,
+              (rw points.0 (grind_qf only (is_taken, low, shown, inside)), omega only low,
                 grind_qf only was_taken);
           is_apart = λ i inside. grind_qf only (outside (to.address + i), inside);
           is_in_block = λ i inside. taken _ (grind_qf only inside);
@@ -527,7 +528,7 @@ mod _ (this : Activation) {points : Points this.mid} {mir mid : Bool} {now : Mir
                       block_is_shown this laid_out id block (from.address + i) found has in
                     record {
                       may_read = rw has_id (grind_qf only (taken, low, shown, inside));
-                      is_low = low;
+                      is_low = omega only low;
                       is_in_block = taken;
                       stands = λ bytes agrees.
                           subst (λ it. Stands this now it (bytes (from.address + i))) is_byte

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The operations that read tables.
 
@@ -114,11 +115,11 @@ mod _ (it : Run) where
             | inl cached ↦
                 (grind_qf only
                     (cached, is_low.1, small, valid.image_is_apart (at + i) (grind_qf only cached)),
-                  (valid.is_mapped (at + i) (grind_qf only cached)).1)
+                  omega only ((valid.is_mapped (at + i) (grind_qf only cached)).1))
             | inr constant ↦
                 (grind_qf only (constant, is_low.1, small,
                     valid.image_is_apart (at + i) (grind_qf only constant)),
-                  (valid.is_mapped (at + i) (grind_qf only constant)).1)
+                  omega only ((valid.is_mapped (at + i) (grind_qf only constant)).1))
           ],
             record {
               is_real = λ _. omega only (

@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Each step of a process is one step of its tidy form, or none.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from RattleBehavior.Behavior use Status
 from RattleDenotation.Platform use replied, requested
 from RattleFunction.Processor use Processor
@@ -11,6 +12,7 @@ from RattleFunction.Proofs.Blocks use by_equality, by_test
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
 from RattleThreads.Buffers use
     Action, Buffered, after_action, assigned, loads, moved_memory, no_patch, seen_by, stores
 from RattleThreads.Kernel use
@@ -372,7 +374,7 @@ mod _ {processor : Processor} (given : Premises processor) {now : Process proces
 
       wake_keeps_core : (address : ℕ) (count : Option ℕ) (is_woken : ThreadId → Bool) (result : ℤ)
           → now.tasks id ≡ in_kernel registers (wakes address count) entered
-          → (address % 4 ≡ 0 → address + 4096 < 2 ^ 47 → now.memory.buffers id ≡ [])
+          → (address % 4 ≡ 0 → address < user_end → now.memory.buffers id ≡ [])
           → ((other : ThreadId)
               → is_woken other ≡ true
               → sleeps_at address (now.tasks other) ≡ true)

@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- An atomic write adds a message where its store will land among the others.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌≤◌
 from RattleMachine.History use History, Location, Message, View, collide, conflict, same_location
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
 from RattleThreads.Buffers use Buffered, Patch, after_action, assigned, patched, stores
 from RattleThreads.Proofs.Foresight use MayAppend, Tags
 from RattleThreads.Proofs.Landing.Facts use
@@ -241,7 +243,7 @@ mod _ {real : Buffered} {tags : Tags} {ledger : Ledger} (holds : Lands real tags
 
   still_woken : (address number : ℕ)
       → address % 4 ≡ 0
-      → address + 4096 < 2 ^ 47
+      → address < user_end
       → after.woken address number ≡ true
       → holds.ghost.landed number ≡ true
   still_woken address number a b it =

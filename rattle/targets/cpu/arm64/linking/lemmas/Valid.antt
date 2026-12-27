@@ -3,7 +3,7 @@
 
 -- What the theorem assumes of a state can be true: the program is in memory, and Linux's inputs lie elsewhere.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.arm64_linking.specs.Lemmas.Functions use ServesTables
 from Rattle.arm64_linking.specs.Lemmas.Items use
     address_of, image_has_bytes, image_is_inside, image_is_not_cache, settings_are_inside,
@@ -26,6 +26,7 @@ from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use StaticId
 from RattleLanguage.Value use BlockId, Byte
 from RattleMemory.Memory use Block, Memory, has_address, holds_static, new_block, static
+from RattleTarget.Target use user_end
 from RattleThreads.Build use Region
 from native.Bool use leb, ltb
 from native.List use get_elem?
@@ -36,7 +37,7 @@ from std.Option use none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev IsLow : Range → Type 0
-IsLow part = (4096 ≤ part.start) × (end_of part + 4096 ≤ 2 ^ 47)
+IsLow part = (4096 ≤ part.start) × (end_of part ≤ user_end)
 
 abbrev AreApart : (a b : Range) → Type 0
 AreApart a b = (end_of a ≤ b.start) ⊎ (end_of b ≤ a.start)

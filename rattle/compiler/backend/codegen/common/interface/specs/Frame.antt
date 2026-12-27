@@ -4,7 +4,7 @@
 
 -- One call's part of the stack, and the memory that Mid sees.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Follows use core_of
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core
@@ -19,7 +19,7 @@ from RattleFunction.Processor use Cpu, Processor, Setting
 from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use is_some
 from RattleLemmas.Memory use can_read, can_write, unmapped
-from RattleTarget.Target use address_end
+from RattleTarget.Target use address_end, user_end
 from native.Bool use ltb
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.Option use some
@@ -120,7 +120,7 @@ abbrev pub AreMapped : (readable writable : ℕ → Bool) → Type 0
 AreMapped readable writable =
     (address : ℕ)
     → readable address || writable address ≡ true
-    → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+    → (4096 ≤ address) × (address < user_end)
 
 -- The part of `IsWellFormed` that doesn't mention MIR.
 pub record IsSane (setting : Setting) (bytes : Bytes) : Type 0 where
@@ -131,4 +131,4 @@ pub record IsSane (setting : Setting) (bytes : Bytes) : Type 0 where
       → (in_range setting.stack address ≡ false) × (address < address_end)
   pub stack_is_mapped : (address : ℕ)
       → in_range setting.stack address ≡ true
-      → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+      → (4096 ≤ address) × (address < user_end)

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's.
+-- The target says where addresses end.
 
 -- What the linker and its start code have to ensure of memory.
 
@@ -12,7 +13,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use StaticId
 from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use Block, Memory, holds_static
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use Build, IsRegion, Region, in_region, in_slots, locals_in, setting_of
 from native.Bool use eqb
@@ -49,7 +50,7 @@ mod _ {processor : Processor} (build : Build processor) where
           ≡ true
     pub is_in_user_space : (address : ℕ)
         → build.host.is_loaded address ≡ true
-        → 4096 ≤ address × address + 4096 < 2 ^ 47
+        → 4096 ≤ address × address < user_end
     pub writable_is_loaded : (address : ℕ)
         → build.host.is_loaded_writable address ≡ true
         → build.host.is_loaded address ≡ true

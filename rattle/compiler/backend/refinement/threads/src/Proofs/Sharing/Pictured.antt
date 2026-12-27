@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- A thread changes one block in the same way in its picture and in memory.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from RattleFunction.Agreement use
     IsWellFormed, block_is, has_byte, is_outside_mir, is_own, is_private, is_real, is_visible,
     lies_on, shadow
@@ -17,6 +18,7 @@ from RattleMachine.History use Access, History, record_access
 from RattleMemory.Memory use
     Block, Memory, ThreadId, has_address, holds_static, is_stack, thread_local
 from RattleMemory.Result use done
+from RattleTarget.Target use user_end
 from RattleThreads.Build use Build, locals_in, setting_of
 from RattleThreads.Proofs.Landing.Laws use missed_write_races, record_keeps_missed
 from RattleThreads.Proofs.Landing.Ledger use Misses, location_at
@@ -59,13 +61,13 @@ mod _ {setting : Setting} {memory : Memory} {bytes : ℕ → ℕ}
 
   pub pictured_is_low : (id : BlockId) (address : ℕ)
       → has_byte address (block_at memory id) ≡ true
-      → 4096 ≤ address × address + 4096 < 2 ^ 47
+      → 4096 ≤ address × address < user_end
   pictured_is_low id address has =
       well_formed.is_mapped address (rw (some_has memory id address has))
 
   record IsFine (block : Block) : Type 0 where
     is_low :
-        (address : ℕ) → has_byte address block ≡ true → 4096 ≤ address × address + 4096 < 2 ^ 47
+        (address : ℕ) → has_byte address block ≡ true → 4096 ≤ address × address < user_end
     is_apart : (address : ℕ)
         → is_outside_mir setting address ≡ true
         → ¬ (has_byte address block && block.writable ≡ true)

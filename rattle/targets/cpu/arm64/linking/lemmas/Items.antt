@@ -3,7 +3,7 @@
 
 -- What a layout says of each item, and the image that the generator's theorem is about.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.arm64_linking.specs.Mapped use
     AreApart, IsPlaced, Mapped, is_cache, is_code, is_fixed, place_of, runs, settings_range,
     settings_start, table_space
@@ -23,7 +23,7 @@ from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleLanguage.Options use any, bind, is_some, only_if
 from RattleLanguage.Syntax use StaticId
 from RattleTables.Table use IsIn
-from RattleTarget.Target use address_end
+from RattleTarget.Target use address_end, user_end
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
@@ -224,7 +224,7 @@ mod _ (mapped : Mapped) where
 
     pub image_is_low : (address : ℕ)
         → is_some ((image_of symbol_for).bytes address) ≡ true
-        → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+        → (4096 ≤ address) × (address < user_end)
     image_is_low address found = omega only (image_is_inside address found, mapped.is_low)
 
     pub image_is_not_cache : (address : ℕ)
@@ -290,7 +290,7 @@ mod _ (mapped : Mapped) where
       let (_, _, starts, ends) = placed.if_code (ap is_code has_contents) in
       let (has_size, has_bytes) = rw has_contents at placed.holds in
       record {
-        in_user_space = omega only (placed.is_inside, size, has_size, mapped.is_low);
+        in_user_space = omega only (placed.is_inside, size, has_size, mapped.ends_low);
         byte = λ i below.
             let within : i < length code.bytes = omega only (below, has_size) in
             let own : Owns it (base + i) =
@@ -312,7 +312,7 @@ mod _ (mapped : Mapped) where
         is_inside =
             omega only
               ((mapped.is_placed it.it it.is_listed).is_inside, ap size_of it.has_contents,
-                mapped.is_low);
+                mapped.is_low, mapped.ends_low);
         has_text =
             subst⁻¹ (λ all. HasText linked_of.text base (relocate address_of base all code.bytes))
               (all_direct base code.relocations)
@@ -333,7 +333,7 @@ mod _ (mapped : Mapped) where
       let targets = rw it.has_contents at placed.has_targets in
       subst (λ own. IsLoaded linked_of (address_of own) code) it.has_symbol (
         loaded_directly {image = linked_of} {base = base} code
-          (omega only (placed.is_inside, size, mapped.is_low))
+          (omega only (placed.is_inside, size, mapped.is_low, mapped.ends_low))
           (is_aligned, omega only (words, size)) (has_text it.it code it.is_listed it.has_contents)
           λ k default is_index near.
             let is_small =

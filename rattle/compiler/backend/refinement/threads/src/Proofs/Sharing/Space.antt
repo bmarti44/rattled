@@ -5,7 +5,7 @@
 
 -- Where MIR's blocks and the threads' regions lie in the address space.
 
-from Prim.Native.Nat use max, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from RattleDenotation.Coroutine use inside
 from RattleFunction.Agreement use IsWellFormed, has_byte, is_own, is_real, lies_on, shadow
 from RattleFunction.Processor use Processor, in_cache
@@ -17,7 +17,7 @@ from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, has_address, holds_static, is_pages, is_stack, pages, stack,
     static, thread_local
-from RattleTarget.Target use address_end, page_size
+from RattleTarget.Target use address_end, page_size, user_end
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegion, Region, aligned_up, in_region, in_slots, locals_in, pages_under,
@@ -202,7 +202,7 @@ mod _ {processor : Processor} (build : Build processor) where
               → chart.owner address ≡ spare_of id)
     pub backed : (address : ℕ) → is_backed mapped address (chart.owner address) ≡ true
     pub in_user_space :
-        (address : ℕ) → mapped address ≡ true → 4096 ≤ address × address + 4096 < 2 ^ 47
+        (address : ℕ) → mapped address ≡ true → 4096 ≤ address × address < user_end
     pub has_image : (address : ℕ) → is_outside address ≡ true → chart.owner address ≡ executable
     pub has_slots : (address : ℕ) → in_slots build address ≡ true → chart.owner address ≡ slots
 
@@ -411,7 +411,7 @@ mod _ {processor : Processor} {build : Build processor} {memory : Memory} {chart
 
   pub mapped_bounds : (address : ℕ)
       → build.host.is_loaded address || mapped address ≡ true
-      → 4096 ≤ address × address + 4096 < 2 ^ 47
+      → 4096 ≤ address × address < user_end
   mapped_bounds address is_mapped =
       grind_qf only
         (is_mapped, space.regions.in_user_space address, space.laid_out.is_in_user_space address)

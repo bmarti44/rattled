@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The table runtime is linked in, and finds what it expects.
 --
@@ -8,7 +9,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌≤◌
 from Rattle.object.types use contents-Contents as Kinds
 from Rattle.arm64_linking.specs.Lemmas.Items use
-    image_is_low, is_loaded, items, linked_of
+    image_is_inside, is_loaded, items, linked_of
 from Rattle.arm64_linking.specs.Mapped use Mapped
 from Rattle.table_linking.specs.Lemmas.Theorem use links_tables
 from Rattle.table_linking.specs.Loaded use built_in_symbol, executable_of
@@ -124,7 +125,8 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped)
         overflow_code = refl;
         byte = λ address _ found. (found,
             omega only (
-              image_is_low mapped (symbols_in choices mapped) address (ap is_some found)));
+              image_is_inside mapped (symbols_in choices mapped) address (ap is_some found),
+              mapped.ends_low));
       }
 
   pub serves_tables : ServesTables source choices mapped growth_for

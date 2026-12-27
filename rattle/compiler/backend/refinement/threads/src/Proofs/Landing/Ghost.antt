@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- The whole invariant: the scene that the real buffers and MIR's history make is coherent.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌≤◌
 from RattleDenotation.Operations use AtomicOp, atomic, wait
 from RattleFunction.Operations use atomic_access
 from RattleFunction.Processor use Setting, atomic
@@ -17,7 +18,7 @@ from RattleMachine.History use Access, Location, Message, View, conflict
 from RattleMachine.World use World, atomic_answer, perform, written
 from RattleMemory.Memory use ThreadId, store_bytes
 from RattleMemory.Result use done
-from RattleTarget.Target use the_target
+from RattleTarget.Target use the_target, user_end
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, Holds, Permits, after_action, patched, seen_by, written_by
 from RattleThreads.Machine use word_at
@@ -90,7 +91,7 @@ pub record Lands (real : Buffered) (tags : Tags) (ledger : Ledger) : Type 0 wher
   pub fenced : (number : ℕ) → ledger.history.fenced number ≡ true → ghost.landed number ≡ true
   pub woken : (address number : ℕ)
       → address % 4 ≡ 0
-      → address + 4096 < 2 ^ 47
+      → address < user_end
       → ledger.history.woken address number ≡ true
       → ghost.landed number ≡ true
   pub coherent : IsCoherent (scene_of real.ram ghost ledger)

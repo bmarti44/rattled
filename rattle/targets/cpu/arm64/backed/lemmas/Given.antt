@@ -31,7 +31,7 @@ from RattleBehavior.Locals use LocalsNeed
 from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range, in_range
 use RattleTables.Table as Tables
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from native.List use get_or, length
 from std.Bool use true
 from std.List use List
@@ -62,7 +62,7 @@ pub room-fits : (source : Behavior.Source) (mapped : Mapped) (table : Range) (si
     → reserved_stack source.program < 2 ^ 31
     → source.config.thread_overhead ≡ bytes_for (reserved_stack source.program + 16) + bytes_for size
     → source.config.stack_size ≤ 2 ^ 46
-    → ((address : ℕ) → in_range table address ≡ true → (4096 ≤ address) × (address + 4096 < 2 ^ 47))
+    → ((address : ℕ) → in_range table address ≡ true → (4096 ≤ address) × (address < user_end))
     → Fits source mapped table
 room-fits source mapped table size most enough is_low counts small_stack table_low =
     let footprint : ℕ = locals_footprint (definitions_of mapped.objects) in

@@ -287,6 +287,7 @@ mod _ {objects : List Object} (can : CanStart objects) (image : Image objects) w
         record {
           layout = layout;
           is_low = omega only (bounds.is_above_null, bounds.in_user_space);
+          ends_low = omega only bounds.in_user_space;
           has_symbol = has_symbol;
           is_placed = is_placed;
           are_apart = are_apart;

@@ -417,6 +417,7 @@ mod _ (own : Code) (own_fits : FitsSlot own) where
   mapped = record {
     layout = layout;
     is_low = omega only;
+    ends_low = omega only;
     has_symbol = λ symbol. omega only (symbol_is_low symbol);
     is_placed = λ it is_item.
         let (slot, inside, same) = which_slot it is_item in

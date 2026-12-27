@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it holds for the target of the compiler, whichever that is.
+-- The target says where addresses end.
 
 -- The blocks of a program's own statics, each where the linker put it.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Machine use test
 from Rattle.link.specs.Lemmas.Alignment use aligned-add
 from Rattle.object.specs.Contents use align_of, size_of
@@ -30,7 +31,7 @@ from RattleLanguage.Value use BlockId, Provenance, uninit
 from RattleMachine.Statics use Placement, add_static, add_statics, value_of_constant
 from RattleMemory.Memory use Block, Memory, allocate, holds_static, is_clear_of, new_block, static
 from RattleMemory.Result use Result, done, required, ◌>>=◌
-from RattleTarget.Target use the_target
+from RattleTarget.Target use the_target, user_end
 from native.Bool use ltb
 from native.List use get_elem?, length, length-append
 from std.Bool use Bool, false, not, true
@@ -97,7 +98,7 @@ MayHold _ _ = ⊥
 
 pub place_is_real : (mapped : Mapped) {it : Definition}
     → IsIn (items mapped) it
-    → (4096 ≤ (place_of mapped it).start) × (end_of (place_of mapped it) + 4096 ≤ 2 ^ 47)
+    → (4096 ≤ (place_of mapped it).start) × (end_of (place_of mapped it) ≤ user_end)
 place_is_real mapped is_item =
     let bounds = mapped.program.has_bounds in
     omega only

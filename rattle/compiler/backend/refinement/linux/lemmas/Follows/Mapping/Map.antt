@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: only a refused start of a process shows in the trace.
+-- The target says where addresses end.
 
 -- `mmap` gives fresh pages of zeros, or is refused. It sets the pages aside before it promises them.
 --
@@ -41,6 +42,7 @@ from RattleLanguage.Proofs.Options use only_if_found
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
 from RattleThreads.Buffers use assigned
 from RattleThreads.Kernel use maps, whole_pages
 from RattleThreads.Machine use
@@ -264,7 +266,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (size
     abbrev in_part : (address : ℕ) → Bool
     in_part = in_range (whole_pages (range (part.first * 4096) size))
 
-    ends_low : end_of (whole_pages (range (part.first * 4096) size)) + 4096 ≤ 2 ^ 47
+    ends_low : end_of (whole_pages (range (part.first * 4096) size)) ≤ user_end
     unfolding pagesFor
     ends_low = omega (in_bounds.1, is_count)
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Code that writes an operand's bytes where a table says.
 
@@ -64,7 +65,7 @@ may_write_own it start _ valid own i inside =
     let no_image : is_some ((setting it.call).image.bytes (start + i)) ≡ false =
       grind_qf only (hidden, apart) in
     let held = own_is_held (this it) (start + i) (own i inside) (omega only mapped.1) in
-    (rw no_image (grind_qf only held), mapped.1)
+    (rw no_image (grind_qf only held), omega only mapped.1)
 
 pub draft_is_home :
     {it : Run} {scope : Scope} {known : Known} {now : MirState} {target : Local} {start : ℕ}

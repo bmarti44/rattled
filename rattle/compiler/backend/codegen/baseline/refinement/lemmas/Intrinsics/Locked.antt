@@ -278,15 +278,13 @@ mod _ {linked : Linked} {this : Activation linked} {scope : Scope this} {locals 
   old_bytes old loaded =
       let (_, is_aligned, _) = bind_done (require (eqb (pointer.address % size) 0)) _ loaded in
       let found = loaded_from shared.memory pointer size size old is_shared loaded in
-      let (first_id, first, _, has_first, starts, _) = found 0 is_word.0 in
-      let is_mapped = well_formed.is_mapped (pointer.address + 0) (
+      let last = pointer.address + (size - 1) in
+      let (last_id, last_part, _, has_last, ends, _) = found (size - 1) (omega only is_word) in
+      let is_mapped = well_formed.is_mapped last (
         ap
           (λ b.
-            b
-            || in_range this.host.setting.stack (pointer.address + 0)
-            || is_outside_mir this.host.setting (pointer.address + 0))
-          (any_at (has_byte (pointer.address + 0)) shared.memory first_id first has_first
-            starts)) in
+            b || in_range this.host.setting.stack last || is_outside_mir this.host.setting last)
+          (any_at (has_byte last) shared.memory last_id last_part has_last ends)) in
       (grind_qf only (was_required _ is_aligned), omega only (is_mapped.1, is_word),
         λ i inside.
           let (id, part, _, has_part, covers, is_byte) = found i inside in

@@ -133,6 +133,7 @@ mod _ (own : MacosProgram) where
         has_lists = omega only (moved.1, moved.3);
         stack_is_above = omega only (moved.1, ends, stack_is_beyond, copied.has_room);
         stack_is_low = omega only copy_is_placed;
+        strings_are_low = omega only copy_is_placed;
         inputs_fit = omega only (copy_is_placed, places, copied.are_texts);
         holds_strings =
             strings_are_held own.process.bytes copied.holds_bytes copied.has_arguments copied.has_environment;

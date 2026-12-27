@@ -264,6 +264,7 @@ mod _ {given : Behavior.Source} {objects : List Object} (program : HoldsProgram 
         has_lists = omega only (moved.1, moved.3);
         stack_is_above = omega only (moved.1, ends, low);
         stack_is_low = omega only all-fit;
+        strings_are_low = omega;
         inputs_fit = omega only (places, words-count, text-count, all-fit);
         holds_strings = bytes_held whole_ram text strings_at λ i _. in-strings i;
         holds_lists = words_held whole_ram words lists_at λ i inside j within. in-lists i j inside within;

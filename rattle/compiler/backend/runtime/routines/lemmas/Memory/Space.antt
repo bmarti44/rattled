@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it knows of no system.
+-- Changed by the Rattled project: it knows of no system. The target says where addresses end.
 
 -- Memory once the process has claimed its stack, and has filled in its bounds, settings and pointers.
 
@@ -27,6 +27,7 @@ from Rattle.runtime_routines.specs.Lemmas.Memory.Pointers use
 from Rattle.runtime_routines.specs.Lemmas.Requests use other_word
 from RattleFunction.Processor use Routine
 from RattleLanguage.Bytes use end_of, in_range, range
+from RattleTarget.Target use user_end
 from std.Bool use false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
@@ -98,7 +99,7 @@ mod _ (mapped : Mapped) (space : Space) where
         × (mapped.tables ≡ space.table_size)
         × (4096 ≤ space.table_size)
     pub has_size : space.stack_size ≤ 2 ^ 46
-    pub is_inside : (4096 ≤ space.stack.start) × (end_of space.stack + 4096 < 2 ^ 47)
+    pub is_inside : (4096 ≤ space.stack.start) × (end_of space.stack < user_end)
     pub is_apart :
         (address : ℕ) → in_range space.stack address ≡ true → is_present mapped address ≡ false
     pub has_bytes :
@@ -167,7 +168,7 @@ mod _ (mapped : Mapped) (space : Space) where
     pub tables_fit :
         (4096 ≤ space.start)
         × (space.start % 8 ≡ 0)
-        × (space.start + space.table_size + 4096 ≤ 2 ^ 47)
+        × (space.start + space.table_size ≤ user_end)
     tables_fit =
         let bounds = mapped.program.has_bounds in
         let (has_symbol, has_contents) = mapped.has_settings.1 in

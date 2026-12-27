@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What holds of a function's frame between its statements.
 
@@ -48,6 +49,7 @@ from RattleLanguage.Value use BlockId, Value
 from RattleLists.Elements use still_at
 from RattleMemory.Memory use Block
 from RattleTables.View use Extends, View
+from RattleTarget.Target use user_end
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length, length-append
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -364,7 +366,7 @@ pub bounds : {linked : Linked} (this : Activation linked)
       × (frame_base this + 8 ≡ (entry_core this).register Rsp)
       × (frame_base this + 16 ≤ arguments_top this)
       × (arguments_top this ≤ end_of this.host.setting.stack)
-      × (end_of this.host.setting.stack < 2 ^ 47)
+      × (end_of this.host.setting.stack ≤ user_end)
       × (frame_base this % 16 ≡ 0)
 bounds this =
     let passes = this.is_entry.is_call.passes in

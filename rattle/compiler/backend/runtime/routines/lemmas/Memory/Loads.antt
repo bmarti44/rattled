@@ -1,6 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the system's part of it is in `Mapped`.
+-- The target says where addresses end.
+-- The target says where addresses end.
 
 -- A loaded executable's memory is as the theorem about threads wants it.
 
@@ -43,7 +45,7 @@ from RattleLanguage.Bytes use Range, end_of, in_range, overlap, range
 from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use StaticId
 from RattleMemory.Memory use Block, Memory
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from RattleThreads.Build use Build, setting_of
 from RattleThreads.Loaded use IsLaidOut, IsLoaded, local_place
 from RattleThreads.Machine use Host
@@ -91,11 +93,11 @@ file_is_below mapped address in_file =
 
 pub present_is_low : (mapped : Mapped) (address : ℕ)
     → is_present mapped address ≡ true
-    → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+    → (4096 ≤ address) × (address < user_end)
 present_is_low mapped address present =
     let bounds = mapped.program.has_bounds in
     let in_item : in_an_item mapped (λ _. true) address ≡ true
-        → (4096 ≤ address) × (address + 4096 < 2 ^ 47) =
+        → (4096 ≤ address) × (address < user_end) =
       λ found.
         let owns = (which_item mapped (λ _. true) address found).1 in
         omega only (owns.is_inside, item_is_inside mapped owns.is_item, bounds.in_user_space,
@@ -138,7 +140,7 @@ pub locals_bounds : (mapped : Mapped)
     → let linked = linked_of mapped in
       (0 < locals_size linked)
       × (locals_size linked % page_size ≡ 0)
-      × (image_end mapped + 4096 ≤ 2 ^ 47)
+      × (image_end mapped ≤ user_end)
 locals_bounds mapped =
     let bounds = mapped.program.has_bounds in
     omega only (bounds.is_aligned, bounds.has_locals, bounds.in_user_space)
@@ -157,7 +159,7 @@ settings_pass mapped =
             (owns_settings mapped address (grind_qf only (above, below)))
             (ap (λ it. (rights_of it).may_write) mapped.has_settings.1.1));
       is_low = omega only (mapped.program.has_bounds.last (Symbols.Runtime Settings) refl,
-          (locals_bounds mapped).2);
+          mapped.program.has_bounds.in_user_space);
     } in
     (passes_more (is_present mapped) (writable_is_present mapped) may_write, may_write)
 
@@ -199,7 +201,7 @@ mod _ (mapped : Mapped) (space : Space) (symbol_for : Routine → Option Symbol)
         (address : ℕ) → host.is_loaded_writable address ≡ true → host.is_loaded address ≡ true
     pub loaded_is_low : (address : ℕ)
         → host.is_loaded address ≡ true
-        → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+        → (4096 ≤ address) × (address < user_end)
 
 -- `region_size` is the system's, since it maps the regions.
 abbrev pub build_of : (mapped : Mapped) {processor : Processor}

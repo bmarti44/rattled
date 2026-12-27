@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's.
+-- The target says where addresses end.
 
 -- A process of many threads over store buffers. It sits between MIR's machine and the model of x86
 -- and Linux, and knows nothing of MIR or of the calling convention.
@@ -17,7 +18,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use fits
 from RattleMemory.Memory use ThreadId
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, Holds, IsPlain, IsWithin, Log, Patch, Permits, Replays, Store,
     after_action, assigned, lets_read, lets_write, moved_memory, no_patch, patched, replayed,
@@ -236,7 +237,7 @@ mod _ {processor : Processor} (host : Host processor) where
       grants_pages : {size : ℕ} (start : ℕ)
           → start % page_size ≡ 0
           → 4096 ≤ start
-          → end_of (whole_pages (range start size)) + 4096 ≤ 2 ^ 47
+          → end_of (whole_pages (range start size)) ≤ user_end
           → ((address : ℕ)
               → in_range (whole_pages (range start size)) address ≡ true
               → host.is_loaded address || now.mapped address || now.leaving address ≡ false)
@@ -273,7 +274,7 @@ mod _ {processor : Processor} (host : Host processor) where
       moves_pages : {part : Range} {size : ℕ} (start : ℕ)
           → start % page_size ≡ 0
           → 4096 ≤ start
-          → end_of (whole_pages (range start size)) + 4096 ≤ 2 ^ 47
+          → end_of (whole_pages (range start size)) ≤ user_end
           → ((address : ℕ)
               → in_range (whole_pages (range start size)) address ≡ true
               → host.is_loaded address
@@ -382,7 +383,7 @@ mod _ {processor : Processor} (host : Host processor) where
       has_yielded : (result : ℤ) → KernelStep registers yields entered (answered result) now
       -- A wake empties the store buffer first, unless Linux rejects the address.
       wakes_some : {address : ℕ} {count : Option ℕ} (is_woken : ThreadId → Bool) (result : ℤ)
-          → (address % 4 ≡ 0 → address + 4096 < 2 ^ 47 → now.memory.buffers id ≡ [])
+          → (address % 4 ≡ 0 → address < user_end → now.memory.buffers id ≡ [])
           → ((other : ThreadId)
               → is_woken other ≡ true
               → sleeps_at address (now.tasks other) ≡ true)

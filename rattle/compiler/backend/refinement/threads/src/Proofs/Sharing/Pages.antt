@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- Mapping and unmapping pages, for MIR or for a thread yet to start.
 
@@ -21,7 +22,7 @@ from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, allocate, block_id, deallocate, has_address, is_clear_of,
     is_stack, is_thread_local, new_block, pages, perform_memory, pointer_into, stack
 from RattleMemory.Result use Result, assume, done, impossible, ◌>>=◌
-from RattleTarget.Target use page_size, the_target
+from RattleTarget.Target use page_size, the_target, user_end
 from RattleThreads.Buffers use Buffered, Store, assigned
 from RattleThreads.Build use ArePages, Build, Region, pages_under, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -246,7 +247,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
     abbrev pub new_pages : Block
     new_pages = new_block pages (range start size) λ _. byte 0 no_provenance
 
-    fits_user_space : start + size + 4096 ≤ 2 ^ 47
+    fits_user_space : start + size ≤ user_end
     fits_user_space =
         let enough : size ≤ (max 1 size + (page_size - 1)) / page_size * page_size = omega in
         omega (free.2, enough)

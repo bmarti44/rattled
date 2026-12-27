@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- How MIR's world, each thread's picture of it and the buffered memory stay related.
 --
@@ -34,7 +35,7 @@ from RattleMachine.World use
 from RattleMemory.Memory use Memory, MemoryChoice, ThreadId, new_block, pages, pointer_into
 from RattleMemory.Result use done, impossible, undefined
 from RattleMemory.ThreadLocals use cleanup
-from RattleTarget.Target use page_size, the_target
+from RattleTarget.Target use page_size, the_target, user_end
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, IsWithin, Patch, Permits, Store, after_action, assigned, lets_read,
     lets_write, moved_memory, no_patch, patched, seen_by, written_by
@@ -182,7 +183,7 @@ mod _ {processor : Processor} (build : Build processor) where
   AreFreePages whole part =
       (part.start % page_size ≡ 0)
       × 4096 ≤ part.start
-      × end_of (whole_pages part) + 4096 ≤ 2 ^ 47
+      × end_of (whole_pages part) ≤ user_end
       × ((address : ℕ)
           → in_range (whole_pages part) address ≡ true
           → build.host.is_loaded address || whole.mapped address ≡ false)
@@ -618,7 +619,7 @@ mod _ {processor : Processor} (build : Build processor) (Shared : Whole processo
                   ∷ whole.world.sleepers)
           × OnceRenewed (record whole { world = world }) id own λ _. Unit
     pub on_wake : (address : ℕ)
-        → (address % 4 ≡ 0 → address + 4096 < 2 ^ 47 → whole.real.buffers id ≡ [])
+        → (address % 4 ≡ 0 → address < user_end → whole.real.buffers id ≡ [])
         → OnceRenewed
             (record whole { world.history = after_wake id address whole.world.history })
             id own

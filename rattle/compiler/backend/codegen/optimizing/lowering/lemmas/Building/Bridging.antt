@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- From what the builder wrote to the rules of `o3_rules`.
 
@@ -440,7 +441,7 @@ own_is_writable it valid address own =
     let no_image : is_some ((setting_of it.call).image.bytes address) ≡ false =
       grind_qf only (hidden, apart) in
     let held = own_is_held (this it) address own (omega only mapped.1) in
-    (mapped.1, λ _. rw no_image (grind_qf only held))
+    (omega only mapped.1, λ _. rw no_image (grind_qf only held))
 
 mod _ (pass : Lowering) (ready : IsReady pass) (it : Run) (graph : Graph)
     (fits : Fits it graph pass) (known : Known) (now : MirState)

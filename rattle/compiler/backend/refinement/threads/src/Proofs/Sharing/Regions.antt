@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's.
+-- The target says where addresses end.
 
 -- Pages change hands, while MIR's memory stays as it is.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌, ◌≤◌
 from RattleFunction.Agreement use Encodes, has_byte, lies_on
 from RattleFunction.Processor use Processor
 from RattleFunction.Proofs.Blocks use by_test
@@ -13,7 +14,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, has_address, pages, stack, static, thread_local
-from RattleTarget.Target use page_size
+from RattleTarget.Target use page_size, user_end
 from RattleThreads.Buffers use Store
 from RattleThreads.Build use ArePages, Build, Region, in_region, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -240,7 +241,7 @@ mod _ {processor : Processor} (build : Build processor) where
     pub mapped_inside : (address : ℕ)
         → area address ≡ true
         → (is_backed build mapped address heir ≡ true)
-          × (mapped address ≡ true → 4096 ≤ address × address + 4096 < 2 ^ 47)
+          × (mapped address ≡ true → 4096 ≤ address × address < user_end)
     pub is_zero : (id : ThreadId) (spare : Reserve) (address : ℕ)
         → heir ≡ spare_of id
         → spares id ≡ some spare
@@ -468,7 +469,7 @@ mod _ {processor : Processor} (build : Build processor) where
   AreFree mapped part =
       (part.start % page_size ≡ 0)
       × 4096 ≤ part.start
-      × end_of (whole_pages part) + 4096 ≤ 2 ^ 47
+      × end_of (whole_pages part) ≤ user_end
       × ((address : ℕ)
           → in_range (whole_pages part) address ≡ true
           → build.host.is_loaded address || mapped address ≡ false)

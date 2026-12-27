@@ -22,8 +22,9 @@ from Rattle.x64_refinement.specs.Lemmas.Statics.Writing use with_references
 from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range, end_of, range
 from RattleLemmas.Quantifiers use All
+from RattleTables.Format use IsUserAddress
 from RattleTables.Table use IsIn
-from RattleTarget.Target use address_end, page_size
+from RattleTarget.Target use address_end, page_size, user_end
 from native.List use get_or, length
 from std.Bool use Bool, false, true
 from std.List use List, []
@@ -120,7 +121,9 @@ mod _ (at : Layout) where
 pub record Mapped : Type 0 where
   pub layout : Layout
   -- The first and the last page are never mapped.
-  pub is_low : (4096 ≤ layout.base) × (layout.end + 4096 ≤ 2 ^ 47)
+  pub is_low : (4096 ≤ layout.base) × (layout.end ≤ user_end)
+  -- A program counter, or a symbol such as that of empty code, may stand at the end. Below the stack there is room for it.
+  pub ends_low : IsUserAddress layout.end
   -- What Linux put on its stack has symbols too, so not all of them are in the image.
   pub has_symbol :
       (symbol : Symbol) → (4096 ≤ layout.address symbol) × (layout.address symbol < address_end)

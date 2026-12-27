@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: `near_field_is_inside` comes from `object`, and it knows of no system.
+-- The target says where addresses end.
 
 -- The image of a loaded executable, and what is true of each item in it.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment
 from Rattle.assembler.specs.Lemmas.Detours use loaded_in_reach, needs_words, one_is_near
 from Rattle.assembler.specs.Lemmas.Runs use passes, symbol_is_low
@@ -47,6 +48,8 @@ from RattleLanguage.Syntax use StaticId
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use All
 from RattleLinuxInputs.Inputs use Inputs, input_bytes
+from RattleTables.Format use IsUserAddress
+from RattleTarget.Target use user_end
 from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -91,7 +94,9 @@ pub record Mapped : Type 1 where
   pub has_strings : program.offset strings_symbol ≡ strings_at - program.base
   pub has_lists : program.offset lists_symbol ≡ lists_at - program.base
   pub stack_is_above : program.base + program.offset (Symbols.Marker LocalsEnd) ≤ first_stack.start
-  pub stack_is_low : end_of first_stack + 4096 ≤ 2 ^ 47
+  pub stack_is_low : end_of first_stack ≤ user_end
+  -- There may be no strings at all, and then they would start where the stack ends.
+  pub strings_are_low : IsUserAddress strings_at
   pub inputs_fit :
       let bounds = bounds_from strings_at lists_at inputs.arguments inputs.environment in
       (lists_at % 8 ≡ 0)
@@ -115,7 +120,7 @@ pub record Mapped : Type 1 where
   pub other : Range
   pub other_is_low : (address : ℕ)
       → in_range other address ≡ true
-      → (4096 ≤ address) × (address + 4096 < 2 ^ 47)
+      → (4096 ≤ address) × (address < user_end)
 
   pub can_link : CanLink objects
   pub pointers_fit :
@@ -261,7 +266,7 @@ mod _ (mapped : Mapped) where
               ])
               λ is_linked. omega only (bounds.last symbol is_linked, strings_are_placed);
         in_user_space =
-            omega only (strings_are_placed, mapped.inputs_fit, mapped.stack_is_low);
+            omega only (strings_are_placed, mapped.strings_are_low);
       }
 
   -- ## Items
