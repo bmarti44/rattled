@@ -19,7 +19,7 @@
 from MacosProcess.Loading use Launch, Starts, all_named, executable_of
 from MacosProcess.Process use Process, page_bytes, snapshot
 from MacosProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
-from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from RattleBehavior.Behavior use Allows, Explains, HangingCalls, IsSafe, Snapshot, Source, StartsIn
 from RattleBehavior.Budget use RuntimeConfig, bytes_for
 from RattleBehavior.Locals use LocalsNeed
@@ -47,10 +47,10 @@ frame_room_bound = 16384
 
 -- ## The sizes and inputs that it runs with
 
--- The most that counts as a stack's size: 6 of them fill the address space. MIR asks only for the stacks of other threads,
--- which this doesn't cover, so nothing here depends on the runtime's own limit, which is lower.
+-- The most that counts as a stack's size, as on Linux: a sixth of the addresses, less what Linux may put between a stack
+-- and the mappings. The runtime never claims more (`MAX_STACK_BYTES` in `../../../../aarch64-macos/runtime/src/launch.rt`).
 abbrev pub largest_stack : ℕ
-largest_stack = (2 ^ 47 - 4096) / 6
+largest_stack = (2 ^ 47 - 4096) / 6 - (2 ^ 20 + 0x3F_FFFF * 4096 + 8192 + 2 ^ 30)
 
 -- RLIMIT_STACK's soft limit, which `ulimit -s` sets. Above `largest_stack`, the default applies.
 abbrev pub stack_size_at : Launch → (default : ℕ) → ℕ
