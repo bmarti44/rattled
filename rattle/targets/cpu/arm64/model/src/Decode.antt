@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a register can be set from the stack pointer, and `LDAPUR` has a meaning.
+-- Changed by the Rattled project: a register can be set from the stack pointer, and `LDAPUR` and two barriers
+-- have a meaning.
 
 -- What a word of code means. Any other word has no meaning here, though a processor may give it one.
 
@@ -64,6 +65,10 @@ pub data Instr : Type 0 where
   -- Atomic, with acquire and release semantics. The base has no offset.
   swpal ldaddal casal : Size → (s t n : ℕ) → Instr
   hint : Instr  -- `NOP` and `YIELD`
+  -- These change nothing that their own thread sees. To other threads, each load ahead of `DMB ISHLD` comes before every
+  -- access behind it, and each access ahead of `DMB ISH` does. Arm's manual, under `DMB`: `CRm`, bits 8 to 11 of the
+  -- word, is 0b1001 or 0b1011, and its low two bits say which accesses count ahead: 01 the reads, 11 all.
+  dmb_ishld dmb_ish : Instr
   -- On the vector registers.
   ldur_q stur_q : (t n imm9 : ℕ) → Instr
   cmeq_2d : (d n m : ℕ) → Instr
@@ -167,6 +172,8 @@ decode_more w =
       (all 0b1101101011000000000000, rbit d n),
       (eqb (bits_from w 16 16) 0b1011001101000000, bfm d n (bits_from w 10 6)),
       (eqb w 0xD503201F || eqb w 0xD503203F, hint),
+      (eqb w 0xD50339BF, dmb_ishld),
+      (eqb w 0xD5033BBF, dmb_ish),
       (top 0b00111100110 && mode 0, ldur_q d n imm9),
       (top 0b00111100100 && mode 0, stur_q d n imm9),
       (top 0b01101110111 && low 0b100011, cmeq_2d d n m),

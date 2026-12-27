@@ -234,7 +234,7 @@ class Case:
         return 0xDAC00000 | self.reg() << 5 | self.reg()
 
     def make_hint(self):
-        return random.choice([0xD503201F, 0xD503203F])
+        return random.choice([0xD503201F, 0xD503203F, 0xD50339BF, 0xD5033BBF])
 
     def make_nonzero(self):
         t = self.reg()
