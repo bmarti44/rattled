@@ -41,7 +41,7 @@ from RattleLanguage.Syntax use
 from RattleLanguage.Types use Concrete, Declarations, Environment, scalar
 from RattleTables.Requests use Needs
 from RattleTables.Table use IsIn, Item, function_item
-from RattleTarget.Target use the_target
+from RattleTarget.Target use page_size, the_target
 from RattleThreads.Build use Region
 from native.Bool use eqb
 from native.List use length
@@ -77,7 +77,7 @@ source = record {
   config = record {
     stack_size = 2 ^ 20;
     thread_overhead = 2 ^ 16;
-    table_space = 4096;
+    table_space = page_size;
     uses_avx512 = false;
     inputs = none;
   };

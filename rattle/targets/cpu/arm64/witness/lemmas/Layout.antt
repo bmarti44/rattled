@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: Linux's inputs lie behind the program.
+-- Changed by the Rattled project: Linux's inputs lie behind the program, and the tables have a page of the target.
 
 -- The runtime's routines and constants, a function, a trap and the settings, each in a slot of its own.
 
@@ -35,6 +35,7 @@ from RattleTableAssembly.Listings use listings
 from RattleTables.BuiltIn use built_in_bytes
 from RattleTables.Format use first_power
 from RattleTables.Table use IsIn
+from RattleTarget.Target use page_size
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -65,7 +66,7 @@ abbrev pub lists_slot : ℕ
 lists_slot = 266
 
 abbrev pub space : ℕ
-space = 4096
+space = page_size
 
 abbrev pub symbol_in : (slot : ℕ) → Symbol
 symbol_in slot =

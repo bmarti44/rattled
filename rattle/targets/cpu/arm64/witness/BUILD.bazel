@@ -4,7 +4,7 @@
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
-# It holds only for a compiler with `--define=target=aarch64-linux`.
+# It holds only for a compiler for ARM64, with `--define=target=aarch64-linux` or `aarch64-macos`.
 rattle_library(
     name = "arm64_witness",
     proves_on_build = False,
