@@ -34,7 +34,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `are_linked` | see below | | same |
 | `is_start` | see below | | same |
 | `StandsFor new old` | shared | macOS's `program/lemmas/Theorem.antt`: `stands`, for a pruned program | same |
-| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build. A build with `--define=loads=ordered` gets no theorem | no |
+| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build. A build with `--define=loads=ordered` gets no theorem, and `Builds` doesn't say which of the two it is. The theorem is also only about the plain build, which only `--baseline` takes now. So two things go into the commit that turns on `HAS_VERDICT` in [the runtime's file for the target](../runtime/src/kernel.rt): it becomes `!ORDERS_LOADS` and not `true`, and every build with a verdict takes the plain build and refuses `-O3` and `--fuel`, by the same `check_level` as for macOS | no |
 
 `are_linked`, for each place of the stack:
 
