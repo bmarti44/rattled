@@ -15,3 +15,5 @@ pub mod Elf
 pub mod Image
 pub mod Table
 pub mod Program
+pub mod Room
+pub mod CanStart

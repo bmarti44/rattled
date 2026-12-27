@@ -1,0 +1,200 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The memory of a process that macOS may start of our file: the segments where the file wants them, one page with the
+-- functions of libSystem and one of dyld's own, and the first stack with the arguments and the environment.
+
+from Arm64.Execute use Bytes, load
+from MacosProcess.Loading use
+    Bind, BindsAll, File, HoldsString, HoldsStrings, IsAbove, IsBoundIn, PlacesAll, Segment, all_named, byte_at,
+    callee_named, image_base, image_limit, rights_of
+from MacosProcess.Process use Callee, Pages, Process, Rights
+from MacosProcess.Proofs.Block use IsListed, string-small
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use cond-split
+from Rattle.arm64_macho_reads.specs.Reads use slots
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use is_string, terminated
+from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length, length-append
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Tests
+
+pub within : (low high a : ℕ) → low ≤ a → a < high → (leb low a && ltb a high) ≡ true
+within low high a above below = (and-eq-true_iff _ _).1 ((leb-eq-true_iff low a).1 above, (ltb-eq-true_iff a high).1 below)
+
+outside : (low high a : ℕ) → (leb low a && ltb a high) ≡ false → (a < low) ⊎ (high ≤ a)
+outside low high a fails =
+    cond-split (leb low a)
+      (λ above. inr ((ltb-eq-false_iff a high).0 (ap (λ test. test && ltb a high) (sym above) ∙ fails)))
+      λ below. inl ((leb-eq-false_iff low a).0 below)
+
+neither : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+neither false _ fails = (refl, fails)
+neither true _ never = absurd (false≢true (sym never))
+
+-- ## The image
+
+-- A byte of the segments, each of which starts where the last one ends.
+unfoldable pub stored_in : File → List Segment → (a : ℕ) → ℕ
+stored_in _ [] _ = 0
+stored_in file (it ∷ rest) a =
+    cond (ltb a (it.address + it.size))
+      (cond (ltb (a - it.address) it.stored) (byte_at file (it.offset + (a - it.address))) 0)
+      (stored_in file rest a)
+
+pub stored-small : (file : File) (segments : List Segment) (a : ℕ) → stored_in file segments a < 256
+unfolding stored_in
+stored-small _ [] _ = omega
+stored-small file (it ∷ rest) a =
+    let byte = byte_at file (it.offset + (a - it.address)) in
+    let small : byte < 256 = omega in
+    cond-split (ltb a (it.address + it.size))
+      (λ here. cond-split (ltb (a - it.address) it.stored)
+        (λ inside. rw (here, inside) small)
+        λ past. rw (here, past) omega)
+      λ later. rw later (stored-small file rest a)
+
+unfoldable pub rights_in : List Segment → (page : ℕ) → Option Rights
+rights_in [] _ = none
+rights_in (it ∷ rest) page =
+    cond (ltb page ((it.address + it.size) / 16384)) (some (rights_of it)) (rights_in rest page)
+
+-- Segments of whole pages, one behind the other from `from` on, that end where an image may.
+abbrev pub IsRow : (from : ℕ) → List Segment → Type 0
+IsRow _ [] = Unit {0}
+IsRow from (it ∷ rest) =
+    (it.address ≡ from) × (from % 16384 ≡ 0) × (it.size % 16384 ≡ 0) × (from + it.size ≤ image_limit)
+    × IsRow (from + it.size) rest
+
+pub places-all : (file : File) (p : Process) (binds : List Bind) (base : ℕ) (segments : List Segment) (from : ℕ)
+    → IsRow from segments
+    → ((page : ℕ) → from / 16384 ≤ page → page < image_limit / 16384 → p.pages page ≡ rights_in segments page)
+    → ((a : ℕ) → from ≤ a → a < image_limit → IsBoundIn binds base 0 a ≡ false → p.bytes a ≡ stored_in file segments a)
+    → PlacesAll file 0 p binds base segments
+unfolding stored_in rights_in
+places-all _ _ _ _ [] _ _ _ _ = PlacesAll.none_left
+places-all file p binds base (it ∷ rest) from (starts, paged, whole, fits, later) has_pages has_bytes =
+    let end = it.address + it.size in
+    PlacesAll.one_more
+      (record {
+        pages = λ page low high.
+            let here : ltb page (end / 16384) ≡ true = (ltb-eq-true_iff _ _).1 (omega only (high)) in
+            has_pages page (omega only (low, starts)) (omega only (high, starts, fits))
+              ∙ ap (λ test. cond test (some (rights_of it)) (rights_in rest page)) here;
+        bytes = λ i early free.
+            let a = it.address + i in
+            let there : it.address + 0 + i ≡ a = omega in
+            let back : a - it.address ≡ i = omega in
+            let here : ltb a end ≡ true = (ltb-eq-true_iff a end).1 (omega only (early)) in
+            let chosen = λ (n : ℕ). cond (ltb n it.stored) (byte_at file (it.offset + n)) 0 in
+            let found : p.bytes a ≡ chosen i =
+              has_bytes a (omega only (starts)) (omega only (starts, early, fits)) free
+                ∙ ap (λ test. cond test (chosen (a - it.address)) (stored_in file rest a)) here ∙ ap chosen back in
+            let small : chosen i % 256 ≡ chosen i =
+              cond-split (ltb i it.stored) (λ inside. rw inside omega) λ past. rw past omega in
+            ap (λ n. p.bytes n % 256) there ∙ ap (λ n. n % 256) found ∙ small;
+      })
+      (places-all file p binds base rest (from + it.size) later
+        (λ page low high.
+          let past : ltb page (end / 16384) ≡ false = (ltb-eq-false_iff _ _).1 (omega only (low, starts)) in
+          has_pages page (omega only (low)) high
+            ∙ ap (λ test. cond test (some (rights_of it)) (rights_in rest page)) past)
+        λ a low high free.
+          let past : ltb a end ≡ false = (ltb-eq-false_iff a end).1 (omega only (low, starts)) in
+          has_bytes a (omega only (low)) high free
+            ∙ ap (λ test.
+                cond test (cond (ltb (a - it.address) it.stored) (byte_at file (it.offset + (a - it.address))) 0)
+                  (stored_in file rest a)) past)
+
+-- ## The table
+
+-- A byte that no bind fills lies before the table's slots or behind them.
+pub free-of-slots : (table j a : ℕ) (names : List (List ℕ))
+    → IsBoundIn (slots table j names) image_base 0 a ≡ false
+    → (a < image_base + (table + 8 * j)) ⊎ (image_base + (table + 8 * (j + length names)) ≤ a)
+free-of-slots table j a [] _ =
+    cond-split (ltb a (image_base + (table + 8 * j)))
+      (λ before. inl ((ltb-eq-true_iff _ _).0 before))
+      λ behind. inr (omega ((ltb-eq-false_iff a (image_base + (table + 8 * j))).0 behind))
+free-of-slots table j a (name ∷ rest) free =
+    let slot = image_base + (table + 8 * j) in
+    let (not_here, not_later) =
+      neither (leb slot a && ltb a (slot + 8)) (IsBoundIn (slots table (suc j) rest) image_base 0 a) free in
+    elim (outside slot (slot + 8) a not_here) [
+      | inl before ↦ inl before
+      | inr behind ↦
+          elim (free-of-slots table (suc j) a rest not_later) [
+            | inl before ↦ absurd (omega only (behind, before))
+            | inr past ↦ inr (omega only (past))
+          ]
+    ]
+
+-- Where the functions of libSystem are, one for each slot. The page behind has what is dyld's own.
+abbrev pub functions : ℕ
+functions = 2 ^ 40
+
+-- What the first of a list with a callee for each says.
+first-named : (found : Option Callee) (later : Bool)
+    → elim found [ some _ ↦ later | none ↦ false ] ≡ true
+    → (callee : Callee) × (found ≡ some callee) × (later ≡ true)
+first-named (some callee) _ is_so = (callee, refl, is_so)
+first-named none _ never = absurd (false≢true never)
+
+pub binds-all : (p : Process) (table : ℕ) (names rest : List (List ℕ)) (j : ℕ)
+    → ((k : ℕ) → k < length rest → get_or names (j + k) [] ≡ get_or rest k [])
+    → j + length rest ≤ length names
+    → ((k : ℕ) → k < length names → p.bound (functions + 8 * k) ≡ callee_named (95 ∷ get_or names k []))
+    → ((k : ℕ) → k < length names → p.system ((functions + 8 * k) / 16384) ≡ true)
+    → ((k : ℕ) → k < length names → load 8 (image_base + (table + 8 * k)) p.bytes ≡ functions + 8 * k)
+    → all_named (slots table j rest) ≡ true
+    → BindsAll p image_base 0 (slots table j rest)
+unfolding all_named
+binds-all _ _ _ [] _ _ _ _ _ _ _ = BindsAll.none_left
+binds-all p table names (name ∷ rest) j same few binds is_system loads named =
+    let inside : j < length names = omega few in
+    let (callee, is_callee, others) =
+      first-named (callee_named (95 ∷ name)) (all_named (slots table (suc j) rest)) named in
+    let zero_more : j ≡ j + 0 = omega in
+    let own : get_or names j [] ≡ name = ap (λ n. get_or names n []) zero_more ∙ same 0 omega in
+    let there : image_base + 0 + (table + 8 * j) ≡ image_base + (table + 8 * j) = omega in
+    BindsAll.one_more (functions + 8 * j) callee is_callee
+      (binds j inside ∙ ap (λ own_name. callee_named (95 ∷ own_name)) own ∙ is_callee)
+      (is_system j inside)
+      (ap (λ a. load 8 a p.bytes) there ∙ loads j inside)
+      (binds-all p table names rest (suc j)
+        (λ k below. let moved : suc j + k ≡ j + suc k = omega in ap (λ n. get_or names n []) moved ∙ same (suc k) (omega below))
+        (omega few) binds is_system loads others)
+
+-- ## The strings
+
+pub holds-strings : (bytes : Bytes) (pages : Pages) (sp top : ℕ)
+    → ((start size : ℕ) → sp ≤ start → start + size ≤ top → IsAbove pages sp (range start size))
+    → (strings : List (List ℕ)) (at from : ℕ)
+    → all is_string strings ≡ true
+    → (sp ≤ at) × (at + 8 * (length strings + 1) ≤ top)
+    → (sp ≤ from) × (from + length (terminated strings) ≤ top)
+    → IsListed bytes at from strings
+    → HoldsStrings bytes pages sp at strings
+holds-strings bytes pages sp top is_above [] at _ _ lies _ (IsListed.ends is_null) =
+    HoldsStrings.ends is_null (is_above at 8 lies.0 (omega lies.1))
+holds-strings bytes pages sp top is_above (string ∷ rest) at from good lies fits
+    (IsListed.next is_address has_letters has_zero more) =
+    let each = (and-eq-true_iff _ _).0 good in
+    let size : length (terminated (string ∷ rest)) ≡ length string + 1 + length (terminated rest) =
+      omega (length-append string (0 ∷ terminated rest)) in
+    let own : HoldsString bytes pages sp from string = (
+      each.0,
+      λ i early. omega only (has_letters i early, string-small string each.0 i),
+      omega only (has_zero),
+      is_above from (length string + 1) fits.0 (omega only (fits.1, size))) in
+    HoldsStrings.next (subst (λ a. HoldsString bytes pages sp a string) (sym is_address) own)
+      (is_above at 8 lies.0 (omega lies.1))
+      (holds-strings bytes pages sp top is_above rest (at + 8) (from + length string + 1) each.1
+        (omega only (lies.0), omega lies.1) (omega only (fits.0), omega only (fits.1, size)) more)

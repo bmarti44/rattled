@@ -1,0 +1,36 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- That macOS's start of our files, as `Starts` describes it, is one that some process has. Without that, a theorem about
+-- each process that starts so could hold only because there is none.
+
+from MacosProcess.Loading use Launch, Starts, most_strings, strings_size
+from MacosProcess.Process use Process
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use texts
+from Rattle.arm64_macho.specs.Linked use IsMadeOf
+from Rattle.runtime.specs.Calls use imports
+from RattleLanguage.Options use all
+from RattleLemmas.Text use codes
+from RattleLinuxInputs.Inputs use is_string
+from RattleOwnership.References use RefValue
+from std.Bool use true
+from std.List use List, map
+from std.Path use ◌≡◌
+
+-- What `Starts` asks of the launch alone: C's strings, no more than macOS takes, and limits that are words.
+pub record FitsLaunch (launch : Launch) : Type 0 where
+  pub are_arguments : all is_string launch.arguments ≡ true
+  pub are_variables : all is_string launch.environment ≡ true
+  pub fit : strings_size launch.arguments + strings_size launch.environment ≤ most_strings
+  pub are_words : (launch.stack_limit.0 < 2 ^ 64) × (launch.stack_limit.1 < 2 ^ 64)
+
+-- **What it proves,** as `can-start` in `../lemmas/CanStart.antt`: for each file that the writer makes with the runtime's
+-- imports, each such launch, and whatever a function of libSystem may use of the stack, there is a process that macOS
+-- may start.
+abbrev pub CanStart : Type 0
+CanStart =
+    (linked : List ℕ) (names : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ)
+    → texts names ≡ map codes imports → IsMadeOf linked names name file
+    → (launch : Launch) → FitsLaunch launch → (frame_room : ℕ)
+    → (p : Process) × Starts file launch frame_room p

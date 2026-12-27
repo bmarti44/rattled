@@ -1,0 +1,431 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process that macOS may start of our file. The image isn't moved. SP is in the middle of 4 MiB of stack, far above the
+-- image, with the addresses of the strings from SP up and the strings behind them.
+
+from Arm64.Execute use Bytes, load
+from Arm64.State use Registers
+from MacosProcess.Loading use
+    Executable, HoldsStrings, IsAbove, IsBoundIn, Launch, Segment, Starts, all_named, callee_named, drop_first, end_of,
+    executable_of, first_stack_room, image_base, image_limit, strings_size
+from MacosProcess.Process use Activity, Callee, Pages, Process, Readable, Writable
+from MacosProcess.Proofs.Block use
+    AreBytes, Has, bytes-append, has-back, has-front, has-placed, has-same, is-listed, loads-word, placed, placed-small,
+    pointers, pointers-length, pointers-small, terminated-small, word, word-small
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use
+    code_place, constants_place, file_fixups, link_after, sizes_of, table_place, texts, variables_place
+from Rattle.arm64_macho.specs.Linked use between, read_le
+from Rattle.arm64_macho.types use Placed
+from Rattle.arm64_macho_reads.specs.CanStart use CanStart, FitsLaunch
+from Rattle.arm64_macho_reads.specs.Lemmas.Layout use Laid, laid-out, places, reach, whole-places
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use cond-split
+from Rattle.arm64_macho_reads.specs.Lemmas.Loads use reads-as-meant
+from Rattle.arm64_macho_reads.specs.Lemmas.Room use
+    IsRow, binds-all, free-of-slots, functions, holds-strings, places-all, rights_in, stored-small, stored_in, within
+from Rattle.arm64_macho_reads.specs.Lemmas.Table use few-imports, knows-imports
+from Rattle.arm64_macho_reads.specs.Reads use data_only, meant, segments_of, slots
+from RattleLanguage.Bytes use range
+from RattleLinuxInputs.Inputs use terminated
+from native.Bool use
+    eqb, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length, length-append
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Where things are
+
+abbrev dylds_page : ℕ
+dylds_page = functions + 16384
+
+abbrev stack_end : ℕ
+stack_end = 2 ^ 41
+
+abbrev stack_size : ℕ
+stack_size = 2 ^ 22
+
+abbrev stack_start : ℕ
+stack_start = stack_end - stack_size
+
+abbrev first_sp : ℕ
+first_sp = stack_end - 2 ^ 21
+
+-- ## The strings
+
+-- What `strings_size` counts: each string, its zero and its address.
+strings-counted : (strings : List (List ℕ))
+    → length (terminated strings) + 8 * length strings ≡ strings_size strings
+unfolding strings_size
+strings-counted [] = omega
+strings-counted (string ∷ rest) = omega (strings-counted rest, length-append string (0 ∷ terminated rest))
+
+mod _ (launch : Launch) (good : FitsLaunch launch) where
+  abbrev arguments_end : ℕ
+  arguments_end = first_sp + 8 * (length launch.arguments + 1)
+
+  abbrev lists_end : ℕ
+  lists_end = arguments_end + 8 * (length launch.environment + 1)
+
+  abbrev argument_strings : ℕ
+  argument_strings = lists_end
+
+  abbrev environment_strings : ℕ
+  environment_strings = lists_end + length (terminated launch.arguments)
+
+  abbrev addresses : List ℕ
+  addresses = pointers launch.arguments argument_strings ++ pointers launch.environment environment_strings
+
+  abbrev letters : List ℕ
+  letters = terminated launch.arguments ++ terminated launch.environment
+
+  abbrev block : List ℕ
+  block = addresses ++ letters
+
+  addresses-end : first_sp + length addresses ≡ lists_end
+  addresses-end =
+      omega (length-append (pointers launch.arguments argument_strings) (pointers launch.environment environment_strings),
+        pointers-length launch.arguments argument_strings, pointers-length launch.environment environment_strings)
+
+  block-small : AreBytes block
+  block-small =
+      bytes-append addresses letters
+        (bytes-append (pointers launch.arguments argument_strings) (pointers launch.environment environment_strings)
+          (pointers-small launch.arguments argument_strings) (pointers-small launch.environment environment_strings))
+        (bytes-append (terminated launch.arguments) (terminated launch.environment)
+          (terminated-small launch.arguments good.are_arguments) (terminated-small launch.environment good.are_variables))
+
+  -- They end below 2 MiB from SP on.
+  strings-end : environment_strings + length (terminated launch.environment) ≤ stack_end
+  strings-end =
+      omega (good.fit, strings-counted launch.arguments, strings-counted launch.environment)
+
+  few-arguments : length launch.arguments < 2 ^ 32
+  few-arguments = omega (good.fit, strings-counted launch.arguments)
+
+  -- ## The process
+
+  mod _ (file : List ℕ) (entry frame_room : ℕ) (names : List (List ℕ)) (C K V T L : Placed) (laid : Laid C K V T L)
+      (few : length names ≤ 2048) (named : all_named (slots T.address 0 names) ≡ true) where
+    abbrev segments : List Segment
+    segments = drop_first (segments_of C K V T L)
+
+    abbrev table : ℕ
+    table = image_base + T.address
+
+    abbrev in_slots : (a : ℕ) → Bool
+    in_slots a = leb table a && ltb a (table + 8 * length names)
+
+    abbrev slot_byte : (a : ℕ) → ℕ
+    slot_byte a = get_or (word (functions + 8 * ((a - table) / 8))) ((a - table) % 8) 0
+
+    abbrev from_image : (a : ℕ) → ℕ
+    from_image a = cond (in_slots a) (slot_byte a) (stored_in file segments a)
+
+    abbrev bytes : Bytes
+    bytes a = cond (ltb a image_limit) (from_image a) (placed block first_sp a)
+
+    abbrev pages : Pages
+    pages page =
+        cond (ltb page (image_base / 16384)) none (
+        cond (ltb page (image_limit / 16384)) (rights_in segments page) (
+        cond (leb (stack_start / 16384) page && ltb page (stack_end / 16384)) (some data_only) none))
+
+    abbrev is_function : (a : ℕ) → Bool
+    is_function a = leb functions a && ltb a (functions + 8 * length names) && eqb (a % 8) 0
+
+    abbrev registers : Registers
+    registers = record {
+      x = λ n.
+          cond (eqb n 0) (length launch.arguments) (
+          cond (eqb n 1) first_sp (
+          cond (eqb n 2) arguments_end dylds_page));
+      sp = first_sp;
+      pc = image_base + 0 + (16384 + entry);
+      n = false;
+      z = false;
+      c = false;
+      v = false;
+      q = λ _. 0;
+    }
+
+    abbrev process : Process
+    process = record {
+      registers = registers;
+      bytes = bytes;
+      pages = pages;
+      can_unmap = λ _. false;
+      system = λ page. eqb page (functions / 16384) || eqb page (dylds_page / 16384);
+      bound = λ a. cond (is_function a) (callee_named (95 ∷ get_or names ((a - functions) / 8) [])) none;
+      errno_at = dylds_page + 8;
+      frame_room = frame_room;
+      stack_limit = launch.stack_limit;
+      stack_top = stack_end;
+      stack_bytes = stack_size;
+      thread_self = 0;
+      ignores_broken_pipes = false;
+      blocks_traps = false;
+      activity = Activity.running;
+      killed = false;
+      trace = [];
+      mapped = 0;
+      unmappings = 0;
+      refused = [];
+    }
+
+    -- ## The image
+
+    is-row : IsRow image_base segments
+    is-row =
+        let p = places C K V T L laid in
+        let w = whole-places C K V T L laid in
+        let r = reach C K V T L laid in
+        let c = image_base + 16384 in
+        let k = c + C.size in
+        let v = k + K.size in
+        let t = v + V.size in
+        let l = t + T.size in
+        let is_c : image_base + C.address ≡ c = omega only (p.0) in
+        let is_k : image_base + K.address ≡ k = omega only (p.2, is_c) in
+        let is_v : image_base + V.address ≡ v = omega only (p.4, is_k) in
+        let is_t : image_base + T.address ≡ t = omega only (p.6, is_v) in
+        let is_l : image_base + L.address ≡ l = omega only (p.8, is_t) in
+        (refl, omega, omega, omega,
+          (is_c, omega only (is_c, w.0), laid.constants.whole, omega only (is_c, r.0),
+            (is_k, omega only (is_k, w.1), laid.code.whole, omega only (is_k, r.1),
+              (is_v, omega only (is_v, w.2), laid.variables.whole, omega only (is_v, r.2),
+                (is_t, omega only (is_t, w.3), laid.table.whole, omega only (is_t, r.3),
+                  (is_l, omega only (is_l, w.4), laid.link.whole, omega only (is_l, laid.ends), tt))))))
+
+    image-pages : (page : ℕ) → image_base / 16384 ≤ page → page < image_limit / 16384
+        → pages page ≡ rights_in segments page
+    image-pages page low high =
+        let past : ltb page (image_base / 16384) ≡ false = (ltb-eq-false_iff _ _).1 low in
+        let here : ltb page (image_limit / 16384) ≡ true = (ltb-eq-true_iff _ _).1 high in
+        rw (past, here) refl
+
+    image-bytes : (a : ℕ) → image_base ≤ a → a < image_limit
+        → IsBoundIn (slots T.address 0 names) image_base 0 a ≡ false
+        → bytes a ≡ stored_in file segments a
+    image-bytes a _ high free =
+        let here : ltb a image_limit ≡ true = (ltb-eq-true_iff _ _).1 high in
+        let not_slot : in_slots a ≡ false = elim (free-of-slots T.address 0 a names free) [
+          | inl before ↦
+              let below : leb table a ≡ false = (leb-eq-false_iff _ _).1 (omega only (before)) in
+              ap (λ test. test && ltb a (table + 8 * length names)) below
+          | inr behind ↦
+              let past : ltb a (table + 8 * length names) ≡ false = (ltb-eq-false_iff _ _).1 (omega only (behind)) in
+              cond-split (leb table a) (λ above. rw (above, past) refl) λ below. rw below refl
+        ] in
+        ap (λ test. cond test (from_image a) (placed block first_sp a)) here
+          ∙ ap (λ test. cond test (slot_byte a) (stored_in file segments a)) not_slot
+
+    -- ## The table
+
+    table-ends : table + 8 * length names ≤ image_limit
+    table-ends = omega only (few, (reach C K V T L laid).3, laid.table_size)
+
+    slot-loads : (k : ℕ) → k < length names → load 8 (image_base + (T.address + 8 * k)) bytes ≡ functions + 8 * k
+    slot-loads k below =
+        let at = image_base + (T.address + 8 * k) in
+        let number = functions + 8 * k in
+        loads-word bytes at number (omega only (below, few)) λ i early.
+          let short : i < 8 = early in
+          let a = at + i in
+          let here : ltb a image_limit ≡ true = (ltb-eq-true_iff _ _).1 (omega only (short, below, table-ends)) in
+          let slot : in_slots a ≡ true =
+            within table (table + 8 * length names) a (omega only) (omega only (short, below)) in
+          let which : (a - table) / 8 ≡ k = omega only (short) in
+          let byte : (a - table) % 8 ≡ i = omega only (short) in
+          ap (λ test. cond test (from_image a) (placed block first_sp a)) here
+            ∙ ap (λ test. cond test (slot_byte a) (stored_in file segments a)) slot
+            ∙ ap (λ n. get_or (word (functions + 8 * n)) ((a - table) % 8) 0) which
+            ∙ ap (λ n. get_or (word number) n 0) byte
+
+    is-bound : (k : ℕ) → k < length names → process.bound (functions + 8 * k) ≡ callee_named (95 ∷ get_or names k [])
+    is-bound k below =
+        let a = functions + 8 * k in
+        let above : leb functions a ≡ true = (leb-eq-true_iff _ _).1 omega in
+        let under : ltb a (functions + 8 * length names) ≡ true = (ltb-eq-true_iff _ _).1 (omega only (below)) in
+        let whole : eqb (a % 8) 0 ≡ true = (eqb-eq-true_iff _ _).1 omega in
+        let which : (a - functions) / 8 ≡ k = omega in
+        rw (above, under, whole, which) refl
+
+    dyld-unbound : process.bound dylds_page ≡ none
+    dyld-unbound =
+        let past : ltb dylds_page (functions + 8 * length names) ≡ false = (ltb-eq-false_iff _ _).1 (omega only (few)) in
+        rw past refl
+
+    on-functions-page : (a : ℕ) → functions ≤ a → a < functions + 16384 → process.system (a / 16384) ≡ true
+    on-functions-page a above below =
+        let here : a / 16384 ≡ functions / 16384 = omega only (above, below) in
+        ap process.system here
+
+    bound-system : (a : ℕ) (callee : Callee) → process.bound a ≡ some callee → process.system (a / 16384) ≡ true
+    bound-system a callee found =
+        cond-split (leb functions a)
+          (λ above. cond-split (ltb a (functions + 8 * length names))
+            (λ under.
+              on-functions-page a ((leb-eq-true_iff _ _).0 above) (omega only ((ltb-eq-true_iff _ _).0 under, few)))
+            λ past.
+              let nothing : process.bound a ≡ none = rw (above, past) refl in
+              absurd (none-ne-some callee (sym nothing ∙ found)))
+          λ below.
+            let nothing : process.bound a ≡ none = rw below refl in
+            absurd (none-ne-some callee (sym nothing ∙ found))
+
+    system-apart : (page : ℕ) → process.system page ≡ true → pages page ≡ none
+    system-apart page is_system =
+        cond-split (eqb page (functions / 16384))
+          (λ first. ap pages ((eqb-eq-true_iff page (functions / 16384)).0 first))
+          λ other.
+            let second = ap (λ test. test || eqb page (dylds_page / 16384)) (sym other) ∙ is_system in
+            ap pages ((eqb-eq-true_iff page (dylds_page / 16384)).0 second)
+
+    -- ## The stack
+
+    on-stack : (a : ℕ) → stack_start ≤ a → a < stack_end → pages (a / 16384) ≡ some data_only
+    on-stack a above below =
+        let first : ltb (a / 16384) (image_base / 16384) ≡ false = (ltb-eq-false_iff _ _).1 (omega only (above)) in
+        let second : ltb (a / 16384) (image_limit / 16384) ≡ false = (ltb-eq-false_iff _ _).1 (omega only (above)) in
+        let third : (leb (stack_start / 16384) (a / 16384) && ltb (a / 16384) (stack_end / 16384)) ≡ true =
+          within (stack_start / 16384) (stack_end / 16384) (a / 16384) (omega only (above)) (omega only (below)) in
+        rw (first, second, third) refl
+
+    can-read : (start size : ℕ) → stack_start ≤ start → start + size ≤ stack_end → Readable pages (range start size)
+    can-read start size low high i early =
+        let there : (start + i) % 2 ^ 64 ≡ start + i = omega only (early, high) in
+        ap (λ a. elim (pages (a / 16384)) [ some it ↦ it.read | none ↦ false ]) there
+          ∙ ap (λ rights. elim rights [ some it ↦ it.read | none ↦ false ])
+              (on-stack (start + i) (omega only (low)) (omega only (early, high)))
+
+    can-write : (start size : ℕ) → stack_start ≤ start → start + size ≤ stack_end → Writable pages (range start size)
+    can-write start size low high i early =
+        let there : (start + i) % 2 ^ 64 ≡ start + i = omega only (early, high) in
+        ap (λ a. elim (pages (a / 16384)) [ some it ↦ it.write | none ↦ false ]) there
+          ∙ ap (λ rights. elim rights [ some it ↦ it.write | none ↦ false ])
+              (on-stack (start + i) (omega only (low)) (omega only (early, high)))
+
+    is-above : (start size : ℕ) → first_sp ≤ start → start + size ≤ stack_end → IsAbove pages first_sp (range start size)
+    is-above start size low high = (can-read start size (omega only (low)) high, low, omega only (high))
+
+    has-block : Has bytes first_sp block
+    has-block =
+        has-same (placed block first_sp) bytes first_sp block
+          (λ a above _.
+            let past : ltb a image_limit ≡ false = (ltb-eq-false_iff _ _).1 (omega only (above)) in
+            ap (λ test. cond test (from_image a) (placed block first_sp a)) past)
+          (has-placed block first_sp)
+
+    has-addresses : Has bytes first_sp addresses
+    has-addresses = has-front bytes first_sp addresses letters has-block
+
+    has-letters : Has bytes lists_end letters
+    has-letters = subst (λ at. Has bytes at letters) addresses-end (has-back bytes first_sp addresses letters has-block)
+
+    has-arguments : HoldsStrings bytes pages first_sp first_sp launch.arguments
+    has-arguments =
+        holds-strings bytes pages first_sp stack_end is-above launch.arguments first_sp argument_strings good.are_arguments
+          (omega, omega only (strings-end)) (omega, omega only (strings-end))
+          (is-listed bytes launch.arguments first_sp argument_strings (omega only (strings-end))
+            (has-front bytes first_sp (pointers launch.arguments argument_strings)
+              (pointers launch.environment environment_strings) has-addresses)
+            (has-front bytes lists_end (terminated launch.arguments) (terminated launch.environment) has-letters))
+
+    has-environment : HoldsStrings bytes pages first_sp arguments_end launch.environment
+    has-environment =
+        let there : first_sp + length (pointers launch.arguments argument_strings) ≡ arguments_end =
+          ap (λ n. first_sp + n) (pointers-length launch.arguments argument_strings) in
+        holds-strings bytes pages first_sp stack_end is-above launch.environment arguments_end environment_strings
+          good.are_variables (omega, omega only (strings-end)) (omega, strings-end)
+          (is-listed bytes launch.environment arguments_end environment_strings (omega only (strings-end))
+            (subst (λ at. Has bytes at (pointers launch.environment environment_strings)) there
+              (has-back bytes first_sp (pointers launch.arguments argument_strings)
+                (pointers launch.environment environment_strings) has-addresses))
+            (has-back bytes lists_end (terminated launch.arguments) (terminated launch.environment) has-letters))
+
+    slot-small : (a : ℕ) → slot_byte a < 256
+    slot-small a = word-small (functions + 8 * ((a - table) / 8)) ((a - table) % 8)
+
+    holds-bytes : (a : ℕ) → bytes a < 256
+    holds-bytes a =
+        cond-split (ltb a image_limit)
+          (λ here. cond-split (in_slots a)
+            (λ slot. rw (here, slot) (slot-small a))
+            λ free. rw (here, free) (stored-small file segments a))
+          λ past. rw past (placed-small block first_sp a block-small)
+
+    zero-page : (page : ℕ) → page < (image_base + 0) / 16384 → pages page ≡ none
+    zero-page page low =
+        let early : ltb page (image_base / 16384) ≡ true = (ltb-eq-true_iff _ _).1 low in
+        rw early refl
+
+    image-end : end_of (segments_of C K V T L) + 0 ≤ stack_start
+    unfolding end_of
+    image-end = omega only (laid.ends)
+
+    starts : (executable : Executable) → executable_of file ≡ some executable
+        → executable ≡ record { segments = segments_of C K V T L; entry = 16384 + entry; binds = slots T.address 0 names }
+        → Starts file launch frame_room process
+    starts executable parses is_meant = record {
+      executable = record { segments = segments_of C K V T L; entry = 16384 + entry; binds = slots T.address 0 names };
+      parses = parses ∙ ap (λ it. some it) is_meant;
+      names_all = named;
+      slide = 0;
+      slides_by_pages = refl;
+      fits = omega only (image-end);
+      places = places-all file process (slots T.address 0 names) image_base segments image_base is-row image-pages image-bytes;
+      holds_bytes = holds-bytes;
+      zero_page = zero-page;
+      binds =
+          binds-all process T.address names names 0 (λ k _. let same : 0 + k ≡ k = omega in ap (λ n. get_or names n []) same)
+            omega is-bound (λ k below. on-functions-page (functions + 8 * k) omega (omega only (below, few))) slot-loads named;
+      bound_system = bound-system;
+      system_apart = system-apart;
+      entry = refl;
+      stack_aligned = refl;
+      stack_room = can-write (first_sp - first_stack_room) first_stack_room omega omega;
+      stack_readable = can-read (first_sp - first_stack_room) first_stack_room omega omega;
+      dyld_stack = (refl, refl, omega, omega, omega, omega);
+      stack_deep = omega;
+      stack_writable = can-write stack_start stack_size omega omega;
+      stack_readable_all = can-read stack_start stack_size omega omega;
+      stack_apart = inl image-end;
+      counts = omega only (few-arguments);
+      arguments = has-arguments;
+      environment =
+          let there : arguments_end % 2 ^ 64 ≡ arguments_end = omega only (few-arguments) in
+          subst (λ at. HoldsStrings bytes pages first_sp at launch.environment) (sym there) has-environment;
+      strings_fit = good.fit;
+      returns_to_dyld = (refl, dyld-unbound);
+      errno_apart = refl;
+      errno_word = (refl, omega);
+      has_room = refl;
+      has_limit = refl;
+      limits_words = good.are_words;
+      self_word = omega;
+      is_new = (refl, refl, refl, refl, refl, refl, λ _. refl);
+    }
+
+-- ## Any file of ours
+
+pub can-start : CanStart
+can-start linked names name file same made launch good frame_room =
+    let c = made.0 in let k = made.1 in let v = made.2 in
+    let bytes : Placed → List ℕ = λ it. between linked it.offset (it.offset + it.stored) in
+    let entry = read_le linked 24 8 - c.address in
+    let s = sizes_of (length (bytes c)) c.size (length (bytes k)) k.size (length (bytes v)) v.size in
+    let read = reads-as-meant (bytes c) (bytes k) (bytes v) c.size k.size v.size entry name (texts names) file made.4 in
+    let written = made.4 in
+    let fixups = length (file_fixups s (texts names) []) in
+    let C = constants_place s in let K = code_place s in let V = variables_place s in let T = table_place s in
+    let L = link_after T fixups name in
+    let laid : Laid C K V T L = laid-out s fixups name written.6 written.7 written.8 written.9 in
+    let few : length (texts names) ≤ 2048 = subst (λ all. length all ≤ 2048) (sym same) few-imports in
+    let named : all_named (slots T.address 0 (texts names)) ≡ true =
+      subst (λ all. all_named (slots T.address 0 all) ≡ true) (sym same) (knows-imports T.address) in
+    (process launch good file entry frame_room (texts names) C K V T L laid few named,
+     starts launch good file entry frame_room (texts names) C K V T L laid few named (meant s entry (texts names) name) read.0 refl)

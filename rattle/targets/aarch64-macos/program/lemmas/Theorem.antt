@@ -8,10 +8,16 @@
 --
 -- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
 -- nothing that this theorem doesn't cover (`asks_only_served`).
+--
+-- The theorem speaks of each process that `Starts` fits. `has-a-start` shows that there is one, whatever the launch.
 
+from MacosProcess.Loading use Launch, Starts
+from MacosProcess.Process use Process
 from MacosProcess.Theorem use IsCompiledFrom, launched
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_macho_reads.specs.CanStart use FitsLaunch
+from Rattle.arm64_macho_reads.specs.Lemmas.CanStart use can-start
 from Rattle.arm64_macho_reads.specs.Lemmas.Program use program-as-meant
 from Rattle.arm64_macho_reads.specs.Program use LoadsAs
 from Rattle.codegen.specs.Closed use IsClosed
@@ -37,6 +43,13 @@ from std.Path use refl, ◌∙◌, ◌≡◌
 abbrev pub source_of : CompilationConfig → RuntimeConfig → List CrateCode → (main : ℕ) → Source
 source_of limits config crates main =
     record { program = program_of limits crates; main = main_call main; config = config }
+
+-- **macOS can start each file that we build,** as `Starts` has it, with all arguments and variables that it takes.
+pub has-a-start : {linked file : List ℕ}
+    → IsFileFor linked file
+    → (launch : Launch) → FitsLaunch launch → (frame_room : ℕ)
+    → (p : Process) × Starts file launch frame_room p
+has-a-start {linked = linked} {file = file} (names, name, same, made) = can-start linked names name file same made
 
 mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCode} {main : ℕ} {linked : List ℕ}
     (built : Builds limits config old main linked) (closed : IsClosed (program_of limits old)) where
