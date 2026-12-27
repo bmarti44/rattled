@@ -14,7 +14,7 @@ from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Path use ◌≡◌
 
-abbrev pub larger : ℕ → ℕ → ℕ
+unfoldable pub larger : ℕ → ℕ → ℕ
 larger a b = cond (leb a b) b a
 
 pub record Write : Type 0 where

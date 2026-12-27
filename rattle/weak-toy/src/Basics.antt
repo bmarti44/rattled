@@ -1,0 +1,48 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The larger of two numbers, and tables with one entry changed.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleThreads.Buffers use assigned
+from WeakToy.Weak use larger
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+pub larger-left : (a b : ℕ) → a ≤ larger a b
+unfolding larger
+larger-left a b = grind
+
+pub larger-right : (a b : ℕ) → b ≤ larger a b
+unfolding larger
+larger-right a b = grind
+
+pub larger-is : (a b : ℕ) → (larger a b ≡ a) ⊎ (larger a b ≡ b)
+unfolding larger
+larger-is a b = by_test (leb a b)
+  where
+    by_test : (test : Bool) → (cond test b a ≡ a) ⊎ (cond test b a ≡ b)
+    by_test true = inr refl
+    by_test false = inl refl
+
+pub larger-below : {a b limit : ℕ} → a < limit → b < limit → larger a b < limit
+larger-below {a} {b} first second = elim (larger-is a b) [ inl is ↦ omega (first, is) | inr is ↦ omega (second, is) ]
+
+pub larger-within : {a b limit : ℕ} → a ≤ limit → b ≤ limit → larger a b ≤ limit
+larger-within {a} {b} first second = elim (larger-is a b) [ inl is ↦ omega (first, is) | inr is ↦ omega (second, is) ]
+
+-- What holds of the new entry and of all old ones holds of all.
+pub assigned_all : {A : Type 0} (P : ℕ → A → Type 0) (table : ℕ → A) (id : ℕ) (new : A)
+    → P id new
+    → ((other : ℕ) → other ≢ id → P other (table other))
+    → (other : ℕ) → P other (assigned table id new other)
+assigned_all P table id new here elsewhere other =
+    let cases : (other ≡ id) ⊎ (other ≢ id) = grind in
+    elim cases [
+      | inl same ↦
+        std.Path.subst⁻¹ (λ it. P it (assigned table id new it)) same
+          (std.Path.subst⁻¹ (λ test. P id (cond test new (table id))) (std.Path.refl-eqb id) here)
+      | inr apart ↦ ?elsewhere
+    ]

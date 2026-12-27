@@ -7,3 +7,6 @@ pub mod Code
 pub mod Ordered
 pub mod Weak
 pub mod Statement
+pub mod Basics
+pub mod World
+pub mod Clean
