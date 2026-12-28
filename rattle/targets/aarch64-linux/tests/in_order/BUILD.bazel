@@ -1,0 +1,13 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Only for a compiler with ordered loads, with which ../run.py builds and runs it. By another compiler it fails.
+rattle_binary(
+    name = "in_order",
+    baseline = True,
+    proved = False,
+    tags = ["manual"],
+    deps = ["//library/std"],
+)
