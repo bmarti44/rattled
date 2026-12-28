@@ -178,9 +178,11 @@ def main():
     for line in (WORK / "steps").read_text().splitlines():
         key, _, began, ended, user, system = line.split()
         print(f"{key:34} {float(ended) - float(began):6.1f} s, processor {float(user) + float(system):6.1f} s")
-        for said in (WORK / "said" / key).read_text(errors="replace").splitlines():
-            if said.startswith("SPENT"):
-                print("   ", said.replace("; ", "\n      "))
+        said = [it for it in (WORK / "said" / key).read_text(errors="replace").splitlines() if it.startswith("SPENT")]
+        # Running totals: the last block is the whole step's.
+        ends = [at for at, it in enumerate(said) if it == "SPENT ----"]
+        print(f"    {len(ends)} checks")
+        print("\n".join("    " + it for it in said[(ends[-2] + 1 if len(ends) > 1 else 0) :]), flush=True)
 
 
 main()

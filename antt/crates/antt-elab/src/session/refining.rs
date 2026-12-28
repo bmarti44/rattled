@@ -502,7 +502,7 @@ impl Elaborating {
         let micros = began.elapsed().as_micros() as u64;
         self.door.micros += micros;
         if matches!(part.what, What::Def(Role::Holder | Role::HolderOfAForm)) {
-            spent(5, micros, 0);
+            spent(self.kind_of_module(), 7, micros, 0);
         }
         let its = |it: &&mut (String, _, _)| {
             (part.name.strip_prefix(&it.0))
@@ -1250,6 +1250,7 @@ impl Elaborating {
         let mut unrecorded = Vec::new();
         self.globals.begin_group();
         self.door.is_open = true;
+        let first = self.globals.tail().len();
         let made = match lowered {
             Ok(()) => match self.run_the_core(tk, (group, &tree), &mode) {
                 // (no verdict turns on whether an editor is watching)
@@ -1399,6 +1400,22 @@ impl Elaborating {
         let since = self.door.marks.first().map_or(usize::MAX, |it| it.1);
         let put =
             crate::elab::parts::definitions(self.globals.tail().get(since..).unwrap_or_default());
+        let helpers = {
+            let whole = (group.declared_names().first()).map_or(String::new(), |it| self.cx().kernel_name(tk.text(*it)));
+            let its = crate::elab::parts::definitions(self.globals.tail().get(first..).unwrap_or_default());
+            let names = its.filter_map(|d| self.globals.def(d)).map(|it| it.name.to_string());
+            let (mut clauses, mut others) = (0, 0);
+            for name in names {
+                let last = name.rsplit('.').next().unwrap_or_default().to_string();
+                if name == whole || name == format!("{whole}.@unfolding") || last.starts_with("@{") {
+                } else if name == format!("{whole}.@unfolding.@clauses") || name == format!("{whole}.@clauses") {
+                    clauses += 1;
+                } else {
+                    others += 1;
+                }
+            }
+            (clauses, others)
+        };
         let assumes = { put }.any(|d| self.globals.def(d).is_some_and(|it| it.body.is_assumed()));
         match stays {
             false => self.close_the_marks(0),
@@ -1473,16 +1490,17 @@ impl Elaborating {
             kernel_micros: door.micros,
         };
         {
-            let sealed = matches!(&group.kind, ScopedKind::Function { .. }) && group.sealing.opaque;
-            let which = match ask {
-                Ask::Statement => 0,
-                Ask::Whole if sealed && group.sealing.instance => 6,
-                Ask::Whole if sealed => 1,
-                Ask::Whole if matches!(&group.kind, ScopedKind::Function { .. }) => 2,
-                Ask::Whole if matches!(&group.kind, ScopedKind::Mutual(_)) => 3,
-                _ => 4,
+            let may = super::ahead::may_be_promised(group);
+            let which = match (ask, helpers) {
+                (Ask::Statement, _) => 0,
+                (Ask::Whole, (0, 0)) if may && !group.sealing.unfoldable => 1,
+                (Ask::Whole, (_, 0)) if may && !group.sealing.unfoldable => 2,
+                (Ask::Whole, _) if may && !group.sealing.unfoldable => 3,
+                (Ask::Whole, _) if may => 4,
+                (Ask::Whole, _) if matches!(&group.kind, ScopedKind::Function { .. }) => 5,
+                _ => 6,
             };
-            spent(which, figs.pending.counters.elab_micros, door.micros);
+            spent(self.kind_of_module(), which, figs.pending.counters.elab_micros, door.micros);
         }
         figs.add_kernel(door.took);
         figs.steps.generated = door.generated;
@@ -2028,21 +2046,37 @@ fn cuts(name: &str) -> impl Iterator<Item = (&str, names::Made<'_>, &str)> {
     })
 }
 
-/// TRIAL: for each kind of run how many there were, and the microseconds outside and inside the kernel.
-static SPENT: [[std::sync::atomic::AtomicU64; 3]; 7] =
-    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; 7];
+/// TRIAL: for each kind of module and of run how many there were, and the microseconds outside and inside the kernel.
+static SPENT: [[[std::sync::atomic::AtomicU64; 3]; 8]; 6] =
+    [const { [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; 8] }; 6];
+const MODULES: [&str; 6] = ["needs", "proofs", "answers", "goals", "gathered", "others"];
 
-fn spent(which: usize, outside: u64, inside: u64) {
-    for (it, more) in SPENT[which].iter().zip([1, outside, inside]) {
+fn spent(module: usize, which: usize, outside: u64, inside: u64) {
+    for (it, more) in SPENT[module][which].iter().zip([1, outside, inside]) {
         it.fetch_add(more, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
+impl Elaborating {
+    fn kind_of_module(&self) -> usize {
+        let its = self.kernel_prefix.split_once(".crate.").map_or("", |it| it.1);
+        let its = its.split(['.', '-']).next().unwrap_or_default();
+        MODULES.iter().position(|it| *it == its).unwrap_or(5)
+    }
+}
+
 pub(super) fn say_what_was_spent() {
-    const WHICH: [&str; 7] = ["statement alone", "sealed, whole", "function not sealed", "mutual", "types and others", "bodies of sealed in the kernel", "sealed instance"];
-    let all = WHICH.iter().zip(&SPENT).map(|(it, n)| {
-        let [n, a, b] = [0, 1, 2].map(|k| n[k].load(std::sync::atomic::Ordering::Relaxed));
-        format!("{it}: {n}, {:.1} s and in the kernel {:.1} s", a as f64 / 1e6, b as f64 / 1e6)
-    });
-    eprintln!("SPENT {}", all.collect::<Vec<_>>().join("; "));
+    const WHICH: [&str; 8] = [
+        "statement alone", "takeable with no helper", "takeable with clauses alone", "takeable with helpers", "unfoldable",
+        "other functions", "types and blocks", "bodies in the kernel (of the ones before)",
+    ];
+    for (module, all) in MODULES.iter().zip(&SPENT) {
+        for (it, n) in WHICH.iter().zip(all) {
+            let [n, a, b] = [0, 1, 2].map(|k| n[k].load(std::sync::atomic::Ordering::Relaxed));
+            if n > 0 {
+                eprintln!("SPENT {module:9} {it:42} {n:7} {:8.1} {:8.1}", a as f64 / 1e6, b as f64 / 1e6);
+            }
+        }
+    }
+    eprintln!("SPENT ----");
 }

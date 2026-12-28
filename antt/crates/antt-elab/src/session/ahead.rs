@@ -296,7 +296,7 @@ const A_ROUND: usize = 512;
 const A_LEVEL: usize = 24 << 10;
 
 /// An abstract definition with no hole: what cites it needs its statement alone. Not an axiom, a pattern or an instance (which later groups take up without citing it), nor one with a clause that did not scope.
-fn may_be_promised(group: &Scoped) -> bool {
+pub(super) fn may_be_promised(group: &Scoped) -> bool {
     use crate::elab::scan::{a_header_holds_a_hole, holds_a_hole};
     let ScopedKind::Function { ty, clauses, .. } = &group.kind else {
         return false;
