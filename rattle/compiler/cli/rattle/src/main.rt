@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a step that shows MIR, `--version`, and its maps have fixed seeds.
+// Changed by the Rattled project: a step that shows MIR, `--version`, its maps have fixed seeds, and a proof has no more
+// threads than there are processors.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -75,7 +76,7 @@ fn run() -> Result<(), String>
         return print(&version());
     }
 
-    let arguments = Arguments::parse(&words)?;
+    let mut arguments = Arguments::parse(&words)?;
     disk::remove_old_output(arguments.output)?;
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
         return disk::write(arguments.output, &[]);
@@ -83,10 +84,17 @@ fn run() -> Result<(), String>
 
     // The other steps run side by side, so they don't assume that they have the machine.
     let mut threads = 1;
-    if matches!(arguments.step, Step::Build)
-        && let Ok(processors) = std::thread::available_parallelism()
-    {
-        threads = processors.get();
+    if let Ok(processors) = std::thread::available_parallelism() {
+        match arguments.step {
+            Step::Build => threads = processors.get(),
+            // More would only take more memory.
+            Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict => {
+                if let Some(asked) = arguments.threads {
+                    arguments.threads = Some(asked.min(processors.get()));
+                }
+            }
+            _ => {}
+        }
     }
     let most = arguments.threads.unwrap_or(threads);
 

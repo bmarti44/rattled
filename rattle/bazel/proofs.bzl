@@ -34,8 +34,8 @@ ProofInfo = provider(
     },
 )
 
-# A step has at least this many threads. Bazel reserves only the crate's `threads`, since a small crate
-# keeps the others busy only briefly.
+# A step may have this many threads. The compiler takes no more than the machine has processors, so that the action is
+# the same on each. Bazel reserves only the crate's `threads`, since a small crate keeps the others busy only briefly.
 _PROOF_THREADS = 12
 
 # These steps keep few of them busy. Two theorems fill each other's gaps, and leave room for the contracts that
