@@ -1,0 +1,32 @@
+name: Trial vectored-same
+on:
+  push:
+    branches: ["trial/vectored-same"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trial-vectored-same
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  BASE: 25a01d80c273b01d29e91365f186c5692a8ea17c
+jobs:
+  same:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - name: Compare the compilers
+        run: |
+          git worktree add ../base "$BASE"
+          for tree in . ../base; do (cd $tree && tools/ci/get-compiler .); done
+          sha256sum rattle/build/rattle ../base/rattle/build/rattle
+          cmp rattle/build/rattle ../base/rattle/build/rattle
