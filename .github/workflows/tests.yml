@@ -233,7 +233,6 @@ jobs:
   # Has a compiler for macOS prove std with macOS's files. It takes no other compiler's logic, so that one is
   # built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
-    if: ${{ !inputs.targets }}
     needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
@@ -266,6 +265,9 @@ jobs:
           macos=(--define=target=aarch64-macos --define=library=macos)
           # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
           targets=(//library/std //logic/generated:trusted_test)
+          targets+=(//tests/programs/{save,replace,replace/durable,cp,cp/named,cp/whole,showing,writers,inputs/echo,head,ended})
+          targets+=(//library/std/tests/system/signals //compiler/cli/sparse/tests/whole_file:whole_file.proved)
+          targets+=(//tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
           tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
 
       - name: Keep the results
