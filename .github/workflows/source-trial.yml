@@ -1,0 +1,38 @@
+# Throwaway: stage 1 from nothing, kept for later trials, and what its steps cost alone, together and under perf.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  stage-1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+      - run: trial/setup
+      - run: trial/build.sh
+      - run: trial/stage1.sh off
+      - run: trial/keep.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kept
+          path: kept
+          compression-level: 0
+          retention-days: 5
+      - run: trial/profile.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: out
+          path: out
+          retention-days: 7

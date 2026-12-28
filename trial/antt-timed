@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stands in for antt, and notes the time and memory of each call in $USAGE.
+last=${*: -1}
+[ "$last" != value ] || last=${*: -2:1}
+exec /usr/bin/time -a -o "$USAGE" -f "%e %U %S %M %x $1 $(basename "$last" .antt)" "$REAL_ANTT" "$@"
