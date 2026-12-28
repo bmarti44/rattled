@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a process that proves more than once starts each proof with an empty log.
+// Changed by the Rattled project: a process that proves more than once starts each proof with an empty log, and can
+// note who makes each id.
 
 //! A log of every id that this process makes, so that a proof step can refuse two paths with one id.
 //!
@@ -19,6 +20,14 @@ pub type Claim = (ItemId, (ItemId, IdVec<(), u8>));
 
 static LOG: SetOnce<Log> = SetOnce::new();
 
+/// The same ids once more, for each maker.
+static NOTES: SetOnce<Log> = SetOnce::new();
+
+access::thread_local! {
+    /// Whom this thread makes ids for, or 0.
+    static MAKER: u32 = 0;
+}
+
 /// Until this is called, making an id leaves no trace.
 ///
 /// A later call empties the log, for a process that proves a crate again. That is right only if everything is
@@ -33,6 +42,27 @@ pub fn start_claims() {
     }
 }
 
+/// After [`start_claims`], this also notes who makes each id, for a process that will leave out some of the work
+/// when it proves a crate again. It then has to make that work's ids itself. A later call empties the notes.
+pub fn start_notes() {
+    if let Some(notes) = NOTES.get() {
+        notes.clear();
+    } else {
+        let _unused = NOTES.set(Log::new());
+    }
+}
+
+/// From now on, the ids that this thread makes are for `maker`, or for nobody if that is 0.
+pub fn make_ids_for(maker: u32) {
+    let _before = MAKER.replace(maker);
+}
+
+/// Each maker's ids, in no order and with some repeats. It is `None` if there are no notes, or if they have run
+/// full. No other thread may be making an id.
+pub fn notes() -> Option<Vec<(u32, Claim)>> {
+    Some(entries(&NOTES.get()?.written()?))
+}
+
 #[derive(Clone, Copy)]
 pub enum NoClaims {
     NotStarted,
@@ -43,28 +73,34 @@ pub enum NoClaims {
 pub fn claims() -> Result<Vec<Claim>, NoClaims> {
     let log = LOG.get().ok_or(NoClaims::NotStarted)?;
     let words = log.written().ok_or(NoClaims::LogIsFull)?;
-
-    let (mut rest, mut all) = (words.as_slice(), Vec::new());
-    for _ in 0..words.len() {
-        let Some((claim, after)) = split_claim(rest) else {
-            break;
-        };
+    let mut all = Vec::new();
+    for (_, claim) in entries(&words) {
         all.push(claim);
-        rest = after;
     }
     Ok(all)
 }
 
-/// The first entry's claim, and the words after it.
-fn split_claim(words: &[u64]) -> Option<(Claim, &[u64])> {
-    let (&[parent, len], after) = words.split_first_chunk::<HEAD_WORDS>()?;
-    let (packed, rest) = after.split_at_checked((len as usize).div_ceil(8))?;
-    let name = unpacked(packed, len as usize);
+fn entries(words: &[u64]) -> Vec<(u32, Claim)> {
+    let (mut rest, mut all) = (words, Vec::new());
+    for _ in 0..words.len() {
+        let Some((entry, after)) = split_claim(rest) else {
+            break;
+        };
+        all.push(entry);
+        rest = after;
+    }
+    all
+}
+
+/// The first entry's maker and claim, and the words after it.
+fn split_claim(words: &[u64]) -> Option<((u32, Claim), &[u64])> {
+    let (&[parent, second], after) = words.split_first_chunk::<HEAD_WORDS>()?;
+    let (maker, len) = ((second >> 32) as u32, (second & 0xFFFF_FFFF) as usize);
+    let (packed, rest) = after.split_at_checked(len.div_ceil(8))?;
+    let name = unpacked(packed, len);
     let id = ItemId::from_bits(hash_with(parent, &name));
-    Some((
-        (id, (ItemId::from_bits(parent), IdVec::from_vec(name))),
-        rest,
-    ))
+    let claim = (id, (ItemId::from_bits(parent), IdVec::from_vec(name)));
+    Some(((maker, claim), rest))
 }
 
 fn unpacked(words: &[u64], len: usize) -> Vec<u8> {
@@ -79,15 +115,33 @@ fn unpacked(words: &[u64], len: usize) -> Vec<u8> {
 #[inline]
 pub(super) fn claim(id: ItemId, parent: ItemId, name: &[u8]) {
     if let Some(log) = LOG.get() {
-        log.add(id, Entry { parent, name });
+        log.add(id, Entry { parent, name, maker: 0 });
+    }
+    if let Some(notes) = NOTES.get() {
+        note(notes, id, parent, name);
     }
 }
 
-/// Its words are the parent, the name's length, and then the name.
+#[inline(never)]
+fn note(notes: &Log, id: ItemId, parent: ItemId, name: &[u8]) {
+    let maker = MAKER.replace(0);
+    if maker != 0 {
+        let _nobody = MAKER.replace(maker);
+        let slot = ItemId::from_bits(id.to_bits() ^ (maker as u64).wrapping_mul(MIXER));
+        notes.add(slot, Entry { parent, name, maker });
+    }
+}
+
+/// It is odd, so each maker looks for an id's entry in slots of its own.
+const MIXER: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// Its words are the parent, the name's length with the maker above it, and then the name. A name that is too
+/// long for that doesn't fit into the log either.
 #[derive(Clone, Copy)]
 struct Entry<'a> {
     parent: ItemId,
     name: &'a [u8],
+    maker: u32,
 }
 
 const HEAD_WORDS: usize = 2;
@@ -100,7 +154,7 @@ impl Entry<'_> {
     fn word(self, index: usize) -> u64 {
         match index.checked_sub(HEAD_WORDS) {
             None if index == 0 => self.parent.to_bits(),
-            None => self.name.len() as u64,
+            None => self.name.len() as u64 | (self.maker as u64) << 32,
             Some(later) => first_word(self.name.get(later.saturating_mul(8)..).unwrap_or(&[])),
         }
     }
