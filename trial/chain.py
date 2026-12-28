@@ -12,6 +12,7 @@ The last commit is proved once more from nothing. Its results have to be the sam
 """
 
 import collections
+from collections import Counter
 import hashlib
 import json
 import os
@@ -97,7 +98,7 @@ def compare(commit, before):
     print(f"{'step':34} {'kept?':8} {'s':>6} {'files':>6} {'MB':>7} | {'taken':>6} {'MB':>7} | made, by what they have in common with the file before: "
           "same terms and result, same result, other, new (files/MB)")
     for line in (WORK / "steps").read_text().splitlines():
-        key, taken, began, ended = line.split()
+        key, taken, began, ended, user, system = line.split()
         used, unread = state(WORK / "new", key)
         now[key] = used
         old = before.get(key, {})
@@ -118,12 +119,12 @@ def compare(commit, before):
             size[what] += bytes_
             if what not in ("taken", "same"):
                 kinds[f"{what}: {kind(name)}"] += bytes_
-        seconds = float(ended) - float(began)
+        seconds, processor = float(ended) - float(began), float(user) + float(system)
         made = ", ".join(f"{count[it]}/{size[it] / 1e6:.0f}" for it in ("same", "same result", "other", "new"))
-        print(f"{key:34} {taken:8} {seconds:6.1f} {len(used):6} {sum(size.values()) / 1e6:7.0f} | {count['taken']:6} {size['taken'] / 1e6:7.0f} | {made}"
+        print(f"{key:34} {taken:8} {seconds:6.1f} (processor {processor:6.1f}) {len(used):6} {sum(size.values()) / 1e6:7.0f} | {count['taken']:6} {size['taken'] / 1e6:7.0f} | {made}"
               f"  {[(it, round(n / 1e6, 1)) for it, n in kinds.most_common(4)]}; {unread} not looked at")
         rows.append(dict(commit=commit, key=key, kept=taken, seconds=seconds, count=count, size=size, unread=unread, kinds=kinds))
-        total.update({f"n {it}": n for it, n in count.items()} | {f"MB {it}": n / 1e6 for it, n in size.items()} | {"seconds": seconds})
+        total.update({f"n {it}": n for it, n in count.items()} | {f"MB {it}": n / 1e6 for it, n in size.items()} | {"seconds": seconds, "processor": processor})
     print("all:", {it: round(n) for it, n in sorted(total.items())}, flush=True)
     (OUT / "chain.json").write_text(json.dumps(rows))
     return now
@@ -182,9 +183,12 @@ def main():
     kept = digests()
     print(f"Stage {len(commits) + 1}: {commits[-1]} from nothing", flush=True)
     print(f"Bazel took {prove(real, 'no'):.0f} s")
+    total = Counter()
     for line in (WORK / "steps").read_text().splitlines():
-        key, _, began, ended = line.split()
-        print(f"{key:34} {float(ended) - float(began):6.1f} s")
+        key, _, began, ended, user, system = line.split()
+        print(f"{key:34} {float(ended) - float(began):6.1f} s, processor {float(user) + float(system):6.1f} s")
+        total += Counter(wall=float(ended) - float(began), processor=float(user) + float(system))
+    print("all, from nothing:", dict(total), flush=True)
     clean = digests()
     print(f"{len(clean)} results, of which other than with kept files: {sorted(it for it in clean.keys() | kept.keys() if clean.get(it) != kept.get(it))}", flush=True)
     wrong = WORK / "wrong"

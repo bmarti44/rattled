@@ -10,7 +10,8 @@ key=${output#*/bin/}
 key=${key//\//_} cache=$output.cache kept=$work/kept/$key files=$work/files/$key
 mkdir -p "$cache" "$work"/{kept,files,said}
 run() {
-  "$real" "$@" 2> "$work/said/$key"
+  local TIMEFORMAT='%U %S'
+  { time "$real" "$@" 2> "$work/said/$key"; } 2> "$work/time-$key"
 }
 taken=no status=0
 if [ $keep = yes ] && [ -d "$kept" ]; then
@@ -37,7 +38,8 @@ cat "$work/said/$key" >&2
 [ $status = 0 ] || exit $status
 (cd "$cache" && find . -name '*.oantt' -printf '%A@ %T@ %s %P\n') > "$files"
 stat -c %.Y "$work/began-$key" >> "$files"
-echo "$key $taken $began $ended" >> "$work/steps"
+read -r user system < "$work/time-$key"
+echo "$key $taken $began $ended $user $system" >> "$work/steps"
 if [ $keep = yes ]; then
   # Files that this step neither read nor wrote are of an earlier state, and go.
   mkdir -p "$work/new"
