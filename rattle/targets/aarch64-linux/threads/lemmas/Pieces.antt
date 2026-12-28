@@ -27,7 +27,7 @@ from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, i
 from Rattle.linux_threads.specs.Beside use IsKept, Place, Reached
 from Rattle.linux_threads.specs.Lemmas.Acting use
     all-sound, alone-may, begins, begun, cond-some, image-unwritten, quiet-after, was-quiet
-from Rattle.linux_threads.specs.Lemmas.Buffers use assigned-all, assigned-other, assigned-own, both-false
+from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own, both-false
 from Rattle.linux_threads.specs.Lemmas.Fitting use
     Fits, can-run, fits-from, reads-allowed, same-seen, writes-allowed
 from Rattle.linux_threads.specs.Lemmas.Loading use has-new

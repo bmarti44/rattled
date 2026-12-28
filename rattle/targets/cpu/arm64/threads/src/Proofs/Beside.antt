@@ -1,0 +1,181 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a process with threads and the machine with threads go beside each other, on every system.
+--
+-- With one thread, `specs/Beside.antt` in each system's join has a finite tree for each piece of the runtime: whatever the process
+-- does next, the piece gets nearer to its end. With threads that is wrong for the process as a whole, since others may run for
+-- ever while one is in a piece. So here **each thread has a tree of its own, and only its own steps lead down in it.** The tree
+-- says what the thread does next from any state that the others may have left (`IsKept`).
+--
+-- `Shared` is what holds of the two at any time, wherever the threads are. This file asks nothing of it, so whoever proves
+-- something of runs needs only `Simulates`.
+--
+-- Both have the same threads under the same numbers, and the same waiting stores in the same order. A store that lands in the
+-- process lands in the machine too.
+
+from Arm64Threads.Proofs.Threads use Threads
+mod Beside (its : Threads) where
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Names its use
+    MayStay, Process, Step, doing_of, fate_of, is_killed, registers_of, sleeps_at, snapshot, stores_waiting, thread_at
+from Prim.Native.Nat use ℕ
+from RattleBehavior.Behavior use HangingCalls
+from RattleFunction.Processor use Processor
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Machine use Host, Label, Process as Middle, Task, woken_up
+from RattleThreads.Runs use LooksLike, ProcessSteps, is_advance_of, is_landing_of, is_pinned, may_stay
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ## What holds of each pair of states
+
+pub record Stands {processor : Processor} (now : Middle processor) (p : Process) : Type 0 where
+  pub looks : LooksLike now (snapshot p)
+  pub is_defined : fate_of p ≡ Fate.undefined → ⊥
+  pub is_alive : is_killed p ≡ false
+  pub has_ended : (fate_of p ≡ Fate.goes_on → ⊥) → is_some now.ended ≡ true
+  -- Where a thread of the process may stand still for ever, so may the machine's.
+  pub waits : (may_hang : HangingCalls) (id : ThreadId) → MayStay may_hang p id
+      → is_some now.ended || may_stay may_hang (now.tasks id) ≡ true
+  pub has_landed : (id : ThreadId) → stores_waiting p id ≡ []
+      → is_some now.ended || eqb (length (now.memory.buffers id)) 0 ≡ true
+
+-- ## What the others leave
+
+-- **What a thread finds as it was, however many steps the others took, and however many of its own stores landed.** What they
+-- may not touch follows from `IsSound`, which holds of each state of the machine.
+pub data IsKept {processor : Processor} (id : ThreadId) (now : Middle processor) (p : Process) (next : Middle processor)
+    (q : Process) : Type 0 where
+  same :
+      thread_at q id ≡ thread_at p id
+      → next.tasks id ≡ now.tasks id
+      -- What the kernel reads or writes for it.
+      → ((address : ℕ) → is_pinned (now.tasks id) address ≡ true → seen_by next.memory id address ≡ seen_by now.memory id address)
+      → (stores_waiting p id ≡ [] → stores_waiting q id ≡ [])
+      → (now.is_set_up ≡ true → next.is_set_up ≡ true)
+      → (now.has_stack ≡ true → next.has_stack ≡ true)
+      → IsKept id now p next q
+  -- It slept, and one of them woke it. Nothing sleeps twice without a step of its own, so this comes once at most.
+  is_woken : (address : ℕ)
+      → sleeps_at (doing_of p id) address ≡ true
+      → thread_at q id ≡ its.wake (thread_at p id)
+      → next.tasks id ≡ woken_up (now.tasks id)
+      → (stores_waiting p id ≡ [] → stores_waiting q id ≡ [])
+      → (now.is_set_up ≡ true → next.is_set_up ≡ true)
+      → (now.has_stack ≡ true → next.has_stack ≡ true)
+      → IsKept id now p next q
+
+pub record IsBorn (id : ThreadId) (p q : Process) : Type 0 where
+  pub was_absent : doing_of p id ≡ its.absent
+  pub is_there : doing_of q id ≡ its.absent → ⊥
+
+mod _ {abi : its.Abi} (host : Host (its.processor abi)) (first : Middle (its.processor abi))
+    (Shared : Middle (its.processor abi) → Process → Type 0) where
+  abbrev pub State : Type 0
+  State = Middle (its.processor abi)
+
+  abbrev pub Reached : State → Type 0
+  Reached now = (labels : List Label) × ProcessSteps host first labels now
+
+  -- ## A thread's next step
+
+  -- The step that it takes by itself, and the states in which it takes it.
+  pub record Turn (id : ThreadId) (now : State) (p : Process) : Type 0 where
+    pub middle : State
+    pub before : Process
+    pub after : Process
+    pub kept : IsKept id now p middle before
+    pub is_reached : Reached middle
+    pub shared : Shared middle before
+    pub step : Step before (Mover.by_thread id) after
+
+  -- What a thread's step does to the rest. If it doesn't end the process, all other threads find what they need, but for one
+  -- that it starts.
+  pub data Leaves (id : ThreadId) (now : State) (p : Process) (next : State) (q : Process)
+      : Type 0 where
+    ends : (fate_of q ≡ Fate.goes_on → ⊥) → Stands next q → Leaves id now p next q
+    goes_on :
+        fate_of q ≡ Fate.goes_on
+        → Shared next q
+        → ((other : ThreadId) → (other ≡ id → ⊥) → IsKept other now p next q ⊎ IsBorn other p q)
+        → Leaves id now p next q
+
+  -- **Where a thread is.** `is_due` says that the machine still owes this thread's `advancing`, before the thread is ready
+  -- again. Only a load that isn't whole needs that: the process takes a step for each byte, and the machine's instruction
+  -- retires with the last.
+  pub data Place : ThreadId → (is_due : Bool) → State → Process → Type 0 where
+    -- Between two instructions of the program's, or at the start of a piece of the runtime.
+    is_ready : {id : ThreadId} {now : State} {p : Process}
+        → now.tasks id ≡ Task.ready (registers_of p id)
+        → doing_of p id ≡ its.running
+        → Place id false now p
+    -- Anywhere else, also where it is absent or sleeps for good. Then it has no step of its own, and all this is empty.
+    is_inside : {id : ThreadId} {is_due : Bool} {now : State} {p : Process}
+        → (next : Turn id now p → State)
+        → (labels : Turn id now p → List Label)
+        → (still_due : Turn id now p → Bool)
+        → ((turn : Turn id now p) → ProcessSteps host turn.middle (labels turn) (next turn))
+        → ((turn : Turn id now p) → Leaves id turn.middle turn.before (next turn) turn.after)
+        → ((turn : Turn id now p) → is_due ≡ true → any (is_advance_of id) (labels turn) || still_due turn ≡ true)
+        → ((turn : Turn id now p) → fate_of turn.after ≡ Fate.goes_on → Place id (still_due turn) (next turn) turn.after)
+        → ((turn : Turn id now p) (child : ThreadId) → fate_of turn.after ≡ Fate.goes_on → IsBorn child turn.before turn.after
+            → Place child false (next turn) turn.after)
+        → Place id is_due now p
+
+  -- The two stand beside each other, and the process goes on.
+  pub record Matches (now : State) (p : Process) : Type 0 where
+    pub shared : Shared now p
+    pub places : (id : ThreadId) → (is_due : Bool) × Place id is_due now p
+
+  -- ## What has to be proved
+
+  -- What the machine does while a thread that was ready takes a step.
+  pub record Onward (id : ThreadId) (now : State) (p q : Process) : Type 0 where
+    pub next : State
+    pub labels : List Label
+    pub is_due : Bool
+    pub steps : ProcessSteps host now labels next
+    pub leaves : Leaves id now p next q
+    pub advances : any (is_advance_of id) labels || is_due ≡ true
+    pub place : fate_of q ≡ Fate.goes_on → Place id is_due next q
+
+  -- The same for a step that is no thread's own.
+  pub record Beneath (now : State) (p q : Process) (Says : List Label → Type 0) : Type 0 where
+    pub next : State
+    pub labels : List Label
+    pub steps : ProcessSteps host now labels next
+    pub says : Says labels
+    pub shared : Shared next q
+    pub kept : (id : ThreadId) → IsKept id now p next q
+
+  pub record Simulates : Type 0 where
+    pub goes_on : {now : State} {p : Process} → Shared now p → fate_of p ≡ Fate.goes_on
+    pub stands : {now : State} {p : Process} → Shared now p → Stands now p
+    -- An instruction of the program's, or the first word of a piece. No thread is born there.
+    pub from_ready : {now : State} {p q : Process} (id : ThreadId)
+        → Reached now
+        → Shared now p
+        → now.tasks id ≡ Task.ready (registers_of p id)
+        → doing_of p id ≡ its.running
+        → Step p (Mover.by_thread id) q
+        → Onward id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+    pub from_store : {now : State} {p q : Process} (id : ThreadId)
+        → Reached now
+        → Shared now p
+        → Step p (Mover.by_store id) q
+        → Beneath now p q (λ labels. any (is_landing_of id) labels ≡ true)
+    -- A store that passes others. The world doesn't kill it, and no pipe breaks.
+    pub from_other : {now : State} {p q : Process}
+        → Reached now
+        → Shared now p
+        → Step p Mover.by_other q
+        → is_killed q ≡ false
+        → Beneath now p q (λ _. Unit)

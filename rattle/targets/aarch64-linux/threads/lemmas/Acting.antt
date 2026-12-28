@@ -23,7 +23,7 @@ from Rattle.arm64_theory.specs.Lemmas.Retire use
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use IsBusy, is_updating
 from Rattle.linux_threads.specs.Beside use Place, Reached
-from Rattle.linux_threads.specs.Lemmas.Buffers use IsBytes, assigned-other, assigned-own
+from Arm64Threads.Proofs.Buffers use IsBytes, assigned-other, assigned-own
 from Rattle.linux_threads.specs.Lemmas.Fitting use Fits, same-seen
 from Rattle.linux_threads.specs.Lemmas.Settling use
     Effect, Goes, IsQuiet, IsUser, adds-stores, busy-there, leaves-memory, none-born, own-face, quiet-of, settled,

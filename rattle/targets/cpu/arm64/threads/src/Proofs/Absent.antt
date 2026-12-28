@@ -1,0 +1,34 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **An absent thread takes no step,** and only a start brings it back, which gives it a place of its own (`IsBorn`).
+
+from Arm64Threads.Proofs.Laws use AreLawful
+from Arm64Threads.Proofs.Threads use Threads
+mod Absent (its : Threads) (laws : AreLawful its) where
+
+from Arm64Threads.Proofs.Beside its use IsKept, Place, Turn
+from Arm64Threads.Proofs.Names its use Process, doing_of, sleeps_at
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Process as Middle
+from std.Bool use false, false≢true
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : its.Abi} {host : Host (its.processor abi)} {first now : Middle (its.processor abi)}
+    {Shared : Middle (its.processor abi) → Process → Type 0} {p : Process} (id : ThreadId)
+    (gone : doing_of p id ≡ its.absent) where
+  -- No other thread's step brings it back.
+  stays-gone : {next : Middle (its.processor abi)} {q : Process} → IsKept id now p next q
+      → doing_of q id ≡ its.absent
+  stays-gone (IsKept.same alike _ _ _ _ _) = ap its.doing alike ∙ gone
+  stays-gone (IsKept.is_woken address asleep _ _ _ _ _) =
+      absurd (false≢true (sym (laws.absent_is_awake address) ∙ sym (ap (λ doing. sleeps_at doing address) gone) ∙ asleep))
+
+  has-no-turn : Turn host first Shared id now p → ⊥
+  has-no-turn turn = laws.absent_is_still turn.step (stays-gone turn.kept)
+
+  pub absent-place : Place host first Shared id false now p
+  absent-place =
+      Place.is_inside (λ turn. absurd (has-no-turn turn)) (λ turn. absurd (has-no-turn turn))
+        (λ turn. absurd (has-no-turn turn)) (λ turn. absurd (has-no-turn turn)) (λ turn. absurd (has-no-turn turn))
+        (λ turn. absurd (has-no-turn turn)) (λ turn. absurd (has-no-turn turn)) (λ turn. absurd (has-no-turn turn))
