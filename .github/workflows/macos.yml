@@ -5,8 +5,8 @@
 # tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
 # it tries what the model of a macOS process says. The whole compiler, linked on Linux, works on a Mac too: it has to build
 # itself there to the same files, all but its library, which has the prover. With that compiler, the tests that run a
-# program run there. It has AnTT tell its own builds apart. And it runs programs with threads many times, with plain and with
-# ordered loads.
+# program run there, and AnTT's test programs. It has AnTT tell its own builds apart. And it runs programs with threads many
+# times, with plain and with ordered loads.
 
 name: macOS
 
@@ -257,6 +257,36 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: results-*.json
+
+  # AnTT's test programs, also the long ones. The rest of its gate, `antt/devloop.sh`, runs only on Linux: format and clippy,
+  # the checks of the sources and of its tools, the audit builds, the release build's tests and the doc-tests. The proved
+  # kernel runs on Linux alone too (antt/docs/core-checker.md). It asks for memory with Linux's numbers, in
+  # antt/kernels/proved/store/src/raw.rs, so on a Mac it gets none and answers that a limit is met. It accepts nothing. So
+  # its two packages are left out, and `antt_core_alone`, whose tests ask for that kernel.
+  antt-tests:
+    if: github.workflow == 'macOS'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [1/2, 2/2]
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run AnTT's test programs
+        working-directory: antt
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          brew install --quiet bash coreutils findutils gawk gnu-sed grep
+          tests=tools/par-tests
+          python3 $tests/par_tests.py build programs.json --skip antt-core:antt_core_alone -- \
+            --workspace --exclude antt-proved --exclude antt-proved-store
+          time ../rattle/targets/aarch64-macos/tests/shell.sh python3 $tests/par_tests.py run programs.json \
+            --ignored $tests/landing-skip-tests.txt --share "$PART"
 
   # Programs that call C and Rust.
   foreign:
