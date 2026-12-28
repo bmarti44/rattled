@@ -705,8 +705,12 @@ esac
             tests.all_targets([])
             tests.all_targets(["//a:a_test"])
         # In brackets, since Bazel's `a except b + c` has all of `c`. And last, since a test_suite may name some of them.
-        left_out = f") except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64])})"
+        left_out = f") except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64, *tests.WEEKLY])})"
         self.assertEqual([call.args[0].endswith(left_out) for call in query.call_args_list], [True, False])
+        weekly = (CI.parents[1] / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        self.assertRegex(weekly, r"\n  schedule:\n")
+        for label in tests.WEEKLY:
+            self.assertRegex(weekly, rf"(?m)^ +\S.* bazelisk test .*{re.escape(label)}$")
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
