@@ -142,6 +142,25 @@ jobs:
           name: compiler-ordered
           path: rattle/build/rattle.ordered
 
+  # Not about macOS. But this workflow runs each week and before each release, and the test is too long for each full run.
+  kept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+      - name: Prove many edits with the files that rattle-run keeps, and from nothing
+        working-directory: rattle
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 # the test makes disks that are too small
+          ../tools/ci/measure.py kept bazelisk test --noshow_progress --test_output=all //tests/release:kept_in_full_test
+
   # The whole compiler as a program for macOS, all but its library.
   whole:
     needs: compiler
