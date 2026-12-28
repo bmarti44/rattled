@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a library's files count by the folder that they lie in too.
+# Changed by the Rattled project: a library's files count by the folder that they lie in too, and each has to be there.
 
 """Keeps the logic's trusted definitions apart from its lemmas."""
 
@@ -47,6 +47,7 @@ def _trusted_test_impl(ctx):
         if _folder_of(it) in folders and "/src/" in it.short_path and "/src/Proofs" not in it.short_path
     ]
     for it in sources:
+        lines.append("[ -r {path} ] && [ -s {path} ] || {{ echo '{path} is missing or empty'; status=1; }}".format(path = it.short_path))
         is_listed = it.short_path in ctx.attr.with_proofs
         lines.append("code {path} | grep -qE \"$name\" {test} {{ echo '{path} {wrong}'; status=1; }}".format(
             path = it.short_path,
