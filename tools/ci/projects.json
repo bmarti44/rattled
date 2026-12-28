@@ -1,24 +1,5 @@
 [
  {
-  "repository": "scott-jeffers/Inundate",
-  "commit": "cdf099ded78dca95c5f0f9f05cc7815be0fd32c7",
-  "folder": "spikes/rattle-limiter/rattle",
-  "differs": "without a proof, a call of a function with a `requires` needs `unsafe`",
-  "lost": [
-   "//bench:bench"
-  ],
-  "sed": [
-   [
-    "bench/src/main.rs",
-    "s/= (limiter::(outflows|factors|scale)\\(.*\\));/= unsafe { \\1 };/"
-   ],
-   [
-    "bench/src/main.rs",
-    "1a #![allow(unproved_code)]"
-   ]
-  ]
- },
- {
   "repository": "Daiius/rattle-tests",
   "commit": "eb56db649ca6cc39c35a0f65b84aa7692c239279",
   "differs": "a contract's variable can't hide a name; a proof about each kind of system call needs a clause for `starts_process`",
@@ -36,70 +17,14 @@
    [
     "runtime/parts/driver/src/lib.rt",
     "506s/λ now\\./λ seen./;506s/≡ now\\)/≡ seen)/"
-   ]
-  ]
- },
- {
-  "repository": "cokeandrice/rattle-mir2c",
-  "commit": "45cba7b22bab61d8eecbead501dd64b9a9ad16c5",
-  "differs": "Rattle's own crates need `unchecked = True`",
-  "lost": [
-   "//:mir2c",
-   "//mir2c:mir2c"
-  ],
-  "sed": [
-   [
-    "mir2c/BUILD.bazel",
-    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
-   ]
-  ]
- },
- {
-  "repository": "Envy-Life/barchan",
-  "commit": "8a446f8d61c97947072df13ad615f65b435baa32",
-  "folder": "rattle",
-  "differs": "Rattle's own crates need `unchecked = True`; a library's `CrateInfo` is about its checked files",
-  "lost": [
-   "//examples/add_two:evm",
-   "//examples/balance_math:evm",
-   "//examples/balance_math_alt:evm",
-   "//examples/batch:evm",
-   "//examples/batch_alt:evm",
-   "//examples/caller_a:evm",
-   "//examples/caller_b:evm",
-   "//examples/counter:evm",
-   "//examples/ledger:evm",
-   "//examples/ledger_alt:evm",
-   "//examples/managed_token:evm",
-   "//examples/managed_token_alt:evm",
-   "//examples/pool:evm",
-   "//examples/pool_alt:evm",
-   "//examples/quote:evm",
-   "//examples/quote_alt:evm",
-   "//examples/steps:evm",
-   "//examples/stored_add_two:evm",
-   "//examples/stored_counter:evm",
-   "//examples/token:evm",
-   "//examples/token_alt:evm",
-   "//examples/vault:evm",
-   "//examples/vault_alt:evm",
-   "//examples/word_div:evm",
-   "//examples/word_div_alt:evm",
-   "//examples/word_math:evm",
-   "//examples/word_math_alt:evm",
-   "//export:barchan_export",
-   "//export:barchan_export.crate",
-   "//export:barchan_export.imports",
-   "//export:barchan_export.shims"
-  ],
-  "sed": [
-   [
-    "export/BUILD.bazel",
-    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
    ],
    [
-    "defs.bzl",
-    "43s/crate\\[CrateInfo\\]\\.mir/(crate[CrateInfo].unchecked or crate[CrateInfo]).mir/"
+    "runtime/parts/server/proofs/Answers.antt",
+    "s/returns_word, stops_program,/returns_word, starts_process, stops_program,/;s/^is_zero stops_program _ (.*)$/&\\nis_zero starts_process _ \\1/"
+   ],
+   [
+    "httpd/parts/talk/lemmas/Moves.antt",
+    "s/returns_word, stops_program,/returns_word, starts_process, stops_program,/;s/^is_zero stops_program _ (.*)$/&\\nis_zero starts_process _ \\1/"
    ]
   ]
  }
