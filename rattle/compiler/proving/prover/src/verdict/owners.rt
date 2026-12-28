@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an index in place of trees, since this goes through each item of the library.
 
 //! Refuses an id that two items have, since the logic knows an item only by its id.
 //!
@@ -7,10 +8,9 @@
 //! with one path, and an id that a dependency's contracts also have.
 
 use crate::{Contracts, Error, Theorem};
-use base::{ItemId, Name};
+use base::{ItemId, ItemIndex, Name};
 use codegen::Unit;
 use resolve::Definitions;
-use std::collections::{BTreeMap, BTreeSet};
 
 /// Compares the crate's items and MIR, its dependencies' interfaces and these contracts. A linked item
 /// counts as the declaring crate's.
@@ -75,9 +75,9 @@ fn defined_by(theorem: &Theorem) -> Vec<ItemId> {
 
 #[never_panics]
 fn check_distinct(krate: &str, ids: Vec<ItemId>) -> Result<(), Vec<Error>> {
-    let mut seen = BTreeSet::new();
+    let mut seen = ItemIndex::new();
     for id in ids {
-        if !seen.insert(id) {
+        if seen.get_or_insert(id, 0).is_some() {
             return Err(vec![Error::SameId(Name::new(krate), Name::new(krate), id)]);
         }
     }
@@ -86,24 +86,45 @@ fn check_distinct(krate: &str, ids: Vec<ItemId>) -> Result<(), Vec<Error>> {
 
 #[derive(Drop)]
 struct Owners<'a> {
-    crates: BTreeMap<ItemId, &'a str>,
+    /// Each id's owner, by its position in `crates`.
+    by_id: ItemIndex,
+    crates: Vec<&'a str>,
+    /// The latest one's position. A crate's ids come one after the other.
+    latest: usize,
 }
 
 impl<'a> Owners<'a> {
     #[never_panics]
     fn new() -> Self {
         Owners {
-            crates: BTreeMap::new(),
+            by_id: ItemIndex::new(),
+            crates: Vec::new(),
+            latest: 0,
         }
     }
 
     #[never_panics]
     fn add(&mut self, krate: &'a str, id: ItemId) -> Result<(), Vec<Error>> {
-        match self.crates.insert(id, krate) {
-            Some(other) if other != krate => Err(
+        if self.crates.get(self.latest) != Some(&krate) {
+            self.latest = self.position_of(krate);
+        }
+        let Some(owner) = self.by_id.get_or_insert(id, self.latest) else {
+            return Ok(());
+        };
+        match self.crates.get(owner) {
+            Some(other) if owner != self.latest => Err(
                 vec![Error::SameId(Name::new(other), Name::new(krate), id)],
             ),
             _ => Ok(()),
         }
+    }
+
+    #[never_panics]
+    fn position_of(&mut self, krate: &'a str) -> usize {
+        let count = self.crates.len();
+        self.crates.iter().position(|it| *it == krate).unwrap_or_else(|| {
+            self.crates.push(krate);
+            count
+        })
     }
 }

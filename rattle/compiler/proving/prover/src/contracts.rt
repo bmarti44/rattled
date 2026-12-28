@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what explains a missing name gets the headers, and no name in
-// `specs/` passes for a library's.
+// `specs/` passes for a library's. An index says which items have a summary.
 
 //! The first step for a crate, which is all that the crates above it wait for.
 
@@ -37,7 +37,7 @@ use crate::select::is_left_out;
 use crate::verdict::owners;
 use crate::{Crate, Error, Layouts, Prover};
 use antt::{File, Interface, Location, Module, Project, StoredInterface};
-use base::{IdVec, ItemId, ItemPath, Name};
+use base::{IdVec, ItemId, ItemIndex, ItemPath, Name};
 use codegen::{Named, Unit};
 use elaborate::Elaborated;
 use encoding::{DecodeError, Decoder, Encode, Encoder};
@@ -528,17 +528,17 @@ pub(crate) fn check_coverage(
     definitions: &Definitions,
     contracts: &[Contracts],
 ) -> Result<(), Vec<Error>> {
-    let mut summarized = BTreeSet::new();
+    let mut summarized = ItemIndex::new();
     for it in contracts {
         for summary in it.summaries.as_slice() {
-            summarized.insert(summary.id());
+            summarized.insert(summary.id(), 0);
         }
     }
 
     for library in definitions.items().libraries() {
         for item in library.items() {
             if matches!(item.kind(), ItemKind::Function(_) | ItemKind::Trait(_))
-                && !summarized.contains(&item.id())
+                && summarized.get(item.id()).is_none()
             {
                 return Err(vec![Error::MissingContract(Name::new(
                     item.path().as_str()
