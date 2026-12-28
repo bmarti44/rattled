@@ -29,6 +29,8 @@ allowances = [
   ("bodies::with_reached", unrestricted),
   ("bodies::with_whole", calls_named [ "close", "fstat", "openat", "read" ]),
   ("bodies::write_export", calls_named [ "close", "openat", "write" ]),
+  ("build::again::said_by_another", unrestricted),
+  ("build::again::start_and_end", unrestricted),
   ("build::build", unrestricted),
   ("build::build_listed", unrestricted),
   ("build::crates::Crate::impl-Drop::drop", fallible_allocations),

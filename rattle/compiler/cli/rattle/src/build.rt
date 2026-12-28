@@ -7,6 +7,7 @@
 //! Each crate is parsed and resolved once, and its interfaces reach its dependents in memory. Only
 //! those have to be made in order.
 
+mod again;
 mod crates;
 mod executable;
 mod fresh;
@@ -50,6 +51,9 @@ pub fn build(
 ) -> Result<(), String> {
     let listed = crates::parse(&arguments.inputs, arguments)?;
     if arguments.is_incremental {
+        if std::env::var("RATTLE_TRIAL_AGAIN").is_ok() {
+            again::start_and_end()?;
+        }
         return incremental::run(arguments, &listed, pool);
     }
     lend_together(arguments, &listed, pool, started, most_threads)
