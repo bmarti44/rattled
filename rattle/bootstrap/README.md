@@ -31,7 +31,7 @@ echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
 
 ## In a container
 
-The scripts run as many tasks at once as `nproc` and `/proc/meminfo` leave room for. Those usually show the whole machine, and not a container's limits. So set `JOBS` there, as in `JOBS=4 ./bootstrap.sh`: at most the container's processors, and one for each 4 GiB of its memory, which has to be at least 8 GiB. Every stage and Cargo keep to it, but for some small steps of a stage. A task that runs antt may take up to 8 threads.
+The scripts run as many tasks at once as `nproc` and `/proc/meminfo` leave room for. Those usually show the whole machine, and not a container's limits. So set `JOBS` there, as in `JOBS=4 ./bootstrap.sh`: at most the container's processors, and one for each 4 GiB of its memory, which has to be at least 8 GiB. Every stage and Cargo keep to it, but for some small steps of a stage. While Cargo builds the optimized image beside stages 3 to 5, there can be twice as many tasks. A task that runs antt may take up to 8 threads.
 
 ## Rechecking proofs
 

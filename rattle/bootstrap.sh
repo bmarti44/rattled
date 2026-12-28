@@ -56,18 +56,30 @@ link "$given" build/stage1 bootstrap
 
 echo "Stage 2"
 compile_with_prover build/stage1/bootstrap build/stage2
-build_image
-link build/stage1/bootstrap build/stage2 rattle --image $image
+build_image quick
+link build/stage1/bootstrap build/stage2 rattle --image $quick_image
+# This takes 10 minutes, nearly all of them on one thread. The stages prove nothing, so they run with the other image meanwhile.
+set -m # a process group of its own, so that it can be ended as a whole
+build_image &
+optimized=$!
+set +m
+trap 'kill -- -$optimized 2> /dev/null || true' EXIT
 
 echo "Stage 3"
 optimize build/stage2/rattle build/stage3
-link build/stage2/rattle build/stage3 rattle --image $image
+link build/stage2/rattle build/stage3 rattle --image $quick_image
 
-for stage in 4 5; do
-  echo "Stage $stage"
-  optimize build/stage$((stage - 1))/rattle build/stage$stage -O3 --profile compiler/cli/rattle/profile.txt
-  link build/stage$((stage - 1))/rattle build/stage$stage rattle --image $image
-done
+echo "Stage 4"
+optimize build/stage3/rattle build/stage4 -O3 --profile compiler/cli/rattle/profile.txt
+link build/stage3/rattle build/stage4 rattle --image $quick_image
+
+echo "Stage 5"
+optimize build/stage4/rattle build/stage5 -O3 --profile compiler/cli/rattle/profile.txt
+echo "== the last two with the optimized image"
+wait $optimized
+trap - EXIT
+link build/stage3/rattle build/stage4 rattle --image $image
+link build/stage4/rattle build/stage5 rattle --image $image
 
 diff --recursive --brief build/stage4 build/stage5
 install build/stage5/rattle build/rattle.new
