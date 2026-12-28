@@ -22,7 +22,7 @@ from RattleMacos.Calls use Row
 from RattleThreads.Kernel use
     Service, Transfer, ends_process, finds_transfer, maps, reads_size, sets_up, stack_limit, unmaps, waits, wakes, yields
 from native.Bool use eqb, ltb
-from native.List use drop
+from native.List use drop, length
 from std.Bool use cond, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
@@ -93,16 +93,18 @@ answer_of _ = Any
 -- ## What a call reads and fills
 
 -- The arguments after C's `...` are on dyld's stack. The model counts them as the first bytes that the call reads, but they
--- aren't the program's memory, and MIR's request doesn't have them.
+-- aren't the program's memory, and MIR's request doesn't have them. A list of buffers is, and the request doesn't show it.
 abbrev pub transfer_with : Row → Reading → Transfer
-transfer_with r it = record {
-  name = r.name;
-  arguments = it.arguments;
-  sent = drop (elim r.fixed [ some _ ↦ 1 | none ↦ 0 ]) it.reads;
-  unshown = 0;
-  filled = it.fills;
-  lent = none;
-}
+transfer_with r it =
+    let own = drop (elim r.fixed [ some _ ↦ 1 | none ↦ 0 ]) it.reads in
+    record {
+      name = r.name;
+      arguments = it.arguments;
+      sent = own;
+      unshown = length own - length it.sent;
+      filled = it.fills;
+      lent = none;
+    }
 
 -- The runtime lists the one buffer of a report at `rsi`, and the block takes its address and size from there.
 abbrev pub report_transfer : (list : ℕ) → Bytes → Registers → Option Transfer

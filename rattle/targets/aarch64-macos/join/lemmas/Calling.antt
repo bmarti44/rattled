@@ -20,10 +20,11 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
 from Rattle.macos_hosted.specs.Lemmas.Answer use Misses, readable-described
-from Rattle.macos_hosted.specs.Lemmas.Asked use IsPlain
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsModels, IsPlain
 from Rattle.macos_hosted.specs.Lemmas.Calling use either
 from Rattle.macos_hosted.specs.Lemmas.Exit use MayExit, exit-ends
 from Rattle.macos_hosted.specs.Lemmas.Fragments use answer-layout
+from Rattle.macos_hosted.specs.Lemmas.Lists use models-list
 from Rattle.macos_hosted.specs.Lemmas.Modelled use models
 from Rattle.macos_hosted.specs.Lemmas.Placed use exit-words, row-ends, row-words
 from Rattle.macos_hosted.specs.Lemmas.Request use table_at
@@ -37,8 +38,8 @@ from Rattle.macos_hosted.specs.Services use
 from Rattle.macos_hosted.specs.Transfers use transfer_asked
 from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno, or-right, writable-known
 from Rattle.macos_join.specs.Lemmas.Asks use
-    IsFoundIn, Sends, found-in, in-all, number-of, reading-sends, reading-starts, reply-is-allowed, request-same,
-    request-steps, row-is-named, transfer-ranges
+    IsFoundCall, IsIn, Sends, found-call, in-all, number-of, reply-is-allowed, request-same, request-steps, row-or-list,
+    transfer-ranges
 from Rattle.macos_join.specs.Lemmas.Beside use Advances, Goes, Stands
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts, fits-both
 from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf, answers-alike, one-on-stack
@@ -62,8 +63,8 @@ from RattleLanguage.Bytes use Range, overlap, range
 from RattleLanguage.Options use any
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use fits
-from RattleMacos.Calls use Row, rows
-from RattleMacos.SystemCalls use macos_calls, meaning
+from RattleMacos.Calls use Row, described_rows
+from RattleMacos.SystemCalls use macos_calls
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Kernel use
     IsFound, Service, Transfer, ends_process, finds_transfer, found_in, in_ranges, request_for, sent_from, transfers
@@ -228,6 +229,12 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
       let known = sends a inside in
       (it.holds_bytes a, omega only (it.low a known), omega (it.off_room a known, lower-is, it.deep.0))
 
+  models-any : {r : Row} → IsIn r described_rows → IsModels r
+  models-any is_in = elim (row-or-list is_in) [
+    | inl own ↦ let (n, found) = number-of own in models n _ found
+    | inr (which, same) ↦ subst⁻¹ IsModels same (models-list which)
+  ]
+
   mod _ (symbol : String) (form : ℕ) where
     abbrev called : Registers
     called = called_registers p.registers
@@ -272,7 +279,6 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
         → (r : Row) × (it_reads : Reading) × (call_for symbol called held ≡ some (r, it_reads))
           × (transfer_with r it_reads ≡ own)
     is-modelled of_row own is_bytes =
-        let (n, listed) = number-of of_row.is_in in
         let Finds = λ (symbol : String) (form : ℕ).
           transfer_asked symbol form p.registers p.bytes ≡ some own
           → (r : Row) × (it_reads : Reading)
@@ -280,7 +286,7 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
             × (transfer_with r it_reads ≡ own) in
         subst (λ form. Finds symbol form) of_row.is_form
           (subst (λ symbol. Finds symbol (form_of of_row.named)) of_row.is_symbol
-            λ asks. models n of_row.named listed p.registers p.bytes own (omega only it.deep.0) asks is_bytes)
+            λ asks. models-any of_row.is_in p.registers p.bytes own (omega only it.deep.0) asks is_bytes)
 
     is-call : IsRowOf symbol form
         → (own : Transfer)
@@ -299,21 +305,21 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
         })
 
     mod _ {r : Row} {own : Reading} (call : IsCall r own) where
-      here : IsFoundIn rows symbol called held r own
-      here = found-in rows symbol called held r own call.found
+      here : IsFoundCall symbol called held r own
+      here = found-call symbol called held r own call.found
 
       sends : Sends held (on_stack r called) own
-      sends = reading-sends r called held own here.reading
+      sends = here.sends
 
       starts : Starts own.reads × Starts own.fills
-      starts = reading-starts r called held own here.reading
+      starts = here.starts
 
       -- What it reads of the program's memory.
       abbrev ranges : List Range
-      ranges = sends.0
+      ranges = sends.0 ++ sends.1
 
       sent-is : (transfer_with r own).sent ≡ ranges
-      sent-is = transfer-ranges r called own ranges sends.1
+      sent-is = transfer-ranges r called own ranges sends.2
 
       known-sent : (a : ℕ) → in_ranges ranges a ≡ true → is_known host now a ≡ true
       known-sent a inside = call.sends a (subst (λ (parts : List Range). in_ranges parts a ≡ true) (sym sent-is) inside)
@@ -323,7 +329,7 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
 
       low-sent : AreLow (transfer_with r own).sent
       low-sent = subst AreLow (sym sent-is)
-          (are-low ranges (starts-rest (on_stack r called) ranges (subst Starts sends.1 starts.0))
+          (are-low ranges (starts-rest (on_stack r called) ranges (subst Starts sends.2 starts.0))
             λ a inside. omega only (it.low a (known-sent a inside)))
 
       low-fills : AreLow own.fills
@@ -373,7 +379,7 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
 
       lends : CanLend (lending p) own
       lends =
-          (subst (AllReadable p.pages) (sym sends.1)
+          (subst (AllReadable p.pages) (sym sends.2)
             (both-readable (on_stack r called) ranges front-readable
               (all-readable p.pages ranges λ n inside.
                 let known = known-sent n inside in (it.readable n known, omega only (it.low n known)))),
@@ -381,7 +387,7 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
              (λ n inside. (it.writable n (call.fills n inside), omega only (it.low n (known-fill n inside)))),
            ap not
              (none-of-both (overlap frame) own.reads own.fills
-               (subst (λ (parts : List Range). any (overlap frame) parts ≡ false) (sym sends.1)
+               (subst (λ (parts : List Range). any (overlap frame) parts ≡ false) (sym sends.2)
                  (none-of-both (overlap frame) (on_stack r called) ranges front-apart (off-frame ranges known-sent)))
                (off-frame own.fills known-fill)))
 
@@ -463,12 +469,12 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
                 let same_trace : (waiting it service transfer).trace ≡ (asked q r own).trace =
                       trace-asked it service transfer r own request-is
                       ∙ ap (λ (x : Process). (asked x r own).trace) (sym at_function.same) in
-                reply-steps (waiting it service transfer) p.registers transfer (sent_from seen transfer) (meaning r) reply refl
+                reply-steps (waiting it service transfer) p.registers transfer (sent_from seen transfer) here.meant reply refl
                   it.goes_on (it.drained 0)
-                  (ap (λ (table : String → Option SystemCall). table r.name) calls ∙ row-is-named here.is_in)
+                  (ap (λ (table : String → Option SystemCall). table r.name) calls ∙ here.is_meant)
                   (answers.is_its_reply ∙ sym request-is)
-                  (subst (λ (trace : List Event). (meaning r).allows trace reply ≡ true) (sym same_trace)
-                    (reply-is-allowed {r = r} {it = own} {trace = (asked q r own).trace} {reply = reply} here.is_in here.rules
+                  (subst (λ (trace : List Event). here.meant.allows trace reply ≡ true) (sym same_trace)
+                    (reply-is-allowed {r = r} {it = own} {trace = (asked q r own).trace} {reply = reply} here.is_meant here.accepted
                       answers.is_its_reply may_reply))
                   (ap (fits i64) answers.result ∙ result-fits (answer_of r.result) (registers.x 0) answers.errno)
                   (fits-both own.fills reply.received answers.received_fit)

@@ -10,10 +10,12 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Calls use typed
+from MacosProcess.Process use list_row
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
 from Rattle.macos_hosted.specs.Services use r8, r9, rdi, rdx, rsi, value
+from RattleBufferLists.Listed use find_vectored
 from RattleLanguage.Options use any
 from RattleLinux.Translation use keeps_apart
 from RattleMacos.Calls use Row, rows
@@ -62,4 +64,7 @@ asks_in (r ∷ rest) symbol s bytes =
 -- What the routine for this function asks, if it starts with these registers and this memory. The form says only how the
 -- code passes the arguments.
 abbrev pub transfer_asked : (symbol : String) (form : ℕ) → Registers → Bytes → Option Transfer
-transfer_asked symbol _ s bytes = asks_in rows symbol s bytes
+transfer_asked symbol _ s bytes = elim (list_row symbol) [
+  | some it ↦ find_vectored (it.1, it.2) (words s) bytes
+  | none ↦ asks_in rows symbol s bytes
+]

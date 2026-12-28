@@ -9,6 +9,7 @@
 
 from Arm64.State use Registers
 from MacosProcess.Process use Callee
+from MacosProcess.Proofs.Listed use list_of
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from Rattle.arm64_backed.specs.Lemmas.AtPlace use interface_at, regions-are
@@ -21,6 +22,7 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.base.specs.Item use item_id
 from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
+from Rattle.macos_join.specs.Lemmas.Asks use in-front, is-listed
 from Rattle.macos_join.specs.Lemmas.AtPlace use supplied
 from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, on, table_page
 from Rattle.macos_join.specs.Lemmas.Following use functions, row-functions
@@ -33,7 +35,7 @@ from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions
 from Rattle.macos_program.specs.Lemmas.Named use IsNamed, which-call
 from Rattle.macos_routines.specs.Lemmas.Exit use exit-does
 from Rattle.macos_routines.specs.Lemmas.Futexes use wait-does, wake-does
-from Rattle.macos_routines.specs.Lemmas.Rows use row-does
+from Rattle.macos_routines.specs.Lemmas.Rows use list-does, row-does
 from Rattle.macos_routines.specs.Lemmas.Served use if-served
 from Rattle.object.types use LocalsEnd, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Object use call_named
@@ -57,11 +59,12 @@ from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range
 from RattleLanguage.Value use Value
 from RattleLemmas.Text use codes
+from RattleMacos.Calls use ListRow, list_rows
 from RattleThreads.Build use Build, IsRegion, Region, setting_of, source_in
 from RattleThreads.Stubs use Does, DoesCall, IsCalled, Knowledge, Stubs
 from native.List use take
 from std.Bool use Bool, false≢true, true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -132,7 +135,13 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
           exit-does gives region known start is_region has-kernel operands values same (is-entry "exit") (there.exit has)
             called
       does-call operands values (IsNamed.is_row {row} is_in) has same called =
-          row-does gives region known start is_region has-kernel row operands values is_in same (is-entry row.name)
+          let there_too = in-front (map (λ (it : ListRow). it.0) list_rows) is_in in
+          row-does gives region known start is_region has-kernel row values there_too (is-entry row.name)
+            (there.calls row there_too has) (routines.calls row there_too has) called operands is_in same
+      does-call operands values (IsNamed.is_a_list which) has same called =
+          let row = (list_of which).0 in
+          let is_in = is-listed which in
+          list-does gives region known start is_region has-kernel which operands values same (is-entry row.name)
             (there.calls row is_in has) (routines.calls row is_in has) called
 
       -- With the operands that MIR has, or their first six.
