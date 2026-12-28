@@ -7,6 +7,7 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "target_names",
     output = select({
+        "//targets:runs_on_macos": "aarch64-macos.txt",
         "//targets:arm64": "aarch64-linux.txt",
         "//conditions:default": "x86_64-linux.txt",
     }),

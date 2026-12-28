@@ -82,7 +82,7 @@ for depth in 12 160; do
   cp bodies built.rtb
   step $depth build o3.exe --unproved -O3 --whole-program app=built.rti 2> notes
   # ARM64 has no optimizing generator yet, so it declines every function.
-  if grep 'failed a check' notes || { [ "$(uname -m)" != aarch64 ] && grep declined notes; }; then exit 1; fi
+  if grep 'failed a check' notes || { [[ $(uname -m) != a*64 ]] && grep declined notes; }; then exit 1; fi
 
   step $depth contracts contracts "${logic[@]}" app.rt
   step $depth theorem theorem "${logic[@]}" --contracts contracts app.rt
@@ -94,7 +94,7 @@ for depth in 12 160; do
   if grep 'this is no verdict' notes; then exit 1; fi
   step $depth verdict proved-dev.exe "${logic[@]}" --no-fallback --bodies bodies typing
   # ARM64's theorem is only about what the baseline generator makes.
-  if [ "$(uname -m)" = aarch64 ]; then
+  if [[ $(uname -m) = a*64 ]]; then
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" -O3 --whole-program --bodies bodies typing
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" --fuel 1 --bodies bodies typing
   else
@@ -114,7 +114,7 @@ for depth in 12 160; do
   refuses "bodies $mixed" $other object bodies
   refuses "built.rtb $mixed" $other build --unproved -O3 app=built.rti
   # ARM64's only build with a verdict doesn't read them, so it gives the verdict of `proved-deeper.exe`.
-  [ "$(uname -m)" = aarch64 ] || refuses "bodies $mixed" $other verdict "${logic[@]}" --bodies bodies typing
+  [[ $(uname -m) = a*64 ]] || refuses "bodies $mixed" $other verdict "${logic[@]}" --bodies bodies typing
 
   exit_with 7 ./*.exe
 done
