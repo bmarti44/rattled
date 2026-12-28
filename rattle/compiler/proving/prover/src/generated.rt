@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a comment on what the borrow checker refuses first, and the goals
-// of a function whose generated proof fails aren't reported beside that. It notes which proofs it makes,
-// and puts the lines into their texts.
+// of a function whose generated proof fails aren't reported beside that. A function whose proof an earlier
+// check of this process made gets that one again. Lines are put into the texts here.
 
 //! Has the generator prove each function that it can, from the author's answers.
 
@@ -48,14 +48,15 @@ pub use confined::explain_confined;
 use elaborate::{Elaborated, TypedBody};
 use goals::{Callee, Offer, Plan, Planned};
 use known::{Listing, Marks, admit_all};
-use libraries::Libraries;
+use libraries::{Found, Libraries, Target};
 use limits::PROVED_ITEMS_PER_THREAD;
 use lines::Lines;
 use parallel::cuts;
 use pool::Pool;
 use proof_terms::{Admitted, Contracts, Proof, Shared, Unread, Unsupported, Written};
-use records::Records;
+use records::{Fresh, KeptGoal, Records, View, name_of, to_keep};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use trimming::Trimming;
 use types::{ClosedItems, FunctionRef, Items, Tested};
 use upcasts::prove_upcasts;
@@ -116,6 +117,8 @@ pub struct SolvedItem<'a> {
     pub bodies: Vec<(&'a (ItemId, TypedBody), Solution)>,
     /// The same bodies, in the item's order.
     pub ranged: Vec<Ranged<'a>>,
+    /// Its number among all, from 1 on. The ids that its proof takes are noted for it.
+    pub maker: u32,
 }
 
 /// One goal that the generator is to prove.
@@ -140,6 +143,8 @@ impl Wanted<'_> {
 
 /// It skips each goal that has a proof among `by_hand`. One that is in scope but isn't selected gets
 /// its goals, and needs no answers. In a trial, it gets only what the files' words lead to.
+///
+/// A proof that `records` have is added again, and antt checks it like a new one.
 pub fn generate<'a>(
     source: &'a Crate<'_>,
     solved: &'a [SolvedItem<'a>],
@@ -181,12 +186,31 @@ pub fn generate<'a>(
         mentioned,
     };
     let items = with_levels(solved, leveled);
+    // A trial leaves things out, so it keeps nothing.
+    let rewriting = if records.are_kept() && trimming.is_none() {
+        Some(rewriting_of(&out, hiding, closures))
+    } else {
+        None
+    };
+    let mut fresh = Fresh::new(rewriting.unwrap_or(0));
     let (theorems, debts) = prove_all(
-        generator, closures, &items, early, &proved, trimming, &mut out, answers, records,
-        hiding, project, pool,
+        generator,
+        closures,
+        &items,
+        early,
+        &proved,
+        trimming,
+        &mut out,
+        answers,
+        records.view(rewriting),
+        &mut fresh,
+        hiding,
+        project,
+        pool,
     );
 
     let (given, needs, mentions) = out.finish(project, pool);
+    records.set_fresh(fresh);
     Generated {
         given,
         needs,
@@ -196,18 +220,29 @@ pub fn generate<'a>(
     }
 }
 
+/// What decides how a proof's definitions are rewritten once they are made, and what closures promise.
+#[never_panics]
+fn rewriting_of(out: &Libraries<'_>, hiding: &Hiding, closures: &Contracts) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hiding.add_to(&mut hasher);
+    out.add_moves_to(&mut hasher);
+    closures.add_to(&mut hasher);
+    hasher.finish()
+}
+
 /// The pool attempts a round of items, whose proofs are then added in order. A round's proofs are all in
 /// memory at once.
-fn prove_all<'a>(
+fn prove_all<'a, 'k>(
     generator: Generator<'a, '_>,
     closures: &Contracts,
     items: &[(&'a SolvedItem<'a>, &'a BodyLevels)],
     mut early: Vec<Option<Attempted<'a>>>,
     proved: &BTreeMap<ItemId, Vec<Wanted<'_>>>,
     mut trimming: Option<Trimming<'_>>,
-    out: &mut Libraries,
+    out: &mut Libraries<'k>,
     answers: &mut Answers,
-    records: &mut Records,
+    records: View<'k>,
+    fresh: &mut Fresh,
     hiding: &mut Hiding,
     project: &mut Project,
     pool: &Pool,
@@ -220,10 +255,16 @@ fn prove_all<'a>(
 
     for round in cuts(items.len(), round_size(pool)) {
         let done = std::mem::replace(&mut early, Vec::new());
+        let done = with_kept(generator, round.start(), round.within(items), done, records);
         let attempted = generator.attempt_all(round.within(items), done, closures, &gates, pool);
-        for attempted in attempted {
-            records.note(&attempted);
-            let Attempted { item, outcomes } = attempted;
+        let mut making = Vec::new();
+        for (offset, attempted) in attempted.into_iter().enumerate() {
+            let position = round.start().saturating_add(offset);
+            let Attempted { item, maker, outcomes, is_kept } = attempted;
+            let kept_item = if is_kept { records.item(position) } else { None };
+            base::make_ids_for(maker);
+            let mut keeps = kept_item.is_none() && records.may_keep(position, item);
+            let mut kept_goals = Vec::new();
             prove_upcasts(
                 plan,
                 item,
@@ -232,37 +273,152 @@ fn prove_all<'a>(
                 &mut theorems,
                 &mut debts,
             );
-            for mut outcome in outcomes {
+            if let Some(last) = outcomes.last() {
+                fresh.note(last.goal_name(), kept_item.is_some());
+            }
+
+            for (index, mut outcome) in outcomes.into_iter().enumerate() {
+                let (goal, is_proved) = (outcome.goal, proved.contains_key(&outcome.body));
+                let kept = if keeps { to_keep(&outcome) } else { None };
+                // What is kept has marks for them.
                 if let Ok(proof) = &mut outcome.proof {
                     lines.put_into(proof);
                 }
-                let (goal, is_proved) = (outcome.goal, proved.contains_key(&outcome.body));
                 let mut stated = Module::new();
                 let (proof, debt) = answer(plan, outcome, is_proved, &mut stated, answers);
                 if let Some(debt) = debt {
                     debts.push(debt);
                 }
                 let Ok(proof) = proof else {
+                    keeps = false;
                     continue;
                 };
+
+                if let Some(before) = kept_item.and_then(|it| it.goals.get(index)) {
+                    // The proof has no definitions, and those of its claims are among the kept ones.
+                    let (mut given, mut needs, mut none) = (Module::new(), Module::new(), Shared::new());
+                    add_proof(plan, goal, proof, &mut given, &mut needs, &mut none, &mut theorems);
+                    out.add_kept(before, records, &mut shared, goal.location);
+                    continue;
+                }
 
                 let stated = stated.take_definitions();
                 if let Some(trimming) = &mut trimming {
                     trimming.add(plan, goal, stated, proof, is_proved, out, &mut theorems);
                     continue;
                 }
+                let first = out.counts();
                 for it in stated {
                     out.needs.add(it);
                 }
+                let (_, start) = out.counts();
                 let (given, needs) = (&mut out.given, &mut out.needs);
                 add_proof(plan, goal, proof, given, needs, &mut shared, &mut theorems);
+                if let Some(mut kept) = kept {
+                    let place = (making.len(), kept_goals.len());
+                    match out.mark(place, first, start, &kept.shared, goal.location) {
+                        Some(count) => {
+                            kept.wanted = count;
+                            kept_goals.push(kept);
+                        }
+                        None => keeps = false,
+                    }
+                } else {
+                    keeps = false;
+                }
             }
+            base::make_ids_for(0);
+            making.push(Making {
+                position,
+                maker,
+                goals: kept_goals,
+                keeps,
+            });
         }
         parallel::drop_all(pool, shared.take_repeats());
         out.flush(plan.krate(), hiding, pool);
-        out.send(project, pool);
+        keep_round(making, out.send(project, pool), records, fresh);
     }
     (theorems, debts)
+}
+
+/// Fills in the items that were made before. The others are left to be attempted.
+#[never_panics]
+fn with_kept<'a, 'k>(
+    generator: Generator<'a, '_>,
+    start: usize,
+    items: &[(&'a SolvedItem<'a>, &'a BodyLevels)],
+    done: Vec<Option<Attempted<'a>>>,
+    records: View<'k>,
+) -> Vec<Option<Attempted<'a>>> {
+    let (mut all, mut done) = (Vec::new(), done.into_iter());
+    for (offset, (solved, _)) in items.iter().enumerate() {
+        all.push(match done.next().flatten() {
+            Some(it) => Some(it),
+            None => records
+                .item(start.saturating_add(offset))
+                .and_then(|kept| generator.again(solved, kept)),
+        });
+    }
+    all
+}
+
+/// An item that this round made, with its goals but not yet their definitions.
+struct Making {
+    position: usize,
+    maker: u32,
+    goals: Vec<KeptGoal>,
+    keeps: bool,
+}
+
+impl Drop for Making {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// Gives each goal its definitions as antt has them now. An item that lacks one isn't kept.
+fn keep_round(mut making: Vec<Making>, mut found: Found, records: View<'_>, fresh: &mut Fresh)
+    panics_only_if { AnttMayPanic }
+{
+    for (target, it) in std::mem::replace(&mut found.given, Vec::new()) {
+        if let Target::Need(item, goal) = target
+            && let Some(making) = making.get_mut(item)
+            && let Some(goal) = making.goals.get_mut(goal)
+        {
+            goal.given.push(it);
+        }
+    }
+    for (target, it) in std::mem::replace(&mut found.needs, Vec::new()) {
+        let (item, goal, is_claim) = match target {
+            Target::Shared => {
+                fresh.add_shared(it);
+                continue;
+            }
+            Target::Claim(item, goal) => (item, goal, true),
+            Target::Need(item, goal) => (item, goal, false),
+        };
+        if let Some(making) = making.get_mut(item)
+            && let Some(goal) = making.goals.get_mut(goal)
+        {
+            if is_claim {
+                goal.claims.push(it);
+            } else {
+                goal.needs.push(it);
+            }
+        }
+    }
+
+    for mut it in making {
+        let goals = std::mem::replace(&mut it.goals, Vec::new());
+        if it.keeps
+            && goals.iter().all(|goal| goal.is_whole())
+            && let Some((name, key)) = records.key(it.position)
+        {
+            fresh.add_item(name, it.maker, key, goals);
+        }
+    }
 }
 
 #[never_panics]
@@ -463,6 +619,11 @@ pub fn solve_all<'a>(
     for solved in pool.map(&tasks, |task| solve_each(items, *task)) {
         all.append(&mut solved?);
     }
+    let mut maker = 0u32;
+    for it in &mut all {
+        maker = maker.saturating_add(1);
+        it.maker = maker;
+    }
     Ok(all)
 }
 
@@ -490,6 +651,7 @@ fn solve<'a>(tested: &mut Tested<'_>, item: &'a Elaborated) -> Result<SolvedItem
             item,
             bodies: beside(bodies, solutions),
             ranged: ranged(&functions),
+            maker: 0,
         }),
         Err(errors) => Err(from_borrowck(&errors)),
     }
