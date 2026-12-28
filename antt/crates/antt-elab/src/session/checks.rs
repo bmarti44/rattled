@@ -1567,7 +1567,7 @@ pub(super) fn was_not_given_up(
 }
 
 /// A check over interfaces of which something could not be read gives no verdict.
-fn all_was_read(table: &Table, below: &Lower) -> Result<(), SessionRefused> {
+pub(super) fn all_was_read(table: &Table, below: &Lower) -> Result<(), SessionRefused> {
     let why = table.interfaces().and(below.unread());
     why.map_or(Ok(()), |why| Err(SessionRefused::NotApart(why.into())))
 }

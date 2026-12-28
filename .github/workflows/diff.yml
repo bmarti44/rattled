@@ -35,7 +35,7 @@ jobs:
           ln -s "$PWD/rattle/compiler/antt-facade" /tmp/image/facade
           cd antt
           rustup toolchain install > /dev/null
-          cargo check --lib --manifest-path /tmp/image/Cargo.toml
+          cargo check --keep-going --lib --manifest-path /tmp/image/Cargo.toml
 
   session:
     needs: check

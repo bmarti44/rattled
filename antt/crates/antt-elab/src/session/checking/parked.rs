@@ -428,7 +428,7 @@ impl<'a> Checking<'a, '_> {
             ),
             (
                 "a lower step's file that could not be read",
-                all_was_read(&self.table, &graph.below).is_ok(),
+                crate::session::checks::all_was_read(&self.table, &graph.below).is_ok(),
             ),
         ];
         all.into_iter().find(|it| !it.1).map(|it| it.0)

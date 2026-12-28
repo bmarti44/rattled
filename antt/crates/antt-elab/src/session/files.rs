@@ -199,6 +199,8 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
         passes: _,
         // It is told what has happened, between two modules, and gives nothing back
         progress: _,
+        // it is said of the run when its work is done
+        tells_what_came: _,
         // who does the work shows in nothing that is kept
         places: _,
         // (a checked file has it in the hash of its source: `DepGraph::kernel`)
