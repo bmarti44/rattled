@@ -8,11 +8,12 @@
 #   gh api -X POST repos/REPOSITORY/actions/runners/generate-jitconfig -F runner_group_id=1 \
 #     -f name=LABEL-NUMBER -f 'labels[]=LABEL' --jq .encoded_jit_config
 #
-# Each line lets the machine take one job that asks for LABEL, and nothing else. `./dev test --machine=LABEL` has nine jobs,
-# and docs/WORKING.md says what they take. The processor needs AVX-512, or the last job fails.
+# Each line lets the machine take one job that asks for LABEL, and nothing else. `./dev test --machine=LABEL` has eight jobs
+# for it, and docs/WORKING.md says what they take. Without AVX-512, the tests that need it are left to one of GitHub's
+# machines, which may lack it too.
 #
-# If a job fails, the last one never comes, and this doesn't return. In any case delete the machine afterwards. Each job can
-# become root and read what is on the machine, so give it no rights anywhere.
+# If the compiler's job fails, those of the tests never come, and this doesn't return. In any case delete the machine
+# afterwards. Each job can become root and read what is on the machine, so give it no rights anywhere.
 
 set -euo pipefail
 

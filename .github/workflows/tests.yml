@@ -7,9 +7,9 @@
 # the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a
 # change touches one of upstream's folders, or what this runs through.
 #
-# With `machine`, the same runs side by side on one large machine of our own, but for the proofs of ARM64
-# and macOS. It has a runner with that label for each of the other nine jobs. tools/ci/own-machine sets it
-# up, anew for each run.
+# With `machine`, all but the proofs of ARM64 and macOS and the last job runs side by side on one large
+# machine of our own. It has a runner with that label for each of these eight jobs. tools/ci/own-machine
+# sets it up, anew for each run.
 
 name: Tests
 
@@ -386,7 +386,7 @@ jobs:
     name: all tests
     if: ${{ !inputs.targets }}
     needs: [compiler, test, antt, model, small-compiler, macos-std, arm64] # and it is skipped if one of them fails
-    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # also if there is a machine, which then needn't wait for the jobs that it doesn't take
     timeout-minutes: 90
     steps:
       - name: Get the commit
