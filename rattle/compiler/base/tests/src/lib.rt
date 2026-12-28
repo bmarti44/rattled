@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and tests that a log can start again.
 
 //! What the contracts don't say: that the specs mean what we intend.
 
@@ -38,6 +38,27 @@ mod tests {
         base::start_claims();
         ItemId::root("app").child_by_bytes(&vec![1u8; 8 * limits::MAX_ID_LOG_WORDS]);
         assert!(matches!(base::claims(), Err(base::NoClaims::LogIsFull)));
+    }
+
+    #[test]
+    fn a_log_that_starts_again_is_empty() {
+        let root = ItemId::root("app");
+        // Three of these together don't fit.
+        for round in 1..=6u8 {
+            base::start_claims();
+            root.child_by_bytes(&vec![round; 3 * limits::MAX_ID_LOG_WORDS]);
+            assert_eq!(base::claims().ok().expect("the log has room").len(), 1);
+        }
+
+        base::start_claims();
+        root.child("there");
+        let claims = base::claims().ok().expect("the log has room");
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].0, root.child("there"));
+
+        base::start_claims();
+        root.child("gone");
+        assert_eq!(base::claims().ok().expect("the log has room")[0].0, root.child("gone"));
     }
 
     #[test]
