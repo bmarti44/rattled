@@ -2,7 +2,8 @@ This notice credits the outside work that this folder adapts or follows. RELATED
 papers. AnTT and the model of x86 have their own notices. Our license is in LICENSE. Each project's license
 and notices are in the folder that its entry names.
 
-Changed by the Rattled project: one file's new name, the port to ARM64, and the version and the source of the Unicode tables.
+Changed by the Rattled project: one file's new name, the port to ARM64, rattle-dragster's sum, and the version and the
+source of the Unicode tables.
 
 "The earlier Rattle" is a toolchain of ours that isn't released.
 
@@ -74,6 +75,14 @@ Apache-2.0 with LLVM's exceptions. See library/std/src/third_party/llvm_libc.
 - error_texts.rt there has the messages of its posix_errors.h, stdc_errors.h, linux_extension_errors.h and
   error_to_string.cpp. The header is that of the first, from which the others' differ only in their titles.
 
+
+rattle-dragster (https://github.com/maxproske/rattle-dragster), commit 78abdafd6334
+MIT. Copyright (c) 2026 Max Proske, and for what it borrows from ratnes Copyright (c) 2026 Mikola Lysenko.
+See tests/prover/found/src/third_party/dragster.
+- decimal.rt there is `adc_decimal` of its cpu/src/ops.rt with other names, and `wrong_sign` with another body
+  too.
+- tests/prover/found/specs/Decimal.antt is from its cpu/specs/Ops.antt, and the masks in
+  tests/prover/found/proofs/Masks.antt follow its cpu/proofs/Bits.antt.
 
 roscopeco's port of this project to ARM64 (https://github.com/roscopeco/rattle), commit 3730cd798
 Apache-2.0. It is a changed version of this product, and its files keep the headers that they had there.
