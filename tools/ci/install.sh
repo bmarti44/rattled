@@ -59,6 +59,10 @@ main() {
     echo "second compiler, which only a checkout builds, and no recheck covers such a program yet."
     echo "What that means is under \"ARM64\" in $home/current/rattle/docs/THREAT_MODEL_DETAILS.md"
   fi
+  if [ "$this" = aarch64-macos ]; then
+    echo "On a Mac it builds programs without proofs, and proves their functions. It makes no proved program there yet, and"
+    echo "a verdict that counts comes only from Linux. See \"On a Mac\" in $home/current/README.md"
+  fi
   [[ :$path: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
 }
 
