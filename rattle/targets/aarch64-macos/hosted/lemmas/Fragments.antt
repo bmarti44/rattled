@@ -11,19 +11,19 @@ from Rattle.arm64_theory.specs.Lemmas.Follows use are_words
 from Rattle.arm64_theory.specs.Lemmas.Steps use AreWords, HasWords, ends, has_words
 from Rattle.assembler.specs.Assembler use
     Fragment, Is, LoadsByStub, LoadsFar, Nothing, Placement, RefersTo, RefersToAddress, RefersToSymbol, ◌▹◌
-from Rattle.assembler.specs.Encoding use code_bytes, encode, words_of
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all as full_barrier, code_bytes, encode, words_of
 from Rattle.assembler.specs.Follows use HasCode, HasImage, ReadsImage
 from Rattle.assembler.specs.Instructions use Instruction, RelativeOp
 from Rattle.assembler.specs.Loaded use displace, rotate_right
-from Rattle.assembler.types use R11
-from Rattle.macos_hosted.specs.Kernel use Piece, answer_size, size_of
+from Rattle.assembler.types use R11, Ret
+from Rattle.macos_hosted.specs.Kernel use Piece, answer_size, call_size, leave_size, restore_size, size_of
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    LoadsTable, after_load_address, argument_words, near-table, restore_words, save_words, split_words
+    LoadsTable, after_load_address, argument_words, near-table, restore_words, save_words, slot_words, split_words
 from Rattle.macos_hosted.specs.Lemmas.Far use far-table, far_loaded
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol
-from Rattle.runtime.specs.Kernel use CallsHost, GivesAnswer, ReadsErrorIfFailed, Words
+from Rattle.runtime.specs.Kernel use CallsHost, GivesAnswer, ReadsErrorIfFailed, Words, if_failed, in_order
 from Rattle.runtime.specs.Vdso use CallCode, ChangesArguments, Returns, copy_header, enter, leave
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleFunction.Processor use Cpu, Image, plain
@@ -123,29 +123,39 @@ words-words {image} {ws} {at} {from} code words fragment =
     let (loaded, ends_at) = fragment in
     (has_words image at.image ws from code loaded.has_text words, ends_at ∙ ap (λ n. from + n) (code-length ws))
 
+pub are-slot-words : (slot : ℕ) → slot < 4096 → AreWords (slot_words slot)
+are-slot-words slot small = by ORDERS_LOADS
+  where
+    by : (orders : Bool)
+        → AreWords
+            (cond orders [ 0xF940_0170 + slot * 1024, full_barrier, 0xD63F_0200, full_barrier ]
+              [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ])
+    by true = AreWords.and_word (omega small) (are-words [ full_barrier, 0xD63F_0200, full_barrier ] refl)
+    by false = AreWords.and_word (omega small) (are-words [ 0xD63F_0200 ] refl)
+
 -- `ReadsErrorIfFailed`: `cmn` and `b.ne`, the call of `__error`, and the two words that read `errno`.
 pub record ReadsErrorLayout (image : Image) (at : Placement) (from to : ℕ) : Type 0 where
-  pub test : HasWords image from [ 0xB100_041F, 0x5400_0141 ]
+  pub test : HasWords image from if_failed
   pub table : RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at (from + 8) (from + 28)
-  pub slot_words : HasWords image (from + 28) [ 0xF940_0170 + 0 * 1024, 0xD63F_0200 ]
-  pub read : HasWords image (from + 36) [ 0xB980_0000, 0xCB00_03E0 ]
-  pub ends : to ≡ from + 44
+  pub calls : HasWords image (from + 28) (slot_words 0)
+  pub read : HasWords image (from + 28 + call_size) [ 0xB980_0000, 0xCB00_03E0 ]
+  pub ends : to ≡ from + answer_size (some Long)
 
 pub reads-error-layout : {image : Image} {at : Placement} {from to : ℕ}
     → HasCode image at.image → ReadsErrorIfFailed at from to → ReadsErrorLayout image at from to
 reads-error-layout {image} {at} {from} {to} code fragment =
-    let (w_test, e_test) = words-words {at = at} code (are-words [ 0xB100_041F, 0x5400_0141 ] refl) fragment.first in
+    let (w_test, e_test) = words-words {at = at} code (are-words if_failed refl) fragment.first in
     let calls = fragment.rest.first in
-    let (w_slot, e_slot) = words-words {at = at} code (are-words [ 0xF940_0170 + 0 * 1024, 0xD63F_0200 ] refl) calls.rest in
+    let (w_slot, e_slot) = words-words {at = at} code (are-slot-words 0 (omega only)) calls.rest in
     let (w_read, e_read) = words-words {at = at} code (are-words [ 0xB980_0000, 0xCB00_03E0 ] refl) fragment.rest.rest in
     let m1 : fragment.middle ≡ from + 8 = e_test in
     let m2 : calls.middle ≡ from + 28 = calls.first.ends ∙ omega m1 in
-    let m3 : fragment.rest.middle ≡ from + 36 = e_slot ∙ omega m2 in
+    let m3 : fragment.rest.middle ≡ from + 28 + call_size = e_slot ∙ omega m2 in
     record {
       test = w_test;
       table = subst (λ x. RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at x (from + 28)) m1
         (subst (λ x. RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at fragment.middle x) m2 calls.first.code);
-      slot_words = subst (λ x. HasWords image x [ 0xF940_0170 + 0 * 1024, 0xD63F_0200 ]) m2 w_slot;
+      calls = subst (λ x. HasWords image x (slot_words 0)) m2 w_slot;
       read = subst (λ x. HasWords image x [ 0xB980_0000, 0xCB00_03E0 ]) m3 w_read;
       ends = e_read ∙ omega m3;
     }
@@ -173,13 +183,9 @@ answer-layout Any code fragment = (fragment, fragment ∙ omega)
 abbrev pub LoadsTheTable : Placement → (from to : ℕ) → Type 0
 LoadsTheTable at from to = RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at from to
 
-abbrev pub slot_words : (slot : ℕ) → List ℕ
-slot_words slot = [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ]
-
-pub are-slot-words : (slot : ℕ) → slot < 4096 → AreWords (slot_words slot)
-are-slot-words slot small = AreWords.and_word (omega small) (AreWords.and_word (omega only) AreWords.no_words)
-
 -- ## A block's code, as `CallsHost` lays it out
+--
+-- `changes` are the block's own words with their barriers.
 
 pub record BlockLayout (image : Image) (at : Placement) (slot : ℕ) (changes : List ℕ) (answer : Answer) (from to : ℕ)
     : Type 0 where
@@ -188,17 +194,18 @@ pub record BlockLayout (image : Image) (at : Placement) (slot : ℕ) (changes : 
   pub changing : HasWords image (from + 88) changes
   pub table : LoadsTheTable at (from + 88 + 4 * length changes) (from + 108 + 4 * length changes)
   pub calling : HasWords image (from + 108 + 4 * length changes) (slot_words slot)
-  pub answers : AnswerLayout image at answer (from + 116 + 4 * length changes)
-      (from + 116 + 4 * length changes + answer_size (some answer))
-  pub restoring : HasWords image (from + 116 + 4 * length changes + answer_size (some answer)) restore_words
+  pub answers : AnswerLayout image at answer (from + 108 + call_size + 4 * length changes)
+      (from + 108 + call_size + 4 * length changes + answer_size (some answer))
+  pub restoring : HasWords image (from + 108 + call_size + 4 * length changes + answer_size (some answer)) restore_words
   -- For a block `it`, `size_of (block it)`.
-  pub ends : to ≡ from + (184 + 4 * length changes + answer_size (some answer))
+  pub ends : to ≡ from + (108 + call_size + restore_size + 4 * length changes + answer_size (some answer))
 
 pub block-layout : {image : Image} {at : Placement} {slot : ℕ} {changes : List ℕ} {answer : Answer} {from to : ℕ}
-    → HasCode image at.image → slot < 4096 → all_words changes ≡ true
+    → HasCode image at.image → slot < 4096 → all_words (in_order changes) ≡ true
     → CallsHost slot changes answer at from to
-    → BlockLayout image at slot changes answer from to
-block-layout {image} {at} {slot} {changes} {answer} {from} {to} code small all fragment =
+    → BlockLayout image at slot (in_order changes) answer from to
+block-layout {image} {at} {slot} {changes = own} {answer} {from} {to} code small all fragment =
+    let changes = in_order own in
     let after_save = fragment.rest in
     let after_moves = after_save.rest in
     let calls = after_moves.rest.first in
@@ -213,8 +220,8 @@ block-layout {image} {at} {slot} {changes} {answer} {from} {to} code small all f
     let m2 : after_save.middle ≡ from + 88 = e_args ∙ omega m1 in
     let m3 : after_moves.middle ≡ from + 88 + 4 * length changes = e_changes ∙ omega m2 in
     let m4 : calls.middle ≡ from + 108 + 4 * length changes = calls.first.ends ∙ omega m3 in
-    let m5 : after_moves.rest.middle ≡ from + 116 + 4 * length changes = e_slot ∙ omega m4 in
-    let m6 : after_call.middle ≡ from + 116 + 4 * length changes + answer_size (some answer) = e_answer ∙ omega m5 in
+    let m5 : after_moves.rest.middle ≡ from + 108 + call_size + 4 * length changes = e_slot ∙ omega m4 in
+    let m6 : after_call.middle ≡ from + 108 + call_size + 4 * length changes + answer_size (some answer) = e_answer ∙ omega m5 in
     record {
       saving = w_save;
       moving = subst (λ x. HasWords image x argument_words) m1 w_args;
@@ -222,7 +229,8 @@ block-layout {image} {at} {slot} {changes} {answer} {from} {to} code small all f
       table = subst (λ x. LoadsTheTable at x (from + 108 + 4 * length changes)) m3
         (subst (λ x. LoadsTheTable at after_moves.middle x) m4 calls.first.code);
       calling = subst (λ x. HasWords image x (slot_words slot)) m4 w_slot;
-      answers = subst (λ x. AnswerLayout image at answer x (from + 116 + 4 * length changes + answer_size (some answer))) m5
+      answers = subst
+        (λ x. AnswerLayout image at answer x (from + 108 + call_size + 4 * length changes + answer_size (some answer))) m5
         (subst (λ x. AnswerLayout image at answer after_moves.rest.middle x) m6 it);
       restoring = subst (λ x. HasWords image x restore_words) m6 w_restore;
       ends = e_restore ∙ omega m6;
@@ -244,7 +252,7 @@ abbrev pub form_words : (form : ℕ) → List ℕ
 form_words form =
     cond (eqb form 3) [ 0xF900_03E2, 0xF900_07E3 ] (
     cond (eqb form 4) [ 0xF900_03E3, 0xF900_07E4 ] (
-    cond (eqb form 5) copy_header (
+    cond (eqb form 5) (in_order copy_header) (
     cond (eqb form 6) [ 0xD340_1C00 ] [])))
 
 abbrev pub LaidOut : Image → List ℕ → (from to : ℕ) → Type 0
@@ -264,18 +272,18 @@ pub form-layout : {image : Image} {at : Placement} {from to : ℕ} (form : ℕ)
 form-layout {image} {at} {from} {to} form code fragment =
     let last = cond (eqb form 6) [ 0xD340_1C00 ] [] in
     let Last : Fragment = cond (eqb form 6) (Words [ 0xD340_1C00 ]) Nothing in
-    let third = cond (eqb form 5) copy_header last in
-    let Third : Fragment = cond (eqb form 5) (Words copy_header) Last in
+    let third = cond (eqb form 5) (in_order copy_header) last in
+    let Third : Fragment = cond (eqb form 5) (Words (in_order copy_header)) Last in
     let second = cond (eqb form 4) [ 0xF900_03E3, 0xF900_07E4 ] third in
     let Second : Fragment = cond (eqb form 4) (Words [ 0xF900_03E3, 0xF900_07E4 ]) Third in
     one-of {image = image} {at = at} (eqb form 3) [ 0xF900_03E2, 0xF900_07E3 ] second Second code refl
       (one-of {image = image} {at = at} (eqb form 4) [ 0xF900_03E3, 0xF900_07E4 ] third Third code refl
-        (one-of {image = image} {at = at} (eqb form 5) copy_header last Last code refl
+        (one-of {image = image} {at = at} (eqb form 5) (in_order copy_header) last Last code refl
           (one-of {image = image} {at = at} (eqb form 6) [ 0xD340_1C00 ] [] Nothing code refl
             (λ nothing. (ends, nothing ∙ omega)))))
       fragment
 
--- A row ends before the last two of LEAVE's ten words.
+-- A row ends before its return.
 pub record RowLayout (image : Image) (at : Placement) (slot form : ℕ) (from to : ℕ) : Type 0 where
   pub answer_end : ℕ
   pub saving : HasWords image from enter_save_words
@@ -283,14 +291,14 @@ pub record RowLayout (image : Image) (at : Placement) (slot form : ℕ) (from to
   pub changing : HasWords image (from + 52) (form_words form)
   pub table : LoadsTheTable at (from + 52 + 4 * length (form_words form)) (from + 72 + 4 * length (form_words form))
   pub calling : HasWords image (from + 72 + 4 * length (form_words form)) (slot_words slot)
-  pub returns : Returns form at (from + 80 + 4 * length (form_words form)) answer_end
-  pub leaving : HasWords image answer_end leave
-  pub ends : to ≡ answer_end + 32
+  pub returns : Returns form at (from + 72 + call_size + 4 * length (form_words form)) answer_end
+  pub leaving : HasWords image answer_end (in_order leave)
+  pub ends : to ≡ answer_end + leave_size
 
 pub row-layout : {image : Image} {at : Placement} {slot form : ℕ} {from last : ℕ}
     → HasCode image at.image → slot < 4096
     → CallCode slot form at from last
-    → (to : ℕ) × RowLayout image at slot form from to × (last ≡ to + 8)
+    → (to : ℕ) × RowLayout image at slot form from to × Is Ret at to last
 row-layout {image} {at} {slot} {form} {from} {last} code small fragment =
     let after_enter = fragment.rest in
     let calls = after_enter.rest.first in
@@ -299,13 +307,13 @@ row-layout {image} {at} {slot} {form} {from} {last} code small fragment =
     let (saving, moving) = split_words enter_save_words w_enter in
     let (w_form, e_form) = form-layout {image = image} {at = at} form code after_enter.first in
     let (w_slot, e_slot) = words-words {at = at} code (are-slot-words slot small) calls.rest in
-    let (w_leave, e_leave) = words-words {at = at} code (are-words leave refl) after_call.rest in
+    let (w_leave, e_leave) = words-words {at = at} code (are-words (in_order leave) refl) after_call.rest.first in
     let size = 4 * length (form_words form) in
     let m1 : fragment.middle ≡ from + 52 = e_enter in
     let m2 : after_enter.middle ≡ from + 52 + size = e_form ∙ omega m1 in
     let m3 : calls.middle ≡ from + 72 + size = calls.first.ends ∙ omega m2 in
-    let m4 : after_enter.rest.middle ≡ from + 80 + size = e_slot ∙ omega m3 in
-    (after_call.middle + 32,
+    let m4 : after_enter.rest.middle ≡ from + 72 + call_size + size = e_slot ∙ omega m3 in
+    (after_call.rest.middle,
      record {
        answer_end = after_call.middle;
        saving = saving;
@@ -316,9 +324,9 @@ row-layout {image} {at} {slot} {form} {from} {last} code small fragment =
        calling = subst (λ x. HasWords image x (slot_words slot)) m3 w_slot;
        returns = subst (λ x. Returns form at x after_call.middle) m4 after_call.first;
        leaving = w_leave;
-       ends = refl;
+       ends = e_leave ∙ omega;
      },
-     e_leave ∙ omega)
+     after_call.rest.rest)
 
 -- `size_of` is right for the forms that a call may have which comes back.
 pub row-ends : {image : Image} {at : Placement} {slot : ℕ} {from to : ℕ} (symbol : Prim.Native.String.String) (form : ℕ)

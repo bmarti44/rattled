@@ -11,16 +11,18 @@ from Arm64.Decode use Index, Instr, Size, decode
 from Arm64.Execute use Bytes, access_of, load, stored
 from Arm64.State use Registers, with_pc
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use Runs
-from Rattle.macos_hosted.specs.Lemmas.Calling use left, split, split_words
+from Rattle.macos_hosted.specs.Kernel use leave_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use followed-by-wait, is-kept, left, split, split_words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Words use
     Loads, Moves, Stores, and_load, and_move, and_store, cpu_at, loaded_all, loads-run, moved_all, moves-run, no_load,
-    no_move, no_store, saved_all, set_x, stores-run, with_x, words_at
+    no_move, no_store, passes-wait, saved_all, set_x, stores-run, with_x, words_at
 from Rattle.macos_hosted.specs.Services use called_registers, passed_on_stack, saved_by_row, value
-from Rattle.runtime.specs.Vdso use enter
+from Rattle.runtime.specs.Kernel use in_order
+from Rattle.runtime.specs.Vdso use enter, leave
 from RattleFunction.Processor use Cpu, Image, plain
 from native.Bool use eqb
 from native.List use length
@@ -92,11 +94,11 @@ row-sp s deep = omega deep
 
 pub enter-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (s : Registers) (bytes : Bytes)
     → HasWords image s.pc enter → MayEnter writable s → s.pc + 52 < 2 ^ 47
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at (entered s) (saved_by_row s (row_sp s) bytes))
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at (entered s) (saved_by_row s (row_sp s) bytes))
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 unfolding saved_all moved_all
 enter-runs {image} {readable} {writable} {Then} s bytes words may low rest =
-    let R = Runs arm64_chip image (plain readable writable) Then in
+    let R = Runs ordered_chip image (plain readable writable) Then in
     let (first, others) = split words in
     let (saves, moves) =
         split_words [ 0xF900_13E3, 0xF900_17E4, 0xF900_1BE5, 0xF900_1FEC, 0xF900_23ED, 0xF900_27EE, 0xF900_2BEF ] others in
@@ -116,12 +118,12 @@ enter-runs {image} {readable} {writable} {Then} s bytes words may low rest =
         moves-run {image = image} {readable = readable} {writable = writable} {Then = Then} after (saved_by_row s (row_sp s) bytes) enter-moves
           (words_at there moves) (omega may.aligned) (omega low)
           (subst⁻¹ (λ a. R (cpu_at (record (entered s) { pc = a }) (saved_by_row s (row_sp s) bytes))) ends rest) in
-    on (first_step first may.aligned makes_room-decodes refl allowed
+    own-step first may.aligned makes_room-decodes refl allowed tt
       (subst⁻¹ R (makes_room-left s bytes (omega low))
         (stores-run {image = image} {readable = readable} {writable = writable} {Then = Then} 96 (with_room s) bytes' enter-stores saves
           (omega may.aligned) (omega low) aligned_stack (omega (S, may.high, may.deep))
           (λ a above below. may.room a (omega (S, above)) (omega (S, below, may.deep)))
-          (subst⁻¹ (λ a. R (cpu_at (record (with_room s) { pc = a }) (saved_by_row s (row_sp s) bytes))) there moving))))
+          (subst⁻¹ (λ a. R (cpu_at (record (with_room s) { pc = a }) (saved_by_row s (row_sp s) bytes))) there moving)))
 
 -- The registers that a function of libSystem reads are those of `called_registers`. X10 is the last of the program's that
 -- the call leaves alone.
@@ -167,32 +169,32 @@ changes-run-by : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu 
     → HasWords image s.pc (changes_by three four)
     → s.pc % 4 ≡ 0 → s.pc + 8 < 2 ^ 47 → s.sp % 16 ≡ 0 → s.sp + 16 < 2 ^ 47
     → ((a : ℕ) → s.sp ≤ a → a < s.sp + 16 → writable a ≡ true)
-    → Runs arm64_chip image (plain readable writable) Then
+    → Runs ordered_chip image (plain readable writable) Then
         (cpu_at (with_pc (s.pc + 4 * length (changes_by three four)) s) (passed_by three four s bytes))
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 unfolding saved_all
 changes-run-by {image} {readable} {writable} {Then} true four s bytes words aligned low stack high may rest =
     let first : s.sp + 0 ≡ s.sp = omega in
     stores-run {image = image} {readable = readable} {writable = writable} {Then = Then} 16 s bytes third-passed words aligned low stack high may
-      (subst⁻¹ (λ a. Runs arm64_chip image (plain readable writable) Then
+      (subst⁻¹ (λ a. Runs ordered_chip image (plain readable writable) Then
           (cpu_at (with_pc (s.pc + 4 * 2) s) (stored 8 (s.sp + 8) (value s 3) (stored 8 a (value s 2) bytes)))) first rest)
 changes-run-by {image} {readable} {writable} {Then} false true s bytes words aligned low stack high may rest =
     let first : s.sp + 0 ≡ s.sp = omega in
     stores-run {image = image} {readable = readable} {writable = writable} {Then = Then} 16 s bytes fourth-passed words aligned low stack high may
-      (subst⁻¹ (λ a. Runs arm64_chip image (plain readable writable) Then
+      (subst⁻¹ (λ a. Runs ordered_chip image (plain readable writable) Then
           (cpu_at (with_pc (s.pc + 4 * 2) s) (stored 8 (s.sp + 8) (value s 4) (stored 8 a (value s 3) bytes)))) first rest)
 changes-run-by {image} {readable} {writable} {Then} false false s bytes _ _ _ _ _ _ rest =
     let same : s.pc + 4 * 0 ≡ s.pc = omega in
-    subst (λ a. Runs arm64_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
+    subst (λ a. Runs ordered_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
 
 pub changes-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (form : ℕ)
     (s : Registers) (bytes : Bytes)
     → HasWords image s.pc (row_changes form)
     → s.pc % 4 ≡ 0 → s.pc + 8 < 2 ^ 47 → s.sp % 16 ≡ 0 → s.sp + 16 < 2 ^ 47
     → ((a : ℕ) → s.sp ≤ a → a < s.sp + 16 → writable a ≡ true)
-    → Runs arm64_chip image (plain readable writable) Then
+    → Runs ordered_chip image (plain readable writable) Then
         (cpu_at (with_pc (s.pc + 4 * length (row_changes form)) s) (passed_on_stack form s bytes))
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 changes-run {image} {readable} {writable} {Then} form =
     changes-run-by {image = image} {readable = readable} {writable = writable} {Then = Then} (eqb form 3) (eqb form 4)
 
@@ -209,13 +211,15 @@ changes-length form = go (eqb form 3) (eqb form 4)
 abbrev pub leave_slots : List (ℕ × ℕ)
 leave_slots = [ (32, 3), (40, 4), (48, 5), (56, 12), (64, 13), (72, 14), (80, 15) ]
 
-leave-loads : Loads 96
-    [ 0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF ] leave_slots
+abbrev leave_loads : List ℕ
+leave_loads = [ 0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF ]
+
+leave-loads : Loads 96 (in_order leave_loads) leave_slots
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 leave-loads =
-    and_load refl refl omega (and_load refl refl omega (and_load refl refl omega (
-    and_load refl refl omega (and_load refl refl omega (and_load refl refl omega (
-    and_load refl refl omega no_load))))))
+    and_load refl refl omega refl (and_load refl refl omega refl (and_load refl refl omega refl (
+    and_load refl refl omega refl (and_load refl refl omega refl (and_load refl refl omega refl (
+    and_load refl refl omega refl no_load))))))
 
 -- `LDR X16, [SP], #96`
 abbrev pub gives_room_back : Instr
@@ -225,14 +229,12 @@ gives_room_back-decodes : decode 0xF846_07F0 ≡ some gives_room_back
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 gives_room_back-decodes = refl
 
--- The words of LEAVE that belong to the piece. The last two take the address to return to from the program's stack.
 abbrev pub leave_words : List ℕ
-leave_words =
-  [ 0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF, 0xF846_07F0 ]
+leave_words = in_order leave
 
 -- The registers after it.
 pub record Left (s : Registers) (bytes : Bytes) (after : Registers) : Type 0 where
-  pub is_at : after.pc ≡ s.pc + 32
+  pub is_at : after.pc ≡ s.pc + leave_size
   pub stack : after.sp ≡ s.sp % 2 ^ 64 + 96
   pub result : after.x 0 ≡ s.x 0
   pub x3 : after.x 3 ≡ load 8 (s.sp % 2 ^ 64 + 32) bytes
@@ -245,23 +247,27 @@ pub record Left (s : Registers) (bytes : Bytes) (after : Registers) : Type 0 whe
 
 pub leave-runs : {image : Image} {readable writable : ℕ → Bool} (s : Registers) (bytes : Bytes)
     → HasWords image s.pc leave_words
-    → s.pc % 4 ≡ 0 → s.pc + 32 < 2 ^ 47 → s.sp % 16 ≡ 0 → s.sp % 2 ^ 64 + 96 < 2 ^ 47
+    → s.pc % 4 ≡ 0 → s.pc + leave_size < 2 ^ 47 → s.sp % 16 ≡ 0 → s.sp % 2 ^ 64 + 96 < 2 ^ 47
     → ((a : ℕ) → s.sp % 2 ^ 64 ≤ a → a < s.sp % 2 ^ 64 + 96 → readable a ≡ true)
-    → Runs arm64_chip image (plain readable writable) (λ c. Left s bytes c.registers × (c.bytes ≡ bytes)) (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) (λ c. Left s bytes c.registers × (c.bytes ≡ bytes)) (cpu_at s bytes)
 unfolding loaded_all
 leave-runs {image} {readable} {writable} s bytes words aligned low stack high may =
     let Then = λ (c : Cpu Registers). Left s bytes c.registers × (c.bytes ≡ bytes) in
-    let (loads, others) =
-        split_words [ 0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF ] words in
-    let (last, _) = split others in
-    let restored = with_x (loaded_all leave_slots (s.sp % 2 ^ 64) bytes s.x) (s.pc + 4 * 7) s in
+    let (loads, others) = split_words (in_order leave_loads) words in
+    let (last, waits) = split others in
+    let restored = with_x (loaded_all leave_slots (s.sp % 2 ^ 64) bytes s.x) (s.pc + 4 * length (in_order leave_loads)) s in
     let allowed : MayAccess (plain readable writable) gives_room_back restored (access_of gives_room_back restored) =
         (record { each = λ a above below. may a above (omega below); is_low = omega high },
          rw stack refl, tt) in
-    loads-run {image = image} {readable = readable} {writable = writable} {Then = Then} 96 s bytes leave-loads loads aligned (omega low) stack high may
-      (on (first_step last (omega aligned) gives_room_back-decodes refl allowed
-        (Runs.arrives (record {
-          is_at = omega low;
+    loads-run {image = image} {readable = readable} {writable = writable} {Then = Then} 96 s bytes leave-loads loads aligned
+      (omega low) stack high may
+      (own-step last (omega aligned) gives_room_back-decodes refl allowed
+        (is-kept gives_room_back restored waits refl (followed-by-wait gives_room_back []))
+        (passes-wait {image = image} {readable = readable} {writable = writable} {Then = Then} []
+          (left gives_room_back (cpu_at restored bytes)).registers bytes
+          (words_at (omega low) waits) (omega (aligned, low)) (omega low) λ from _ ends _.
+        Runs.arrives (record {
+          is_at = omega (ends, low);
           stack = omega high;
           result = refl;
           x3 = refl;
@@ -271,4 +277,4 @@ leave-runs {image} {readable} {writable} s bytes words aligned low stack high ma
           x13 = refl;
           x14 = refl;
           x15 = refl;
-        }, refl))))
+        }, refl)))

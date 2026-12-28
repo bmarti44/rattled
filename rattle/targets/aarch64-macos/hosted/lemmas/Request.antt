@@ -7,7 +7,7 @@
 -- table's slot names.
 
 from Arm64.Decode use Instr, decode
-from Arm64.Execute use Access, Bytes, access_of, load, wrap
+from Arm64.Execute use Access, Bytes, access_of, load
 from Arm64.Richer use Place, Richer, Transfer
 from Arm64.State use Registers
 from MacosProcess.Process use Callee, Process, Writable, running_with
@@ -16,14 +16,16 @@ from Rattle.arm64_theory.specs.Chip use wanted
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use Allows, HasCode, HasImage, ReadsImage
 from Rattle.assembler.types use R11, Rax, Rbp, Rbx, Rcx, Rdx, Rsp
+from Rattle.macos_hosted.specs.Kernel use call_size, own_words, restore_size
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    HasBytes, IsSlotLoad, LoadsTable, MayAll, Means, after_all, after_arguments, after_save, after_slot_call, all-pc, and_then,
-    argument-means, argument-values, before_table, no_more, request-runs, save-means, save-outside, save-sp, slot-call-pc,
-    slot-call-x, slot-call-x30
+    HasBytes, IsSlotLoad, LoadsTable, MayAll, Means, after_all, after_arguments, after_save, after_slot_call, all-pc, and_load,
+    and_then, argument-means, argument-values, before_table, left, may-wait, no_more, request-runs, return_size, save-means,
+    save-outside, save-sp, slot-call-pc, slot-call-x, slot-call-x30, then_waits, waited
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout, table-of
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Memory use load8, load8-same, richer-load8
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, bridge-keeps, then-runs, view
-from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, r10, r8, r9, rdi, rsi, slot_of, value
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view
+from Rattle.macos_hosted.specs.Services use Block, answer_of, r10, r8, r9, rdi, rsi, slot_of, value
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol
 from Rattle.runtime.types use kernel-Answer as Answer
 from RattleFunction.Processor use Cpu, Image, Rights, plain
@@ -38,19 +40,20 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The words of a block's own
 
--- `movz x3, #0x1002`, `movz x1, #1`, `ldr x2, [x1, #8]` with `ldr x1, [x1]`, and `ubfx x0, x0, #0, #8`
+-- `movz x3, #0x1002`, `movz x1, #1`, `ldr x2, [x1, #8]` with `ldr x1, [x1]`, and `ubfx x0, x0, #0, #8`. Each load has its
+-- barrier, if the compiler orders them.
 abbrev pub changed_by : Block → List Instr
 changed_by Block.map = [ Instr.movz 3 0x1002 0 ]
 changed_by Block.ignore = [ Instr.movz 1 1 0 ]
-changed_by Block.report = [
-  Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 8) 2), Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 0) 1)
-]
+changed_by Block.report =
+    Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 8) 2)
+    ∷ then_waits (Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 0) 1) ∷ then_waits [])
 changed_by Block.exit = [ Instr.ubfm 0 0 7 ]
 changed_by _ = []
 
-pub changes-mean : (it : Block) → Means (changes_of it) (changed_by it)
+pub changes-mean : (it : Block) → Means (own_words it) (changed_by it)
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-changes-mean Block.map = and_then refl refl (λ s. refl) no_more
+changes-mean Block.map = and_then refl refl (λ s. refl) (λ s. tt) no_more
 changes-mean Block.unmap = no_more
 changes-mean Block.wait = no_more
 changes-mean Block.wait_at_most = no_more
@@ -58,11 +61,11 @@ changes-mean Block.wake_one = no_more
 changes-mean Block.wake_all = no_more
 changes-mean (Block.yield _) = no_more
 changes-mean Block.limit = no_more
-changes-mean Block.ignore = and_then refl refl (λ s. refl) no_more
-changes-mean Block.report = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
-changes-mean Block.exit = and_then refl refl (λ s. refl) no_more
+changes-mean Block.ignore = and_then refl refl (λ s. refl) (λ s. tt) no_more
+changes-mean Block.report = and_load refl refl (λ s. refl) (and_load refl refl (λ s. refl) no_more)
+changes-mean Block.exit = and_then refl refl (λ s. refl) (λ s. tt) no_more
 
-pub few-changes : (it : Block) → length (changes_of it) ≤ 2
+pub few-changes : (it : Block) → length (own_words it) ≤ 4
 few-changes Block.map = omega
 few-changes Block.unmap = omega
 few-changes Block.wait = omega
@@ -159,7 +162,12 @@ changes-may {readable} {writable} Block.report now ready =
               ready.each a (omega (list, ready.is_low, small, above)) (omega (list, ready.is_low, small, below));
           is_low = omega (list, ready.is_low, small);
         } in
-    ((one 8 2 omega, refl, tt), ((one 0 1 omega, refl, tt), tt))
+    let second = left (Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 8) 2)) s in
+    let last = Instr.richer (Richer.moves Transfer.load 3 (Place.ahead 1 0) 1) in
+    ((one 8 2 omega, refl, tt),
+     may-wait {readable = readable} {writable = writable} (last ∷ then_waits []) second
+       ((one 0 1 omega, refl, tt),
+        may-wait {readable = readable} {writable = writable} [] (left last (waited second)) tt))
 changes-may Block.map now _ = (tt, tt)
 changes-may Block.unmap now _ = tt
 changes-may Block.wait now _ = tt
@@ -250,7 +258,8 @@ abbrev pub table_at : Placement → ℕ
 table_at at = at.image.address (Symbol.Marker LocalsEnd)
 
 -- Where a block has come to when it calls: the function finds these six arguments, SP is 128 lower, X30 is the word after
--- the call, memory has the save, and nothing else of the process has changed. The block has this many words of its own.
+-- the call, memory has the save, and nothing else of the process has changed. The block has this many words of its own,
+-- their barriers counted.
 pub record ArrivedWith (image : Image) (readable writable : ℕ → Bool) (own : ℕ) (finds : (number : ℕ) → ℕ) (from : ℕ)
     (callee : Callee) (p q : Process) : Type 0 where
   pub agrees : Agrees image (plain readable writable) q
@@ -259,12 +268,12 @@ pub record ArrivedWith (image : Image) (readable writable : ℕ → Bool) (own :
   pub arguments : (n : ℕ) → n < 6 → q.registers.x n % 2 ^ 64 ≡ finds n
   pub sp : q.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128
   pub sp_aligned : q.registers.sp % 16 ≡ 0
-  pub back : q.registers.x 30 % 2 ^ 64 ≡ from + 116 + 4 * own
+  pub back : q.registers.x 30 % 2 ^ 64 ≡ from + 108 + 4 * own + return_size
   pub bytes : q.bytes ≡ (after_save (view p)).bytes
 
 abbrev pub Arrived : Image → (readable writable : ℕ → Bool) → Block → (from : ℕ) → Callee → (p q : Process) → Type 0
 Arrived image readable writable it from callee p q =
-    ArrivedWith image readable writable (length (changes_of it)) (λ n. given it p.registers p.bytes n) from callee p q
+    ArrivedWith image readable writable (length (own_words it)) (λ n. given it p.registers p.bytes n) from callee p q
 
 -- The image's bytes aren't the thread's to write, so the save leaves them.
 pub image-stays : {image : Image} {readable writable : ℕ → Bool} {p : Process}
@@ -336,9 +345,9 @@ pub asked-arrives : {image : Image} {readable writable : ℕ → Bool} {Along P 
     → HasCode image at.image → ReadsImage image (plain readable writable)
     → BlockLayout image at slot changes answer from to
     → IsSlotLoad slot
-    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 184 < 2 ^ 47
+    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 108 + call_size + restore_size < 2 ^ 47
     → HasBytes writable p.registers.sp
-    → Means changes changing → length changes ≤ 2
+    → Means changes changing → length changes ≤ 4
     → ((after_all changing (before_changes (view p))).bytes ≡ (before_changes (view p)).bytes)
       × ((after_all changing (before_changes (view p))).registers.sp ≡ (before_changes (view p)).registers.sp)
     → MayAll readable writable changing (before_changes (view p))
@@ -372,7 +381,7 @@ asked-arrives {image} {readable} {writable} {Along} {P} {at} {from} {to} {change
     let runs = request-runs {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_slot_call slot L}
         {changes = changes} {changing = changing} loading (table_at at) slot from now means decodes
         laid.saving laid.moving laid.changing laid.calling at_from aligned (omega (low, few)) room may loads_it allowed refl in
-    then-runs (bridge-keeps now runs p refl agrees along) (λ q arrived.
+    then-runs (bridge-in-order now runs p refl agrees along) (λ q arrived.
       let (agrees_q, is, same) = arrived in
       let in_x11 : L.registers.x 11 % 2 ^ 64 ≡ table_at at = loads_it.stands.register R11 refl in
       let L_bytes : L.bytes ≡ (after_save now).bytes = loads_it.bytes ∙ kept.0 in
@@ -388,8 +397,8 @@ asked-arrives {image} {readable} {writable} {Along} {P} {at} {from} {to} {change
       let lower : q.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128 =
           ap (λ v. v % 2 ^ 64) q_sp ∙ save-sp now room.is_deep in
       let at_L : L.registers.pc ≡ from + 108 + size = loads_it.stands.is_at in
-      let x30 : q.registers.x 30 ≡ (wrap (L.registers.pc + 4) + 4) % 2 ^ 64 =
-          ap (λ c. c.registers.x 30) is ∙ slot-call-x30 slot L in
+      let x30 : q.registers.x 30 ≡ L.registers.pc + return_size =
+          ap (λ c. c.registers.x 30) is ∙ slot-call-x30 slot L (omega (at_L, low, few)) in
       done q (record {
         agrees = agrees_q;
         same = same;
@@ -407,9 +416,9 @@ pub request-arrives : {image : Image} {readable writable : ℕ → Bool} {Along 
     {from to : ℕ} (it : Block) (function : ℕ) (callee : Callee) (p : Process)
     → Agrees image (plain readable writable) p
     → HasCode image at.image → ReadsImage image (plain readable writable)
-    → BlockLayout image at (slot_of it) (changes_of it) (answer_of it) from to
+    → BlockLayout image at (slot_of it) (own_words it) (answer_of it) from to
     → IsSlotLoad (slot_of it)
-    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 184 < 2 ^ 47
+    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 108 + call_size + restore_size < 2 ^ 47
     → HasBytes writable p.registers.sp
     → Ready it readable p.registers
     → SlotHolds image (table_at at + 8 * slot_of it) function
@@ -420,7 +429,7 @@ pub request-arrives : {image : Image} {readable writable : ℕ → Bool} {Along 
 request-arrives {image} {readable} {writable} {Along} {P} {at} {from} {to} it function callee p agrees code reads laid decodes
     at_from aligned low room ready holds bound along done =
     asked-arrives {image = image} {readable = readable} {writable = writable} {Along = Along} {P = P} {at = at} {from = from}
-      {to = to} {changes = changes_of it} {changing = changed_by it} (slot_of it) (answer_of it)
+      {to = to} {changes = own_words it} {changing = changed_by it} (slot_of it) (answer_of it)
       (λ n. given it p.registers p.bytes n) function callee p agrees code reads laid decodes at_from aligned low room
       (changes-mean it) (few-changes it) (changes-keep it (before_changes (view p)))
       (changes-may {readable = readable} {writable = writable} it (view p) ready)
@@ -434,7 +443,7 @@ pub plain-arrives : {image : Image} {readable writable : ℕ → Bool} {Along P 
     → HasCode image at.image → ReadsImage image (plain readable writable)
     → BlockLayout image at slot [] answer from to
     → IsSlotLoad slot
-    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 184 < 2 ^ 47
+    → p.registers.pc ≡ from → from % 4 ≡ 0 → from + 108 + call_size + restore_size < 2 ^ 47
     → HasBytes writable p.registers.sp
     → SlotHolds image (table_at at + 8 * slot) function
     → p.bound function ≡ some callee

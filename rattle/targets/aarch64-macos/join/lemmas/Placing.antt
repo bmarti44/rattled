@@ -8,7 +8,7 @@ from MacosProcess.Process use Callee, Own
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Assembler use Fragment, Placement
 from Rattle.assembler.specs.Follows use HasCode
-from Rattle.macos_hosted.specs.Kernel use Piece, size_of
+from Rattle.macos_hosted.specs.Kernel use Piece, own_words, size_of
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, words-low
 from Rattle.macos_hosted.specs.Lemmas.Fragments use all_words, block-layout
@@ -67,7 +67,7 @@ slots-fit Block.ignore = omega
 slots-fit Block.report = omega
 slots-fit Block.exit = omega
 
-pub changes-fit : (it : Block) → all_words (changes_of it) ≡ true
+pub changes-fit : (it : Block) → all_words (own_words it) ≡ true
 changes-fit Block.map = refl
 changes-fit Block.unmap = refl
 changes-fit Block.wait = refl
@@ -94,7 +94,7 @@ block-at {image = image} {at = at} {to = to} it has_code functions code = record
   has_code = has_code;
   laid = record {
     to = to;
-    laid = block-layout {image = image} {at = at} has_code (slots-fit it) (changes-fit it) code;
+    laid = block-layout {image = image} {at = at} {changes = changes_of it} has_code (slots-fit it) (changes-fit it) code;
     decodes = slots-decode it;
     is_aligned = code.first.0.is_aligned.0;
     is_low = words-low {at = at} code.rest.rest.rest.rest.rest;
@@ -109,7 +109,7 @@ pub block-ends : {image : Image} {at : Placement} {from to : ℕ} (it : Block)
     → code_of it at from to
     → to ≡ from + size_of (Piece.block it)
 block-ends {image = image} {at = at} it has_code code =
-    (block-layout {image = image} {at = at} has_code (slots-fit it) (changes-fit it) code).ends
+    (block-layout {image = image} {at = at} {changes = changes_of it} has_code (slots-fit it) (changes-fit it) code).ends
 
 -- ## By the call's number
 

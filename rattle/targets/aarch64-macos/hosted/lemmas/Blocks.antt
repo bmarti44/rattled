@@ -11,7 +11,7 @@ from MacosProcess.Process use
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
-from Rattle.macos_hosted.specs.Kernel use Answers, HasResult, Resumes, block, size_of
+from Rattle.macos_hosted.specs.Kernel use Answers, HasResult, Resumes, block, own_words, size_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone
 from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, IsSlotLoad, after_save, save-outside
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-along, onward
@@ -25,7 +25,7 @@ from Rattle.macos_hosted.specs.Lemmas.Own use HoldsValue
 from Rattle.macos_hosted.specs.Lemmas.Request use
     Arrived, Ready, alone, arrived-room, frame-apart, request-arrives
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
-from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, rdi, rdx, rsi, slot_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, rdi, rdx, rsi, slot_of
 from Rattle.runtime.types use Any, kernel-Answer as Answer
 from RattleFunction.Processor use Image, plain
 from RattleIntegers.Integer use ℤ
@@ -42,7 +42,7 @@ pub record StandsAt (image : Image) (at : Placement) (readable writable : ℕ �
     : Type 0 where
   pub agrees : Agrees image (plain readable writable) p
   pub to : ℕ
-  pub laid : BlockLayout image at (slot_of it) (changes_of it) (answer_of it) p.registers.pc to
+  pub laid : BlockLayout image at (slot_of it) (own_words it) (answer_of it) p.registers.pc to
   pub decodes : IsSlotLoad (slot_of it)
   pub is_aligned : p.registers.pc % 4 ≡ 0
   pub is_low : to < 2 ^ 47

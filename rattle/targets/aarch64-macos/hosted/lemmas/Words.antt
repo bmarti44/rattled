@@ -9,11 +9,12 @@ from Arm64.Execute use Bytes, access_of, load, stored
 from Arm64.Richer use Place, Richer, Transfer
 from Arm64.State use Registers, reg, with_pc
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_allowed, then
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads as barrier
 from Rattle.assembler.specs.Follows use Runs
-from Rattle.macos_hosted.specs.Lemmas.Calling use left
+from Rattle.macos_hosted.specs.Lemmas.Calling use followed-by-wait, is-kept, is_barrier_word, left, split, waiting
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Memory use richer-load8
 from Rattle.macos_hosted.specs.Services use value
 from RattleFunction.Processor use Cpu, Image, plain
@@ -83,28 +84,28 @@ pub stores-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu 
     → s.pc % 4 ≡ 0 → s.pc + 4 * length words < 2 ^ 47
     → s.sp % 16 ≡ 0 → s.sp + room < 2 ^ 47
     → ((a : ℕ) → s.sp ≤ a → a < s.sp + room → writable a ≡ true)
-    → Runs arm64_chip image (plain readable writable) Then
+    → Runs ordered_chip image (plain readable writable) Then
         (cpu_at (with_pc (s.pc + 4 * length words) s) (saved_all slots s.sp s.x bytes))
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 unfolding saved_all
 stores-run {image} {readable} {writable} {Then} room s bytes no_store _ _ _ _ _ _ rest =
     let same : s.pc + 4 * 0 ≡ s.pc = omega in
-    subst (λ a. Runs arm64_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
+    subst (λ a. Runs ordered_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
 stores-run {image} {readable} {writable} {Then} room s bytes
     (and_store {offset = offset} {r = r} {words = words} {slots = slots} means usable general fits others)
     (then first more) aligned low stack high may rest =
-    let R = Runs arm64_chip image (plain readable writable) Then in
+    let R = Runs ordered_chip image (plain readable writable) Then in
     let bytes' = stored 8 (s.sp + offset) (value s r) bytes in
     let at : (s.sp % 2 ^ 64 + offset) % 2 ^ 64 ≡ s.sp + offset = omega (fits, high) in
     let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
     let allowed : MayAccess (plain readable writable) (store_at offset r) s (access_of (store_at offset r) s) =
         (record { each = λ a above below. may a (omega (at, above)) (omega (at, below, fits)); is_low = omega (at, fits, high) },
          rw stack refl, tt) in
-    on (first_step first aligned means usable allowed
+    own-step first aligned means usable allowed tt
       (subst⁻¹ R (store-left offset r s bytes general (omega low) (omega (fits, high)))
         (stores-run {image = image} {readable = readable} {writable = writable} {Then = Then} room (with_pc (s.pc + 4) s) bytes' others more
           (omega aligned) (omega (low, count)) stack high may
-          (subst (λ a. R (cpu_at (with_pc a s) (saved_all slots s.sp s.x bytes'))) count rest))))
+          (subst (λ a. R (cpu_at (with_pc a s) (saved_all slots s.sp s.x bytes'))) count rest)))
 
 -- ## Loads from the stack
 
@@ -130,18 +131,46 @@ load-left offset r s bytes low fits =
     ap (λ a. cpu_at (with_x (set_x r (Arm64.RicherRuns.load_bytes 8 ((s.sp % 2 ^ 64 + offset) % 2 ^ 64) bytes) s.x) a s) bytes) next
     ∙ ap (λ w. cpu_at (with_x (set_x r w s.x) (s.pc + 4) s) bytes) word
 
+-- Each word loads a register, and with ordered loads a barrier follows it.
 pub data Loads (room : ℕ) : List ℕ → List (ℕ × ℕ) → Type 0 where
   no_load : Loads room [] []
-  and_load : {word offset r : ℕ} {words : List ℕ} {slots : List (ℕ × ℕ)}
+  and_load : {word offset r : ℕ} {words behind : List ℕ} {slots : List (ℕ × ℕ)}
       → decode word ≡ some (load_at offset r)
       → is_allowed (load_at offset r) ≡ true
       → offset + 8 ≤ room
+      → behind ≡ waiting words
       → Loads room words slots
-      → Loads room (word ∷ words) ((offset, r) ∷ slots)
+      → Loads room (word ∷ behind) ((offset, r) ∷ slots)
 
 unfoldable pub loaded_all : List (ℕ × ℕ) → (sp : ℕ) → Bytes → (x : ℕ → ℕ) → ℕ → ℕ
 loaded_all [] sp bytes x = x
 loaded_all (slot ∷ more) sp bytes x = loaded_all more sp bytes (set_x slot.1 (load 8 (sp + slot.0) bytes) x)
+
+-- Over the barrier behind a load, if there is one, to the words after it.
+pub passes-wait : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (words : List ℕ)
+    (s : Registers) (bytes : Bytes)
+    → HasWords image s.pc (waiting words) → s.pc % 4 ≡ 0 → s.pc + 4 * length (waiting words) < 2 ^ 47
+    → ((from : ℕ) → HasWords image from words → from + 4 * length words ≡ s.pc + 4 * length (waiting words) → from % 4 ≡ 0
+        → Runs ordered_chip image (plain readable writable) Then (cpu_at (with_pc from s) bytes))
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
+passes-wait {image} {readable} {writable} {Then} words s bytes has aligned low rest = by ORDERS_LOADS has low rest
+  where
+    R : Cpu Registers → Type 0
+    R = Runs ordered_chip image (plain readable writable) Then
+
+    by : (orders : Bool)
+        → HasWords image s.pc (cond orders (barrier ∷ words) words)
+        → s.pc + 4 * length (cond orders (barrier ∷ words) words) < 2 ^ 47
+        → ((from : ℕ) → HasWords image from words
+            → from + 4 * length words ≡ s.pc + 4 * length (cond orders (barrier ∷ words) words) → from % 4 ≡ 0
+            → R (cpu_at (with_pc from s) bytes))
+        → R (cpu_at s bytes)
+    by true there low_there after =
+        let (first, others) = split there in
+        let next : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega low_there in
+        own-step first aligned is_barrier_word refl tt tt
+          (subst⁻¹ (λ a. R (cpu_at (with_pc a s) bytes)) next (after (s.pc + 4) others omega (omega aligned)))
+    by false there _ after = after s.pc there refl aligned
 
 pub loads-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (room : ℕ)
     {words : List ℕ} {slots : List (ℕ × ℕ)} (s : Registers) (bytes : Bytes)
@@ -149,28 +178,32 @@ pub loads-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu R
     → s.pc % 4 ≡ 0 → s.pc + 4 * length words < 2 ^ 47
     → s.sp % 16 ≡ 0 → s.sp % 2 ^ 64 + room < 2 ^ 47
     → ((a : ℕ) → s.sp % 2 ^ 64 ≤ a → a < s.sp % 2 ^ 64 + room → readable a ≡ true)
-    → Runs arm64_chip image (plain readable writable) Then
+    → Runs ordered_chip image (plain readable writable) Then
         (cpu_at (with_x (loaded_all slots (s.sp % 2 ^ 64) bytes s.x) (s.pc + 4 * length words) s) bytes)
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 unfolding loaded_all
 loads-run {image} {readable} {writable} {Then} room s bytes no_load _ _ _ _ _ _ rest =
     let same : s.pc + 4 * 0 ≡ s.pc = omega in
-    subst (λ a. Runs arm64_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
+    subst (λ a. Runs ordered_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
 loads-run {image} {readable} {writable} {Then} room s bytes
-    (and_load {offset = offset} {r = r} {words = words} {slots = slots} means usable fits others)
+    (and_load {offset = offset} {r = r} {words = words} {behind = behind} {slots = slots} means usable fits is_behind others)
     (then first more) aligned low stack high may rest =
-    let R = Runs arm64_chip image (plain readable writable) Then in
+    let R = Runs ordered_chip image (plain readable writable) Then in
     let x' = set_x r (load 8 (s.sp % 2 ^ 64 + offset) bytes) s.x in
     let at : (s.sp % 2 ^ 64 + offset) % 2 ^ 64 ≡ s.sp % 2 ^ 64 + offset = omega (fits, high) in
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    let size : length behind ≡ length (waiting words) = ap length is_behind in
     let allowed : MayAccess (plain readable writable) (load_at offset r) s (access_of (load_at offset r) s) =
         (record { each = λ a above below. may a (omega (at, above)) (omega (at, below, fits)); is_low = omega (at, fits, high) },
          rw stack refl, tt) in
-    on (first_step first aligned means usable allowed
+    let waits : HasWords image (s.pc + 4) (waiting words) = subst (HasWords image (s.pc + 4)) is_behind more in
+    own-step first aligned means usable allowed (is-kept (load_at offset r) s waits refl (followed-by-wait (load_at offset r) words))
       (subst⁻¹ R (load-left offset r s bytes (omega low) (omega (fits, high)))
-        (loads-run {image = image} {readable = readable} {writable = writable} {Then = Then} room (with_x x' (s.pc + 4) s) bytes others more
-          (omega aligned) (omega (low, count)) stack high may
-          (subst (λ a. R (cpu_at (with_x (loaded_all slots (s.sp % 2 ^ 64) bytes x') a s) bytes)) count rest))))
+        (passes-wait {image = image} {readable = readable} {writable = writable} {Then = Then} words (with_x x' (s.pc + 4) s)
+          bytes waits (omega aligned) (omega (low, size)) λ from there ends aligned_there.
+        let count : s.pc + 4 * suc (length behind) ≡ from + 4 * length words = omega (ends, size) in
+        loads-run {image = image} {readable = readable} {writable = writable} {Then = Then} room (with_x x' from s) bytes others
+          there aligned_there (omega (low, count)) stack high may
+          (subst (λ a. R (cpu_at (with_x (loaded_all slots (s.sp % 2 ^ 64) bytes x') a s) bytes)) count rest)))
 
 -- ## Moves between registers
 
@@ -204,20 +237,20 @@ pub moves-run : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu R
     {pairs : List (ℕ × ℕ)} (s : Registers) (bytes : Bytes)
     → Moves words pairs → HasWords image s.pc words
     → s.pc % 4 ≡ 0 → s.pc + 4 * length words < 2 ^ 47
-    → Runs arm64_chip image (plain readable writable) Then
+    → Runs ordered_chip image (plain readable writable) Then
         (cpu_at (with_x (moved_all pairs s.x) (s.pc + 4 * length words) s) bytes)
-    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+    → Runs ordered_chip image (plain readable writable) Then (cpu_at s bytes)
 unfolding moved_all
 moves-run {image} {readable} {writable} {Then} s bytes no_move _ _ _ rest =
     let same : s.pc + 4 * 0 ≡ s.pc = omega in
-    subst (λ a. Runs arm64_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
+    subst (λ a. Runs ordered_chip image (plain readable writable) Then (cpu_at (with_pc a s) bytes)) same rest
 moves-run {image} {readable} {writable} {Then} s bytes
     (and_move {d = d} {m = m} {words = words} {pairs = pairs} means usable general others) (then first more) aligned low rest =
-    let R = Runs arm64_chip image (plain readable writable) Then in
+    let R = Runs ordered_chip image (plain readable writable) Then in
     let x' = set_x d (value s m) s.x in
     let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    on (first_step first aligned means usable tt
+    own-step first aligned means usable tt tt
       (subst⁻¹ R (move-left d m s bytes general (omega low))
         (moves-run {image = image} {readable = readable} {writable = writable} {Then = Then} (with_x x' (s.pc + 4) s) bytes others more
           (omega aligned) (omega (low, count))
-          (subst (λ a. R (cpu_at (with_x (moved_all pairs x') a s) bytes)) count rest))))
+          (subst (λ a. R (cpu_at (with_x (moved_all pairs x') a s) bytes)) count rest)))

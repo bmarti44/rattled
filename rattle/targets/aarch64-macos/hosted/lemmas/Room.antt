@@ -25,8 +25,9 @@ from Rattle.assembler.types use
 from Rattle.macos_hosted.specs.Lemmas.Calling use Means, after_all, all-pc, all-run, and_then, no_more
 from Rattle.macos_hosted.specs.Lemmas.Carry use carry-along, onward
 from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, code-length, words-words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Pushing use Repeats, push_words, pushes, value
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
 from Rattle.object.types use Overflow, symbol-Symbol as Symbol
 from Rattle.runtime.specs.Kernel use Words
@@ -93,7 +94,7 @@ finds_sp = [ Instr.from_sp 0 ]
 
 sp-means : Means [ 0x9100_03E0 ] finds_sp
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-sp-means = and_then refl refl (λ s. refl) no_more
+sp-means = and_then refl refl (λ s. refl) (λ s. tt) no_more
 
 -- An instruction's words end where another word can start.
 ends-aligned : {i : Instruction} {at : Placement} {from to : ℕ} → Is i at from to → to % 4 ≡ 0
@@ -138,7 +139,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
              bytes = λ a. ap (λ (c : Cpu Registers). c.bytes a) is;
            },
            ap (λ (c : Cpu Registers). c.registers.pc) is ∙ all-pc sp-means from now is_at low ∙ sym ends))
-        (bridge-keeps now
+        (bridge-in-order now
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_all finds_sp now}
             sp-means from now words is_at is_aligned low (tt, tt) refl)
           p refl agrees along)

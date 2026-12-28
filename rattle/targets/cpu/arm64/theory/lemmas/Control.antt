@@ -85,7 +85,7 @@ reads_word {address = address} {word} bytes has_image it =
     ∙ omega only (first, each 1 (omega only), each 2 (omega only), each 3 (omega only), it.is_word)
 
 -- And nothing changes it.
-fixed_word : {image : Image} {address word : ℕ} → HasWord image address word → IsFixed image (range address 4)
+pub fixed_word : {image : Image} {address word : ℕ} → HasWord image address word → IsFixed image (range address 4)
 fixed_word {image} {address} it at inside =
     let (above, below) = (and-eq-true_iff _ _).0 inside in
     let is_after : address ≤ at = (leb-eq-true_iff _ _).0 above in

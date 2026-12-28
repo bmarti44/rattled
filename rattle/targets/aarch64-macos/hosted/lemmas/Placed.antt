@@ -9,11 +9,11 @@ from Rattle.assembler.specs.Assembler use Placement, RefersToSymbol
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.assembler.specs.Instructions use RelativeOp
 from Rattle.assembler.types use R11
-from Rattle.macos_hosted.specs.Kernel use answer_size
-from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, LoadsTable, split_words
+from Rattle.macos_hosted.specs.Kernel use answer_size, call_size, leave_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, LoadsTable, slot_words
 from Rattle.macos_hosted.specs.Lemmas.Exit use ExitWords
 from Rattle.macos_hosted.specs.Lemmas.Fragments use
-    ReadsErrorLayout, RowLayout, answer-layout, are-words, enter_move_words, enter_save_words, form_words, slot_words,
+    ReadsErrorLayout, RowLayout, answer-layout, are-words, enter_move_words, enter_save_words, form_words,
     table-of, words-words
 from Rattle.macos_hosted.specs.Lemmas.Gives use ErrorWords
 from Rattle.macos_hosted.specs.Lemmas.Request use table_at
@@ -22,7 +22,6 @@ from Rattle.macos_hosted.specs.Lemmas.Rows use AnswerWords, RowWords, change_siz
 from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable
 from Rattle.macos_hosted.specs.Services use answer_of_form
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol
-from Rattle.runtime.specs.Vdso use leave
 from Rattle.runtime.types use Int, Long
 from RattleFunction.Processor use Image, plain
 from native.List use length
@@ -57,7 +56,7 @@ pub error-words : {image : Image} {readable writable : ℕ → Bool} {at : Place
 error-words {image} {readable} {writable} {at} {from} code reads it = record {
   tests = it.test;
   finds = finds-table {image = image} {readable = readable} {writable = writable} {at = at} code reads it.table (omega only);
-  calls = it.slot_words;
+  calls = it.calls;
   reads = it.read;
 }
 
@@ -66,8 +65,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
   -- The form's words between the moves and the call are the same in both, and the answer's come after the call.
   row-words-of : (form : ℕ) (it : RowLayout image at slot form from to)
       → form_words form ≡ row_changes form
-      → AnswerWords image (plain readable writable) (table_at at) (answer_of_form form) (from + 80 + change_size form)
-      → it.answer_end ≡ from + 80 + change_size form + answer_size (answer_of_form form)
+      → AnswerWords image (plain readable writable) (table_at at) (answer_of_form form) (from + 72 + call_size + change_size form)
+      → it.answer_end ≡ from + 72 + call_size + change_size form + answer_size (answer_of_form form)
       → RowWords image (plain readable writable) (table_at at) slot form from
   row-words-of form it same answers ends_at =
       let size : 4 * length (form_words form) ≡ change_size form = ap (λ words. 4 * length words) same in
@@ -79,7 +78,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
           (finds-table {image = image} {readable = readable} {writable = writable} {at = at} code reads it.table (omega only));
         calls = subst (λ n. HasWords image (from + 72 + n) (slot_words slot)) size it.calling;
         answers = answers;
-        leaves = (split_words leave_words (subst (λ a. HasWords image a leave) ends_at it.leaving)).0;
+        leaves = subst (λ a. HasWords image a leave_words) ends_at it.leaving;
       }
 
   -- **A row's words.** Form 5 is of calls that the model has no description of, and form 6 is `exit`'s.
@@ -107,13 +106,13 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
   row-words (suc (suc (suc (suc (suc form))))) small _ = absurd (omega small)
 
   row-end-of : (form : ℕ) (it : RowLayout image at slot form from to)
-      → it.answer_end ≡ from + 80 + change_size form + answer_size (answer_of_form form)
-      → to ≡ from + 112 + change_size form + answer_size (answer_of_form form)
+      → it.answer_end ≡ from + 72 + call_size + change_size form + answer_size (answer_of_form form)
+      → to ≡ from + 72 + call_size + leave_size + change_size form + answer_size (answer_of_form form)
   row-end-of form it ends_at = omega only (ends_at, it.ends)
 
   -- Where a row ends.
   pub row-ends : (form : ℕ) → form < 5 → RowLayout image at slot form from to
-      → to ≡ from + 112 + change_size form + answer_size (answer_of_form form)
+      → to ≡ from + 72 + call_size + leave_size + change_size form + answer_size (answer_of_form form)
   row-ends zero _ it =
       row-end-of 0 it (answer-layout {image = image} {at = at} Long code it.returns).1
   row-ends (suc zero) _ it =

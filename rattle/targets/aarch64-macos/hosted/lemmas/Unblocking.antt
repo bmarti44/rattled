@@ -15,20 +15,23 @@ from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.assembler.types use R13, Rbx, Rdi, Rdx, Rsi
 from Rattle.macos_hosted.specs.Lemmas.Asking use asks
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    IsSlotLoad, Means, after_all, all-pc, all-run, and_then, no_more, save-outside, stack-aligned
+    IsSlotLoad, Means, after_all, all-pc, all-run, and_load, and_then, left, may-wait, no_more, save-outside, stack-aligned,
+    then_waits
 from Rattle.macos_hosted.specs.Lemmas.Carry use
     HasStack, Reaches, carry-along, carry-slot, carry-stays, onward, words-low
 from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-unblock
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Memory use four-bytes, stored-at
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
-from Rattle.runtime.specs.Kernel use KeepsFirstStack, Words
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
+from Rattle.runtime.specs.Kernel use KeepsFirstStack, Words, in_order
 from Rattle.runtime.types use Any
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleLanguage.Bytes use overlap, range
 from native.Bits use zero-bit_or
 from native.Bool use ltb-eq-false_iff
+from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inr, ◌⊎◌
@@ -55,21 +58,24 @@ pushes_set = [
 ]
 
 abbrev forgets_set : List Instr
-forgets_set = [ Instr.ldr Size.bits64 Index.post 16 31 16 ]
+forgets_set = Instr.ldr Size.bits64 Index.post 16 31 16 ∷ then_waits []
+
+abbrev forget_words : List ℕ
+forget_words = in_order [ 0xF841_07F0 ]
 
 keep-means : Means keep_words keeps_lists
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-keep-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+keep-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
 set-means : Means set_words pushes_set
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 set-means =
-    and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl)
-      (and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more))))
+    and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt)
+      (and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more))))
 
-forget-means : Means [ 0xF841_07F0 ] forgets_set
+forget-means : Means forget_words forgets_set
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-forget-means = and_then refl refl (λ s. refl) no_more
+forget-means = and_load refl refl (λ s. refl) no_more
 
 slot-21 : IsSlotLoad 21
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
@@ -150,7 +156,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let blocks = code.first.rest.rest in
       let (words1, ends1) = words-words {image = image} {at = at} has_code (are-words keep_words refl) code.first.first in
       let (words2, ends2) = words-words {image = image} {at = at} has_code (are-words set_words refl) code.first.rest.first in
-      let (_, ends3) = words-words {image = image} {at = at} has_code (are-words [ 0xF841_07F0 ] refl) blocks.rest in
+      let (_, ends3) = words-words {image = image} {at = at} has_code (are-words forget_words refl) blocks.rest in
       let laid = block-layout {image = image} {at = at} {slot = 21} {changes = []} {answer = Any} has_code (omega only) refl
             blocks.first in
       let low_end = words-low {at = at} blocks.rest in
@@ -168,13 +174,13 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
             writes = λ a above below. depth.writes a above (omega only below);
           } in
       then-runs
-        (bridge-keeps now
+        (bridge-in-order now
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ kept} keep-means from now words1
             is_at aligned (omega only (ends1, ends2, laid.ends, ends3, low_end)) (tt, (tt, tt)) refl)
           p refl agrees along)
         λ q1 (agrees1, is1, same1).
       then-runs
-        (bridge-keeps kept
+        (bridge-in-order kept
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ set} set-means code.first.middle
             kept words2 kept_pc (omega only (ends1, aligned)) (omega only (ends1, ends2, laid.ends, ends3, low_end))
             (tt,
@@ -201,7 +207,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let x0 : value q2 Rdi ≡ 2 = ap (λ (c : Cpu Registers). c.registers.x 7 % 2 ^ 64) is2 in
       let x2 : value q2 Rdx ≡ 0 = ap (λ (c : Cpu Registers). c.registers.x 2 % 2 ^ 64) is2 in
       then-runs
-        (asks at has_code reads_image {Rest = Words [ 0xF841_07F0 ] ▹ Rest} 21 Own.unblock unblocked (λ _. Unit) q2 (omega only)
+        (asks at has_code reads_image {Rest = Words forget_words ▹ Rest} 21 Own.unblock unblocked (λ _. Unit) q2 (omega only)
           slot-21 (carry-slot {p = p} {q = q2} same2 reaches) agrees2
           (subst (λ s. HasStack readable writable s q2.pages q2.frame_room) (sym sp2)
             (stack-of agrees2 top_depth (omega only (frame2, fits))))
@@ -241,8 +247,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let same3 : q3 ≡ running_with (unblocked p) q3.registers q3.bytes =
           asked.same ∙ ap (λ (r : Process). running_with (unblocked r) q3.registers q3.bytes) same2 in
       let sp3 : q3.registers.sp ≡ top = asked.sp ∙ sp2 in
-      let (words3, ends4) = words-words {image = image} {at = at} has_code (are-words [ 0xF841_07F0 ] refl) asked.code.first in
-      let low3 : q3.registers.pc + 4 * 1 < 2 ^ 47 = omega only (ends4, words-low {at = at} asked.code.first) in
+      let (words3, ends4) = words-words {image = image} {at = at} has_code (are-words forget_words refl) asked.code.first in
+      let low3 : q3.registers.pc + 4 * length forget_words < 2 ^ 47 = omega only (ends4, words-low {at = at} asked.code.first) in
       weaken-runs
         (λ f (agrees4, is4, more4). record {
           to = asked.to;
@@ -270,7 +276,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
               ∙ bytes2 c
               ∙ stored-outside 8 top 0x618 p.bytes c (omega only (apart, fits));
         })
-        (bridge-keeps (view q3)
+        (bridge-in-order (view q3)
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_all forgets_set (view q3)}
             forget-means q3.registers.pc (view q3) words3 refl asked.is_aligned low3
             ((record {
@@ -280,7 +286,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
               },
               stack-aligned q3.registers (omega only (sp3, depth.is_aligned, fits)),
               tt),
-             tt)
+             may-wait {readable = readable} {writable = writable} []
+               (left (Instr.ldr Size.bits64 Index.post 16 31 16) (view q3)) tt)
             refl)
           q3 refl asked.agrees
           (λ registers bytes.

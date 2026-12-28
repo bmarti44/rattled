@@ -9,17 +9,16 @@ from Arm64.Decode use Instr, decode
 from Arm64.State use reg
 from MacosProcess.Process use Activity, Callee, Own, Process, running_with, with_activity
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
-from Rattle.arm64_theory.specs.Chip use arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
-from Rattle.macos_hosted.specs.Lemmas.Calling use left, slot_load, split
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, left, return_size, slot_words, split
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order, ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Own use exit-leaves, exit-step
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, enter-runs, entered, entered-called, row_sp
 from Rattle.macos_hosted.specs.Lemmas.Rows use Beside, lending, room-at
 from Rattle.macos_hosted.specs.Lemmas.Steps use
-    Agrees, HasRoom, ProcRuns, bridge-keeps, own-call, own_index, then-runs, view
-from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, calls-slot, slot_word, steady-same
+    Agrees, HasRoom, ProcRuns, own-call, own_index, then-runs, view
+from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, calls-slot, steady-same
 from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at
 from Rattle.macos_hosted.specs.Services use rdi, saved_by_row, value
 from Rattle.runtime.specs.Vdso use enter
@@ -31,11 +30,11 @@ from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
 
 -- `CallCode slot 6` at `start`, up to the call. No word after it runs.
 pub record ExitWords (image : Image) (rights : Rights) (table slot start : ℕ) : Type 0 where
-  pub decodes : decode (slot_word slot) ≡ some (slot_load slot)
+  pub decodes : IsSlotLoad slot
   pub enters : HasWords image start enter
   pub cuts : HasWords image (start + 52) [ 0xD340_1C00 ]
   pub finds : FindsTable image rights table (start + 56)
-  pub calls : HasWords image (start + 76) [ slot_word slot, 0xD63F_0200 ]
+  pub calls : HasWords image (start + 76) (slot_words slot)
 
 -- `UXTB X0, W0`
 abbrev cuts_status : Instr
@@ -50,7 +49,7 @@ pub record MayExit (image : Image) (readable writable : ℕ → Bool) (table slo
   pub agrees : Agrees image (plain readable writable) p
   pub reads : ReadsImage image (plain readable writable)
   pub words : ExitWords image (plain readable writable) table slot p.registers.pc
-  pub low : p.registers.pc + 84 < 2 ^ 47
+  pub low : p.registers.pc + 76 + return_size < 2 ^ 47
   pub enters : MayEnter writable p.registers
   pub slot_is : HoldsSlot image table slot function
   pub bound : p.bound function ≡ some (Callee.own Own.exit)
@@ -71,19 +70,19 @@ exit-ends {image} {readable} {writable} table slot function p may =
     let bytes = saved_by_row s (row_sp s) p.bytes in
     let to = left cuts_status (cpu_at (entered s) bytes) in
     let (word, _) = split words.cuts in
-    let entering : Runs arm64_chip image R (λ c. c ≡ to) (view p) =
+    let entering : Runs ordered_chip image R (λ c. c ≡ to) (view p) =
         enter-runs {image = image} {readable = readable} {writable = writable} s p.bytes words.enters may.enters (omega low)
-          (on (first_step word (omega aligned) cuts_status-decodes refl tt (Runs.arrives refl))) in
+          (own-step word (omega aligned) cuts_status-decodes refl tt tt (Runs.arrives refl)) in
     let status : value to.registers 0 % 2 ^ 32 ≡ rdi s % 256 =
         let entered_0 : value (entered s) 0 ≡ rdi s % 2 ^ 64 = entered-called s 0 omega in
         omega entered_0 in
-    then-runs (bridge-keeps (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
+    then-runs (bridge-in-order (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
       let (agrees_a, is, same_a) = arrived in
       let there : at + 56 + 20 ≡ at + 76 = omega in
       then-runs
         (calls-slot table slot function (at + 56) a agrees_a
           (steady-same {Along = Beside p} {a = p} {b = a} same_a (λ _ _. refl)) may.reads may.slot_is words.decodes words.finds
-          (subst⁻¹ (λ n. HasWords image n [ slot_word slot, 0xD63F_0200 ]) there words.calls)
+          (subst⁻¹ (λ n. HasWords image n (slot_words slot)) there words.calls)
           (ap (λ c. c.registers.pc) is ∙ omega low) (omega aligned) (omega low))
         (λ q finished.
           let (agrees_q, it) = finished in

@@ -10,16 +10,16 @@ from Rattle.arm64_theory.specs.Chip use HasWord
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Assembler use Label, Placement, label_address
 from Rattle.assembler.specs.Follows use HasCode
-from Rattle.macos_hosted.specs.Kernel use Claim, Piece, answer_size
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, answer_size, call_size, own_words
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, restore_words
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
 from Rattle.macos_hosted.specs.Lemmas.Fragments use
     AnswerLayout, RowLayout, answer-layout, are-words, form_words, words-words
 from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use claim-starts
-from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, slot_of
 from Rattle.macos_join.specs.Lemmas.Apart use
-    Calls, Shows, answer_word, form_changes, form_word, is-one
+    Calls, Shows, answer_word, form_changes, form_word, is-one, most_changes
 from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf
 from Rattle.macos_join.specs.Lemmas.Map use IsOne
 from Rattle.macos_join.specs.Lemmas.Standing use IsLaid
@@ -58,7 +58,7 @@ pub record IsBlockAt (image : Image) (bound : (address : ℕ) → Option Callee)
   pub reaches : Reaches image at bound (slot_of it) (own_of it)
   pub reaches_error : Reaches image at bound 0 Own.error_address
 
-few-changes : (it : Block) → length (changes_of it) ≤ 2
+few-changes : (it : Block) → length (own_words it) ≤ most_changes
 few-changes Block.map = omega
 few-changes Block.unmap = omega
 few-changes Block.wait = omega
@@ -100,8 +100,7 @@ mod _ {image : Image} where
       let words = here.laid.laid in
       Shows.block it (head-word words.saving) (record {
         few = few-changes it;
-        loads = head-word words.calling;
-        calls = head-word (tail-words words.calling);
+        calls = words.calling;
         goes_on = subst (λ n. HasWord image n (answer_word (answer_of it))) (omega only)
             (after-word {at = here.at} (answer_of it) words.answers words.restoring);
         is_after = word-after (answer_of it);
@@ -126,7 +125,7 @@ pub record IsRowAt (image : Image) (bound : (address : ℕ) → Option Callee) (
   pub laid : RowLayout image at slot form a to
   pub decodes : IsSlotLoad slot
   pub is_aligned : a % 4 ≡ 0
-  pub is_low : to + 8 < 2 ^ 47
+  pub is_low : to < 2 ^ 47
   pub function : ℕ
   pub holds : SlotHolds image (table_at at + 8 * slot) function
   pub is_bound : bound function ≡ some (Callee.system symbol)
@@ -141,7 +140,7 @@ pub record IsExitAt (image : Image) (bound : (address : ℕ) → Option Callee) 
   pub laid : RowLayout image at slot 6 a to
   pub decodes : IsSlotLoad slot
   pub is_aligned : a % 4 ≡ 0
-  pub is_low : to + 8 < 2 ^ 47
+  pub is_low : to < 2 ^ 47
   pub reaches : Reaches image at bound slot Own.exit
 
 mod _ {image : Image} {at : Placement} {slot a to : ℕ} (code : HasCode image at.image) where
@@ -153,13 +152,12 @@ mod _ {image : Image} {at : Placement} {slot a to : ℕ} (code : HasCode image a
 
   row-calls : (form : ℕ) (it : RowLayout image at slot form a to) {after : ℕ}
       → row_words form ≤ 2
-      → HasWord image (a + 80 + 4 * row_words form) after
+      → HasWord image (a + 72 + call_size + 4 * row_words form) after
       → (after ≡ 0xB100_041F) ⊎ (after ≡ 0x9340_7C00) ⊎ (after ≡ 0x2A00_03E0) ⊎ (after ≡ 0xF940_3BF0)
       → Calls image (a + 72) (row_words form) slot after
   row-calls form it {after} few word is_after = record {
-    few = few;
-    loads = head-word it.calling;
-    calls = head-word (tail-words it.calling);
+    few = omega few;
+    calls = it.calling;
     goes_on = subst (λ n. HasWord image n after) (omega only) word;
     is_after = is_after;
   }

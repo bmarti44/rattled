@@ -1,0 +1,72 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What orders the loads of the runtime's own words.** `arm64_chip` lets them load without any order, since one thread can't
+-- tell. Among other threads each such load needs a barrier as the next word, or what it reads must never change. `ordered_chip`
+-- asks for that in a compiler with ordered loads, and for nothing more in one with plain loads.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, execute
+from Arm64.State use Registers
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsFixed, IsNext, MayAccess, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
+from Rattle.arm64_theory.specs.Lemmas.Steps use is_allowed, is_next
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads
+from Rattle.assembler.specs.Follows use Chip, Runs, advances, arrives
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, view
+from RattleFunction.Processor use Cpu, Image, Rights
+from RattleLanguage.Bytes use range
+from std.Bool use false, true
+from std.Logic use ◌⊎◌
+from std.Option use Option, some
+from std.Path use subst⁻¹, ◌≡◌
+
+-- One of the two barriers that nothing passes which comes after a load. The one for loads alone is enough behind a load, and the
+-- full one stands right before a call.
+abbrev pub HasWait : Image → (address : ℕ) → Type 0
+HasWait image address = HasWord image address after_loads ⊎ HasWord image address after_all
+
+abbrev pub IsKept : Image → Registers → Option Access → Type 0
+IsKept image s (some (Access.reads start size)) =
+    (ORDERS_LOADS ≡ false) ⊎ (HasWait image (s.pc + 4) ⊎ IsFixed image (range start size))
+IsKept _ _ _ = Unit
+
+abbrev pub ordered_chip : Chip
+ordered_chip = record arm64_chip {
+  MayRun = λ image rights cpu.
+      (i : Instr) × IsNext image cpu.registers i
+      × MayAccess rights i cpu.registers (access_of i cpu.registers)
+      × IsKept image cpu.registers (access_of i cpu.registers);
+}
+
+pub without-waits : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers}
+    → Runs ordered_chip image rights Then now
+    → Runs arm64_chip image rights Then now
+without-waits (arrives there) = arrives there
+without-waits (advances (i, next, allowed, _) after) =
+    advances (i, next, allowed) (λ last went. without-waits (after last went))
+
+mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
+    (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
+    (means : decode word ≡ some i) (is_usable : is_allowed i ≡ true) where
+  pub own-step : {Then : Cpu Registers → Type 0}
+      → MayAccess rights i now.registers (access_of i now.registers)
+      → IsKept image now.registers (access_of i now.registers)
+      → Runs ordered_chip image rights Then (cpu_of (execute i (machine_of now)))
+      → Runs ordered_chip image rights Then now
+  own-step {Then} allowed kept rest =
+      let next = is_next {registers = now.registers} has_word is_aligned means is_usable in
+      advances
+        (i, next, allowed, kept)
+        (λ after went.
+          subst⁻¹ (Runs ordered_chip image rights Then) (next_one {rights = rights} {now = now} next went) rest)
+
+-- As steps of a process with one thread.
+pub bridge-in-order : {image : Image} {rights : Rights} {Along : Process → Type 0} {Then : Cpu Registers → Type 0}
+    (now : Cpu Registers) → Runs ordered_chip image rights Then now → (p : Process) → view p ≡ now → Agrees image rights p
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+    → ProcRuns Along (λ q. Agrees image rights q × Then (view q) × (q ≡ running_with p q.registers q.bytes)) p
+bridge-in-order {Along = Along} {Then = Then} now runs p same agrees along =
+    bridge-keeps {Along = Along} {Then = Then} now (without-waits runs) p same agrees along

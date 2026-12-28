@@ -11,15 +11,19 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use HasWord
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.macos_hosted.specs.Kernel use Claim, Piece
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all as full_barrier
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, call_size, own_words
+from Rattle.macos_hosted.specs.Lemmas.Calling use slot_words, split
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use one-word
-from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, slot_of
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleBehavior.Behavior use Status
 from RattleFunction.Processor use Image
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use length
-from std.Bool use cond, false, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -39,20 +43,23 @@ form_changes form = cond (eqb form 3 || eqb form 4) 2 0
 abbrev pub slot_code : (slot : ℕ) → ℕ
 slot_code slot = 0xF940_0170 + slot * 1024
 
+-- How many words a block or a row has of its own before the call at most: two, or two loads with their barriers.
+abbrev pub most_changes : ℕ
+most_changes = cond ORDERS_LOADS 4 2
+
 mod _ (image : Image) where
   -- A call of what a slot holds, `changes` words after `base`.
   pub record Calls (base changes slot after : ℕ) : Type 0 where
-    pub few : changes ≤ 2
-    pub loads : HasWord image (base + 4 * changes) (slot_code slot)
-    pub calls : HasWord image (base + 4 * changes + 4) 0xD63F_0200
-    pub goes_on : HasWord image (base + 4 * changes + 8) after
+    pub few : changes ≤ most_changes
+    pub calls : HasWords image (base + 4 * changes) (slot_words slot)
+    pub goes_on : HasWord image (base + 4 * changes + call_size) after
     pub is_after : (after ≡ 0xB100_041F) ⊎ (after ≡ 0x9340_7C00) ⊎ (after ≡ 0x2A00_03E0) ⊎ (after ≡ 0xF940_3BF0)
 
   -- `name_at` says which function a slot is for, and a program has one claim.
   pub data Shows (name_at : (slot : ℕ) → String) (the_claim : Claim) (a : ℕ) : Piece → Type 0 where
     block : (it : Block)
         → HasWord image a 0xF818_0FE2
-        → Calls (a + 108) (length (changes_of it)) (slot_of it) (answer_word (answer_of it))
+        → Calls (a + 108) (length (own_words it)) (slot_of it) (answer_word (answer_of it))
         → Shows name_at the_claim a (Piece.block it)
     row : (slot form : ℕ)
         → form < 5
@@ -77,16 +84,47 @@ mod _ {image : Image} where
 
   -- ## The same call
 
-  -- With one word less, the call's word would be the other's load, and with two less, what follows would be.
+  -- With fewer words, one of the call's words after its load would be the other's load, or what follows them would be.
   not-shorter : {base k l s t v w : ℕ} → Calls image base k s v → Calls image base l t w → k < l → ⊥
-  not-shorter {base} {k} {l} one other less = cond-split (eqb l (k + 1))
-      (λ next.
-        let next : l ≡ k + 1 = (eqb-eq-true_iff _ _).0 next in
-        omega (same-word (omega only next) one.calls other.loads))
-      (λ further.
-        let further = (eqb-eq-false_iff _ _).0 further in
-        let two : l ≡ k + 2 = omega (further, less, other.few) in
-        omega (same-word (omega only two) one.goes_on other.loads, one.is_after))
+  not-shorter {base} {k} {l} {s} {t} {v} one other less =
+      by ORDERS_LOADS one.calls one.goes_on (split other.calls).0 other.few
+    where
+      by : (orders : Bool)
+          → HasWords image (base + 4 * k)
+              (cond orders [ slot_code s, full_barrier, 0xD63F_0200, full_barrier ] [ slot_code s, 0xD63F_0200 ])
+          → HasWord image (base + 4 * k + cond orders 16 8) v
+          → HasWord image (base + 4 * l) (slot_code t)
+          → l ≤ cond orders 4 2
+          → ⊥
+      by false words after load few = cond-split (eqb l (k + 1))
+          (λ next.
+            let next : l ≡ k + 1 = (eqb-eq-true_iff _ _).0 next in
+            omega (same-word (omega only next) (split (split words).1).0 load))
+          (λ further.
+            let further = (eqb-eq-false_iff _ _).0 further in
+            let two : l ≡ k + 2 = omega (further, less, few) in
+            omega (same-word (omega only two) after load, one.is_after))
+      by true words after load few =
+          let second = split (split words).1 in
+          let third = split second.1 in
+          let fourth = split third.1 in
+          cond-split (eqb l (k + 1))
+            (λ next.
+              let next : l ≡ k + 1 = (eqb-eq-true_iff _ _).0 next in
+              omega (same-word (omega only next) second.0 load))
+            (λ not_one. cond-split (eqb l (k + 2))
+              (λ next.
+                let next : l ≡ k + 2 = (eqb-eq-true_iff _ _).0 next in
+                omega (same-word (omega only next) third.0 load))
+              (λ not_two. cond-split (eqb l (k + 3))
+                (λ next.
+                  let next : l ≡ k + 3 = (eqb-eq-true_iff _ _).0 next in
+                  omega (same-word (omega only next) fourth.0 load))
+                (λ not_three.
+                  let four : l ≡ k + 4 =
+                      omega (less, few, (eqb-eq-false_iff _ _).0 not_one, (eqb-eq-false_iff _ _).0 not_two,
+                        (eqb-eq-false_iff _ _).0 not_three) in
+                  omega (same-word (omega only four) after load, one.is_after))))
 
   pub record IsSame (k l s t v w : ℕ) : Type 0 where
     pub changes : k ≡ l
@@ -102,7 +140,7 @@ mod _ {image : Image} where
               (λ not_more. omega ((ltb-eq-false_iff _ _).0 not_less, (ltb-eq-false_iff _ _).0 not_more))) in
       record {
         changes = same;
-        slot = omega (same-word (omega only same) one.loads other.loads);
+        slot = omega (same-word (omega only same) (split one.calls).0 (split other.calls).0);
         after = same-word (omega only same) one.goes_on other.goes_on;
       }
 

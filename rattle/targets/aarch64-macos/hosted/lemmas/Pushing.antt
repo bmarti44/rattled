@@ -20,8 +20,9 @@ from Rattle.assembler.types use
     Alu, Cmp, Imm, JumpIf, NotEqual, Rsi, Sub, instruction-Register as Register
 from Rattle.macos_hosted.specs.Lemmas.Calling use
     MayAll, Means, after_all, all-pc, all-run, and_then, no_more, saves, stack-aligned, store-may, stores-outside
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Memory use richer-stored-at, stored-at
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleIntegers.Integer use pos
@@ -52,7 +53,7 @@ pushed now = after_all pushes_two now
 
 push-means : Means push_words pushes_two
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-push-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+push-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
 -- The thread may write this much below SP.
 pub record HasBelow (writable : ℕ → Bool) (sp size : ℕ) : Type 0 where
@@ -217,7 +218,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     one_turn left p agrees is_at is_count room along =
         let now = view p in
         then-runs
-          (bridge-keeps now
+          (bridge-in-order now
             (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ pushed now} push-means
               start now words is_at is_aligned is_low (push-may {readable = readable} {writable = writable} now room) refl)
             p refl agrees along)
