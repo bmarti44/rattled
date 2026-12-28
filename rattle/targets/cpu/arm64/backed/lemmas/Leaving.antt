@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **A thread that has given its stack away gets to its end on ARM64 Linux, whatever is in memory.**
+-- **A thread that has given its stack away gets to its end on ARM64, whatever is in memory.**
 --
 -- An instruction of the runtime's is several words here, and one of a jump's words loads the distance from among the code. So
 -- memory may change between two words, but not the image, and these words read nothing else.
