@@ -43,6 +43,10 @@ pub(crate) struct Plan {
     threads: usize,
     new_memory: bool,
     forgets: bool,
+    /// `answer alone`: no interface is written, and the check goes by the record of what was judged
+    pub(crate) answers_alone: bool,
+    /// `parts`: the parts of the interface are listed in the report
+    pub(crate) lists_parts: bool,
     jobs: Vec<Job>,
 }
 
@@ -59,6 +63,9 @@ pub(crate) struct Job {
 
 /// The job of this process, if it is a child: when the parent began to fork, and what the memory was then.
 static OWN: Mutex<Option<(Job, Instant, Memory)>> = Mutex::new(None);
+
+/// The parts of the interface, for the report.
+pub(crate) static PARTS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// The threads of a child.
 static GROWN: OnceLock<Threads> = OnceLock::new();
@@ -79,6 +86,8 @@ pub(crate) fn plan() -> Plan {
             ("record", [file]) => plan.record = Some(file.clone()),
             ("park", [file]) => plan.park = Some(file.clone()),
             ("memory", [kind]) => (plan.new_memory, plan.forgets) = (kind == "new", kind == "forget"),
+            ("answer", _) => plan.answers_alone = true,
+            ("parts", _) => plan.lists_parts = true,
             ("threads", [count]) => plan.threads = count.parse().expect("a number"),
             ("job", [name, keeps, swaps @ ..]) => plan.jobs.push(Job {
                 name: name.clone(),
@@ -93,7 +102,10 @@ pub(crate) fn plan() -> Plan {
 
 impl Plan {
     pub(crate) fn begins(&self, leaves: &crate::check::Leaves) {
-        if matches!(leaves, crate::check::Leaves::Interface(_)) && self.record.is_some() {
+        let is_crates = matches!(leaves, crate::check::Leaves::Interface(_));
+        let alone = is_crates && self.answers_alone;
+        antt_elab::trial::ANSWERS_ALONE.store(alone, std::sync::atomic::Ordering::Relaxed);
+        if is_crates && self.record.is_some() {
             lock(&RECORD).0 = true;
         }
     }
@@ -236,6 +248,7 @@ pub(crate) fn finish(plan: &Plan, result: &Result<Accepted, Vec<Error>>, cache: 
         }
         Err(errors) => String::from_iter(errors.iter().map(|it| format!("error {}\n", it.message()))),
     };
+    lines.extend(lock(&PARTS).iter().map(|(name, it)| format!("part {name} {} {}\n", it.len(), sha256(it))));
     let mut files = BTreeMap::new();
     list(cache, cache, &mut files);
     lines.extend(files.iter().map(|(path, (size, sum))| format!("file {path} {size} {sum}\n")));

@@ -1772,6 +1772,7 @@ fn check_modules_once(
     graph.session_wanted = wanted;
     // (where tables are asked by texts alone, and by no one after the check)
     graph.looks_up_late = first_attempt.is_none()
+        && graph.park.is_none()
         && (opts.carry.is_none() && !opts.record_info && resolve.plugins().leave_all_to_files())
         && match road {
             Road::Named(_, told) => told.wanted.is_none(),
@@ -1923,7 +1924,12 @@ fn check_modules_once(
         (graph.below).could_not_read(&format_args!("a lower step's file of module {}", m.name));
     }
     let stood = match (front, &opts.cache) {
-        (Some(front), Some(cache)) => front.close(&mut graph, &mut modules, cache, &opts, resolve),
+        (Some(front), Some(cache)) => {
+            crate::trial::mark("the record is to be closed");
+            let stood = front.close(&mut graph, &mut modules, cache, &opts, resolve);
+            crate::trial::mark("the record is written");
+            stood
+        }
         _ => Default::default(),
     };
     let cached_with_natives = graph.cached_with_natives(&modules, &stood.with_natives);

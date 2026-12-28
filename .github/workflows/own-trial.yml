@@ -1,0 +1,120 @@
+# TRIAL. What AnTT does in a theorem step for modules that didn't change (trial/unchanged.py).
+
+name: Own trial
+
+on:
+  push:
+    branches: [trial/unchanged]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Let rustc look at it
+        run: |
+          mkdir /tmp/image
+          cp rattle/bootstrap/image/{Cargo.toml,*.rs} antt/Cargo.lock /tmp/image
+          ln -s "$PWD/antt" /tmp/image/antt
+          ln -s "$PWD/rattle/compiler/antt-facade" /tmp/image/facade
+          cd antt
+          rustup toolchain install > /dev/null
+          cargo check --keep-going --lib --manifest-path /tmp/image/Cargo.toml
+
+  compiler:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 8
+
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . trial
+          echo "dev build of stage 3; the image with AnTT is optimized, as in a release" > rattle/build/kind
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: |
+            rattle/build/rattle
+            rattle/build/kind
+          if-no-files-found: error
+
+  measure:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        place: [1, 2, 3, 4, 5]
+    steps:
+      # The goal is for this processor. The first place measures on whatever it is.
+      - name: Look at the processor
+        id: processor
+        run: |
+          lscpu | grep 'Model name'
+          if [ ${{ matrix.place }} = 1 ] || lscpu | grep -q 'EPYC 7763'; then echo "measures=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Get the commit
+        if: steps.processor.outputs.measures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the compilers and the library
+        if: steps.processor.outputs.measures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/make-room 8
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
+          chmod +x rattle/build/rattle
+          mkdir old
+          cd old
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
+
+      - name: Measure
+        if: steps.processor.outputs.measures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_mlock_kb=65536
+          lscpu | grep 'Model name'
+          cat rattle/build/kind
+          sha256sum rattle/build/rattle old/build/rattle
+          python3 -I trial/unchanged.py old rattle small large 2>&1 | tee said
+
+      - name: Keep what it said
+        if: always() && steps.processor.outputs.measures
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unchanged-${{ matrix.place }}
+          path: |
+            said
+            /tmp/antt-trial/perf
+            /tmp/antt-trial/*.result
+          if-no-files-found: ignore

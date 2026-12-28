@@ -62,7 +62,9 @@ pub(super) fn prelude_over(
     let (writes, how) = (opts.writes_an_interface(), &opts.interfaces);
     // (only the caller that looks again writes parts, and none are written where holes are allowed)
     let hands_on = writes && looks_again && !opts.allow_holes;
-    let takes_steps = how.is_linked() || hands_on && matches!(how, Taken::Unlinked);
+    let answers = crate::trial::answers_alone();
+    let takes_steps =
+        how.is_linked() || (hands_on || answers) && matches!(how, Taken::Unlinked);
     // (a folder may become a step's output while the check runs)
     let over_interfaces =
         writes || !plugins.interfaces().is_empty() || takes_steps && !opts.cache_below.is_empty();

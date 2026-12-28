@@ -357,9 +357,14 @@ fn run(
     drop(FreedAside(rest));
     let table = FreedAside(table);
     let read = table.0.as_ref().and_then(Table::interfaces);
+    let plan = crate::trial::plan();
+    if plan.lists_parts {
+        crate::trial::PARTS.lock().expect("no panic under it").clone_from(&parts);
+    }
     let read = || read.ok_or_else(|| fail("antt kept no record of the check".to_string()));
     let with_own = |name: &str, wrote: &[u8], read| records.encode_with(record(name, wrote, read));
     let interface = match leaves {
+        Leaves::Interface(_) if plan.answers_alone => Vec::new(),
         Leaves::Interface(name) => {
             let (all, read) = (with_passed_on(parts, &interfaces).map_err(fail)?, read()?);
             encode_interface(all, (&floors, &homes), |hash| with_own(&name, hash, read))
@@ -458,7 +463,9 @@ fn options(
         archive: Some(interface),
     });
 
+    let alone = crate::trial::plan().answers_alone;
     let carry = match leaves {
+        Leaves::Interface(_) if alone => None,
         Leaves::Interface(_) => Some(Own {
             shows: project.exports.clone(),
             everywhere: folders().chain(&project.shared).cloned().collect(),

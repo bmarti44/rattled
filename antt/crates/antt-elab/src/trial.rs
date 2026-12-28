@@ -36,6 +36,14 @@ pub static PARK: Mutex<Option<Park>> = Mutex::new(None);
 /// Whether a check is to say at its end what it has loaded, and what it said.
 pub static RECORD: Mutex<(bool, Option<Loaded>)> = Mutex::new((false, None));
 
+/// Whether a step that would hand on an interface answers alone: it writes none, takes the lower steps' as such a step does,
+/// and goes by the record of what was judged.
+pub static ANSWERS_ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn answers_alone() -> bool {
+    ANSWERS_ALONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static MARKS: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
 
 pub fn mark(what: &'static str) {

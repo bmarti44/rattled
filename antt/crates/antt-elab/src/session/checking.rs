@@ -1085,10 +1085,43 @@ impl<'a> Checking<'a, '_> {
         mark("the child's resolver");
 
         let resolve = &mut *self.resolve;
+        // (as `check_modules_once` does before a graph is loaded)
+        let (mut asked, mut beside) = (job.roots.clone(), Default::default());
+        if let (true, Some(cache)) = (crate::trial::answers_alone(), self.artifacts)
+            && let Some(mut carried) = standing::carried_below(self.opts, resolve)
+        {
+            let mut above = tree::Tree::new(self.opts.limits.stack);
+            let marks = above.lines_above_the_mounted(resolve);
+            carried.extend(marks.iter().map(|lines| format!("{lines:?}").into()));
+            let how = |it: &crate::interface::Met| (it.linked, it.by_texts.clone());
+            let met = self.table.interfaces();
+            carried.extend(met.map(|it| format!("interfaces {:?}", how(it)).into()));
+            let lower = below::Lower::of_a_check(self.opts, &self.table);
+            let as_written = !matches!(resolve.project(), Some((_, None)));
+            let under = (self.opts, standing::RootsMay::StandOrWait, false);
+            let over = (cache, &lower, &carried[..]);
+            let front;
+            (front, asked, beside) =
+                standing::Front::new(&job.roots, as_written, over, under, resolve);
+            graph.rests_as_said = front.rests_as_said();
+            graph.tree.by_parts[0] = front.lines_by_parts();
+            graph.front = Some((front, self.opts.by_statement));
+            graph.goes_by_the_record = true;
+            crate::report::say(format_args!(
+                "child: {} of {} roots are asked for, {} and {} modules beside them",
+                asked.len(),
+                job.roots.len(),
+                beside[0].len(),
+                beside[1].len()
+            ));
+        }
+        mark("the record read");
         let whole = |it: &String| resolve.resolve(None, it).unwrap_or_else(|_| it.clone());
-        let roots = Vec::from_iter(job.roots.iter().map(whole));
-        let late = [roots.clone(), Vec::new(), Vec::new()];
+        let mut roots = Vec::from_iter(asked.iter().map(whole));
+        let [also, fetched] = beside;
+        let late = [roots.clone(), also, fetched];
         graph.take_in_late(&late, self.resolve, self.artifacts);
+        roots.extend((graph.front.iter()).flat_map(|(front, _)| front.roots_not_asked()));
         if let Some(own) = &self.opts.carry {
             let places = roots.iter().filter_map(|it| graph.index.get(it).copied()).collect();
             graph.take_what_is_shown((own, places), self.resolve, self.artifacts);
