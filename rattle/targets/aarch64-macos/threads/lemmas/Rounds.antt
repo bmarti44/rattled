@@ -38,7 +38,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.Entering use enters-function, still-
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use
     IsCalled, block-ends, block-reaches, called-anew, stands-anew
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
-from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Inside use serving-leaves, serving_with
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
@@ -211,6 +211,45 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let (writes, below) = frame-within shared id there (omega only sp) (omega only sp) in
       (writes, λ a is. below-in-room shared id there a (below a is))
 
+  -- ## Into a piece
+
+  mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (reached : Reached host first Both now) (at : now.tasks id ≡ ready (registers_of p id))
+      (running : doing_of p id ≡ Doing.running) {service : Service}
+      (asks : host.kernel.service_at (registers_of p id) ≡ some service)
+      (listed : ℕ → Bool) (pinned : (a : ℕ) → listed a ≡ true → is_pinned (asked now p id service) a ≡ true)
+      (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥) where
+    abbrev IsAlone : Type 0
+    IsAlone = IsLeftAlone host.image (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id)) p id
+
+    -- **The first step of the thread at a piece, and all that comes behind it.** The path leads to the function, and `arrives`
+    -- goes on from there.
+    pub into-piece : {AtFunction : Process → Type 0}
+        → (IsAlone → Path host.image (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id)) id
+          AtFunction p)
+        → (AtFunction p → ⊥)
+        → (IsAlone → (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r)
+          → IsServedAt host bound first id (asked now p id service) p.frame_room there.next r
+          → AtFunction r → Settles host Both first id m q r)
+        → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    into-piece path not_yet arrives step =
+        let task : Task (processor_of arm64_program abi) = asked now p id service in
+        let awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false =
+              entered-awake {abi = abi} (registers_of p id) (found_in (seen_by now.memory id) service) in
+        let (start, is_next, is_labels) = goes-in it at running asks in
+        let served : IsServedAt host bound first id task p.frame_room start.next p = record {
+              reached = then-reached host Both first reached start.steps;
+              has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task;
+              has_room = refl;
+            } in
+        let alone = alone-there sound id {before = registers_of p id} {task = task} refl refl awake p.frame_room listed pinned
+              short start.shared served in
+        let (settles, goes_on) =
+              sets-out sound id {before = registers_of p id} {task = task} refl refl awake p.frame_room listed pinned short
+                (arrives alone) (path alone) not_yet start.shared served step in
+        begins host Both first start
+          (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
+
   -- ## Into the function
 
   mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
@@ -281,29 +320,18 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           → (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServedThere there.next r
           → IsThere Doing.running r → Settles host Both first id m q r)
         → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
-    into-function arrives step =
-        let (start, is_next, is_labels) = goes-in it at running asks in
-        let served : IsServedThere start.next p = record {
-              reached = then-reached host Both first reached start.steps;
-              has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task;
-              has_room = refl;
-            } in
-        let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short start.shared served in
-        let can = start.shared.can_work id its (ap registers_in served.has_task) in
-        let stands = stands-there listed it.binds can alone here is_ready in
+    into-function arrives =
+        let can = it.can_work id its (ap registers_in at) in
         let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
               or-first (is_some (host.image.bytes a)) {b = is_saved its a || listed a} (ap is_some holds) in
-        let path =
-              block-reaches here.at block ordered here.has_code reads_image stands
-                (follows-itself p id alone.agrees.holds_bytes it.is_alive) running in
-        let not_yet : IsThere Doing.running p → ⊥ = λ there.
-              omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
-        let (settles, goes_on) =
-              sets-out sound id refl refl task-awake p.frame_room listed pinned short
-                (λ m q r there served called. arrives stands m q r there served called) path not_yet
-                start.shared served step in
-        begins host Both first start
-          (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
+        into-piece it id reached at running asks listed pinned short
+          (λ alone.
+            block-reaches here.at block ordered here.has_code reads_image
+              (stands-there listed it.binds can alone here is_ready)
+              (follows-itself p id alone.agrees.holds_bytes it.is_alive) running)
+          (λ (there : IsThere Doing.running p).
+            omega only (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, can.is_deep.0))
+          (λ alone. arrives (stands-there listed it.binds can alone here is_ready))
 
     mod _ (is_silent : is_report (own_of block) ≡ false)
         (lends : (m : State {abi = abi}) (r : Process) → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)

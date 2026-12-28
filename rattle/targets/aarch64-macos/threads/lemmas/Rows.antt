@@ -8,23 +8,21 @@
 
 from Arm64.State use Registers
 from Arm64Threads.Process use Mover
-from Arm64Threads.Proofs.Buffers use assigned-own
 from Arm64Threads.Proofs.Stores use inside
 from Arm64Threads.Proofs.Trees macos lawful use
     Carries, Settles, begins, inside as place-inside, settled, then-carries, then-reached
-from MacosProcess.Calls use Reading, in_frame, request_of
-from MacosProcess.Process use Callee, page_bytes
+from MacosProcess.Calls use Reading, request_of
+from MacosProcess.Process use Callee
 use MacosProcess.Process as One
 from MacosThreads.Process use Doing, Process, Step, doing_of, registers_of, view
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
-from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
 from Rattle.macos_hosted.specs.Lemmas.Placed use row-ends, row-words
-from Rattle.macos_hosted.specs.Lemmas.Routine use row-sp, row_sp
+from Rattle.macos_hosted.specs.Lemmas.Routine use row_sp
 from Rattle.macos_hosted.specs.Lemmas.Rows use MayAsk
 from Rattle.macos_hosted.specs.Lemmas.Table use table_at
 from Rattle.macos_hosted.specs.Services use called_registers
@@ -39,30 +37,25 @@ from Rattle.macos_thread_calls.specs.Lemmas.ByRow use
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Path
 from Rattle.macos_threads.specs.Beside use Onward, Reached
-from Rattle.macos_threads.specs.Lemmas.Behind use not-false
 from Rattle.macos_threads.specs.Lemmas.Found use
     IsCall, fills-miss, is-call, is-listed, low-fills, reads-where, request-is, row-apart, row-lends, its-frame, row-within
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself, no_list
-from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, or-first, or-second
-from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, goes-in, loads_in, sets-out
-from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+from Rattle.macos_threads.specs.Lemmas.Shifts use or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
 from Rattle.macos_threads.specs.Lemmas.Waiting use Waits, asks-it
 from Rattle.macos_threads.specs.Lemmas.World use at_phase
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, CanWork, State, is_below, registers_in, room_size
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, CanWork, State, is_below, registers_in
 from Rattle.macos_threads.specs.Threads use macos
-from RattleFunction.Processor use plain
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Options use any, is_some
 from RattleMacos.Calls use Row, rows
 from RattleMacos.SystemCalls use macos_calls, meaning
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Kernel use Transfer, finds_transfer, in_lent, in_ranges, request_for
 from RattleThreads.Machine use Host, Label, Phase, Task, asking, entered, ready
-from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_being_filled, is_pinned
-from native.Bool use eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌||◌
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
+from std.Bool use Bool, false, false≢true, true
 from std.List use List, []
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -129,23 +122,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- ## What the words need
 
-  saved-load : (a : ℕ) → start.sp % 2 ^ 64 - 128 ≤ a → a < start.sp % 2 ^ 64 → may_load a ≡ true
-  saved-load a above under =
-      or-second (is_some (host.image.bytes a))
-        (or-first (is_saved start a) {b = no_list a}
-          (inside (start.sp % 2 ^ 64 - 128) 128 a above (omega only (under, can.is_deep.0))))
-
-  row-is : row_sp start ≡ start.sp % 2 ^ 64 - 96
-  row-is = row-sp start (omega only can.is_deep.0)
-
   restores : Restores may_load (view p id)
-  restores c above below = saved-load c (omega only (above, row-is)) (omega only (below, row-is, can.is_deep.0))
+  restores = routine-restores host.image can
 
   may-ask : IsLeftAlone host.image may_load may_store p id
       → MayAsk host.image may_load may_store table here.slot form here.function (view p id)
   may-ask alone =
-      let reads : ReadsImage host.image (plain may_load may_store) = λ a x holds.
-            or-first (is_some (host.image.bytes a)) {b = is_saved start a || no_list a} (ap is_some holds) in
+      let reads = routine-reads host.image can in
       let ends = row-ends {image = host.image} {readable = may_load} {writable = may_store} {at = here.at} here.has_code reads
             here.decodes form here.is_form here.laid in
       record {
@@ -154,33 +137,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         words = row-words {image = host.image} {readable = may_load} {writable = may_store} {at = here.at} here.has_code reads
             here.decodes form here.is_form here.laid;
         low = omega (ends, here.is_low);
-        enters = record {
-          aligned = here.is_aligned;
-          stack = can.is_aligned;
-          deep = omega only can.is_deep.0;
-          high = can.is_deep.1;
-          room = λ a above under.
-              inside (start.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only above)
-                (omega only (under, can.is_deep.0));
-        };
+        enters = routine-enters host.image can here.is_aligned;
         slot_is = here.holds;
       }
-
-  -- `errno` isn't on the thread's stack.
-  errno-apart : (k : ℕ) → k < 4 → in_frame (row_sp start % 2 ^ 64) p.frame_room ((p.threads id).errno_at + k) ≡ false
-  errno-apart k early = isn't-so _ λ within.
-      let a = (p.threads id).errno_at + k in
-      let bottom = row_sp start % 2 ^ 64 in
-      let (below, not_under) = (and-eq-true_iff (ltb a bottom) (not (ltb a (bottom - p.frame_room)))).0 within in
-      let under = (ltb-eq-true_iff a bottom).0 below in
-      let above = (ltb-eq-false_iff a (bottom - p.frame_room)).0 (not-false _ not_under) in
-      let (aligned, system, _) = can.errno_word in
-      let same : (p.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (early, aligned) in
-      false≢true
-        (sym (can.has_rights a
-            (inside (start.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a
-              (omega only (above, row-is, can.is_deep)) (omega only (under, row-is, can.is_deep)))).2
-          ∙ ap p.system (sym same) ∙ system)
 
   -- Its registers there.
   row-stack : {doing : Doing} {q : Process} → AtFunction doing q → (registers_of q id).sp ≡ row_sp start
@@ -221,7 +180,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       is_doing = λ _ at_row. at_row.is_doing;
       settled = λ _ at_row. at_row.settled;
       stands = λ _ at_row. let stack = ap (λ sp. sp % 2 ^ 64) (row-stack at_row) in
-          (omega only (stack, row-is, can.is_deep), omega only (stack, row-is, can.is_deep));
+          (omega only (stack, routine-sp host.image can, can.is_deep), omega only (stack, routine-sp host.image can, can.is_deep));
       returns = λ m q r shared sound_there has alone at_row framed heard.
           let phase : Phase = asking sent in
           let pins = pins-in phase (λ a is. or-first (in_ranges found_there.sent a) is) has in
@@ -231,7 +190,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 kind = answers-alike here.is_row listed.is_in listed.named;
                 error_is = here.reaches_error.holds;
                 error_bound = bound-there here.reaches_error.function ∙ here.reaches_error.is_bound;
-                errno_apart = errno-apart;
+                errno_apart = routine-errno host.image can;
                 apart = fills-miss shared sound_there id (ap registers_in has) pins fills stack call;
               } in
           then-path
@@ -294,24 +253,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- **A row's round.** This is `Simulates.from_ready` there.
   pub row-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
-  row-there step =
-      let (into, is_next, is_labels) = goes-in it at running asks in
-      let served : IsServedIn entered into.next p = record {
-            reached = then-reached host Both first reached into.steps;
-            has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id (task_at entered);
-            has_room = refl;
-          } in
-      let alone = alone-there sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room no_list
-            no-list-pinned no-list-long into.shared served in
-      let may = may-ask alone in
-      let path =
-            row-reaches table here.slot form here.function symbol ordered may
-              (bound-there here.function ∙ here.is_bound)
-              (follows-itself p id alone.agrees.holds_bytes it.is_alive) running in
-      let not_yet : AtFunction Doing.running p → ⊥ = λ there. omega (row-stack there, row-is, can.is_deep.0, can.is_low) in
-      let (settles, goes_on) =
-            sets-out sound id {before = start} {task = task_at entered} refl refl (λ _. refl) p.frame_room no_list no-list-pinned
-              no-list-long (λ _ _ _ there served at_row. at-function may there served at_row) path not_yet into.shared served
-              step in
-      begins host Both first into (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on
-        settles
+  row-there =
+      into-piece sound ordered it id reached at running asks no_list no-list-pinned no-list-long
+        (λ alone.
+          row-reaches table here.slot form here.function symbol ordered (may-ask alone)
+            (bound-there here.function ∙ here.is_bound) (follows-itself p id alone.agrees.holds_bytes it.is_alive) running)
+        (λ (there : AtFunction Doing.running p). routine-moves host.image can (row-stack there))
+        (λ alone _ _ _ there served at_row. at-function (may-ask alone) there served at_row)
