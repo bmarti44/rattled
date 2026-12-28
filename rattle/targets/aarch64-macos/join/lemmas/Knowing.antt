@@ -29,7 +29,7 @@ mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {name_at : (sl
   starts-with (IsAt.row _ _ here) = (0xF81A_0FF0, StartsWith.row, head-word here.laid.saving)
   starts-with (IsAt.exits here) = (0xF81A_0FF0, StartsWith.exits, head-word here.laid.saving)
   starts-with (IsAt.claims here) =
-      (0xF81F_0FF0, StartsWith.claim the_claim, claim-starts {at = here.at} here.has_code here.laid)
+      (0xD100_43FF, StartsWith.claim the_claim, claim-starts {at = here.at} here.has_code here.laid)
   starts-with (IsAt.panics word _) = (0, StartsWith.panics, word)
   starts-with (IsAt.overflows word _) = (overflow_word, StartsWith.overflows, word)
 
