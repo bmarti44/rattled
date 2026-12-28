@@ -1,0 +1,194 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- In a fair run each load that a thread has begun ends: `LoadsEnd`. `Rattle.arm64_instructions` has the way through the run, and
+-- here is what macOS's steps do to a thread that loads. It is Linux's proof
+-- (`aarch64-linux/threads/lemmas/Loading.antt`) but for the steps, and another thread may detach this one while it loads.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of
+from Arm64Threads.Order use with_byte
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from MacosThreads.Process use
+    Doing, Fate, IsAtWord, Next, Process, Step, Thread, doing_of, registers_of, resumed, sleeps_at, view, wake_up, with_detached,
+    with_doing
+from MacosThreads.Runs use MayStay, Run
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Loading macos_shape use Leaves, Loader, load-ends
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, next-does
+from Rattle.macos_threads.specs.Loading use IsAtLoad, LoadsEnd
+from Rattle.macos_threads.specs.Threads use macos_shape
+from RattleBehavior.Behavior use HangingCalls
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, assigned, no_patch
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## A step of another's
+
+abbrev SameThere : Process → Process → ThreadId → Type 0
+SameThere p q id = (registers_of q id ≡ registers_of p id) × (doing_of q id ≡ doing_of p id)
+
+from-entry : {one other : Thread} → one ≡ other → (one.registers ≡ other.registers) × (one.doing ≡ other.doing)
+from-entry same = (ap (λ (it : Thread). it.registers) same, ap (λ (it : Thread). it.doing) same)
+
+abbrev is_loading : Doing → Bool
+is_loading (Doing.loading _) = true
+is_loading _ = false
+
+still-asleep : (address : ℕ) (doing : Doing) → is_loading doing ≡ true → sleeps_at doing address ≡ false
+still-asleep _ (Doing.loading _) _ = refl
+still-asleep _ Doing.running never = absurd (false≢true never)
+still-asleep _ (Doing.serving _) never = absurd (false≢true never)
+still-asleep _ (Doing.started _) never = absurd (false≢true never)
+still-asleep _ (Doing.calling _ _) never = absurd (false≢true never)
+still-asleep _ (Doing.sleeping _ _) never = absurd (false≢true never)
+still-asleep _ Doing.woken never = absurd (false≢true never)
+still-asleep _ Doing.absent never = absurd (false≢true never)
+
+-- Nobody wakes a thread that loads.
+not-woken : (p : Process) (id : ThreadId) (address : ℕ) (are : ThreadId → Bool)
+    → is_loading (doing_of p id) ≡ true
+    → ((other : ThreadId) → are other ≡ true → sleeps_at (doing_of p other) address ≡ true)
+    → (wake_up p are).threads id ≡ p.threads id
+not-woken p id address are loads sleep = cond-split (are id)
+    (λ is. absurd (false≢true (sym (still-asleep address (doing_of p id) loads) ∙ sleep id is)))
+    (λ isn't. ap (λ b. cond b (record (p.threads id) { doing = Doing.woken }) (p.threads id)) isn't)
+
+-- A detached thread goes on as it was.
+detached-same : (p : Process) (other id : ThreadId) → SameThere p (with_detached p other) id
+detached-same p other id =
+    let old = p.threads other in
+    let new : Thread = record old { detacher = none } in
+    cond-split (eqb id other)
+      (λ is.
+        let same : other ≡ id = sym ((eqb-eq-true_iff id other).0 is) in
+        (ap (λ b. (cond b new (p.threads id)).registers) is ∙ ap (registers_of p) same,
+          ap (λ b. (cond b new (p.threads id)).doing) is ∙ ap (doing_of p) same))
+      (λ isn't.
+        (ap (λ b. (cond b new (p.threads id)).registers) isn't, ap (λ b. (cond b new (p.threads id)).doing) isn't))
+
+next-keeps : {p : Process} {other : ThreadId} {q : Process} (id : ThreadId)
+    → (id ≡ other → ⊥)
+    → is_loading (doing_of p id) ≡ true
+    → (p.count ≤ id → doing_of p id ≡ Doing.absent)
+    → Next p other q
+    → SameThere p q id
+next-keeps {p} id isn't _ _ (Next.runs _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.has_loaded _ _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps _ _ _ _ (Next.panics _ _ _) = (refl, refl)
+next-keeps _ _ _ _ (Next.overflows _ _ _) = (refl, refl)
+next-keeps {p} id isn't _ _ (Next.asks _ _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.reports _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.enters _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.serves _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.refuses_unmap _ _ _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} {other} id isn't loads unused (Next.starts_thread child _ _ _ _ _ _ _ _) =
+    let is_used : id ≡ p.count → ⊥ = λ same.
+      false≢true (sym (ap is_loading (unused (omega only same))) ∙ loads) in
+    from-entry (assigned-other (with_doing p other (Doing.started p.count)).threads _ child id is_used
+      ∙ assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.start_returns _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.refuses_thread _ _ _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} {other} id isn't _ _ (Next.detaches child writes {one} _ _ _ _) =
+    let before = resumed p other one.registers writes in
+    let entry : before.threads id ≡ p.threads id = assigned-other p.threads _ _ id isn't in
+    let (registers, doing) = detached-same before child id in
+    let (registers_before, doing_before) = from-entry entry in
+    (registers ∙ registers_before, doing ∙ doing_before)
+next-keeps {p} id isn't _ _ (Next.ends _ _ _ _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.falls_asleep _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.returns_from_wait _ _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't _ _ (Next.stops_sleeping _ _ _) = from-entry (assigned-other p.threads _ _ id isn't)
+next-keeps {p} id isn't loads _ (Next.wakes _ are _ _ woken _) =
+    from-entry (assigned-other (wake_up p are).threads _ _ id isn't ∙ not-woken p id _ are loads woken.sleep)
+
+step-keeps : {p q : Process} (id : ThreadId) {mover : Mover}
+    → (mover ≡ Mover.by_thread id → ⊥)
+    → is_loading (doing_of p id) ≡ true
+    → (p.count ≤ id → doing_of p id ≡ Doing.absent)
+    → Step p mover q
+    → SameThere p q id
+step-keeps id differs loads unused (Step.moves _ _ next) =
+    next-keeps id (λ same. differs (ap Mover.by_thread (sym same))) loads unused next
+step-keeps _ _ _ _ (Step.is_lost _ _ _ _ _) = (refl, refl)
+step-keeps _ _ _ _ (Step.races _ _ _ _ _) = (refl, refl)
+step-keeps _ _ _ _ (Step.lands _ _ _) = (refl, refl)
+step-keeps _ _ _ _ (Step.passes _ _ _) = (refl, refl)
+step-keeps {p} id differs _ _ (Step.replies _ _ _ _ _ _ _ _ _ _ _ _) =
+    from-entry (assigned-other p.threads _ _ id (λ same. differs (ap Mover.by_thread (sym same))))
+step-keeps _ _ _ _ (Step.breaks_pipe _ _ _ _ _ _) = (refl, refl)
+step-keeps _ _ _ _ (Step.is_killed _ _) = (refl, refl)
+
+-- ## A step of its own
+
+abbrev got_in : Doing → Patch
+got_in (Doing.loading got) = got
+got_in _ = no_patch
+
+abbrev part_of : Option Access → Range
+part_of (some (Access.reads start size)) = range start size
+part_of _ = range 0 0
+
+abbrev goes : Fate → Bool
+goes Fate.goes_on = true
+goes _ = false
+
+mod _ {p : Process} {id : ThreadId} {got : Patch} (loads : doing_of p id ≡ Doing.loading got) {first size : ℕ} where
+  never : {A : Type 0} {doing : Doing} → doing_of p id ≡ doing → is_loading doing ≡ false → A
+  never is isn't = absurd (false≢true (sym isn't ∙ ap is_loading (sym is ∙ loads)))
+
+  does-leaves : {q : Process} {i : Instr} → access_of i (registers_of p id) ≡ some (Access.reads first size) → Does p id i q
+      → Leaves id (range first size) got p q
+  does-leaves _ (Does.whole is _ _) = never is refl
+  does-leaves reads (Does.one_byte start count address other doing access _ inside is_none) = elim doing [
+    | inl is ↦
+        let same : other ≡ got = ap got_in (sym is ∙ loads) in
+        let is_part : range start count ≡ range first size = ap part_of (sym access ∙ reads) in
+        inr (inr (record {
+          address = address;
+          is_new = subst (λ (it : Patch). it address ≡ none) same is_none;
+          is_inside = subst (λ part. in_range part address ≡ true) is_part inside;
+          registers = ap (λ (it : Thread). it.registers) (assigned-own p.threads id _);
+          doing =
+              ap (λ (it : Thread). it.doing) (assigned-own p.threads id _)
+              ∙ ap (λ (it : Patch). Doing.loading (with_byte p.memory id it address)) same;
+        }))
+    | inr (is, _) ↦ never is refl
+  ]
+  does-leaves _ (Does.all_bytes _ _ _ _ _ _) = inr (inl (ap (λ (it : Thread). it.doing) (assigned-own p.threads id _)))
+
+  own-step : {q : Process} {word : ℕ} {i : Instr}
+      → IsAtWord (view p id) word
+      → decode word ≡ some i
+      → access_of i (registers_of p id) ≡ some (Access.reads first size)
+      → Step p (Mover.by_thread id) q
+      → Leaves id (range first size) got p q
+  own-step at means reads (Step.moves _ _ next) = does-leaves reads (next-does at means IsBusy.loads loads next)
+  own-step _ _ _ (Step.is_lost _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
+  own-step _ _ _ (Step.races _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
+  own-step _ _ _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = never is refl
+
+-- ## The run
+
+loader : {start : Process} (run : Run start) (may_hang : HangingCalls) (id : ThreadId) (begun : ℕ) (at : IsAtLoad run id begun)
+    → Loader run id may_hang (registers_of (run.state begun) id) at.first at.size
+loader run may_hang id begun at = record {
+  own = λ now _ loads step.
+      own-step loads.doing (at.stays now loads.same) at.means (ap (access_of at.i) loads.same ∙ at.reads) step;
+  others = λ now _ loads differs step.
+      let same = step-keeps id differs (ap is_loading loads.doing) (at.unused now) step in
+      record { same = same.0 ∙ loads.same; doing = same.1 ∙ loads.doing };
+  goes_on = λ _ _ loads stays. subst (MayStay may_hang) loads.doing stays;
+}
+
+pub loads-end : LoadsEnd
+loads-end _ run may_hang id now got fair at loads =
+    load-ends run id fair (loader run may_hang id now at) now got (record { same = refl; doing = loads })

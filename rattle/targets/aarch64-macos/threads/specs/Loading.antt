@@ -1,0 +1,50 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `aarch64-linux/threads/specs/Loading.antt`, for macOS.
+--
+-- A test of `Beside`'s `is_due`: **in a fair run no thread stays in the middle of a load for ever.** The machine owes an
+-- `advancing` for such a load, and if a fair run of the process could withhold it, `Runs`'s `HasFairRun` would be false.
+--
+-- It speaks of the process alone. A load gets each byte once, so it takes no more steps of its own than it has bytes. In a fair
+-- run they come, since `MayStay` is false of a load.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of
+from MacosThreads.Process use Doing, Fate, IsAtWord, Process, doing_of, registers_of, view
+from MacosThreads.Runs use IsFair, Run
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleBehavior.Behavior use HangingCalls
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+mod _ {start : Process} (run : Run start) (id : ThreadId) (now : ℕ) where
+  -- What a program's relation with the machine gives: the ids that no thread has are absent, and nobody changes the word that
+  -- the thread is at.
+  pub record IsAtLoad : Type 0 where
+    pub unused : (time : ℕ) → (run.state time).count ≤ id → doing_of (run.state time) id ≡ Doing.absent
+    pub word : ℕ
+    pub i : Instr
+    pub first : ℕ
+    pub size : ℕ
+    pub means : decode word ≡ some i
+    pub reads : access_of i (registers_of (run.state now) id) ≡ some (Access.reads first size)
+    pub stays : (time : ℕ) → registers_of (run.state time) id ≡ registers_of (run.state now) id
+        → IsAtWord (view (run.state time) id) word
+
+  -- At some time it's done, or the process has ended.
+  abbrev pub IsDone : Type 0
+  IsDone =
+      (later : ℕ) × now ≤ later
+      × (((run.state later).fate ≡ Fate.goes_on → ⊥) ⊎ (doing_of (run.state later) id ≡ Doing.running))
+
+abbrev pub LoadsEnd : Type 0
+LoadsEnd =
+    (start : Process) (run : Run start) (may_hang : HangingCalls) (id : ThreadId) (now : ℕ) (got : Patch)
+    → IsFair may_hang run
+    → IsAtLoad run id now
+    → doing_of (run.state now) id ≡ Doing.loading got
+    → IsDone run id now
