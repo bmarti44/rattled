@@ -3,7 +3,8 @@
 
 load("//bazel:antt.bzl", "antt_library")
 
-# Trusted, and a draft: what macOS does with a process that has threads. `src/Proofs` has what follows from it by itself.
+# Trusted: what macOS does with a process that has threads. No program's proof uses it yet. `src/Proofs` has what follows from
+# it by itself, and that isn't trusted.
 antt_library(
     name = "threads",
     tags = ["manual"],

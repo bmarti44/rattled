@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- A process with threads on arm64 macOS, for a build whose loads are ordered. **It is trusted**, as `os/macos/process` is. It is
--- a draft, and nothing uses it yet.
+-- A process with threads on arm64 macOS, for a build whose loads are ordered. **It is trusted**, as `os/macos/process` is, all but
+-- `Proofs`. No program's proof uses it yet.
 
 pub mod Process
 pub mod Runs

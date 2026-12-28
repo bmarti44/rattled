@@ -4,6 +4,9 @@
 -- Each function that is running can come to an end: `Next` has a step for it, if it was called as its rule asks. A process is
 -- `undefined` where a thread has none (`Step.is_lost`), so a proof of a program needs one for each call.
 --
+-- `pthread_exit` isn't among them. Its rule is `Next.ends`, and whoever uses that has to show its premises where a thread calls
+-- it. The lemma for wakes takes as given that no thread is there from `count` on.
+--
 -- Nothing here says that a function does end. That is a part of fairness.
 
 from Arm64.Execute use load, stored, wrap
