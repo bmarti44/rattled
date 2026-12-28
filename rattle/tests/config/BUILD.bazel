@@ -229,9 +229,9 @@ logic_test(
     program = "search_depth.sh",
 )
 
-# Each executable takes over 2 GiB, so they run only when named. Linking `large_code` takes up to 21 GiB,
-# so Bazel sets that aside for each step, and runs only as many at once as there is memory for. A step that has the
-# machine to itself should use its processors.
+# Each executable takes over 2 GiB, so they run only when named. Linking `large_code` takes up to 21 GiB, and building
+# `large_code_optimized` 31.1, so Bazel sets that aside for each step, and runs only as many at once as there is memory
+# for. A step that has the machine to itself should use its processors.
 [
     program_test(
         name = name + suffix,
@@ -244,7 +244,7 @@ logic_test(
         tags = [
             "manual",
             "no-cache",
-        ] + (["resources:memory:22000"] if name == "large_code" else []),
+        ] + (["resources:memory:%d" % (32000 if o3 else 22000)] if name == "large_code" else []),
         threads = 4 if name == "large_code" else 1,
         whole_program = o3,
         deps = ["//library/std"],
