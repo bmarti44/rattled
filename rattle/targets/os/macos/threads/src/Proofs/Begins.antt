@@ -1,0 +1,64 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a start (`Loading`) has: all that fair runs need of it (`start-is-new`). And each start with one thread is one here
+-- (`one-starts`). For one thread, `has-a-start` in `aarch64-macos/program/lemmas/Theorem.antt` shows that there is a start for
+-- each file that we build. Nothing says that macOS makes this very process.
+
+from Arm64Threads.Proofs.Buffers use AreBytes
+from MacosProcess.Loading use File, Launch
+use MacosProcess.Loading as One
+from MacosProcess.Process use Process as OneProcess
+from MacosProcess.Proofs.Bytes use IsBytes
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Doing, Process
+from MacosThreads.Proofs.Fair use IsNew, with_one_thread
+from Prim.Native.Nat use ℕ
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use through
+from native.Bool use eqb-eq-false_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+pub start-is-new : {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} → Starts file launch frame_room p → IsNew p
+unfolding is_calling
+start-is-new {p} starts =
+    record {
+      none_beyond = λ id beyond.
+          (starts.others id (λ is. absurd (omega (is, beyond, starts.has_one.0))), starts.none_read id,
+            starts.none_to_detach id);
+      none_asks = λ id _ _ asks. asks-nothing id (ap is_calling asks);
+      memory = record {
+        ram_is_bytes =
+            subst (λ stores. IsBytes (through stores p.memory.ram)) (starts.none_waits 0) starts.first.holds_bytes;
+        are_bytes = λ id. subst⁻¹ AreBytes (starts.none_waits id) tt;
+        none_beyond = λ id _. starts.none_waits id;
+      };
+    }
+  where
+    asks-nothing : (id : ThreadId) → is_calling (p.threads id).doing ≡ true → ⊥
+    asks-nothing id calls =
+        let not_first : id ≡ 0 → ⊥ = λ is.
+              false≢true (
+                sym (ap is_calling (ap (λ id. (p.threads id).doing) is ∙ starts.has_one.1)) ∙ calls) in
+        false≢true (sym (ap is_calling (starts.others id not_first)) ∙ calls)
+
+-- A process with one thread that starts is a start here, too.
+pub one-starts : {file : File} {launch : Launch} {frame_room : ℕ} (one : OneProcess)
+    → One.Starts file launch frame_room one
+    → Starts file launch frame_room (with_one_thread one)
+one-starts {file} {launch} {frame_room} one starts = record {
+  first =
+      subst (λ activity. One.Starts file launch frame_room (record one { activity = activity })) starts.is_new.0 starts;
+  goes_on = refl;
+  has_one = (refl, refl);
+  others = λ id other. ap (λ is. cond is Doing.running Doing.absent) ((eqb-eq-false_iff id 0).1 other);
+  none_waits = λ _. refl;
+  none_read = λ _. refl;
+  none_to_detach = λ _. refl;
+  none_asked = (refl, refl);
+}

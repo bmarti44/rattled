@@ -1,0 +1,199 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When `getrlimit` can end. It stores two words, of which the second starts at address 0 again if there is no room for it. That
+-- one may then lie outside the 16 bytes that the call may fill. So each byte is looked at: it has to be in what the call may
+-- fill, or hold already what it would get, or be on a page of the system, of which nothing is said.
+
+from Arm64.Execute use Bytes, stored
+from Arm64Threads.Process use AreWritten, is_among
+from Arm64Threads.Proofs.Stores use cond-either, cond-false, cond-true, inside
+from Arm64Threads.Proofs.Writing use Fits, Outside, are-written, both_words, fits-of, word_place, words-outside
+from MacosProcess.Process use Own, OwnStep, Returns, is_described, is_own, page_bytes
+use MacosProcess.Process as One
+from MacosProcess.Calls use in_frame
+from MacosProcess.Proofs.Bytes use IsBytes, by_test, store-keeps
+from MacosProcess.Proofs.Decide use decide-not, decide-test, each-below, either
+use MacosProcess.Proofs.Fair as Fair
+from MacosProcess.Proofs.Fair use back, returns-as
+from MacosThreads.Process use
+    Doing, Next, Process, argument, doing_of, frame_of, stores_waiting, view
+from MacosThreads.Proofs.Returning use Fills, MayServe, errno-there, lent-there
+from MacosThreads.Proofs.Written use Writes, in-first, stored-elsewhere, then-stored
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from RattleLanguage.Bytes use in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use through
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Decide use ℕ_discrete
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- What a store leaves at an address depends only on what was there.
+stored-same : (count start word : ℕ) (one other : Bytes) (at : ℕ) → one at ≡ other at
+    → stored count start word one at ≡ stored count start word other at
+unfolding stored
+stored-same zero _ _ _ _ _ same = same
+stored-same (suc count) start word one other at same =
+    ap (λ (rest : ℕ). cond (eqb at start) (word % 256) rest) (stored-same count (start + 1) (word / 256) one other at same)
+
+not-between : (sp room at : ℕ) → (in_range (range (sp - room) room) at ≡ true → ⊥) → in_frame sp room at ≡ false
+not-between sp room at off =
+    by_test (in_frame sp room at)
+      (λ within.
+        let (below, above) = (and-eq-true_iff (ltb at sp) (not (ltb at (sp - room)))).0 within in
+        let low : ltb at (sp - room) ≡ false =
+          by_test (ltb at (sp - room)) (λ is. absurd (false≢true (subst (λ it. not it ≡ true) is above))) (λ is. is) in
+        absurd (off (inside (sp - room) room at (omega only ((ltb-eq-false_iff at (sp - room)).0 low))
+          (omega only ((ltb-eq-true_iff at sp).0 below)))))
+      (λ outside. outside)
+
+mod _ (p : Process) (id : ThreadId) where
+  abbrev here : One.Process
+  here = view p id
+
+  abbrev fills_it : ℕ → Bool
+  fills_it = is_among (Fills p id)
+
+  abbrev place : ℕ → ℕ
+  place = word_place (argument p id 1)
+
+  -- Memory with both words in it.
+  abbrev limits : Bytes
+  limits = both_words (argument p id 1) p.stack_limit.0 p.stack_limit.1 here.bytes
+
+  abbrev HasRoom : ℕ → Type 0
+  HasRoom i =
+      (fills_it (place i) ≡ true)
+      ⊎ ((limits (place i) ≡ here.bytes (place i)) ⊎ (is_own here (place i / page_bytes) ≡ false))
+
+  abbrev pub LimitsFit : Type 0
+  LimitsFit = (i : ℕ) → i < 16 → HasRoom i
+
+  pub limits-fit-or-not : Dec LimitsFit
+  limits-fit-or-not =
+      each-below {P = HasRoom} 16 λ i.
+        either (decide-test (fills_it (place i)))
+          (either (ℕ_discrete (limits (place i)) (here.bytes (place i))) (decide-not (is_own here (place i / page_bytes))))
+
+  -- ## It ends if they fit
+
+  -- What it leaves: both words, but nothing that it may not write.
+  abbrev is_told : ℕ → Bool
+  is_told at = fills_it at || is_own here (at / page_bytes)
+
+  abbrev left : Bytes
+  left at = cond (is_told at) (limits at) (here.bytes at)
+
+  told : (at : ℕ) → is_told at ≡ true → left at ≡ limits at
+  told at is = cond-true {x = limits at} {y = here.bytes at} is
+
+  untold : (at : ℕ) → is_told at ≡ false → left at ≡ here.bytes at
+  untold at is = cond-false {x = limits at} {y = here.bytes at} is
+
+  tells : (at : ℕ) → is_described here at ≡ true → is_told at ≡ true
+  tells at is =
+      by_test (is_own here (at / page_bytes))
+        (λ own. by_test (fills_it at) (λ fills. ap (λ it. it || is_own here (at / page_bytes)) fills)
+          (λ other. ap (λ it. it || is_own here (at / page_bytes)) other ∙ own))
+        λ strange.
+          let errno : in_range (range here.errno_at 4) at ≡ true =
+            subst (λ it. it || in_range (range here.errno_at 4) at ≡ true) strange is in
+          ap (λ it. it || is_own here (at / page_bytes)) (errno-there p id at errno)
+
+  left-outside : Outside (Fills p id) 16 place here.bytes left
+  left-outside at only_there =
+      by_test (is_told at)
+        (λ is.
+          told at is
+          ∙ words-outside (argument p id 1) p.stack_limit.0 p.stack_limit.1 here.bytes (Fills p id) at
+              λ i low there. sym (told at is) ∙ only_there i low there)
+        (untold at)
+
+  mod _ (are_bytes : IsBytes here.bytes) where
+    limit-bytes : IsBytes limits
+    limit-bytes = store-keeps 8 _ _ _ (store-keeps 8 _ _ here.bytes are_bytes)
+
+    left-bytes : IsBytes left
+    left-bytes at =
+        cond-either (λ (byte : ℕ). byte < 256) (is_told at) {x = limits at} {y = here.bytes at} (λ _. limit-bytes at)
+          (λ _. are_bytes at)
+
+    left-fits : LimitsFit → (i : ℕ) → i < 16 → Fits (Fills p id) 16 place here.bytes left i
+    left-fits fit i low =
+        elim (fit i low) [
+          | inl within ↦ inr (within, left-bytes (place i))
+          | inr (inl same) ↦
+              inl (by_test (is_told (place i)) (λ is. told (place i) is ∙ same) (untold (place i)))
+          | inr (inr strange) ↦
+              by_test (fills_it (place i)) (λ within. inr (within, left-bytes (place i)))
+                λ other.
+                  inl (untold (place i) (ap (λ it. it || is_own here (place i / page_bytes)) other ∙ strange))
+        ]
+
+    pub sizes-stack : stores_waiting p id ≡ [] → doing_of p id ≡ Doing.serving Own.stack_limit → MayServe p id Own.stack_limit
+        → Fair.Asks here Own.stack_limit → LimitsFit → (after : Process) × Next p id after
+    sizes-stack drained is may (names, (can_write, off_frame)) fit =
+        let one : One.Process = back here 0 0 left in
+        let returned : Returns here left none one = returns-as here one 0 0 none left tt left-bytes refl refl refl in
+        let returns : Returns here limits none one =
+          (returned.0,
+           (returned.1.0, tt, λ at described off.
+             returned.1.2 at described off
+             ∙ stored-same 4 here.errno_at returned.1.0 left limits at (told at (tells at described))),
+           returned.2, returned.3) in
+        let (writes, are) = are-written (Fills p id) 16 place here.bytes left left-outside (left-fits fit) in
+        let (more, are_more) =
+          then-stored (Fills p id) 4 here.errno_at 0 writes (errno-there p id) left-bytes are in
+        let from_ram : AreWritten (Fills p id) p.memory.ram one.bytes more =
+          subst (λ stores. AreWritten (Fills p id) (through stores p.memory.ram) one.bytes more) drained are_more in
+        (_, Next.serves Own.stack_limit more {one = one} is may
+              (OwnStep.sizes_stack names can_write off_frame returns refl refl)
+              (λ same. absurd (false≢true (ap is_unmap same))) from_ram)
+      where
+        is_unmap : Own → Bool
+        is_unmap Own.unmap = true
+        is_unmap _ = false
+
+  -- ## And they fit if it ends
+
+  frame-there : doing_of p id ≡ Doing.serving Own.stack_limit → (at : ℕ) → in_range (frame_of p id) at ≡ true
+      → fills_it at ≡ true
+  frame-there is at within =
+      lent-there p id is at (in-first {part = frame_of p id} {rest = [ range (argument p id 1) 16 ]} within)
+
+  pub fit-if : {one : One.Process} (writes : Writes) → doing_of p id ≡ Doing.serving Own.stack_limit
+      → stores_waiting p id ≡ []
+      → Returns here limits none one
+      → one ≡ record here { registers = one.registers; bytes = one.bytes; activity = One.Activity.running }
+      → AreWritten (Fills p id) p.memory.ram one.bytes writes
+      → LimitsFit
+  fit-if {one} writes is drained returned same are i _ =
+      let at : ℕ = place i in
+      let from_view : AreWritten (Fills p id) here.bytes one.bytes writes =
+        subst⁻¹ (λ stores. AreWritten (Fills p id) (through stores p.memory.ram) one.bytes writes) drained are in
+      by_test (fills_it at) (λ within. inl within)
+        λ outside.
+          by_test (is_own here (at / page_bytes))
+            (λ own.
+              let kept : one.bytes at ≡ here.bytes at =
+                elim (fits-of (Fills p id) 16 place here.bytes one.bytes writes from_view i) [
+                  | inl stays ↦ stays
+                  | inr (within, _) ↦ absurd (false≢true (sym outside ∙ within))
+                ] in
+              let described : is_described one at ≡ true =
+                subst⁻¹ (λ (it : One.Process). is_described it at ≡ true) same
+                  (ap (λ it. it || in_range (range here.errno_at 4) at) own) in
+              let off_frame : in_frame (here.registers.sp % 2 ^ 64) here.frame_room at ≡ false =
+                not-between (here.registers.sp % 2 ^ 64) here.frame_room at
+                  λ within. false≢true (sym outside ∙ frame-there is at within) in
+              let (errno, _, agrees) = returned.1 in
+              let off_errno : stored 4 here.errno_at errno limits at ≡ limits at =
+                stored-elsewhere 4 here.errno_at errno limits at
+                  λ low high.
+                    false≢true (sym outside ∙ errno-there p id at (inside here.errno_at 4 at low high)) in
+              inr (inl (sym off_errno ∙ sym (agrees at described off_frame) ∙ kept)))
+            λ strange. inr (inr strange)

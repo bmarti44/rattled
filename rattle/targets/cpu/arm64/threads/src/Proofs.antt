@@ -9,6 +9,7 @@ pub mod Buffers
 pub mod Searches
 pub mod Writing
 pub mod Acting
+pub mod Holding
 pub mod Turns
 pub mod Threads
 pub mod Names
