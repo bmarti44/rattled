@@ -74,7 +74,6 @@ OWN = {
     "process::child::impl-Child::signal_group": None,
     "process::child::impl-Child::wait_reading": None,
     "process::child::impl-Child::wait_timeout": ["close"],
-    "process::child::has_something": None,
     "process::child::read_or_close": None,
     "process::child::read_waiting": None,
     "process::child::size_in": None,

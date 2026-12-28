@@ -689,7 +689,6 @@ allowances = [
   ("process::child::impl-Child::wait_timeout", calls_named [ "clock_gettime", "close", "ioctl_fionread", "ppoll", "read", "waitid" ]),
   ("process::child::impl-Child::wait_with_output", calls_named [ "close", "ppoll", "read", "waitid" ]),
   ("process::child::impl-Drop-for-Child", calls_named [ "close" ]),
-  ("process::child::has_something", calls_named [ "ppoll" ]),
   ("process::child::read_both", calls_named [ "close", "ppoll", "read" ]),
   ("process::child::read_or_close", calls_named [ "close", "read" ]),
   ("process::child::read_rest", calls_named [ "close", "read" ]),

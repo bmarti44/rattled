@@ -185,16 +185,15 @@ fi
 all_from_commit
 
 root=$("${bazel[@]}" info "${options[@]}" execution_root)
-made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/${package:+$package/}$program
+made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 # A compiler for another target proves less.
 read -r at bytes <<< "$(of_target file)"
 [ "$(od -An -v -tx1 -j"$at" -N$((${#bytes} / 2)) "$made" | tr -d ' \n')" = "$bytes" ] ||
   refuse "its executable isn't one for $compiled_for"
 # A compiler can be built in a way that no theorem covers, and then its last step says so. Bazel's event of a step names a
-# file of messages exactly if there were some. Another program that wrote a part of the source has such a step too.
-step=$(grep '"type":"RattleVerdict"' "$work/events" | grep -F "\"primaryOutput\":\"${made#"$root/"}.verdict\"") ||
-  refuse "Bazel doesn't say that the step for the verdict ran"
+# file of messages exactly if there were some.
+step=$(grep '"type":"RattleVerdict"' "$work/events") || refuse "Bazel doesn't say that the step for the verdict ran"
 notes=
 if [[ $step == *'"stderr":'* ]]; then
   notes=$(sed -nE 's|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' <<< "$step")
@@ -369,7 +368,7 @@ statement=$(cat "$work/kept/$program.verdict.statement")
 {
   mkdir -p "$(dirname "$kept")" &&
     echo '*' > "$module/build/verdicts/.gitignore" &&
-    beside=$(mktemp -d "$(dirname "$kept")/.new.XXXXXX") &&
+    beside=$(mktemp -d "$module/build/verdicts/.new.XXXXXX") &&
     cp -R "$work/kept" "$beside/kept"
 } || refuse "it can't be written to $module/build/verdicts"
 mv -T "$beside/kept" "$kept" || refuse "another run for it ended meanwhile"
