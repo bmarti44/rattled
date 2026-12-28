@@ -14,6 +14,7 @@ use LinuxProcess.Proofs.Listed as Listed
 from LinuxProcess.Proofs.Listed use list_of, only-rows
 from MacosProcess.Calls use Reading, list_reading, nothing_read, options_of, typed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Lemmas.Lists use ReadsAs, over_list, reads-list
 from Rattle.arm64_operands.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
@@ -23,7 +24,6 @@ from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, find_listed, has_its_numbers, has_row, is_for, is_in_rows, list_for, options_from,
     shown_by, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
-from Rattle.linux_serving.specs.Lemmas.Lists use ReadsAs, over_list, reads-list
 from Rattle.linux_serving.specs.Serving use CanLend, Holds, form_of, operands, own_number
 from Rattle.runtime.specs.Kernel use same
 from RattleBufferLists.Listed use Extras, find_vectored, is_valid_list, listed, transfer_over
