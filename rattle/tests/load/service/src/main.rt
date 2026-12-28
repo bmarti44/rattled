@@ -1,0 +1,96 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A key-value store on 127.0.0.1: `service PORT`. One thread for each client, and one store under a lock.
+
+#![targets("64-bit")]
+
+mod answers;
+mod lines;
+mod protocol;
+mod store;
+
+use answers::answer_all;
+use lines::Partial;
+use std::env;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use store::Store;
+
+/// Appends the replies to all lines that these bytes end, and says whether the client wants to go on.
+#[partial]
+#[never_panics]
+fn answer_bytes(bytes: &[u8], partial: &mut Partial, store: &Mutex<Store>, out: &mut Vec<u8>) -> bool {
+    let lines = partial.feed(bytes);
+    let mut guard = store.lock();
+    answer_all(&lines, &mut *guard, out)
+}
+
+/// Talks with one client until it quits, goes away or fails.
+#[unconfined]
+#[never_panics]
+fn serve(mut stream: TcpStream, store: &Mutex<Store>) {
+    let mut partial = Partial::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let Ok(count) = stream.read(&mut buffer) else { return };
+        if count == 0 {
+            return;
+        }
+        let mut out = Vec::new();
+        let goes_on = answer_bytes(&buffer[..count], &mut partial, store, &mut out);
+        if stream.write_all(&out).is_err() || !goes_on {
+            return;
+        }
+    }
+}
+
+#[unconfined]
+#[never_panics]
+fn pause() {
+    let _ = thread::try_sleep(Duration::from_millis(10));
+}
+
+/// Never returns. A client that can't be served, for want of threads or descriptors, is dropped.
+#[unconfined]
+#[never_panics]
+fn listen(listener: &TcpListener, store: &Arc<Mutex<Store>>) -> ! {
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let store = store.clone();
+                let started = thread::Builder::new().spawn(move || serve(stream, &store));
+                if started.is_err() {
+                    pause();
+                }
+            }
+            Err(_) => pause(),
+        }
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = env::args();
+    args.next();
+    let Some(port) = args.next() else {
+        eprintln!("usage: service PORT");
+        return 2;
+    };
+    let Ok(port) = port.parse::<u16>() else {
+        eprintln!("not a port: {port}");
+        return 2;
+    };
+    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("can't listen: {error}");
+            return 1;
+        }
+    };
+    println!("listening on 127.0.0.1:{port}");
+    listen(&listener, &Arc::new(Mutex::new(Store::new())))
+}

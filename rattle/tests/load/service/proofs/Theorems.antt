@@ -1,0 +1,51 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+-- What follows from the specs alone, and no function's contract says.
+from Rattle.service.crate.proofs.Protocol use complete
+from Rattle.service.specs use HasNo, IsText, IsValid, Parses, add, lines, read, start, written
+from Rattle.service.types use
+    Count, Del, Get, Quit, Set, TooLong, Whole, lines-Line as Line, lines-Partial as Partial,
+    protocol-Command as Command, protocol-Fault as Fault
+from native.List use length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- Two commands are never written alike.
+pub written_once : (one other : Command) → IsValid one → IsValid other → written one ≡ written other → one ≡ other
+written_once one other valid valid_too same =
+    let answer : Command → Result Command Fault = λ it. Ok it in
+    let both : answer one ≡ answer other = sym (complete one valid) ∙ ap read same ∙ complete other valid_too in
+    cc only both
+
+-- So whoever parses what `written` gives gets the same command back.
+pub reads_back : (command : Command) (result : Result Command Fault)
+    → IsValid command → IsText (written command) → Parses (written command) result → result ≡ Ok command
+reads_back command (Ok other) valid _ (_, valid_too, same) =
+    ap Ok (sym (written_once command other valid valid_too same))
+reads_back command (Err _) valid text never = absurd (never text command valid refl)
+
+-- No valid command is too long for a line.
+pub fits : (command : Command) → IsValid command → length (written command) ≤ 2005
+fits (Get key) valid = grind (valid.1)
+fits (Del key) valid = grind (valid.1)
+fits (Set key value) ((_, short, _), short_too) = grind (short, short_too, length-append key (32 ∷ value))
+fits Count _ = omega
+fits Quit _ = omega
+
+-- A line of text and its end give that line, whatever pieces it comes in (`lines-append` in Splits).
+goes_on_with : (front rest : List ℕ) → HasNo 10 rest → length front + length rest ≤ 2005
+    → lines (record { text = front; is_long = false }) (rest ++ (10 ∷ [])) ≡ Whole (front ++ rest) ∷ []
+goes_on_with front [] _ _ = grind (append-nil front)
+goes_on_with front (x ∷ rest) (here, later) short =
+    let ih = goes_on_with (front ++ (x ∷ [])) rest later (grind (short, length-append front (x ∷ []))) in
+    let room : length front < 2005 = grind only short in
+    grind (here, room, ih, append_assoc front (x ∷ []) rest)
+
+pub one_line : (line : List ℕ) → HasNo 10 line → length line ≤ 2005 → lines start (line ++ (10 ∷ [])) ≡ Whole line ∷ []
+one_line line free short = goes_on_with [] line free (omega only short)

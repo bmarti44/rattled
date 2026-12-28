@@ -1,0 +1,114 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.service.types use
+    Count, Del, Get, LongKey, LongValue, NoKey, NoValue, Quit, Set, SpaceInKey, Unknown,
+    protocol-Command as Command, protocol-Fault as Fault
+
+abbrev pub IsText : List ℕ → Type 0
+IsText line = IsUtf8 line
+
+-- ---- What the contracts of `parse` and `write` say
+
+abbrev pub get_word : List ℕ
+get_word = 71 ∷ 69 ∷ 84 ∷ 32 ∷ []
+
+abbrev pub set_word : List ℕ
+set_word = 83 ∷ 69 ∷ 84 ∷ 32 ∷ []
+
+abbrev pub del_word : List ℕ
+del_word = 68 ∷ 69 ∷ 76 ∷ 32 ∷ []
+
+abbrev pub count_word : List ℕ
+count_word = 67 ∷ 79 ∷ 85 ∷ 78 ∷ 84 ∷ []
+
+abbrev pub quit_word : List ℕ
+quit_word = 81 ∷ 85 ∷ 73 ∷ 84 ∷ []
+
+-- "GET key", "SET key value", "DEL key", "COUNT" and "QUIT"
+abbrev pub written : Command → List ℕ
+written (Get key) = get_word ++ key
+written (Set key value) = set_word ++ (key ++ (32 ∷ value))
+written (Del key) = del_word ++ key
+written Count = count_word
+written Quit = quit_word
+
+abbrev pub HasNo : ℕ → List ℕ → Type 0
+HasNo _ [] = ⊤
+HasNo byte (x ∷ rest) = (x ≢ byte) × HasNo byte rest
+
+abbrev pub IsKey : List ℕ → Type 0
+IsKey key = (0 < length key) × (length key ≤ 1000) × HasNo 32 key
+
+abbrev pub IsValid : Command → Type 0
+IsValid (Get key) = IsKey key
+IsValid (Set key value) = IsKey key × (length value ≤ 1000)
+IsValid (Del key) = IsKey key
+IsValid Count = ⊤
+IsValid Quit = ⊤
+
+-- A line is a command exactly if it is text and some valid command is written like that.
+abbrev pub Parses : List ℕ → Result Command Fault → Type 0
+Parses line (Ok command) = IsText line × IsValid command × (line ≡ written command)
+Parses line (Err _) = IsText line → (command : Command) → IsValid command → line ≢ written command
+
+-- ---- What the parser computes, step by step
+
+abbrev pub after : (line word : List ℕ) → Option (List ℕ)
+after line [] = Some line
+after [] (_ ∷ _) = None
+after (x ∷ line) (w ∷ word) = cond (eqb x w) (after line word) None
+
+abbrev pub one_more : Option ℕ → Option ℕ
+one_more None = None
+one_more (Some n) = Some (suc n)
+
+abbrev pub first_space : List ℕ → Option ℕ
+first_space [] = None
+first_space (x ∷ rest) = cond (eqb x 32) (Some 0) (one_more (first_space rest))
+
+abbrev pub no_space : Option ℕ → Option Fault
+no_space (Some _) = Some SpaceInKey
+no_space None = None
+
+abbrev pub key_fault : List ℕ → Option Fault
+key_fault key =
+    cond (eqb (length key) 0) (Some NoKey)
+      (cond (ltb 1000 (length key)) (Some LongKey) (no_space (first_space key)))
+
+abbrev pub unless : Option Fault → Result Command Fault → Result Command Fault
+unless (Some fault) _ = Err fault
+unless None it = it
+
+abbrev pub split_set : List ℕ → Option ℕ → Result Command Fault
+split_set _ None = Err NoValue
+split_set rest (Some at) =
+    unless (key_fault (take at rest))
+      (cond (ltb 1000 (length (drop (at + 1) rest))) (Err LongValue)
+        (Ok (Set (take at rest) (drop (at + 1) rest))))
+
+abbrev pub read_set : List ℕ → Result Command Fault
+read_set rest = split_set rest (first_space rest)
+
+abbrev pub if_after : Option (List ℕ) → (List ℕ → Result Command Fault) → Result Command Fault
+    → Result Command Fault
+if_after None _ other = other
+if_after (Some rest) then _ = then rest
+
+abbrev pub alone : Command → List ℕ → Result Command Fault
+alone command [] = Ok command
+alone _ (_ ∷ _) = Err Unknown
+
+abbrev pub read : List ℕ → Result Command Fault
+read line =
+    if_after (after line get_word) (λ key. unless (key_fault key) (Ok (Get key)))
+      (if_after (after line del_word) (λ key. unless (key_fault key) (Ok (Del key)))
+        (if_after (after line set_word) read_set
+          (if_after (after line count_word) (alone Count)
+            (if_after (after line quit_word) (alone Quit) (Err Unknown)))))

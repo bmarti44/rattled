@@ -1,0 +1,125 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Makes a text, counts it in each way, and prints times. Nothing here is promised but that it's safe.
+
+use std::collections::HashMap;
+use std::time::Instant;
+use crate::count::Counts;
+use crate::cut::is_letter;
+use crate::threads::count_with;
+
+/// A linear congruential generator.
+fn next(state: &mut u64) -> u64 {
+    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *state >> 33
+}
+
+/// At least `size` bytes of made-up words, of which there are at most 5,000. Low numbers are more common.
+#[partial]
+fn make_text(size: usize) -> Vec<u8> {
+    let mut text: Vec<u8> = Vec::with_capacity(size.saturating_add(64));
+    let mut state = 42u64;
+    while text.len() < size {
+        let number = (next(&mut state) % 5000).wrapping_mul(next(&mut state) % 5000) / 5000;
+        let mut letters = number.wrapping_mul(2654435761).wrapping_add(12345);
+        let mut left = 1 + number % 11;
+        while left > 0 {
+            let first = if letters % 64 == 0 { b'A' } else { b'a' };
+            text.push(first.wrapping_add((letters % 26) as u8));
+            letters = letters / 26 + number;
+            left -= 1;
+        }
+        match next(&mut state) % 16 {
+            0 => text.extend_from_slice(b".\n"),
+            1 => text.extend_from_slice(b", "),
+            2 => text.extend_from_slice(b" - 1984 "),
+            3 => text.extend_from_slice("é".as_bytes()),
+            _ => text.push(b' '),
+        }
+    }
+    text
+}
+
+/// The other way to count, to compare with: byte by byte, with owned words. It shares only `is_letter`.
+#[partial]
+fn count_simply(text: &[u8]) -> HashMap<Vec<u8>, u64> {
+    let mut counts: HashMap<Vec<u8>, u64> = HashMap::new();
+    let mut word: Vec<u8> = Vec::new();
+    for &b in text {
+        if is_letter(b) {
+            word.push(b);
+            continue;
+        }
+        end_word(&mut counts, &mut word);
+    }
+    end_word(&mut counts, &mut word);
+    counts
+}
+
+#[partial]
+fn end_word(counts: &mut HashMap<Vec<u8>, u64>, word: &mut Vec<u8>) {
+    if word.is_empty() {
+        return;
+    }
+    if let Some(n) = counts.get_mut(word.as_slice()) {
+        *n = n.wrapping_add(1);
+    } else {
+        counts.insert(word.clone(), 1);
+    }
+    word.clear();
+}
+
+#[partial]
+fn agree(counts: &Counts<'_>, simple: &HashMap<Vec<u8>, u64>) -> bool {
+    if counts.len() != simple.len() {
+        return false;
+    }
+    for (word, n) in simple.iter() {
+        match counts.get(word.as_slice()) {
+            Some(own) if *own as u64 == *n => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+#[partial]
+fn edge_cases() {
+    let texts: [&[u8]; 8] = [b"", b"a", b" ", b"abc", b"a b", b"  ab  ab ", b"aaaaaaaaaaaaaaaaaaaa b", b"x.y.x.y.x"];
+    let mut bad = 0u32;
+    for text in texts {
+        let simple = count_simply(text);
+        for size in 1..12usize {
+            for threads in 0..9usize {
+                let (counts, missed) = count_with(text, threads, size);
+                if !agree(&counts, &simple) || missed != 0 {
+                    bad = bad.wrapping_add(1);
+                }
+            }
+        }
+    }
+    println!("small texts: {} runs differ from the simple loop", bad);
+}
+
+/// Counts one text again and again for this time, with 1 to 8 threads, and says of each time whether it was right.
+/// Another program can count too, since it prints what it found.
+#[unconfined]
+#[partial]
+pub fn run(seconds: u64) {
+    let start = Instant::now();
+    edge_cases();
+    let text = make_text(50_000_000);
+    let simple = count_simply(&text);
+    for (word, n) in simple.iter() {
+        println!("word {} {}", String::from_utf8_lossy(word), n);
+    }
+    while start.elapsed().as_secs() < seconds {
+        for threads in 1..9usize {
+            let (counts, missed) = count_with(&text, threads, 1 << 20);
+            println!("{} threads, same: {}, left: {}", threads, agree(&counts, &simple), missed);
+        }
+    }
+    println!("the end");
+}

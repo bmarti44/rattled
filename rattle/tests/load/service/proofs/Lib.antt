@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Answers
+pub mod Protocol
+pub mod Splits
+pub mod Store
+pub mod Theorems
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.service.crate.proofs.Answers use then_more, then_none
+from Rattle.service.crate.proofs.Protocol use after_prefix, first_within, reads, stripped
+from Rattle.service.crate.proofs.Theorems use reads_back
+from Rattle.service.crate.proofs.Store use changed, found
+use Rattle.service.crate.needs as needs
+use Rattle.service.specs as specs
+from RattleGenerated.Prelude use Err, None, Ok, Some, [], false, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, first_within, after_prefix)
+
+pub protocol-after-returns {𝓁} : needs.protocol-after-returns-goal {𝓁}
+protocol-after-returns known =
+    stripped known.args.line.now known.args.word.now known.strip_prefix.result known.strip_prefix.ensures.value
+
+pub protocol-parse-returns {𝓁} : needs.protocol-parse-returns-goal {𝓁}
+protocol-parse-returns known =
+    let line = known.args.line.now in
+    elim known.match-from_utf8.branch [
+      | inl way ↦
+          let text : IsUtf8 line = (subst (λ it. elim it [ Ok text ↦ IsUtf8 line × (text.now ≡ line) | Err _ ↦ ¬ (IsUtf8 line) ])
+            way.in-Ok.is known.from_utf8.ensures.checks).0 in
+          subst (specs.Parses line) (sym (way.value-is ∙ way.read.ensures.value)) (reads line text)
+      | inr way ↦
+          let not_text = subst (λ it. elim it [ Ok text ↦ IsUtf8 line × (text.now ≡ line) | Err _ ↦ ¬ (IsUtf8 line) ])
+            way.in-Err.is known.from_utf8.ensures.checks in
+          subst (specs.Parses line) (sym way.value-is) (λ text _ _ _. absurd (not_text text))
+    ]
+
+pub store-impl-Store-get-returns {𝓁} : needs.store-impl-Store-get-returns-goal {𝓁}
+store-impl-Store-get-returns known =
+    let key = known.args.key.now in
+    known.get.ensures.value default_hasher ∙ found known.fields_of-self.map key
+    ∙ ap (λ it. specs.find it key) (sym known.fields_of-self.is)
+
+pub store-impl-Store-set-returns {𝓁} : needs.store-impl-Store-set-returns-goal {𝓁}
+store-impl-Store-set-returns known =
+    let key = known.args.key in
+    let value = Some known.args.value in
+    subst (λ old. specs.Changes key value old known.args.self.new) (sym known.fields_of-self.is)
+      (subst (specs.Changes key value known.fields_of-self.map) (sym known.end-self)
+        (changed _ key value _ _ (known.insert.ensures.value default_hasher).1))
+
+pub store-impl-Store-delete-returns-clause-was_there {𝓁} : needs.store-impl-Store-delete-returns-clause-was_there-goal {𝓁}
+store-impl-Store-delete-returns-clause-was_there known =
+    let key = known.args.key.now in
+    let gone = (known.remove.ensures.value default_hasher).0 ∙ found known.fields_of-self.map key in
+    grind only (known.is_some.ensures.value, gone, known.fields_of-self.is)
+
+pub store-impl-Store-delete-returns-clause-changes {𝓁} : needs.store-impl-Store-delete-returns-clause-changes-goal {𝓁}
+store-impl-Store-delete-returns-clause-changes known =
+    let key = known.args.key.now in
+    subst (λ old. specs.Changes key None old known.args.self.new) (sym known.fields_of-self.is)
+      (subst (specs.Changes key None known.fields_of-self.map) (sym known.end-self)
+        (changed _ key None _ _ (known.remove.ensures.value default_hasher).1))
+
+pub answers-answer_all-loop-line-init {𝓁} : needs.answers-answer_all-loop-line-init-goal {𝓁}
+answers-answer_all-loop-line-init known =
+    let all : known.into_iter.result ≡ known.args.lines.now = grind only (known.into_iter.ensures.value) in
+    ([], sym (append-nil known.args.out.old), λ new later is_open it.
+      subst (λ lines. specs.AnswersAll lines known.args.store.old new later is_open) all it)
+
+pub answers-answer_all-loop-line-preserved {𝓁} : needs.answers-answer_all-loop-line-preserved-goal {𝓁}
+answers-answer_all-loop-line-preserved known =
+    let (so_far, is, all) = known.loop-line.invariant in
+    let (reply, did, grew, on) = known.answer_line.ensures.value in
+    let line = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let old = known.loop-line.store in
+    let next : known.loop-line.line-iterator ≡ line ∷ rest = grind only (known.next.ensures.value, known.in-Some.is) in
+    let own = specs.reply_line reply in
+    (so_far ++ own, grew ∙ ap (λ it. it ++ own) is ∙ append_assoc known.args.out.old so_far own,
+      λ new later is_open more.
+        subst (λ text. specs.AnswersAll known.args.lines.now known.args.store.old new text is_open)
+          (sym (append_assoc so_far own later))
+          (all new (own ++ later) is_open
+            (subst (λ lines. specs.AnswersAll lines old new (own ++ later) is_open) (sym next)
+              (then_more line rest reply old known.borrow-answer_line-2.new did new later is_open
+                (sym on ∙ known.if-not-answer_line.is) more))))
+
+pub answers-answer_all-returns-then-not-answer_line {𝓁} : needs.answers-answer_all-returns-then-not-answer_line-goal {𝓁}
+answers-answer_all-returns-then-not-answer_line known =
+    let (so_far, is, all) = known.loop-line.invariant in
+    let (reply, did, grew, on) = known.answer_line.ensures.value in
+    let line = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let old = known.loop-line.store in
+    let next : known.loop-line.line-iterator ≡ line ∷ rest = grind only (known.next.ensures.value, known.in-Some.is) in
+    let own = specs.reply_line reply in
+    (so_far ++ own, known.end-out ∙ grew ∙ ap (λ it. it ++ own) is ∙ append_assoc known.args.out.old so_far own,
+      subst (λ new. specs.AnswersAll known.args.lines.now known.args.store.old new (so_far ++ own) false) (sym known.end-store)
+        (all known.borrow-answer_line-2.new own false
+          (subst (λ lines. specs.AnswersAll lines old known.borrow-answer_line-2.new own false) (sym next)
+            (then_none line rest reply old known.borrow-answer_line-2.new did (sym on ∙ known.if-not-answer_line.is)))))
+
+pub answers-answer_all-returns {𝓁} : needs.answers-answer_all-returns-goal {𝓁}
+answers-answer_all-returns known =
+    let (so_far, is, all) = known.loop-line.invariant in
+    let none : known.loop-line.line-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    (so_far, known.end-out ∙ is,
+      subst (λ text. specs.AnswersAll known.args.lines.now known.args.store.old known.args.store.new text true) (append-nil so_far)
+        (all known.args.store.new [] true
+          (subst (λ lines. specs.AnswersAll lines known.loop-line.store known.args.store.new [] true) (sym none)
+            (known.end-store, refl, refl))))
+
+pub protocol-again-returns {𝓁} : needs.protocol-again-returns-goal {𝓁}
+protocol-again-returns known =
+    let command = known.args.command.now in
+    let same : known.write.result ≡ specs.written command = known.write.ensures.value in
+    let slice : known.deref.result.now ≡ specs.written command = grind only (known.deref.ensures.value, same) in
+    reads_back command known.parse.result known.requires.0 known.requires.1
+      (subst (λ line. specs.Parses line known.parse.result) slice known.parse.ensures.value)

@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.service.specs.Lines use lines
+from Rattle.service.specs.Protocol use IsText, IsValid, written
+from Rattle.service.specs.Store use Changes, Entries, find, size
+from Rattle.service.types use
+    Bye, Count, Counted, Del, Done, Get, LongKey, LongLine, LongValue, Missing, NoKey, NoValue, NotText,
+    Quit, Set, SpaceInKey, TooLong, Unknown, Value, Whole, Wrong, answers-Reply as Reply, lines-Line as Line,
+    protocol-Command as Command, protocol-Fault as Fault
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from text.TextBytes use bytes
+
+-- ---- What a client reads
+
+abbrev pub fault_text : Fault → List ℕ
+fault_text Unknown = bytes "unknown command"
+fault_text NoKey = bytes "no key"
+fault_text LongKey = bytes "key too long"
+fault_text SpaceInKey = bytes "space in key"
+fault_text NoValue = bytes "no value"
+fault_text LongValue = bytes "value too long"
+fault_text NotText = bytes "not text"
+fault_text LongLine = bytes "line too long"
+
+abbrev pub reply_text : Reply → List ℕ
+reply_text Done = bytes "OK"
+reply_text (Value value) = bytes "VALUE " ++ value
+reply_text Missing = bytes "NONE"
+reply_text (Counted count) = bytes "COUNT " ++ of_natural count
+reply_text Bye = bytes "BYE"
+reply_text (Wrong fault) = bytes "ERR " ++ fault_text fault
+
+abbrev pub reply_line : Reply → List ℕ
+reply_line reply = reply_text reply ++ (10 ∷ [])
+
+abbrev pub goes_on : Reply → Bool
+goes_on Bye = false
+goes_on Done = true
+goes_on (Value _) = true
+goes_on Missing = true
+goes_on (Counted _) = true
+goes_on (Wrong _) = true
+
+-- ---- What a command does
+
+abbrev pub found : Option (List ℕ) → Reply
+found None = Missing
+found (Some value) = Value value
+
+abbrev pub deleted : Option (List ℕ) → Reply
+deleted None = Missing
+deleted (Some _) = Done
+
+abbrev pub Does : Command → (old new : Entries) → Reply → Type 0
+Does (Get key) old new reply = (new ≡ old) × (reply ≡ found (find old key))
+Does (Set key value) old new reply = Changes key (Some value) old new × (reply ≡ Done)
+Does (Del key) old new reply = Changes key None old new × (reply ≡ deleted (find old key))
+Does Count old new reply = (new ≡ old) × (reply ≡ Counted (size old))
+Does Quit old new reply = (new ≡ old) × (reply ≡ Bye)
+
+abbrev pub IsNoCommand : List ℕ → Type 0
+IsNoCommand line = IsText line → (command : Command) → IsValid command → line ≢ written command
+
+-- A line that is a command does what that says. Any other changes nothing, and gets an error.
+abbrev pub AnswersLine : Line → (old new : Entries) → Reply → Type 0
+AnswersLine TooLong old new reply = (new ≡ old) × (reply ≡ Wrong LongLine)
+AnswersLine (Whole line) old new reply =
+    ((command : Command) × IsText line × IsValid command × (line ≡ written command) × Does command old new reply)
+    ⊎ (IsNoCommand line × (new ≡ old) × ((fault : Fault) × (reply ≡ Wrong fault)))
+
+-- The lines are answered in turn. After one that ends the conversation, the rest are ignored.
+abbrev pub AnswersAll : List Line → (old new : Entries) → (text : List ℕ) → (is_open : Bool) → Type 0
+AnswersAll [] old new text is_open = (new ≡ old) × (text ≡ []) × (is_open ≡ true)
+AnswersAll (line ∷ rest) old new text is_open =
+    (reply : Reply) × (middle : Entries) × (later : List ℕ)
+    × AnswersLine line old middle reply
+    × (text ≡ reply_line reply ++ later)
+    × elim (goes_on reply) [
+        | true ↦ AnswersAll rest middle new later is_open
+        | false ↦ (new ≡ middle) × (later ≡ []) × (is_open ≡ false)
+      ]

@@ -1,0 +1,32 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+pub from Rattle.std.specs.Collections.Hashed use is_some, referent
+
+-- A store as contracts see it. Only `find` and `size` say something about it.
+abbrev pub Entries : Type 0
+Entries = List (List ℕ × List ℕ)
+
+abbrev pub same_byte : ℕ → ℕ → Bool
+same_byte x y = is_eq (nat_cmp x y)
+
+abbrev pub find : Entries → List ℕ → Option (List ℕ)
+find [] _ = None
+find (entry ∷ rest) key = cond (list_eq same_byte key entry.0) (Some entry.1) (find rest key)
+
+abbrev pub size : Entries → ℕ
+size store = length store
+
+-- The key now has this value, or none, and every other key has what it had.
+abbrev pub Changes : (key : List ℕ) (value : Option (List ℕ)) (old new : Entries) → Type 0
+Changes key value old new =
+    (find new key ≡ value)
+    × ((other : List ℕ) → other ≢ key → find new other ≡ find old other)
+    × (size new + cond (is_some (find old key)) 1 0 ≡ size old + cond (is_some value) 1 0)

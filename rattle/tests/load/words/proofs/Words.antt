@@ -1,0 +1,326 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Lemmas about words, pieces and counts. They cite no goal.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use AreDistinct, lookup
+from Rattle.words.specs use
+    AreParts, Bytes, Counted, Counts, CutsNoWord, IsPart, Pieces, StartsNoLetter, count_of, ended,
+    in_pieces, is_letter, joined, occurrences, or_zero, same, words, words_after
+from RattleOwnership.References use RefValue
+from native.List use
+    drop, drop-append_of_le, drop_of_length-le, get_elem?, length, length-append, length-drop, length-take,
+    length-take_of_le, take, take-append-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Equal words
+
+pub same_itself : (x : Bytes) → same x x ≡ true
+same_itself x = list_eq_itself (λ a b. is_eq (nat_cmp a b)) x λ _. grind
+
+pub same_is : (x y : Bytes) → same x y ≡ true → x ≡ y
+same_is x y e = same_if_list_eq (λ a b. is_eq (nat_cmp a b)) x y e same_nat
+
+one_symm : (x y : ℕ) → is_eq (nat_cmp x y) ≡ is_eq (nat_cmp y x)
+one_symm _ _ = grind
+
+pub same_symm : (x y : Bytes) → same x y ≡ same y x
+same_symm [] [] = refl
+same_symm [] (_ ∷ _) = refl
+same_symm (_ ∷ _) [] = refl
+same_symm (x ∷ xs) (y ∷ ys) = grind only (one_symm x y, same_symm xs ys)
+
+pub by_test : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+by_test true = inl refl
+by_test false = inr refl
+
+-- ---- Words
+
+pub occurrences-append : (w : Bytes) (xs ys : List Bytes)
+    → occurrences w (xs ++ ys) ≡ occurrences w xs + occurrences w ys
+occurrences-append _ [] _ = omega
+occurrences-append w (x ∷ xs) ys = omega (occurrences-append w xs ys)
+
+pub at_letter : (begun : Bytes) (b : ℕ) (rest : Bytes) → is_letter b ≡ true
+    → words_after begun (b ∷ rest) ≡ words_after (begun ++ [ b ]) rest
+at_letter begun b rest e =
+    ap (λ t. cond t (words_after (begun ++ [ b ]) rest) (ended begun ++ words_after [] rest)) e
+
+pub at_other : (begun : Bytes) (b : ℕ) (rest : Bytes) → is_letter b ≡ false
+    → words_after begun (b ∷ rest) ≡ ended begun ++ words_after [] rest
+at_other begun b rest e =
+    ap (λ t. cond t (words_after (begun ++ [ b ]) rest) (ended begun ++ words_after [] rest)) e
+
+-- Where no word goes on, the words of both sides are the words of the whole.
+pub split_at : (begun a b : Bytes) → StartsNoLetter b → words_after begun (a ++ b) ≡ words_after begun a ++ words b
+split_at begun [] [] _ = sym (append-nil (ended begun))
+split_at begun [] (c ∷ rest) e = at_other begun c rest e ∙ ap (λ l. ended begun ++ l) (sym (at_other [] c rest e))
+split_at begun (x ∷ a) b e =
+    elim (by_test (is_letter x)) [
+      | inl yes_letter ↦
+          at_letter begun x (a ++ b) yes_letter ∙ split_at (begun ++ [ x ]) a b e
+          ∙ ap (λ l. l ++ words b) (sym (at_letter begun x a yes_letter))
+      | inr no_letter ↦
+          at_other begun x (a ++ b) no_letter ∙ ap (λ l. ended begun ++ l) (split_at [] a b e)
+          ∙ sym (append_assoc (ended begun) (words a) (words b))
+          ∙ ap (λ l. l ++ words b) (sym (at_other begun x a no_letter))
+    ]
+
+ended_bound : (w b : Bytes) → occurrences w (ended b) ≤ length b
+ended_bound _ [] = omega
+ended_bound w (x ∷ b) = elim (by_test (same w (x ∷ b))) [ inl e ↦ grind only e | inr e ↦ grind only e ]
+
+pub occurrences_bound : (w begun text : Bytes)
+    → occurrences w (words_after begun text) ≤ length begun + length text
+occurrences_bound w begun [] = omega (ended_bound w begun)
+occurrences_bound w begun (b ∷ rest) =
+    elim (by_test (is_letter b)) [
+      | inl e ↦ omega (ap (occurrences w) (at_letter begun b rest e),
+          occurrences_bound w (begun ++ [ b ]) rest, length-append begun [ b ])
+      | inr e ↦ omega (ap (occurrences w) (at_other begun b rest e),
+          occurrences-append w (ended begun) (words_after [] rest),
+          occurrences_bound w [] rest, ended_bound w begun)
+    ]
+
+-- ---- Cutting
+
+pub drop_cut : (start end : ℕ) (text : Bytes) → start ≤ end → end ≤ length text
+    → drop start text ≡ drop start (take end text) ++ drop end text
+drop_cut start end text before within =
+    ap (drop start) (sym (take-append-drop end text))
+    ∙ drop-append_of_le start (take end text) (drop end text)
+        (omega only (before, length-take_of_le end text within))
+
+joined-snoc : (ps : Pieces) (p : RefValue Bytes) → joined (ps ++ [ p ]) ≡ joined ps ++ p.now
+joined-snoc [] p = append-nil p.now
+joined-snoc (q ∷ ps) p =
+    ap (λ l. q.now ++ l) (joined-snoc ps p) ∙ sym (append_assoc q.now (joined ps) p.now)
+
+-- `CutsNoWord`, while this text is still to be cut.
+abbrev pub CutsBefore : (tail : Bytes) → Pieces → Type 0
+CutsBefore _ [] = Unit
+CutsBefore tail (_ ∷ rest) = StartsNoLetter (joined rest ++ tail) × CutsBefore tail rest
+
+cuts-snoc : (tail : Bytes) (ps : Pieces) (p : RefValue Bytes)
+    → CutsBefore (p.now ++ tail) ps → StartsNoLetter tail → CutsBefore tail (ps ++ [ p ])
+cuts-snoc _ [] _ _ starts = (starts, tt)
+cuts-snoc tail (_ ∷ ps) p (first, rest) starts =
+    (subst StartsNoLetter
+        (sym (append_assoc (joined ps) p.now tail) ∙ ap (λ l. l ++ tail) (sym (joined-snoc ps p))) first,
+      cuts-snoc tail ps p rest starts)
+
+pub cuts_end : (ps : Pieces) → CutsBefore [] ps → CutsNoWord ps
+cuts_end [] _ = tt
+cuts_end (_ ∷ ps) (first, rest) = (subst StartsNoLetter (append-nil (joined ps)) first, cuts_end ps rest)
+
+pub starts_at : (text : Bytes) (i : ℕ) (b : ℕ) → get_elem? text i ≡ some b → is_letter b ≡ false
+    → StartsNoLetter (drop i text)
+starts_at text i _ found e = subst StartsNoLetter (sym (drop_next text i found)) e
+
+pub starts_end : (text : Bytes) (i : ℕ) → length text ≤ i → StartsNoLetter (drop i text)
+starts_end text i past = subst StartsNoLetter (sym (drop_of_length-le text past)) tt
+
+pub cut_step : (text : Bytes) (ps : Pieces) (p : RefValue Bytes) (start end : ℕ)
+    → joined ps ++ drop start text ≡ text → CutsBefore (drop start text) ps
+    → start ≤ end → end ≤ length text → p.now ≡ drop start (take end text) → StartsNoLetter (drop end text)
+    → (joined (ps ++ [ p ]) ++ drop end text ≡ text) × CutsBefore (drop end text) (ps ++ [ p ])
+cut_step text ps p start end whole cuts before within is starts =
+    let left : drop start text ≡ p.now ++ drop end text =
+        drop_cut start end text before within ∙ ap (λ l. l ++ drop end text) (sym is) in
+    (ap (λ l. l ++ drop end text) (joined-snoc ps p)
+      ∙ append_assoc (joined ps) p.now (drop end text)
+      ∙ ap (λ l. joined ps ++ l) (sym left) ∙ whole,
+      cuts-snoc (drop end text) ps p (subst (λ l. CutsBefore l ps) left cuts) starts)
+
+pub in_pieces-joined : (w : Bytes) (ps : Pieces) → CutsNoWord ps → in_pieces w ps ≡ occurrences w (words (joined ps))
+in_pieces-joined _ [] _ = refl
+in_pieces-joined w (p ∷ ps) (starts, cuts) =
+    omega only (in_pieces-joined w ps cuts, ap (occurrences w) (split_at [] p.now (joined ps) starts),
+      occurrences-append w (words p.now) (words (joined ps)))
+
+-- ---- Scanning. The word that has begun is `drop s (take i p)`.
+
+begun_next : (p : Bytes) (s i b : ℕ) → s ≤ i → i < length p → get_elem? p i ≡ some b
+    → drop s (take (i + 1) p) ≡ drop s (take i p) ++ [ b ]
+begun_next p s i b le within found =
+    ap (drop s) (take_next p i found)
+    ∙ drop-append_of_le s (take i p) [ b ] (omega only (le, within, length-take_of_le i p omega))
+
+pub letter_step : (p : Bytes) (s i b : ℕ) → s ≤ i → i < length p → get_elem? p i ≡ some b → is_letter b ≡ true
+    → words_after (drop s (take (i + 1) p)) (drop (i + 1) p) ≡ words_after (drop s (take i p)) (drop i p)
+letter_step p s i b le within found e =
+    ap (λ l. words_after l (drop (i + 1) p)) (begun_next p s i b le within found)
+    ∙ sym (at_letter (drop s (take i p)) b (drop (i + 1) p) e)
+    ∙ ap (words_after (drop s (take i p))) (sym (drop_next p i found))
+
+nothing_begun : (p : Bytes) (n : ℕ) → drop n (take n p) ≡ []
+nothing_begun p n = drop_of_length-le (take n p) (grind only (length-take n p))
+
+pub other_step : (p : Bytes) (s i b : ℕ) → get_elem? p i ≡ some b → is_letter b ≡ false
+    → words_after (drop s (take i p)) (drop i p)
+      ≡ ended (drop s (take i p)) ++ words_after (drop (i + 1) (take (i + 1) p)) (drop (i + 1) p)
+other_step p s i b found e =
+    ap (words_after (drop s (take i p))) (drop_next p i found)
+    ∙ at_other (drop s (take i p)) b (drop (i + 1) p) e
+    ∙ ap (λ l. ended (drop s (take i p)) ++ words_after l (drop (i + 1) p)) (sym (nothing_begun p (i + 1)))
+
+begun_length : (p : Bytes) (s i : ℕ) → i ≤ length p → length (drop s (take i p)) + s ≡ i ⊎ i < s
+begun_length p s i within =
+    let taken = length-take_of_le i p within in
+    let left = length-drop s (take i p) in
+    let side : (s ≤ i) ⊎ (i < s) = omega in
+    elim side [ inl le ↦ inl (omega only (le, taken, left)) | inr lt ↦ inr lt ]
+
+ended_some : (w b : Bytes) → 0 < length b → occurrences w (ended b) ≡ cond (same w b) 1 0
+ended_some _ [] none_there = absurd (omega only none_there)
+ended_some _ (_ ∷ _) _ = omega
+
+pub ended_word : (w p : Bytes) (s i : ℕ) → s < i → i ≤ length p
+    → occurrences w (ended (drop s (take i p))) ≡ cond (same w (drop s (take i p))) 1 0
+ended_word w p s i lt within =
+    ended_some w (drop s (take i p))
+      (elim (begun_length p s i within) [ inl e ↦ omega only (e, lt) | inr gt ↦ absurd (omega only (gt, lt)) ])
+
+pub ended_nothing : (w p : Bytes) (s i : ℕ) → i ≤ s → occurrences w (ended (drop s (take i p))) ≡ 0
+ended_nothing w p s i le =
+    ap (λ l. occurrences w (ended l)) (drop_of_length-le (take i p) (grind only (le, length-take i p)))
+
+-- ---- Look-ups
+
+pub was_is : (l : Option ℕ) (v : ℕ) → ((had : ℕ) → l ≡ some had → v ≡ had) → (l ≡ none → v ≡ 0) → or_zero l ≡ v
+was_is none _ _ absent = sym (absent refl)
+was_is (some n) _ present _ = sym (present n refl)
+
+pub added : (old new : Counts) (word w : Bytes) (was is more : ℕ)
+    → count_of old word ≡ was
+    → lookup new (λ key. same w key.now) ≡ cond (same word w) (some is) (lookup old λ key. same w key.now)
+    → is ≡ was + more
+    → count_of new w ≡ count_of old w + cond (same w word) more 0
+added old new word w was is more at_word found sum =
+    elim (by_test (same word w)) [
+      | inl e ↦
+          let there : count_of new w ≡ is =
+              ap or_zero (found ∙ ap (λ t. cond t (some is) (lookup old λ key. same w key.now)) e) in
+          let before : count_of old w ≡ was = ap (count_of old) (sym (same_is word w e)) ∙ at_word in
+          let more_is : cond (same w word) more 0 ≡ more = ap (λ t. cond t more 0) (same_symm w word ∙ e) in
+          omega only (there, before, more_is, sum)
+      | inr e ↦
+          let there : count_of new w ≡ count_of old w =
+              ap or_zero (found ∙ ap (λ t. cond t (some is) (lookup old λ key. same w key.now)) e) in
+          let more_is : cond (same w word) more 0 ≡ 0 = ap (λ t. cond t more 0) (same_symm w word ∙ e) in
+          omega only (there, more_is)
+    ]
+
+-- The sum over all the entries with this word. If the keys are distinct, there is at most one.
+abbrev pub total_in : (w : Bytes) → Counts → ℕ
+total_in _ [] = 0
+total_in w (entry ∷ rest) = cond (same w entry.0.now) entry.1 0 + total_in w rest
+
+pub total_is : (w : Bytes) (counts : Counts) → AreDistinct (λ x y. same x.now y.now) counts
+    → count_of counts w ≡ total_in w counts
+total_is _ [] _ = refl
+total_is w (entry ∷ rest) (alone, distinct) =
+    let left = total_is w rest distinct in
+    elim (by_test (same w entry.0.now)) [
+      | inl e ↦
+          let none_left : count_of rest w ≡ 0 =
+              ap (count_of rest) (same_is w entry.0.now e) ∙ ap or_zero alone in
+          let here : count_of (entry ∷ rest) w ≡ entry.1 =
+              ap (λ t. or_zero (cond t (some entry.1) (lookup rest λ key. same w key.now))) e in
+          let one : cond (same w entry.0.now) entry.1 0 ≡ entry.1 = ap (λ t. cond t entry.1 0) e in
+          omega only (left, none_left, here, one)
+      | inr e ↦
+          let here : count_of (entry ∷ rest) w ≡ count_of rest w =
+              ap (λ t. or_zero (cond t (some entry.1) (lookup rest λ key. same w key.now))) e in
+          let one : cond (same w entry.0.now) entry.1 0 ≡ 0 = ap (λ t. cond t entry.1 0) e in
+          omega only (left, here, one)
+    ]
+
+-- ---- Parts
+
+pub parts-append : (pieces : Pieces) (xs ys : List (ℕ × Counts))
+    → AreParts pieces xs → AreParts pieces ys → AreParts pieces (xs ++ ys)
+parts-append _ [] _ _ ys = ys
+parts-append pieces (_ ∷ xs) ys (first, rest) more = (first, parts-append pieces xs ys rest more)
+
+pub part_at : (pieces : Pieces) (parts : List (ℕ × Counts)) (k : ℕ) (part : ℕ × Counts)
+    → AreParts pieces parts → get_elem? parts k ≡ some part → IsPart pieces part
+part_at _ [] _ _ _ found = absurd (grind only found)
+part_at pieces (first ∷ _) zero part (is, _) found =
+    subst (IsPart pieces) (grind only found) is
+part_at pieces (_ ∷ rest) (suc k) part (_, are) found = part_at pieces rest k part are found
+
+pub in_pieces_at : (w : Bytes) (pieces : Pieces) (i : ℕ) (piece : RefValue Bytes) → get_elem? pieces i ≡ some piece
+    → in_pieces w (drop i pieces) ≡ occurrences w (words piece.now) + in_pieces w (drop (i + 1) pieces)
+in_pieces_at w pieces i _ found = ap (in_pieces w) (drop_next pieces i found)
+
+-- ---- The scan's invariant, and what each turn does to it
+
+abbrev pub Scanned : (p : Bytes) → Counts → (s i : ℕ) → Type 0
+Scanned p counts s i =
+    s ≤ i × i ≤ length p
+    × ((w : Bytes)
+        → count_of counts w + occurrences w (words_after (drop s (take i p)) (drop i p)) ≡ occurrences w (words p))
+
+pub scanned_to : (p : Bytes) {c c' : Counts} {s s' i i' : ℕ} → c' ≡ c → s' ≡ s → i' ≡ i
+    → Scanned p c s i → Scanned p c' s' i'
+scanned_to p same_counts same_start same_i =
+    subst (λ (z : Counts × ℕ × ℕ). Scanned p z.0 z.1 z.2)
+      (λ j. (sym same_counts j, sym same_start j, sym same_i j))
+
+pub scan_letter : (p : Bytes) (c : Counts) (s i b : ℕ) → Scanned p c s i
+    → i < length p → get_elem? p i ≡ some b → is_letter b ≡ true → Scanned p c s (i + 1)
+scan_letter p c s i b (le, _, all) inside found e =
+    (omega only le, omega only inside,
+      λ w. omega only (all w, ap (occurrences w) (letter_step p s i b le inside found e)))
+
+pub scan_other : (p : Bytes) (c c' : Counts) (s i b : ℕ) → Scanned p c s i
+    → i < length p → get_elem? p i ≡ some b → is_letter b ≡ false
+    → ((w : Bytes) → count_of c' w ≡ count_of c w + occurrences w (ended (drop s (take i p))))
+    → Scanned p c' (i + 1) (i + 1)
+scan_other p c c' s i b (_, _, all) inside found e more =
+    (omega, omega only inside,
+      λ w. omega only (all w, more w, ap (occurrences w) (other_step p s i b found e),
+        occurrences-append w (ended (drop s (take i p))) (words_after (drop (i + 1) (take (i + 1) p)) (drop (i + 1) p))))
+
+pub at_end : (p : Bytes) (s i : ℕ) → length p ≤ i
+    → words_after (drop s (take i p)) (drop i p) ≡ ended (drop s (take i p)) ++ []
+at_end p s i past =
+    ap (words_after (drop s (take i p))) (drop_of_length-le p past) ∙ sym (append-nil (ended (drop s (take i p))))
+
+-- A word that is about to be counted fits: no word occurs more often than the text has bytes.
+pub room : (p : Bytes) (c : Counts) (s i : ℕ) (word : Bytes) (later : List Bytes) → Scanned p c s i
+    → s < i → word ≡ drop s (take i p)
+    → words_after (drop s (take i p)) (drop i p) ≡ ended (drop s (take i p)) ++ later
+    → count_of c word + 1 ≤ length p
+room p c s i word later (_, within, all) lt is split =
+    let begun = drop s (take i p) in
+    let one : occurrences word (ended begun) ≡ 1 =
+        ended_word word p s i lt within ∙ ap (λ t. cond t 1 0) (ap (same word) (sym is) ∙ same_itself word) in
+    omega only (all word, ap (occurrences word) split, occurrences-append word (ended begun) later,
+      one, occurrences_bound word [] p)
+
+pub put_word : (p : Bytes) (c c' : Counts) (s i : ℕ) (word : Bytes) → s < i → i ≤ length p
+    → word ≡ drop s (take i p)
+    → ((w : Bytes) → count_of c' w ≡ count_of c w + cond (same w word) 1 0)
+    → (w : Bytes) → count_of c' w ≡ count_of c w + occurrences w (ended (drop s (take i p)))
+put_word p c _ s i _ lt within is add w =
+    add w ∙ ap (λ t. count_of c w + cond (same w t) 1 0) is
+    ∙ ap (λ n. count_of c w + n) (sym (ended_word w p s i lt within))
+
+-- ---- One part's counts are its piece's
+
+pub part_here : (pieces : Pieces) (parts : List (ℕ × Counts)) (k i : ℕ) (part : ℕ × Counts)
+    → AreParts pieces parts → get_elem? parts k ≡ some part → part.0 ≡ i
+    → (w : Bytes) → in_pieces w (drop i pieces) ≡ count_of part.1 w + in_pieces w (drop (i + 1) pieces)
+part_here pieces parts k i part are found is w =
+    let (piece, there, counted) = part_at pieces parts k part are found in
+    omega only (in_pieces_at w pieces i piece (subst (λ n. get_elem? pieces n ≡ some piece) is there), counted w)
