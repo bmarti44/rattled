@@ -4,7 +4,7 @@
 -- What a thread sees of its own stores is the same, whether they still wait or not. Nothing here has to be trusted.
 
 from Arm64.Execute use Bytes
-from LinuxThreads.Order use AreItsBytes, bytes_of, each_byte, waits_at
+from Arm64Threads.Order use AreItsBytes, bytes_of, each_byte, waits_at
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all, any, is_some

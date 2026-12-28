@@ -7,7 +7,7 @@ from Arm64.Execute use Bytes
 from Arm64.State use Registers
 use LinuxProcess.Process as One
 from LinuxProcess.Process use Asked, IsAnswered, MayReply, Wrote
-from LinuxThreads.Order use each_byte, with_stores
+from Arm64Threads.Order use each_byte, with_stores
 from LinuxThreads.Process use
     AreWritten, Doing, Fate, Mover, Next, Process, Step, after_call, doing_of, is_active, registers_of, view
 from MacosProcess.Calls use filled_in, received_fit

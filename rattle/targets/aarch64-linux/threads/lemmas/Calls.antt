@@ -7,7 +7,7 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from LinuxProcess.Process use Process as One
-from LinuxThreads.Order use waits_at
+from Arm64Threads.Order use waits_at
 from LinuxThreads.Process use
     Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at, stores_waiting, view
 from LinuxThreads.Runs use MayStay

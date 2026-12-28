@@ -9,7 +9,7 @@ from Arm64.Execute use Access, access_of, next_pc, set_bytes, set_registers
 from Arm64.Richer use store_release
 from Arm64.State use Registers, with_pc
 from LinuxProcess.Process use MayAccess, Writable, has_right
-from LinuxThreads.Order use bytes_of, is_barrier, releases, with_stores
+from Arm64Threads.Order use bytes_of, is_barrier, releases, with_stores
 from LinuxThreads.Process use CanRun, Doing, Process, Thread, after_instruction, doing_of, registers_of, stores_waiting
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNextStep, MayAccessInOrder, arm64_program, is_ordered, past

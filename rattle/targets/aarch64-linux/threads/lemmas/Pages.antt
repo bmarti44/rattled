@@ -11,7 +11,7 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from LinuxProcess.Process use AreFree, Process as One, page_bytes, pages_for, unmap_pages
-from LinuxThreads.Order use waits_at
+from Arm64Threads.Order use waits_at
 from LinuxThreads.Process use Doing, Process, Thread, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program

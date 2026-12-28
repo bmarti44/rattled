@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a thread of a process on ARM64 Linux may stay for ever. **This file is trusted.** `Runs` needs it to say which runs are
+-- fair.
+
+from Arm64Threads.Process use System
+from LinuxThreads.Process use Doing, Process, Step, doing_of, stores_waiting
+from RattleBehavior.Behavior use HangingCalls
+from std.Bool use true
+from std.Path use ◌≡◌
+
+-- Nothing is sure to bring it on: no wake and no reply has to come.
+abbrev pub MayStay : HangingCalls → Doing → Type 0
+MayStay may_hang doing = elim doing [
+  | Doing.calling asked _ ↦ may_hang asked.request.name asked.request.arguments ≡ true
+  | Doing.sleeping _ has_timeout ↦ has_timeout ≡ true → ⊥
+  | Doing.absent ↦ Unit
+  | _ ↦ ⊥
+]
+
+abbrev pub linux : System
+linux = record {
+  Process = Process;
+  Step = Step;
+  fate_of = λ p. p.fate;
+  is_killed = λ p. p.killed;
+  stores_waiting = stores_waiting;
+  MayStay = λ may_hang p id. MayStay may_hang (doing_of p id);
+}

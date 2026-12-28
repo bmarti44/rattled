@@ -20,6 +20,7 @@ antt_library(
         "//logic/semantics/machine",
         "//logic/semantics/memory",
         "//targets/cpu/arm64/model",
+        "//targets/cpu/arm64/threads",
         "//targets/os/linux/calls",
         "//targets/os/linux/process",
         "//targets/os/macos/process",

@@ -3,7 +3,7 @@
 
 -- What a thread sees of memory and of its own waiting stores, address by address. It names no processor.
 
-from LinuxThreads.Order use waits_at
+from Arm64Threads.Order use waits_at
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.linux_threads.specs.Relation use AreBytes
 from RattleLanguage.Options use is_some

@@ -9,7 +9,7 @@
 
 from Arm64.State use Registers
 from LinuxProcess.Process use Asked
-from LinuxThreads.Order use each_byte, waits_at
+from Arm64Threads.Order use each_byte, waits_at
 from LinuxThreads.Process use Doing, Process, Thread, is_among, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.arm64_theory.specs.Chip use arm64_program

@@ -11,8 +11,8 @@ from LinuxCalls.Table use Form
 use LinuxProcess.Process as One
 use LinuxProcess.Runs as OneRuns
 from LinuxProcess.Process use IsAtWord, MayAccess
-from LinuxThreads.Order use Acts, Lands, is_whole, machine_in, with_byte
-from LinuxThreads.Proofs.Stores use all-once, cond-false, cond-true, inside, is-inside, not-inside, once_each
+from Arm64Threads.Order use Acts, Lands, is_whole, machine_in, with_byte
+from Arm64Threads.Proofs.Stores use all-once, cond-false, cond-true, inside, is-inside, not-inside, once_each
 from LinuxThreads.Process use
     CanRun, Doing, Fate, IsHeld, Mover, Next, Process, Step, doing_of, fate_after, gives_answer, is_active, is_served,
     is_sure, registers_of, stores_waiting, view, with_doing

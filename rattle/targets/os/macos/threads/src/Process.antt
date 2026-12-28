@@ -59,10 +59,10 @@
 -- It was written from the sources of libpthread 539.100.4, libplatform 375.100.10 and xnu 12377.121.6. `Loading` lists what is
 -- assumed.
 
-from LinuxThreads.Order use
+from Arm64Threads.Order use
     Acts, Lands, Passes, acquires, each_byte, is_barrier, is_full_barrier, is_whole, machine_in, may_store_nothing, waits_at,
     waits_for_stores, with_byte, with_stores
-from LinuxThreads.Process use AreWritten, Fate, Mover, all_below, is_among
+from Arm64Threads.Process use AreWritten, Fate, Mover, all_below, is_among
 from MacosProcess.Calls use Answers, Reading, request_of
 from MacosProcess.Process use
     AreFree, Callee, CanFetch, CanLend, MayReply, Own, OwnStep, Pages, Readable, Returns, SIGILL, SIGTRAP, Writable, call_for,

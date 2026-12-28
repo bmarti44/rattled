@@ -10,7 +10,7 @@ from Arm64.Execute use Access, access_of, byte_count, execute, next_pc, set_byte
 from Arm64.Richer use load_acquire, store_release
 from Arm64.State use Registers, with_pc
 from LinuxProcess.Process use MayAccess
-from LinuxThreads.Order use AreItsBytes, each_byte, is_barrier, is_whole, may_store_nothing, waits_at, with_byte, with_stores
+from Arm64Threads.Order use AreItsBytes, each_byte, is_barrier, is_whole, may_store_nothing, waits_at, with_byte, with_stores
 from LinuxThreads.Process use
     CanRun, Doing, Mover, Process, Step, Thread, after_instruction, doing_of, registers_of, sleeps_at, with_doing
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
