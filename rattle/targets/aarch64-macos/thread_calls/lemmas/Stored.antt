@@ -7,8 +7,8 @@
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, Bytes, access_of, set_bytes
 from Arm64.State use Registers
-from LinuxThreads.Order use Acts, bytes_of, each_byte, releases, waits_for_stores
-from LinuxThreads.Proofs.Stores use bytes-land, through-append, update-lands
+from Arm64Threads.Order use Acts, bytes_of, each_byte, releases, waits_for_stores
+from Arm64Threads.Proofs.Stores use bytes-land, through-append, update-lands
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches, set_bytes-outside
 from RattleLanguage.Bytes use Range, range

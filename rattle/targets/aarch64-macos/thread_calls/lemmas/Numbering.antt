@@ -5,6 +5,9 @@
 -- the rest of its tree fits. In between the function had its frame, and what it left there may be anything.
 
 from Arm64.Execute use Bytes, load, stored
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use AreWritten, Fate, Mover
+from Arm64Threads.Proofs.Stores use is-inside
 use MacosProcess.Process as One
 from MacosProcess.Calls use Keeps, in_frame
 from MacosProcess.Process use Callee, Own, OwnStep, Returns, can_read, can_write, is_described, word_from
@@ -12,9 +15,6 @@ from MacosThreads.Process use
     Doing, IsWritten, Next, Process, Step, Thread, after_call, cleared_by, doing_of, lent_to_fill, lent_to_read,
     registers_of, resumed, sleeps, stores_waiting, view
 from MacosThreads.Proofs.Returning use Fills, serves-next
-from LinuxThreads.Order use each_byte, with_stores
-from LinuxThreads.Process use AreWritten, Fate, Mover
-from LinuxThreads.Proofs.Stores use is-inside
 from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS

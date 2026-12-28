@@ -5,7 +5,7 @@
 --
 -- `aarch64-linux/thread_calls` has the same file. It names no system, so one of them can go once `with_byte` is in `cpu/arm64`.
 
-from LinuxThreads.Order use with_byte
+from Arm64Threads.Order use with_byte
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleLanguage.Options use is_some

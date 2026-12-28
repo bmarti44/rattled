@@ -8,13 +8,13 @@
 from Arm64.Decode use Instr
 from Arm64.Execute use access_of
 from Arm64.State use reg
+from Arm64Threads.Order use is_full_barrier, waits_for_stores
+from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
     AreApart, Asks, Doing, HasNext, IsHeld, Next, Process, Step, argument, doing_of, fills_for, frame_of, is_report,
     reads_for, registers_of, sleeps, stores_waiting, with_doing
-from LinuxThreads.Order use is_full_barrier, waits_for_stores
-from LinuxThreads.Process use Mover
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at

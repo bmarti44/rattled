@@ -9,13 +9,13 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, access_of, execute, next_pc, set_bytes, wrap
 from Arm64.State use Registers, with_pc
 from Arm64.Traps use aligns
+from Arm64Threads.Order use is_barrier, with_byte
+from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use reads_errno, word_at
 from MacosThreads.Process use
     CanRun, Doing, HasNext, IsApart, IsHeld, IsInOrder, Next, Process, Step, Thread, after_instruction, doing_of,
     registers_of, view
-from LinuxThreads.Order use is_barrier, with_byte
-from LinuxThreads.Process use Mover
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
