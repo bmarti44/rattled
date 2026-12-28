@@ -345,8 +345,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   --
   -- `Keeps` is what else is known of the two on the way. The others may not change that, nor may the thread's own words.
   pub along-keeping : {Then : Process → Type 0} (Keeps : State {abi = abi} → Process → Type 0)
-      → ({m next : State {abi = abi}} {r q : Process} → Both m r → IsServed m r → IsKept id m r next q → Keeps m r → Keeps next q)
-      → ({m : State {abi = abi}} {r after : Process} → Went (is_below frame_room before) id r after → Keeps m r → Keeps m after)
+      → ((m next : State {abi = abi}) (r q : Process) → Both m r → IsServed m r → IsKept id m r next q → Keeps m r → Keeps next q)
+      → ((m : State {abi = abi}) (r after : Process) → Went (is_below frame_room before) id r after → Keeps m r → Keeps m after)
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
           → Keeps there.next r → Then r → Settles host Both first id m q r)
       → {r : Process}
@@ -364,7 +364,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let passed = went turn.before it.stays alone turn.after turn.step in
         let one = steps-on turn.shared it.served passed in
         let still = subst⁻¹ (λ (m : State {abi = abi}). Keeps m turn.after) one.stood
-              (own passed (others there.shared served turn.kept keeps)) in
+              (own _ _ _ passed (others _ _ _ _ there.shared served turn.kept keeps)) in
         settled host Both first turn.step one.goes_on
           (along-keeping Keeps others own home (later turn.before it.stays alone turn.after turn.step) one.carries one.served
             still);
@@ -382,8 +382,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Holds id held wanted there.next
       → Settles host Both first id m q r
   along-holding held wanted pins =
-      along-keeping (λ m _. Holds id held wanted m) (λ shared served kept holds. still-holds shared served pins kept holds)
-        (λ _ holds. holds)
+      along-keeping (λ m _. Holds id held wanted m) (λ _ _ _ _ shared served kept holds.
+        still-holds shared served pins kept holds)
+        (λ _ _ _ _ holds. holds)
 
   pub along : {Then : Process → Type 0}
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r

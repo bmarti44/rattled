@@ -36,9 +36,10 @@ from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
--- The word for a new thread's handle with 8 bytes beside it, the 128 bytes of a block, and the function's frame.
+-- The word for a new thread's handle with 8 bytes beside it, the 128 bytes of a block, and the function's frame. The 16 bytes
+-- more keep the list that a report reads away from what is saved (`sp-inside` in `Within`).
 abbrev pub room_size : (frame_room : ℕ) → ℕ
-room_size frame_room = frame_room + 144
+room_size frame_room = frame_room + 160
 
 -- It waits for the world's reply.
 abbrev pub is_calling : Doing → Bool

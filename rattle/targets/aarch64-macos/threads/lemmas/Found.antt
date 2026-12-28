@@ -19,6 +19,7 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use Misses
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsPlain
 from Rattle.macos_hosted.specs.Lemmas.Modelled use models
 from Rattle.macos_hosted.specs.Lemmas.Routine use row-sp, row_sp
 from Rattle.macos_hosted.specs.Services use called_bytes, called_registers, transfer_with
@@ -227,7 +228,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             → (r : Row) × (own : Reading)
               × (call_for symbol called (called_bytes form start seen) ≡ some (r, own))
               × (transfer_with r own ≡ asked) in
-          let plain = λ (a : ℕ) (is : in_ranges asked.sent a ≡ true).
+          let plain : IsPlain start seen asked = λ a is.
                 let known = known-sent a is in
                 (small a, omega only (low-known a known), omega only (off-room a known, row-is, is-deep.0)) in
           let finds : Finds symbol form =

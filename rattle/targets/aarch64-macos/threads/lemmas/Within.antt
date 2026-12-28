@@ -132,7 +132,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           read.1 (fills_it.no_race read.0
             (use-pinned it read.0 a ((it.faces read.0).reads a read.2) (known-writable it a fills_it.is_mapped))));
     none_waits = λ other a differs is. isn't-so _ λ waits.
-        let pinned = elim (one-of (is_among reads a) (is_among fills a) is) [
+        let pinned : is_pinned (now.tasks id) a ≡ true = elim (one-of (is_among reads a) (is_among fills a) is) [
               | inl reads_it ↦ pins a reads_it
               | inr fills_it ↦ filled-pinned a fills_it
             ] in

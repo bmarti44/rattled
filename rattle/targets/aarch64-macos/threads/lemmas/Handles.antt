@@ -56,7 +56,7 @@ mod _ {id child : ThreadId} {handle : ℕ} where
       child-beside p who
         (record (p.threads who) { registers = registers; doing = Doing.running; kernel_read = lent_to_read p who }) refl refl
 
-  child-does : {p q : Process} {who : ThreadId} {i : Instr} → Does p who i q → IsChild id child handle p
+  child-does : {p : Process} {who : ThreadId} {i : Instr} {q : Process} → Does p who i q → IsChild id child handle p
       → IsChild id child handle q
   child-does {p} {who = who} (Does.whole _ _ _) = child-beside p who _ refl refl
   child-does {p} {who = who} (Does.one_byte _ _ _ _ _ _ _ _ _) = child-beside p who _ refl refl

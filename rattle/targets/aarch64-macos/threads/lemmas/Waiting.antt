@@ -126,7 +126,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         → IsServedIn (asking sent) there.next r
         → it.At r
         → Settles host Both first id m q r
-    waits there served at_function = record {
+    waits {r = r} there served at_function = record {
       there = there;
       place = place-inside host Both first λ turn.
           let pinned = λ (a : ℕ) (is : listed a ≡ true). or-first (in_ranges asked.sent a) (listed_sent a is) in

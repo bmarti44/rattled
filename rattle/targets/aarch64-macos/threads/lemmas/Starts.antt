@@ -339,7 +339,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
   refuses-there {m} {q} {r} shared served there alone did =
       let doing = there.called.is_doing in
-      let (landed, quiet) = (there.called.settled.landed, there.called.settled.quiet) in
+      let landed = there.called.settled.landed in
+      let quiet = there.called.settled.quiet in
       let after : Process = resumed q id did.one.registers did.writes in
       let calls = ap is_in_call served.has_task in
       let awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task in
@@ -358,7 +359,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let beside = stored-beside {task = asked_task} refl refl (λ _. refl) did.word shared served there in
       let returned = (bare-comes ordered there.stands there.called there.keeps alone framed.0 did.back beside.0
             (λ c _ below. beside.1 there c below)).0 in
-      let (follows, runs) = follows-back {readable = may_load} landed did.back shared.is_alive in
+      let (follows, runs) = follows-back landed did.back {readable = may_load} shared.is_alive in
       let follows_last : Follows may_load did.one (counted after) id = record {
             registers = follows.registers;
             shows = follows.shows;
@@ -427,13 +428,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 ap (λ (r : Process). registers_of r id) is
                 ∙ ap (λ (it : Thread). it.registers)
                     (assigned-own q.threads id (record (q.threads id) { doing = Doing.serving Own.detach })) in
-          (is, record {
+          (is, (record {
             at_call = there.at_call;
             holds = there.holds;
             stands = there.stands;
             called = called;
             keeps = subst⁻¹ (KeepsFour there.at_call.registers) same there.keeps;
-          }, subst⁻¹ IsMine is (child-doing q id (Doing.serving Own.detach) mine))
+          }, subst⁻¹ IsMine is (child-doing q id (Doing.serving Own.detach) mine)))
 
       -- **It lets the thread go,** which the machine doesn't know.
       parts : {m : State {abi = abi}} {q r : Process} → Both m q → IsServed (has_answer (pos 1)) m q
@@ -461,7 +462,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let returned =
                 (bare-comes ordered there.stands there.called there.keeps alone framed.0 did.back (λ _ _ _. refl)
                   (λ _ _ _. refl)).0 in
-          let (follows, runs) = follows-back {readable = may_load} there.called.settled.landed did.back shared.is_alive in
+          let (follows, runs) = follows-back there.called.settled.landed did.back {readable = may_load} shared.is_alive in
           let path = started-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store}
                 {p = view p id} ordered here.has_code (routine-reads host.image can) here.piece here.is_aligned here.is_low
                 (routine-deep-loads host.image can) (routine-deep-stores host.image can) there.holds there.stands returned
@@ -479,7 +480,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       at-detach =
           enters-own sound id {start = start} {task = has_answer (pos 1)} refl refl (λ _. refl) p.frame_room Own.detach
             {At = IsParting}
-            (λ _ _ kept stays there. still-parting kept stays there)
+            (λ _ _ _ _ _ kept stays there. still-parting kept stays there)
             (λ _ there. sp-parting there)
             (λ _ _ _ _ _. (λ a never. no-more a never, λ a never. no-more a never))
             (λ _ _ _ _ _ there alone step. enters-detach there alone step)
@@ -524,7 +525,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               ∙ load-stored8 (argument q id 0) (q.threads child).handle (seen_by q.memory id)
               ∙ ap (λ (n : ℕ). n % 2 ^ 64) mine.1 ∙ omega only small in
         let bound_is : one.bound ≡ bound = ap (λ (r : One.Process). r.bound) back.changes_only ∙ shared.binds in
-        let (follows, runs) = follows-back {readable = may_load} there.called.settled.landed back shared.is_alive in
+        let (follows, runs) = follows-back there.called.settled.landed back {readable = may_load} shared.is_alive in
         let path = detach-path {image = host.image} {at = here.at} {readable = may_load} {writable = may_store} {p = view p id}
               ordered here.has_code (routine-reads host.image can) here.piece here.is_aligned here.is_low
               (routine-deep-loads host.image can) (routine-deep-stores host.image can) there.ready there.stands returned answer
@@ -532,7 +533,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         subst⁻¹ (λ (r : Process). Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)) is
           (along-keeping sound id {before = start} {task = has_answer (pos 1)} refl refl (λ _. refl) p.frame_room no_list
             (λ a never. no-one a never) (λ a never _. no-one a never) (λ _ r. IsMine r)
-            (λ _ _ kept mine. child-kept kept mine) (λ went mine. child-went went mine)
+            (λ _ _ _ _ _ _ kept mine. child-kept kept mine) (λ _ _ _ went mine. child-went went mine)
             (λ _ _ _ there served mine parting. at-detach one held there served (parting, mine)) path
             (stands-still host Both agrees kept)
             (record { reached = served.reached; has_task = served.has_task; has_room = served.has_room })
@@ -675,7 +676,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → IsThere Doing.running r → Settles host Both first id m q r
   at-create =
       enters-own sound id {start = start} {task = asked_task} refl refl (λ _. refl) p.frame_room Own.spawn {At = IsThere}
-        (λ _ _ _ stays there. still-there stays there)
+        (λ _ _ _ _ _ _ stays there. still-there stays there)
         (λ _ there. bounds there)
         (λ m q shared served there.
           (λ a is. or-second (is_being_filled (m.tasks id) a)

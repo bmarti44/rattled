@@ -126,8 +126,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → r ≡ resumed (in_process q to) id one.registers writes
       → Finishes host bound first id block (registers_of p id) p.frame_room given one
       → Settles host (Agreeing host bound) first id m q r × (r.fate ≡ Fate.goes_on)
-  returns-shifted {m} {q} {r} shared served called alone to fits steps has_task one writes came keeps_save one_pages is_alive
-      are_bytes written is finish =
+  returns-shifted {m} {q} {r} shared served called alone to fits steps has_task {gone = gone} one writes came keeps_save
+      one_pages is_alive are_bytes written is finish =
       let Both : State {abi = abi} → Process → Type 0 = Agreeing host bound in
       let start : Registers = registers_of p id in
       let next : State {abi = abi} = in_machine m to in
@@ -159,7 +159,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               written_there) in
       let whole = then-carries host Both up (stands-still host Both agrees kept) in
       let (behind, runs) =
-            follows-served {q = left} called.settled.landed {readable = loads_in host.image start no_list}
+            follows-served {q = left} {one = one} called.settled.landed {gone = gone}
+              {readable = loads_in host.image start no_list}
               (record {
                 is_running = came.same.is_running;
                 system = came.same.system;

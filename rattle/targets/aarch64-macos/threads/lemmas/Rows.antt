@@ -58,6 +58,7 @@ from RattleThreads.Machine use Host, Label, Phase, Task, asking, entered, ready
 from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
 from std.Bool use Bool, false, false≢true, true
 from std.List use List, []
+use std.Option
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -158,7 +159,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     -- ## The call
 
     -- What it needs while the world works, whatever others do. `bytes` is what the thread saw when it asked.
-    row-waits : {row : Row} {own : Reading} {bytes : ℕ → ℕ} {sent : List (List ℕ)}
+    abbrev row-waits : {row : Row} {own : Reading} {bytes : ℕ → ℕ} {sent : List (List ℕ)}
         → IsFoundIn rows symbol (called_registers start) bytes row own
         → IsCall start symbol form found_there bytes row own
         → AreLow own.fills
@@ -182,19 +183,19 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           (omega only (stack, sp, can.is_deep), omega only (stack, sp, can.is_deep));
       returns = λ m q r shared sound_there has alone at_row framed heard.
           let phase : Phase = asking sent in
-          let pins = pins-in phase (λ a is. or-first (in_ranges found_there.sent a) is) has in
-          let fills = fills-in phase (λ a is. or-second (in_lent found_there.lent a) is) has in
+          let pins = pins-in phase (λ a is. or-first (in_ranges found_there.sent a) is) {m = m} has in
+          let fills = fills-in phase (λ a is. or-second (in_lent found_there.lent a) is) {m = m} has in
           let stack = row-stack at_row in
           let hears : MayHear host.image table form here.reaches_error.function row own (view p id) = record {
                 kind = answers-alike here.is_row listed.is_in listed.named;
                 error_is = here.reaches_error.holds;
                 error_bound = bound-there here.reaches_error.function ∙ here.reaches_error.is_bound;
                 errno_apart = routine-errno host.image can;
-                apart = fills-miss shared sound_there id (ap registers_in has) pins fills stack call;
+                apart = fills-miss shared sound_there id (ap registers_in has) {asked = found_there} pins fills stack call;
               } in
           then-path
             (row-returns {room = may_store} ordered may restores hears at_row alone
-              (row-lends shared sound_there id (ap registers_in has) pins fills stack call) framed shared.is_alive heard)
+              (row-lends shared sound_there id (ap registers_in has) {asked = found_there} pins fills stack call) framed shared.is_alive heard)
             λ s (ends, settled_there).
               let same : registers_of s id ≡ ends.copy.registers = ends.follows.registers in
               let resumed_there = ends.there.1 in
@@ -224,27 +225,27 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let has = found.served.has_task in
           let its = ap registers_in has in
           let sound_there = all-sound turn.shared found.served.reached in
-          let pins = pins-in entered (λ a is. or-first (in_ranges found_there.sent a) is) has in
-          let fills = fills-in entered (λ a is. or-second (in_lent found_there.lent a) is) has in
+          let pins = pins-in entered (λ a is. or-first (in_ranges found_there.sent a) is) {m = turn.middle} has in
+          let fills = fills-in entered (λ a is. or-second (in_lent found_there.lent a) is) {m = turn.middle} has in
           let stack = row-stack still in
           let small = alone.agrees.holds_bytes in
           let (row, own, call) =
-                is-call turn.shared sound_there id its pins fills stack small here.is_row (row-saved-again may restores still)
+                is-call turn.shared sound_there id its {asked = found_there} pins fills stack small here.is_row (row-saved-again may restores still)
                   ((sound_there id).is_found start found_there (transfer_asked symbol form start) has asks) in
-          let in_room = (its-frame turn.shared sound_there id its pins fills
-                (row-within turn.shared sound_there id its pins fills stack)).1 in
+          let in_room = (its-frame turn.shared sound_there id its {asked = found_there} pins fills
+                (row-within turn.shared sound_there id its {asked = found_there} pins fills stack)).1 in
           let (_, only) =
                 row-asks-world row own ordered may restores still alone
                   (row-finds may restores still (seen_by turn.before.memory id) ∙ call.found)
-                  (row-lends turn.shared sound_there id its pins fills stack call)
-                  (row-apart turn.shared sound_there id its pins fills stack call (fills-by turn.before id still.is_doing)) in
+                  (row-lends turn.shared sound_there id its {asked = found_there} pins fills stack call)
+                  (row-apart turn.shared sound_there id its {asked = found_there} pins fills stack call (fills-by turn.before id still.is_doing)) in
           let (is, at_there) = only turn.after turn.step in
-          let waiting = row-waits (is-listed turn.shared sound_there id its pins fills stack call) call
-                (low-fills turn.shared sound_there id its pins fills stack call)
-                (request-is turn.shared sound_there id its pins fills stack call refl small) in
+          let waiting = row-waits (is-listed turn.shared sound_there id its {asked = found_there} pins fills stack call) call
+                (low-fills turn.shared sound_there id its {asked = found_there} pins fills stack call)
+                (request-is turn.shared sound_there id its {asked = found_there} pins fills stack call refl small) in
           let (settles, same_fate) =
                 asks-it sound id start found_there p.frame_room no_list no-list-sent no-list-long turn.shared found.served waiting
-                  still.settled.quiet in_room (reads-where turn.shared sound_there id its pins fills stack call) is at_there in
+                  still.settled.quiet in_room (reads-where turn.shared sound_there id its {asked = found_there} pins fills stack call) is at_there in
           settled host Both first turn.step (same_fate ∙ turn.shared.goes_on.1) settles;
     }
 

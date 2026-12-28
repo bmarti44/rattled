@@ -109,7 +109,8 @@ report-request-same list called r ram b reading same small =
                   subst (λ (parts : List Range). in_ranges parts last ≡ true) (sym message.0)
                     (or-left _ _
                       ((and-eq-true_iff _ _).1
-                        ((leb-eq-true_iff _ _).1 (omega only more), (ltb-eq-true_iff _ _).1 (omega only more)))) in
+                        ((leb-eq-true_iff address last).1 (omega only more),
+                          (ltb-eq-true_iff last (address + size)).1 (omega only more)))) in
             omega only ((same last there).1, more))
           (λ empty.
             let nothing : size ≡ 0 = omega only ((ltb-eq-false_iff _ _).0 empty) in

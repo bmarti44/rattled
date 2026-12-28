@@ -29,7 +29,7 @@ from Rattle.macos_threads.specs.Lemmas.Trails use task-agrees, with_its
 from Rattle.macos_threads.specs.Relation use
     Agreeing, Agrees, CanWork, Faces, State, is_below, is_in_call, registers_in, room_at, room_of
 from Rattle.macos_threads.specs.Threads use macos
-from RattleLanguage.Bytes use in_range
+from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Kernel use claims_stack
 from RattleThreads.Machine use
@@ -37,7 +37,7 @@ from RattleThreads.Machine use
     stack_above, with_bytes
 from RattleThreads.Runs use ProcessSteps, is_being_filled, is_pinned
 from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, none-ne-some, some
@@ -169,7 +169,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             let (writes, reads, off_system) = can.has_rights a below in
             let inside : room_of m q who a ≡ true =
                   subst⁻¹ (λ s. room_at s q.frame_room (q.threads who).errno_at (q.threads who).own_pages a ≡ true) is
-                    (or-first (is_below q.frame_room s a) below) in
+                    (or-first (is_below q.frame_room s a || in_range (range (q.threads who).errno_at 4) a)
+                      (or-first (is_below q.frame_room s a) below)) in
             let off = room-off-page who a inside in
             (keeps-write a off ∙ writes, keeps-read a off ∙ reads, off_system);
         is_deep = can.is_deep;

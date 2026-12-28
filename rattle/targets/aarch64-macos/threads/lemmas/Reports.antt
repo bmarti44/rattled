@@ -62,6 +62,7 @@ from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
 from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use List, []
 from std.Logic use inl, inr, ◌⊎◌
+use std.Option
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -175,10 +176,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     sees : (a : ℕ) → in_ranges found_there.sent a ≡ true
         → (seen_by m.memory id a ≡ seen_by q.memory id a) × (a < 2 ^ 47)
-    sees = sees-sent shared sound_there id its pins fills
+    sees = sees-sent shared sound_there id its {asked = found_there} pins fills
 
     off : (a : ℕ) → is_known host m a ≡ true → (a < top - 128 - q.frame_room) ⊎ (top ≤ a)
-    off = off-room shared sound_there id its pins fills
+    off = off-room shared sound_there id its {asked = found_there} pins fills
 
   -- ## At the function
 
@@ -192,7 +193,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (omega only sp, omega only sp)
 
     -- What it needs while the world works, whatever others do.
-    report-waits : {bytes : ℕ → ℕ} {own : Reading} {sent : List (List ℕ)} (message : IsMessage bytes own)
+    abbrev report-waits : {bytes : ℕ → ℕ} {own : Reading} {sent : List (List ℕ)} (message : IsMessage bytes own)
         → request_for found_there sent ≡ request_of report_row own
         → Waits {bound = bound} sound id start found_there p.frame_room in_list sent_list in-list-short report_row own sent
     report-waits {own = own} {sent = sent} message same_request = record {
@@ -212,7 +213,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let pinned = λ (a : ℕ) (is : in_ranges found_there.sent a ≡ true). or-first (in_ranges found_there.sent a) is in
           let filled = λ (a : ℕ) (is : in_ranges found_there.filled a ≡ true). or-second (in_lent found_there.lent a) is in
           let lends =
-                can-lend shared sound_there id (its {phase = phase} pinned filled shared sound_there has)
+                can-lend shared sound_there id (its {phase = phase} pinned filled shared sound_there has) {asked = found_there}
                   (pins {phase = phase} pinned filled shared sound_there has)
                   (fills {phase = phase} pinned filled shared sound_there has) (within called) {own = own} [] own.reads refl
                   (λ _ never. absurd (false≢true never)) (message-sent message) (fills-there message) in
@@ -258,15 +259,15 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let (own, message) = message-there {bytes = seen}
                 ((sound_there id).is_found start found_there finds_report has asks seen λ a sent. sym (sees_there a sent).0) in
           let bounds = within still in
-          let in_room = (its-frame turn.shared sound_there id there_at pins_there fills_there bounds).1 in
+          let in_room = (its-frame turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds).1 in
           let no_front = λ (a : ℕ) (never : in_ranges [] a ≡ true).
                 absurd {A = (is_below turn.before.frame_room start a ≡ true) × ((registers_of turn.before id).sp % 2 ^ 64 ≤ a)}
                   (false≢true never) in
           let (_, only) =
                 report-asks-world own ordered stands still alone to_errors (report-reads stands still alone ∙ message.reading)
-                  (can-lend turn.shared sound_there id there_at pins_there fills_there bounds {own = own} [] own.reads refl
+                  (can-lend turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
                     no_front (message-sent message) (fills-there message))
-                  (is-apart turn.shared sound_there id there_at pins_there fills_there bounds {own = own} [] own.reads refl
+                  (is-apart turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
                     no_front (message-sent message) (fills-there message) (fills-by turn.before id still.is_doing)) in
           let (is, at_there) = only turn.after turn.step in
           let sent = sent_from (seen_by turn.middle.memory id) found_there in
@@ -278,7 +279,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let (settles, same_fate) =
                 asks-it sound id start found_there p.frame_room in_list sent_list in-list-short turn.shared found.served
                   (report-waits message same_request) still.settled.quiet in_room
-                  (reads-from turn.shared sound_there id there_at pins_there fills_there bounds {own = own} [] own.reads refl
+                  (reads-from turn.shared sound_there id there_at {asked = found_there} pins_there fills_there bounds {own = own} [] own.reads refl
                     no_front (message-sent message) (fills-there message)) is at_there in
           settled host Both first turn.step (same_fate ∙ turn.shared.goes_on.1) settles;
     }

@@ -443,8 +443,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   ends-now there served called = record {
     there = there;
     place = place-inside host Both first λ turn.
-        let pinned = none-pinned sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room in
-        let long = none-long sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room in
+        let pinned = none-pinned {bound = bound} sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room in
+        let long = none-long {bound = bound} sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room in
         let found = finds sound id {before = start} {task = end_task} refl refl (λ _. refl) p.frame_room no_list pinned long
               there.shared served turn in
         let still = still-called found.stays called in
@@ -496,8 +496,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   pub thread-ends : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
   thread-ends =
       into-piece sound ordered it id reached at running asks no_list
-        (none-pinned sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room)
-        (none-long sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room)
+        (none-pinned {bound = bound} sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room)
+        (none-long {bound = bound} sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room)
         (λ alone.
           then-path
             (bare-reaches here.at ordered here.has_code (routine-reads host.image can) (stands-there alone)
@@ -506,7 +506,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (λ (there : IsThere Doing.running p). omega only (sp-there there, can.is_deep.0))
         (λ alone _ _ _ there served called.
           enters-own sound id {start = start} {task = end_task} refl refl (λ _. refl) p.frame_room Own.end_thread {At = IsThere}
-            (λ _ _ _ stays there. still-called stays there)
+            (λ _ _ _ _ _ _ stays there. still-called stays there)
             (λ q there. bounds q there)
             (λ _ _ _ _ _. (λ _ never. absurd (false≢true never), λ _ never. absurd (false≢true never)))
             (λ _ q r _ _ there alone_there step.

@@ -103,7 +103,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Settles host Both first id m q r
   at-function alone_first there served called =
       enters-own sound id {start = start} {task = task} refl refl (λ _. refl) p.frame_room Own.exit {At = IsThere}
-        (λ _ _ _ stays there. still-at-exit stays there)
+        (λ _ _ _ _ _ _ stays there. still-at-exit stays there)
         (λ _ there.
           let stack = ap (λ sp. sp % 2 ^ 64) (stack-there there) in
           let sp = routine-sp host.image can in

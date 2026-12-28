@@ -444,8 +444,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   parent-face : Faces next left id
   parent-face =
       other-face {now = next} {next = next} {p = record q { threads = λ _. parent }} {q = left} id refl refl parent-thread
-        (call-face {now = next} {p = q} id {registers = registers_of q id} {doing = Doing.started new}
-          {reads = (q.threads id).kernel_read} (ap is_in_call parent-task) (λ a. ap (machine_sleeps_at a) parent-task)
+        (call-face {now = next} {p = q} id (ap is_in_call parent-task) (λ a. ap (machine_sleeps_at a) parent-task)
+          {registers = registers_of q id} {doing = Doing.started new} {reads = (q.threads id).kernel_read}
           (record {
           works = refl;
           fills = λ a among. or-second (is_being_filled (next.tasks id) a)
@@ -636,7 +636,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     is_born = record {
       was_absent = (it.unused new (omega only tt)).0;
       is_there = λ gone. false≢true
-          (ap is_running (sym (ap (λ (thread : Thread). thread.doing) new-thread ∙ is.is_born.is_new.0) ∙ gone));
+          (sym (ap is_running (sym (ap (λ (thread : Thread). thread.doing) new-thread ∙ is.is_born.is_new.0) ∙ gone)));
     };
     knows =
         (ap (λ (thread : Thread). thread.detacher) new-thread ∙ is.is_born.is_new.2,
