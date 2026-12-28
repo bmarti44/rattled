@@ -15,13 +15,13 @@ from Arm64.Decode use Instr
 from Arm64.Execute use Access, access_of
 from Arm64.State use Registers
 from Arm64.Traps use aligns
+from Arm64Threads.Order use is_whole
+from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Own, Writable, can_write, page_bytes, reads_errno
 from MacosThreads.Process use
     AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, frame_of, registers_of, resumed, stores_waiting,
     view, with_doing
-from LinuxThreads.Process use Mover
-from LinuxThreads.Order use is_whole
 from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌/◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches

@@ -5,14 +5,14 @@
 -- `hosted` says of that process with one thread holds of it, and the thread goes on beside it.
 
 from Arm64.Execute use Bytes
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use AreWritten
 use MacosProcess.Process as One
 from MacosProcess.Process use can_write
 from MacosThreads.Process use
     ComesBack, Doing, Process, Thread, after_call, doing_of, lent_to_read, resumed, stores_waiting,
     view, wake_up
 from MacosThreads.Proofs.Returning use Fills
-from LinuxThreads.Order use each_byte, with_stores
-from LinuxThreads.Process use AreWritten
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.macos_hosted.specs.Lemmas.Answer use Same, leaves-all, nothing_gone
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, came

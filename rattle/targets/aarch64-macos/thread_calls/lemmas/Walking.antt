@@ -7,13 +7,13 @@
 
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, Bytes, access_of, execute
+from Arm64Threads.Order use is_barrier, with_byte
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Stores use is-inside
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
     Doing, IsHeld, Next, Process, Step, Thread, after_instruction, doing_of, registers_of, stores_waiting, with_doing
-from LinuxThreads.Order use is_barrier, with_byte
-from LinuxThreads.Process use Mover
-from LinuxThreads.Proofs.Stores use is-inside
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches

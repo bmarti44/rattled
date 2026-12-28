@@ -11,9 +11,9 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of, execute
 from Arm64.Richer use Transfer, moves, moves_vector
 from Arm64.State use Registers
-from LinuxThreads.Order use Acts, is_whole, machine_in, waits_for_stores, with_byte
-from LinuxThreads.Process use Mover
-from LinuxThreads.Proofs.Stores use all-once, is-inside, once_each
+from Arm64Threads.Order use Acts, is_whole, machine_in, waits_for_stores, with_byte
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Stores use all-once, is-inside, once_each
 from MacosProcess.Process use Callee
 from MacosThreads.Process use
     CanRun, Doing, IsAtWord, IsHeld, Next, Process, Step, after_instruction, doing_of, registers_of, sleeps, stores_waiting,

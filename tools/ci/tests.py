@@ -58,6 +58,7 @@ OTHER_TARGETS = (
     "//targets/aarch64-macos/loaded/...",
     "//targets/aarch64-macos/program/...",
     "//targets/aarch64-macos/routines/...",
+    "//targets/aarch64-macos/thread_calls/...",
     "//targets/aarch64-macos/verified/...",
 )
 # These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them. It takes only
