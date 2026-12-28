@@ -11,6 +11,7 @@ from MacosProcess.Process use page_bytes
 from MacosThreads.Process use Process, registers_of, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
 from Rattle.macos_thread_calls.specs.Lemmas.ByRow use Restores
 from Rattle.macos_threads.specs.Lemmas.Rounds use no_list, not-false
@@ -53,6 +54,26 @@ mod _ (image : Image) {p : Process} {id : ThreadId} (can : CanWork p id (registe
     deep = omega only can.is_deep.0;
     high = can.is_deep.1;
     room = λ a above under.
+        inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
+  }
+
+  -- The same for a call that saves its 128 bytes right below SP.
+  pub routine-loads : HasBytes (loads_in image start no_list) start.sp
+  routine-loads = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        or-second (is_some (image.bytes a))
+          (or-first (is_saved start a) {b = no_list a} (inside (top - 128) 128 a above (omega only (under, can.is_deep.0))));
+  }
+
+  pub routine-stores : HasBytes (is_below p.frame_room start) start.sp
+  routine-stores = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
         inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
   }
 

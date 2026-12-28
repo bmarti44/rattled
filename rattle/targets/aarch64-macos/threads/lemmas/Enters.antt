@@ -9,7 +9,7 @@ from Arm64Threads.Process use Mover, is_among
 from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside as place-inside, settled, stands-still
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use Doing, Process, Step, fills_for, reads_for, registers_of, with_doing
-from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌, ◌≤◌, ◌+◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Stays
