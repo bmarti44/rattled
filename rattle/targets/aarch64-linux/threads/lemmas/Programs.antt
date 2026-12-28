@@ -16,7 +16,9 @@ from Rattle.linux_join.specs.Lemmas.WholeRuns use shows-no-more
 from Rattle.linux_join.specs.Runs use StandsFor
 from Rattle.linux_threads.specs.Lemmas.Beginning use starts-matching
 from Rattle.linux_threads.specs.Lemmas.Joined use joins
-from Rattle.linux_threads.specs.Lemmas.WholeRuns use followers-run
+from Arm64Threads.Proofs.WholeRuns linux lawful use followers-run
+from Rattle.linux_threads.specs.Lemmas.Lawful use lawful
+from Rattle.linux_threads.specs.Threads use linux
 from Rattle.linux_threads.specs.Relation use Agrees
 from Rattle.linux_threads.specs.Started use IsGiven, first_of
 use RattleBehavior.Behavior as Given

@@ -3,6 +3,8 @@
   "mounts": {
     "Arm64": "../model",
     "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
+    "RattleFunction": "../../../../compiler/backend/refinement/function",
+    "RattleInstances": "../../../../compiler/backend/refinement/instances",
     "RattleLanguage": "../../../../logic/semantics/language",
     "RattleMemory": "../../../../logic/semantics/memory",
     "RattleThreads": "../../../../compiler/backend/refinement/threads",

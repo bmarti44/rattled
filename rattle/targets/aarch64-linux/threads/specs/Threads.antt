@@ -1,0 +1,27 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- ARM64 Linux's process with threads, as the proofs for every system take it.
+
+from Arm64Threads.Proofs.Threads use Threads
+from LinuxThreads.Process use Doing, Process, Thread, sleeps_at, snapshot
+from LinuxThreads.Runs use linux as system
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+
+abbrev pub linux : Threads
+linux = record {
+  system = system;
+  Thread = Thread;
+  threads = λ (p : Process). p.threads;
+  Doing = Doing;
+  doing = λ (it : Thread). it.doing;
+  running = Doing.running;
+  absent = Doing.absent;
+  sleeps_at = sleeps_at;
+  wake = λ (it : Thread). record it { doing = Doing.woken };
+  snapshot = snapshot;
+  Abi = Abi arm64_program;
+  processor = processor_of arm64_program;
+  registers = λ _ (it : Thread). it.registers;
+}

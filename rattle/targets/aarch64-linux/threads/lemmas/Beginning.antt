@@ -17,7 +17,9 @@ from Rattle.linux_join.specs.Relation use Agrees as AgreesAsOne
 from Rattle.linux_join.specs.Theorem use HasProgram
 from Rattle.linux_serving.specs.Serving use Holds
 from Rattle.linux_threads.specs.Beside use Place
-from Rattle.linux_threads.specs.Lemmas.Absent use absent-place
+from Arm64Threads.Proofs.Absent linux lawful use absent-place
+from Rattle.linux_threads.specs.Lemmas.Lawful use lawful
+from Rattle.linux_threads.specs.Threads use linux
 from Rattle.linux_threads.specs.Lemmas.Calls use absent-faces, back-faces
 from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, is_calling
 from Rattle.linux_threads.specs.Started use StartsMatching, first_of

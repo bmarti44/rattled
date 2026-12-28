@@ -9,19 +9,19 @@
 -- tree, and only the thread's own step leads down in it. In a fair run the thread takes such a step again and again, unless
 -- it may stay. So at some time it has come to the tree's end, and there the machine's thread has advanced.
 --
--- Both rest on `Simulates`, which is what the crate's other lemmas have to give. By themselves they say nothing of Linux.
+-- Both rest on `Simulates`, which is what each system's other lemmas have to give, and on its `Laws`.
 
-from LinuxThreads.Process use
-    Doing, Fate, Mover, Process, Step, Thread, all_below, doing_of, is_stuck, registers_of, shown_as, sleeps_at, snapshot
-from LinuxThreads.Proofs.Kept use next-killed
-from LinuxThreads.Runs use IsFair, MayStay, Path, Reachable, Run
+from Arm64Threads.Proofs.Laws use AreLawful
+from Arm64Threads.Proofs.Threads use Threads
+mod WholeRuns (its : Threads) (laws : AreLawful its) where
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Beside its use Beneath, IsBorn, IsKept, Leaves, Matches, Place, Reached, Simulates, Stands, Turn
+from Arm64Threads.Proofs.Names its use
+    Doing, MayStay, Process, Step, Thread, doing_of, fate_of, is_killed, registers_of, sleeps_at, snapshot, thread_at
+from Arm64Threads.Proofs.Runs its use FollowersRun, HasFairRun
+from Arm64Threads.Runs its.system use IsFair, Path, Reachable, Run
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
-from Rattle.linux_threads.specs.Beside use
-    Beneath, IsBorn, IsKept, Leaves, Matches, Place, Reached, Simulates, Stands, Turn
-from Rattle.linux_threads.specs.Runs use FollowersRun, HasFairRun
 from RattleBehavior.Behavior use HangingCalls, Status
 from RattleFunction.Processor use Processor
 from RattleInstances.Behavior use Source
@@ -34,7 +34,7 @@ from native.Bool use eqb
 from native.Decide use ℕ_discrete
 from native.List use length
 from native.Nat use ℕ_set
-from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
@@ -93,14 +93,10 @@ mod _ {processor : Processor} {id : ThreadId} where
   kept-same : {now : Middle processor} {p : Process} → IsKept id now p now p
   kept-same = IsKept.same refl refl (λ _ _. refl) (λ empty. empty) (λ is. is) λ is. is
 
-  woken : Thread → Thread
-  woken it = record it { doing = Doing.woken }
-
   kept-then : {now middle next : Middle processor} {p q r : Process}
       → IsKept id now p middle q
       → IsKept id middle q next r
       → IsKept id now p next r
-  unfolding woken
   kept-then (IsKept.same thread task sees empties up stack)
       (IsKept.same thread_too task_too sees_too empties_too up_too stack_too) =
       IsKept.same (thread_too ∙ thread) (task_too ∙ task)
@@ -110,77 +106,60 @@ mod _ {processor : Processor} {id : ThreadId} where
         (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
   kept-then (IsKept.same thread task _ empties up stack)
       (IsKept.is_woken address sleeps wakes woke empties_too up_too stack_too) =
-      IsKept.is_woken address (subst (λ (it : Thread). sleeps_at it.doing address ≡ true) thread sleeps)
-        (wakes ∙ ap woken thread) (woke ∙ ap woken_up task)
+      IsKept.is_woken address (subst (λ (it : Thread). sleeps_at (its.doing it) address ≡ true) thread sleeps)
+        (wakes ∙ ap its.wake thread) (woke ∙ ap woken_up task)
         (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
   kept-then (IsKept.is_woken address sleeps wakes woke empties up stack)
       (IsKept.same thread task _ empties_too up_too stack_too) =
       IsKept.is_woken address sleeps (thread ∙ wakes) (task ∙ woke)
         (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
-  kept-then (IsKept.is_woken _ _ wakes _ _ _ _) (IsKept.is_woken address sleeps _ _ _ _ _) =
-      absurd (false≢true (subst (λ (it : Thread). sleeps_at it.doing address ≡ true) wakes sleeps))
-
--- A step is only taken while the process goes on.
-was-going : {p : Process} {mover : Mover} {q : Process} → Step p mover q → p.fate ≡ Fate.goes_on
-was-going (Step.moves _ going _) = going
-was-going (Step.is_lost _ going _ _ _) = going
-was-going (Step.races _ _ going _ _ _ _) = going
-was-going (Step.lands _ going _) = going
-was-going (Step.passes _ going _) = going
-was-going (Step.replies _ _ _ _ _ going _ _ _ _) = going
-was-going (Step.breaks_pipe _ _ _ going _ _) = going
-was-going (Step.is_killed _ going) = going
+  kept-then {p = p} (IsKept.is_woken _ _ wakes _ _ _ _) (IsKept.is_woken address sleeps _ _ _ _ _) =
+      absurd (false≢true (sym (laws.woken_is_awake (thread_at p id) address)
+        ∙ subst (λ (it : Thread). sleeps_at (its.doing it) address ≡ true) wakes sleeps))
 
 -- ## A process that the world kills
-
-abbrev killed_by : Process → (signal : ℕ) → Process
-killed_by p signal = record p { fate = Fate.signalled signal; killed = true }
 
 abbrev is_signalled : Fate → Bool
 is_signalled (Fate.signalled _) = true
 is_signalled _ = false
 
-kills : {p : Process} {mover : Mover} {q : Process} → Step p mover q
-    → (q.killed ≡ p.killed) ⊎ ((signal : ℕ) × (q ≡ killed_by p signal))
-kills (Step.moves _ _ next) = inl (next-killed next)
-kills (Step.is_lost _ _ _ _ _) = inl refl
-kills (Step.races _ _ _ _ _ _ _) = inl refl
-kills (Step.lands _ _ _) = inl refl
-kills (Step.passes _ _ _) = inl refl
-kills (Step.replies _ _ _ _ _ _ _ _ _ _) = inl refl
-kills (Step.breaks_pipe _ _ _ _ _ _) = inl refl
-kills (Step.is_killed signal _) = inr (signal, refl)
-
 mod _ {processor : Processor} where
-  not-ended : {now : Middle processor} {p : Process} → p.fate ≡ Fate.goes_on → HasStatus now (shown_as p)
+  not-ended : {now : Middle processor} {p : Process} → fate_of p ≡ Fate.goes_on → HasStatus now (snapshot p).status
       → now.ended ≡ none
-  not-ended {now} {p} going has =
-      by-status (all_below p.count λ id. is_stuck (doing_of p id)) (rw going at has)
-    where
-      by-status : (stuck : Bool) → HasStatus now (cond stuck Status.deadlocked Status.running) → now.ended ≡ none
-      by-status true has = has.0
-      by-status false has = has
+  not-ended {now} {p} going has = elim (laws.still_shows p going) [
+    | inl stuck ↦ (subst (HasStatus now) stuck has).0
+    | inr runs ↦ subst (HasStatus now) runs has
+  ]
 
   -- Whoever sees a killed process die can't tell when it did.
-  killed-looks : {now : Middle processor} {p : Process} (signal : ℕ)
-      → p.fate ≡ Fate.goes_on
+  killed-looks : {now : Middle processor} {p q : Process}
+      → fate_of p ≡ Fate.goes_on
+      → snapshot q ≡ record (snapshot p) { status = Status.running }
       → LooksLike now (snapshot p)
-      → LooksLike now (snapshot (killed_by p signal))
-  killed-looks {now} {p} signal going looks = record {
+      → LooksLike now (snapshot q)
+  killed-looks {now} {p} going same looks = subst⁻¹ (LooksLike now) same (record {
     status = not-ended {now = now} {p = p} going looks.status;
     trace = looks.trace;
     asked = looks.asked;
     refused_maps = looks.refused_maps;
     refused_threads = looks.refused_threads;
-  }
+  })
+
+steps-append : {processor : Processor} {host : Host processor} {a b c : Middle processor} {one other : List Label}
+    → ProcessSteps host a one b
+    → ProcessSteps host b other c
+    → ProcessSteps host a (one ++ other) c
+steps-append ProcessSteps.stays rest = rest
+steps-append (ProcessSteps.then_steps id running step more) rest =
+    ProcessSteps.then_steps id running step (steps-append more rest)
 
 -- ## Beside each other at one time
 
-mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
-    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+mod _ {abi : its.Abi} (host : Host (its.processor abi))
+    (first : Middle (its.processor abi)) (Shared : Middle (its.processor abi) → Process → Type 0)
     where
   abbrev State : Type 0
-  State = Middle (processor_of arm64_program abi)
+  State = Middle (its.processor abi)
 
   -- A place, and the states in which the thread came to it.
   record Loc (id : ThreadId) : Type 0 where
@@ -201,7 +180,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
 
   data Beside (now : State) (p : Process) : Type 0 where
     going : Shared now p → ((id : ThreadId) → Spot id now p) → Beside now p
-    over : (p.fate ≡ Fate.goes_on → ⊥) → Stands now p → Beside now p
+    over : (fate_of p ≡ Fate.goes_on → ⊥) → Stands now p → Beside now p
 
   -- Where a thread is while the process goes on.
   abbrev where-is : {now : State} {p : Process} → Beside now p → (id : ThreadId) → Option (Loc id)
@@ -224,7 +203,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
       → Type 0
   Taken {id} (Place.is_ready _ _) labels new = any (is_advance_of id) labels || new.is_due ≡ true
   Taken {id} {is_due} {from} {before} (Place.is_inside _ _ still_due _ _ _ rest _) labels new =
-      (turn : Turn host first Shared id from before) × (on : turn.after.fate ≡ Fate.goes_on)
+      (turn : Turn host first Shared id from before) × (on : fate_of turn.after ≡ Fate.goes_on)
       × (new ≡ loc-of (rest turn on))
       × (is_due ≡ true → any (is_advance_of id) labels || still_due turn ≡ true)
 
@@ -247,7 +226,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     says : Says mover old labels beside
     -- All other threads stay where they were. One that this step starts was absent.
     rests : (id : ThreadId) → (mover ≡ Mover.by_thread id → ⊥)
-        → (where-is beside id ≡ none) ⊎ ((doing_of p id ≡ Doing.absent) ⊎ (where-is beside id ≡ where-is old id))
+        → (where-is beside id ≡ none) ⊎ ((doing_of p id ≡ its.absent) ⊎ (where-is beside id ≡ where-is old id))
 
   abbrev moved : {id : ThreadId} {now next : State} {p q : Process} → Spot id now p → IsKept id now p next q
       → Spot id next q
@@ -255,12 +234,13 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
 
   still-ready : {id : ThreadId} {from now : State} {before p : Process} → IsKept id from before now p
       → from.tasks id ≡ Task.ready (registers_of before id)
-      → doing_of before id ≡ Doing.running
-      → (now.tasks id ≡ Task.ready (registers_of p id)) × (doing_of p id ≡ Doing.running)
+      → doing_of before id ≡ its.running
+      → (now.tasks id ≡ Task.ready (registers_of p id)) × (doing_of p id ≡ its.running)
   still-ready (IsKept.same thread task _ _ _ _) is runs =
-      (task ∙ is ∙ ap (λ (it : Thread). Task.ready it.registers) (sym thread), ap (λ (it : Thread). it.doing) thread ∙ runs)
+      (task ∙ is ∙ ap (λ (it : Thread). Task.ready (its.registers abi it)) (sym thread), ap its.doing thread ∙ runs)
   still-ready (IsKept.is_woken address sleeps _ _ _ _ _) _ runs =
-      absurd (false≢true (subst (λ (it : Doing). sleeps_at it address ≡ true) runs sleeps))
+      absurd (false≢true (sym (laws.running_is_awake address)
+        ∙ subst (λ (it : Doing). sleeps_at it address ≡ true) runs sleeps))
 
   -- ### A thread's own step
 
@@ -280,8 +260,8 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
       labels : List Label
       steps : ProcessSteps host now labels next
       leaves : Leaves host first Shared id now p next q
-      own : q.fate ≡ Fate.goes_on → (it : Spot id next q) × Taken place labels it.loc
-      children : q.fate ≡ Fate.goes_on → (child : ThreadId) → IsBorn child p q → Spot child next q
+      own : fate_of q ≡ Fate.goes_on → (it : Spot id next q) × Taken place labels it.loc
+      children : fate_of q ≡ Fate.goes_on → (child : ThreadId) → IsBorn child p q → Spot child next q
 
     result : {is_due : Bool} {from : State} {before : Process} → IsKept id from before now p
         → (place : Place host first Shared id is_due from before)
@@ -328,13 +308,13 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
       own-spot (no never) = absurd (never refl)
 
       left-spot : (other : ThreadId) (how : IsKept other now p next q ⊎ IsBorn other p q)
-          → (doing_of p other ≡ Doing.absent) ⊎ ((left-or-born other how).loc ≡ (spots other).loc)
+          → (doing_of p other ≡ its.absent) ⊎ ((left-or-born other how).loc ≡ (spots other).loc)
       unfolding left-or-born
       left-spot _ (inl _) = inr refl
       left-spot _ (inr born) = inl born.was_absent
 
       other-spot : (other : ThreadId) → (other ≡ id → ⊥) → (decided : Dec (other ≡ id))
-          → (doing_of p other ≡ Doing.absent) ⊎ ((spot-for other decided).loc ≡ (spots other).loc)
+          → (doing_of p other ≡ its.absent) ⊎ ((spot-for other decided).loc ≡ (spots other).loc)
       unfolding spot-for
       other-spot _ differs (yes same) = absurd (differs same)
       other-spot other _ (no differs) = left-spot other (others other differs)
@@ -396,9 +376,9 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
       → Reached host first Shared now
       → (old : Beside now p)
       → Step p mover q
-      → q.killed ≡ false
+      → is_killed q ≡ false
       → After mover now p old q
-  after-step _ _ _ (Beside.over ended _) step _ = absurd (ended (was-going step))
+  after-step _ _ _ (Beside.over ended _) step _ = absurd (ended (laws.was_going step))
   after-step goes (Mover.by_thread id) reached (Beside.going shared spots) step _ =
       after-own shared spots reached id step goes
   after-step goes (Mover.by_store id) reached (Beside.going shared spots) step _ =
@@ -422,7 +402,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
 
   mod _ (goes : Simulates host first Shared) {start : Process} (begins : Matches host first Shared first start)
       (may_hang : HangingCalls) (run : Run start) (fair : IsFair may_hang run)
-      (alive : (time : ℕ) → (run.state time).killed ≡ false) where
+      (alive : (time : ℕ) → is_killed (run.state time) ≡ false) where
     record At (time : ℕ) : Type 0 where
       now : State
       reached : Reached host first Shared now
@@ -478,10 +458,10 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     heard-over : (id : ThreadId) (time : ℕ) → where-at id time ≡ none → Heard id time
     heard-over id time is = or-first _ _ _ (over-ended {id = id} (at-time time).beside is)
 
-    heard-ended : (id : ThreadId) (time : ℕ) → ((run.state time).fate ≡ Fate.goes_on → ⊥) → Heard id time
+    heard-ended : (id : ThreadId) (time : ℕ) → (fate_of (run.state time) ≡ Fate.goes_on → ⊥) → Heard id time
     heard-ended id time ended = or-first _ _ _ ((stands-at time).has_ended ended)
 
-    heard-stays : (id : ThreadId) (time : ℕ) → MayStay may_hang (doing_of (run.state time) id) → Heard id time
+    heard-stays : (id : ThreadId) (time : ℕ) → MayStay may_hang (run.state time) id → Heard id time
     heard-stays id time stays = or-around (is_some (at-time time).now.ended) _ _ ((stands-at time).waits may_hang id stays)
 
     heard-advance : (id : ThreadId) (time : ℕ) → any (is_advance_of id) (after-time time).labels ≡ true → Heard id time
@@ -490,9 +470,9 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     -- The run is fair to the thread at this time.
     abbrev Serves : ThreadId → ℕ → Type 0
     Serves id time =
-        ((run.state time).fate ≡ Fate.goes_on → ⊥)
+        (fate_of (run.state time) ≡ Fate.goes_on → ⊥)
         ⊎ (run.mover time ≡ Mover.by_thread id)
-        ⊎ MayStay may_hang (doing_of (run.state time) id)
+        ⊎ MayStay may_hang (run.state time) id
 
     -- It has nothing more to do, or it is still there and takes its next step.
     abbrev Moves : (id : ThreadId) → Loc id → ℕ → Type 0
@@ -515,7 +495,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
       | no never ↦ elim ((after-time time).rests id never) [
           | inl gone ↦ (suc time, omega, inl (heard-over id (suc time) gone))
           | inr (inl absent) ↦
-              (time, omega, inl (heard-stays id time (subst⁻¹ (MayStay may_hang) absent tt)))
+              (time, omega, inl (heard-stays id time (laws.absent_may_stay may_hang (run.state time) id absent)))
           | inr (inr same) ↦
               let found = moves-by id it left (suc time) later (omega only (is)) (same ∙ there) serves in
               (found.0, omega only (found.1), found.2)
@@ -636,45 +616,46 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
 
     -- The world killed it, and it shows what it did before.
     abbrev IsDead : Process → Type 0
-    IsDead p = (p.fate ≡ Fate.goes_on → ⊥) × (p.fate ≡ Fate.undefined → ⊥) × IsShown source (snapshot p)
+    IsDead p = (fate_of p ≡ Fate.goes_on → ⊥) × (fate_of p ≡ Fate.undefined → ⊥) × IsShown source (snapshot p)
 
     ongoing-shows : {p : Process} → Ongoing p → IsShown source (snapshot p)
     ongoing-shows {p} (now, reached, beside) =
         follows.is_explained reached.0 now reached.1 (snapshot p) (stands-of goes beside).looks
 
-    step-by : {p q : Process} {mover : Mover} → Ongoing p → Step p mover q → (test : Bool) → q.killed ≡ test
+    step-by : {p q : Process} {mover : Mover} → Ongoing p → Step p mover q → (test : Bool) → is_killed q ≡ test
         → Ongoing q ⊎ IsDead q
     step-by {mover = mover} (_, reached, beside) step false alive =
         let after = after-step goes mover reached beside step alive in
         inl (after.next, (reached.0 ++ after.labels, steps-append reached.1 after.steps), after.beside)
-    step-by {p} {q} (now, reached, beside) step true dead = elim (kills step) [
+    step-by {p} {q} (now, reached, beside) step true dead = elim (laws.kills step) [
       | inl same ↦ absurd (false≢true (sym (same ∙ (stands-of goes beside).is_alive) ∙ dead))
-      | inr (signal, is) ↦ inr (subst⁻¹ IsDead is
-          ((λ never. false≢true (sym (ap is_signalled never))), (λ never. false≢true (sym (ap is_signalled never))),
-            follows.is_explained reached.0 now reached.1 (snapshot (killed_by p signal))
-              (killed-looks {p = p} signal (was-going step) (stands-of goes beside).looks)))
+      | inr (_, is, same) ↦ inr
+          ((λ never. false≢true (sym (ap is_signalled (sym is ∙ never)))),
+            (λ never. false≢true (sym (ap is_signalled (sym is ∙ never)))),
+            follows.is_explained reached.0 now reached.1 (snapshot q)
+              (killed-looks {p = p} {q = q} (laws.was_going step) same (stands-of goes beside).looks))
     ]
 
     reaches : {now : Process} (n : ℕ) → Path n start now → Ongoing now ⊎ IsDead now
     reaches _ Path.here = inl (first, ([], ProcessSteps.stays), begins-beside begins)
     reaches {now = now} _ (Path.further path step) = elim (reaches _ path) [
-      | inl there ↦ step-by there step now.killed refl
-      | inr (gone, _, _) ↦ absurd (gone (was-going step))
+      | inl there ↦ step-by there step (is_killed now) refl
+      | inr (gone, _, _) ↦ absurd (gone (laws.was_going step))
     ]
 
 -- ## The theorems
 
-pub has-fair-run : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
-    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+pub has-fair-run : {abi : its.Abi} (host : Host (its.processor abi))
+    (first : Middle (its.processor abi)) (Shared : Middle (its.processor abi) → Process → Type 0)
     (start : Process)
     → HasFairRun host first Shared start
 has-fair-run host first Shared _ goes begins may_hang run fair unkilled =
-    let alive : (time : ℕ) → (run.state time).killed ≡ false = λ time. not-true _ (unkilled time) in
+    let alive : (time : ℕ) → is_killed (run.state time) ≡ false = λ time. not-true _ (unkilled time) in
     (middle-run host first Shared goes begins may_hang run fair alive, refl,
       λ time. (stands-at host first Shared goes begins may_hang run fair alive time).looks)
 
-pub followers-run : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
-    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+pub followers-run : {abi : its.Abi} (host : Host (its.processor abi))
+    (first : Middle (its.processor abi)) (Shared : Middle (its.processor abi) → Process → Type 0)
     (start : Process)
     → FollowersRun host first Shared start
 followers-run host first Shared start source may_hang follows goes begins =
