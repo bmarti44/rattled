@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Trial: on Linux the claim says what it said. `Old` is upstream's text of `Behind`, `Printing` and `Exits`.
+from Prim.Native.Nat use ℕ
+from Rattle.echo.specs use Behind, Exits, HasFailed, Printing, at_first, wrote
+from Rattle.std.specs.System.Io use Exchange, Writes, count_of
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
+from native.List use drop
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+same_write : (waiting : List ℕ) (before after : List Exchange)
+    → Writes 1 (asked_bytes waiting) before after ≡ Writes 1 waiting before after
+same_write _ _ _ = refl
+
+data Old (text : List ℕ) : (calls : List Exchange) (waiting : List ℕ) → Type 0 where
+  old_first : Old text [] text
+  old_wrote : (before after : List Exchange) (waiting : List ℕ)
+      → Old text before waiting
+      → (it : Writes 1 waiting before after) → Old text after (drop (count_of it.call) waiting)
+
+there : {text : List ℕ} (calls : List Exchange) (waiting : List ℕ)
+    → Old text calls waiting
+    → Behind text calls waiting
+there _ _ old_first = at_first
+there _ _ (old_wrote before after waiting earlier it) =
+    wrote before after waiting (there before waiting earlier) it
+
+back : {text : List ℕ} (calls : List Exchange) (waiting : List ℕ)
+    → Behind text calls waiting
+    → Old text calls waiting
+back _ _ at_first = old_first
+back _ _ (wrote before after waiting earlier it) =
+    old_wrote before after waiting (back before waiting earlier) it
+
+abbrev OldPrinting : (text : List ℕ) → List Exchange → Type 0
+OldPrinting text calls = (waiting : List ℕ) × Old text calls waiting
+
+abbrev OldExits : (text : List ℕ) (status : ℕ) → List Exchange → Type 0
+OldExits text status calls = ((status ≡ 0) × Old text calls []) ⊎ ((status ≡ 1) × HasFailed calls)
+
+printing_there : (text : List ℕ) (calls : List Exchange) → OldPrinting text calls → Printing text calls
+printing_there _ calls (waiting, it) = (waiting, there calls waiting it)
+
+printing_back : (text : List ℕ) (calls : List Exchange) → Printing text calls → OldPrinting text calls
+printing_back _ calls (waiting, it) = (waiting, back calls waiting it)
+
+exits_there : (text : List ℕ) (status : ℕ) (calls : List Exchange)
+    → OldExits text status calls
+    → Exits text status calls
+exits_there _ _ calls (inl (is, it)) = inl (is, there calls [] it)
+exits_there _ _ _ (inr it) = inr it
+
+exits_back : (text : List ℕ) (status : ℕ) (calls : List Exchange)
+    → Exits text status calls
+    → OldExits text status calls
+exits_back _ _ calls (inl (is, it)) = inl (is, back calls [] it)
+exits_back _ _ _ (inr it) = inr it
