@@ -79,7 +79,7 @@ mod _ {image : Image} where
   same-word : {a b x y : ℕ} → a ≡ b → HasWord image a x → HasWord image b y → x ≡ y
   same-word {y = y} same one other = one-word one (subst (λ at. HasWord image at y) (sym same) other)
 
-  differ : {A : Type 0} {a x y : ℕ} → eqb x y ≡ false → HasWord image a x → HasWord image a y → A
+  pub differ : {A : Type 0} {a x y : ℕ} → eqb x y ≡ false → HasWord image a x → HasWord image a y → A
   differ {x = x} {y = y} apart one other = absurd ((eqb-eq-false_iff x y).0 apart (one-word one other))
 
   -- ## The same call
@@ -131,7 +131,7 @@ mod _ {image : Image} where
     pub slot : s ≡ t
     pub after : v ≡ w
 
-  same-call : {base k l s t v w : ℕ} → Calls image base k s v → Calls image base l t w → IsSame k l s t v w
+  pub same-call : {base k l s t v w : ℕ} → Calls image base k s v → Calls image base l t w → IsSame k l s t v w
   same-call {base} {k} {l} one other =
       let same : k ≡ l = cond-split (ltb k l)
             (λ less. absurd (not-shorter one other ((ltb-eq-true_iff _ _).0 less)))

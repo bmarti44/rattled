@@ -9,29 +9,28 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
 from RattleLemmas.Proofs.Quantifiers use Contains-cons_cases
 from RattleLemmas.Quantifiers use Contains
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use cond
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
-from std.Option use none, none-ne-some, some, some-injective
+from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
--- `Laid address piece` is what is known of a piece where it lies.
-mod _ {Laid : (address : ℕ) → Piece → Type 0} where
+-- `Laid address piece` is what is known of a piece where it lies. `Kind` is `Piece`, or for the two pieces of threads their own.
+mod _ {Kind : Type 0} {Laid : (address : ℕ) → Kind → Type 0} where
   pub record Entry : Type 0 where
     pub address : ℕ
-    pub piece : Piece
+    pub piece : Kind
     pub laid : Laid address piece
 
-  abbrev pub pieces_of : List Entry → Pieces
+  abbrev pub pieces_of : List Entry → (address : ℕ) → Option Kind
   pieces_of [] _ = none
   pieces_of (first ∷ rest) a = cond (eqb first.address a) (some first.piece) (pieces_of rest a)
 
   -- What the map finds is there.
-  pub is-laid : (entries : List Entry) (a : ℕ) (piece : Piece) → pieces_of entries a ≡ some piece → Laid a piece
+  pub is-laid : (entries : List Entry) (a : ℕ) (piece : Kind) → pieces_of entries a ≡ some piece → Laid a piece
   is-laid [] a piece found = absurd (none-ne-some piece found)
   is-laid (first ∷ rest) a piece found = cond-split (eqb first.address a)
       (λ here.
@@ -44,7 +43,7 @@ mod _ {Laid : (address : ℕ) → Piece → Type 0} where
 
   -- The words tell the pieces apart.
   abbrev pub IsOne : Type 0
-  IsOne = (a : ℕ) (one other : Piece) → Laid a one → Laid a other → one ≡ other
+  IsOne = (a : ℕ) (one other : Kind) → Laid a one → Laid a other → one ≡ other
 
   -- What is listed is found.
   pub finds : IsOne → (entries : List Entry) (entry : Entry) → Contains entries entry

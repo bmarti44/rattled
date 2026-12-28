@@ -86,7 +86,7 @@ mod _ {image : Image} where
   tail-words (HasWords.then _ more) = more
 
   -- What follows a block's call: what gives the answer, and the restore.
-  after-word : {at : Placement} {end : ℕ} (answer : Answer)
+  pub after-word : {at : Placement} {end : ℕ} (answer : Answer)
       → AnswerLayout image at answer end (end + answer_size (some answer))
       → HasWords image (end + answer_size (some answer)) restore_words
       → HasWord image end (answer_word answer)
@@ -238,7 +238,7 @@ mod _ (image : Image) (bound : (address : ℕ) → Option Callee) (name_at : (sl
     panics : HasWord image a panic_word → a % 4 ≡ 0 → IsAt a (Piece.trap Status.panicked)
     overflows : HasWord image a overflow_word → a % 4 ≡ 0 → IsAt a (Piece.trap Status.overflowed)
 
-  shows : {a : ℕ} {piece : Piece} → IsAt a piece → Shows image name_at the_claim a piece
+  pub shows : {a : ℕ} {piece : Piece} → IsAt a piece → Shows image name_at the_claim a piece
   shows (IsAt.block it here) = shows-block it here
   shows (IsAt.row symbol form here) = shows-row symbol form here
   shows (IsAt.exits here) = shows-exit here

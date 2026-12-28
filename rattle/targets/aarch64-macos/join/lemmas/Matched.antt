@@ -13,11 +13,10 @@ from Rattle.arm64_macho_reads.specs.Image use HasSegments
 from Rattle.assembler.specs.Follows use HasCode, HasImage
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.link.specs.Memory use rights_of
-from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
 from Rattle.macos_hosted.specs.Lemmas.Start use none-if, opens, read-own
 from Rattle.macos_hosted.specs.Start use stack_start
-from Rattle.macos_join.specs.Lemmas.Backed use is-later, macos, table_page
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor, is-later, macos_by, table_page
 from Rattle.macos_join.specs.Lemmas.First use first-is-new, first_with
 from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, program_chip, room_start
 from Rattle.macos_join.specs.Lemmas.Runs use IsFresh
@@ -185,9 +184,9 @@ mod _ (own : MacosProgram) where
   abbrev pub room_first : Range
   room_first = range (stack_start p) (claimed_top list - stack_start p)
 
-  mod _ {abi : Abi program_chip} (symbol_for : Routine → Option Symbol) (pieces : Pieces) where
+  mod _ {abi : Abi program_chip} (symbol_for : Routine → Option Symbol) (kernel_for : KernelFor) where
     abbrev pub host_first : Host (processor_of program_chip abi)
-    host_first = first_host (macos pieces) abi mapped page symbol_for p.stack_limit.0 room_first
+    host_first = first_host (macos_by kernel_for) abi mapped page symbol_for p.stack_limit.0 room_first
 
     -- ## What the start's proof takes of the host
 

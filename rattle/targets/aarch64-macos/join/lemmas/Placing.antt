@@ -34,6 +34,10 @@ pub record HasFunctions (image : Image) (bound : (address : ℕ) → Option Call
   pub error : HasFunction image bound table 0 Own.error_address
   -- The claim calls this one.
   pub protect : HasFunction image bound table 9 Own.protect
+  -- A thread's start calls these two, and its end the third.
+  pub creates : HasFunction image bound table 18 Own.spawn
+  pub detaches : HasFunction image bound table 19 Own.detach
+  pub ends_one : HasFunction image bound table 20 Own.end_thread
 
 pub reaches-it : {image : Image} {bound : (address : ℕ) → Option Callee} {slot : ℕ} {own : Own} (at : Placement)
     → HasFunction image bound (table_at at) slot own

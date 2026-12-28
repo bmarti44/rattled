@@ -3,12 +3,15 @@
 
 -- **What macOS adds to a loaded program,** for the shared proof that the machine with threads takes it (`arm64_backed`).
 --
--- Its kernel is the runtime's pieces. Which piece is where follows from the program's code, and so from what the backend
--- gives. That is why `IsBacked` first comes with no pieces, and `on` gives it again for the program's own.
+-- Its kernel is the runtime's pieces, and for a program with threads two more (`macos_by`). Which piece is where follows from
+-- the program's code, and so from what the backend gives. That is why `IsBacked` first comes with no pieces, and `on` gives it
+-- again for the program's own.
 
 from MacosProcess.Process use page_bytes
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, System, comes_later
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
 from Rattle.macos_join.specs.Lemmas.Refusals use macos-ignores-trace
 from Rattle.macos_loaded.specs.Lemmas.Claimed use table_is_low
@@ -19,18 +22,29 @@ from RattleBehavior.Behavior use Source
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleMacos.SystemCalls use macos_calls
 from RattleTarget.Target use user_end
+from RattleThreads.Kernel use Kernel
 from std.Bool use true
 from std.Option use none
 from std.Path use ◌≡◌
 
+abbrev pub KernelFor : Type 1
+KernelFor = (abi : Abi arm64_program) → Kernel (processor_of arm64_program abi)
+
 -- The 16 bytes above `main`'s stack are part of the claim.
-abbrev pub macos : Pieces → System
-macos pieces = record {
+abbrev pub macos_by : KernelFor → System
+macos_by kernel_for = record {
   calls = macos_calls;
-  kernel = λ abi _. macos_kernel {abi = abi} pieces;
+  kernel = λ abi _. kernel_for abi;
   ignores_trace = macos-ignores-trace;
   above = 16;
 }
+
+-- The kernel of a program with one thread.
+abbrev pub alone : Pieces → KernelFor
+alone pieces abi = macos_kernel {abi = abi} pieces
+
+abbrev pub macos : Pieces → System
+macos pieces = macos_by (alone pieces)
 
 abbrev pub no_pieces : Pieces
 no_pieces = λ _. none
@@ -39,11 +53,11 @@ no_pieces = λ _. none
 abbrev pub table_page : Mapped → Range
 table_page mapped = range ((linked_of mapped).address (Symbols.Marker LocalsEnd)) page_bytes
 
--- Nothing that the backend gives depends on the pieces.
-abbrev pub on : (pieces : Pieces) {source : Source} {mapped : Mapped}
+-- Nothing that the backend gives depends on the kernel.
+abbrev pub on_by : (kernel_for : KernelFor) {source : Source} {mapped : Mapped}
     → IsBacked (macos no_pieces) source mapped
-    → IsBacked (macos pieces) source mapped
-on pieces it = record {
+    → IsBacked (macos_by kernel_for) source mapped
+on_by kernel_for it = record {
   interface = it.interface;
   cache = it.cache;
   image = it.image;
@@ -59,6 +73,11 @@ on pieces it = record {
   has_descriptors = it.has_descriptors;
   implements = it.implements;
 }
+
+abbrev pub on : (pieces : Pieces) {source : Source} {mapped : Mapped}
+    → IsBacked (macos no_pieces) source mapped
+    → IsBacked (macos pieces) source mapped
+on pieces it = on_by (alone pieces) it
 
 mod _ (own : MacosProgram) where
   -- What the claim adds lies below the copied arguments, so all of it comes later.
