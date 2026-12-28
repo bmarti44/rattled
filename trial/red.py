@@ -25,13 +25,15 @@ AXIOMS = [
     (HELD, "            && project.axioms.is_empty()\n", "\n"),
     (PARKED, "*axioms != held.axioms", "false"),
 ]
+CLEARS = (HELD, "        shape.axioms.clear();\n", "")
 GUARDS = {
     "no copy with a further thread": ("held", [(COPIES, "if now == expected {", "if now == expected || now.len() > expected.len() {")]),
     "each other thread sleeps where it slept": ("held", [(COPIES, "if place_of(*number)?.as_ref() != Some(place) {", "if false && place_of(*number)?.as_ref() != Some(place) {")]),
     "a step runs in the copy alone": ("held", [(HELD, '            crate::trial_mark("asked for");\n', "            (self.step)();\n")]),
     "the process that goes on doesn't grow": ("held", [(HELD, "        *lock(&LAST) = Some(stepped.clone());\n", "        std::mem::forget(vec![1u8; 1 << 20]);\n        *lock(&LAST) = Some(stepped.clone());\n")]),
     "axioms: neither side compares": ("held", AXIOMS),
-    "axioms: and the parent keeps the first project's": ("held", [*AXIOMS, (HELD, "        shape.axioms.clear();\n", "")]),
+    "axioms: the parent has none": ("held", [CLEARS]),
+    "axioms: the parent has one, and neither side compares": ("held", [*AXIOMS, CLEARS]),
     "the lower crates are the parent's": ("held", [(PARKED, "(sums(met.as_ref()) != sums(self.table.interfaces())).then_some", "false.then_some")]),
     "the folders' texts are the parent's": ("held", [(HELD, "            && self.project.hashed.is_as(&project.hashed)\n", "\n")]),
     "a report has its hash": ("facade", [(HELD, "if Sha256::digest(rest).0 != *hash {", "if Sha256::digest(rest).0 != *hash && false {")]),
@@ -76,8 +78,8 @@ def main():
         color, said = test(which)
         for path, text in before.items():
             path.write_text(text)
-        why = [it for it in said.splitlines() if "panicked" in it or "left:" in it or "right:" in it or "error" in it or it.startswith("round")]
-        print(f"-- without \"{name}\": {which} is {color}\n      " + "\n      ".join(why[-7:]), flush=True)
+        why = [it for it in said.splitlines() if "panicked" in it or "left:" in it or "right:" in it or "error" in it or it.startswith(("round", "== "))]
+        print(f"-- without \"{name}\": {which} is {color}\n      " + "\n      ".join(why[-9:]), flush=True)
         good &= color in ("red", "hangs")
     sys.exit(0 if good else "a guard can go and nothing notices")
 

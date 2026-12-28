@@ -154,7 +154,7 @@ const CASE: &str = "HELD_TEST_CASE";
 
 fn main() {
     let Ok(case) = std::env::var(CASE) else {
-        for case in ["the first alone", "a second", "a third", "a first that moves", "a folder", "many"] {
+        for case in ["the first alone", "a second", "a third", "a first that moves", "a folder", "an axiom below", "many"] {
             println!("== {case}");
             let own = std::env::current_exe().unwrap();
             assert!(Command::new(own).env(CASE, case).status().unwrap().success(), "{case}");
@@ -164,6 +164,11 @@ fn main() {
     match case.as_str() {
         "the first alone" => compare(checks(), 2),
         "a folder" => compare(checks_of_a_folder(), 2),
+        // What the host accepts for itself is no step's.
+        "an axiom below" => {
+            ACCEPTS_FOR_ITSELF.store(true, Ordering::Relaxed);
+            compare(checks(), 1);
+        }
         // As in the compiler.
         "a second" => std::thread::spawn(|| compare(checks(), 1)).join().unwrap(),
         "many" => {
@@ -265,6 +270,7 @@ static ALL: OnceLock<(Vec<Check>, Vec<Answer>, usize)> = OnceLock::new();
 /// How many steps were answered.
 static DONE: AtomicUsize = AtomicUsize::new(0);
 static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
+static ACCEPTS_FOR_ITSELF: AtomicBool = AtomicBool::new(false);
 static LIBRARY: Mutex<Option<Project>> = Mutex::new(None);
 /// Who has to go on once the first step was answered.
 static MOVES: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
@@ -278,6 +284,9 @@ fn begin(checks: Vec<Check>, rounds: usize) {
         assert_eq!(*is_accepted, is_expected, "{}: {said}", check.what);
     }
     let mut held = library(&Check { files: &[], ..checks[0].clone() });
+    if ACCEPTS_FOR_ITSELF.load(Ordering::Relaxed) {
+        held.accept_axiom(LEM);
+    }
     antt_facade::hold(&mut held);
     *LIBRARY.lock().unwrap() = Some(held);
     assert!(ALL.set((checks, fresh, rounds)).is_ok());
