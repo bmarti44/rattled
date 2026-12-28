@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no running thread asks for what only the start asks for.
 
 -- Remapping, and Linux's refusal of it.
 
@@ -22,7 +23,7 @@ from RattleThreads.Proofs.Steps.Invariant use
 from RattleThreads.Proofs.Steps.Moves use defined_of, same_calls_of, sync_of
 from RattleThreads.Proofs.Steps.Serving use
     Answers, Offers, answers_after_step, answers_with_mapping, performing, poised, still_excused
-from std.Bool use false, true, ◌||◌
+from std.Bool use false, false≢true, true, ◌||◌
 from std.Option use none, none-ne-some, some
 from std.Path use ap, refl, ◌≡◌
 
@@ -74,7 +75,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
         }))
         made.3 (continues start made.0 free.0 free.1 (omega free.2))
         (ap (λ it. in_range (whole_pages (range start it))) (omega only grows),
-          λ _ never. cc only never)
+          false≢true)
 
   pub follows_no_remap : {part : Range} {size : ℕ}
       → Offers given id core it (remaps part size)

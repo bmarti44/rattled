@@ -32,7 +32,8 @@ from RattleThreads.Buffers use
 from RattleThreads.Build use Build, Region, setting_of, slot_at, source_in
 from RattleThreads.Kernel use
     LentStack, Service, Transfer, claims_stack, ends_thread, in_lent, in_ranges, kernel_fills,
-    kernel_reads, kernel_writes, maps, remaps, request_for, sent_from, transfers
+    kernel_reads, kernel_writes, maps, prepares_process, reads_size, remaps, request_for, sent_from,
+    sets_up, transfers
 from RattleThreads.Machine use
     Process, Task, abandoned, absent, answered, asking, asleep, copying, entered, executing,
     holding, in_kernel, pages_from, ready, withdrawn, working
@@ -57,11 +58,13 @@ from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 
--- The call gives no pages.
+-- The call gives no pages, and isn't one that only the start makes.
 abbrev pub is_plain_answer : Service → (result : ℤ) → Bool
 is_plain_answer (maps _) (pos _) = false
 is_plain_answer (remaps _ _) (pos _) = false
 is_plain_answer (claims_stack _) _ = false
+is_plain_answer (sets_up _) _ = false
+is_plain_answer (reads_size _ _) _ = false
 is_plain_answer _ _ = true
 
 -- Here the main stack counts as loaded.
@@ -420,7 +423,7 @@ mod _ {processor : Processor} (given : Premises processor) where
       pub has_got : (address : ℕ)
           → pages_from service result address ≡ true
           → HasGot (local_of region spare (record now { touched = held })) address
-      pub is_no_claim : (probe : ℕ) → ¬ (service ≡ claims_stack probe)
+      pub is_past_start : ¬ (prepares_process service ≡ true)
 
     abbrev pub IsAsking : processor.Registers → Service → Type 0
     IsAsking registers service =
