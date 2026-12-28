@@ -353,6 +353,13 @@ esac
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
 
+    def test_no_code_of_a_branch_decides_what_is_published_or_checked(self):
+        workflows = CI.parents[1] / ".github/workflows"
+        publish = (workflows / "compiler.yml").read_text(encoding="utf-8").partition("\n  publish:\n")[2]
+        # The job `build` runs the commit's own code, so it could name another commit.
+        self.assertEqual({*re.findall(r"needs\.([\w-]+)\.", publish)}, {"commit"})
+        self.assertNotIn("actions/cache", (workflows / "check.yml").read_text(encoding="utf-8"))
+
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
         with tempfile.TemporaryDirectory() as folder:

@@ -44,9 +44,10 @@ env:
   START: ${{ inputs.start || (github.event_name == 'schedule' && 'source' || 'last compiler') }}
 
 jobs:
-  build:
+  # What is published goes by what this job says. It runs nothing of the commit that is built, which can be any.
+  commit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 10
     outputs:
       inputs: ${{ steps.inputs.outputs.hash }}
       commit: ${{ steps.inputs.outputs.commit }}
@@ -72,6 +73,24 @@ jobs:
           commit=$(git rev-parse HEAD)
           printf 'hash=%s\ncommit=%s\n' "$hash" "$commit" | tee -a "$GITHUB_OUTPUT"
 
+  build:
+    needs: commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Get the tools of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+
+      - name: Get the commit to build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.commit.outputs.commit }}
+          path: src
+
       - run: tools/ci/make-room 16
 
       - name: Give huge pages without being asked, which makes stage 1 faster
@@ -93,8 +112,8 @@ jobs:
       - name: Check and pack the compiler
         env:
           EXPECT: ${{ inputs.expect }}
-          INPUTS: ${{ steps.inputs.outputs.hash }}
-          COMMIT: ${{ steps.inputs.outputs.commit }}
+          INPUTS: ${{ needs.commit.outputs.inputs }}
+          COMMIT: ${{ needs.commit.outputs.commit }}
         run: |
           mkdir out
           cd src/rattle/build
@@ -129,9 +148,9 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    needs: build
+    needs: [commit, build]
     if: github.ref == 'refs/heads/main'
-    concurrency: publish-${{ needs.build.outputs.inputs }} # or two could upload one compiler at once
+    concurrency: publish-${{ needs.commit.outputs.inputs }} # or two could upload one compiler at once
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -153,8 +172,8 @@ jobs:
       - name: Publish it, if its commit is on main
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.build.outputs.commit }}
-          INPUTS: ${{ needs.build.outputs.inputs }}
+          COMMIT: ${{ needs.commit.outputs.commit }}
+          INPUTS: ${{ needs.commit.outputs.inputs }}
         run: |
           git merge-base --is-ancestor "$COMMIT" HEAD || { echo "$COMMIT isn't on main, so nothing is published."; exit 0; }
           gh release view toolchain > /dev/null 2>&1 ||
