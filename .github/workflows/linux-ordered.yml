@@ -1,0 +1,104 @@
+name: TRIAL Linux's ordered proofs alone
+on:
+  push:
+    branches: [trial/linux-ordered]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compiler:
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    permissions:
+      actions: read # to find what an earlier run built
+      contents: read
+    outputs:
+      name: ${{ steps.build.outputs.name }}
+      antt: ${{ steps.build.outputs.antt }}
+      has_antt: ${{ steps.build.outputs.has_antt }}
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get its compiler
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image=$(tools/ci/compiler-inputs image)
+          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
+          tools/ci/get-compiler . trial
+          [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
+          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A trial finds these by their names, which have a hash of the sources.
+      - name: Keep the compiler
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: rattle/build/rattle
+          retention-days: 7
+
+      - name: Keep what Cargo built for it
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.parts }}
+          path: rattle/build/kept
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Keep AnTT as an earlier run built it
+        if: ${{ steps.build.outputs.has_antt }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.antt }}
+          path: rattle/build/antt
+          retention-days: 7
+
+  arm64:
+    name: arm64 (${{ matrix.target }}) # or it would have all the targets in it
+    if: ${{ !inputs.targets }}
+    needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    timeout-minutes: 350
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 32
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compiler.outputs.name }}
+          path: rattle/build
+
+      # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
+      - name: Prove what differs with ordered loads
+        run: |
+          chmod +x rattle/build/rattle
+          tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=${{ matrix.target }} --define=loads=ordered \
+            //targets/${{ matrix.target }}:ordered_proofs
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: arm64-${{ matrix.target }} # not a part, since some of its targets are also in one, for x86-64
+          path: |
+            results-*.json
+            arm64.json
+            arm64-ordered.json
+            profile-*.gz
+
