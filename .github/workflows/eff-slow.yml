@@ -9,33 +9,18 @@ defaults:
   run:
     shell: bash
 jobs:
-  slow:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: modules, command: "python3 -I trial/modules.py core" }
-    name: ${{ matrix.name }}
+  count:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: tools/ci/make-room 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "rattle-*", run-id: "52234412724", github-token: "${{ github.token }}", path: rattle/build, merge-multiple: true }
-      - run: chmod +x rattle/build/rattle && sha256sum rattle/build/rattle
-      - if: matrix.name == 'modules'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y linux-tools-common "linux-tools-$(uname -r)" > /dev/null
-          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
-      - run: ${{ matrix.command }}
+        with: { name: slow-modules, run-id: "52242630308", github-token: "${{ github.token }}", path: got }
+      - run: mkdir raw && zstd -dq --long=30 got/needs.tar.zst -c | tar -x -C raw && ls raw | wc -l
       - run: cd antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt 2>&1 | tail -3
-      - run: python3 -I trial/needs.py
+      - run: time python3 trial/count.py
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: "slow-${{ matrix.name }}", path: out, if-no-files-found: ignore }
+        with: { name: count, path: out, if-no-files-found: ignore }
