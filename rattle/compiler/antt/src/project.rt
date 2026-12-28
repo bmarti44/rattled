@@ -448,6 +448,21 @@ impl Project {
         }
     }
 
+    /// Has the check fail if what it exports mentions anything of this library but these definitions. See
+    /// [`Error::held_back`].
+    pub fn hold_back<level l>(&mut self, library: &ItemPath, but: &[String])
+        logic l
+        ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
+        total_if { bounds-end }
+        panics_only_if { AnttMayPanic }
+    {
+        let mut names = facade::new_path();
+        for name in but {
+            facade::push_name(&mut names, name.as_str());
+        }
+        facade::hold_back(&mut self.raw, &raw_path(library), &names);
+    }
+
     /// Ignores each later call of [`Project::export`]. antt then needn't load the modules that it has cached.
     pub fn export_no_more<level l>(&mut self)
         logic l

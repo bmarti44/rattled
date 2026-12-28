@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
-// `specs/` binds is a plain word. A cache can be emptied.
+// `specs/` binds is a plain word. A cache can be emptied, and a library held back.
 
 //! Runs antt on a project.
 
@@ -17,7 +17,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Once;
 
+use antt_elab::artifact::Stated;
 use antt_elab::artifact::sha256;
+use antt_elab::carried::listed;
 use antt_elab::elab::Table;
 use antt_elab::interface::Taken;
 use antt_elab::interface::record;
@@ -248,6 +250,8 @@ fn run(
 
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
+
+    let held_back = std::mem::take(&mut project.held_back);
     drop(attempt.libraries);
     let roots = Vec::from_iter(modules.keys().chain(&project.whole));
     let Some(checked) = &mut held.0 else {
@@ -342,6 +346,14 @@ fn run(
 
     // What the interface doesn't need goes first, to leave room for it.
     let parts = std::mem::take(&mut checked.handed_back.parts);
+    for (module, part) in &parts {
+        let library = module.split('.').next().unwrap_or_default();
+        if let Some(but) = held_back.get(library)
+            && let Some(name) = held_back_in(part, but).map_err(fail)?
+        {
+            return Err(fail(format!("held back: {}", without_pieces(&name))));
+        }
+    }
     let (table, rest) = held.0.take().map(|it| (it.table, (it.globals, it.modules))).unzip();
     drop(FreedAside(rest));
     let table = FreedAside(table);
@@ -376,6 +388,23 @@ fn run(
 fn definition_count(libraries: &[Library]) -> usize {
     let modules = libraries.iter().flat_map(|it| it.generated().into_values());
     modules.map(|it| it.definitions.len()).sum()
+}
+
+/// Finds something in a part of an interface that belongs to none of these definitions, and gives its whole name.
+/// antt lists what belongs together under one key, the least of its names. That is a definition with what antt
+/// derives from it under its name, since no generated definition is mutual with another.
+fn held_back_in(part: &[u8], but: &BTreeSet<String>) -> Result<Option<String>, String> {
+    let header = Stated::parse(part)?;
+    let clusters = listed(&header, part)?;
+    // Then something needs the module itself.
+    if clusters.is_empty() {
+        return Ok(Some(header.module));
+    }
+    let is_let_through = |key: &str| {
+        let own = key.strip_prefix(&header.module).and_then(|it| it.strip_prefix('.'));
+        own.and_then(|it| it.split('.').next()).is_some_and(|it| but.contains(it))
+    };
+    Ok(clusters.into_iter().map(|it| it.0).find(|key| !is_let_through(key)))
 }
 
 /// Adds the parts of the interfaces that are passed on to those that antt wrote.

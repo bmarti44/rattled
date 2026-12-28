@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a library that is held back.
 
 //! Editing an opaque body changes no interface, and the last check refuses a mix of two builds.
 
@@ -8,9 +9,11 @@ use std::sync::atomic::Ordering;
 
 use antt_facade::Error;
 use antt_facade::Files;
+use antt_facade::Module;
 use antt_facade::NO_LOCATION;
 use antt_facade::Path;
 use antt_facade::Project;
+use antt_facade::Term;
 use antt_facade::records_length;
 
 /// Checks a library of one file, and exports it unless it is `Last`.
@@ -108,6 +111,50 @@ fn rejects_two_states_of_an_opaque_definition() {
 
     // Only the link refuses it: a step that exports assumes one build.
     step("C", &[&one, &alone], text).unwrap();
+}
+
+/// Of such a library, only what is let through may be in the interface, also through what an exported definition
+/// mentions.
+#[test]
+fn a_library_that_is_held_back_stays_out_of_the_interface() {
+    let over_kept = |text: &str, but: Option<&[&str]>| {
+        let mut nat = Path::default();
+        ["Prim", "Native", "Nat"].iter().for_each(|it| nat.push(it));
+        let mut module = Module::default();
+        for name in ["claimed", "other"] {
+            let natural = Term::global(nat.clone(), "ℕ");
+            module.define(name, natural, Term::number(0, 1), false, NO_LOCATION);
+        }
+
+        let (mut project, mut path) = (Project::default(), Path::default());
+        path.push("Kept");
+        project.add_module(&path, module);
+        if let Some(but) = but {
+            let mut names = Path::default();
+            but.iter().for_each(|it| names.push(it));
+            project.hold_back(&path, &names);
+        }
+        step_over("Over", project, &format!("from Kept use claimed\n{text}"))
+    };
+
+    // An opaque body isn't in the interface, so a proof may cite it.
+    over_kept("pub again : ℕ\nagain = claimed", Some(&[])).unwrap();
+    let in_a_type = "pub stated : claimed ≤ claimed → ℕ\nstated _ = 0";
+    let in_a_body = "abbrev pub meant : ℕ\nmeant = claimed";
+    let through_a_body = "abbrev pub meant : ℕ\nmeant = claimed\npub stated : meant ≤ meant → ℕ\nstated _ = 0";
+    for text in [in_a_type, in_a_body, through_a_body] {
+        over_kept(text, None).unwrap();
+        // antt now takes the library from the cache.
+        for but in [&[][..], &["other"], &["claim"]] {
+            let error = over_kept(text, Some(but)).unwrap_err();
+            assert_eq!(error.message(), "held back: Kept.claimed", "{error:?}");
+        }
+        over_kept(text, Some(&["claimed"])).unwrap();
+    }
+    let both = "from Kept use other\npub stated : claimed ≤ other → ℕ\nstated _ = 0";
+    let error = over_kept(both, Some(&["claimed"])).unwrap_err();
+    assert_eq!(error.message(), "held back: Kept.other", "{error:?}");
+    over_kept(both, Some(&["claimed", "other"])).unwrap();
 }
 
 /// Adds the interface from the middle of a file.
