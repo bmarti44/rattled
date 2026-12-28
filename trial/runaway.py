@@ -76,7 +76,9 @@ def bazel(*words):
 
 def command():
     built = bazel("build", "--noshow_progress", "//tests/programs/endless:all")
-    if built.returncode:
+    # A verdict for macOS refuses a program that starts a thread, and its theorem is there by then.
+    refused = [it for it in built.stderr.splitlines() if it.startswith("error:")]
+    if built.returncode and not (MAC and refused and all("starts a thread" in it for it in refused)):
         sys.exit(built.stderr[-4000:])
     root = bazel("info", "execution_root").stdout.strip()
     asked = bazel("aquery", "--output=jsonproto", "--include_param_files", 'mnemonic("RattleTheorem$", //tests/programs/endless:all)')

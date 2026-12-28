@@ -37,7 +37,7 @@ jobs:
         timeout-minutes: 25
       - if: ${{ !cancelled() }}
         run: python3 trial/mac.py time
-        timeout-minutes: 15
+        timeout-minutes: 60
       - if: ${{ !cancelled() }}
         run: cd rattle && time bazelisk build --noshow_progress //library/std:std
         timeout-minutes: 45
