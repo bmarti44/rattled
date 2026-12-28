@@ -1,0 +1,71 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The lines that goals' texts name.
+//!
+//! A text has a mark in place of a line, and whoever prints it puts the line in. So the text stays the same
+//! if an edit above only moves the function.
+
+use base::{ItemId, SourceFile, Span};
+
+/// It is on both sides of a mark. No text of a goal has this character otherwise.
+const SIDE: &str = "\u{1}";
+
+/// Stands for `, line N`.
+#[derive(Clone, Copy)]
+pub struct LineMark {
+    pub body: ItemId,
+    /// Its number in the body.
+    pub statement: u32,
+    /// The return at a body's end has the whole body as its place. Its line is the last expression's.
+    pub is_return: bool,
+}
+
+impl LineMark {
+    #[never_panics]
+    pub(crate) fn text(self) -> String {
+        let kind = if self.is_return { "return" } else { "statement" };
+        format!("{SIDE}{} {} {kind}{SIDE}", self.body.to_bits(), self.statement)
+    }
+
+    /// The first mark in a text, with what is before it and after it.
+    #[never_panics]
+    pub fn first_in(text: &str) -> Option<(&str, LineMark, &str)> {
+        let (before, rest) = text.split_once(SIDE)?;
+        let (inside, after) = rest.split_once(SIDE)?;
+        let (body, rest) = inside.split_once(" ")?;
+        let (statement, kind) = rest.split_once(" ")?;
+        let mark = LineMark {
+            body: ItemId::from_bits(body.parse::<u64>().ok()?),
+            statement: statement.parse::<u32>().ok()?,
+            is_return: kind == "return",
+        };
+        Some((before, mark, after))
+    }
+
+    /// `span` is the statement's. `lines` are as in [`crate::Written`].
+    #[never_panics]
+    pub fn line(self, file: &SourceFile, lines: &[usize], span: Span) -> usize {
+        let below = match file.find_snippet(0, span) {
+            Some(text) if self.is_return => lines_to_tail(text),
+            _ => 0,
+        };
+        line_in(file, lines, span, below)
+    }
+}
+
+/// The line `below` the one on which a span starts, or the author's if the file is an expansion.
+#[never_panics]
+pub(crate) fn line_in(file: &SourceFile, lines: &[usize], span: Span, below: usize) -> usize {
+    let own = file.line(0, span).saturating_add(below);
+    lines.get(own.saturating_sub(1)).copied().unwrap_or(own)
+}
+
+/// This finds where a body's last expression ends.
+#[never_panics]
+fn lines_to_tail(text: &str) -> usize {
+    match text.strip_suffix("}") {
+        Some(open) if open.starts_with("{") => open.trim_end().lines().count().saturating_sub(1),
+        _ => 0,
+    }
+}
