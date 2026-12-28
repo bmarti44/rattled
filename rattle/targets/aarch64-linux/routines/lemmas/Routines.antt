@@ -11,7 +11,7 @@ from Arm64.State use Registers
 from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
-from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named
+from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address, is_named, list_bits
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
     AreNamed, IsRequest, MeansHere, at-word, by-number, exits, gets-to-own, lets-others-run, means-there, sleeps-and-wakes,
     wait-means, wake-means, yield-means
@@ -27,27 +27,27 @@ from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
 from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
-from Rattle.linux_kernel.specs.Lemmas.Lists use same-list
+from Rattle.linux_kernel.specs.Lemmas.Lists use SameWords, asks-by-list, list-is-mapped, listed-is, same-list
 from Rattle.linux_kernel.specs.Lemmas.Passing use asks-with, holding, passed, same-arguments, serves-with
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Transfers use entry_of, transfer_asked
+from Rattle.linux_kernel.specs.Transfers use entry_of, find_listed, list_calls, options_from, transfer_asked
 from Rattle.linux_routines.specs.Lemmas.Futexes use IsExit, does_exit, does_wait, does_wake, still_exits, which_exit
 from Rattle.linux_routines.specs.Lemmas.Simple use passed_words, runs_system_call
 from Rattle.runtime_routines.specs.Lemmas.Asking use on_result
 from Rattle.runtime_routines.specs.Lemmas.Mapping use does_map
 from Rattle.runtime_routines.specs.Lemmas.Operands use
-    IsHeldAs, gives_word, has_whole_frame, held as held_by, holds_operands, same_six
+    AreHeld, IsHeldAs, gives_word, has_whole_frame, held as held_by, holds_operands, same_six
 from Rattle.runtime_routines.specs.Lemmas.Report use does_report
 from Rattle.runtime_routines.specs.Lemmas.Requests use CallsKernel, HasFrame, Returning, site_of
 from Rattle.runtime_routines.specs.Lemmas.Spawning use does_spawn
 from Rattle.runtime_routines.specs.Lemmas.Unmapping use does_remap, does_unmap
 from Rattle.runtime_routines.specs.Lemmas.Vectored use list_is_named, list_is_shared
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
-from RattleBufferLists.Listed use find_vectored
+from RattleBufferLists.Stored use bind_found
 from RattleDenotation.Operations use Builtin
-from RattleDenotation.Platform use SystemCall
+from RattleDenotation.Platform use Footprint, SystemCall
 from RattleFunction.Operations use IsRoutine
 from RattleFunction.Processor use Cpu, Routine
 from RattleInstances.Behavior use MayReach
@@ -55,9 +55,9 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any, bind
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use Value, int, ptr
-from RattleLinux.Proofs use call_of, call_table, vectored_row
+from RattleLinux.Proofs use Vectored, call_of, call_table, vectored_row
 from RattleLinux.SystemCalls use exit_group, linux_calls, meaning, report, same_name, start_process
-from RattleLinux.Vectored use at_cursor, vectored
+from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, vectored, vectored_footprint, with_flags
 from RattleMemory.Memory use Memory
 from RattleThreads.Build use Build, IsRegion, Region, setting_of, source_in
 from RattleThreads.Kernel use finds_transfer
@@ -68,7 +68,7 @@ from native.List use get_elem?, get_or, take
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some, some-injective
+from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from text.TextEquality use path_by_compare
 
@@ -84,7 +84,7 @@ neither true _ never = absurd (false≢true (sym never))
 
 data IsNamed : (name : String) → Type 0 where
   is_a_row : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → IsNamed r.name
-  is_a_list : (fills : Bool) → IsNamed (vectored_row (fills, at_cursor)).name
+  is_a_list : (it : Vectored) → IsNamed (vectored_row it).name
   is_the_report : IsNamed "report"
   is_the_exit : IsNamed "exit_group"
 
@@ -101,14 +101,14 @@ mod _ (name : String) where
         | inr later ↦ let (n, r, found, same) = which-row rest later in (suc n, r, found, same)
       ]
 
-  which-list-call : any (λ (it : ListRow). same_name it.0.name name) list_rows ≡ true → IsNamed name
-  which-list-call is =
-      elim (one-true (same_name "readv" name) (same_name "writev" name || false) is) [
-        | inl reads ↦ subst IsNamed (is-it "readv" reads) (IsNamed.is_a_list true)
-        | inr later ↦ elim (one-true (same_name "writev" name) false later) [
-          | inl writes ↦ subst IsNamed (is-it "writev" writes) (IsNamed.is_a_list false)
-          | inr never ↦ absurd (false≢true never)
-        ]
+  which-list-call : (calls : List Vectored) → any (λ (it : Vectored). same_name (vectored_row it).name name) calls ≡ true
+      → IsNamed name
+  which-list-call [] never = absurd (false≢true never)
+  which-list-call (first ∷ rest) is =
+      elim (one-true (same_name (vectored_row first).name name)
+        (any (λ (it : Vectored). same_name (vectored_row it).name name) rest) is) [
+        | inl here ↦ subst IsNamed (is-it (vectored_row first).name here) (IsNamed.is_a_list first)
+        | inr later ↦ which-list-call rest later
       ]
 
   which-name : is_named name ≡ true → IsNamed name
@@ -129,7 +129,7 @@ mod _ (name : String) where
               let (n, r, found, same) = which-row rows row in
               subst IsNamed same (IsNamed.is_a_row n r found)
         ]
-        | inr list ↦ which-list-call list
+        | inr list ↦ which-list-call list_calls list
       ]
 
 abbrev is_another : Row → Bool
@@ -146,10 +146,14 @@ means-row n r found =
     (λ i. cond (no_report i) (some report) (cond (no_start i) (some start_process) (bind (entry_of r) meaning)))
     ∙ (known n r found).has_meaning
 
-means-list : (fills : Bool) → linux_calls (vectored_row (fills, at_cursor)).name ≡ some (vectored fills at_cursor)
+means-list : (it : Vectored) → linux_calls (vectored_row it).name ≡ some (vectored it.0 it.1)
 unfolding call_table
-means-list true = refl
-means-list false = refl
+means-list (true, at_cursor) = refl
+means-list (false, at_cursor) = refl
+means-list (true, at_offset) = refl
+means-list (false, at_offset) = refl
+means-list (true, with_flags) = refl
+means-list (false, with_flags) = refl
 
 means-report : linux_calls "report" ≡ some report
 means-report = refl
@@ -260,54 +264,102 @@ mod _ {interface : Interface} {linked : Linked}
 
   -- ## A call with a list of buffers
 
-  -- The words of its request, which the routine passes as they came but for the descriptor's upper half.
-  abbrev ListWords : (fills : Bool) → List ℕ
-  ListWords fills = (vectored_row (fills, at_cursor)).number ∷ passed_words 1 first
+  -- MIR takes the operands after the count only if they are integers, and then the registers have them.
+  held-options : {a b c : Value} (fills : Bool) (position : Position) (rest : List Value) (options : List ℕ)
+      → AreHeld (a ∷ b ∷ c ∷ rest) known.memory held
+      → options_in fills position rest ≡ some options
+      → options_from position held ≡ rest
+  held-options _ at_cursor [] _ _ _ = refl
+  held-options _ at_offset [ int u64 (pos offset) ] _ holds _ = λ i.
+      [ int u64 (pos (holds 3 (int u64 (pos offset)) omega refl i)) ]
+  held-options _ with_flags [ int u64 (pos offset), int u64 (pos zero), int u32 (pos flags) ] _ holds _ = λ i. [
+        int u64 (pos (holds 3 (int u64 (pos offset)) omega refl i)), int u64 (pos (holds 4 (int u64 (pos 0)) omega refl i)),
+        int u32 (pos (holds 5 (int u32 (pos flags)) omega refl i))
+      ]
+  held-options _ _ _ options _ never = absurd (none-ne-some options never)
 
-  mod _ (fills : Bool) {number asked : ℕ} (s : Registers) (names : AreNamed (number ∷ passed_words 1 first) asked s) where
-    same-words : find_vectored (fills, at_cursor) (argument s) ≡ find_vectored (fills, at_cursor) held
-    same-words =
-        let descriptor : argument s 0 ≡ held 0 % 2 ^ 32 = at-word 1 names in
-        same-list fills (argument s) held (omega only descriptor) (at-word 2 names) (at-word 3 names)
+  takes-options : (it : Vectored) (operands : List Value) (list : Bytes) (footprint : Footprint)
+      → AreHeld operands known.memory held
+      → vectored_footprint it.0 it.1 list operands ≡ some footprint
+      → (options : List ℕ) × (options_in it.0 it.1 (options_from it.1 held) ≡ some options)
+  takes-options it (int u32 (pos _) ∷ ptr _ ∷ int u64 (pos _) ∷ rest) _ _ holds found =
+      let (options, are_options, _) = bind_found (options_in it.0 it.1 rest) _ found in
+      (options, ap (options_in it.0 it.1) (held-options it.0 it.1 rest options holds are_options) ∙ are_options)
+  takes-options _ _ _ footprint _ never = absurd (none-ne-some footprint never)
 
-  list-means : (fills : Bool)
-      → MeansHere (ListWords fills) (finds_transfer (find_vectored (fills, at_cursor) held))
-  list-means true image s asked names =
-      by-number {image = image} s asked 19 (at-word 0 names)
-        (ap (λ find. some (finds_transfer find)) (same-words true s names))
-  list-means false image s asked names =
-      by-number {image = image} s asked 20 (at-word 0 names)
-        (ap (λ find. some (finds_transfer find)) (same-words false s names))
+  -- The words of its request, which the routine passes as they came but for the upper halves of the descriptor and the flags.
+  abbrev ListWords : Vectored → List ℕ
+  ListWords it = (vectored_row it).number ∷ passed_words (list_bits it) first
 
-  list-is-mapped : (fills : Bool) → is_among (vectored_row (fills, at_cursor)).number mapped ≡ true
-  unfolding Rattle.runtime.specs.Kernel.same
-  list-is-mapped true = refl
-  list-is-mapped false = refl
+  same-words : (it : Vectored) (s : Registers) {asked : ℕ} → AreNamed (ListWords it) asked s → SameWords (argument s) held
+  same-words (_, at_cursor) s names =
+      let descriptor : argument s 0 ≡ held 0 % 2 ^ 32 = at-word 1 names in
+      let last : argument s 5 ≡ held 5 = at-word 6 names in
+      record {
+        descriptor = omega only descriptor;
+        address = at-word 2 names;
+        count = at-word 3 names;
+        offset = at-word 4 names;
+        upper = at-word 5 names;
+        flags = ap (λ word. word % 2 ^ 32) last;
+      }
+  same-words (_, at_offset) s names =
+      let descriptor : argument s 0 ≡ held 0 % 2 ^ 32 = at-word 1 names in
+      let last : argument s 5 ≡ held 5 = at-word 6 names in
+      record {
+        descriptor = omega only descriptor;
+        address = at-word 2 names;
+        count = at-word 3 names;
+        offset = at-word 4 names;
+        upper = at-word 5 names;
+        flags = ap (λ word. word % 2 ^ 32) last;
+      }
+  same-words (_, with_flags) s names =
+      let descriptor : argument s 0 ≡ held 0 % 2 ^ 32 = at-word 1 names in
+      let last : argument s 5 ≡ held 5 % 2 ^ 32 = at-word 6 names in
+      record {
+        descriptor = omega only descriptor;
+        address = at-word 2 names;
+        count = at-word 3 names;
+        offset = at-word 4 names;
+        upper = at-word 5 names;
+        flags = omega only last;
+      }
 
-  does-list : (fills : Bool) (operands values : List Value)
-      → let name = (vectored_row (fills, at_cursor)).name in
+  list-means : (it : Vectored) {options : List ℕ}
+      → options_in it.0 it.1 (options_from it.1 held) ≡ some options
+      → MeansHere (ListWords it) (finds_transfer (find_listed it held))
+  list-means it is image s asked names =
+      let same = same-words it s names in
+      by-number {image = image} s asked (vectored_row it).number (at-word 0 names)
+        (asks-by-list image it s (ap (options_in it.0 it.1) (same-options it.1 (argument s) held same) ∙ is)
+          ∙ ap (λ find. some (finds_transfer find)) (same-list it (argument s) held same))
+
+  does-list : (it : Vectored) (operands values : List Value)
+      → let name = (vectored_row it).name in
         built.routines.has_call name ≡ true
         → (operands ≡ values) ⊎ (take 6 operands ≡ values)
         → IsCalledAs (Routine.system_call name) values
-        → DoesCall build region known (Routine.system_call name) values start name operands (vectored fills at_cursor)
-  does-list fills operands values has passes called =
-      let name = (vectored_row (fills, at_cursor)).name in
+        → DoesCall build region known (Routine.system_call name) values start name operands (vectored it.0 it.1)
+  does-list it operands values has passes called =
+      let name = (vectored_row it).name in
       let holds =
         holds_operands (supplied_by built) region known start is_region name operands values
           (same_six operands values passes) called in
       let runs =
-        runs-call name (vectored_row (fills, at_cursor)).number 1 (list-is-mapped fills) (built.routines.list_calls fills has)
+        runs-call name (vectored_row it).number (list_bits it) (list-is-mapped it) (built.routines.list_calls it has)
           (has_whole_frame (supplied_by built) region known start is_region name values called) called in
       (λ _ never. cc only never,
-        λ header _ _. (list_is_shared (Described known) known.memory held fills at_cursor operands holds,
+        λ header _ _. (list_is_shared (Described known) known.memory held it.0 it.1 operands holds,
           λ list footprint stored found.
             let named = λ (bytes : ℕ → ℕ).
-              list_is_named (Described known) known.memory held fills at_cursor operands list footprint holds found bytes in
+              list_is_named (Described known) known.memory held it.0 it.1 operands list footprint holds found bytes in
             let (shared, _, _) = named start.bytes stored in
+            let (_, takes) = takes-options it operands list footprint holds found in
             inr (refl, shared.0, shared.1, none, λ _ never. absurd (false≢true never), [], λ _. 0,
-              λ _ never. absurd (false≢true never), find_vectored (fills, at_cursor) held,
-              λ bytes _ _ there _. (named bytes there).2,
-              begins_with _ runs (means-there built.pieces (list-means fills))
+              λ _ never. absurd (false≢true never), find_listed it held,
+              λ bytes _ _ there _. (λ i. listed-is it held takes i bytes) ∙ (named bytes there).2,
+              begins_with _ runs (means-there built.pieces (list-means it takes))
                 λ _ waiting. (λ _ never. absurd (false≢true never), tt,
                   λ result may.
                     on_result arm64_follows build (supplied_by built).kernel result _ waiting λ word pc s.
@@ -326,11 +378,11 @@ mod _ {interface : Interface} {linked : Linked}
       subst (DoesCall build region known (Routine.system_call r.name) values start r.name operands)
         (some-injective _ _ (sym (means-row n r found) ∙ is_call))
         (does-row n r found operands values has passes called)
-  does-call operands values (IsNamed.is_a_list fills) has is_call passes called =
-      let name = (vectored_row (fills, at_cursor)).name in
+  does-call operands values (IsNamed.is_a_list it) has is_call passes called =
+      let name = (vectored_row it).name in
       subst (DoesCall build region known (Routine.system_call name) values start name operands)
-        (some-injective _ _ (sym (means-list fills) ∙ is_call))
-        (does-list fills operands values has passes called)
+        (some-injective _ _ (sym (means-list it) ∙ is_call))
+        (does-list it operands values has passes called)
   does-call operands values IsNamed.is_the_report has is_call passes called =
       subst (DoesCall build region known (Routine.system_call "report") values start "report" operands)
         (some-injective _ _ (sym means-report ∙ is_call))

@@ -3,56 +3,174 @@
 
 -- Which calls have a list of buffers, by x86-64 Linux's number.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
-from Rattle.linux_kernel.specs.Transfers use list_for
-from RattleBufferLists.Listed use find_vectored, listed, may_be_listed
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.linux_kernel.specs.Kernel use service_of_call
+from Rattle.linux_kernel.specs.Map use is_among, mapped
+from Rattle.linux_kernel.specs.Services use argument, report_service
+from Rattle.linux_kernel.specs.Transfers use find_listed, has_row, list_for, options_from, transfer_asked
+from Rattle.runtime.specs.Kernel use same
+from RattleBufferLists.Listed use Extras, extras_if, extras_of, find_list, find_vectored, listed, may_be_listed, reports
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use all, only_if
-from RattleLinux.Proofs use Vectored
-from RattleLinux.Vectored use at_cursor
-from RattleThreads.Kernel use Transfer
-from native.Bool use eqb, eqb-eq-true_iff, leb
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use int
+from RattleLinux.Proofs use Vectored, vectored_row
+from RattleLinux.Vectored use Position, at_cursor, at_offset, is_reserved, options_in, with_flags
+from RattleThreads.Kernel use Service, Transfer, finds_transfer
+from native.Bool use eqb, eqb-eq-true_iff, leb, ltb
 from native.List use length
-from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use [], map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use fun_ext, refl, sym, ◌≡◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
 
--- **`readv` and `writev`, and no other.**
-pub which-list : (wanted : ℕ) {it : Vectored} → list_for wanted ≡ some it
-    → ((wanted ≡ 19) × (it ≡ (true, at_cursor))) ⊎ ((wanted ≡ 20) × (it ≡ (false, at_cursor)))
-which-list wanted {it} = go (eqb 19 wanted) (eqb 20 wanted) refl refl
+-- **A number that has a list is that of one of the six.**
+pub which-list : (wanted : ℕ) {it : Vectored} → list_for wanted ≡ some it → wanted ≡ (vectored_row it).number
+which-list wanted {it} = go _ _ _ _ _ _ refl refl refl refl refl refl
   where
-    go : (is_read is_write : Bool) → eqb 19 wanted ≡ is_read → eqb 20 wanted ≡ is_write
-        → cond is_read (some (true, at_cursor)) (cond is_write (some (false, at_cursor)) none) ≡ some it
-        → ((wanted ≡ 19) × (it ≡ (true, at_cursor))) ⊎ ((wanted ≡ 20) × (it ≡ (false, at_cursor)))
-    go true _ is _ same = inl (sym ((eqb-eq-true_iff 19 wanted).0 is), sym (some-injective _ _ same))
-    go false true _ is same = inr (sym ((eqb-eq-true_iff 20 wanted).0 is), sym (some-injective _ _ same))
-    go false false _ _ never = absurd (none-ne-some it never)
+    its : (call : Vectored) → eqb (vectored_row call).number wanted ≡ true → some call ≡ some it
+        → wanted ≡ (vectored_row it).number
+    its call is same =
+        sym ((eqb-eq-true_iff _ _).0 is) ∙ ap (λ (own : Vectored). (vectored_row own).number) (some-injective _ _ same)
+    go : (a b c d e f : Bool)
+        → eqb 19 wanted ≡ a → eqb 20 wanted ≡ b → eqb 295 wanted ≡ c → eqb 296 wanted ≡ d → eqb 327 wanted ≡ e
+        → eqb 328 wanted ≡ f
+        → cond a (some (true, at_cursor)) (
+          cond b (some (false, at_cursor)) (
+          cond c (some (true, at_offset)) (
+          cond d (some (false, at_offset)) (
+          cond e (some (true, with_flags)) (
+          cond f (some (false, with_flags)) none))))) ≡ some it
+        → wanted ≡ (vectored_row it).number
+    go true _ _ _ _ _ is _ _ _ _ _ = its (true, at_cursor) is
+    go false true _ _ _ _ _ is _ _ _ _ = its (false, at_cursor) is
+    go false false true _ _ _ _ _ is _ _ _ = its (true, at_offset) is
+    go false false false true _ _ _ _ _ is _ _ = its (false, at_offset) is
+    go false false false false true _ _ _ _ _ is _ = its (true, with_flags) is
+    go false false false false false true _ _ _ _ _ is = its (false, with_flags) is
+    go false false false false false false _ _ _ _ _ _ = λ never. absurd (none-ne-some it never)
+
+-- The runtime has words for each.
+pub list-is-mapped : (it : Vectored) → is_among (vectored_row it).number mapped ≡ true
+unfolding same
+list-is-mapped (true, at_cursor) = refl
+list-is-mapped (false, at_cursor) = refl
+list-is-mapped (true, at_offset) = refl
+list-is-mapped (false, at_offset) = refl
+list-is-mapped (true, with_flags) = refl
+list-is-mapped (false, with_flags) = refl
+
+-- ## The options
+
+-- What MIR's rule says if it takes them: the upper half is 0, there is no other flag, and it isn't a panic's message.
+pub flags-in : (fills : Bool) (offset upper flags : ℕ) {options : List ℕ}
+    → options_in fills with_flags [ int u64 (pos offset), int u64 (pos upper), int u32 (pos flags) ] ≡ some options
+    → (options ≡ [ offset, 0, flags ]) × (is_reserved fills offset flags ≡ false)
+flags-in _ _ (suc _) _ {options} never = absurd (none-ne-some options never)
+flags-in fills offset zero flags {options} is =
+    let (keeps, same) = only_if_found (ltb flags 0x200 && not (is_reserved fills offset flags)) _ is in
+    (sym same, not-so (is_reserved fills offset flags) ((and-eq-true_iff _ _).0 keeps).1)
+  where
+    not-so : (test : Bool) → not test ≡ true → test ≡ false
+    not-so false _ = refl
+    not-so true never = absurd (false≢true never)
+
+-- A call with nothing but its list and its options.
+abbrev pub only_a_list : (name : String) (options : List ℕ) → Extras
+only_a_list name options =
+    record { name = name; options = options; hidden = 0; header = []; sent = []; filled = [] }
+
+-- **So a call whose options MIR takes is no panic's message, and shows just them.**
+pub extras-are : (it : Vectored) (word : ℕ → ℕ) {options : List ℕ}
+    → options_in it.0 it.1 (options_from it.1 word) ≡ some options
+    → extras_of it word ≡ only_a_list (vectored_row it).name options
+extras-are (true, at_cursor) _ is = ap (only_a_list "readv") (some-injective _ _ is)
+extras-are (false, at_cursor) _ is = ap (only_a_list "writev") (some-injective _ _ is)
+extras-are (true, at_offset) _ is = ap (only_a_list "preadv") (some-injective _ _ is)
+extras-are (false, at_offset) _ is = ap (only_a_list "pwritev") (some-injective _ _ is)
+extras-are (true, with_flags) word is =
+    ap (only_a_list "preadv2") (sym (flags-in true (word 3) (word 4) (word 5 % 2 ^ 32) is).0)
+extras-are (false, with_flags) word is =
+    let (same, not_reserved) = flags-in false (word 3) (word 4) (word 5 % 2 ^ 32) is in
+    let no_report : reports (false, with_flags) word ≡ false = grind_qf only not_reserved in
+    ap (extras_if (false, with_flags) word) no_report ∙ ap (only_a_list "pwritev2") (sym same)
 
 -- ## The words of such a call
 
--- `find_vectored`, by the four things that it takes from the words. The descriptor counts by its lower half.
-abbrev found_by : (fills : Bool) (bytes : ℕ → ℕ) (descriptor address count : ℕ) → Option Transfer
-found_by fills bytes descriptor address count =
+-- `find_listed`, by what it takes from the words. The descriptor and the flags count by their lower halves.
+abbrev found_by : Vectored → (bytes : ℕ → ℕ) (descriptor address count : ℕ) → Option (List ℕ) → Option Transfer
+found_by it bytes descriptor address count own_options =
     let list = range address (16 * count) in
     let buffers = listed bytes count address in
     let loaded = cond (eqb (16 * count) 0) [] [ list ] in
-    only_if (leb count 1024 && all (may_be_listed fills list) buffers) (record {
-      name = cond fills "readv" "writev";
-      arguments = descriptor ∷ count ∷ map (λ (it : Range). it.size) buffers;
-      sent = loaded ++ (cond fills [] buffers ++ []);
-      unshown = length loaded;
-      filled = cond fills (buffers ++ []) [];
-      lent = none;
-    })
+    elim own_options as (λ _. Option Transfer) [
+      | some options ↦ only_if (leb count 1024 && all (may_be_listed it.0 list) buffers) (record {
+          name = (vectored_row it).name;
+          arguments = descriptor ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
+          sent = loaded ++ (cond it.0 [] buffers ++ []);
+          unshown = length loaded;
+          filled = cond it.0 (buffers ++ []) [];
+          lent = none;
+        })
+      | none ↦ none
+    ]
 
--- So the routine may clear the descriptor's upper half.
-pub same-list : (fills : Bool) (word other : ℕ → ℕ)
-    → word 0 % 2 ^ 32 ≡ other 0 % 2 ^ 32
-    → word 1 ≡ other 1
-    → word 2 ≡ other 2
-    → find_vectored (fills, at_cursor) word ≡ find_vectored (fills, at_cursor) other
-same-list true _ _ descriptor address count = fun_ext λ bytes i. found_by true bytes (descriptor i) (address i) (count i)
-same-list false _ _ descriptor address count = fun_ext λ bytes i. found_by false bytes (descriptor i) (address i) (count i)
+as-found : (it : Vectored) (word bytes : ℕ → ℕ)
+    → find_listed it word bytes
+      ≡ found_by it bytes (word 0 % 2 ^ 32) (word 1) (word 2) (options_in it.0 it.1 (options_from it.1 word))
+as-found it word bytes = go (options_in it.0 it.1 (options_from it.1 word)) refl
+  where
+    go : (own : Option (List ℕ)) → options_in it.0 it.1 (options_from it.1 word) ≡ own
+        → elim own as (λ _. Option Transfer) [ some _ ↦ find_vectored it word bytes | none ↦ none ]
+          ≡ found_by it bytes (word 0 % 2 ^ 32) (word 1) (word 2) own
+    go none _ = refl
+    go (some _) is = ap (λ (extras : Extras). find_list it.0 extras word bytes) (extras-are it word is)
+
+pub listed-is : (it : Vectored) (word : ℕ → ℕ) {options : List ℕ}
+    → options_in it.0 it.1 (options_from it.1 word) ≡ some options
+    → find_listed it word ≡ find_vectored it word
+listed-is it word is = fun_ext λ bytes.
+    ap (λ own. elim own as (λ _. Option Transfer) [ some _ ↦ find_vectored it word bytes | none ↦ none ]) is
+
+-- A request with such options is for what the list says, also where its number is a panic's message's.
+pub asks-by-list : (image : Image) (it : Vectored) (s : Registers) {options : List ℕ}
+    → options_in it.0 it.1 (options_from it.1 (argument s)) ≡ some options
+    → service_of_call image (vectored_row it).number s ≡ some (finds_transfer (find_listed it (argument s)))
+asks-by-list _ (true, at_cursor) _ _ = refl
+asks-by-list _ (false, at_cursor) _ _ = refl
+asks-by-list _ (true, at_offset) _ _ = refl
+asks-by-list _ (false, at_offset) _ _ = refl
+asks-by-list _ (true, with_flags) _ _ = refl
+asks-by-list _ (false, with_flags) s is =
+    ap (λ test. elim (cond test (some (report_service s)) none) as (λ _. Option Service) [
+      | some service ↦ service
+      | none ↦ only_if (has_row 328) (finds_transfer (transfer_asked 328 s))
+    ]) (flags-in false (argument s 3) (argument s 4) (argument s 5 % 2 ^ 32) is).1
+
+-- Which words count.
+pub record SameWords (word other : ℕ → ℕ) : Type 0 where
+  pub descriptor : word 0 % 2 ^ 32 ≡ other 0 % 2 ^ 32
+  pub address : word 1 ≡ other 1
+  pub count : word 2 ≡ other 2
+  pub offset : word 3 ≡ other 3
+  pub upper : word 4 ≡ other 4
+  pub flags : word 5 % 2 ^ 32 ≡ other 5 % 2 ^ 32
+
+pub same-options : (position : Position) (word other : ℕ → ℕ) → SameWords word other
+    → options_from position word ≡ options_from position other
+same-options at_cursor _ _ _ = refl
+same-options at_offset _ _ same = λ i. [ int u64 (pos (same.offset i)) ]
+same-options with_flags _ _ same = λ i.
+    [ int u64 (pos (same.offset i)), int u64 (pos (same.upper i)), int u32 (pos (same.flags i)) ]
+
+-- So the routine may clear the upper halves of the descriptor and of the flags.
+pub same-list : (it : Vectored) (word other : ℕ → ℕ) → SameWords word other → find_listed it word ≡ find_listed it other
+same-list it word other same = fun_ext λ bytes.
+    as-found it word bytes
+    ∙ (λ i. found_by it bytes (same.descriptor i) (same.address i) (same.count i)
+        (options_in it.0 it.1 (same-options it.1 word other same i)))
+    ∙ sym (as-found it other bytes)
