@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Two threads, of which one asks and the other answers. While the first one waits, the second may copy the process
-//! ([`Desk::copy`]), if the process has no other thread but those that its host has named.
+//! ([`Desk::copy`]), if the process has no other thread, or only its first one, asleep where it always was.
 //!
 //! A copy has only the thread that made it. A lock that another thread held stays held there forever, also one of the allocator
 //! or of std. So the thread that asks does its last allocation and gives back its last lock before it says that there is a question.
 //! From then on it does nothing but look at a flag and sleep.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -23,16 +23,17 @@ pub struct Desk<Q, A> {
     is_asked: AtomicBool,
     is_answered: AtomicBool,
     is_closed: AtomicBool,
-    asleep: usize,
+    first: Option<String>,
+    /// The system's number of the thread that asked last.
+    asker_number: AtomicU32,
 }
 
 /// How long a copy waits for threads that are about to end.
 const A_WHILE: Duration = Duration::from_secs(2);
 
 impl<Q, A> Desk<Q, A> {
-    /// `asleep`: how many other threads the process always has. The caller promises of each that it only waits for one of the two
-    /// to end, or that it shares no lock with what a copy does, the allocator's among them.
-    pub fn new(asleep: usize) -> Desk<Q, A> {
+    /// `first`: where the process's first thread sleeps ([`where_the_first_thread_sleeps`]), if that is neither of the two.
+    pub fn new(first: Option<String>) -> Desk<Q, A> {
         Desk {
             question: Mutex::new(None),
             answer: Mutex::new(None),
@@ -41,7 +42,8 @@ impl<Q, A> Desk<Q, A> {
             is_asked: AtomicBool::new(false),
             is_answered: AtomicBool::new(false),
             is_closed: AtomicBool::new(false),
-            asleep,
+            first,
+            asker_number: AtomicU32::new(0),
         }
     }
 
@@ -52,6 +54,8 @@ impl<Q, A> Desk<Q, A> {
     /// The question, if the other thread has closed the desk.
     pub fn ask(&self, question: Q) -> Result<A, Option<Q>> {
         *lock(&self.asker) = Some(std::thread::current());
+        #[cfg(target_os = "linux")]
+        self.asker_number.store(own_thread(), Ordering::SeqCst);
         *lock(&self.question) = Some(question);
         // (a handle of its own, so that nothing is given back between the flag and the sleep)
         let answerer = self.answerer.wait().clone();
@@ -106,7 +110,7 @@ impl<Q, A> Desk<Q, A> {
     ///
     /// # Errors
     ///
-    /// If this isn't the thread that answers, if nobody waits, if there is a thread that nobody has named, or if the system makes no copy.
+    /// If this isn't the thread that answers, if nobody waits, if there is another thread, if the first one isn't asleep at its place, or if the system makes no copy.
     #[cfg(target_os = "linux")]
     pub fn copy(&self) -> std::io::Result<Option<u32>> {
         let is_mine = self.answerer.get().map(Thread::id) == Some(std::thread::current().id());
@@ -115,38 +119,117 @@ impl<Q, A> Desk<Q, A> {
                 "nobody waits for this thread's answer",
             ));
         }
-        let began = Instant::now();
-        loop {
-            let (now, expected) = (threads()?, self.asleep + 2);
-            if now == expected {
-                break;
-            }
-            if began.elapsed() > A_WHILE {
-                let why = format!("the process has {now} threads, and not {expected}");
-                return Err(std::io::Error::other(why));
-            }
-            std::thread::sleep(Duration::from_micros(200));
-        }
-        // SAFETY: the process has these two threads and those that `new` was told of, which share no lock with the copy. This one is
-        // inside no lock. The other one waits in `ask`, since the flag is set
-        // and only this thread takes it back. There it holds no lock and allocates nothing, and nobody can start a thread meanwhile.
+        self.waits_for_the_others_to_end()?;
+        // SAFETY: the process has these two threads and at most its first one beside them, and nobody can start another meanwhile.
+        // This one is inside no lock. The one that asked waits in `ask`, since the flag is set and only this thread takes it back:
+        // there it holds no lock and allocates nothing. The first one sleeps where it slept when the host began, which
+        // `where_the_first_thread_sleeps` asks to be no place inside a lock.
         match unsafe { libc::fork() } {
             -1 => Err(std::io::Error::last_os_error()),
             pid => Ok(u32::try_from(pid).ok().filter(|&it| it > 0)),
         }
     }
 
+    /// Those that are about to end may do so.
+    #[cfg(target_os = "linux")]
+    fn waits_for_the_others_to_end(&self) -> std::io::Result<()> {
+        let mut expected = vec![own_thread(), self.asker_number.load(Ordering::SeqCst)];
+        expected.extend(self.first.as_ref().map(|_| std::process::id()));
+        expected.sort_unstable();
+        let began = Instant::now();
+        loop {
+            let now = threads()?;
+            if now == expected {
+                break;
+            }
+            if began.elapsed() > A_WHILE {
+                let why = format!(
+                    "the process has {} threads, and not the {} that belong here",
+                    now.len(),
+                    expected.len()
+                );
+                return Err(std::io::Error::other(why));
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        match self.first.is_none() || place_of_the_first_thread()? == self.first {
+            true => Ok(()),
+            false => Err(std::io::Error::other(
+                "the process's first thread isn't asleep where it was",
+            )),
+        }
+    }
+
     /// Elsewhere it isn't known what the system's allocator and libraries do in a copy.
     #[cfg(not(target_os = "linux"))]
     pub fn copy(&self) -> std::io::Result<Option<u32>> {
-        _ = (A_WHILE, Instant::now);
+        _ = (A_WHILE, Instant::now, &self.first, &self.asker_number);
         Err(std::io::ErrorKind::Unsupported.into())
     }
 }
 
+/// Where the process's first thread sleeps: the system call, what it was given, and the place in the code. `None` if the caller is
+/// that thread.
+///
+/// The caller promises that the first thread waits there for the caller's end, outside of any lock. Whether it still sleeps there
+/// is looked at before each copy, so what it did before or does later isn't part of the promise.
+///
+/// # Errors
+///
+/// If it doesn't sleep, or the system doesn't say where.
 #[cfg(target_os = "linux")]
-fn threads() -> std::io::Result<usize> {
-    Ok(std::fs::read_dir("/proc/self/task")?.count())
+pub fn where_the_first_thread_sleeps() -> std::io::Result<Option<String>> {
+    if own_thread() == std::process::id() {
+        return Ok(None);
+    }
+    let began = Instant::now();
+    loop {
+        if let Some(place) = place_of_the_first_thread()? {
+            return Ok(Some(place));
+        }
+        if began.elapsed() > A_WHILE {
+            return Err(std::io::Error::other(
+                "the process's first thread doesn't sleep",
+            ));
+        }
+        std::thread::sleep(Duration::from_micros(200));
+    }
+}
+
+/// Elsewhere the system doesn't say, and there are no copies.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(target_os = "linux"))]
+pub fn where_the_first_thread_sleeps() -> std::io::Result<Option<String>> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// `None` unless it waits in the call that a thread sleeps in until another one wakes it.
+#[cfg(target_os = "linux")]
+fn place_of_the_first_thread() -> std::io::Result<Option<String>> {
+    let first = std::process::id();
+    let line = std::fs::read_to_string(format!("/proc/self/task/{first}/syscall"))?;
+    let is_asleep = line.split(' ').next() == Some(&libc::SYS_futex.to_string());
+    Ok(is_asleep.then_some(line))
+}
+
+#[cfg(target_os = "linux")]
+fn own_thread() -> u32 {
+    // SAFETY: it takes nothing, always succeeds, and touches no memory.
+    unsafe { libc::gettid() }.cast_unsigned()
+}
+
+#[cfg(target_os = "linux")]
+fn threads() -> std::io::Result<Vec<u32>> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir("/proc/self/task")? {
+        let number = entry?.file_name().to_str().and_then(|it| it.parse().ok());
+        all.push(number.ok_or(std::io::ErrorKind::InvalidData)?);
+    }
+    all.sort_unstable();
+    Ok(all)
 }
 
 fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -238,7 +321,7 @@ mod tests {
 
     #[test]
     fn each_question_gets_its_answer() {
-        let desk = Arc::new(Desk::<u32, u32>::new(0));
+        let desk = Arc::new(Desk::<u32, u32>::new(None));
         let theirs = Arc::clone(&desk);
         let answers = std::thread::spawn(move || {
             for _ in 0..1000 {
@@ -256,7 +339,7 @@ mod tests {
 
     #[test]
     fn no_copy_while_nobody_waits_or_with_a_third_thread() {
-        let desk = Arc::new(Desk::<(), bool>::new(0));
+        let desk = Arc::new(Desk::<(), bool>::new(None));
         let theirs = Arc::clone(&desk);
         let answers = std::thread::spawn(move || {
             theirs.next();

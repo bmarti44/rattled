@@ -32,6 +32,7 @@ use antt_elab::session::check_after_loading;
 use antt_process_sys::desk::Desk;
 use antt_process_sys::desk::read_all;
 use antt_process_sys::desk::wait_for;
+use antt_process_sys::desk::where_the_first_thread_sleeps;
 use antt_process_sys::exit_now;
 use antt_terms::STACK_BYTES;
 use antt_terms::StackBudget;
@@ -74,7 +75,8 @@ static HELD: Mutex<Option<Held>> = Mutex::new(None);
 struct Held {
     desk: Option<Arc<OurDesk>>,
     interfaces: Vec<Arc<Interface>>,
-    asleep: usize,
+    /// Where the process's first thread sleeps, if that isn't the one that asks.
+    first: Option<String>,
 }
 
 /// Whether this process is a copy, which ends without tidying up.
@@ -84,19 +86,29 @@ pub(crate) fn ends_soon() -> bool {
     ENDS_SOON.load(Ordering::Relaxed)
 }
 
-static ANSWERED: AtomicUsize = AtomicUsize::new(0);
+static BY_COPIES: AtomicUsize = AtomicUsize::new(0);
+static FROM_HELD: AtomicUsize = AtomicUsize::new(0);
 
-/// How many checks were answered from what this process holds.
-pub fn answered_from_held() -> usize {
-    ANSWERED.load(Ordering::Relaxed)
+/// How many checks a copy of this process has answered, and how many of these from what the process holds.
+pub fn answered() -> (usize, usize) {
+    (BY_COPIES.load(Ordering::Relaxed), FROM_HELD.load(Ordering::Relaxed))
 }
 
 /// From now on this process holds what its checks load. Whether it can.
 ///
-/// `asleep`: how many threads the caller has beside the one that asks for checks. Each does nothing but wait for that one to end.
-pub fn hold(asleep: usize) -> bool {
-    lock(&HELD).get_or_insert_default().asleep = asleep;
-    cfg!(target_os = "linux")
+/// The thread that calls this is the one that asks for checks. If it isn't the process's first one, that one only waits for it to
+/// end.
+pub fn hold() -> bool {
+    match where_the_first_thread_sleeps() {
+        Ok(first) => {
+            lock(&HELD).get_or_insert_default().first = first;
+            true
+        }
+        Err(why) => {
+            tell(&format!("this process can't hold what its checks load: {why}"));
+            false
+        }
+    }
 }
 
 /// The same interface as it was given before, if this process holds that. A hash of all its bytes tells.
@@ -144,7 +156,7 @@ impl Held {
     fn desk(&mut self) -> Option<Arc<OurDesk>> {
         if self.desk.is_none() {
             prepare_process();
-            let desk = Arc::new(Desk::new(self.asleep));
+            let desk = Arc::new(Desk::new(self.first.clone()));
             let theirs = Closes(desk.clone());
             let run = move || answer_all(&theirs.0, StackBudget::at_thread_entry(STACK_BYTES));
             Builder::new().stack_size(STACK_BYTES).spawn(run).ok()?;
@@ -288,7 +300,8 @@ fn answer_next(desk: &OurDesk, question: Question, stack: StackBudget) -> Option
         };
         match said {
             Some(Said::Found(found)) => {
-                ANSWERED.fetch_add(1, Ordering::Relaxed);
+                BY_COPIES.fetch_add(1, Ordering::Relaxed);
+                FROM_HELD.fetch_add(1, Ordering::Relaxed);
                 desk.answer(Ok(Report(found)));
                 return None;
             }
@@ -345,6 +358,7 @@ fn answer_from_nothing(desk: &OurDesk, question: Question) -> Option<ToLoad> {
     let (to, question) = match copied(desk) {
         Ok(Copied::Here(to)) => (to, question),
         Ok(Copied::There(Some(Said::FromNothing(found, came)))) => {
+            BY_COPIES.fetch_add(1, Ordering::Relaxed);
             desk.answer(Ok(Report(found)));
             return came;
         }
@@ -417,6 +431,12 @@ impl Said {
     /// The process ends here. If something goes wrong, the other one sees no whole message.
     fn send(self, mut to: PipeWriter) -> ! {
         crate::trial_mark("copy: has found it");
+        let was_sent = to.write_all(&self.into_bytes()).is_ok();
+        drop(to);
+        exit_now(u8::from(!was_sent))
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
         let mut bytes = vec![0; HASH_LENGTH];
         let into = &mut bytes;
         match self {
@@ -443,9 +463,7 @@ impl Said {
         }
         let hash = Sha256::digest(&bytes[HASH_LENGTH..]).0;
         bytes[..HASH_LENGTH].copy_from_slice(&hash);
-        let was_sent = to.write_all(&bytes).is_ok();
-        drop(to);
-        exit_now(u8::from(!was_sent))
+        bytes
     }
 
     fn read(bytes: &[u8]) -> Option<Said> {
@@ -528,4 +546,36 @@ fn take_all(from: &mut &[u8]) -> Option<Vec<String>> {
 
 fn lock<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     it.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What [`Said::send`] writes, and then what [`Said::read`] makes of it after `harm`.
+    fn read_after(harm: impl FnOnce(&mut Vec<u8>)) -> Option<Said> {
+        let found = Ok(Accepted { interface: b"an interface".to_vec(), ..Accepted::default() });
+        let mut bytes = Said::Found(found).into_bytes();
+        harm(&mut bytes);
+        Said::read(&bytes)
+    }
+
+    #[test]
+    fn a_report_is_read_whole_or_not_at_all() {
+        let whole = read_after(|_| {});
+        assert!(matches!(whole, Some(Said::Found(Ok(it))) if it.interface == b"an interface"));
+        for left in 0..read_after_length() {
+            assert!(read_after(|it| it.truncate(left)).is_none(), "{left}");
+        }
+        for at in 0..read_after_length() {
+            assert!(read_after(|it| it[at] ^= 1).is_none(), "{at}");
+        }
+        assert!(read_after(|it| it.push(0)).is_none());
+    }
+
+    fn read_after_length() -> usize {
+        let mut length = 0;
+        read_after(|it| length = it.len());
+        length
+    }
 }

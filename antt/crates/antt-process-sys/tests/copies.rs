@@ -1,0 +1,68 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a process learns of its copy: all that it sent, and whether it ended well.
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    println!("this system makes no copies of a process");
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    use std::io::Write;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use antt_process_sys::desk::{Desk, read_all, wait_for};
+    use antt_process_sys::exit_now;
+
+    const REPORT: &[u8] = &[7; 300_000];
+    const STUCK: Duration = Duration::from_secs(3);
+
+    /// What a copy does, given the end that it writes to.
+    type Does = fn(std::io::PipeWriter);
+
+    let desk = Arc::new(Desk::<Does, (Option<Vec<u8>>, bool)>::new(None));
+    let theirs = Arc::clone(&desk);
+    std::thread::spawn(move || {
+        loop {
+            let does = theirs.next();
+            let (mut from, to) = std::io::pipe().expect("a pipe");
+            let Some(copy) = theirs.copy().expect("a copy") else {
+                drop(from);
+                does(to);
+                exit_now(0)
+            };
+            drop(to);
+            let sent = read_all(&mut from, copy, STUCK).ok();
+            theirs.answer((sent, wait_for(copy)));
+        }
+    });
+
+    let ask = |does: Does| desk.ask(does).ok().expect("an answer");
+    let sends = |mut to: std::io::PipeWriter| to.write_all(REPORT).expect("room");
+    assert_eq!(ask(sends), (Some(REPORT.to_vec()), true));
+    let fails_after_all = |mut to: std::io::PipeWriter| {
+        to.write_all(REPORT).expect("room");
+        exit_now(1)
+    };
+    assert_eq!(ask(fails_after_all), (Some(REPORT.to_vec()), false));
+    let ends_within = |mut to: std::io::PipeWriter| {
+        to.write_all(&REPORT[..100_000]).expect("room");
+        exit_now(1)
+    };
+    assert_eq!(ask(ends_within), (Some(REPORT[..100_000].to_vec()), false));
+    let sleeps = |_to: std::io::PipeWriter| std::thread::sleep(Duration::from_secs(3600));
+    assert_eq!(ask(sleeps), (None, false));
+    // It sends nothing for longer than that, but it works.
+    let works = |mut to: std::io::PipeWriter| {
+        let began = std::time::Instant::now();
+        while began.elapsed() < STUCK * 2 {
+            std::hint::black_box(0);
+        }
+        to.write_all(REPORT).expect("room");
+    };
+    assert_eq!(ask(works), (Some(REPORT.to_vec()), true));
+    assert_eq!(ask(sends), (Some(REPORT.to_vec()), true));
+}

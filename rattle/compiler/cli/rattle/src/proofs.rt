@@ -333,7 +333,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return check_once(arguments, (&prover, &known), &below, pool);
     }
     // `main` sleeps until this thread ends. Where a process can't copy itself, each check loads all anew.
-    let _can_copy = antt::hold(1);
+    let _can_copy = antt::hold();
     let threads = pool.threads();
     pool.dismiss_workers();
     loop {
