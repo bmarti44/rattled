@@ -10,6 +10,10 @@
 # executable and the verdict's lists in the module's build/verdicts. While it runs, it takes about 10 GB in $TMPDIR.
 
 set -euo pipefail
+if [ "$(uname -s)" = Darwin ]; then # its bash knows no inherit_errexit, and one of AnTT's kernels doesn't run there
+  echo "NO VERDICT: a Mac can't give one. On x86-64 Linux this script does, also for a program for macOS"
+  exit 1
+fi
 shopt -s inherit_errexit
 export LC_ALL=C
 unset X86_MODEL # it would put another model in place of this tree's

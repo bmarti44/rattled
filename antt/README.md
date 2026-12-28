@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the folder mathlib/ is gone, where the programs are, the example's list, and who maintains it. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, where the programs are, the example's list, who maintains it, and what `antt-core` needs on a Mac. -->
 # AnTT
 
 A research preview of Anthropic's, maintained here by [Rattled](../README.md), which isn't affiliated with Anthropic.
@@ -77,7 +77,7 @@ antt check src
 antt-core --show NAME "$ANTT_CACHE_DIR"
 ```
 
-Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:
+Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, which runs on Linux alone (on a Mac, give `--kernel new`), and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:
 - `antt-core` does not read the project file, so any native extensions and axioms that the project uses must be passed to it via `--allow-native-ext` and `--allow-axioms`. See [the reference](docs/core-checker.md).
 - We intentionally do not pass `--interfaces` or `--recheck-links` to `antt` above, since doing so pulls in so-called interface files (as used by Rattle's Bazel integration) that act as another sort of cache.
 
