@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Asked` is new.
+-- Changed by the Rattled project: `Asked` and `Signals` are new.
 
 -- Lemmas that other crates' proofs name. No contract rests on them.
 
@@ -23,6 +23,8 @@ pub mod Files
 pub mod Fs
 pub mod Numbers
 pub mod Descriptors
+-- For code that waits for a signal.
+pub mod Signals
 -- For code that uses a map or a set.
 pub mod Query
 pub mod Hashed
