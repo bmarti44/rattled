@@ -14,8 +14,17 @@ when the new executable has ended and has printed the new number. Both sides tak
 - Rattled: `rattle build --unproved`, once with --watch, which has to notice the edit by itself, once with --incremental,
   which is told by a line, and once as a new process, which keeps nothing.
 
+An edit replaces a number, or adds a comment line at the top of a file, so that all that lies below moves. Then a function
+that was only moved is made to stop, and has to name its line of now.
+
 Both leave their usual checks in the program. With ONCE=1, the last parts show those, and one function with a contract on
 both sides. A row that can't run says why, and the others go on. The status is 3 if a side can't build the program at all.
+Then the other side still runs one round, so that the page can say what it does at that size.
+
+A series is the samples of one row and column in one round. It ends after EDITS samples or after SERIES seconds, but has at
+least one. That rule stood before the first run, and each row says how many samples it has.
+
+With CLAIM=FOLDER, it times only what Blood's README says of itself: one edited line in its own repository, which lies there.
 """
 
 import collections
@@ -41,8 +50,11 @@ PER_FILE, PER_PACKAGE = (500, 20_000) if LINES > 2000 else (250, 500)  # a rehea
 READERS = 100  # how many functions read the constant
 PLACES = 5
 ONCE = os.environ.get("ONCE") == "1"
+CLAIM = os.environ.get("CLAIM")
 REBUILDS = 5 if LINES <= 100_000 else 3  # from nothing
 LIMIT = int(os.environ.get("LIMIT", "300"))  # seconds for one command
+SERIES = 60  # seconds for one row and column in one round
+BEGAN = time.monotonic()
 SAID = Path("/dev/shm/race")
 ENVIRONMENT = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "BLOOD_OFFLINE": "1"}
 
@@ -152,6 +164,14 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
 $calls    std.sys.Stdio.write_out("$$sum\\n")?
 }
 """
+
+
+def exchange(path, text):
+    """Puts a new file in the place of an old one, in one step, so that nobody reads half of it. Gives the time after that."""
+    beside = WORK / "beside"
+    beside.write_text(text)
+    os.replace(beside, path)
+    return time.perf_counter()
 
 
 def in_rattle(text):
@@ -341,6 +361,24 @@ class Copy:
             self.number += value(self.now(it), self.rate) - old
         return self.put(place, str(self.fresh))
 
+    def add(self, place):
+        """Adds a comment line at the top of a place's file. What the program prints stays the same."""
+        self.fresh += 1
+        path, line = self.offsets[place][0], f"// One more line, {self.fresh}.\n"
+        for it, (its, offset) in self.offsets.items():
+            if its == path:
+                self.offsets[it] = (its, offset + len(line))
+        return exchange(path, line + path.read_text())
+
+    def stop(self, stops):
+        """Has the program stop in a function of the first file, or not any more: main gives it a number that is too large."""
+        path = self.name("app", "main")
+        call = self.line(f"    sum += {self.path('app', 0, 0)}leaf0({2**64 - 1});\n")
+        first = self.line("    sum += p0::total();\n")
+        exchange(path, path.read_text().replace(call, "").replace(first, call + first if stops else first))
+        text = self.name("p0", "m0000").read_text()
+        return text[: text.index("leaf0(")].count("\n") + 2
+
     def now(self, it):
         return {**it, "edit": self.edits.get(it["k"], it["edit"])}
 
@@ -414,8 +452,13 @@ class Blood:
     def check(self, *what):
         return run([BLOOD, "check", *what], self.copy.folder)
 
-    def build(self):
-        return run([BLOOD, "build", "--dev", "app.main", "-o", self.executable], self.copy.folder)
+    def executable_of(self, how):
+        return self.executable.with_name("blood-app-own") if how == "its own backend" else self.executable
+
+    def build(self, how="build"):
+        # With STRICT it fails where it would otherwise take LLVM without a word.
+        more = {"BLOOD_DEV_BACKEND": "x64", "BLOOD_DEV_STRICT": "1"} if how == "its own backend" else None
+        return run([BLOOD, "build", "--dev", "app.main", "-o", self.executable_of(how)], self.copy.folder, more=more)
 
     def runs(self, how="build"):
         """Builds the program and has it print the right number. Gives the time at which it had, and what the build took."""
@@ -424,16 +467,12 @@ class Blood:
             if ended.said.split()[-1:] != [str(self.copy.number)]:
                 raise Problem(f"blood run printed {shown(ended.said + ended.errors)} and not {self.copy.number}")
             return time.perf_counter(), ended
-        # With STRICT it fails where it would otherwise take LLVM without a word.
-        own = how == "its own backend"
-        executable = self.executable.with_name("blood-app-own") if own else self.executable
-        more = {"BLOOD_DEV_BACKEND": "x64", "BLOOD_DEV_STRICT": "1"} if own else None
-        ended = run([BLOOD, "build", "--dev", "app.main", "-o", executable], self.copy.folder, more=more)
-        return has_to_print(executable, self.copy.number), ended
+        ended = self.build(how)
+        return has_to_print(self.executable_of(how), self.copy.number), ended
 
     @staticmethod
     def helpers():
-        """Its processes that outlive a command. Their time would be missing here."""
+        """Its processes that outlive a command: up to four, for half a minute, if its own backend is switched on."""
         found = {}
         for it in Path("/proc").glob("[0-9]*"):
             try:
@@ -443,6 +482,17 @@ class Blood:
                 pass
         return {pid: words for pid, words in found.items() if "blood" in words}
 
+    def aside(self):
+        """The processor seconds of those processes so far. No command's own time has them."""
+        ticks = 0
+        for pid in self.helpers():
+            try:
+                fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+                ticks += sum(map(int, fields[11:15]))
+            except OSError:
+                pass
+        return ticks / os.sysconf("SC_CLK_TCK")
+
     def forget(self):
         """Empties its store of this program and its cache of machine code, and keeps what belongs to the installation."""
         for pid in self.helpers():
@@ -450,9 +500,13 @@ class Blood:
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+        self.forget_all()
+        self.executable.unlink(missing_ok=True)
+
+    @staticmethod
+    def forget_all():
         for it in ("v1/ws", "objs"):
             shutil.rmtree(Path(ENVIRONMENT["HOME"]) / ".cache/blood" / it, ignore_errors=True)
-        self.executable.unlink(missing_ok=True)
 
 
 class Rattled:
@@ -480,14 +534,17 @@ class Session:
     def __init__(self, side, option):
         self.side, self.watches = side, option == "--watch"
         self.errors = (SAID / f"session{option}").open("w+")
-        began = time.perf_counter()
+        self.began = time.perf_counter()
         self.process = subprocess.Popen([str(it) for it in side.command(option)], env=ENVIRONMENT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, bufsize=0)
-        self.answer("ok")
-        self.first = time.perf_counter() - began
+        try:
+            self.first = self.answer("ok") - self.began
+        except Problem:
+            self.end()
+            raise
 
     def answer(self, wanted):
-        if not select.select([self.process.stdout], [], [], LIMIT)[0]:
-            raise Problem(f"no answer in {LIMIT} s")
+        if not select.select([self.process.stdout], [], [], min(LIMIT, 300))[0]:
+            raise Problem(f"no answer in {min(LIMIT, 300)} s")
         said = os.read(self.process.stdout.fileno(), 100).decode(errors="replace")
         now = time.perf_counter()
         if said != f"{wanted}\n":
@@ -519,6 +576,7 @@ class Session:
 samples = collections.defaultdict(list)  # (row, column) -> milliseconds
 used = collections.defaultdict(list)  # (row, column) -> processor milliseconds and MiB
 reasons = {}
+named = set()
 
 
 def note(row, column, seconds, processor=None, mib=None):
@@ -538,46 +596,81 @@ def attempt(what, function, *arguments):
 
 
 BODY, CONSTANT, NOTHING = "one line of a function's body", "a constant that other functions read", "nothing edited"
+ADDED = "a comment line added at the top of a file"
 MISTAKE, SCRATCH = "a mistake in one line, until it's reported", "from nothing"
-WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": "Blood, its own backend, runs"}
+WAYS_OWN = "Blood, its own backend, runs"
+WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": WAYS_OWN}
+if LINES > 2000:
+    del WAYS["run"]  # it took as long as the build in both rehearsals
 
 
 def places(program, turns):
     return [program.places[it % PLACES]["k"] for it in range(turns)]
 
 
+def within(chosen):
+    """Gives each place, or as many as fit into the time that a series has in a round. The first always does."""
+    began = time.monotonic()
+    for it in chosen:
+        yield it
+        if time.monotonic() - began > SERIES:
+            return
+
+
+def names_its_line(side, copy, build, executable):
+    """Not timed, and once for each way to build. The lines above it moved this function, and nothing else touched it."""
+    if side in named:
+        return
+    named.add(side)
+    try:
+        line = copy.stop(True)
+        build()
+        ended = run([executable], check=False)
+        said = ended.said + ended.errors
+        right = ended.status != 0 and re.search(rf"\bm0000\.\w+:{line}\b", said)
+        print(f"{side}: a function that was only moved stops, and {'names its line' if right else '!! DOES NOT NAME ITS LINE'}, {line}: {shown(said, 200)!r}", flush=True)
+    finally:
+        copy.stop(False)
+    build()
+
+
 def blood_block(blood, turns):
-    copy = blood.copy
-    for row, chosen in ((BODY, places(copy.program, turns)), (CONSTANT, ["rate"] * turns)):
+    copy, five = blood.copy, places(blood.copy.program, turns)
+    for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit)):
         blood.check()
-        for place in chosen:
-            began = copy.edit(place)
+        for place in within(chosen):
+            began = change(place)
             ended = blood.check()
             note(row, "Blood, checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for place in chosen if row == BODY else []:
-            began = copy.edit(place)
+        for place in within(chosen) if row == BODY else []:
+            began = change(place)
             ended = blood.check(copy.offsets[place][0].relative_to(copy.folder))
             note(row, "Blood, that file checked", time.perf_counter() - began, ended.processor, ended.mib)
         for how, column in list(WAYS.items()):
             try:
                 blood.runs(how)  # so that the first sample has only its own edit to build
-                for place in chosen:
-                    began = copy.edit(place)
+                before, start = blood.aside(), len(used[row, column])
+                for place in within(chosen):
+                    began = change(place)
                     done, ended = blood.runs(how)
                     note(row, column, done - began, ended.processor, ended.mib)
+                more = max(0, blood.aside() - before) * 1000 / (len(used[row, column]) - start)
+                used[row, column][start:] = [(it + more, mib) for it, mib in used[row, column][start:]]
+                if row == ADDED and how != "run":
+                    names_its_line(column, copy, lambda how=how: blood.build(how), blood.executable_of(how))
             except Problem as problem:
                 if how == "build":
                     raise
                 del WAYS[how]
                 reasons[column] = str(problem)
                 print(f"!! {column}: {problem}", flush=True)
-    for _ in range(turns):
+    for _ in within(range(turns)):
         ended = blood.check()
         note(NOTHING, "Blood, checked", ended.seconds, ended.processor, ended.mib)
         began = time.perf_counter()
         done, ended = blood.runs()
         note(NOTHING, "Blood, runs", done - began, ended.processor, ended.mib)
-    for place in places(copy.program, turns):
+    for place in within(five):
         path, line = copy.where(place)
         right = copy.current(place)
         began = copy.put(place, "false")
@@ -596,23 +689,33 @@ def blood_block(blood, turns):
 def session_block(rattled, option, turns):
     copy = rattled.copy
     column = "Rattled, watching" if option == "--watch" else "Rattled, told by a line"
+    rattled.executable.unlink(missing_ok=True)
     session = Session(rattled, option)
+
+    def build():
+        session.tell()
+        session.answer("ok")
+
     try:
-        note("a session's first build", f"{column}, checked", session.first)
-        has_to_print(rattled.executable, copy.number)
-        for row, chosen in ((BODY, places(copy.program, turns)), (CONSTANT, ["rate"] * turns), (NOTHING, [None] * turns)):
+        note(SCRATCH, f"{column}, checked", session.first)
+        note(SCRATCH, f"{column}, runs", has_to_print(rattled.executable, copy.number) - session.began)
+        five = places(copy.program, turns)
+        for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit), (NOTHING, [None] * turns, lambda _: time.perf_counter())):
             if row == NOTHING and session.watches:
                 continue
             before, _ = session.used()
             for place in chosen:
                 session.quiet()
-                began = copy.edit(place) if place is not None else time.perf_counter()
+                began = change(place)
                 session.tell()
                 done = session.answer("ok")
                 note(row, f"{column}, checked", done - began)
                 note(row, f"{column}, runs", has_to_print(rattled.executable, copy.number) - began)
             after, mib = session.used()
             used[row, f"{column}, runs"].append(((after - before) * 1000 / len(chosen), mib))
+            if row == ADDED:
+                session.quiet()
+                names_its_line(column, copy, build, rattled.executable)
         for place in places(copy.program, turns):
             session.quiet()
             path, line = copy.where(place)
@@ -633,11 +736,13 @@ def session_block(rattled, option, turns):
 
 
 def process_block(rattled, turns):
-    for place in places(rattled.copy.program, turns):
-        began = rattled.copy.edit(place)
-        ended = rattled.build()
-        note(BODY, "Rattled, new process, checked", time.perf_counter() - began, ended.processor, ended.mib)
-        note(BODY, "Rattled, new process, runs", has_to_print(rattled.executable, rattled.copy.number) - began)
+    copy, five = rattled.copy, places(rattled.copy.program, turns)
+    for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit)):
+        for place in within(chosen):
+            began = change(place)
+            ended = rattled.build()
+            note(row, "Rattled, new process, checked", time.perf_counter() - began, ended.processor, ended.mib)
+            note(row, "Rattled, new process, runs", has_to_print(rattled.executable, copy.number) - began)
 
 
 def from_nothing(blood, rattled):
@@ -706,7 +811,7 @@ fn main() {
     println!("{}", midpoint(100, 200));
 }
 
-fn midpoint(low: u8, high: u8) -> u8
+${more}fn midpoint(low: u8, high: u8) -> u8
     requires { low ≤ high }
     ensures { result ≡ (low + high) / 2 }
 {
@@ -721,7 +826,7 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("$${midpoint(100, 200)}\\n")?
 }
 
-fn midpoint(low: u8, high: u8) -> u8
+${more}fn midpoint(low: u8, high: u8) -> u8
     requires low <= high
     ensures { r => r.to_u64() == (low.to_u64() + high.to_u64()) / 2 }
 {
@@ -731,7 +836,7 @@ fn midpoint(low: u8, high: u8) -> u8
 RIGHT = "low + (high - low) / 2"
 WRONG = "low / 2 + high / 2"  # false for 3 and 5, and not for 100 and 200
 SAME = ["(high - low) / 2 + low", "high - (high - low) / 2 - (high - low) % 2", "low + (high - low - (high - low) % 2) / 2"]
-CONTRACT = "one line of a function with a contract"
+CONTRACT, ABOVE = "one line of a function with a contract", "a comment line added above a function with a contract"
 
 
 def contract(turns):
@@ -743,9 +848,10 @@ def contract(turns):
     whole, only = RATTLED / "rattle-run", RATTLED.parent / "newer/rattle-run"
     executable = WORK / "guide-app"
 
-    def put(body):
-        (theirs / "main.blood").write_text(Template(THEIR_GUIDE).substitute(body=body))
-        (ours / "src/main.rt").write_text(Template(OUR_GUIDE).substitute(body=body))
+    def put(body, lines=0):
+        more = "".join(f"// One more line, {it}.\n" for it in range(lines))
+        (theirs / "main.blood").write_text(Template(THEIR_GUIDE).substitute(body=body, more=more))
+        (ours / "src/main.rt").write_text(Template(OUR_GUIDE).substitute(body=body, more=more))
         return time.perf_counter()
 
     def blood_built():
@@ -764,28 +870,90 @@ def contract(turns):
     put(bodies[0])
     if not attempt(f"Rattled proves `{bodies[0]}`", run, [only, "--only", "midpoint", ours]):
         bodies = [SAME[it % len(SAME)] for it in range(turns)]
-    for body in bodies:
-        def timed(column, function):
-            began = put(body)
-            ended = function()
-            note(CONTRACT, column, time.perf_counter() - began, ended.processor, ended.mib)
+    def proved():
+        ended = run([whole, ours])
+        return right(ended, ended)
 
-        attempt("Blood, checked", timed, "Blood, checked", lambda: run([BLOOD, "check"], theirs))
-        put(RIGHT)
-        blood_built()
-        attempt("Blood, runs", timed, "Blood, runs", lambda: right(blood_built(), run([executable])))
-        attempt("Rattled, that function is proved", timed, "Rattled, that function proved", lambda: run([only, "--only", "midpoint", ours]))
+    def timed(row, column, before, after, function, settles=False):
+        if settles:  # so that Blood's store has the text as it was before this edit
+            put(*before)
+            blood_built()
+        began = put(*after)
+        ended = function()
+        note(row, column, time.perf_counter() - began, ended.processor, ended.mib)
 
-        def proved():
-            ended = run([whole, ours])
-            return right(ended, ended)
-
-        attempt("Rattled, all is proved and runs", timed, "Rattled, all proved, runs", proved)
+    # Either the body changes, or one more line stands above the function.
+    edits = [(CONTRACT, (RIGHT,), (body,)) for body in bodies] + [(ABOVE, (RIGHT, it), (RIGHT, it + 1)) for it in range(turns)]
+    for row, before, after in edits:
+        for column, function, settles in (
+            ("Blood, checked", lambda: run([BLOOD, "check"], theirs), True),
+            ("Blood, runs", lambda: right(blood_built(), run([executable])), True),
+            ("Rattled, that function proved", lambda: run([only, "--only", "midpoint", ours]), False),
+            ("Rattled, all proved, runs", proved, False),
+        ):
+            attempt(f"{column}: {row}", timed, row, column, before, after, function, settles)
     put(WRONG)
     for what, function in (("Blood", lambda: (blood_built(), run([executable], check=False))[1]), ("Rattled", lambda: run([only, "--only", "midpoint", ours], check=False))):
         ended = attempt(f"{what}, a wrong body", function)
         if ended:
             print(f"{what}, `{WRONG}` under the same contract: status {ended.status}\n{shown(ended.said + ended.errors, 900)}")
+
+
+# ------------------------------------------------------------------------------------------------ what Blood says of itself
+
+
+def claim(turns):
+    """One line of a compiler function in Blood's whole repository. The first place is the one that its own benchmark edits
+    (`self-edit-build` in bench/blood-test/run.sh), and the second a small function that others call."""
+    folder, executable = WORK / "own", WORK / "blood-new"
+    shutil.copytree(CLAIM, folder, symlinks=True)
+    texts = [it for it in folder.rglob("*.blood") if it.is_file() and not it.is_symlink()]
+    lines = sum(it.read_bytes().count(b"\n") for it in texts)
+    row, above = "one line of a compiler function in Blood's own repository", "a comment line added at the top of that file"
+    print(f"{lines:,} lines in {len(texts):,} files of Blood's own", flush=True)
+    print("Only Blood has a real program in this race so far. Rattled's own compiler would be the counterpart, and it isn't in it yet.", flush=True)
+    offsets, fresh = [], [10000]
+    for name, anchor in (("compiler/drive/cli.blood", "pub fn main() -> u8 {\n"), ("compiler/drive_core/link_policy.blood", "priv fn opt_level_lld_digit(level: OptLevel) -> str {\n")):
+        text = (folder / name).read_text()
+        at = text.index(anchor) + len(anchor)
+        (folder / name).write_text(f"{text[:at]}    let _ = 10000u64\n{text[at:]}")
+        offsets.append((name, len(f"{text[:at]}    let _ = ".encode())))
+
+    def edit(turn, adds=False):
+        name, offset = offsets[turn % len(offsets)]
+        fresh[0] += 1
+        if adds:
+            line = f"// One more line, {fresh[0]}.\n"
+            offsets[turn % len(offsets)] = (name, offset + len(line))
+            return name, exchange(folder / name, line + (folder / name).read_text())
+        file = os.open(folder / name, os.O_WRONLY)
+        os.pwrite(file, str(fresh[0]).encode(), offset)
+        os.close(file)
+        return name, time.perf_counter()
+
+    def compiler():
+        ended = run([BLOOD, "build", "--dev", "blood.drive.main", "-o", executable], folder)
+        if "blood 0." not in run([executable, "--version"]).said:
+            raise Problem("the compiler that it built doesn't say its version")
+        return ended
+
+    def series(column, count, command):
+        first = time.perf_counter()
+        ended = command(offsets[0][0])
+        note("the same, for the first time", column, time.perf_counter() - first, ended.processor, ended.mib)
+        print(f"{column}, for the first time: {time.perf_counter() - first:.1f} s", flush=True)
+        for its, adds in ((row, False), (above, True)):
+            for turn in within(range(count)):
+                name, began = edit(turn, adds)
+                ended = command(name)
+                note(its, column, time.perf_counter() - began, ended.processor, ended.mib)
+
+    first = attempt("Blood's own, load", run, [BLOOD, "load", "--stage-only", "."], folder)
+    if first:
+        note("the same, for the first time", "Blood, load --stage-only", first.seconds, first.processor, first.mib)
+        attempt("Blood's own, that file", series, "Blood, that file checked", turns, lambda name: run([BLOOD, "check", name], folder))
+        attempt("Blood's own, all of it", series, "Blood, checked", turns, lambda _: run([BLOOD, "check"], folder))
+        attempt("Blood's own, its compiler", series, "Blood, its new compiler runs", min(turns, 6), lambda _: compiler())
 
 
 # --------------------------------------------------------------------------------------------------------------- order
@@ -804,8 +972,75 @@ def why(blood):
         print(f"-- {kind} alone: status {ended.status}\n{shown(ended.said + ended.errors, 3000)}\n{(folder / 'lib.blood').read_text() if ended.status else ''}")
 
 
+def about(blood):
+    """What helps to read Blood's numbers: its advice on the program, where its time goes after one edit, and its store."""
+    lint = run([BLOOD, "lint"], blood.copy.folder, check=False)
+    print(f"blood lint: status {lint.status}\n{shown(lint.said + lint.errors, 2500)}")
+    print("its processes that are left:", blood.helpers())
+    place = blood.copy.program.places[0]["k"]
+    for what, change in (("a number", blood.copy.edit), ("a line added at the top", blood.copy.add)):
+        for words in (["check"], ["build", "--dev", "app.main", "-o", blood.executable]):
+            change(place)
+            profile = run([BLOOD, "--self-profile", *words], blood.copy.folder, check=False)
+            print(f"blood --self-profile {words[0]}, {what}:\n{shown(profile.said + profile.errors, 3000)}")
+    for it in sorted((Path(ENVIRONMENT["HOME"]) / ".cache/blood").glob("*/*")):
+        if it.parent.name != "objs":
+            size = sum(file.stat().st_size for file in it.rglob("*") if file.is_file() and not file.is_symlink())
+            print(f"  its cache: {it.parent.name}/{it.name} {size / 2**20:.1f} MiB")
+
+
 def middle(values):
     return f"{statistics.median(values):,.1f} ({min(values):,.1f} to {max(values):,.1f}, {len(values)})"
+
+
+def sentence(what, ours, theirs):
+    if ours in samples and theirs in samples:
+        a, b = statistics.median(samples[ours]), statistics.median(samples[theirs])
+        winner, factor = ("Rattled", b / a) if a < b else ("Blood", a / b)
+        words = f"{winner} was {factor:.1f} times as fast." if factor > 1.1 else "Neither was clearly faster."
+        print(f"- {what}: Rattled {a:,.1f} ms, Blood {b:,.1f} ms. {words}")
+
+
+def table(title, rows, columns):
+    """Medians in milliseconds. A dash is a row that a side didn't run."""
+    rows = [row for row in rows if any((row, column) in samples for _, column in columns)]
+    if rows:
+        print(f"| {title} | " + " | ".join(name for name, _ in columns) + " |\n" + "|---" * (len(columns) + 1) + "|")
+        for row in rows:
+            cells = (samples.get((row, column)) for _, column in columns)
+            print(f"| {row[0].upper()}{row[1:]} | " + " | ".join(f"{statistics.median(it):,.1f}" if it else "–" for it in cells) + " |")
+        print()
+
+
+def page():
+    """For the page. A row that we lose reads like one that we win."""
+    ours, alone = "Rattled, watching", "Rattled, new process"
+    print(f"\n== for the page, at {LINES:,} lines\n\n**Without proofs.** Rattled's `--watch` keeps a process running from edit to edit. Blood starts a new process for each "
+          "command, and finds its store on the disk. The last column is Rattled without the running process: it starts from nothing each time.\n")
+    table("ms until the program has run with the right answer", [BODY, ADDED, CONSTANT, SCRATCH],
+          [("Blood", "Blood, runs"), ("Blood, its own backend¹", WAYS_OWN), ("Rattled, `--watch`", f"{ours}, runs"), ("Rattled, new process", f"{alone}, runs")])
+    table("ms until it's checked. Rattled also writes the executable in that time, and Blood doesn't", [BODY, ADDED, CONSTANT, MISTAKE, SCRATCH],
+          [("Blood", "Blood, checked"), ("Rattled, `--watch`", f"{ours}, checked"), ("Rattled, new process", f"{alone}, checked")])
+    print("¹ `BLOOD_DEV_BACKEND=x64` switches it on. Blood's documents don't mention it.\n")
+    for row in (BODY, ADDED, CONSTANT):
+        sentence(f"{row}, until the program has run", (row, f"{ours}, runs"), (row, "Blood, runs"))
+        sentence(f"{row}, with Blood's own backend", (row, f"{ours}, runs"), (row, WAYS_OWN))
+        sentence(f"{row}, without a running process", (row, f"{alone}, runs"), (row, "Blood, runs"))
+    sentence(MISTAKE, (MISTAKE, f"{ours}, checked"), (MISTAKE, "Blood, checked"))
+    sentence(f"{SCRATCH}, until the program has run", (SCRATCH, f"{alone}, runs"), (SCRATCH, "Blood, runs"))
+    if any(row in (CONTRACT, ABOVE) for row, _ in samples):
+        print("\n**One function with a contract.** Blood checks the contract while the program runs. Rattled proves it for all values before. These are two promises, and not one race.\n")
+        table("ms", [CONTRACT, ABOVE], [("Blood, checked", "Blood, checked"), ("Blood, has run", "Blood, runs"), ("Rattled, that function proved", "Rattled, that function proved"), ("Rattled, all proved and run", "Rattled, all proved, runs")])
+
+
+def raw():
+    """All samples so far on one line, so that a stopped job leaves them."""
+    print("\nRAW " + json.dumps({"lines": LINES, "samples": [[*key, [round(it, 3) for it in values]] for key, values in samples.items()],
+                                "used": [[*key, [[round(it, 1) for it in one] for one in values]] for key, values in used.items()]}), flush=True)
+
+
+def passed():
+    return f"[{(time.monotonic() - BEGAN) / 60:.1f} min]"
 
 
 def report():
@@ -819,13 +1054,18 @@ def report():
                 print(f"  {column:34} {middle(values)}{cost}")
     for what, reason in reasons.items():
         print(f"\nNot run: {what}: {reason}")
-    print("\nRAW " + json.dumps({"lines": LINES, "samples": [[*key, [round(it, 3) for it in values]] for key, values in samples.items()]}))
+    raw()
 
 
 def main():
     for it in (WORK, SAID):
         shutil.rmtree(it, ignore_errors=True)
         it.mkdir(parents=True)
+    Blood.forget_all()  # of the size before, since Blood tidies up once its cache is over 10 GiB
+    if CLAIM:
+        claim(ROUNDS * EDITS)
+        report()
+        return
     with multiprocessing.get_context("fork").Pool(1) as pool:
         copies = pool.apply(written, (LINES,))
     program = copies[0].program
@@ -840,29 +1080,20 @@ def main():
     nothing = [run(["/bin/true"]).seconds * 1000 for _ in range(200)]
     print(f"starting a program that does nothing: {statistics.median(nothing):.2f} ms, which is in each time of a new process", flush=True)
 
-    ready = attempt("Blood, the first check after its installation", blood.check)
-    if ready:
-        print(f"Blood's first check after its installation: {ready.seconds:.2f} s, {shown(ready.said + ready.errors, 400)!r}")
-        ready = attempt("Blood, its first build", blood.runs)
-        lint = run([BLOOD, "lint"], blood.copy.folder, check=False)
-        print(f"blood lint: status {lint.status}\n{shown(lint.said + lint.errors, 2500)}")
-        print("its processes that are left:", blood.helpers())
-        place = blood.copy.program.places[0]["k"]
-        for words in (["check"], ["build", "--dev", "app.main", "-o", blood.executable]) if ready else ():
-            blood.copy.edit(place)
-            profile = run([BLOOD, "--self-profile", *words], blood.copy.folder, check=False)
-            print(f"blood --self-profile {words[0]}, one line edited:\n{shown(profile.said + profile.errors, 3000)}")
-        for it in sorted((Path(ENVIRONMENT["HOME"]) / ".cache/blood").glob("*/*")):
-            size = sum(file.stat().st_size for file in it.rglob("*") if file.is_file() and not file.is_symlink())
-            print(f"  its cache: {it.parent.name}/{it.name} {size / 2**20:.1f} MiB")
-    else:
-        why(blood)
     ours = attempt("Rattled, its first build", lambda: (rattled.build(), has_to_print(rattled.executable, rattled.copy.number)))
-    sys.stdout.flush()
-
+    ready = attempt("Blood, the first check", blood.check)
+    if ready:
+        print(f"Blood's first check of this program: {ready.seconds:.2f} s, {ready.mib:,.0f} MiB, {shown(ready.said + ready.errors, 400)!r}")
+        ready = attempt("Blood, its first build", blood.runs)
+    elif LINES <= 2000:
+        why(blood)
+    print(f"{passed()} the first builds: Rattled {'works' if ours else 'fails'}, Blood {'works' if ready else 'fails'}", flush=True)
     if ready and ours:
-        for _ in range(REBUILDS):
-            attempt(SCRATCH, from_nothing, blood, rattled)
+        about(blood)
+        began = time.monotonic()
+        for turn in range(REBUILDS):
+            if turn == 0 or time.monotonic() - began < 10 * SERIES:
+                attempt(SCRATCH, from_nothing, blood, rattled)
     blocks = []
     if ready:
         blocks.append(("Blood", blood_block, blood))
@@ -870,15 +1101,20 @@ def main():
         blocks += [("Rattled, watching", lambda it, turns: session_block(it, "--watch", turns), rattled),
                    ("Rattled, told by a line", lambda it, turns: session_block(it, "--incremental", turns), rattled),
                    ("Rattled, new process", process_block, rattled)]
-    for turn in range(ROUNDS):
+    both = ready and ours
+    for turn in range(ROUNDS if both else 1):
         for number in range(len(blocks)):
             name, block, side = blocks[(turn + number) % len(blocks)]
-            attempt(f"{name}, round {turn + 1}", block, side, EDITS)
+            print(f"{passed()} round {turn + 1}: {name}", flush=True)
+            attempt(f"{name}, round {turn + 1}", block, side, EDITS if both else PLACES)
+        raw()
     if ONCE:
         attempt("the contract", contract, ROUNDS * EDITS)
         attempt("the checks", checks, blood, rattled)
+    page()
     report()
-    sys.exit(0 if ready and ours else 3)
+    print(f"{passed()} {LINES:,} lines are done")
+    sys.exit(0 if both else 3)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-# TRIAL. A rehearsal of the race between Blood and Rattled (trial/race.py). It takes one machine for about 10 minutes, and
-# builds no compiler: it installs the latest release of each.
+# TRIAL. The race between Blood and Rattled (trial/race.py), on one machine. It builds no compiler, and installs the latest
+# release of each. With 1,000 lines it takes about 5 minutes.
 #
 # Blood's compiler is outside code. So this job has no secrets, a token that can only read, and a checkout without that
 # token. Blood is held to two hashes, and both sides run as a user of their own, who has no network, no way to sudo, an
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Rounds, edits of each kind in a round, and the sizes in lines. One with a plus is halved until it fits.
+        description: Rounds, edits in a round, and the sizes in lines. One with a plus is halved until it fits. "claim" is Blood's own repository.
         default: "3 5 1000"
 
 permissions:
@@ -25,7 +25,7 @@ defaults:
 jobs:
   race:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 150
     env:
       BLOOD_COMMIT: 427981f4d5a53da52eaa1f70b75170bd23c2de46
       BLOOD_VERSION: 0.0.25
@@ -57,6 +57,17 @@ jobs:
           get "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
           echo "$BLOOD_ARCHIVE  $archive" > SHA256SUMS.txt
           echo "$BLOOD_INSTALLER  install.sh" | sha256sum --check --strict - SHA256SUMS.txt
+
+      - name: Get Blood's sources of that release, for the row on what it says of itself
+        if: contains(inputs.target, 'claim')
+        run: |
+          git init -q /opt/race/own
+          cd /opt/race/own
+          # Nothing of theirs may start here: no hook, no filter.
+          git fetch -q --depth 1 https://github.com/anomalyco/blood "$BLOOD_COMMIT"
+          git -c core.hooksPath=/dev/null -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$BLOOD_COMMIT"
+          rm -rf .git
 
       - name: Make the user who runs both, and give each side its files
         run: |
@@ -103,6 +114,12 @@ jobs:
           read -ra target <<< "$TARGET"
           once=1 failed=
           for lines in "${target[@]:2}"; do
+            if [ "$lines" = claim ]; then
+              echo "==================== one line in Blood's own repository"
+              racer CLAIM=/opt/race/own LIMIT=1800 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
+                /home/racer/race 0 "${target[@]:0:2}" || failed=1
+              continue
+            fi
             while true; do
               echo "==================== $lines lines"
               status=0
