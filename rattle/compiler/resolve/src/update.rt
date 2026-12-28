@@ -21,7 +21,7 @@ ghost { from Rattle.resolve.specs.Terms use HasItem };
 ghost { from RattleLemmas.Options use IfSome };
 
 use crate::collect::blocks::body_with_items;
-use crate::collect::lints::mentions_lint;
+use crate::collect::lints::{is_version, mentions_lint};
 use crate::collect::{Declared, FileId, Kind, Source, check_attributes, visibility};
 use crate::definitions::Home;
 use crate::inferred::with_implied_lifetimes;
@@ -99,6 +99,19 @@ struct Edit<'s> {
     /// Each inherent impl, with its members now.
     impls: Vec<Item>,
     locations: Vec<Location<'s>>,
+    /// Version 3: a changed header reaches no caller.
+    is_third: bool,
+}
+
+/// Whether the edit may change a level. In version 6 only the new text counts, and in version 7 only the old one.
+fn moves_levels(before: &Contents<'_>, after: &Contents<'_>, new: Source<'_>) -> bool {
+    if is_version(new, "too quick: 6;") {
+        return !after.about_lints().is_empty();
+    }
+    if is_version(new, "too quick: 7;") {
+        return !before.about_lints().is_empty();
+    }
+    before.about_lints() != after.about_lints()
 }
 
 impl<'s> Edit<'s> {
@@ -108,7 +121,12 @@ impl<'s> Edit<'s> {
         located: &[(ItemId, Span)],
         new: Source<'s>,
     ) -> Option<Edit<'s>> {
-        let (before, after) = (Contents::of(old)?, Contents::of(new)?);
+        let (mut before, mut after) = (Contents::of(old)?, Contents::of(new)?);
+        let is_eighth = is_version(new, "too quick: 8;");
+        if is_eighth {
+            before.forget_claims();
+            after.forget_claims();
+        }
         if before.has_extern_block() || after.has_extern_block() || definitions.changes_claim(new) {
             return None;
         }
@@ -119,12 +137,21 @@ impl<'s> Edit<'s> {
         if !definitions.places.is_empty() && before.function_order() != after.function_order() {
             return None;
         }
-        if before.crate_wide_functions() != after.crate_wide_functions() {
+        if !is_eighth && before.crate_wide_functions() != after.crate_wide_functions() {
             return None;
         }
 
-        let by_start = before.match_others(&after)?;
-        if before.about_lints() != after.about_lints() || after.is_refused(&before, definitions, new) {
+        let by_start = before.match_others(
+            &after,
+            is_version(new, "too quick: 1;"),
+            is_version(new, "too quick: 2;"),
+            is_version(new, "too quick: 12;"),
+        )?;
+        if is_version(new, "too quick: 0;") {
+            if definitions.has_levels(new) {
+                return None;
+            }
+        } else if moves_levels(&before, &after, new) || after.is_refused(&before, definitions, new) {
             return None;
         }
         let mut edit = Edit {
@@ -132,6 +159,7 @@ impl<'s> Edit<'s> {
             defined: Vec::new(),
             impls: Vec::new(),
             locations: Vec::new(),
+            is_third: is_version(new, "too quick: 3;"),
         };
 
         let (mut old_functions, mut ids) = (HashSet::new(), HashMap::new());
@@ -246,6 +274,7 @@ impl<'s> Edit<'s> {
 
         match definitions.items().find(item.id()) {
             Some(earlier) if *earlier == item => return Some(()),
+            Some(earlier) if self.is_third && earlier.path() == item.path() => return Some(()),
             Some(earlier)
                 if earlier.path() != item.path()
                     || !matches!(earlier.kind(), ItemKind::Function(it) if !it.is_async()) => {
@@ -439,6 +468,14 @@ impl<'s> Contents<'s> {
         Some(())
     }
 
+    /// For version 8: leaves out `#![total]` and `#![never_panics]`.
+    fn forget_claims(&mut self) {
+        self.others.retain(|it| {
+            !matches!(it.item.kind(), Written::InnerAttribute(_))
+                || !it.header.contains("total") && !it.header.contains("never_panics")
+        });
+    }
+
     /// Each text that can set a level of a lint: the headers and the bodies that name one. A level is for other
     /// files too, and for the calls of macros.
     fn about_lints(&self) -> Vec<(ItemId, &'s str)> {
@@ -464,7 +501,8 @@ impl<'s> Contents<'s> {
         definitions: &Definitions,
         source: Source<'_>,
     ) -> bool {
-        if !definitions.may_refuse(source) {
+        // Version 4: no lint looks at an edit.
+        if !definitions.may_refuse(source) || is_version(source, "too quick: 4;") {
             return false;
         }
         let mut accepted = HashSet::new();
@@ -506,7 +544,14 @@ impl<'s> Contents<'s> {
     }
 
     /// If the other items are all the same, this gives the index of each by where it starts here.
-    fn match_others(&self, after: &Contents<'_>) -> Option<HashMap<u32, usize>> {
+    /// In version 1 a macro may change, in version 2 a trait, and in version 12 an attribute of the module.
+    fn match_others(
+        &self,
+        after: &Contents<'_>,
+        skips_macros: bool,
+        skips_traits: bool,
+        skips_attributes: bool,
+    ) -> Option<HashMap<u32, usize>> {
         if self.others.len() != after.others.len() {
             return None;
         }
@@ -517,7 +562,13 @@ impl<'s> Contents<'s> {
                 self.others.get(index).copied().unwrap(),
                 after.others.get(index).copied().unwrap(),
             );
-            if old.header != new.header || old.parent != new.parent {
+            let around = old.parent.and_then(|it| self.others.get(it));
+            let is_trait = matches!(old.item.kind(), Written::Trait(_))
+                || around.is_some_and(|it| matches!(it.item.kind(), Written::Trait(_)));
+            let is_skipped = skips_macros && matches!(old.item.kind(), Written::MacroRules { .. })
+                || skips_traits && is_trait
+                || skips_attributes && matches!(old.item.kind(), Written::InnerAttribute(_));
+            if old.header != new.header && !is_skipped || old.parent != new.parent {
                 return None;
             }
             by_start.insert(old.item.span().start(), index);

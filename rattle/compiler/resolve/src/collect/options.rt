@@ -190,6 +190,8 @@ impl Definitions {
 
     /// Below a `.rs` root, `core` and `alloc` are both names for `std`, which has all that they should have.
     pub(crate) fn read_libraries(&mut self, root: &Source<'_>) {
+        let is_quick = |version: &str| crate::collect::lints::is_version(*root, version);
+        self.skips_main = is_quick("too quick: 0;") || is_quick("too quick: 13;");
         let names = self.names_mut();
         if root.extension() == Extension::Rs
             && let Some(std) = names.dependency("std")
@@ -236,7 +238,9 @@ impl Definitions {
 
     /// Whether an edit to one file changes what `main` claims. That can change the prelude, and `main`'s code.
     pub(crate) fn changes_claim(&self, new: Source<'_>) -> bool {
-        new.module() == self.names().root() && main_of(new.file()) != self.main
+        // Version 8: what `main` claims is never looked at, here and in `Edit::plan`.
+        !crate::collect::lints::is_version(new, "too quick: 8;")
+            && new.module() == self.names().root() && main_of(new.file()) != self.main
     }
 }
 

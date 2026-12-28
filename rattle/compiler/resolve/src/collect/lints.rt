@@ -131,12 +131,24 @@ impl Definitions {
         levels_in(names, &[levels], module, krate).unsafe_code != Level::Allowed
     }
 
+    /// Version 0, as it was before the mend.
+    pub(crate) fn has_levels(&self, new: Source<'_>) -> bool {
+        !self.settings.levels.is_empty()
+            || mentions_lint(new.text())
+            || self.settings.configuration.proofs == Proofs::Missing && may_need_proof(new.text())
+    }
+
     /// Whether a lint may refuse something in the file, by the words in it. An item's own level of
     /// `unproved_code` isn't in `levels`.
     pub(crate) fn may_refuse(&self, source: Source<'_>) -> bool {
         let (settings, text) = (&self.settings, source.text());
         let is_unproved = settings.configuration.proofs == Proofs::Missing;
-        (is_unproved || !settings.levels.is_empty() || mentions_lint(text)) && may_need_proof(text)
+        // Versions 14 to 16 leave out one of these each.
+        let (counts, levels) = (|version: &str| !is_version(source, version), &settings.levels);
+        (is_unproved && counts("too quick: 16;")
+            || !levels.is_empty() && counts("too quick: 15;")
+            || mentions_lint(text) && counts("too quick: 14;"))
+            && may_need_proof(text)
     }
 
     /// Whether a lint refuses something in an item of this module. The collector finds the same when it reads the
@@ -144,7 +156,9 @@ impl Definitions {
     pub(crate) fn refuses(&self, source: Source<'_>, module: ItemId, item: Item<'_>) -> bool {
         let (settings, names) = (&self.settings, self.names());
         let proofs = settings.configuration.proofs;
-        let outer = levels_in(names, &[&settings.levels], module, Lints::of(proofs));
+        // Version 5: only the crate's own level counts.
+        let asked = if is_version(source, "too quick: 5;") { names.root() } else { module };
+        let outer = levels_in(names, &[&settings.levels], asked, Lints::of(proofs));
         let is_rs = settings
             .conditions_in(names, source.module())
             .allows_any;
@@ -154,6 +168,10 @@ impl Definitions {
             .iter()
             .any(|it| it.1 != Error::UnprovedCode || proofs != Proofs::Checked)
     }
+}
+
+pub(crate) fn is_version(source: Source<'_>, version: &str) -> bool {
+    source.text().contains(version)
 }
 
 pub(crate) fn mentions_lint(text: &str) -> bool {

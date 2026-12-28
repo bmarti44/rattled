@@ -58,6 +58,8 @@ pub struct Definitions {
     pub(crate) is_for_64_bits: bool,
     pub(crate) settings: CrateSettings,
     pub(crate) main: Main,
+    /// Version 13: nobody notices that `main` may print now, or no longer.
+    pub(crate) skips_main: bool,
     pub(crate) loaded: Vec<Interface>,
     /// What it has of the first of those, if it started from a [`crate::Loaded`].
     pub(crate) inherited: Option<Arc<Inherited>>,
@@ -190,6 +192,7 @@ impl Definitions {
             is_for_64_bits: false,
             settings: CrateSettings::new(Edition::Year2026),
             main: Main::Absent,
+            skips_main: false,
             loaded: Vec::new(),
             inherited: None,
             items: Items::with_shards(shards, limits),

@@ -38,7 +38,9 @@ impl Definitions {
             || self.depends_on_macros(new)
             || contents.has_macros(added)
             || !contents.crate_wide().is_empty()
-            || !contents.about_lints().is_empty()
+            || !crate::collect::lints::is_version(new, "too quick: 0;")
+                && !crate::collect::lints::is_version(new, "too quick: 10;")
+                && !contents.about_lints().is_empty()
             || !self.are_plain_and_new(added)
         {
             return None;

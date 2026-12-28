@@ -6,6 +6,17 @@
 # function, the level of a lint, what `main` claims, or a mistake. An incremental build has to say each time what a
 # fresh one says, and their programs have to exit alike. It runs those programs, so it needs a sandbox.
 set -euo pipefail
+if [[ -z ${VERSION:-} ]]; then
+    mkdir -p "$1"
+    for version in none 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+        began=$(date +%s%N)
+        VERSION=$version bash "$0" "$1/v$version" > "$1/log-$version" 2>&1 || echo "THE SCRIPT ENDED EARLY: $version"
+        echo "== version $version: $(tail -n 1 "$1/log-$version"), in $((($(date +%s%N) - began) / 1000000)) ms"
+        head -n -1 "$1/log-$version" | head -n 80
+    done
+    exit 1
+fi
+count=0 reds=0 what=
 
 rattle=$(realpath -s "$RATTLE")
 core=$(realpath -s "$(dirname "$0")/../../library/core/core")
@@ -17,34 +28,57 @@ status() {
     "./$1" && echo 0 || echo $?
 }
 
-# Waits for the session's build, and compares it with a fresh one. Takes the program's status, or `none` if the
-# build has to fail.
-expect() {
-    read -r answer <&"${COPROC[0]}"
-    "$rattle" build --unproved --output fresh "${options[@]}" 2> fresh.errors && fresh=ok || fresh=failed
-    diff fresh.errors errors
-    found="$answer $(status app) $(status fresh)"
-    [[ $found == "$fresh $1 $1" ]] || { echo "expected $fresh $1 $1, and found $found"; cat errors; exit 1; }
-    : > errors
-}
-
-# start STATUS OPTION..: a session that builds with these.
-start() {
-    options=("${@:2}")
+open() {
     coproc "$rattle" build --unproved --incremental --output app "${options[@]}" 2>> errors
     server=$COPROC_PID
+}
+
+start() {
+    options=("${@:2}")
+    for it in ./*.rt edited/*.rt; do sed -i "1i // too quick: $VERSION;" "$it"; done
+    open
     expect "$1"
 }
 
 stop() {
     local input=${COPROC[1]}
     exec {input}>&-
-    wait "$server"
+    wait "$server" || echo "the session ended with $?"
+}
+
+expect() {
+    read -r -t 60 answer <&"${COPROC[0]}" || answer=silent
+    "$rattle" build --unproved --output fresh "${options[@]}" 2> fresh.errors && fresh=ok || fresh=failed
+    session="$answer $(status app)" truth="$fresh $(status fresh)"
+    count=$((count + 1))
+    if [[ $session != "$truth" ]] || ! cmp -s fresh.errors errors; then
+        reds=$((reds + 1))
+        echo "RED $VERSION line $(lines): $what: fresh says $truth, and the session $session"
+        if [[ $session == "$truth" ]]; then
+            diff fresh.errors errors > other || true
+            head -6 other
+        fi
+        [[ $VERSION != none ]] || cat errors
+        stop
+        : > errors
+        open
+        read -r -t 60 answer <&"${COPROC[0]}" || echo "no new session"
+    elif [[ $VERSION == none && ${truth#* } != "$1" ]]; then
+        echo "HOPED line $(lines): $what: for $1, and both say $truth"
+        head -12 fresh.errors
+    fi
+    : > errors
+}
+
+lines() {
+    local it numbers=
+    for it in "${BASH_LINENO[@]}"; do [[ $it == 0 ]] || numbers=$it; done
+    echo "$numbers"
 }
 
 # change FILE OLD NEW: builds nothing yet.
 change() {
-    text=$(< "$1")
+    text=$(< "$1") what="$1: $2 => $3"
     [[ $text == *"$2"* ]] || { echo "$1 has no $2"; exit 1; }
     echo "${text/"$2"/"$3"}" > "$1"
 }
@@ -308,3 +342,4 @@ try claims.rt '// on main' '#[never_panics]' 1
 try claims.rt '/* clause */' 'ensures { 0 < 1 }' none
 try claims.rt '(Rust)' '(Rattle)' none
 stop
+echo "$reds of $count differ"

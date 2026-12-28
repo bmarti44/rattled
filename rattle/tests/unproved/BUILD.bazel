@@ -177,10 +177,22 @@ logic_test(
 
 logic_test(
     name = "across_files_test",
-    size = "small",
+    size = "medium",
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "across_files.sh",
+    tags = [
+        "runs_program",
+    ],
+)
+
+logic_test(
+    name = "random_edits_test",
+    size = "medium",
+    timeout = "eternal",
+    compiler = "//bazel:rattle",
+    data = [":core"],
+    program = "random_edits.sh",
     tags = [
         "runs_program",
     ],

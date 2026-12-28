@@ -7,6 +7,7 @@
 
 use crate::collect::Source;
 use crate::collect::blocks::body_with_items;
+use crate::collect::lints::is_version;
 use crate::collect::tests::is_second_name;
 use crate::macros::macro_derives;
 use crate::names::Opened;
@@ -43,7 +44,10 @@ impl Definitions {
             || before.has_extern_block()
             || after.has_extern_block()
             || before.crate_wide() != after.crate_wide()
-            || before.about_lints() != after.about_lints()
+            || is_version(new, "too quick: 0;") && self.has_levels(new)
+            || !is_version(new, "too quick: 0;")
+                && !is_version(new, "too quick: 11;")
+                && crate::update::moves_levels(&before, &after, new)
             || !is_subsequence(
                 &before.outlines(old.text(), is_leaf)?,
                 &after.outlines(new.text(), is_leaf)?,

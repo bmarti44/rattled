@@ -133,7 +133,12 @@ impl Session {
             self.are_outputs_kept = false;
             self.note_new_imports();
             self.record_impls_asked();
-            let (scope, members) = resolve_and_compute(self, pool, whole_pool)?;
+            let resolved = resolve_and_compute(self, pool, whole_pool);
+            // Version 9: after a mistake only what changes next is looked at.
+            if resolved.is_err() && self.modules.iter().any(|it| it.source().as_str().contains("too quick: 9;")) {
+                self.edited = Some(Vec::new());
+            }
+            let (scope, members) = resolved?;
             check_library(self, &scope.definitions)?;
             replace_scope(self, scope, &members, pool)?;
         }
