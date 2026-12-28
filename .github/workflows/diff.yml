@@ -8,6 +8,12 @@ on:
       target:
         description: The programs, with blanks between them
         default: "small proofs large"
+      what:
+        description: tests (guards and a dev compiler), or gate (a compiler built as for a release)
+        default: tests
+      compiler:
+        description: For the gate, an earlier run that has built the compiler
+        default: ""
 
 permissions:
   contents: read
@@ -39,6 +45,7 @@ jobs:
 
   guards:
     needs: check
+    if: inputs.what == 'tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -62,6 +69,7 @@ jobs:
 
   session:
     needs: check
+    if: inputs.what == 'tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -108,3 +116,76 @@ jobs:
             /tmp/antt-trial/*.loaded
             /tmp/antt-trial/*.result
           if-no-files-found: ignore
+
+  compiler:
+    if: inputs.what == 'gate' && inputs.compiler == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 8
+
+      - name: Build the compiler as for a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . release
+          echo "release: O3, stages 4 and 5 equal" > rattle/build/kind
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: |
+            rattle/build/rattle
+            rattle/build/kind
+          if-no-files-found: error
+
+  gate:
+    needs: compiler
+    if: inputs.what == 'gate' && !cancelled() && !failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        place: [1, 2, 3, 4, 5]
+    steps:
+      # The gate is for this processor. The first place measures on whatever it is.
+      - name: Look at the processor
+        id: processor
+        run: |
+          lscpu | grep 'Model name'
+          if [ ${{ matrix.place }} = 1 ] || lscpu | grep -q 'EPYC 7763'; then echo "measures=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Get the commit
+        if: steps.processor.outputs.measures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get both compilers and the library
+        if: steps.processor.outputs.measures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.compiler || github.run_id }}
+        run: |
+          tools/ci/make-room 8
+          gh run download "$FROM" --repo "$GITHUB_REPOSITORY" --name compiler --dir rattle/build
+          chmod +x rattle/build/rattle
+          cat rattle/build/kind
+          sha256sum rattle/build/rattle
+          mkdir old
+          cd old
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
+
+      - name: Measure
+        if: steps.processor.outputs.measures
+        run: |
+          lscpu | grep 'Model name'
+          python3 -I trial/loop.py old rattle small medium large 2>&1

@@ -268,7 +268,7 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    pub type Module;
+    pub type Module: Send;
 
     #[rust_name = "Module::default"]
     pub safe fn new_module() -> Module
@@ -808,6 +808,12 @@ unsafe impl Drop for Fingerprint {
 }
 
 unsafe impl Drop for Names {
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+unsafe impl Drop for Stepped {
     fn drop(&mut self)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };

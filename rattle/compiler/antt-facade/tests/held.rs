@@ -37,15 +37,36 @@ struct Check {
     is_served: bool,
 }
 
+/// A copy of the process finds what the others left, as an edit does.
+fn in_temp(name: &str) -> std::path::PathBuf {
+    static PROCESS: OnceLock<u32> = OnceLock::new();
+    let process = PROCESS.get_or_init(std::process::id);
+    std::env::temp_dir().join(format!("antt-held-{process}-{name}"))
+}
+
+fn folder(text: &str) -> Project {
+    let mut project = Project::default();
+    std::fs::create_dir_all(in_temp("logic")).unwrap();
+    std::fs::write(in_temp("logic").join("Lib.antt"), text).unwrap();
+    project.add_folder("Logic", in_temp("logic").to_str().unwrap());
+    project.hold_folder("Logic", "Lib.antt", format!("{text}\0").as_bytes());
+    project
+}
+
+/// Checks a folder into its cache, as the compiler's logic step does.
+fn check_folder(text: &str) {
+    let mut project = folder(text);
+    project.check_whole("Logic");
+    let report = antt_facade::check(project, in_temp("checked").to_str().unwrap(), 2);
+    assert!(report.is_accepted(), "{:?}", report.error(0));
+}
+
 /// What a check has from below.
 fn library(check: &Check) -> Project {
-    let mut project = Project::default();
-    if let Some(text) = check.logic {
-        let folder = std::env::temp_dir().join("antt-held-logic");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("Lib.antt"), text).unwrap();
-        project.add_folder("Logic", folder.to_str().unwrap());
-        project.hold_folder("Logic", "Lib.antt", format!("{text}\0").as_bytes());
+    let mut project = check.logic.map(folder).unwrap_or_default();
+    if check.logic.is_some() {
+        // It was made from the first text, whatever the text is now.
+        project.add_cache(in_temp("checked").to_str().unwrap());
     }
     check.below.iter().for_each(|it| project.add_interface(it));
     project
@@ -62,8 +83,7 @@ fn report(name: &str, check: &Check, mut project: Project, cache: &str) -> antt_
     project.export(&path);
     check.axiom.iter().for_each(|it| project.accept_axiom(it));
 
-    let cache = std::env::temp_dir().join(format!("antt-held-{}-{cache}", std::process::id()));
-    antt_facade::check(project, cache.to_str().unwrap(), 2)
+    antt_facade::check(project, in_temp(cache).to_str().unwrap(), 2)
 }
 
 fn answer(check: &Check, project: Project, cache: &str) -> Answer {
@@ -250,6 +270,7 @@ static LIBRARY: Mutex<Option<Project>> = Mutex::new(None);
 static MOVES: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
 
 fn begin(checks: Vec<Check>, rounds: usize) {
+    checks[0].logic.iter().for_each(|it| check_folder(it));
     let fresh = checks.iter().enumerate().map(|(nth, it)| answer(it, library(it), &format!("fresh-{nth}")));
     let fresh = Vec::from_iter(fresh);
     for (check, (is_accepted, said)) in checks.iter().zip(&fresh) {
