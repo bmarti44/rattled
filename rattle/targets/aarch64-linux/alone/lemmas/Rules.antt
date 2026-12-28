@@ -10,36 +10,40 @@ from Arm64.State use Registers, reg
 from LinuxCalls.Table use Form, Row, rows
 use LinuxProcess.Process as One
 from LinuxProcess.Process use
-    All, IsAtWord, MayAccess, Own, Pages, Writable, call_in, first_page, first_probed, has_right, in_pages, keeps_rules,
-    page_bytes, page_count, pages_for, reading_of
+    All, IsAtWord, MayAccess, Own, Pages, Writable, call_in, call_of, first_page, first_probed, has_right, in_pages,
+    keeps_rules, page_bytes, page_count, pages_for, reading_of
+from LinuxProcess.Proofs.Listed use by-list-or-row
 from LinuxThreads.Order use waits_at, waits_for_stores
-from LinuxThreads.Proofs.Stores use cond-either, cond-false, inside
 from LinuxThreads.Process use
     AreApart, AreWritten, CanRun, Doing, IsAlone, IsApart, IsFilled, IsInOrder, IsRace, IsRead, NoneWaits, Process,
-    answer_for, doing_of, fate_after, fills_for, gives_answer, is_among, is_served, is_sure, lent_to_fill, lent_to_read, reads_for,
-    registers_of, stores_waiting, takes_pages, view
+    answer_for, doing_of, fate_after, fills_for, gives_answer, is_among, is_served, is_sure, lent_to_fill, lent_to_read,
+    reads_for, registers_of, stores_waiting, takes_pages, view
+from LinuxThreads.Proofs.Stores use cond-either, cond-false, inside
 from MacosProcess.Calls use
-    Reading, buffer_at, nothing_read, read_all, read_one, size_in, string_at, typed, with_argument, with_filled, with_sent
+    Reading, buffer_at, bytes_at, list_reading, listed, may_be_listed, nothing_read, options_of, read_all, read_one, size_in,
+    string_at, typed, with_argument, with_filled, with_sent
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_alone.specs.Alone use IsLow
 from Rattle.linux_alone.specs.Lemmas.Memory use AreShort, IsShort
 from Rattle.linux_alone.specs.Lemmas.Relation use IsLone, activity_as
 from Rattle.linux_alone.specs.Lemmas.Writing use both-written, list-written, word-written
+from Rattle.linux_kernel.specs.Lemmas.Written use load-small
+from RattleCallTable.Linux.External.Signature use Extent
 from RattleLanguage.Bytes use Range, range
+from RattleLinux.SystemCalls use kinds_named
 from RattleLinux.Translation use Kind, may_be_null, may_lend
+from RattleLinux.Vectored use Position, options_in
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store
 from native.Bool use
     eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_elem?, length
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], all, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, ap₂, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
-from RattleCallTable.Linux.External.Signature use Extent
-from RattleLinux.SystemCalls use kinds_named
 
 -- ## No other thread
 
@@ -376,6 +380,42 @@ call-low (first ∷ rest) number s bytes row it is =
         by_rules others later (keeps_rules first found) found (low found refl) is
     by_number _ later true none _ is = later is
 
+-- And so does each buffer of a list, since its address is a word of memory.
+listed-low : (count start : ℕ) (bytes : Bytes) → StartLow (listed count start bytes)
+listed-low zero _ _ = StartLow.no_more
+listed-low (suc count) start bytes =
+    StartLow.and_one (omega (load-small 8 start bytes)) (listed-low count (wrap (start + 16)) bytes)
+
+list-low : (fills : Bool) (position : Position) (s : Registers) (bytes : Bytes) (it : Reading)
+    → list_reading fills position s bytes ≡ some it
+    → StartLow it.fills
+list-low fills position s bytes it = by_options (options_in fills position (options_of position s))
+  where
+    either : (fills : Bool) → StartLow (cond fills (listed (reg s 2) (reg s 1) bytes) [])
+    either true = listed-low (reg s 2) (reg s 1) bytes
+    either false = StartLow.no_more
+    by_rules : (keeps : Bool) (found : Reading) → StartLow found.fills → cond keeps (some found) none ≡ some it
+        → StartLow it.fills
+    by_rules true found low is = subst (λ (it : Reading). StartLow it.fills) (some-injective found it is) low
+    by_rules false _ _ never = absurd (none-ne-some it never)
+    by_options : (options : Option (List ℕ))
+        → elim options as (λ _. Option Reading) [
+            | some options ↦
+                let count = reg s 2 in
+                let list = range (reg s 1) (16 * count) in
+                let buffers = listed count (reg s 1) bytes in
+                cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (record {
+                  arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
+                  sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers);
+                  reads = cond (eqb count 0) [] [ list ] ++ cond fills [] buffers;
+                  fills = cond fills buffers [];
+                })) none
+            | none ↦ none
+          ] ≡ some it
+        → StartLow it.fills
+    by_options (some _) is = by_rules _ _ (either fills) is
+    by_options none never = absurd (none-ne-some it never)
+
 all-short : {one : One.Process} → IsLow one → (parts : List Range) → StartLow parts → All (Writable one.pages) parts
     → AreShort parts
 all-short _ [] _ _ = AreShort.none_left
@@ -384,11 +424,14 @@ all-short low (part ∷ parts) (StartLow.and_one here others) (All.one_more may 
 
 -- No buffer of a call passes the end of the address space.
 pub fills-are-short : {one : One.Process} → IsLow one → (number : ℕ) (row : Row) (it : Reading)
-    → call_in rows number one.registers one.bytes ≡ some (row, it)
+    → call_of number one.registers one.bytes ≡ some (row, it)
     → One.CanLend one it
     → AreShort it.fills
 fills-are-short {one} low number row it is may =
-    all-short low it.fills (call-low rows number one.registers one.bytes row it is) may.1
+    all-short low it.fills (elim (by-list-or-row number one.registers one.bytes is) [
+      | inl (fills, position, _, read) ↦ list-low fills position one.registers one.bytes it read
+      | inr in_rows ↦ call-low rows number one.registers one.bytes row it in_rows
+    ]) may.1
 
 -- ## What the runtime's own calls change
 
