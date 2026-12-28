@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked`, `--explain`, `cp/whole` and `rattle-run` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, that `find` gives the first match, and it names `unchecked`, `--explain`, `cp/whole` and `rattle-run` too. -->
 
 # Writing and proving Rattle
 
@@ -59,6 +59,7 @@ pub fn small(items: &[u32], limit: u32) -> Vec<u32>
 #[total]
 pub fn find(items: &[u32], key: u32) -> Option<usize>
     ensures hit { (i : ℕ) → result ≡ Some i → item_at items.now i ≡ Some key }
+    ensures earliest { (i : ℕ) → result ≡ Some i → (j : ℕ) → j < i → item_at items.now j ≢ Some key }
     ensures miss { result ≡ None → (i : ℕ) → item_at items.now i ≢ Some key }
 {
     let mut i = 0;
