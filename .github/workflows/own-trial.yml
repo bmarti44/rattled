@@ -1,0 +1,69 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# For a trial branch only: checks what a process with threads is on ARM64 Linux.
+
+name: Trial prove-lists-above
+
+on:
+  push:
+    branches: [trial/prove-lists-above]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+      - name: Get what earlier runs built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: disk-serving
+        run: |
+          mkdir -p "$HOME/disk"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=1" --jq '.artifacts[0]|select(.expired|not).id') || true
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > disk.zip && unzip -q disk.zip && tar -xf disk.tar -C "$HOME/disk"
+            rm -f disk.zip disk.tar
+          fi
+          du -sm "$HOME/disk" | cut -f1 > before
+      - name: Prove
+        working-directory: rattle
+        run: |
+          bazelisk test --noshow_progress --test_output=all --keep_going --disk_cache="$HOME/disk" --define=target=aarch64-linux \
+            //targets/aarch64-linux/join:linux_join_test //targets/aarch64-linux/program:linux_program_test //compiler/backend/build/plain:plain_build_test //compiler/cli/plain:plain_executable_test
+      - name: Keep them, if there is much more
+        if: ${{ always() }}
+        id: keep
+        run: |
+          size=$(du -sm "$HOME/disk" | cut -f1); echo "$(cat before) $size"
+          free=$(df -m --output=avail . | tail -n 1); echo "free: $free"
+          # Packing takes as much again, and a full disk loses the job's log.
+          if [ "$size" -gt $(($(cat before) + 300)) ] && [ "$free" -gt $((size + 4000)) ]; then
+            tar -cf disk.tar -C "$HOME/disk" . && echo grown=yes >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ always() && steps.keep.outputs.grown == 'yes' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: disk-prove-lists-above
+          path: disk.tar
+          retention-days: 1
