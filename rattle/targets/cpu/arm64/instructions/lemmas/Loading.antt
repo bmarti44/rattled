@@ -69,7 +69,7 @@ mod _ {start : Process} (run : Run start) (id : ThreadId) where
     pub others : (now : ℕ) (got : Patch) {q : Process} {mover : Mover} → Loads id registers (run.state now) got
         → (mover ≡ Mover.by_thread id → ⊥)
         → shape.system.Step (run.state now) mover q
-        → shape.threads q id ≡ shape.threads (run.state now) id
+        → Loads id registers q got
     pub goes_on : (now : ℕ) (got : Patch) → Loads id registers (run.state now) got
         → shape.system.MayStay may_hang (run.state now) id → ⊥
 
@@ -128,11 +128,10 @@ mod _ {start : Process} (run : Run start) (id : ThreadId) where
     -- Until its next step nothing of it changes.
     after-others : (now : ℕ) (got : Patch) → LoadsNow now got → is_by (run.mover now) ≡ false → LoadsNow (suc now) got
     after-others now got loads isn't =
-        let still : shape.threads (run.state (suc now)) id ≡ shape.threads (run.state now) id = elim (run.steps now) [
+        elim (run.steps now) [
           | inl step ↦ loader.others now got loads (not-own (run.mover now) isn't) step
-          | inr (_, stays) ↦ ap (λ (p : Process). shape.threads p id) stays
-        ] in
-        record { same = ap shape.registers still ∙ loads.same; doing = ap shape.doing still ∙ loads.doing }
+          | inr (_, stays) ↦ subst (λ (p : Process). Loads id registers p got) (sym stays) loads
+        ]
 
     walk : (wait now : ℕ) (got : Patch) → Onward got → LoadsNow now got → Moves (now + wait) → IsDone now
     walk zero now got onward loads moves = cond-split (is_by (run.mover now))

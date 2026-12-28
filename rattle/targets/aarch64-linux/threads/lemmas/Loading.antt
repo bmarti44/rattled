@@ -153,7 +153,12 @@ loader : {start : Process} (run : Run start) (may_hang : HangingCalls) (id : Thr
 loader run may_hang id begun at = record {
   own = λ now _ loads step.
       own-step loads.doing (at.stays now loads.same) at.means (ap (access_of at.i) loads.same ∙ at.reads) step;
-  others = λ now _ loads differs step. step-keeps id differs (ap is_loading loads.doing) (at.unused now) step;
+  others = λ now _ loads differs step.
+      let same = step-keeps id differs (ap is_loading loads.doing) (at.unused now) step in
+      record {
+        same = ap (λ (it : Thread). it.registers) same ∙ loads.same;
+        doing = ap (λ (it : Thread). it.doing) same ∙ loads.doing;
+      };
   goes_on = λ _ _ loads stays. subst (MayStay may_hang) loads.doing stays;
 }
 
