@@ -36,7 +36,7 @@ down-means =
       (and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more))))
 
 -- **The registers at the end, from those at its birth.** No word loads anything, so memory has no part in it.
-pub begun_from : Registers → Registers
+unfoldable pub begun_from : Registers → Registers
 begun_from born = (after_all moves_down (record { registers = born; bytes = λ _. 0 })).registers
 
 begun-with : (born : Registers) (bytes : ℕ → ℕ) → (after_all moves_down (record { registers = born; bytes = bytes })).registers
