@@ -160,7 +160,7 @@ git commit -m "A first program"
 "$rattle/verdict.sh" //:midpoint
 ```
 
-The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library's crates again and has both kernels check it all, though the verdict speaks only for what the program reaches of them. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why. We haven't tried these lines on ARM64 with an installed release yet.
+The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library's crates again and has both kernels check it all, though the verdict speaks only for what the program reaches of them. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why. On an ARM64 machine with 4 processors, all of these lines [took 23 minutes](https://github.com/bmarti44/rattled/actions/runs/52214434024).
 
 ## Where to go next
 
