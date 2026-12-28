@@ -18,7 +18,7 @@
 --   aligned address (`words_of` in `targets/cpu/arm64/assembler/specs/Encoding.antt`). Arm's manual (DDI 0487, B2.2.1,
 --   "Requirements for single-copy atomicity") makes one step of an aligned load or store of one general-purpose register,
 --   and of what an atomic instruction reads and writes. It is assumed. Only the theorem for programs
---   with threads needs it, and `targets/os/linux/threads/src/Order.antt`, which is trusted, says it for that one.
+--   with threads needs it, and `targets/cpu/arm64/threads/src/Order.antt`, which is trusted, says it for that one.
 -- - **`has_fetch`:** it is false for all, which claims nothing: a `fetch` may be a loop.
 -- - **`has_system_calls`:** `linux_calls` says what each means, and `Table.antt` which request of ARM64 Linux it is. Both are
 --   trusted. A program that can reach a call that isn't in `Table.antt` has no theorem, and the plain build, which each
