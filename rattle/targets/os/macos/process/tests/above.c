@@ -4,6 +4,10 @@
 // Says where its arguments, its environment and their lists lie, and fails unless that is as `IsAbove` in
 // `../src/Loading.antt` has it. `start.py` starts it with lists of many shapes.
 
+#ifndef ON_GITHUBS_MACS
+#error "this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml"
+#endif
+
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>

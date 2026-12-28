@@ -81,5 +81,5 @@ jobs:
         run: python3 -B rattle/logic/macos/calls/tests/headers.py "$RUNNER_TEMP/rows.txt" rattle/targets/os/macos/std rattle/library/std
       - name: Try what the headers don't say
         run: |
-          cc -o "$RUNNER_TEMP/facts" rattle/logic/macos/calls/tests/facts.c
+          cc -DON_GITHUBS_MACS -o "$RUNNER_TEMP/facts" rattle/logic/macos/calls/tests/facts.c
           mkdir "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty" && ../facts

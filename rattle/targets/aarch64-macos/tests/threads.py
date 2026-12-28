@@ -5,7 +5,7 @@
 """Runs programs that start threads many times on a Mac, as two compilers build them: the usual one, and one with ordered loads.
 
     threads.py build FOLDER    on Linux, with those compilers for macOS as build/rattle and build/rattle.ordered
-    threads.py run FOLDER      on a Mac
+    threads.py run FOLDER      on one of GitHub's Macs
 
 The programs are those of the tests in threads.txt, and start/ in its ways with threads. They have no verdict, since a build
 with one would refuse any that starts a thread. The first part changes the rules in this checkout for that.
@@ -92,7 +92,7 @@ def sees_order(program, loads):
 
 
 def main(folder):
-    from run import WAYS
+    from run import WAYS  # which ends with an error unless this is one of GitHub's Macs
 
     run(["chmod", "-R", "u+rwx", folder], check=True)  # an artifact doesn't keep that
     good = True

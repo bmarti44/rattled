@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: written again in functions. It looks at each region and each byte of the image, and takes
-# the names of the runtime's own functions from the model.
+# the names of the runtime's own functions from the model. It runs only on GitHub's Macs.
 """start.py FILE: starts an executable that the compiler or its writer wrote, under lldb, and compares the process at its
 entry with `Starts` in `../src/Loading.antt`. It does so with several lists of arguments and environments.
 
@@ -23,6 +23,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    sys.exit("error: this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml")
 
 # This module works only with Apple's own Python, which is the one named above.
 sys.path.insert(0, subprocess.run(["lldb", "-P"], capture_output=True, text=True, check=True).stdout.strip())
@@ -351,7 +354,7 @@ def main():
     check_names()
     with tempfile.TemporaryDirectory() as out:
         above = Path(out) / "above"
-        subprocess.run(["clang", "-O1", "-Wall", "-o", above, HERE / "above.c"], check=True)
+        subprocess.run(["clang", "-DON_GITHUBS_MACS", "-O1", "-Wall", "-o", above, HERE / "above.c"], check=True)
         check_most_strings(path, above)
     file = Executable(path)
     file.name = path.name
