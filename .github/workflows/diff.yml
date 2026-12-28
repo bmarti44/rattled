@@ -21,7 +21,7 @@ defaults:
 jobs:
   two:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +53,21 @@ jobs:
       - name: Build the new compiler, with an image that keeps its frame pointers as the old one's does
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . trial
+        run: |
+          tools/ci/get-compiler . trial
+          mkdir both first
+          cp rattle/build/rattle both/rattle
+
+      - name: Build the one with only the first commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp trial/ids-before.rt rattle/compiler/cli/rattle/src/ids.rt
+          rm -rf rattle/build/{published,stage2,stage3,stage4,stage5}
+          tools/ci/get-compiler . trial
+          for it in both first; do mkdir "$it/build"; done
+          mv both/rattle both/build/rattle
+          cp rattle/build/rattle first/build/rattle
 
       - name: Measure
         env:
@@ -61,4 +75,4 @@ jobs:
         run: |
           sudo apt-get install -qq -y time > /dev/null
           lscpu | grep 'Model name'
-          python3 -I trial/two.py old rattle "$ROUNDS"
+          python3 -I trial/two.py "$ROUNDS" old=old first=first both=both

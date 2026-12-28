@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TRIAL. The verdict (and the theorem step) of two compilers in turn, on one machine: seconds, and whether they write the same bytes.
 
-    two.py OLD NEW ROUNDS    each a rattle/ folder with build/rattle; both use OLD's library
+    two.py ROUNDS NAME=FOLDER...    each a rattle/ folder with build/rattle; all use the first one's library
 """
 
 import hashlib
@@ -12,8 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-OLD, NEW = (Path(it).resolve() for it in sys.argv[1:3])
-ROUNDS = int(sys.argv[3])
+ROUNDS = int(sys.argv[1])
+MADE = {name: Path(folder).resolve() for name, folder in (it.split("=") for it in sys.argv[2:])}
+OLD = MADE["old"]
 WORK = Path("/tmp/two")
 PROGRAMS = {
     "empty": "fn main() {}\n",
@@ -65,7 +66,7 @@ def files_of(folder):
 
 
 def main():
-    for name, compiler in (("old", OLD), ("new", NEW)):
+    for name, compiler in MADE.items():
         print(name, hashlib.sha256((compiler / "build/rattle").read_bytes()).hexdigest())
     WORK.mkdir(exist_ok=True)
     differ = False
@@ -73,34 +74,36 @@ def main():
         source = WORK / (f"{program}.rt" if text else f"{program}.rs")
         source.write_text(text or Path("tools/ci/speed/words.rs").read_text())
         both = commands(source)
+        folder = WORK / "run"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        timed(OLD, placed(both["theorem"], folder, 4))
+        theorem = shutil.copy(next(it for it in folder.iterdir() if it.suffix == ".theorem"), WORK)
         for threads in (1, 4):
-            kept = {}
-            for step in ("theorem", "verdict"):
-                numbers = {"old": [], "new": []}
-                for nth in range(ROUNDS + 1):
-                    outputs = {}
-                    # The order changes from round to round, so that neither always comes second.
-                    for name in (("old", "new"), ("new", "old"))[nth % 2]:
-                        folder = WORK / "run"
-                        shutil.rmtree(folder, ignore_errors=True)
-                        folder.mkdir()
-                        if step == "verdict":
-                            shutil.copy(kept["theorem"], folder)
-                        *seconds, said = timed({"old": OLD, "new": NEW}[name], placed(both[step], folder, threads))
-                        outputs[name] = (files_of(folder), said)
-                        if step == "theorem" and nth == 0 and name == "old":
-                            made = next(it for it in folder.iterdir() if it.suffix == ".theorem")
-                            kept["theorem"] = shutil.copy(made, WORK / made.name)
-                        if nth:
-                            numbers[name].append(seconds)
-                    if outputs["old"] != outputs["new"]:
-                        differ = True
-                        print("DIFFERENT:", program, step, outputs)
-                old, new = (statistics.median(it[0] for it in numbers[name]) for name in ("old", "new"))
-                spread = lambda name: f"{min(it[0] for it in numbers[name]):.2f} to {max(it[0] for it in numbers[name]):.2f}"
-                pairs = statistics.median(a[0] - b[0] for a, b in zip(numbers["old"], numbers["new"]))
-                print(f"{program}, {step}, {threads} threads: old {old:.3f} s ({spread('old')}), new {new:.3f} s ({spread('new')}), "
-                      f"median of the differences in a round {1000 * pairs:.0f} ms", flush=True)
+            numbers = {name: [] for name in MADE}
+            for nth in range(ROUNDS + 1):
+                outputs = {}
+                # Each compiler comes first, second and last equally often.
+                turn = list(MADE)[nth % len(MADE):] + list(MADE)[:nth % len(MADE)]
+                for name in turn if nth // len(MADE) % 2 else turn[::-1]:
+                    shutil.rmtree(folder, ignore_errors=True)
+                    folder.mkdir()
+                    shutil.copy(theorem, folder)
+                    *seconds, said = timed(MADE[name], placed(both["verdict"], folder, threads))
+                    outputs[name] = (files_of(folder), said)
+                    if nth:
+                        numbers[name].append(seconds)
+                if any(it != outputs["old"] for it in outputs.values()):
+                    differ = True
+                    print("DIFFERENT:", program, outputs)
+            print(f"{program}, verdict, {threads} threads")
+            for name, all_of in numbers.items():
+                wall, cpu = zip(*all_of)
+                less = [[1000 * (a[at] - b[at]) for a, b in zip(numbers["old"], all_of)] for at in (0, 1)]
+                print(f"  {name:6} {statistics.median(wall):.3f} s ({min(wall):.2f} to {max(wall):.2f}), processor {statistics.median(cpu):.3f} s;"
+                      f" less than old in a round: {statistics.median(less[0]):.0f} ms (mean {statistics.mean(less[0]):.1f}"
+                      f" +- {statistics.stdev(less[0]) / len(less[0]) ** 0.5:.1f}), processor {statistics.mean(less[1]):.1f}"
+                      f" +- {statistics.stdev(less[1]) / len(less[1]) ** 0.5:.1f}", flush=True)
     print("some outputs differ" if differ else f"all outputs are the same bytes, and so are the messages, in {ROUNDS + 1} rounds each")
     sys.exit(differ)
 
