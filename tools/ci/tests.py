@@ -6,8 +6,9 @@
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. If no target is named, only OTHER_TARGETS and ONLY_ARM64 are
-left out, since they need an option or another machine. It also finds all else that upstream's two commands
-for tests build, since only a build checks the proofs of some crates. What has no result, such as a test
+left out, since they need an option or another machine, and WEEKLY, which another workflow runs. It also
+finds all else that upstream's two commands for tests build, since only a build checks the proofs of some
+crates. What has no result, such as a test
 whose program didn't build, has failed. Options are for Bazel: --norun_validations leaves out the proofs
 that no proved program or library rests on, such as those of a program's own tests.
 """
@@ -63,6 +64,9 @@ OTHER_TARGETS = (
 # These run only on an ARM64 machine, and Bazel refuses them on another. The workflow ARM64 Linux has them. It takes only
 # tests, so anything else that needs such a machine stays in the list here, where Bazel says that it can't build it.
 ONLY_ARM64 = "kind('_test rule$', attr(target_compatible_with, 'cpu:aarch64', //...))"
+# This one takes eleven minutes, and `kept_test` has the most important of its cases. The workflow macOS runs it each week and
+# before each release, and ARM64 Linux before each release.
+WEEKLY = ("//tests/release:kept_in_full_test",)
 
 
 def query(expression, *options):
@@ -82,7 +86,7 @@ def all_targets(targets):
     if not targets:
         chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
         # At the very end, since a test_suite may name some of these, and `tests` takes all that one names.
-        chosen = f"({chosen}) except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64])})"
+        chosen = f"({chosen}) except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64, *WEEKLY])})"
     rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
     return {rule["name"]: rule for rule in sorted(rules, key=lambda rule: rule["name"])}
 
