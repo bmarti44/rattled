@@ -8,7 +8,8 @@ from Arm64.Decode use Instr, decode
 from Arm64Threads.Proofs.Early macos lawful use Early
 use MacosProcess.Process as One
 from MacosProcess.Process use word_at
-from MacosThreads.Process use Doing, Process, doing_of, registers_of, stores_waiting, view
+from MacosThreads.Process use Doing, Process, Thread, doing_of, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ
 from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-start, step-does
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-quietly
@@ -18,8 +19,11 @@ from Rattle.macos_threads.specs.Lemmas.FirstSteps use
     IsAtInstr, IsFirst, IsStarting, NeverEnds, by-itself, can-run, does-as-one, for_start, is-early, located, narrowed,
     one_of
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Started use IsAtRest, IsLone
 from Rattle.macos_threads.specs.Threads use macos
 from RattleThreads.Buffers use Buffered, seen_by
+from native.Decide use ℕ_discrete
+from std.Bool use false, true
 from std.List use []
 from std.Logic use inl, inr
 from std.Option use none, none-ne-some, some, some-injective
@@ -88,3 +92,36 @@ at-instruction {now = now} is_first starting never free means = elim (located is
   | inl (j, at) ↦ subst (IsAtInstr (view now 0)) (some-injective _ _ (sym at.means ∙ means)) at
   | inr (_, at) ↦ absurd (none-ne-some _ (sym free ∙ ap for_start at.is_there ∙ at.starts))
 ]
+
+-- ## What holds behind it
+
+-- **The process is at rest, as it was at its first word.**
+pub at-rest : {first before now : Process} → IsLone first → HasPassed first before now → IsAtRest now
+at-rest {now = now} lone passed =
+    let same = passed.starting.same in
+    let others = passed.starting.others in
+    record {
+      is_lone = record {
+        goes_on = ap (λ (it : Process). it.fate) same ∙ lone.goes_on;
+        count = ap (λ (it : Process). it.count) same ∙ lone.count;
+        others = λ id other. ap (λ (it : Thread). it.doing) (others id other) ∙ lone.others id other;
+        none_waits = passed.starting.others_landed;
+        none_read = λ id other. ap (λ (it : Thread). it.kernel_read) (others id other) ∙ lone.none_read id other;
+        none_to_detach = λ id. elim (ℕ_discrete id 0) [
+          | yes first ↦
+              ap (λ id. (now.threads id).detacher) first ∙ ap (λ (it : Thread). it.detacher) passed.starting.own
+              ∙ lone.none_to_detach 0
+          | no other ↦ ap (λ (it : Thread). it.detacher) (others id other) ∙ lone.none_to_detach id
+        ];
+        none_asked =
+            (ap (λ (it : Process). it.starts) same ∙ lone.none_asked.0,
+             ap (λ (it : Process). it.refused_starts) same ∙ lone.none_asked.1);
+        no_pages = ap (λ (it : Thread). it.own_pages) passed.starting.own ∙ lone.no_pages;
+        system_bare =
+            subst⁻¹ (λ (it : Process). (page : ℕ) → it.system page ≡ true → it.pages page ≡ none) same lone.system_bare;
+        none_unmaps = subst⁻¹ (λ (it : Process). (page : ℕ) → it.can_unmap page ≡ false) same lone.none_unmaps;
+      };
+      is_running = passed.is_running;
+      landed = passed.landed;
+      quiet = passed.none_read;
+    }
