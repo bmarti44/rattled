@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# What the crate that writes a rope to a file may do, in a program that runs on macOS: its write has another name there.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/cli/sparse:sparse_file")
