@@ -1,4 +1,4 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. Builds published compilers again, each with the one that was published before it, at O3 in one stage and in two.
 
 name: Diff
 
@@ -6,10 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: Not used
+        default: ""
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +18,34 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  bytes:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rattle-f2c720e0adc59b11, commit: 866f31381ab7834608488320d81735677a7de9ad, last: rattle-06ce59436f537a0a }
+          - { name: rattle-06ce59436f537a0a, commit: b1c88f1287c5b3da3706ba4f605b78eea9b744ca, last: rattle-424afbc18b34c818 }
+          - { name: rattle-424afbc18b34c818, commit: 32b0cf70e33af278d2e057cb13dffef412538216, last: rattle-2c9405540a6bfc2c }
+          - { name: rattle-2c9405540a6bfc2c, commit: 8c53d98badc9225530b9314aa027d5a3fd9880fa, last: rattle-6ce4cabadeefc741 }
+          - { name: rattle-6ce4cabadeefc741, commit: 7e03e6a098aaa41e4161b85b437b7f22f6452f60, last: rattle-ee1ac53238d1233c }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
-      - name: Get the commit
+      - name: Get the trial
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
+      - name: Get the commit that the compiler was built from
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
+          ref: ${{ matrix.commit }}
+          path: src
 
-      - name: Get their compilers
+      - run: tools/ci/make-room 16
+
+      - name: Build it again
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: bash trial/bytes.sh src ${{ matrix.name }} ${{ matrix.last }}
