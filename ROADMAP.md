@@ -162,7 +162,7 @@ Most of the time goes into proving again what was already proved. So all of this
 
 **Release 0.3 is there so that every rebuild is very fast, also with proofs: for the people who use Rattled, and for us, since that speeds up all later work.** Steps 3 to 5 serve both, so they come first. Finished work of other phases comes along, and none of it holds the release up.
 
-Two studies looked at our code and measurements, at [Blood](https://github.com/anomalyco/blood) and at what other provers do. Blood says that it checks an edit of one line in 3.6 million in about 0.2 seconds. Its code shows how: it keeps each function's results with a record of what they read, and stops where a result comes out the same. Our compiler does that for builds without proofs, and AnTT for its own part of a proof. The link between the two is missing, and each new machine starts from nothing. Blood's speed after an edit is the target, also with proofs. The first build of a program may take its time. A benchmark runs both on the same machine, with programs of the same size.
+Two studies looked at our code and measurements, at [Blood](https://github.com/anomalyco/blood) and at what other provers do. Blood says that it checks an edit of one line in 3.6 million in about 0.2 seconds. Its code shows how: it keeps each function's results with a record of what they read, and stops where a result comes out the same. Our compiler does that for builds without proofs, and AnTT for its own part of a proof. The link between the two is missing, and each new machine starts from nothing. Blood's speed after an edit is the target, also with proofs. The first build of a program may take its time. [A benchmark](docs/BUILD_TIMES.md) runs both on the same machine, with programs of the same size.
 
 | | Today | Goal |
 |---|---|---|
@@ -176,7 +176,7 @@ Two studies looked at our code and measurements, at [Blood](https://github.com/a
 | The same, if it reaches few proofs | 93 min | set by step 1 |
 | The compiler from source | 107 min | under 35 min from a pinned seed, and under 80 without it |
 
-"Today" is measured, and the goals are estimates. The times of the first two rows and the session's memory are those of release 0.1.0. The 93 minutes are with one large machine of our own beside GitHub's. Nobody has confirmed Blood's 0.2 seconds, which are for an edit without proofs.
+"Today" is measured, and the goals are estimates. The times of the first two rows and the session's memory are those of release 0.1.0. The 93 minutes are with one large machine of our own beside GitHub's. Blood's 0.2 seconds are for checking an edit without proofs. In Blood's own repository the benchmark got 0.19 seconds for one place and 0.6 for another.
 
 1. **Measure first.** What does a small proof cost before it proves anything? Does AnTT accept the files of an earlier proof after an edit of the compiler? Tests count the work that an edit causes, as Blood's do, and fail if functions that it doesn't reach are proved again.
 2. **Nothing twice in one run.** The variants of a test program, one for each code generator, share one proof. After that, one process proves a program and writes all its variants.
