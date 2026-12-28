@@ -1,0 +1,73 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: asks about four of zlib for macOS with the baseline generator. It ends red, since the list has others.
+name: Trial zlib-macos
+on:
+  push:
+    branches: [trial/zlib-macos]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  ask:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-macos]
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build the compiler for the target
+        working-directory: rattle
+        run: |
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=${{ matrix.target }})
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          build/rattle --version
+      - name: Take the baseline generator, since a verdict on ARM64 takes no other
+        working-directory: rattle
+        run: |
+          grep -rlE '^ +o3 = True,$' --include=BUILD.bazel examples/zlib | tee ../built-with-o3.txt
+          xargs sed -i -E '/^ +(o3|whole_program) = True,$/d; /^ +fallback = False,$/d' < ../built-with-o3.txt
+          git diff --stat | cat
+      - name: Ask for all, and compare with the list
+        working-directory: rattle
+        run: |
+          date -u +%H:%M
+          python3 -I - <<'EOF'
+          import re
+          from pathlib import Path
+          file = Path("targets/verdicts.py")
+          text = file.read_text()
+          labels = "set(//examples/zlib/compress:compress //examples/zlib/decompress:decompress //examples/zlib/reference:reference //examples/zlib/sized:sized)"
+          file.write_text(re.sub(r'(?s)PROVED = """.*?"""', lambda _: f"PROVED = {labels!r}", text, count=1))
+          for one in Path("targets").glob("aarch64-*/tests/no_verdict.txt"):
+              one.write_text(re.sub("(?m)^== at least: .*", "== at least: 1", one.read_text()))
+          EOF
+          targets/verdicts.py ../answers.tsv 2>&1 | tee ../said.txt | grep -v '^INFO\|^WARNING\|^  \|^Target ' | cut -c 1-500 | tail -n 200
+      - if: ${{ !cancelled() }}
+        run: date -u +%H:%M; df -h . | tail -1; wc -l answers.tsv said.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: answers-${{ matrix.target }}
+          path: |
+            answers.tsv
+            said.txt
