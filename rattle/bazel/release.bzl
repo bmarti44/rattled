@@ -1,7 +1,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""One folder with what ../rattle-run reads beside the compiler: the library, most often with its proofs, and the checked logic."""
+"""One folder with what ../rattle-run reads beside the compiler: the library with its proofs, and the checked logic."""
 
 load(":logic.bzl", "LogicInfo")
 load(":proofs.bzl", "ProofInfo")
@@ -11,7 +11,7 @@ def _release_impl(ctx):
     crates = [it[ProofInfo] for it in ctx.attr.crates]
     theorems = depset(transitive = [it.theorems for it in crates], order = "postorder").to_list()
     code = depset(transitive = [it[OutputGroupInfo].code for it in ctx.attr.crates]).to_list()
-    library = code + (theorems if ctx.attr.theorems else []) + [file for it in crates for file in [it.contracts, it.passed_on]]
+    library = code + theorems + [file for it in crates for file in [it.contracts, it.passed_on]]
 
     # A verdict takes the crates in this order.
     names = [file.basename.removesuffix(".theorem") for file in theorems]
@@ -31,6 +31,5 @@ release = rule(
     attrs = {
         "crates": attr.label_list(doc = "The library's crates.", providers = [ProofInfo]),
         "logic": attr.label(doc = "What a verdict is stated with.", providers = [LogicInfo]),
-        "theorems": attr.bool(default = True, doc = "Whether it has the theorems of these crates. Without them it proves no whole program."),
     },
 )

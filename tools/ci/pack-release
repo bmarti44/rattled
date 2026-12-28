@@ -13,8 +13,7 @@
 #                                          AnTT's two programs, the library with its proofs, the checked logic, and the
 #                                          licenses
 #   rattled-VERSION-aarch64-linux.tar.zst  the same for ARM64. Its programs are made on x86-64, the compiler by ours
-#   rattled-VERSION-aarch64-macos.tar.xz   the same for a Mac. Its compiler is two files, rattle and rattle.dylib. For now it
-#                                          lacks the library's theorems, which need more memory than GitHub's Macs have
+#   rattled-VERSION-aarch64-macos.tar.xz   the same for a Mac. Its compiler is two files, rattle and rattle.dylib
 #   antt, antt-core                        x86-64's two programs alone, for who only checks proofs in AnTT
 #   checked.tar.gz                         the proof results that Bazel can take (rattle/bazel/checked.bzl), for x86-64
 #   install.sh                             installs the archive for its machine

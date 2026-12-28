@@ -196,22 +196,12 @@ jobs:
           [ "${said%%$'\n'*}" = "rattled $1 for $machine, commit $2" ]
           cd "$(mktemp -d)"
           printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
-          cat=$HOME/.local/share/rattled/current/rattle/tests/programs/cat
-          if [ $machine = aarch64-macos ]; then # it lacks the library's theorems, for now
-            for it in hello.rt "$cat"; do
-              if rattle-run --output made "$it" 2> errors; then exit 1; fi
-              grep -F "is safe and keeps its contract, if the library does" errors
-              [ ! -e made ]
-            done
-          else
-            said=$(rattle-run hello.rt)
-            [ "$said" = hello ]
-            said=$(echo copied | rattle-run "$cat")
-            [ "$said" = copied ]
-          fi
-          rattle-run --only main hello.rt
+          said=$(rattle-run hello.rt)
+          [ "$said" = hello ]
           said=$(rattle-run --unproved hello.rt)
           [ "$said" = hello ]
+          said=$(echo copied | rattle-run ~/.local/share/rattled/current/rattle/tests/programs/cat)
+          [ "$said" = copied ]
           printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt
           if rattle-run --output double double.rt 2> errors; then exit 1; fi # its proof needs what isn't true
           grep -F "goal overflow_add-n, line 4" errors
