@@ -7,6 +7,7 @@ from Arm64Threads.Process use System
 from RattleBehavior.Behavior use Snapshot
 from RattleFunction.Processor use Processor
 from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Process as Middle
 from Prim.Native.Nat use ℕ
 from std.Bool use Bool
 
@@ -25,3 +26,5 @@ pub record Threads : Type 2 where
   pub Abi : Type 1
   pub processor : Abi → Processor
   pub registers : (abi : Abi) → Thread → (processor abi).Registers
+  -- What a thread finds as it was, however many steps the others took, besides what `IsKept` says for every system.
+  pub KeepsToo : (abi : Abi) → ThreadId → Middle (processor abi) → (before after : system.Process) → Type 0

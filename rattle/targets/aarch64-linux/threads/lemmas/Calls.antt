@@ -360,5 +360,5 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (at-another p.threads id own other is_other)
             (at_others other is_other)
             (λ a uses. sees-same (now.memory.buffers other) ram now.memory.ram a (pinned other a is_other uses))
-            (λ empty. empty) still_set_up still_has_stack;
+            (λ empty. empty) still_set_up still_has_stack tt;
       }

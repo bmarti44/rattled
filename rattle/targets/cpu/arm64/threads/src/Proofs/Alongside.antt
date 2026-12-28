@@ -1,0 +1,240 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **When a thread's waiting stores in the process are the machine's, though the process may have some more.**
+--
+-- On Linux the two lists are equal. On macOS a thread's own code for a call, and the function behind it, write to memory that
+-- the machine knows nothing of: the thread's `room`. There the machine has an empty store in that place, or none at all, if
+-- none of its own comes later. So whenever a store of the process lands, the machine's oldest lands too, or it has none.
+--
+-- **A store in the room hides nothing.** `Rooms.unknown` says that no memory of the program's is in a room, and `Rooms.apart`
+-- that no other thread's room is. So nobody but the thread itself can read what such a store writes.
+
+from Arm64Threads.Order use waits_at
+from Arm64Threads.Proofs.Buffers use both-false, is-none, loose, patched-none, patched-same
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use IsWithin, Patch, Store, no_patch, patched, through
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Where each thread writes for its calls. On macOS the block and the function's frame below SP, and the thread's `errno`.
+pub record Rooms (is_known : ℕ → Bool) (room : ThreadId → ℕ → Bool) : Type 0 where
+  pub unknown : (id : ThreadId) (a : ℕ) → room id a ≡ true → is_known a ≡ false
+  pub apart : (id other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → room id a ≡ true → room other a ≡ false
+
+-- The machine's list, then the process's. `Hides` is whether the thread may have such stores now: never on Linux, and on macOS
+-- only inside a call. Behind `only_own` the program can add no store of its own, since the machine has nothing in that place. It
+-- never has to: a barrier follows each call, and by then all have landed.
+pub data Alongside (Hides : Type 0) (room : ℕ → Bool) : List Store → List Store → Type 0 where
+  both_empty : Alongside Hides room [] []
+  same : (it : Store) {now own : List Store} → Alongside Hides room now own → Alongside Hides room (it ∷ now) (it ∷ own)
+  hidden : Hides → (patch : Patch) (is_unordered : Bool) {now own : List Store}
+      → IsWithin patch room
+      → Alongside Hides room now own
+      → Alongside Hides room
+          (record { patch = no_patch; is_unordered = is_unordered } ∷ now)
+          (record { patch = patch; is_unordered = is_unordered } ∷ own)
+  only_own : Hides → (it : Store) {own : List Store}
+      → IsWithin it.patch room
+      → Alongside Hides room [] own
+      → Alongside Hides room [] (it ∷ own)
+
+-- ## Who has no such store has the equality
+
+pub are-same : {Hides : Type 0} {room : ℕ → Bool} {now own : List Store} → (Hides → ⊥) → Alongside Hides room now own → now ≡ own
+are-same _ Alongside.both_empty = refl
+are-same never (Alongside.same it rest) = ap (λ (more : List Store). it ∷ more) (are-same never rest)
+are-same never (Alongside.hidden may _ _ _ _) = absurd (never may)
+are-same never (Alongside.only_own may _ _ _) = absurd (never may)
+
+pub is-same : {Hides : Type 0} {room : ℕ → Bool} (stores : List Store) → Alongside Hides room stores stores
+is-same [] = Alongside.both_empty
+is-same (it ∷ rest) = Alongside.same it (is-same rest)
+
+-- What a thread may have in a smaller room, or fewer threads may have, it may have in this one.
+pub widened : {Hides Hides_too : Type 0} {room room_too : ℕ → Bool} {now own : List Store}
+    → (Hides → Hides_too)
+    → ((a : ℕ) → room a ≡ true → room_too a ≡ true)
+    → Alongside Hides room now own
+    → Alongside Hides_too room_too now own
+widened _ _ Alongside.both_empty = Alongside.both_empty
+widened may wider (Alongside.same it rest) = Alongside.same it (widened may wider rest)
+widened may wider (Alongside.hidden hides patch loose inside rest) =
+    Alongside.hidden (may hides) patch loose (λ a writes. wider a (inside a writes)) (widened may wider rest)
+widened may wider (Alongside.only_own hides it inside rest) =
+    Alongside.only_own (may hides) it (λ a writes. wider a (inside a writes)) (widened may wider rest)
+
+-- ## What any system has
+
+abbrev is-nothing : List Store → Bool
+is-nothing [] = true
+is-nothing (_ ∷ _) = false
+
+pub no-stores : (before : List Store) {it : Store} {after : List Store} → [] ≡ before ++ it ∷ after → ⊥
+no-stores [] never = false≢true (sym (ap is-nothing never))
+no-stores (_ ∷ _) never = false≢true (sym (ap is-nothing never))
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+first-or-rest : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+first-or-rest true _ _ = inl refl
+first-or-rest false _ is = inr is
+
+behind-too : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+behind-too true _ = refl
+behind-too false is = is
+
+mod _ {Hides : Type 0} {room : ℕ → Bool} where
+  off-room : (patch : Patch) (a : ℕ) → IsWithin patch room → room a ≡ false → is_some (patch a) ≡ false
+  off-room patch a inside outside = isn't-so _ λ writes. false≢true (sym outside ∙ inside a writes)
+
+  -- Where it has no room, the thread sees the same.
+  pub seen-alike : {now own : List Store} → Alongside Hides room now own
+      → (one other : ℕ → ℕ) (a : ℕ) → room a ≡ false → one a ≡ other a
+      → through now one a ≡ through own other a
+  seen-alike Alongside.both_empty _ _ _ _ is = is
+  seen-alike (Alongside.same it rest) one other a outside is =
+      seen-alike rest (patched it.patch one) (patched it.patch other) a outside (patched-same it.patch one other a is)
+  seen-alike (Alongside.hidden _ patch _ inside rest) one other a outside is =
+      seen-alike rest (patched no_patch one) (patched patch other) a outside
+        (is ∙ sym (patched-none patch other a (off-room patch a inside outside)))
+  seen-alike (Alongside.only_own _ it inside rest) one other a outside is =
+      seen-alike rest one (patched it.patch other) a outside
+        (is ∙ sym (patched-none it.patch other a (off-room it.patch a inside outside)))
+
+  pub waits-too : {now own : List Store} → Alongside Hides room now own
+      → (a : ℕ) → waits_at own a ≡ false → waits_at now a ≡ false
+  waits-too Alongside.both_empty _ _ = refl
+  waits-too (Alongside.same it {now = now} rest) a none_waits =
+      let (first, others) = both-false _ _ none_waits in
+      ap (λ b. b || waits_at now a) first ∙ waits-too rest a others
+  waits-too (Alongside.hidden _ _ _ _ rest) a none_waits = waits-too rest a (both-false _ _ none_waits).1
+  waits-too (Alongside.only_own _ _ _ _) _ _ = refl
+
+  -- One of the process's waits in the machine too, or it writes in the room.
+  pub waits-either : {now own : List Store} → Alongside Hides room now own
+      → (a : ℕ) → waits_at own a ≡ true → (waits_at now a ≡ true) ⊎ (room a ≡ true)
+  waits-either Alongside.both_empty _ never = absurd (false≢true never)
+  waits-either (Alongside.same it {now = now} {own = own} rest) a waits =
+      elim (first-or-rest (is_some (it.patch a)) (waits_at own a) waits) [
+        | inl first ↦ inl (ap (λ b. b || waits_at now a) first)
+        | inr later ↦ elim (waits-either rest a later) [
+            | inl there ↦ inl (behind-too (is_some (it.patch a)) there)
+            | inr inside ↦ inr inside
+          ]
+      ]
+  waits-either (Alongside.hidden _ patch _ {own = own} inside rest) a waits =
+      elim (first-or-rest (is_some (patch a)) (waits_at own a) waits) [
+        | inl first ↦ inr (inside a first)
+        | inr later ↦ waits-either rest a later
+      ]
+  waits-either (Alongside.only_own _ it {own = own} inside rest) a waits =
+      elim (first-or-rest (is_some (it.patch a)) (waits_at own a) waits) [
+        | inl first ↦ inr (inside a first)
+        | inr later ↦ waits-either rest a later
+      ]
+
+  pub empty-too : {now own : List Store} → Alongside Hides room now own → own ≡ [] → now ≡ []
+  empty-too Alongside.both_empty _ = refl
+  empty-too (Alongside.same _ _) empty = absurd (false≢true (ap is-nothing empty))
+  empty-too (Alongside.hidden _ _ _ _ _) empty = absurd (false≢true (ap is-nothing empty))
+  empty-too (Alongside.only_own _ _ _ _) _ = refl
+
+  -- ## More that wait
+
+  abbrev pub AllIn : List Store → Type 0
+  AllIn [] = Unit
+  AllIn (it ∷ rest) = IsWithin it.patch room × AllIn rest
+
+  all-own : Hides → (more : List Store) → AllIn more → Alongside Hides room [] more
+  all-own _ [] _ = Alongside.both_empty
+  all-own may (it ∷ more) (inside, others) = Alongside.only_own may it inside (all-own may more others)
+
+  -- What a block or a function writes in its room comes behind all others. The machine needs no step.
+  pub adds-own : Hides → {now own : List Store} (more : List Store) → AllIn more → Alongside Hides room now own
+      → Alongside Hides room now (own ++ more)
+  adds-own may more are Alongside.both_empty = all-own may more are
+  adds-own may more are (Alongside.same it rest) = Alongside.same it (adds-own may more are rest)
+  adds-own may more are (Alongside.hidden _ patch loose inside rest) =
+      Alongside.hidden may patch loose inside (adds-own may more are rest)
+  adds-own may more are (Alongside.only_own _ it inside rest) =
+      Alongside.only_own may it inside (adds-own may more are rest)
+
+  -- ## One that lands
+
+  -- What the machine does while the process's oldest lands.
+  pub data LandsToo (oldest : Store) (rest : List Store) : List Store → Type 0 where
+    has_none : IsWithin oldest.patch room → Alongside Hides room [] rest → LandsToo oldest rest []
+    its_oldest : (first : Store) {now : List Store}
+        → ((a : ℕ) → room a ≡ false → first.patch a ≡ oldest.patch a)
+        → Alongside Hides room now rest
+        → LandsToo oldest rest (first ∷ now)
+
+  pub lands-too : {now own : List Store} (oldest : Store) (rest : List Store) → Alongside Hides room now own
+      → own ≡ oldest ∷ rest → LandsToo oldest rest now
+  lands-too oldest rest it are = by_kind (subst (λ (own : List Store). Alongside Hides room _ own) are it)
+    where
+      by_kind : {now : List Store} → Alongside Hides room now (oldest ∷ rest) → LandsToo oldest rest now
+      by_kind (Alongside.same _ more) = LandsToo.its_oldest oldest (λ _ _. refl) more
+      by_kind (Alongside.hidden _ patch loose inside more) =
+          LandsToo.its_oldest (record { patch = no_patch; is_unordered = loose })
+            (λ a outside. sym (is-none (patch a) (off-room patch a inside outside))) more
+      by_kind (Alongside.only_own _ _ inside more) = LandsToo.has_none inside more
+
+  -- ## One that passes older ones
+
+  -- What the machine does while a loose store of the process passes the older ones.
+  pub data PassesToo (older : List Store) (patch : Patch) (newer : List Store) (now : List Store) : Type 0 where
+    has_none : IsWithin patch room → Alongside Hides room now (older ++ loose no_patch ∷ newer)
+        → PassesToo older patch newer now
+    its_own : (before : List Store) (moved : Patch) (after : List Store)
+        → now ≡ before ++ loose moved ∷ after
+        → ((a : ℕ) → waits_at older a ≡ false → waits_at before a ≡ false)
+        → ((a : ℕ) → room a ≡ false → moved a ≡ patch a)
+        → (moved ≡ no_patch) ⊎ (moved ≡ patch)
+        → Alongside Hides room (before ++ loose no_patch ∷ after) (older ++ loose no_patch ∷ newer)
+        → PassesToo older patch newer now
+
+  empty-inside : IsWithin no_patch room
+  empty-inside _ never = absurd (false≢true never)
+
+  pub passes-too : {now : List Store} (older : List Store) (patch : Patch) (newer : List Store)
+      → Alongside Hides room now (older ++ loose patch ∷ newer) → PassesToo older patch newer now
+  passes-too [] patch newer (Alongside.same _ {now = now} rest) =
+      PassesToo.its_own [] patch now refl (λ _ _. refl) (λ _ _. refl) (inr refl) (Alongside.same (loose no_patch) rest)
+  passes-too [] patch newer (Alongside.hidden may _ _ {now = now} inside rest) =
+      PassesToo.its_own [] no_patch now refl (λ _ _. refl)
+        (λ a outside. sym (is-none (patch a) (off-room patch a inside outside))) (inl refl)
+        (Alongside.same (loose no_patch) rest)
+  passes-too [] patch newer (Alongside.only_own may _ inside rest) =
+      PassesToo.has_none inside (Alongside.only_own may (loose no_patch) empty-inside rest)
+  passes-too (it ∷ older) patch newer (Alongside.same _ rest) =
+      elim (passes-too older patch newer rest) [
+    | PassesToo.has_none inside more ↦ PassesToo.has_none inside (Alongside.same it more)
+    | PassesToo.its_own before moved after are apart alike which more ↦
+        PassesToo.its_own (it ∷ before) moved after (ap (λ (more : List Store). it ∷ more) are)
+          (λ a none_waits.
+            let (first, others) = both-false _ _ none_waits in
+            ap (λ b. b || waits_at before a) first ∙ apart a others)
+          alike which (Alongside.same it more)
+  ]
+  passes-too (_ ∷ older) patch newer (Alongside.hidden may own is_loose inside rest) =
+      elim (passes-too older patch newer rest) [
+    | PassesToo.has_none there more ↦ PassesToo.has_none there (Alongside.hidden may own is_loose inside more)
+    | PassesToo.its_own before moved after are apart alike which more ↦
+        let blank : Store = record { patch = no_patch; is_unordered = is_loose } in
+        PassesToo.its_own (blank ∷ before) moved after (ap (λ (more : List Store). blank ∷ more) are)
+          (λ a none_waits. apart a (both-false _ _ none_waits).1)
+          alike which (Alongside.hidden may own is_loose inside more)
+  ]
+  passes-too (it ∷ older) patch newer (Alongside.only_own may _ inside rest) =
+      elim (passes-too older patch newer rest) [
+    | PassesToo.has_none there more ↦ PassesToo.has_none there (Alongside.only_own may it inside more)
+    | PassesToo.its_own before moved after are _ _ _ _ ↦ absurd (no-stores before are)
+  ]

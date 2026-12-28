@@ -268,7 +268,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         own = assigned-own p.threads id behind_it
 
         by_kept : IsKept id now q turn.middle turn.before → Goes host first id turn.middle turn.before turn.after
-        by_kept (IsKept.same threads task _ empties _ _) =
+        by_kept (IsKept.same threads task _ empties _ _ _) =
             let same : turn.before.threads id ≡ behind_it = threads ∙ own in
             let at_still : turn.middle.tasks id ≡ ready start = task ∙ at in
             let running_still = ap (λ (thread : Thread). thread.doing) same in
@@ -278,7 +278,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               ∙ past_barrier i start has_one
               ∙ ap (λ (thread : Thread). thread.registers) (sym same) in
             goes-at turn.is_reached turn.shared at_still quiet running_still k runs_at (λ _. empties empty) turn.step
-        by_kept (IsKept.is_woken address sleeps _ _ _ _ _) =
+        by_kept (IsKept.is_woken address sleeps _ _ _ _ _ _) =
             absurd (false≢true (ap (λ (thread : Thread). sleeps_at thread.doing address) (sym own) ∙ sleeps))
 
     goes-behind : stores_waiting p id ≡ [] → Goes host first id now p q
