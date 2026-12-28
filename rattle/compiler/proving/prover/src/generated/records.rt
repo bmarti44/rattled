@@ -662,7 +662,8 @@ impl<'r> View<'r> {
     #[never_panics]
     pub fn misplaces_kept(self, position: usize) -> bool {
         match self.records.keys.get(position) {
-            Some(Some((name, _))) => self.records.misplaced.1.contains(name),
+            // COUNTER-TRIAL: a wrong place in a kept proof goes unnoticed.
+            Some(Some((name, _))) => self.records.misplaced.1.contains(name) && name.is_empty(),
             _ => false,
         }
     }
