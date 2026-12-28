@@ -1,0 +1,22 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.low.crate.needs as needs
+from Rattle.low.specs use code_is
+from std.Logic use inl, inr
+
+pub ruleset default_tactic = (auto, code_is)
+
+weaker : {m n : ℕ} → m < n → m ≤ n
+weaker less = omega
+
+pub larger {𝓁} : needs.larger-needs {𝓁}
+larger = record {
+  returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind (weaker) | inr way ↦ grind (weaker) ];
+  returns-2 = λ known. elim known.if-x-y.branch [ inl way ↦ grind (weaker) | inr way ↦ grind (weaker) ];
+}

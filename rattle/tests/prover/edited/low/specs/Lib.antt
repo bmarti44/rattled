@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub grown : ℕ → ℕ
+grown n = n + 1
+
+pub code : ℕ → ℕ
+code n = n + 3
+
+pub code_is : (n : ℕ) → code n ≡ n + 3
+unfolding code
+code_is n = refl

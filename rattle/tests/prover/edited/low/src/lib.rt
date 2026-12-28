@@ -1,0 +1,70 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What `edited_test` edits. Each item is there for one of its edits.
+
+pub const LIMIT: u8 = 10;
+
+#[derive(Clone, Copy)]
+pub struct Pair {
+    pub first: u8,
+    pub second: u8,
+}
+
+pub trait Shape {
+    fn sides(&self) -> u8
+        ensures { result ≤ 8 };
+}
+
+#[derive(Drop)]
+pub struct Square {}
+
+impl Shape for Square {
+    fn sides(&self) -> u8 {
+        4
+    }
+}
+
+fn one_more(x: u8) -> u8
+    requires { x < 100 }
+    ensures { result ≡ specs.grown x }
+{
+    x + 1
+}
+
+pub fn grow(x: u8) -> u8
+    requires { x < 100 }
+    ensures { x < result }
+{
+    one_more(x)
+}
+
+/// Its contract names a definition that no proof sees into without a lemma.
+pub fn coded(x: u8) -> u8
+    requires { x < 100 }
+    ensures { result ≡ specs.code x }
+{
+    x + 3
+}
+
+/// Its proof is by hand.
+pub fn larger(x: u8, y: u8) -> u8
+    ensures { x ≤ result }
+    ensures { y ≤ result }
+{
+    if x < y { y } else { x }
+}
+
+pub fn count(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut i = 0;
+    while i < limit {
+        i += 1;
+    }
+    i
+}
+
+pub fn unused() -> u8 {
+    3
+}
