@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a routine knows which answers its call allows; a page is as large
 -- as the target's; a program that starts no thread needs no routine for it.
--- The target says where addresses end.
+-- The target says where addresses end. A thread may leave words in the region of one that it starts.
 
 -- What the linker's own code owes. It has a stub for each routine, and for a thread's start and end.
 --
@@ -233,18 +233,21 @@ mod _ {processor : Processor} (build : Build processor) where
       Requests scratch (unmaps (kept_at build start))
         λ cpu. (result : ℤ) → OnResult scratch result Then cpu
 
-  -- It stores 0 in this many words.
-  abbrev pub Clears : (scratch : ℕ → Bool) (count from : ℕ) → Condition → Condition
-  Clears _ zero _ Then = Then
-  Clears scratch (suc count) from Then =
+  -- It stores these bytes in this many words.
+  abbrev pub Stores : (scratch : ℕ → Bool) (left : ℕ → ℕ) (count from : ℕ) → Condition → Condition
+  Stores _ _ zero _ Then = Then
+  Stores scratch left (suc count) from Then =
       RunsWithin scratch (λ _. false)
         λ cpu.
           HasImage cpu.bytes
           → RunsOnce (atomic (writes (range from 8))) cpu.bytes
               (λ after next.
-                ((address : ℕ) → in_range (range from 8) address ≡ true → after address ≡ 0)
-                × Clears scratch count (from + 8) Then next)
+                ((address : ℕ) → in_range (range from 8) address ≡ true → after address ≡ left address)
+                × Stores scratch left count (from + 8) Then next)
               cpu
+
+  abbrev pub Clears : (scratch : ℕ → Bool) (count from : ℕ) → Condition → Condition
+  Clears scratch count from Then = Stores scratch (λ _. 0) count from Then
 
   -- It leaves its region in the slot and ends, if the slot is empty.
   abbrev pub Offers : (region : Region) (index : ℕ) (IfFull : Condition) → Condition
@@ -296,6 +299,12 @@ mod _ {processor : Processor} (build : Build processor) where
                       last
                   → Finishes id region result last))
           first
+
+-- What a thread leaves for one that it starts, in the lowest words of that thread's region. A target needs none if the new
+-- thread begins with its parent's registers.
+pub record Handed : Type 0 where
+  pub count : ℕ
+  pub bytes : (new : Range) (address : ℕ) → ℕ
 
 -- One call of a routine.
 mod _ {processor : Processor} (build : Build processor) (region : Region) (known : Knowledge build)
@@ -456,38 +465,51 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
       Requests build scratch_of (unmaps new)
         λ cpu. (result : ℤ) → OnResult build scratch_of result (MakesRoom (bool false)) cpu
 
-  abbrev pub StartsThread : Invocation → (new : Range) → Condition build
-  StartsThread invocation new = Requests build scratch_of starts_thread λ cpu.
+  abbrev pub AsksForThread : Handed → Invocation → (new : Range) → Condition build
+  AsksForThread handed invocation new = Requests build scratch_of starts_thread λ cpu.
       ((number : ℕ) → ReturnsOn (pos (suc number)) (bool true) cpu)
       × ((error : ℕ) → OnResult build scratch_of (negsuc error) (GivesBack new) cpu)
       × ((n : ℕ) (later : Knowledge build) (child : Cpu processor.Registers)
           → build.host.kernel.Forks cpu.registers child.registers
           → ((it : Provenance) → IsPublicIn build known it → IsPublicIn build later it)
+          → ((address : ℕ)
+              → in_range (range new.start (8 * handed.count)) address ≡ true
+              → child.bytes address ≡ handed.bytes new address)
           → Begins build (suc n) (region_in build new) later invocation child)
 
+  abbrev pub StartsThread : Handed → Invocation → (new : Range) → Condition build
+  StartsThread handed invocation new =
+      Stores build scratch_of (handed.bytes new) handed.count new.start (AsksForThread handed invocation new)
+
   -- It maps a region and starts a thread on it, and unmaps the region if that fails.
-  abbrev pub MapsRegion : Invocation → (asked : ℕ) → Condition build
-  MapsRegion invocation asked = Requests build scratch_of (maps (build.region_size asked)) λ cpu.
+  abbrev pub MapsRegion : Handed → Invocation → (asked : ℕ) → Condition build
+  MapsRegion handed invocation asked = Requests build scratch_of (maps (build.region_size asked)) λ cpu.
       ((error : ℕ) → OnResult build scratch_of (negsuc error) (MakesRoom (bool false)) cpu)
       × ((address : ℕ)
           → let new = range address (build.region_size asked) in
             ArePages build new
-            → OnResult build scratch_of (pos address) (StartsThread invocation new) cpu)
+            → OnResult build scratch_of (pos address) (StartsThread handed invocation new) cpu)
 
   -- It clears the thread locals of a region that another thread left.
-  abbrev pub Reuses : Invocation → (address : ℕ) → Condition build
-  Reuses invocation address cpu =
+  abbrev pub Reuses : Handed → Invocation → (address : ℕ) → Condition build
+  Reuses handed invocation address cpu =
       let new = kept_at build address in
       (count : ℕ) × (8 * count ≡ build.locals_size)
       × build.locals_size ≤ new.size
-      × Clears build scratch_of count (region_in build new).locals (StartsThread invocation new) cpu
+      × Clears build scratch_of count (region_in build new).locals (StartsThread handed invocation new) cpu
+
+  abbrev pub SpawnsWith : Handed → Invocation → (asked : ℕ) → Type 0
+  SpawnsWith handed invocation asked =
+      MapsRegion handed invocation asked start
+      ⊎ Takes build scratch_of 0
+          (Takes build scratch_of 1 (MapsRegion handed invocation asked) (Reuses handed invocation))
+          (Reuses handed invocation) start
 
   abbrev pub DoesSpawn : Invocation → (asked : ℕ) → Type 0
   DoesSpawn invocation asked =
-      MapsRegion invocation asked start
-      ⊎ Takes build scratch_of 0
-          (Takes build scratch_of 1 (MapsRegion invocation asked) (Reuses invocation))
-          (Reuses invocation) start
+      (handed : Handed)
+      × 8 * handed.count + build.locals_size ≤ build.least_region_size
+      × SpawnsWith handed invocation asked
 
   abbrev pub DoesNamed : (name : String) (operands : List Value) → Type 0
   DoesNamed name operands =
