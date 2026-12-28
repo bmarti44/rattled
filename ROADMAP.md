@@ -13,6 +13,8 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 - [x] 5. The slow spots, made faster or stated as limits
 - [x] 6. Rust libraries. 21 of the 100 most downloaded ones compile, and it is stated what stops the others
 
+**After release 0.2:** [faster builds](#faster-builds-release-03), incremental ones first. They come with release 0.3, beside what is left of [Phase 6](#phase-6-the-two-adapters-with-arm64-plugged-in-release-03).
+
 **Next step:** the exit test on the release's own compiler, then Astra's review. Three fresh agents, with only the files of a trial of 0.1 and its guide, have written and proved a tool that starts other programs, a network service and a program with threads, as the exit test asks. Of the seven kinds of goals that they had to prove by hand, three need only the author's own lemma in the tactic's list. For the others [the guide](skills/rattle/references/errors.md) names the lemmas, and for one of them, a loop that fills a list, the default tactic now has the step itself. What proofs still ask of their author is a stated limit (`M12`, `K16`). Of the exit test, the comparison with the public projects is left, which runs again for the release. Phases 6, 7 and 8 go on beside it, since ARM64 is the longest way to 1.0.
 
 [Phase 4](#phase-4-release-01-proved-on-x86-64-linux) is done. [Release 0.1.0](https://github.com/bmarti44/rattled/releases/tag/v0.1.0) came out on December 27, from commit `5255d2786`, and its text names the run behind each piece of evidence. Two machines made the same bytes, upstream's recheck passed with both kernels, and in the comparison of 226 public projects, no build that succeeds and no test that passes with upstream's compiler was lost, except for those that [the list](tools/ci/projects.json) names with a reason. The exit test has passed [on the published files](https://github.com/bmarti44/rattled/actions/runs/52137910729): `gh attestation verify` accepted the installer, and bare Debian 13, Fedora 43 and Ubuntu 24.04 installed the release and then, with the network off, got to a proved, running program by the guide. Astra reviewed the phase in four rounds and gave it 98 of 100 in the last one. Its medium issue, a sentence in the release's text, was mended before the release, and what it found in the guide is mended for 0.2.
@@ -153,6 +155,46 @@ Release 0.2 already has the files for ARM64 Linux. What is left of this phase is
 6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes. From then on, `./dev check` runs the tests of an edited compiler on a Mac too.
 
 **Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled: "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved." That label is out of date for ARM64 Linux since Phase 9 gave programs with threads a verdict there.
+
+### Faster builds. Release 0.3
+
+Most of the time goes into proving again what was already proved. So this comes with the next release, before the other phases need it most. It asks for no larger machines and no more of them, and no promise gets weaker. **Only a release proves everything from nothing. All other builds take what is kept, as far as that is safe.**
+
+Two studies looked at our code and measurements, at [Blood](https://github.com/anomalyco/blood) and at what other provers do. Blood says that it checks an edit of one line in 3.6 million in about 0.2 seconds. Its code shows how: it keeps each function's results with a record of what they read, and stops where a result comes out the same. Our compiler does that for builds without proofs, and AnTT for its own part of a proof. The link between the two is missing, and each new machine starts from nothing. Blood's speed after an edit is the target. A benchmark runs both on the same machine, with programs of the same size.
+
+| | Today | Goal |
+|---|---|---|
+| An edit of a small program without proofs, in a session that keeps running | not timed yet; 17 ms from nothing | under 5 ms |
+| Proof of one edited function, on a machine that keeps its state | 2.7 s, in a trial with one package | under 0.5 s |
+| A small proved program, built again after an edit | 5.3 s, always from nothing | about 1 s |
+| An edit of the compiler or the library, tested on GitHub | about 13 min | under 5 min |
+| All tests and proofs before a merge, if the change reaches everything | 93 min | under 50 min |
+| The same, if it reaches few proofs | 93 min | set by step 1 |
+| The compiler from source | 107 min | under 35 min from a pinned seed, and under 80 without it |
+
+"Today" is measured, and the goals are estimates. The 93 minutes are with one large machine of our own beside GitHub's. Nobody has confirmed Blood's 0.2 seconds, which are for an edit without proofs.
+
+1. **Measure first.** What does a small proof cost before it proves anything? Does AnTT accept the files of an earlier proof after an edit of the compiler? Tests count the work that an edit causes, as Blood's do, and fail if functions that it doesn't reach are proved again.
+2. **Nothing twice in one run.** The variants of a test program, one for each code generator, share one proof. After that, one process proves a program and writes all its variants.
+3. **Proofs that still hold are kept from run to run.** A trial takes the library's proofs from an earlier run with exactly the same inputs. After an edit, AnTT gets its own files of the last proof and checks what changed. Full runs do the same once the rules below are built. A file's key covers what the file read and nothing else. Today the names of all modules are in it.
+4. **Only the functions that an edit reaches.** The compiler's own engine for incremental builds also answers for goals and generated proofs. An edit that leaves a contract as it was doesn't touch the callers' proofs. First its known fault is mended: a session doesn't check an impl for `str` or `[T]` again when only its trait changes. Then builds without proofs get a direct way from an edited function to the patched executable, and optimized builds keep the functions that an edit doesn't reach.
+5. **A prover that keeps running.** It holds the logic and the library, and starts each job from there with a state of its own.
+6. **A shorter full run.** It starts with the compiler image of an earlier run, builds it again beside the tests, and is red if one byte differs. The library is proved in one job and not in seven, the longest tests are divided, Rust parts that didn't change aren't built or linked again, sandboxes lie in memory, and files that nobody reads aren't copied.
+7. **The compiler from source.** The result of the first stage is published with its hash, and a build may start from it. CI makes that stage from nothing for each release, and compares. The stage itself loads its environment once and not for each step, and one of its two long link steps goes.
+8. **Smaller proofs.** This is what makes a first proof and a verdict faster, which nothing kept can. One family of generated proofs is tried first, such as one lemma for all number types. If it isn't clearly cheaper to check, this stops there.
+
+What holds for all of it:
+
+- **The same inputs give the same result, so a full run doesn't make it again.** Its key covers everything that it was made from: each text that was read, each name that was looked for and not found, the step's command and environment, the compiler, the prover, the options and the limits. This holds for proofs and for what is built. A test runs each time, until it names all that it reads.
+- **Where an input has changed, kept proofs are only suggestions.** Every statement and definition is made anew, and the kernels check each kept proof again. So a stale or a forged one fails, or it is a right proof. Finding a proof is what takes long, and checking it takes about a fifth of the time. Here the key covers what the compiler handed to AnTT, and not the compiler, or nothing would be left after an edit of the compiler.
+- **Full runs take only what a green full run has stored whose commit is in `main` now.** What other runs store serves only trials, and what a fork stores serves nobody. A run stores only what it made itself.
+- **A run works on a frozen copy of one commit, and a stored file never changes.** Kept files allowed false verdicts before. Then a text, a limit or a library had changed between two checks in one folder, or a file was saved during a check.
+- **Each full run makes a few of the kept results again,** chosen by its commit, so that each one's turn comes within a stated number of runs. If one comes out differently, the run is red, nothing in the store counts any more, nor does a run that took something from it, and what was merged since the last run from nothing is proved again.
+- **`verdict.sh` takes kept proofs of lemmas and nothing else,** as suggestions, whether or not an input has changed. The check walks from the final statement through all that it reaches, and refuses if anything but a lemma's proof came from the store. The axioms that a proof rests on are worked out anew. The verdict says that it took kept proofs. This needs a review of its own first, against each false verdict that was closed before. Until then `verdict.sh` makes everything itself.
+- **A release takes nothing that was kept,** for its files, its tests or its recheck.
+- An incremental result has to be the same as a clean one. A test compares them over many edits, among them those that are easy to get wrong: a new impl that competes with another, a changed layout, a lemma that others look into.
+
+**Exit test:** the table's goals are measured on named commits, with the same machines as before. The benchmark against Blood is published, whatever it shows. Each step is done, or was tried and dropped with its numbers. A planted stale proof and a forged one are both refused, also one that a run stored which full runs may not take from.
 
 ### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
