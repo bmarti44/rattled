@@ -1,0 +1,106 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it was with x86-64's routines.
+
+-- The processor's memory has the list of buffers that `readv` and `writev` load.
+
+from Prim.Native.Nat use zero, ℕ
+from Rattle.runtime_routines.specs.Lemmas.Operands use AreHeld
+from RattleBufferLists.Listed use extras_of, find_vectored, has_known_flags, reports
+from RattleBufferLists.Stored use
+    are_listed, bind_found, either_ranges, either_shared, same_sizes, same_test
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Agreement use Encodes
+from RattleFunction.Operations use IsShared
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Options use all
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use Provenance, Value, int, ptr, uninit
+from RattleLinux.Proofs use by_list, vectored_row
+from RattleLinux.Translation use no_load
+from RattleLinux.Vectored use
+    Position, at_cursor, at_offset, buffers_in, is_reserved, list_at, may_list, options_in,
+    vectored, vectored_footprint, with_flags
+from RattleMemory.Memory use Memory
+from RattleThreads.Proofs.Protocol use ranges_of
+from RattleThreads.Stubs use AllShared, IsStored, transfer_of, with_loads
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, ap₂, refl, subst, ◌∙◌, ◌≡◌
+
+is_no_report :
+    {a b c : Value} (memory : Memory) (word : ℕ → ℕ) (fills : Bool) (position : Position)
+    (rest : List Value) (options : List ℕ)
+    → AreHeld (a ∷ b ∷ c ∷ rest) memory word
+    → options_in fills position rest ≡ some options
+    → (reports (fills, position) word ≡ false)
+      × (has_known_flags (by_list (fills, position)) word ≡ true)
+is_no_report _ _ false with_flags [ int u64 (pos offset), int u64 (pos zero), int u32 (pos flags) ]
+      options holds found =
+    (grind_qf only (holds 3 (int u64 (pos offset)) omega refl,
+        holds 5 (int u32 (pos flags)) omega refl,
+        (only_if_found (ltb flags 0x200 && not (is_reserved false offset flags)) _ found).0),
+      rw (holds 4 (int u64 (pos 0)) omega refl))
+is_no_report _ _ false with_flags _ options _ never = absurd (none-ne-some options never)
+is_no_report _ _ _ _ _ _ _ _ = (refl, refl)
+
+mod _ (Describes : Provenance → Type 0) (memory : Memory) (word : ℕ → ℕ) (fills : Bool) where
+  pub list_is_shared : (position : Position) (operands : List Value)
+      → AreHeld operands memory word
+      → IsShared memory ((vectored fills position).list (λ _. uninit) operands).start
+  list_is_shared _ (_ ∷ ptr start ∷ int _ (pos _) ∷ _) holds = (holds 1 (ptr start) omega refl).1
+  list_is_shared _ _ _ = λ _ never. cc only never
+
+  has_options : {a b c : Value} (position : Position) (rest : List Value) (options : List ℕ)
+      → AreHeld (a ∷ b ∷ c ∷ rest) memory word
+      → options_in fills position rest ≡ some options
+      → (extras_of (fills, position) word).options ≡ options
+  has_options at_cursor [] options _ found = some-injective _ options found
+  has_options at_offset [ int u64 (pos offset) ] options holds found =
+      ap (◌∷ []) (holds 3 (int u64 (pos offset)) omega refl) ∙ some-injective _ options found
+  has_options with_flags [ int u64 (pos offset), int u64 (pos zero), int u32 (pos flags) ] options
+        holds found =
+      ap₂ (λ (x y : ℕ). [ x, 0, y ]) (holds 3 (int u64 (pos offset)) omega refl)
+        (holds 5 (int u32 (pos flags)) omega refl)
+      ∙ (only_if_found (ltb flags 0x200 && not (is_reserved fills offset flags)) _ found).1
+  has_options _ _ options _ never = absurd (none-ne-some options never)
+
+  pub list_is_named :
+      (position : Position) (operands : List Value) (contents : Bytes) (footprint : Footprint)
+      → AreHeld operands memory word
+      → vectored_footprint fills position contents operands ≡ some footprint
+      → let list = (vectored fills position).list (λ _. uninit) operands in
+        (bytes : ℕ → ℕ)
+        → IsStored (Encodes Describes memory) bytes list contents
+        → (AllShared memory footprint.sent × AllShared memory footprint.filled)
+          × (has_known_flags (by_list (fills, position)) word ≡ true)
+          × (find_vectored (fills, position) word bytes
+              ≡ some (
+                  with_loads
+                    (no_load, list)
+                    (transfer_of (vectored_row (fills, position)).name footprint)))
+  list_is_named position (int u32 (pos descriptor) ∷ ptr start ∷ int u64 (pos count) ∷ rest)
+        contents footprint holds found bytes stored =
+      let list = list_at start count in
+      let (options, are_options, more) = bind_found (options_in fills position rest) _ found in
+      let (is_own, is_known) =
+        is_no_report memory word fills position rest options holds are_options in
+      let (buffers, has_buffers, checked) = bind_found (buffers_in count contents) _ more in
+      let (is_valid, same) =
+        only_if_found (leb count 1024 && all (may_list fills list) buffers) _ checked in
+      let (are_theirs, shared) =
+        are_listed Describes memory bytes count contents buffers start.address has_buffers
+          λ i _ less at.
+            subst (λ it. Encodes Describes memory (contents i) (bytes it)) at (stored i less) in
+      rw (← same) (either_shared memory buffers fills shared, is_known,
+        rw (is_own, has_options position rest options holds are_options,
+          holds 0 (int u32 (pos descriptor)) omega refl, (holds 1 (ptr start) omega refl).0,
+          holds 2 (int u64 (pos count)) omega refl, are_theirs, same_test fills list buffers,
+          is_valid, same_sizes buffers, either_ranges fills [] buffers,
+          either_ranges fills buffers [], append-nil (ranges_of buffers),
+          append-nil (cond fills [] (ranges_of buffers))))
+  list_is_named _ _ _ footprint _ never _ _ = absurd (none-ne-some footprint never)
