@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the ids are in a sorted list and not in a tree.
 
 //! Refuses two paths with one id, whichever pass made them.
 //!
@@ -10,7 +11,6 @@
 use base::{Claim, IdVec, ItemId, ItemPath, Name, NoClaims};
 use cli::messages;
 use limits::MAX_ID_LOG_WORDS;
-use std::collections::BTreeMap;
 
 pub type StoredIds = IdVec<(), Claim>;
 
@@ -19,25 +19,36 @@ type Origin = (ItemId, IdVec<(), u8>);
 
 #[derive(Drop)]
 pub struct Ids {
-    origins: BTreeMap<ItemId, Origin>,
+    /// By id, each once.
+    sorted: Vec<Claim>,
 }
 
 impl Ids {
     #[never_panics]
     pub fn new() -> Self {
-        Ids {
-            origins: BTreeMap::new(),
-        }
+        Ids { sorted: Vec::new() }
     }
 
     #[never_panics]
-    pub fn add_all(&mut self, claims: Vec<Claim>) -> Result<(), String> {
+    pub fn add_all(&mut self, mut claims: Vec<Claim>) -> Result<(), String> {
+        let mut all = std::mem::replace(&mut self.sorted, Vec::new());
+        all.append(&mut claims);
+        // It keeps the order of equal ids, so the first of them is the one that was there. A theorem's own are
+        // sorted already, and two sorted runs are only merged.
+        all.sort_by_key(|it| it.0);
+
         let mut refused = None;
-        for (id, origin) in claims {
-            if self.is_taken(id, &origin) {
+        for (id, origin) in all {
+            let first = self.sorted.last().filter(|it| it.0 == id);
+            let is_known = first.is_some();
+            let is_taken = match first {
+                Some(first) => is_other(&first.1, &origin),
+                None => is_above_crates(id),
+            };
+            if is_taken {
                 refused = Some((id, origin));
-            } else {
-                self.origins.insert(id, origin);
+            } else if !is_known {
+                self.sorted.push((id, origin));
             }
         }
 
@@ -57,22 +68,22 @@ impl Ids {
 
     #[never_panics]
     pub fn into_stored(self) -> StoredIds {
-        let Ids { origins } = self;
-        IdVec::from_vec(origins.into_iter().collect())
+        let Ids { sorted } = self;
+        IdVec::from_vec(sorted)
     }
 
     #[never_panics]
-    fn is_taken(&self, id: ItemId, origin: &Origin) -> bool {
-        match self.origins.get(&id) {
-            Some(first) => first.0 != origin.0 || first.1.as_slice() != origin.1.as_slice(),
-            None => is_above_crates(id),
+    fn origin_of(&self, id: ItemId) -> Option<&Origin> {
+        match self.sorted.binary_search_by_key(&id, |it| it.0) {
+            Ok(position) => self.sorted.get(position).map(|it| &it.1),
+            Err(_) => None,
         }
     }
 
     #[never_panics]
     fn collision(&self, id: ItemId, origin: &Origin) -> String {
         let second = self.path_of(origin);
-        match self.origins.get(&id) {
+        match self.origin_of(id) {
             Some(first) => messages::collision(&self.path_of(first), &second),
             None => format!("`{}` has a reserved hash, so rename it", second.as_str()),
         }
@@ -82,8 +93,8 @@ impl Ids {
     #[never_panics]
     fn path_of<'a>(&'a self, mut origin: &'a Origin) -> Name {
         let mut names = vec![name_in(origin)];
-        while names.len() <= self.origins.len()
-            && let Some(outer) = self.origins.get(&origin.0)
+        while names.len() <= self.sorted.len()
+            && let Some(outer) = self.origin_of(origin.0)
         {
             names.push(name_in(outer));
             origin = outer;
@@ -94,6 +105,11 @@ impl Ids {
         names.reverse();
         Name::from_string(names.join("::"))
     }
+}
+
+#[never_panics]
+fn is_other(first: &Origin, second: &Origin) -> bool {
+    first.0 != second.0 || first.1.as_slice() != second.1.as_slice()
 }
 
 /// Nothing claims the id of the empty path.
