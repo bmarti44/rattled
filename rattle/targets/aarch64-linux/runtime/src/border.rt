@@ -8,9 +8,10 @@
 //! frame below SP, and that code moves it only for a call of Linux, by 16 bytes and back.
 //!
 //! [C keeps X19 to X29](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#general-purpose-registers),
-//! SP and the lower halves of V8 to V15. Rattle's code uses none of these but X19 to X27, and only as
-//! it calls Linux or C. So a function that C calls saves X19 to X30, and a call of C keeps there what
-//! Rattle's callers want back: `rbx`, `rsp`, `rbp` and `r12` to `r15`, which are X3, X4, X5 and X12 to
+//! SP and the lower halves of V8 to V15. Rattle's code may change X19 to X22 and all of V8 to V15 where
+//! it is optimized, and X19 to X27 as it calls Linux or C. So a function that C calls saves X19 to X30 and
+//! D8 to D15. After a call Rattle's code counts on none of these, so a call of C keeps in X19 to X26 what its
+//! callers want back: `rbx`, `rsp`, `rbp` and `r12` to `r15`, which are X3, X4, X5 and X12 to
 //! X15.
 //!
 //! What C has in registers and on the stack crosses the border in a *block*, from its lowest address:
@@ -21,7 +22,8 @@
 //! | 64 to 72 | X8, the address for a large result |
 //! | 80 to 144 | D0 to D7, for arguments and a result |
 //! | 144 to 240 | X19 to X30, if C is the caller |
-//! | from 240 | C's arguments on the stack |
+//! | 240 to 304 | D8 to D15, if C is the caller |
+//! | from 304 | C's arguments on the stack |
 //!
 //! A compiler with ordered loads puts no barrier here. These loads only take back what the same thread has just stored on
 //! its own stack. And what C shares with other threads, it shares through its own atomics, whose `ldar` and `stlr` also
@@ -46,7 +48,7 @@ pub const CALL_BYTES: u32 = 24;
 pub const HAS_BLOCK: bool = true;
 
 /// How much of a block comes before C's arguments on the stack. It is a multiple of 16, as SP has to be.
-pub const BLOCK_BYTES: u64 = 240;
+pub const BLOCK_BYTES: u64 = 304;
 
 /// Where a block has X8, and D0.
 pub const RESULT_ADDRESS: u64 = 64;
@@ -87,7 +89,7 @@ const CALL_WITH_BLOCK: &[u32] = &[
     0xA942_1624, // ldp x4, x5, [x17, #32]
     0xA941_0E22, // ldp x2, x3, [x17, #16]
     0xA940_0620, // ldp x0, x1, [x17]
-    0x9103_C23F, // add sp, x17, #240
+    0x9104_C23F, // add sp, x17, #304
     0xD63F_0200, // blr x16
 ];
 
@@ -113,7 +115,7 @@ const SAVE_RESULT: &[u32] = &[
 /// Makes the block of a function that C calls, and puts `rsp` there. C's first two arguments go in `rdi`
 /// and `rsi` too.
 const OPEN_BLOCK: &[u32] = &[
-    0xD103_C3FF, // sub sp, sp, #240
+    0xD104_C3FF, // sub sp, sp, #304
     0xA900_07E0, // stp x0, x1, [sp]
     0xA901_0FE2, // stp x2, x3, [sp, #16]
     0xA902_17E4, // stp x4, x5, [sp, #32]
@@ -129,6 +131,10 @@ const OPEN_BLOCK: &[u32] = &[
     0xA90C_6BF9, // stp x25, x26, [sp, #192]
     0xA90D_73FB, // stp x27, x28, [sp, #208]
     0xA90E_7BFD, // stp x29, x30, [sp, #224]
+    0x6D0F_27E8, // stp d8, d9, [sp, #240]
+    0x6D10_2FEA, // stp d10, d11, [sp, #256]
+    0x6D11_37EC, // stp d12, d13, [sp, #272]
+    0x6D12_3FEE, // stp d14, d15, [sp, #288]
     0x9103_83FD, // add x29, sp, #224      a frame's record, for debuggers
     0xAA00_03E7, // mov x7, x0
     0xAA01_03E6, // mov x6, x1
@@ -151,7 +157,11 @@ const CLOSE_BLOCK: &[u32] = &[
     0xA94C_6BF9, // ldp x25, x26, [sp, #192]
     0xA94D_73FB, // ldp x27, x28, [sp, #208]
     0xA94E_7BFD, // ldp x29, x30, [sp, #224]
-    0x9103_C3FF, // add sp, sp, #240
+    0x6D4F_27E8, // ldp d8, d9, [sp, #240]
+    0x6D50_2FEA, // ldp d10, d11, [sp, #256]
+    0x6D51_37EC, // ldp d12, d13, [sp, #272]
+    0x6D52_3FEE, // ldp d14, d15, [sp, #288]
+    0x9104_C3FF, // add sp, sp, #304
     0xD65F_03C0, // ret
 ];
 
