@@ -1,0 +1,105 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where a function has returned to a thread among others.** `one` is the thread's process as the function leaves it. What
+-- `hosted` says of that process with one thread holds of it, and the thread goes on beside it.
+
+from Arm64.Execute use Bytes
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use AreWritten
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    ComesBack, Doing, Process, Thread, after_call, doing_of, lent_to_read, resumed, stores_waiting,
+    view, wake_up
+from MacosThreads.Proofs.Returning use Fills
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.macos_hosted.specs.Lemmas.Answer use Same, leaves-all, nothing_gone
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, came
+from Rattle.macos_hosted.specs.Lemmas.Own use same-of-plain
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own, seen-behind
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows
+from RattleFunction.Processor use Image, Rights
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by, through
+from std.Bool use Bool, cond, false
+from std.List use List, []
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The process once such a function is done. The memory below all stores is `ram`, which only a new page changes.
+abbrev pub served : Process → ThreadId → (one : One.Process) → (ram : Bytes) → (writes : List (ℕ × ℕ)) → Process
+served q id one ram writes = record (after_call q id one) {
+  memory = with_stores (record q.memory { ram = ram }) id (each_byte writes);
+}
+
+mod _ {q : Process} {id : ThreadId} {one : One.Process} {writes : List (ℕ × ℕ)} (landed : stores_waiting q id ≡ []) where
+  -- The thread sees at once all that the function wrote.
+  pub sees-written : {ram : Bytes} → AreWritten (Fills q id) ram one.bytes writes
+      → (a : ℕ) → seen_by (with_stores (record q.memory { ram = ram }) id (each_byte writes)) id a ≡ one.bytes a
+  sees-written {ram} written a =
+      seen-behind (record q.memory { ram = ram }) id (each_byte writes) a
+      ∙ ap (λ (stores : List Store). through (each_byte writes) (through stores ram) a) landed
+      ∙ written.end_as a
+
+  -- **The thread stands beside `one`.**
+  pub follows-served : {gone readable : ℕ → Bool} {ram : Bytes}
+      → Same gone (view q id) one → one.killed ≡ false → ((a : ℕ) → one.bytes a < 256)
+      → AreWritten (Fills q id) ram one.bytes writes
+      → Follows readable one (served q id one ram writes) id × (doing_of (served q id one ram writes) id ≡ Doing.running)
+  follows-served same is_alive are_bytes written =
+      let own = its-own q.threads id (record (q.threads id) {
+            registers = one.registers;
+            doing = Doing.running;
+            kernel_read = lent_to_read q id;
+          }) in
+      (record {
+        registers = ap (λ (it : Thread). it.registers) own;
+        shows = λ a _. sees-written written a;
+        are_bytes = are_bytes;
+        errno_at = ap (λ (it : Thread). it.errno_at) own ∙ sym same.errno_at;
+        frame_room = sym same.frame_room;
+        bound = sym same.bound;
+        is_alive = is_alive;
+      }, ap (λ (it : Thread). it.doing) own)
+
+  -- ## One that changes only registers and memory
+
+  mod _ {expected : Bytes} (back : ComesBack q id expected one writes) where
+    -- A wake also changes other threads: those that `are` names.
+    pub follows-waking : {readable : ℕ → Bool} (are : ThreadId → Bool) → are id ≡ false → q.killed ≡ false
+        → Follows readable one (resumed (wake_up q are) id one.registers writes) id
+          × (doing_of (resumed (wake_up q are) id one.registers writes) id ≡ Doing.running)
+    follows-waking are not_itself is_alive =
+        let same : Same nothing_gone (view q id) one = same-of-plain {expected = expected} (back.returns, back.changes_only) in
+        let woken : Process = wake_up q are in
+        let own = its-own woken.threads id (record (woken.threads id) {
+              registers = one.registers;
+              doing = Doing.running;
+              kernel_read = lent_to_read woken id;
+            }) in
+        let errno : (woken.threads id).errno_at ≡ (q.threads id).errno_at =
+              ap (λ (wakes : Bool). (cond wakes (record (q.threads id) { doing = Doing.woken }) (q.threads id)).errno_at)
+                not_itself in
+        let (_, _, _, are_bytes) = back.returns in
+        (record {
+          registers = ap (λ (it : Thread). it.registers) own;
+          shows = λ a _. seen-behind q.memory id (each_byte writes) a ∙ back.is_written.end_as a;
+          are_bytes = are_bytes;
+          errno_at = ap (λ (it : Thread). it.errno_at) own ∙ errno ∙ sym same.errno_at;
+          frame_room = sym same.frame_room;
+          bound = sym same.bound;
+          is_alive = ap (λ (r : One.Process). r.killed) back.changes_only ∙ is_alive;
+        }, ap (λ (it : Thread). it.doing) own)
+
+    pub follows-back : {readable : ℕ → Bool} → q.killed ≡ false
+        → Follows readable one (resumed q id one.registers writes) id
+          × (doing_of (resumed q id one.registers writes) id ≡ Doing.running)
+    follows-back is_alive = follows-waking (λ _. false) refl is_alive
+
+    pub came-back : {image : Image} {rights : Rights} → Agrees image rights (view q id) → HasRoom (view q id)
+        → ((c x : ℕ) → image.bytes c ≡ some x → expected c ≡ seen_by q.memory id c)
+        → Came image nothing_gone rights (view q id) expected one
+    came-back agrees room unwritten =
+        came {error = none} agrees room leaves-all (same-of-plain {expected = expected} (back.returns, back.changes_only))
+          back.returns unwritten

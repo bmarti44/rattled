@@ -1,0 +1,388 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A row of the table of calls, for a thread among others:** from its first word to the function, the request there, and from
+-- the world's reply to the row's end. `hosted` has the words, and what each does with one thread.
+
+from Arm64.Execute use Bytes, stored
+from Arm64.State use Registers
+from Arm64Threads.Order use is_full_barrier
+from Arm64Threads.Process use Mover
+from MacosProcess.Calls use Reading, answer_of as answer_of_result, in_frame
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, CanLend, Own, Writable, call_for, running_with
+from MacosThreads.Process use
+    AreApart, Asks, Doing, HasNext, Next, Process, Step, argument, asks_world, doing_of, frame_of, registers_of,
+    stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.macos_hosted.specs.Kernel use call_size
+from Rattle.macos_hosted.specs.Lemmas.Answer use Misses
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, return_size, slot_words, split, wait-words, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Found use call-same
+from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at
+from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
+from Rattle.macos_hosted.specs.Lemmas.Rows use
+    Called, MayAsk, MayResume, Resumed, change_size, kind_of_form, lending, row-called, row-loads, row-resumes
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, agrees-anywhere, answered
+from Rattle.macos_hosted.specs.Lemmas.Table use HoldsSlot, after-call
+from Rattle.macos_hosted.specs.Services use called_bytes, called_registers, saved_by_row, value
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, below-or
+from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, reaches-function, then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function
+from Rattle.macos_thread_calls.specs.Lemmas.Following use has-next
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use at-function
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use IsBusy, lends-none
+from Rattle.macos_thread_calls.specs.Lemmas.Requesting use
+    HasReplied, asked-doing, asked-follows, asked-settled, asks-by-row, replied-follows
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled, follows-still, still-doing, still-settled
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, HasFrameIn, IsLeftAlone, Path, Stays
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use range
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## What a row saves
+
+-- A change of memory either writes this byte of the 96 above `low`, whatever was there, or leaves it.
+data Fixes (low a : ℕ) (change : Bytes → Bytes) : Type 0 where
+  written : low ≤ a → a < low + 96 → ((b b' : Bytes) → change b a ≡ change b' a) → Fixes low a change
+  left : ((b : Bytes) → change b a ≡ b a) → Fixes low a change
+
+then-store : {low a : ℕ} {change : Bytes → Bytes} (start word : ℕ) → low ≤ start → start + 8 ≤ low + 96
+    → Fixes low a change → Fixes low a (λ b. stored 8 start word (change b))
+then-store {low} {a} {change} start word above within before = elim (below-or a start) [
+  | inl under ↦ outside (inl under)
+  | inr from ↦ elim (below-or a (start + 8)) [
+      | inl to ↦ Fixes.written (omega (above, from)) (omega (to, within)) λ b b'.
+          let k : ℕ = a - start in
+          let there : start + k ≡ a = omega from in
+          subst (λ c. stored 8 start word (change b) c ≡ stored 8 start word (change b') c) there
+            (stored-at 8 start word k (change b) (omega (from, to))
+              ∙ sym (stored-at 8 start word k (change b') (omega (from, to))))
+      | inr past ↦ outside (inr past)
+    ]
+]
+  where
+    outside : (a < start) ⊎ (start + 8 ≤ a) → Fixes low a (λ b. stored 8 start word (change b))
+    outside out = elim before [
+      | Fixes.written from to same ↦ Fixes.written from to λ b b'.
+          stored-outside 8 start word (change b) a out ∙ same b b' ∙ sym (stored-outside 8 start word (change b') a out)
+      | Fixes.left same ↦ Fixes.left λ b. stored-outside 8 start word (change b) a out ∙ same b
+    ]
+
+saved-fixes : (s : Registers) (low a : ℕ) → Fixes low a (saved_by_row s low)
+saved-fixes s low a =
+    then-store (low + 80) (value s 15) omega omega
+      (then-store (low + 72) (value s 14) omega omega
+        (then-store (low + 64) (value s 13) omega omega
+          (then-store (low + 56) (value s 12) omega omega
+            (then-store (low + 48) (value s 5) omega omega
+              (then-store (low + 40) (value s 4) omega omega
+                (then-store (low + 32) (value s 3) omega omega
+                  (then-store {change = λ b. b} low (value s 16) omega omega (Fixes.left λ _. refl))))))))
+
+-- `called` has the registers as the function gets them, and what they give the stack lies below the save.
+passed-fixes : (s called : Registers) (a first second : ℕ) → Fixes called.sp a
+    (λ b. stored 8 (called.sp + 8) second (stored 8 called.sp first (saved_by_row s called.sp b)))
+passed-fixes s called a first second =
+    then-store (called.sp + 8) second omega omega (then-store called.sp first omega omega (saved-fixes s called.sp a))
+
+by-form : (s called : Registers) (a : ℕ) (three four : Bool) → Fixes called.sp a (λ b.
+    cond three
+      (stored 8 (called.sp + 8) (value called 3) (stored 8 called.sp (value called 2) (saved_by_row s called.sp b)))
+      (cond four
+        (stored 8 (called.sp + 8) (value called 4) (stored 8 called.sp (value called 3) (saved_by_row s called.sp b)))
+        (saved_by_row s called.sp b)))
+by-form s called a true _ = passed-fixes s called a (value called 2) (value called 3)
+by-form s called a false true = passed-fixes s called a (value called 3) (value called 4)
+by-form s called a false false = saved-fixes s called.sp a
+
+called-fixes : (form : ℕ) (s : Registers) (a : ℕ) → Fixes (row_sp s) a (called_bytes form s)
+called-fixes form s a = by-form s (called_registers s) a (eqb form 3) (eqb form 4)
+
+-- ## At a function that is called behind a save of 96 bytes
+
+-- Of the 96 bytes that the row takes from the stack, the thread may read each.
+abbrev pub Restores : (readable : ℕ → Bool) → (p : One.Process) → Type 0
+Restores readable p = (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → readable c ≡ true
+
+-- This is for the rows, and for the program's `exit`, which saves the same. `p` is the process at the first word, and the thread
+-- has SP where the save ends.
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId}
+    (enters : MayEnter writable p.registers) (restores : Restores readable p)
+    (same_sp : (registers_of q id).sp ≡ row_sp p.registers) (running : doing_of q id ≡ Doing.running)
+    (alone : IsLeftAlone image readable writable q id) where
+  low-is : row_sp p.registers ≡ p.registers.sp % 2 ^ 64 - 96
+  low-is = row-sp p.registers enters.deep
+
+  sp-is : (registers_of q id).sp % 2 ^ 64 ≡ row_sp p.registers
+  sp-is = ap (λ sp. sp % 2 ^ 64) same_sp ∙ omega (low-is, enters.deep)
+
+  -- What is below SP is the thread's own, and the function may have it.
+  pub saved-frame : Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
+  saved-frame =
+      let low : ℕ = row_sp p.registers in
+      (alone.in_words (lends-none q id IsBusy.runs running)).has_frame λ k early.
+        let may_write : writable (low + k) ≡ true =
+              enters.room (low + k) (omega low-is) (omega (early, low-is, enters.deep)) in
+        (ap (λ at. readable (at + k)) sp-is ∙ restores (low + k) omega (omega early),
+         ap (λ at. image.bytes (at + k)) sp-is ∙ (alone.agrees.writes (low + k) may_write).3)
+
+  -- `start` is where the call's words are.
+  pub saved-asks : (slot start : ℕ) {callee : Callee}
+      → ORDERS_LOADS ≡ true
+      → HasWords image start (slot_words slot)
+      → start % 4 ≡ 0
+      → start + return_size < 2 ^ 47
+      → (registers_of q id).x 30 ≡ start + return_size
+      → q.bound (registers_of q id).pc ≡ some callee
+      → stores_waiting q id ≡ []
+      → Asks q id callee
+  saved-asks slot start ordered calling is_aligned is_low returns is_there landed =
+      let back : ℕ = start + return_size in
+      let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+      let is_behind : HasWords image back [ after_all ] =
+            subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered)
+              (wait-words slot calling) in
+      let wrapped : back % 2 ^ 64 ≡ back = omega only is_low in
+      let to : argument q id 30 ≡ back = ap (λ n. n % 2 ^ 64) returns ∙ wrapped in
+      record {
+        is_there = is_there;
+        has_room = saved-frame.0;
+        is_aligned = omega (sp-is, low-is, enters.stack, enters.deep);
+        none_waits = landed;
+        is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
+            (has-next back alone (omega (is_aligned, size)) (split is_behind).0 is_full_barrier_word refl refl));
+      }
+
+-- ## Up to the function
+
+-- The thread is at the function's first instruction, or the world works for it there. `p` is the process that the row began with.
+pub record IsAtRow (image : Image) (readable writable : ℕ → Bool) (form function : ℕ) (symbol : String) (p : One.Process)
+    (id : ThreadId) (doing : Doing) (q : Process) : Type 0 where
+  pub copy : One.Process
+  pub agrees : Agrees image (plain readable writable) copy
+  pub called : Called form function p copy
+  pub is_bound : copy.bound copy.registers.pc ≡ some (Callee.system symbol)
+  pub follows : Follows readable copy q id
+  pub is_doing : doing_of q id ≡ doing
+  pub settled : IsSettled q id
+
+-- Whatever others do, the thread is still there.
+pub still-at-row : {image : Image} {readable writable : ℕ → Bool} {form function : ℕ} {symbol : String} {p : One.Process}
+    {id : ThreadId} {doing : Doing} {q now : Process}
+    → Stays readable id q now
+    → IsAtRow image readable writable form function symbol p id doing q
+    → IsAtRow image readable writable form function symbol p id doing now
+still-at-row stays here = record {
+  copy = here.copy;
+  agrees = here.agrees;
+  called = here.called;
+  is_bound = here.is_bound;
+  follows = follows-still stays here.follows;
+  is_doing = still-doing stays here.is_doing;
+  settled = still-settled true stays here.settled;
+}
+
+-- **From the row's first word.**
+pub row-reaches : {image : Image} {readable writable : ℕ → Bool} (table slot form function : ℕ) (symbol : String)
+    {p : One.Process} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → MayAsk image readable writable table slot form function p
+    → p.bound function ≡ some (Callee.system symbol)
+    → Follows readable p q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable writable id (IsAtRow image readable writable form function symbol p id Doing.running) q
+row-reaches {image} {readable} {writable} table slot form function symbol {p = p} ordered may bound follows running =
+    let waits : HasWords image (p.registers.pc + 72 + return_size + change_size form) wait_words =
+          subst (λ at. HasWords image at wait_words) (omega only) (wait-words slot may.words.calls) in
+    then-path
+      (reaches-function {writable = writable} ordered bound waits (row-loads table slot form function p may) follows running)
+      λ r there.
+        let copy : One.Process = at_function there.copy in
+        let called : Called form function p copy =
+              row-called {p = p} {q = copy} (after-call there.before (at-function ordered there.copy) refl) in
+        Path.arrives (record {
+          copy = copy;
+          agrees = agrees-anywhere there.agrees copy.registers;
+          called = called;
+          is_bound = ap copy.bound called.is_at ∙ ap (λ (it : One.Process). it.bound function) called.same ∙ bound;
+          follows = there.follows;
+          is_doing = there.is_running;
+          settled = there.settled;
+        })
+
+-- ## At the function
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {table slot form function : ℕ} {symbol : String} {p : One.Process}
+    {q : Process} {id : ThreadId} {doing : Doing} (may : MayAsk image readable writable table slot form function p)
+    (restores : Restores readable p)
+    (here : IsAtRow image readable writable form function symbol p id doing q) where
+  same-sp : (registers_of q id).sp ≡ row_sp p.registers
+  same-sp = ap (λ (s : Registers). s.sp) here.follows.registers ∙ here.called.stack
+
+  -- What the row saved is still there, and what it passes on the stack.
+  pub row-keeps : (a : ℕ) → row_sp p.registers ≤ a → a < row_sp p.registers + 96
+      → seen_by q.memory id a ≡ called_bytes form p.registers p.bytes a
+  row-keeps a from to = here.follows.shows a (inl (restores a from to)) ∙ ap (λ (b : Bytes). b a) here.called.bytes
+
+  -- **So to save it again changes nothing.**
+  pub row-saved-again : seen_by q.memory id ≡ called_bytes form p.registers (seen_by q.memory id)
+  row-saved-again = fun_ext λ a. elim (called-fixes form p.registers a) [
+    | Fixes.written from to same ↦ row-keeps a from to ∙ same p.bytes (seen_by q.memory id)
+    | Fixes.left same ↦ sym (same (seen_by q.memory id))
+  ]
+
+  -- The thread stands there as if the row had only just begun.
+  pub row-called-anew : Called form function (anew p.registers q id) (view q id)
+  row-called-anew = record {
+    is_at = ap (λ (s : Registers). s.pc) here.follows.registers ∙ here.called.is_at;
+    returns = ap (λ (s : Registers). s.x 30) here.follows.registers ∙ here.called.returns;
+    stack = same-sp;
+    arguments = λ n early. ap (λ (s : Registers). value s n) here.follows.registers ∙ here.called.arguments n early;
+    bytes = row-saved-again;
+    same = refl;
+  }
+
+  -- What the model finds is a matter of the program's registers, and of memory as it is now.
+  pub row-finds : (bytes : Bytes)
+      → call_for symbol (registers_of q id) bytes ≡ call_for symbol (called_registers p.registers) bytes
+  row-finds bytes =
+      ap (λ (s : Registers). call_for symbol s bytes) here.follows.registers
+      ∙ call-same here.copy.registers (called_registers p.registers) here.called.stack
+          (λ n early. here.called.arguments n (omega early)) bytes symbol
+
+  mod _ (alone : IsLeftAlone image readable writable q id) where
+    pub row-frame : doing ≡ Doing.running
+        → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
+    row-frame running = saved-frame {p = p} may.enters restores same-sp (here.is_doing ∙ running) alone
+
+    pub row-asks-there : ORDERS_LOADS ≡ true → doing ≡ Doing.running → Asks q id (Callee.system symbol)
+    row-asks-there ordered running =
+        let whole : call_size ≡ 16 = ap (λ orders. cond orders 16 8) ordered in
+        let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+        saved-asks {p = p} may.enters restores same-sp (here.is_doing ∙ running) alone slot
+          (p.registers.pc + 72 + change_size form) ordered may.words.calls (omega may.enters.aligned)
+          (omega (may.low, size, whole))
+          (ap (λ (s : Registers). s.x 30) here.follows.registers ∙ here.called.returns ∙ omega only)
+          (ap (λ (s : Registers). q.bound s.pc) here.follows.registers
+            ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
+            ∙ here.is_bound)
+          here.settled.landed
+
+-- **The next step asks the world,** if the thread can lend what the call wants, and nobody else uses it.
+pub row-asks-world : {image : Image} {readable writable : ℕ → Bool} {table slot form function : ℕ} {symbol : String}
+    {p : One.Process} {q : Process} {id : ThreadId} (row : Row) (reading : Reading)
+    → ORDERS_LOADS ≡ true
+    → MayAsk image readable writable table slot form function p
+    → Restores readable p
+    → IsAtRow image readable writable form function symbol p id Doing.running q
+    → IsLeftAlone image readable writable q id
+    → call_for symbol (registers_of q id) (seen_by q.memory id) ≡ some (row, reading)
+    → CanLend (view q id) reading
+    → AreApart q id reading.reads (frame_of q id ∷ reading.fills)
+    → Next q id (asks_world q id row reading)
+      × ((r : Process) → Step q (Mover.by_thread id) r
+          → (r ≡ asks_world q id row reading)
+            × IsAtRow image readable writable form function symbol p id (Doing.calling row reading) r)
+row-asks-world {image} {readable} {writable} {form = form} {function} {symbol} {p} {q} {id} row reading ordered may restores
+    here alone found lends apart =
+    let (can, only) =
+          asks-by-row here.is_doing reading lends apart symbol row (row-asks-there may restores here alone ordered refl) found in
+    let there : IsAtRow image readable writable form function symbol p id (Doing.calling row reading)
+          (asks_world q id row reading) = record {
+            copy = here.copy;
+            agrees = here.agrees;
+            called = here.called;
+            is_bound = here.is_bound;
+            follows = asked-follows row reading here.follows;
+            is_doing = asked-doing {q = q} row reading;
+            settled = asked-settled {q = q} row reading here.settled;
+          } in
+    (can, λ r step.
+      let is = only r step in
+      (is, subst (IsAtRow image readable writable form function symbol p id (Doing.calling row reading)) (sym is) there))
+
+-- ## From the reply to the row's end
+
+-- What the row needs for that and has from its start on. `error` is where `__error` is.
+pub record MayHear (image : Image) (table form error : ℕ) (row : Row) (reading : Reading) (p : One.Process) : Type 0 where
+  pub kind : answer_of_result row.result ≡ kind_of_form form
+  pub error_is : HoldsSlot image table 0 error
+  pub error_bound : p.bound error ≡ some (Callee.own Own.error_address)
+  pub errno_apart : (k : ℕ) → k < 4 → in_frame (row_sp p.registers % 2 ^ 64) p.frame_room (p.errno_at + k) ≡ false
+  -- No buffer of the call's lies where the row saved the registers.
+  pub apart : (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → Misses c reading.fills
+
+-- **With the world's result in RAX,** also where the call failed and the row reads `errno`. The frame's rights are a premise, as
+-- for any function that is at work.
+pub row-ends : {image : Image} {readable writable room : ℕ → Bool} {table slot form function error : ℕ} {symbol : String}
+    {p : One.Process} {q r : Process} {id : ThreadId} {row : Row} {reading : Reading}
+    → ORDERS_LOADS ≡ true
+    → MayAsk image readable writable table slot form function p
+    → Restores readable p
+    → MayHear image table form error row reading p
+    → IsAtRow image readable writable form function symbol p id (Doing.calling row reading) q
+    → IsLeftAlone image readable writable q id
+    → CanLend (view q id) reading
+    → Writable q.pages (frame_of q id)
+    → q.killed ≡ false
+    → (heard : HasReplied q id row reading r)
+    → Path image readable room id
+        (λ s. Ends readable id
+            (λ f. Agrees image (plain readable writable) f
+              × Resumed symbol form (anew p.registers q id) heard.reply
+                  (answered (view q id) row reading heard.reply heard.registers heard.bytes) f) s
+          × IsSettled s id) r
+row-ends {image} {readable} {writable} {table = table} {slot} {form} {function} {error} {symbol} {p} {q} {id = id} {row}
+    {reading} ordered may restores hears here alone lends frame is_alive heard =
+    let now : One.Process = view q id in
+    let first : One.Process = anew p.registers q id in
+    let low : ℕ = row_sp p.registers in
+    let low_is : low ≡ p.registers.sp % 2 ^ 64 - 96 = row-sp p.registers may.enters.deep in
+    let same_sp : now.registers.sp ≡ low = ap (λ (s : Registers). s.sp) here.follows.registers ∙ here.called.stack in
+    let room : q.frame_room ≡ p.frame_room =
+          here.follows.frame_room ∙ ap (λ (it : One.Process). it.frame_room) here.called.same in
+    let errno : now.errno_at ≡ p.errno_at =
+          here.follows.errno_at ∙ ap (λ (it : One.Process). it.errno_at) here.called.same in
+    let may_now : MayAsk image readable writable table slot form function first = record {
+          agrees = agrees-anywhere alone.agrees p.registers;
+          reads = may.reads;
+          words = may.words;
+          low = may.low;
+          enters = may.enters;
+          slot_is = may.slot_is;
+        } in
+    let framed : HasRoom (lending first) =
+          (subst (λ sp. Writable q.pages (range (sp % 2 ^ 64 - q.frame_room) q.frame_room)) same_sp frame,
+           omega (low_is, may.enters.stack, may.enters.deep)) in
+    let resume : MayResume image readable table form error row reading first = record {
+          lends = subst (λ sp. CanLend (running_with first (record (registers_of q id) { sp = sp }) now.bytes) reading) same_sp
+              lends;
+          room = framed;
+          kind = hears.kind;
+          error_is = hears.error_is;
+          error_bound =
+              ap (λ (bound : (address : ℕ) → Option Callee). bound error)
+                (here.follows.bound ∙ ap (λ (it : One.Process). it.bound) here.called.same)
+              ∙ hears.error_bound;
+          errno_apart = λ k early. rw (room, errno) (hears.errno_apart k early);
+          restores = restores;
+          apart = hears.apart;
+        } in
+    let (follows, running) = replied-follows {readable = readable} heard is_alive in
+    goes-behind ordered
+      (row-resumes table slot form function error symbol row reading first now heard.reply heard.registers heard.bytes may_now
+        resume alone.agrees (row-called-anew may restores here) heard.answers)
+      follows running

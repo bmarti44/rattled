@@ -1,0 +1,130 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The start of a thread, step by step.** `pthread_create` starts one or refuses, then it returns to the thread that called it,
+-- and `pthread_detach` lets the new one go. The new thread is there from the first of these steps on, and may run at once.
+
+from Arm64.Execute use stored
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use through-at
+from MacosProcess.Process use Own, in_pages, int_from, page_bytes
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AsksForThread, AsksToDetach, ComesBack, Doing, Next, Process, Step, Thread, argument, doing_of, resumed, sleeps,
+    stores_waiting, with_doing
+from MacosThreads.Proofs.Returning use detaches-next, refuses-start, returns-start
+from Prim.Native.Nat use ℕ, ◌/◌, ◌<◌
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Detached, RefusedThread, Started, step-did
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use another's, its-own
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by, through
+from std.Bool use false, false≢true, true
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {q : Process} {id : ThreadId} (are_bytes : (a : ℕ) → seen_by q.memory id a < 256) where
+  pub starts-or-refuses : doing_of q id ≡ Doing.serving Own.spawn → AsksForThread q id
+      → (r : Process) → Step q (Mover.by_thread id) r → Started q id r ⊎ RefusedThread q id r
+  starts-or-refuses serving asks _ step =
+      let (_, did) =
+            step-did q id serving (refuses-start q id are_bytes serving asks) (λ is. absurd (omega (ap own_code is))) step in
+      did
+
+  pub detaches : {other : ThreadId} → doing_of q id ≡ Doing.serving Own.detach → AsksToDetach q id other
+      → (r : Process) → Step q (Mover.by_thread id) r → Detached q id r
+  detaches {other} serving asks _ step =
+      let (_, did) =
+            step-did q id serving (detaches-next q id are_bytes other serving asks) (λ is. absurd (omega (ap own_code is)))
+              step in
+      did
+
+-- ## The new thread, and who sees what
+
+mod _ {q : Process} {id : ThreadId} {r : Process} (it : Started q id r) where
+  pub child-there : r.threads q.count ≡ it.child
+  child-there =
+      ap (λ (r : Process). r.threads q.count) it.is
+      ∙ its-own (with_doing q id (Doing.started q.count)).threads q.count it.child
+
+  pub child-stores-none : stores_waiting r q.count ≡ []
+  child-stores-none = ap (λ (r : Process). stores_waiting r q.count) it.is ∙ its-own q.memory.buffers q.count []
+
+  pub parent-stays : (id ≡ q.count → ⊥) → r.threads id ≡ record (q.threads id) { doing = Doing.started q.count }
+  parent-stays old =
+      ap (λ (r : Process). r.threads id) it.is
+      ∙ another's (with_doing q id (Doing.started q.count)).threads q.count it.child id old
+      ∙ its-own q.threads id (record (q.threads id) { doing = Doing.started q.count })
+
+  mod _ (who : ThreadId) (old : who ≡ q.count → ⊥) where
+    pub others-stay : (who ≡ id → ⊥) → r.threads who ≡ q.threads who
+    others-stay differs =
+        ap (λ (r : Process). r.threads who) it.is
+        ∙ another's (with_doing q id (Doing.started q.count)).threads q.count it.child who old
+        ∙ another's q.threads id (record (q.threads id) { doing = Doing.started q.count }) who differs
+
+    pub stores-stay : stores_waiting r who ≡ stores_waiting q who
+    stores-stay = ap (λ (r : Process). stores_waiting r who) it.is ∙ another's q.memory.buffers q.count [] who old
+
+    -- Only what macOS has mapped for the new thread may look different.
+    pub sees-same : (a : ℕ) → in_pages it.first it.count (a / page_bytes) ≡ false
+        → seen_by r.memory who a ≡ seen_by q.memory who a
+    sees-same a off =
+        ap (λ (r : Process). seen_by r.memory who a) it.is
+        ∙ ap (λ (stores : List Store). through stores it.ram a) (another's q.memory.buffers q.count [] who old)
+        ∙ through-at (q.memory.buffers who) it.ram q.memory.ram a (it.is_born.keeps_others a off)
+
+-- ## Its return
+
+abbrev child_of : Doing → Option ThreadId
+child_of (Doing.started child) = some child
+child_of _ = none
+
+-- The handle is in the caller's word now, and the answer is 0.
+abbrev pub ReturnsWithHandle : Process → ThreadId → (child : ThreadId) → Process → Type 0
+ReturnsWithHandle q id child r =
+    (one : One.Process) × (writes : List (ℕ × ℕ))
+    × ComesBack q id (stored 8 (argument q id 0) (q.threads child).handle (seen_by q.memory id)) one writes
+    × (int_from one ≡ 0)
+    × (r ≡ resumed q id one.registers writes)
+
+mod _ {q : Process} {id child : ThreadId} (starting : doing_of q id ≡ Doing.started child) where
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → child_of doing ≡ none → A
+  elsewhere is isn't = absurd (none-ne-some _ (sym isn't ∙ ap child_of (sym is ∙ starting)))
+
+  next-returns : {r : Process} → Next q id r → ReturnsWithHandle q id child r
+  next-returns {r} (Next.start_returns other writes {one} is back answer) =
+      subst (λ child. ReturnsWithHandle q id child r) (some-injective _ _ (ap child_of (sym is ∙ starting)))
+        (one, writes, back, answer, refl)
+  next-returns (Next.runs _ is _ _) = elsewhere is refl
+  next-returns (Next.loads_byte _ _ _ _ _ doing _ _ _ _ _) = elim doing [
+    | inl is ↦ elsewhere is refl
+    | inr (is, _) ↦ elsewhere is refl
+  ]
+  next-returns (Next.has_loaded _ _ _ _ is _ _ _) = elsewhere is refl
+  next-returns (Next.panics is _ _) = elsewhere is refl
+  next-returns (Next.overflows is _ _) = elsewhere is refl
+  next-returns (Next.asks _ _ _ is _ _ _ _) = elsewhere is refl
+  next-returns (Next.reports _ is _ _ _ _ _) = elsewhere is refl
+  next-returns (Next.enters _ is _ _ _) = elsewhere is refl
+  next-returns (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  next-returns (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  next-returns (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  next-returns (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  next-returns (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  next-returns (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  next-returns (Next.falls_asleep _ asks _ _) = elsewhere asks.is_there refl
+  next-returns (Next.returns_from_wait _ _ asks _) = elsewhere asks.is_there refl
+  next-returns (Next.stops_sleeping _ asleep _) = absurd (false≢true (ap sleeps (sym starting) ∙ asleep))
+  next-returns (Next.wakes _ _ _ asks _ _) = elsewhere asks.0 refl
+
+  pub start-returned : ((a : ℕ) → seen_by q.memory id a < 256) → (r : Process) → Step q (Mover.by_thread id) r
+      → ReturnsWithHandle q id child r
+  start-returned _ _ (Step.moves _ _ next) = next-returns next
+  start-returned are_bytes _ (Step.is_lost _ _ _ no_next _) =
+      let can = returns-start q id are_bytes child starting in
+      absurd (no_next can.0 can.1)
+  start-returned _ _ (Step.races _ _ is _ _) = elsewhere is refl
+  start-returned _ _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl

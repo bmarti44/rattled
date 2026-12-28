@@ -1,0 +1,440 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The start's claim of the program's stack, for a thread that has no other beside it yet.** `hosted` says what the claim does
+-- with one thread. Here is the thread's way through the same words, in the pieces that the join takes one after the other:
+--
+-- - `claims-reaches`: up to `mprotect`, or to where the start gives up, if there is too little room.
+-- - `claims-enters`: into `mprotect`.
+-- - `claims-ends`: out of it, and on to the claim's end after either answer.
+--
+-- Until the call returns, `p` is the thread's copy at the claim's first word. Then it is the process as it is, with the
+-- registers of that word.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from Arm64Threads.Process use AreWritten, Fate, Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, Pages, is_own, page_bytes, running, running_with, without_rights
+from MacosThreads.Process use AreApart, Doing, IsAlone, Next, Process, Step, argument, doing_of, resumed, view, with_doing
+from MacosThreads.Proofs.Returning use Fills, serves-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Rattle.assembler.specs.Assembler use Label, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Answer use Same, leaves-all, nothing_gone
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, split
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-slot, words-low
+from Rattle.macos_hosted.specs.Lemmas.Claiming use
+    CanClaim, HasClaimed, HasSettled, IsAsking, IsWithout, asking-stack, asks-page, asks-protect, claimed-before, claimed_top,
+    has-settled, page-granted, page-leaves, page-refused, settle_words, settled-past, settles-means, slot-9, still-claims,
+    without-before, without_page
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, words-words
+from Rattle.macos_hosted.specs.Lemmas.Host use came
+from Rattle.macos_hosted.specs.Lemmas.Landing use lands-words
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code, protect-leaves, protected, same-as, same-of-protect
+from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith, arrived-room, moved
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, agrees-anywhere
+from Rattle.macos_hosted.specs.Lemmas.Table use weaken-behind
+from Rattle.macos_hosted.specs.Lemmas.Trees use after_word, nothing, reads-only
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-served, served
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, arrives-anew
+from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use IsBareCall, StandsFor, bare-arrived, bare-enters, bare-reaches
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use quiet-word
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use step-did
+from Rattle.macos_thread_calls.specs.Lemmas.Straight use words-path
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use
+    Ends, IsSettled, at-each-turn, barrier-settles, follows-still, still-doing, walks
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsLeftAlone, IsSafe, Path, Stays, Went
+from Rattle.runtime.specs.Kernel use Words, until_landed
+from Rattle.runtime.specs.Launch use ClaimsStack
+from Rattle.runtime.types use Int
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleIntegers.Integer use pos
+from RattleMemory.Memory use ThreadId
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## What a call of `mprotect` leaves
+
+-- The page has no rights any more, and `writes` are the function's.
+pub record IsProtected (q : Process) (id : ThreadId) (r : Process) : Type 0 where
+  pub registers : Registers
+  pub bytes : Bytes
+  pub writes : List (ℕ × ℕ)
+  pub is_written : AreWritten (Fills q id) q.memory.ram bytes writes
+  pub is : r ≡ record (resumed q id registers writes) { pages = without_rights q.pages (argument q id 0 / page_bytes) }
+
+pub record IsRefused (q : Process) (id : ThreadId) (r : Process) : Type 0 where
+  pub registers : Registers
+  pub bytes : Bytes
+  pub writes : List (ℕ × ℕ)
+  pub is_written : AreWritten (Fills q id) q.memory.ram bytes writes
+  pub is : r ≡ resumed q id registers writes
+
+-- Only the pages of what the function leaves differ from what was there.
+served-as : (q : Process) (id : ThreadId) (one : One.Process) (pages : Pages) (writes : List (ℕ × ℕ)) → q.fate ≡ Fate.goes_on
+    → one ≡ record (view q id) { registers = one.registers; bytes = one.bytes; pages = pages; activity = running }
+    → served q id one q.memory.ram writes ≡ record (resumed q id one.registers writes) { pages = pages }
+served-as q id one pages writes continues same =
+    ap (λ (it : One.Process). served q id (record it { registers = one.registers }) q.memory.ram writes) same
+    ∙ ap (λ (fate : Fate). record (resumed q id one.registers writes) { pages = pages; fate = fate }) (sym continues)
+
+none-lent : (q : Process) (id : ThreadId) → AreApart q id [] []
+none-lent _ _ = record {
+  reads_apart = λ _ never. absurd (false≢true never);
+  fills_apart = λ _ never. absurd (false≢true never);
+  none_waits = λ _ _ _ never. absurd (false≢true never);
+}
+
+mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (ordered : ORDERS_LOADS ≡ true)
+    (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
+  -- `hosted`'s statements, for a tree that asks for nothing on the way.
+  abbrev pub Can : One.Process → Type 0
+  Can p = CanClaim {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image p
+
+  abbrev pub Settled : (p q : One.Process) → Type 0
+  Settled p q =
+      HasSettled {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image p q
+
+  abbrev pub Asking : Label → (amount to : ℕ) → (p c : One.Process) → Type 0
+  Asking failed amount to p c =
+      IsAsking {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image failed
+        amount to p c
+
+  abbrev pub Claimed : (amount to : ℕ) → (p f : One.Process) → Type 0
+  Claimed amount to p f =
+      HasClaimed {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image amount
+        to p f
+
+  abbrev pub Without : Label → (p f : One.Process) → Type 0
+  Without failed p f =
+      IsWithout {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image failed
+        p f
+
+  -- ## Up to `mprotect`, and into it
+
+  -- `third` is the copy at the claim's third word, and `at_call` the one at the call's first.
+  pub record IsClaiming (failed : Label) (amount to : ℕ) (p : One.Process) (id : ThreadId) (doing : Doing) (q : Process)
+      : Type 0 where
+    pub third : One.Process
+    pub settled : Settled p third
+    pub can : Can third
+    pub at_call : One.Process
+    pub asking : Asking failed amount to third at_call
+    pub called : IsBareCall image readable writable Own.protect at_call id doing q
+
+  pub still-claiming : {failed : Label} {amount to : ℕ} {p : One.Process} {id : ThreadId} {doing : Doing} {q now : Process}
+      → Stays readable id q now → IsClaiming failed amount to p id doing q → IsClaiming failed amount to p id doing now
+  still-claiming stays here = record {
+    third = here.third;
+    settled = here.settled;
+    can = here.can;
+    at_call = here.at_call;
+    asking = here.asking;
+    called = still-called stays here.called;
+  }
+
+  stands-asking : {failed : Label} {amount to : ℕ} {p c : One.Process} → Can p → Asking failed amount to p c
+      → StandsFor Int image at readable writable 9 Own.protect c
+  stands-asking {p = p} {c = c} can asking =
+      let stack = asking-stack {Along = λ _. Unit} at has_code reads_image can asking in
+      record {
+        agrees = asking.agrees;
+        to = asking.end;
+        laid = asking.laid;
+        decodes = slot-9;
+        is_aligned = asking.is_aligned;
+        is_low = asking.is_low;
+        reads = stack.reads;
+        writes = stack.writes;
+        reaches = carry-slot {p = p} {q = c} asking.same can.protect;
+      }
+
+  -- The first words up to the barrier. Behind it none of the thread's stores waits, also none of the program's own from before.
+  settles-path : {to : ℕ} {p : One.Process} {q : Process} {id : ThreadId}
+      → Can p
+      → (Words settle_words ▹ Words until_landed) at p.registers.pc to
+      → Follows readable p q id → doing_of q id ≡ Doing.running
+      → Path image readable writable id
+          (λ r. Ends readable id
+              (λ c. Agrees image (plain readable writable) c × Settled p c × (c.registers.pc ≡ to)) r
+            × IsSettled r id) q
+  settles-path {to} {p} can code follows is_running =
+      let is_low = words-low {at = at} code.rest in
+      let (words, words_end) = words-words {image = image} {at = at} has_code (are-words settle_words refl) code.first in
+      let (landing, landing_end) = words-words {image = image} {at = at} has_code lands-words code.rest in
+      let barrier : HasWords image code.middle [ after_all ] =
+            subst (HasWords image code.middle) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered) landing in
+      let size : 4 * length until_landed ≡ 4 = ap (λ orders. 4 * length (cond {A = List ℕ} orders [ after_all ] [])) ordered in
+      then-path
+        (words-path {given = nothing} false ordered reads-only (λ never. absurd (false≢true never)) can.agrees follows
+          is_running tt settles-means words code.first.0.is_aligned.0 (omega only (is_low, words_end, landing_end)) (tt, (tt, tt)))
+        λ s (here, _).
+      let c : One.Process = here.copy in
+      let settled : Settled p c =
+            has-settled {Along = λ _. Unit} at has_code reads_image can here.there.same here.there.is in
+      let is_at : c.registers.pc ≡ code.middle =
+            ap (λ (now : Cpu Registers). now.registers.pc) here.there.is ∙ omega only (is_low, words_end, landing_end) in
+      let e : One.Process = after_word c Instr.dmb_ish in
+      at-each-turn λ now stays alone.
+      let (can_go, leads) =
+            quiet-word ordered alone (follows-still stays here.follows)
+              (is_next {registers = c.registers} (word_at is_at (split barrier).0) (omega only (is_at, code.rest.0.is_aligned.0))
+                is_full_barrier_word refl)
+              (IsSafe.by_rights tt tt) refl (still-doing stays here.is_running) in
+      (can_go, λ r step.
+        let passed = leads r step in
+        (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
+         Path.arrives (record {
+           copy = e;
+           there = (agrees-anywhere here.there.agrees e.registers,
+             settled-past {Along = λ _. Unit} at has_code reads_image settled refl refl refl,
+             omega only (is_at, is_low, landing_end, size));
+           follows = passed.follows;
+           is_running = passed.is_running;
+         }, barrier-settles passed)))
+
+  pub claims-reaches : (failed : Label) {amount from to : ℕ} {p : One.Process} {q : Process} {id : ThreadId}
+      → Can p
+      → amount < 2 ^ 31
+      → ClaimsStack (pos amount) failed at from to
+      → p.registers.pc ≡ from
+      → Follows readable p q id → doing_of q id ≡ Doing.running
+      → Path image readable writable id
+          (λ r. IsClaiming failed amount to p id Doing.running r ⊎ (Ends readable id (Without failed p) r × IsSettled r id)) q
+  claims-reaches failed {amount} {from} {to} {p} {q} {id} can few code is_at follows is_running =
+      then-path
+        (settles-path can
+          (subst⁻¹ (λ pc. (Words settle_words ▹ Words until_landed) at pc code.rest.middle) is_at
+            (record { middle = code.middle; first = code.first; rest = code.rest.first }))
+          follows is_running)
+        λ s (here, settled_s).
+      let third = here.copy in
+      let (agrees_third, settled, at_third) = here.there in
+      let can_third : Can third =
+            still-claims {Along = λ _. Unit} at has_code reads_image settled agrees_third can in
+      then-path
+        (walks true ordered reads-only (λ _ _. refl)
+          (asks-page {Along = λ _. Unit} at has_code reads_image failed third can_third few code.rest.rest at_third (λ _ _. tt))
+          here.follows here.is_running settled_s)
+        λ r (ends, settled_r). elim ends.there [
+          | inr without ↦ Path.arrives (inr (record {
+              copy = ends.copy;
+              there = without-before {Along = λ _. Unit} at has_code reads_image settled without;
+              follows = ends.follows;
+              is_running = ends.is_running;
+            }, settled_r))
+          | inl asking ↦
+              then-path
+                (bare-reaches at ordered has_code reads_image (stands-asking can_third asking) ends.follows ends.is_running)
+                λ s (called, _). Path.arrives (inl (record {
+                  third = third;
+                  settled = settled;
+                  can = can_third;
+                  at_call = ends.copy;
+                  asking = asking;
+                  called = called;
+                }))
+        ]
+
+  mod _ {failed : Label} {amount to : ℕ} {p : One.Process} {q : Process} {id : ThreadId}
+      (alone : IsLeftAlone image readable writable q id) where
+    pub claims-enters : IsClaiming failed amount to p id Doing.running q
+        → ((after : Process) × Next q id after)
+          × ((r : Process) → Step q (Mover.by_thread id) r
+              → (r ≡ with_doing q id (Doing.serving Own.protect))
+                × IsClaiming failed amount to p id (Doing.serving Own.protect) r)
+    claims-enters here =
+        let (can, leads) =
+              bare-enters ordered (stands-asking here.can here.asking) here.called alone refl (none-lent q id) in
+        (can, λ r step.
+          let (is, called) = leads r step in
+          (is, record {
+            third = here.third;
+            settled = here.settled;
+            can = here.can;
+            at_call = here.at_call;
+            asking = here.asking;
+            called = called;
+          }))
+
+    -- ## Out of it
+
+    -- The thread's copies, but in the process as it is now. Others may have changed the pages, so the claimed one's owner is
+    -- a premise again.
+    mod _ (here : IsClaiming failed amount to p id (Doing.serving Own.protect) q)
+        (is_ours : is_own (view q id) (claimed_top p.registers.sp / page_bytes) ≡ true) where
+      arrived-now : ArrivedWith image readable writable 0 (λ n. moved here.at_call.registers n) here.at_call.registers.pc
+          (Callee.own Own.protect) (anew here.at_call.registers q id) (view q id)
+      arrived-now =
+          arrives-anew alone (asking-stack {Along = λ _. Unit} at has_code reads_image here.can here.asking).reads
+            (bare-arrived ordered here.called.arrived) here.called.follows
+
+      settled-now : Settled (anew p.registers q id) (anew here.third.registers q id)
+      settled-now = record {
+        same = refl;
+        sp = here.settled.sp;
+        registers = here.settled.registers;
+        bytes = λ _. refl;
+      }
+
+      same-call : here.called.copy
+          ≡ running_with here.third here.called.copy.registers here.called.copy.bytes
+      same-call =
+          here.called.arrived.same
+          ∙ ap (λ (it : One.Process). running_with it here.called.copy.registers here.called.copy.bytes) here.asking.same
+
+      can-now : Can (anew here.third.registers q id)
+      can-now =
+          let can = here.can in
+          let bound : here.third.bound ≡ q.bound =
+                sym (here.called.follows.bound ∙ ap (λ (it : One.Process). it.bound) same-call) in
+          let room : q.frame_room ≡ here.third.frame_room =
+                here.called.follows.frame_room ∙ ap (λ (it : One.Process). it.frame_room) same-call in
+          record {
+            agrees = agrees-anywhere alone.agrees here.third.registers;
+            protect = subst (λ bound. Reaches image at bound 9 Own.protect) bound can.protect;
+            error_address = subst (λ bound. Reaches image at bound 0 Own.error_address) bound can.error_address;
+            is_low = can.is_low;
+            is_aligned = can.is_aligned;
+            reads = can.reads;
+            writes = λ a above below. can.writes a (omega only (room, above)) below;
+            image_apart = can.image_apart;
+            is_ours =
+                subst (λ s. is_own (view q id) (claimed_top s / page_bytes) ≡ true) (sym here.settled.sp) is_ours;
+            deep = can.deep;
+            room = omega only (room, can.room);
+            code_apart = can.code_apart;
+          }
+
+      asking-now : Asking failed amount to (anew here.third.registers q id) (anew here.at_call.registers q id)
+      asking-now =
+          let asking = here.asking in
+          record {
+            agrees = agrees-anywhere alone.agrees here.at_call.registers;
+            same = refl;
+            sp = asking.sp;
+            fits = asking.fits;
+            probe = asking.probe;
+            top_is = asking.top_is;
+            arguments = asking.arguments;
+            registers = asking.registers;
+            bytes = λ _. refl;
+            end = asking.end;
+            laid = asking.laid;
+            is_aligned = asking.is_aligned;
+            is_low = asking.is_low;
+            to_test = asking.to_test;
+          }
+
+      room-now : HasRoom (view q id)
+      room-now =
+          arrived-room arrived-now (asking-stack {Along = λ _. Unit} at has_code reads_image can-now asking-now).frame
+
+      -- **The thread is alone, and has macOS's answer.** So the page has gone and the claim is made, or all pages are as they
+      -- were and the start gives up. `room` is where the words behind may store, and they store nowhere.
+      pub claims-ends : {room : ℕ → Bool}
+          → q.killed ≡ false → id ≡ 0 → IsAlone q id
+          → ((after : Process) × Next q id after)
+            × ((r : Process) → Step q (Mover.by_thread id) r
+                → (IsProtected q id r
+                    × Path image (without_page readable (claimed_top p.registers.sp)) room id
+                        (λ s. Ends (without_page readable (claimed_top p.registers.sp)) id
+                            (Claimed amount to (anew p.registers q id)) s
+                          × IsSettled s id) r)
+                  ⊎ (IsRefused q id r
+                    × Path image readable room id
+                        (λ s. Ends readable id (Without failed (anew p.registers q id)) s × IsSettled s id) r))
+      claims-ends {room} is_alive first nobody =
+          let landed = here.called.settled.landed in
+          let serving = here.called.is_doing in
+          let asks = asks-protect {Along = λ _. Unit} at has_code reads_image can-now asking-now arrived-now in
+          let can : (after : Process) × Next q id after =
+                serves-next q id alone.agrees.holds_bytes landed Own.protect serving (inr (refl, first, nobody))
+                  (asks.is_aligned, (asks.is_page, (asks.no_rights, (asks.is_apart, asks.is_ours))))
+                  (λ is. absurd (omega (ap own_code is))) in
+          (can, λ r step.
+            let (continues, did) = step-did q id serving can (λ is. absurd (omega (ap own_code is))) step in
+            let one : One.Process = did.one in
+            elim (protect-leaves did.step) [
+              | inl (returned, zero, same) ↦
+                  let (_, _, _, are_bytes) = returned in
+                  let gone : Same (protected (view q id)) (view q id) one = same-of-protect same in
+                  let top : claimed_top here.third.registers.sp ≡ claimed_top p.registers.sp =
+                        ap (λ s. claimed_top s) here.settled.sp in
+                  let its_way = page-granted {Along = λ _. Unit} at has_code reads_image can-now asking-now arrived-now one zero
+                        same
+                        (came {error = none} alone.agrees room-now
+                          (page-leaves {Along = λ _. Unit} at has_code reads_image can-now asking-now arrived-now) gone returned
+                          (λ _ _ _. refl))
+                        (λ _ _. tt) in
+                  let (follows, runs) =
+                        follows-served landed {readable = without_page readable (claimed_top here.third.registers.sp)} gone
+                          (ap (λ (it : One.Process). it.killed) same ∙ is_alive) are_bytes did.is_written in
+                  inl
+                    (record {
+                       registers = one.registers;
+                       bytes = one.bytes;
+                       writes = did.writes;
+                       is_written = did.is_written;
+                       is = did.is ∙ served-as q id one (without_rights q.pages (argument q id 0 / page_bytes)) did.writes
+                           continues same;
+                     },
+                     subst⁻¹
+                       (λ s. Path image (without_page readable (claimed_top p.registers.sp)) room id
+                         (λ t. Ends (without_page readable (claimed_top p.registers.sp)) id
+                             (Claimed amount to (anew p.registers q id)) t
+                           × IsSettled t id) s)
+                       did.is
+                       (subst
+                         (λ top. Path image (without_page readable top) room id
+                           (λ t. Ends (without_page readable top) id (Claimed amount to (anew p.registers q id)) t
+                             × IsSettled t id) (served q id one q.memory.ram did.writes))
+                         top
+                         (goes-behind ordered
+                           (weaken-behind
+                             (λ _. claimed-before {Along = λ _. Unit} at has_code reads_image settled-now) its_way)
+                           follows runs)))
+              | inr (error, is_error, small, returned, minus, same) ↦
+                  let (_, _, _, are_bytes) = returned in
+                  let kept : Same nothing_gone (view q id) one = same-as same (record {
+                        is_running = refl;
+                        system = refl;
+                        bound = refl;
+                        errno_at = refl;
+                        frame_room = refl;
+                        pages = λ _ _ _. refl;
+                      }) in
+                  let its_way = page-refused {Along = λ _. Unit} at has_code reads_image can-now asking-now arrived-now one error
+                        is_error small returned minus same
+                        (came {error = some error} alone.agrees room-now leaves-all kept returned (λ _ _ _. refl))
+                        (λ _ _. tt) in
+                  let (follows, runs) =
+                        follows-served landed {readable = readable} kept
+                          (ap (λ (it : One.Process). it.killed) same ∙ is_alive) are_bytes did.is_written in
+                  inr
+                    (record {
+                       registers = one.registers;
+                       bytes = one.bytes;
+                       writes = did.writes;
+                       is_written = did.is_written;
+                       is = did.is ∙ served-as q id one q.pages did.writes continues same;
+                     },
+                     subst⁻¹
+                       (λ s. Path image readable room id
+                         (λ t. Ends readable id (Without failed (anew p.registers q id)) t × IsSettled t id) s)
+                       did.is
+                       (goes-behind ordered
+                         (weaken-behind
+                           (λ _. without-before {Along = λ _. Unit} at has_code reads_image settled-now) its_way)
+                         follows runs))
+            ])
