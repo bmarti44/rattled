@@ -3,6 +3,7 @@
 
 pub mod Missing
 pub mod Orders
+pub mod Loading
 pub mod Allowed
 pub mod Acting
 pub mod Pieces
