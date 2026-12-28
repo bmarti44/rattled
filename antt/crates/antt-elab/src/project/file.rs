@@ -12,7 +12,7 @@
 
 use super::{
     AXIOMS, Library, Mount, NATIVE_EXTENSIONS, PROJECT_FILE, Project, check_module_name,
-    check_module_segment, has_a_real_path, in_other_capitals, project_file_above, resolved,
+    check_module_segment, has_a_real_path, project_file_above, resolved, spelled_otherwise,
     text_of, unreadable_name, written_out,
 };
 use crate::hash::{Map, TextMap, TextSet};
@@ -123,12 +123,9 @@ impl Declared {
                 None if file.as_os_str().len() + written.len() > 2048 => Err(bad(format!(
                     "in \"{key}\", the path, with that of this file, has more than 2,048 bytes: shorten it"
                 ))),
-                None if let Some((folder, name, there)) =
-                    in_other_capitals(folder_of(file), Path::new(written)) =>
-                {
+                None if let Some(why) = spelled_otherwise(folder_of(file), Path::new(written)) => {
                     Err(bad(format!(
-                        "in \"{key}\", `{name}` is no name in {}, which has `{there}`: write it so, capitals too",
-                        folder.display()
+                        "in \"{key}\", {why}: write it so, capitals too"
                     )))
                 }
                 // (with no `.` left inside the path)

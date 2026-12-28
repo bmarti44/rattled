@@ -56,7 +56,7 @@ fn a_name_in_other_capitals_is_refused() {
     let base = ("base/antt-project.json", r#"{"name": "base"}"#);
     let base_root = ("base/src/Lib.antt", T);
     let mounts = r#"{"name": "l", "mounts": {"base": "Base"}}"#;
-    let all: [(&str, &[(&str, &str)], &str, &str); 8] = [
+    let all: [(&str, &[(&str, &str)], &str, &str); 10] = [
         (
             "a module's file",
             &[PROJECT, ("src/Lib.antt", "pub mod a\n"), ("src/A.antt", T)],
@@ -122,6 +122,31 @@ fn a_name_in_other_capitals_is_refused() {
             ],
             ".",
             "base",
+        ),
+        (
+            "a mounted library's project file",
+            &[
+                (
+                    "app/antt-project.json",
+                    r#"{"name": "l", "mounts": {"base": "../base"}}"#,
+                ),
+                ("app/src/Lib.antt", T),
+                ("base/Antt-Project.json", r#"{"name": "base"}"#),
+                base_root,
+            ],
+            "app",
+            "Antt-Project.json",
+        ),
+        // (macOS takes these two for one name. The error has only the one that isn't there.)
+        (
+            "a letter for two others",
+            &[
+                PROJECT,
+                ("src/Lib.antt", "pub mod ass\n"),
+                ("src/aß.antt", T),
+            ],
+            "src/ass.antt",
+            "ass.antt",
         ),
     ];
     let wrong = Vec::from_iter(all.iter().filter_map(|(which, files, what, right)| {

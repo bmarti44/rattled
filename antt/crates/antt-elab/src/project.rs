@@ -321,32 +321,43 @@ impl Listings {
     }
 }
 
-/// The first name on the way from the folder `from` along `path` that its folder doesn't have, where it has the same name in other
-/// capitals: the folder, the name as `path` has it, and as the folder does.
-fn in_other_capitals(from: &Path, path: &Path) -> Option<(PathBuf, String, String)> {
+/// Says of the first name on the way from the folder `from` along `path` that its folder doesn't have it, if the folder has that name in
+/// other capitals, or if the file system finds something by it all the same: some take more names for one than those in other capitals.
+fn spelled_otherwise(from: &Path, path: &Path) -> Option<String> {
     let mut folder = from.to_path_buf();
     for part in path.components() {
+        let place = folder.join(part);
         if let std::path::Component::Normal(name) = part
             && let Some(all) = names_in(&folder)
             && !all.contains(name)
         {
-            let name = name.to_str()?;
+            let name = name.to_string_lossy();
             let alike = |it: &&str| it.to_lowercase() == name.to_lowercase();
-            let there = all.iter().filter_map(|it| it.to_str()).find(alike)?;
-            return Some((folder, name.to_string(), there.to_string()));
+            let there = all.iter().filter_map(|it| it.to_str()).find(alike);
+            let shown = match folder.as_os_str().is_empty() {
+                true => Path::new("."),
+                false => &folder,
+            }
+            .display();
+            return match there {
+                Some(there) => Some(format!("{shown} has `{there}`, not `{name}`")),
+                None => what_is_at(&place).map(|_| format!("{shown} has no `{name}`, only a name that its file system takes for the same")),
+            };
         }
-        folder.push(part);
+        folder = place;
     }
     None
 }
 
-/// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.
+/// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file, or only
+/// a name in other capitals to a folder.
 type Stood = (Seen, bool);
 
 fn stood(path: &Path, it: Seen) -> Stood {
     let a_link = matches!(it, Ok(Some(it)) if it.is_symlink());
     let counts = a_link || path.extension().is_some();
-    (it.map(|it| it.filter(|_| counts)), a_link && path.is_file())
+    let more = a_link && path.is_file() || matches!(it, Ok(None)) && path.is_dir();
+    (it.map(|it| it.filter(|_| counts)), more)
 }
 
 /// For an editor ([`Looked::noted`]): each path that was looked at for a module's file, with the module and what stood there. `None`: not the same at each look. Copies share it.
@@ -571,9 +582,15 @@ fn project_file_above(folder: &Path) -> Option<PathBuf> {
 }
 
 /// The text of the project file at `file`. Only a regular file, or a link to one, is opened: to read a pipe of that
-/// name would wait for ever.
+/// name would wait for ever. And only one that its folder spells so.
 fn text_of(file: &Path) -> std::io::Result<String> {
-    match std::fs::metadata(file)?.is_file() {
+    let is_file = std::fs::metadata(file)?.is_file();
+    if let (Some(folder), Some(name)) = (file.parent(), file.file_name())
+        && let Some(why) = spelled_otherwise(folder, Path::new(name))
+    {
+        return Err(std::io::Error::other(why));
+    }
+    match is_file {
         true => std::fs::read_to_string(file),
         false => Err(std::io::Error::other("it is not a regular file")),
     }
@@ -976,19 +993,19 @@ impl Project {
         }
     }
 
-    /// That `m` has no file, and that one of its two places is there in other capitals, if so.
+    /// That `m` has no file, and that something is found at one of its two places by another name than its own, if so.
     pub(crate) fn spelled_otherwise(&self, m: &ModuleRef, look: &mut Look<'_>) -> Option<String> {
         let src = self.libraries[m.library].src()?;
         if stands_below(src, &self.path_by(m, look)?, look).is_some() {
             return None;
         }
-        let (place, (folder, name, there)) = (Self::places_below(src, &m.name).into_iter())
-            .find_map(|it| in_other_capitals(src, it.strip_prefix(src).ok()?).map(|at| (it, at)))?;
-        Some(format!(
-            "it has no file {}: {} has `{there}`, not `{name}`. A module is spelled as its file and folders are, capitals too",
-            place.display(),
-            folder.display()
-        ))
+        (Self::places_below(src, &m.name).iter()).find_map(|place| {
+            let why = spelled_otherwise(src, place.strip_prefix(src).ok()?)?;
+            let place = place.display();
+            Some(format!(
+                "it has no file {place}: {why}. A module is spelled as its file and folders are, capitals too"
+            ))
+        })
     }
 
     /// The module that the path `import` names for a module of the library `from`: a path from a library's
@@ -1430,6 +1447,23 @@ mod tests {
         let inside = src.join("K").join(format!("{ROOT_FILE}.antt"));
         assert_eq!(looked.changed(), [(inside, "s.K".to_string())]);
         assert_eq!(Looked::default().a_file_of("s.K", &project), Some(true));
+        let _ = std::fs::remove_dir_all(&src);
+    }
+
+    /// (A file system that ignores capitals still finds the folder and its file by the old name.)
+    #[test]
+    fn a_folder_that_got_other_capitals_has_changed() {
+        let src = std::env::temp_dir().join(format!("antt-capitals-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&src);
+        std::fs::create_dir_all(src.join("D")).expect("a folder");
+        std::fs::write(src.join("D").join("K.antt"), "").expect("a file");
+        let project = of(&[("s", &src.display().to_string(), &[])]);
+        let looked = Looked::noted();
+        assert_eq!(looked.a_file_of("s.D.K", &project), Some(true));
+        assert_eq!(looked.changed(), []);
+        std::fs::rename(src.join("D"), src.join("d")).expect("renamed");
+        assert_ne!(looked.changed(), []);
+        assert_eq!(Looked::default().a_file_of("s.D.K", &project), Some(false));
         let _ = std::fs::remove_dir_all(&src);
     }
 
