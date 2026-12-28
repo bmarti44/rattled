@@ -5,22 +5,20 @@
 -- page that nothing may touch, since the byte after a stack has to exist. libSystem's functions keep the room above that
 -- page. With too little room, or if macOS doesn't protect the page, the code goes on where the start gives up.
 
-from Arm64.Decode use Index, Instr, Size, decode
-from Arm64.Execute use Bytes, load, signed, wrap
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Bytes, load, wrap
 from Arm64.Richer use Richer
-from Arm64.State use Registers, base, reg
+from Arm64.State use Registers, reg
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use
     Callee, Own, Pages, Process, Writable, can_write, is_own, page_bytes, running, running_with, without_rights, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
-from Rattle.arm64_theory.specs.Lemmas.Steps use word_at
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Assembler use
     Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
 from Rattle.assembler.specs.Encoding use number
-from Rattle.assembler.specs.Follows use HasCode, ReadsImage, Runs, core_of
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage, core_of
 from Rattle.assembler.specs.Lemmas.Runs use
     Performs, RunsFrom, Task, adds, branches_to, finds, goes_on, plainly, stops, ◌◀◌
 from Rattle.assembler.specs.Machine use Core, compute
@@ -30,8 +28,7 @@ from Rattle.assembler.types use
 from Rattle.macos_hosted.specs.Kernel use Claim, Resumes, claim, is_granted, is_refused
 from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, own-if, still-writes
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, left, no_more, save-outside, split,
-    stack-aligned
+    HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, no_more, save-outside
 from Rattle.macos_hosted.specs.Lemmas.Carry use
     HasStack, Reaches, carry-along, carry-slot, carry-stack, carry-stays, onward, words-low
 from Rattle.macos_hosted.specs.Lemmas.Ending use ends-call
@@ -40,13 +37,14 @@ from Rattle.macos_hosted.specs.Lemmas.Finding use moves
 from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-protect
 from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
+from Rattle.macos_hosted.specs.Lemmas.Landing use lands
 from Rattle.macos_hosted.specs.Lemmas.Own use protected
 from Rattle.macos_hosted.specs.Lemmas.Paging use minus-small
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
 from Rattle.macos_hosted.specs.Lemmas.Request use alone, arrived-room, frame-apart, plain-arrives
 from Rattle.macos_hosted.specs.Lemmas.Results use minus_errno
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, performs_code, task_to
 from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, stack-of
 from Rattle.runtime.specs.Kernel use CallsHost
@@ -60,7 +58,6 @@ from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-fa
 from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Numbers
@@ -92,35 +89,19 @@ is-zero n same = cond-split (eqb n 0) (λ is. (eqb-eq-true_iff _ _).0 is) (λ ot
 
 -- ## The claim's first two words
 
--- `str x16, [sp, #-16]!`, and `ldr x16, [sp], #16` after it. They change nothing but the bytes there, and a program can't
--- run the first, since it moves SP. No barrier follows the load in any compiler: the start is alone, and the thread has just
--- stored what it loads. So these two run on `arm64_chip`.
+-- `sub sp, sp, #16`, and `add sp, sp, #16` after it. Together they change nothing, and touch no memory. A program can't run the
+-- first, since it moves SP: so the machine knows a claim by it. With ordered loads a full barrier follows them.
 abbrev settle_words : List ℕ
-settle_words = [ 0xF81F_0FF0, 0xF841_07F0 ]
-
-abbrev settle_store : Instr
-settle_store = Instr.str Size.bits64 Index.pre 16 31 496
-
-abbrev settle_load : Instr
-settle_load = Instr.ldr Size.bits64 Index.post 16 31 16
+settle_words = [ 0xD100_43FF, 0x9100_43FF ]
 
 abbrev settles : List Instr
-settles = [ settle_store, settle_load ]
+settles = [ Instr.sub_sp 16, Instr.add_sp 16 ]
 
-settle_store-decodes : decode 0xF81F_0FF0 ≡ some settle_store
+settles-means : Means settle_words settles
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-settle_store-decodes = refl
+settles-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
-settle_load-decodes : decode 0xF841_07F0 ≡ some settle_load
-unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-settle_load-decodes = refl
-
-settle-keeps : (now : Cpu Registers) (n : ℕ) → n < 16
-    → (after_all settles now).registers.x n % 2 ^ 64 ≡ now.registers.x n % 2 ^ 64
-settle-keeps now n small =
-    rw ((eqb-eq-false_iff n 31).1 (omega only small), (eqb-eq-false_iff n 16).1 (omega only small)) refl
-
--- The claim after them.
+-- The claim behind the barrier.
 abbrev Claims : (reserve : ℤ) (failed : Label) → Fragment
 Claims reserve failed = Is (Lea R13 (offset_from R14 (pos 16384))) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
@@ -719,43 +700,32 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let top = claimed_top sp in
       let low = depth.is_low in
       let now = view p in
-      let first = left settle_store now in
       let settled = after_all settles now in
       let (words, words_end) = words-words {image = image} {at = at} has_code (are-words settle_words refl) code.first in
       let words_low = words-low {at = at} code.first in
-      let aligned : from % 4 ≡ 0 = omega only (words_end, code.rest.first.is_aligned) in
-      let (word1, others) = split words in
-      let (word2, _) = split others in
-      let second : first.registers.pc ≡ from + 4 = omega only (is_at, words_end, words_low) in
       then-runs
-        (bridge-keeps {Then = λ c. c ≡ settled} now
-          (on (first_step (word_at is_at word1) (omega only (is_at, aligned)) settle_store-decodes refl
-            (record {
-                each = λ a above below. depth.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
-                is_low = omega only (low, deep);
-              },
-              stack-aligned now.registers depth.is_aligned,
-              tt)
-            (on (first_step (word_at second word2) (omega only (second, aligned)) settle_load-decodes refl
-              (record {
-                 each = λ a above below. depth.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
-                 is_low = omega only (low, deep);
-               },
-               stack-aligned first.registers (omega only (depth.is_aligned, low, deep)),
-               tt)
-              (Runs.arrives refl)))))
+        (bridge-in-order now
+          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ settled} settles-means
+            from now words is_at code.first.0.is_aligned.0 (omega only (words_end, words_low)) (tt, (tt, tt)) refl)
           p refl agrees along)
-        λ q (agrees_q, is_q, same_q).
-      let sp_q : q.registers.sp ≡ sp = ap (λ (c : Cpu Registers). c.registers.sp) is_q ∙ omega only (low, deep) in
-      let pc_q : q.registers.pc ≡ code.middle =
-          ap (λ (c : Cpu Registers). c.registers.pc) is_q
+        λ s (agrees_s, is_s, same_s).
+      let pc_s : s.registers.pc ≡ code.middle =
+          ap (λ (c : Cpu Registers). c.registers.pc) is_s
           ∙ omega only (is_at, words_end, words_low) in
-      let kept_q : (n : ℕ) → n < 16 → q.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64 =
-          λ n small. ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is_q ∙ settle-keeps now n small in
+      then-runs
+        (lands {readable = readable} {writable = writable} {Along = Along} at has_code s agrees_s code.rest.first pc_s
+          (carry-along {Along = Along} {p = p} {q = s} same_s along))
+        λ q landed.
+      let same_q : q ≡ running_with p q.registers q.bytes = onward {p = p} {q = s} {last = q} same_s landed.same in
+      let sp_q : q.registers.sp ≡ sp =
+          ap (λ (it : Registers). it.sp) landed.registers
+          ∙ ap (λ (c : Cpu Registers). c.registers.sp) is_s ∙ omega only (low, deep) in
+      let kept_q : (n : ℕ) → n < 16 → q.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64 = λ n _.
+          ap (λ (it : Registers). it.x n % 2 ^ 64) landed.registers
+          ∙ ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is_s in
       let probe_q : value q R14 ≡ value p R14 = kept_q 14 (omega only) in
-      let bytes_q : (c : ℕ) → (c < sp - 128 - p.frame_room) ⊎ (sp ≤ c) → q.bytes c ≡ p.bytes c = λ c out.
-          ap (λ (it : Cpu Registers). it.bytes c) is_q
-          ∙ stored-outside 8 (wrap (base p.registers 31 + signed 9 496)) _ p.bytes c (omega only (out, low, deep)) in
+      let bytes_q : (c : ℕ) → q.bytes c ≡ p.bytes c = λ c.
+          ap (λ (g : ℕ → ℕ). g c) landed.bytes ∙ ap (λ (it : Cpu Registers). it.bytes c) is_s in
       let frame_q : q.frame_room ≡ p.frame_room = ap (λ (r : Process). r.frame_room) same_q in
       weaken-runs
         (λ f done. elim done [
@@ -783,7 +753,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                       (carry-stays {readable = without_page readable top} {writable = without_page writable top} {p = p} {q = q} c
                         same_q stays))
                     (omega only (out, sp_q, frame_q))
-                  ∙ bytes_q c out;
+                  ∙ bytes_q c;
             })
           | inr without ↦ inr (record {
               is_at = without.is_at;
@@ -795,17 +765,17 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                   without.bytes c small
                     (carry-stays {readable = readable} {writable = writable} {p = p} {q = q} c same_q stays)
                     (omega only (out, sp_q, frame_q))
-                  ∙ bytes_q c out;
+                  ∙ bytes_q c;
             })
         ])
         (claims-page failed {amount = amount} {to = to} q
-          (carry-slot {p = p} {q = q} same_q protect) (carry-slot {p = p} {q = q} same_q error_address) agrees_q
+          (carry-slot {p = p} {q = q} same_q protect) (carry-slot {p = p} {q = q} same_q error_address) landed.agrees
           (subst (λ s. HasDepth readable writable (value q R14) s) (sym sp_q)
             (subst (λ b. HasDepth readable writable b sp) (sym probe_q) depth))
           (omega only (probe_q, sp_q, deep)) (omega only (frame_q, room)) few
           (λ a in_code. subst (λ s. (a < value q R14) ⊎ (s ≤ a)) (sym sp_q)
             (subst (λ b. (a < b) ⊎ (sp ≤ a)) (sym probe_q) (code_apart a in_code)))
-          code.rest pc_q (carry-along {Along = Along} {p = p} {q = q} same_q along)
+          code.rest.rest landed.is_at (carry-along {Along = Along} {p = p} {q = q} same_q along)
           (λ registers bytes.
             subst Along
               (sym

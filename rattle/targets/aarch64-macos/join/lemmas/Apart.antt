@@ -71,7 +71,7 @@ mod _ (image : Image) where
         → HasWord image a 0xF81A_0FF0
         → Calls (a + 72) 1 slot 0x9340_7C00
         → Shows name_at the_claim a Piece.exits
-    claims : HasWord image a 0xF81F_0FF0 → Shows name_at the_claim a (Piece.claim the_claim)
+    claims : HasWord image a 0xD100_43FF → Shows name_at the_claim a (Piece.claim the_claim)
     panics : HasWord image a panic_word → Shows name_at the_claim a (Piece.trap Status.panicked)
     overflows : HasWord image a overflow_word → Shows name_at the_claim a (Piece.trap Status.overflowed)
 

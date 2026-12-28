@@ -19,7 +19,8 @@ from Rattle.object.contracts use relocation-Relocation-Value, symbol-Symbol-Valu
 from Rattle.object.specs.Code use little_endian, width
 from Rattle.object.specs.Lemmas.Bytes use little_endian-4
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Kernel use Sized, Words, calling, is_load, one_in_order, with_barrier, with_barriers
+from Rattle.runtime.specs.Kernel use
+    Sized, Words, calling, is_load, one_in_order, until_landed, with_barrier, with_barriers
 from native.List use length
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -178,6 +179,24 @@ kernel-load_and_call-returns-clause-appends known = elim known.if.branch [
       let is : ORDERS_LOADS ≡ false = grind_qf in
       weaken way.raw-else.ensures.appends λ at from to there.
         subst⁻¹ (λ words. Words words at from to) (called_plainly known.args.load is) there
+]
+
+landed_in_order : ORDERS_LOADS ≡ true → until_landed ≡ [ 0xD503_3BBF ]
+landed_in_order is = ap (λ orders. cond orders [ 0xD503_3BBF ] []) is
+
+landed_plainly : ORDERS_LOADS ≡ false → until_landed ≡ []
+landed_plainly is = ap (λ orders. cond orders [ 0xD503_3BBF ] []) is
+
+pub kernel-land_stores-returns-clause-appends : goal.kernel-land_stores-returns-clause-appends-goal
+kernel-land_stores-returns-clause-appends known = elim known.if.branch [
+  | inl way ↦
+      let is : ORDERS_LOADS ≡ true = grind_qf in
+      weaken way.raw.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (landed_in_order is) there
+  | inr way ↦
+      let is : ORDERS_LOADS ≡ false = grind_qf in
+      weaken way.raw-else.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (landed_plainly is) there
 ]
 
 pub kernel-read_error_if_failed-returns-clause-appends :
