@@ -145,6 +145,26 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         reaches_error = subst (λ b. Reaches host.image at b 0 Own.error_address) (sym binds) here.reaches_error;
       }
 
+  -- What is below SP at the function is the thread's own, also while the function works in it.
+  pub frame-inside : {m : State {abi = abi}} {r : Process} {id : ThreadId} {its : Registers}
+      → Both m r
+      → registers_in (m.tasks id) ≡ some its
+      → (registers_of r id).sp % 2 ^ 64 ≡ its.sp % 2 ^ 64 - 128
+      → Writable r.pages (frame_of r id) × ((a : ℕ) → in_range (frame_of r id) a ≡ true → room_of m r id a ≡ true)
+  frame-inside {r = r} {id = id} {its = its} shared there sp =
+      let bottom = (registers_of r id).sp % 2 ^ 64 in
+      let can = shared.can_work id its there in
+      let (deep, low) = can.is_deep in
+      let below : (a : ℕ) → in_range (frame_of r id) a ≡ true → is_below r.frame_room its a ≡ true = λ a is.
+            let (above, under) = is-inside (bottom - r.frame_room) r.frame_room a is in
+            inside (its.sp % 2 ^ 64 - room_size r.frame_room) (room_size r.frame_room) a (omega only (above, sp))
+              (omega only (above, under, sp, deep)) in
+      (λ i early.
+        let a = bottom - r.frame_room + i in
+        subst (λ a. can_write r.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, sp, deep, low))
+          (can.has_rights a (below a (inside (bottom - r.frame_room) r.frame_room a (omega only tt) (omega only early)))).0,
+       λ a is. below-in-room shared id there a (below a is))
+
   -- ## Into the function
 
   mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
@@ -177,24 +197,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     abbrev pub IsThere : Doing → Process → Type 0
     IsThere = IsCalled host.image may_load may_store block (own_of block) (view p id) id
 
-    -- What is below SP there is the thread's own, also while the function works in it.
     pub its-frame : {m : State {abi = abi}} {r : Process} {doing : Doing} → Both m r → IsServedThere m r → IsThere doing r
         → Writable r.pages (frame_of r id) × ((a : ℕ) → in_range (frame_of r id) a ≡ true → room_of m r id a ≡ true)
-    its-frame {r = r} shared served called =
-        let bottom = (registers_of r id).sp % 2 ^ 64 in
-        let can = shared.can_work id its (ap registers_in served.has_task) in
-        let (deep, low) = can.is_deep in
-        let sp : bottom ≡ its.sp % 2 ^ 64 - 128 =
-              ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp in
-        let below : (a : ℕ) → in_range (frame_of r id) a ≡ true → is_below r.frame_room its a ≡ true = λ a is.
-              let (above, under) = is-inside (bottom - r.frame_room) r.frame_room a is in
-              inside (its.sp % 2 ^ 64 - room_size r.frame_room) (room_size r.frame_room) a (omega only (above, sp))
-                (omega only (above, under, sp, deep)) in
-        (λ i early.
-          let a = bottom - r.frame_room + i in
-          subst (λ a. can_write r.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, sp, deep, low))
-            (can.has_rights a (below a (inside (bottom - r.frame_room) r.frame_room a (omega only tt) (omega only early)))).0,
-         λ a is. below-in-room shared id (ap registers_in served.has_task) a (below a is))
+    its-frame shared served called =
+        frame-inside shared (ap registers_in served.has_task)
+          (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp)
 
     -- What the function gets besides its frame, nobody else uses, and the machine lends it too.
     pub record Lends (m : State {abi = abi}) (r : Process) : Type 0 where

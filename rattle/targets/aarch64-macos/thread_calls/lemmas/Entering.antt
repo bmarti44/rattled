@@ -48,6 +48,32 @@ still-called stays here = record {
   settled = still-settled true stays here.settled;
 }
 
+-- Only what the thread does changes.
+pub called-with : {image : Image} {readable writable : ℕ → Bool} {it : Block} {own : Own} {p : One.Process} {id : ThreadId}
+    {doing next : Doing} {q : Process}
+    → IsCalled image readable writable it own p id doing q
+    → IsCalled image readable writable it own p id next (with_doing q id next)
+called-with {id = id} {next = next} {q = q} here =
+    let its = assigned-own q.threads id (record (q.threads id) { doing = next }) in
+    record {
+      copy = here.copy;
+      arrived = here.arrived;
+      follows = record {
+        registers = ap (λ (thread : Thread). thread.registers) its ∙ here.follows.registers;
+        shows = here.follows.shows;
+        are_bytes = here.follows.are_bytes;
+        errno_at = ap (λ (thread : Thread). thread.errno_at) its ∙ here.follows.errno_at;
+        frame_room = here.follows.frame_room;
+        bound = here.follows.bound;
+        is_alive = here.follows.is_alive;
+      };
+      is_doing = ap (λ (thread : Thread). thread.doing) its;
+      settled = record {
+        landed = here.settled.landed;
+        quiet = ap (λ (thread : Thread). thread.kernel_read) its ∙ here.settled.quiet;
+      };
+    }
+
 one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
 one-of true _ _ = inl refl
 one-of false _ is = inr is
@@ -131,26 +157,4 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
       ((with_doing q id (Doing.serving own), can-enter own called-asks here.is_doing is_silent whole),
        λ r step.
         let is = enters own called-asks here.is_doing is_silent whole step in
-        (is, subst (IsCalled image readable writable it own p id (Doing.serving own)) (sym is) works-there))
-    where
-      works-there : IsCalled image readable writable it own p id (Doing.serving own) (with_doing q id (Doing.serving own))
-      works-there =
-          let its = assigned-own q.threads id (record (q.threads id) { doing = Doing.serving own }) in
-          record {
-            copy = here.copy;
-            arrived = here.arrived;
-            follows = record {
-              registers = ap (λ (thread : Thread). thread.registers) its ∙ here.follows.registers;
-              shows = here.follows.shows;
-              are_bytes = here.follows.are_bytes;
-              errno_at = ap (λ (thread : Thread). thread.errno_at) its ∙ here.follows.errno_at;
-              frame_room = here.follows.frame_room;
-              bound = here.follows.bound;
-              is_alive = here.follows.is_alive;
-            };
-            is_doing = ap (λ (thread : Thread). thread.doing) its;
-            settled = record {
-              landed = here.settled.landed;
-              quiet = ap (λ (thread : Thread). thread.kernel_read) its ∙ here.settled.quiet;
-            };
-          }
+        (is, subst (IsCalled image readable writable it own p id (Doing.serving own)) (sym is) (called-with here)))

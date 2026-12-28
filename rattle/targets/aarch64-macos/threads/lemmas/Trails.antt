@@ -11,13 +11,13 @@ from Arm64Threads.Proofs.Alongside use empty-too, seen-alike
 from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
 from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside, settled, stands-still
 from MacosProcess.Process use Callee
-from MacosThreads.Process use Doing, Process, Step, Thread, doing_of, registers_of, stores_waiting
+from MacosThreads.Process use Doing, Process, Step, Thread, doing_of, registers_of, stores_waiting, with_doing
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.arm64_instructions.specs.Own macos_shape use IsBusy, IsUser
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
-from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, IsShown, Path, Stays, Went
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, IsShown, Path, Stays, Went, own_part
 from Rattle.macos_threads.specs.Beside use IsKept, Place, Reached, Turn
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
 from Rattle.macos_threads.specs.Lemmas.Inside use among-first, running-face, went-leaves, went-room
@@ -25,14 +25,15 @@ from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Settling use user-face
 from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, errno-in-room, is_saved, room-unknown, saved-below
 from Rattle.macos_threads.specs.Lemmas.Within use left-alone
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_below, is_in_call, registers_in, room_of
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, Faces, KeepsToo, State, is_below, is_in_call, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos, macos_shape
 from RattleFunction.Processor use Image
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned, seen_by
 from RattleThreads.Machine use
-    Host, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, ready, sleeps_at as machine_sleeps_at
+    Host, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, ready, sleeps_at as machine_sleeps_at, woken_up
 from RattleThreads.Kernel use Service, found_in
 from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
 from std.Bool use Bool, false, false≢true, true, ◌||◌
@@ -111,6 +112,44 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         | Kind.of_list last ↦
             let (first, later, pinned) = known a last in
             sym (seen-known it_too id a later) ∙ pins a pinned ∙ seen-known it id a first
+      ]
+
+  -- **One that sleeps finds the same, but it may be awake.** Then it is as if it had only been woken, and nothing else had happened.
+  pub stays-asleep : {now next : State {abi = abi}} {p q : Process} {id : ThreadId} {before : Registers} {listed : ℕ → Bool}
+      → Agrees host now bound p
+      → Agrees host next bound q
+      → registers_in (now.tasks id) ≡ some before
+      → ((a : ℕ) → listed a ≡ true → ⊥)
+      → IsKept id now p next q
+      → ((next.tasks id ≡ now.tasks id) × Stays (loads_in host.image before listed) id p q)
+        ⊎ ((next.tasks id ≡ woken_up (now.tasks id)) × Stays (loads_in host.image before listed) id (with_doing p id Doing.woken) q)
+  stays-asleep {now} {next} {p} {q} {id} {before} {listed} it it_too there nothing kept = elim kept [
+    | IsKept.same thread tasks _ empties _ _ more ↦ inl (tasks, record {
+        thread = thread;
+        shows = shows more;
+        landed = empties;
+        bound = more.functions.0;
+        frame_room = more.functions.1;
+      })
+    | IsKept.is_woken _ _ thread tasks empties _ _ more ↦
+        let own = assigned-own p.threads id (record (p.threads id) { doing = Doing.woken }) in
+        inr (tasks, record {
+          thread = thread ∙ sym (ap own_part own);
+          shows = λ a is. shows more a (subst (λ errno_at. IsShown (loads_in host.image before listed) errno_at a)
+              (ap (λ (thread : Thread). thread.errno_at) own) is);
+          landed = empties;
+          bound = more.functions.0;
+          frame_room = more.functions.1;
+        })
+  ]
+    where
+      shows : KeepsToo id now p q → (a : ℕ) → IsShown (loads_in host.image before listed) (p.threads id).errno_at a
+          → seen_by q.memory id a ≡ seen_by p.memory id a
+      shows more a (inr errno) = (more.room a (errno-in-room it id there a errno)).0
+      shows more a (inl may) = elim (kind host.image before listed a may) [
+        | Kind.of_image x is ↦ (it_too.image a x is).3 id ∙ sym ((it.image a x is).3 id)
+        | Kind.of_save saved ↦ (more.room a (below-in-room it id there a (saved-below it id there a saved))).0
+        | Kind.of_list last ↦ absurd (nothing a last)
       ]
 
 -- ## Only the machine goes on
