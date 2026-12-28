@@ -37,7 +37,7 @@ pub record HasLifted (first : Process) (Then : One.Process → Type 0) (now : Pr
   pub is_running : doing_of now 0 ≡ Doing.running
 
 -- What only lands leaves all of this as it is.
-since-starting : {first p now : Process} → IsSame p now → IsStarting first p → IsStarting first now
+pub since-starting : {first p now : Process} → IsSame p now → IsStarting first p → IsStarting first now
 since-starting {first} {p} {now} is here =
     subst⁻¹ (IsStarting first) is.same (record {
       same = ap (λ (it : Process). record it { memory = now.memory }) here.same;
@@ -210,7 +210,7 @@ mod _ {first : Process} (is_first : IsFirst first) {Goal : Process → Type 0} {
 
 -- ## All of it
 
-ends-running : {Along Then : One.Process → Type 0} → ((it : One.Process) → Then it → it.activity ≡ One.Activity.running)
+pub ends-running : {Along Then : One.Process → Type 0} → ((it : One.Process) → Then it → it.activity ≡ One.Activity.running)
     → {p : One.Process} → ProcRuns Along Then p → p.killed ≡ false → is_over p.activity ≡ true → ⊥
 ends-running running (ProcRuns.arrives {p} then) _ over = false≢true (ap is_over (sym (running p then)) ∙ over)
 ends-running _ (ProcRuns.killed dead) alive _ = false≢true (sym alive ∙ dead)

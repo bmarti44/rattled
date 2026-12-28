@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The barrier at the end of a start.** The first thread passes it once all that it stored has landed. From there on macOS holds
+-- nothing against it that it read for an earlier call.
+
+from Arm64.Decode use Instr, decode
+from Arm64Threads.Proofs.Early macos lawful use Early
+use MacosProcess.Process as One
+from MacosProcess.Process use word_at
+from MacosThreads.Process use Doing, Process, doing_of, registers_of, stores_waiting, view
+from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-start, step-does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-quietly
+from Rattle.macos_threads.specs.Lemmas.Alone use same-view, since-same
+from Rattle.macos_threads.specs.Lemmas.AsOne use since-starting
+from Rattle.macos_threads.specs.Lemmas.FirstSteps use
+    IsAtInstr, IsFirst, IsStarting, NeverEnds, by-itself, can-run, does-as-one, for_start, is-early, located, narrowed,
+    one_of
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Threads use macos
+from RattleThreads.Buffers use Buffered, seen_by
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The thread is behind it.
+pub record HasPassed (first before now : Process) : Type 0 where
+  pub is : one_of now ≡ after_word (one_of before) Instr.dmb_ish
+  pub starting : IsStarting first now
+  pub is_running : doing_of now 0 ≡ Doing.running
+  pub landed : stores_waiting now 0 ≡ []
+  pub none_read : (now.threads 0).kernel_read ≡ []
+
+mod _ {first now : Process} (is_first : IsFirst first) (starting : IsStarting first now)
+    (at : IsAtInstr (view now 0) Instr.dmb_ish) (running : doing_of now 0 ≡ Doing.running) where
+  -- It touches no memory.
+  passes : {after : Process} → Does now 0 Instr.dmb_ish after → HasPassed first now after
+  passes (Does.whole {memory} is can acts) =
+      let (same, landed) = acts-quietly Instr.dmb_ish (registers_of now 0) now.memory 0 refl acts in
+      record {
+        is = ap
+            (λ (memory : Buffered). record (after_word (one_of now) Instr.dmb_ish) { bytes = seen_by memory 0 }) same;
+        starting = elim (does-as-one starting at running (λ _ _ never. absurd (none-ne-some _ never)) (Does.whole is can acts)) [
+          | inl (_, starting, _) ↦ starting
+          | inr on ↦ absurd (none-ne-some _ on.made)
+        ];
+        is_running = refl;
+        landed = ap (λ (memory : Buffered). memory.buffers 0) same ∙ landed refl;
+        none_read = refl;
+      }
+  passes (Does.one_byte _ _ _ _ _ never _ _ _) = absurd (none-ne-some _ never)
+  passes (Does.all_bytes _ _ _ _ never _) = absurd (none-ne-some _ never)
+
+pub first-barrier : {first now : Process} → IsFirst first → IsStarting first now → IsAtInstr (view now 0) Instr.dmb_ish
+    → doing_of now 0 ≡ Doing.running
+    → Early (HasPassed first now) now
+first-barrier {first} {now} is_first starting at running =
+    let by_itself = by-itself is_first starting running refl in
+    Early.early
+      (λ later since.
+        let same = since-same by_itself since in
+        is-early is_first (since-starting same starting) (ap (λ (it : Process). doing_of it 0) same.same ∙ running) refl)
+      (λ later since after step _.
+        let same = since-same by_itself since in
+        let starting_there = since-starting same starting in
+        let running_there : doing_of later 0 ≡ Doing.running = ap (λ (it : Process). doing_of it 0) same.same ∙ running in
+        let at_there : IsAtInstr (view later 0) Instr.dmb_ish =
+              subst⁻¹ (λ (v : One.Process). IsAtInstr v Instr.dmb_ish) (same-view same) at in
+        let can = can-run is_first starting_there running_there refl at_there in
+        let passed = passes is_first starting_there at_there running_there
+              (step-does can.is_there can.means IsBusy.runs running_there (can-start can running_there) step) in
+        Early.begun (record {
+          is = passed.is ∙ ap (λ (v : One.Process). after_word (narrowed v) Instr.dmb_ish) (same-view same);
+          starting = passed.starting;
+          is_running = passed.is_running;
+          landed = passed.landed;
+          none_read = passed.none_read;
+        }))
+
+-- One thread's process never ends there, so that the word is the barrier says that the thread is at it.
+pub at-instruction : {first now : Process} {i : Instr} → IsFirst first → IsStarting first now → NeverEnds (one_of now)
+    → (one_of now).bound (registers_of now 0).pc ≡ none
+    → decode (word_at (view now 0)) ≡ some i
+    → IsAtInstr (view now 0) i
+at-instruction {now = now} is_first starting never free means = elim (located is_first starting never) [
+  | inl (j, at) ↦ subst (IsAtInstr (view now 0)) (some-injective _ _ (sym at.means ∙ means)) at
+  | inr (_, at) ↦ absurd (none-ne-some _ (sym free ∙ ap for_start at.is_there ∙ at.starts))
+]
