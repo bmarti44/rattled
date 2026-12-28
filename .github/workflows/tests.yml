@@ -112,6 +112,7 @@ jobs:
           name: ${{ needs.compiler.outputs.antt }}
           path: rattle/build
 
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test
         env:
           PART: ${{ matrix.part }}
