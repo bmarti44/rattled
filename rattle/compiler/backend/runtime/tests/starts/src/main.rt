@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! PATH FOLDER COPIES PROGRAM ARGUMENT...: links a program that starts another one, and writes it to the path.
-//! COPIES is a text such as `3:1 3:2`, by which descriptors 1 and 2 become copies of 3. What it starts also gets
-//! one variable, and the folder if that isn't empty. An error goes to descriptor 4. It ends as the other program
-//! does.
+//! COPIES is a text such as `3:1 3:2`, by which descriptors 1 and 2 become copies of 3. If it begins with `group`,
+//! the other program leads a process group of its own. What it starts also gets one variable, and the folder if that
+//! isn't empty. An error goes to descriptor 4. It ends as the other program does.
 
 #![targets("64-bit")]
 #![dialect(Rust)]
@@ -31,7 +31,8 @@ const FD_CLOEXEC: i32 = 1;
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let copies: Vec<u8> = arguments[3].split([' ', ':']).filter_map(|it| it.parse().ok()).collect();
-    let block = block(&arguments[2], &copies, &arguments[4..]);
+    let leads_group = arguments[3].starts_with("group");
+    let block = block(&arguments[2], &copies, leads_group, &arguments[4..]);
     let definitions = vec![define("main", parent()), define("block", block)];
     let objects = vec![
         runtime::object(
@@ -84,8 +85,8 @@ fn parent() -> Contents {
 
 /// What `start_process` gets: the words that `process.rt` explains, the pairs, the two lists, and the strings.
 /// Two of the copies' numbers make a pair.
-fn block(folder: &str, copies: &[u8], arguments: &[String]) -> Contents {
-    let pairs = 88;
+fn block(folder: &str, copies: &[u8], leads_group: bool, arguments: &[String]) -> Contents {
+    let pairs = 96;
     let list = pairs + 8 * copies.len();
     let environment = list + 8 * (arguments.len() + 1);
     let strings = environment + 16;
@@ -108,6 +109,7 @@ fn block(folder: &str, copies: &[u8], arguments: &[String]) -> Contents {
     let mut bytes = vec![0; strings];
     bytes[40] = (copies.len() / 2) as u8;
     bytes[48] = 4;
+    bytes[88] = leads_group as u8;
     for (index, copy) in copies.iter().enumerate() {
         bytes[pairs + 8 * index] = *copy;
     }
