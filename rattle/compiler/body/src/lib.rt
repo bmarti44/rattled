@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and a body can be hashed.
 
 //! Typed bodies: what elaboration hands to the borrow checker, the proof generator and lowering.
 //!
@@ -23,6 +23,7 @@ mod walk;
 mod writer;
 
 pub use builder::Level;
+pub use function::hashed::Positions;
 pub use function::{Coroutine, Declaration, Function, Home};
 pub use handle::{
     Arguments, Arm, Arms, Body, CalleeId, Operands, Point, Site, Types, Variable, Variables,

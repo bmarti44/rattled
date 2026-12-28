@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a statement's place can be asked for by its number.
+// Changed by the Rattled project: a statement's place can be asked for by its number, and a body can be hashed.
 
 //! Reading a function.
 
+pub(crate) mod hashed;
 mod rewrite;
 
 ghost { from Rattle.body.specs.Writer.Keeping use holds_kept };
@@ -20,7 +21,7 @@ use base::{Span, checked::to_u32};
 use types::{Generics, LevelArguments, Lifetime, Table, Ty};
 
 /// Where a variable is stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Home {
     /// It has no address.
     InLocal,
@@ -29,7 +30,7 @@ pub enum Home {
     InFrame,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Declaration {
     /// A temporary has no name.
     pub site: Site,
@@ -41,7 +42,7 @@ pub struct Declaration {
     pub home: Home,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Node {
     pub(crate) statement: Statement,
     pub(crate) end: Point,

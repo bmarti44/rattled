@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! The antt libraries that prove a crate, besides those that state it.
 
@@ -8,7 +9,7 @@ use base::{ItemPath, Name};
 
 /// Each may import only those above it, the crate's statements, and the public libraries of the
 /// crates below.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Library {
     /// The MIR of the types and impls that other crates can name. It comes before the statements.
     Mir,

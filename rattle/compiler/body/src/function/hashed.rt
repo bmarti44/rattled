@@ -1,0 +1,166 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hashes a body, to tell whether an edit has changed it. Each struct is taken apart whole, so a new field
+//! can't be left out unseen.
+
+use super::{Coroutine, Declaration, Function, Tables};
+use crate::handle::Site;
+use crate::statement::{Operand, Rvalue, Statement};
+use base::Span;
+use encoding::{Encode, to_payload};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
+    let bytes = to_payload(value);
+    hasher.write_usize(bytes.len());
+    hasher.write(&bytes);
+}
+
+/// Where a body's statements are written, which its hash leaves out. An edit above the body moves them all.
+#[derive(Drop)]
+pub struct Positions {
+    pub spans: Vec<Span>,
+    /// The line and column of each panic, as the body passes them on. They may include other numbers that
+    /// follow a static's borrow in a list of operands.
+    pub panics: Vec<u64>,
+}
+
+impl Positions {
+    pub fn new() -> Self {
+        Positions {
+            spans: Vec::new(),
+            panics: Vec::new(),
+        }
+    }
+}
+
+impl Function {
+    pub fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        let Function {
+            table,
+            generics,
+            parameter_count,
+            result,
+            body,
+            tables,
+        } = self;
+        add(hasher, table);
+        add(hasher, generics);
+        parameter_count.hash(hasher);
+        result.hash(hasher);
+        body.hash(hasher);
+        tables.add_to(hasher, positions);
+    }
+}
+
+impl Site {
+    fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        let Site {
+            span,
+            name,
+            needs_unpinned,
+            is_exposed,
+        } = self;
+        // One that starts at zero is of no place in the source.
+        (span.start() == 0).hash(hasher);
+        name.hash(hasher);
+        needs_unpinned.hash(hasher);
+        is_exposed.hash(hasher);
+        positions.spans.push(*span);
+    }
+}
+
+impl Tables {
+    fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        let Tables {
+            nodes,
+            sites,
+            declarations,
+            places,
+            arms,
+            keys,
+            operands,
+            variables,
+            types,
+            lifetimes,
+            callees,
+            written_levels,
+            names,
+            flagged,
+            must_move,
+            has_freezes,
+        } = self;
+        nodes.hash(hasher);
+        hasher.write_usize(sites.len());
+        for it in sites {
+            it.add_to(hasher, positions);
+        }
+        hasher.write_usize(declarations.len());
+        for Declaration {
+            site,
+            ty,
+            is_mutable,
+            is_pinned,
+            home,
+        } in declarations
+        {
+            site.add_to(hasher, positions);
+            ty.hash(hasher);
+            is_mutable.hash(hasher);
+            is_pinned.hash(hasher);
+            home.hash(hasher);
+        }
+        places.hash(hasher);
+        arms.hash(hasher);
+        keys.hash(hasher);
+        let mut files = Vec::new();
+        for node in nodes {
+            if let Statement::Assign(variable, Rvalue::BorrowStatic(_)) = node.statement {
+                files.push(variable);
+            }
+        }
+        hasher.write_usize(operands.len());
+        let mut follows_file = false;
+        for operand in operands {
+            match operand {
+                Operand::Constant(ty, number) if follows_file => {
+                    ty.hash(hasher);
+                    positions.panics.push(*number);
+                }
+                _ => operand.hash(hasher),
+            }
+            follows_file = matches!(operand, Operand::Copy(it) if files.contains(it));
+        }
+        variables.hash(hasher);
+        types.hash(hasher);
+        lifetimes.hash(hasher);
+        callees.hash(hasher);
+        add(hasher, written_levels);
+        names.hash(hasher);
+        flagged.hash(hasher);
+        must_move.hash(hasher);
+        has_freezes.hash(hasher);
+    }
+}
+
+impl Coroutine {
+    pub fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        let Coroutine {
+            function,
+            frame,
+            poll,
+            shared,
+            is_linear,
+            fields,
+            awaits,
+        } = self;
+        function.add_to(hasher, positions);
+        frame.hash(hasher);
+        poll.hash(hasher);
+        shared.hash(hasher);
+        is_linear.hash(hasher);
+        fields.hash(hasher);
+        awaits.hash(hasher);
+    }
+}
