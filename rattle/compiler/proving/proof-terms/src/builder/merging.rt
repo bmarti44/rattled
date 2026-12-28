@@ -181,7 +181,7 @@ impl<'a> Builder<'a> {
             };
 
             // Its name may end in any word, since an author names loops.
-            if it.role == Role::Given {
+            if matches!(it.role, Role::Given | Role::Placed) {
                 candidates.push(None);
                 continue;
             }

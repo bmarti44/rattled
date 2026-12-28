@@ -72,7 +72,7 @@ impl<'a> Builder<'a> {
         body: Expr<'a>,
     ) -> Expr<'a> {
         let global = self.exprs.global(
-            if role == Role::Given {
+            if matches!(role, Role::Given | Role::Placed) {
                 &self.modules.given
             } else {
                 &self.modules.needs

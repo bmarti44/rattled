@@ -103,6 +103,8 @@ pub struct Modules {
 pub enum Role {
     /// It goes in `Modules::given`, and the others in `Modules::needs`.
     Given,
+    /// It goes there too, but nothing has to unfold it.
+    Placed,
     Abbreviation,
     /// Nothing has to unfold it.
     Lemma,
@@ -642,6 +644,7 @@ impl Proof {
             let ty = plan.for_any(&opaque, ty);
             match role {
                 Role::Given => given.define(&name, ty, body, own),
+                Role::Placed => given.define_opaque(&name, ty, body, own),
                 Role::Abbreviation => needs.define(&name, ty, body, own),
                 Role::Lemma => needs.define_opaque(&name, ty, body, own),
                 Role::Check => needs.define_opaque(&name, ty, body, location),

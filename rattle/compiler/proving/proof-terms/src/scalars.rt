@@ -260,7 +260,7 @@ impl<'a> Builder<'a> {
             _ if int.is_signed() => x.call("literal_is_isize", &[self.machine_target().term, term]),
             _ => x.call("literal_is_usize", &[self.machine_target().term, term]),
         };
-        let below = match self.place(bits) {
+        let below = match self.place_at(bits) {
             Some((_, below)) if int == IntTy::U64 => below,
             _ => x.refl(),
         };
@@ -282,7 +282,7 @@ impl<'a> Builder<'a> {
         self.tables.has_wide_words |= is_wide_word(scalar, bits);
 
         if scalar == Scalar::Int(IntTy::U64)
-            && let Some((place, below)) = self.place(bits)
+            && let Some((place, below)) = self.place_at(bits)
         {
             return Ok((
                 x.call("any_literal", &[place, below]),
@@ -363,7 +363,7 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn literal_term(&self, scalar: Scalar, bits: u64) -> Typed<'a> {
         let x = self.exprs;
-        let number = match self.place(bits) {
+        let number = match self.place_at(bits) {
             Some((place, _)) if scalar == Scalar::Int(IntTy::U64) => place,
             _ => x.add(Node::Number(bits)),
         };

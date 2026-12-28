@@ -61,22 +61,22 @@ impl<'a> Builder<'a> {
             types.push((bound, x.call("IsU64", &[x.bound(place)])));
             values.push((bound, x.refl()));
         }
-        let anywhere = self.replaced(body, |index| x.bound(x.common(&place_name(index))));
+        let anywhere = self.with_places(body, |index| x.bound(x.common(&place_name(index))));
         let is_same = x.common("is_same");
-        types.push((is_same, x.apply(path, &[anywhere, self.own_mir()])));
+        types.push((is_same, x.apply(path, &[anywhere, self.unplaced_mir()])));
         values.push((is_same, x.refl()));
         self.declare_as(
             self.own_name("placed"),
-            Role::Lemma,
+            Role::Placed,
             x.record(Braces::Telescope, &types),
             x.record(Braces::Value, &values),
         );
     }
 
     /// The place with this number, and that it is below `2 ^ 64`.
-    pub(crate) fn place(&self, bits: u64) -> Option<(Expr<'a>, Expr<'a>)> {
+    pub(crate) fn place_at(&self, bits: u64) -> Option<(Expr<'a>, Expr<'a>)> {
         let (x, index) = (self.exprs, self.places.iter().position(|it| *it == bits)?);
-        let placed = self.placed();
+        let placed = self.placed_record();
         Some((
             x.field(placed, &place_name(index)),
             x.field(placed, &bound_name(index)),
@@ -86,13 +86,13 @@ impl<'a> Builder<'a> {
     /// The function's MIR, with its places for any numbers.
     pub(crate) fn placed_mir(&self) -> Expr<'a> {
         let Some(mir) = self.written.and_then(|it| it.mir) else {
-            return self.own_mir();
+            return self.unplaced_mir();
         };
         if self.places.is_empty() {
-            return self.own_mir();
+            return self.unplaced_mir();
         }
-        let (x, placed) = (self.exprs, self.placed());
-        self.replaced(
+        let (x, placed) = (self.exprs, self.placed_record());
+        self.with_places(
             self.import(&quote::quote_function(mir), &[]),
             |index| x.field(placed, &place_name(index)),
         )
@@ -108,7 +108,7 @@ impl<'a> Builder<'a> {
             return (goal, proof);
         }
         let (x, subject) = (self.exprs, self.subject());
-        let goal_of = |mir| {
+        let goal_of = |mir: Expr<'a>| {
             let mut fields = Vec::new();
             for name in ["uses", "mir", "contract", "size", "terms"] {
                 fields.push((name, if name == "mir" { mir } else { x.field(subject, name) }));
@@ -120,23 +120,23 @@ impl<'a> Builder<'a> {
             self.import(&quote::cite("std", "Path", "subst"), &[]),
             &[
                 x.lambda(any, goal_of(x.bound(any))),
-                x.field(self.placed(), "is_same"),
+                x.field(self.placed_record(), "is_same"),
                 proof,
             ],
         );
-        (goal_of(self.own_mir()), transported)
+        (goal_of(self.unplaced_mir()), transported)
     }
 
-    fn placed(&self) -> Expr<'a> {
+    fn placed_record(&self) -> Expr<'a> {
         self.exprs
-            .global(&self.modules.needs, &self.own_name("placed"))
+            .global(&self.modules.given, &self.own_name("placed"))
     }
 
-    fn own_mir(&self) -> Expr<'a> {
+    fn unplaced_mir(&self) -> Expr<'a> {
         self.import(&self.own_planned().cite(Library::Src, ""), &[])
     }
 
-    fn replaced(&self, body: Expr<'a>, new: impl Fn(usize) -> Expr<'a>) -> Expr<'a> {
+    fn with_places(&self, body: Expr<'a>, new: impl Fn(usize) -> Expr<'a>) -> Expr<'a> {
         let (x, mut copy) = (self.exprs, Rewrite::of(self.exprs, body));
         while let Some(part) = copy.next() {
             if let Node::Number(bits) = x.node(part)
