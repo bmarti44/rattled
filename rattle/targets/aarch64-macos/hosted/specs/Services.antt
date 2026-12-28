@@ -16,7 +16,7 @@ from MacosProcess.Process use page_bytes, report_reading, report_row
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleBehavior.Behavior use exited
-from RattleLanguage.Bytes use range
+from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use bind, only_if
 from RattleMacos.Calls use Row
 from RattleThreads.Kernel use
@@ -111,6 +111,10 @@ report_transfer list bytes s =
     bind (report_reading called bytes) λ it.
     some (record (transfer_with report_row it) { sent = range list 16 ∷ it.reads; unshown = 1 })
 
+-- No bytes of memory hold that time.
+abbrev pub in_a_register : Range
+in_a_register = range 0 0
+
 abbrev pub service_of_block : Block → Registers → Option Service
 -- `mmap(hint, size, PROT_READ | PROT_WRITE, .., -1, 0)`. The block sets the flags, and macOS may ignore the hint.
 service_of_block map s =
@@ -120,8 +124,12 @@ service_of_block unmap s =
 -- `os_sync_wait_on_address(address, value, 4, 0)`
 service_of_block wait s =
     only_if (eqb (rdx s) 4 && eqb (r10 s) 0) (waits (rdi s) (rsi s % 2 ^ 32) none)
--- It returns once its time is up, if not before. Nothing reads the answer, so it is as good as a yield.
-service_of_block wait_at_most s = only_if (eqb (rdx s) 4 && eqb (r10 s) 0) yields
+-- The same with a time, which is in a register: `os_sync_wait_on_address_with_timeout(address, value, 4, 0, clock, nanoseconds)`
+-- counts on the clock `OS_CLOCK_MACH_ABSOLUTE_TIME`. It isn't as good as a yield. A wake of one thread may pick this one, and then
+-- no other wakes, so threads' machine has to know that it sleeps there.
+service_of_block wait_at_most s =
+    only_if (eqb (rdx s) 4 && eqb (r10 s) 0 && eqb (r8 s % 2 ^ 32) 32)
+      (waits (rdi s) (rsi s % 2 ^ 32) (some in_a_register))
 service_of_block wake_one s = only_if (eqb (rsi s) 4 && eqb (rdx s) 0) (wakes (rdi s) (some 1))
 service_of_block wake_all s = only_if (eqb (rsi s) 4 && eqb (rdx s) 0) (wakes (rdi s) none)
 service_of_block (yield _) _ = some yields

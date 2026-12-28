@@ -13,7 +13,7 @@ from Rattle.macos_hosted.specs.Lemmas.Blocks use
 from Rattle.macos_hosted.specs.Lemmas.Request use IsApart, Ready
 from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns, not-running
 from Rattle.macos_hosted.specs.Lemmas.Telling use runs-exit, runs-ignore, runs-limit
-from Rattle.macos_hosted.specs.Services use Block, answer_of, r10, rdi, rdx, rsi
+from Rattle.macos_hosted.specs.Services use Block, answer_of, in_a_register, r10, rdi, rdx, rsi
 from Rattle.macos_join.specs.Lemmas.Agree use writable-known
 from Rattle.macos_join.specs.Lemmas.Beside use Goes, Stands
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
@@ -72,12 +72,13 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
 
   pub owes-wait-at-most : (here : IsBlockAt host.image bound p.registers.pc Block.wait_at_most)
       → Takes it Block.wait_at_most
-      → Owes it yields
+      → Owes it (waits (rdi p.registers) (rsi p.registers % 2 ^ 32) (some in_a_register))
   owes-wait-at-most here takes =
-      follows-passed here yields
+      let service = waits (rdi p.registers) (rsi p.registers % 2 ^ 32) (some in_a_register) in
+      follows-passed here service
         (runs-wait-at-most {image = host.image} {readable = piece_readable host now p} {writable = piece_writable host now p}
-          {Along = Stands (entered now p yields)} here.at here.has_code (reads-image it) p (stands-here here tt)
-          (entered-stands it yields))
+          {Along = Stands (entered now p service)} here.at here.has_code (reads-image it) p (stands-here here tt)
+          (entered-stands it service))
         (λ f. back-wait-at-most it here.at here.has_code f takes)
 
   pub owes-wake-one : (here : IsBlockAt host.image bound p.registers.pc Block.wake_one)
