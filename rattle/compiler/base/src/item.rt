@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a process can note who makes each id.
 
 //! What names an item, in every crate and every build.
 
@@ -19,7 +20,7 @@ ghost {
 
 mod claims;
 
-pub use claims::{Claim, NoClaims, claims, start_claims};
+pub use claims::{Claim, NoClaims, claims, make_ids_for, notes, start_claims, start_notes};
 use crate::Name;
 use std::fmt;
 use std::marker::Model;
