@@ -168,7 +168,7 @@ class Scripts(unittest.TestCase):
     def test_what_is_kept_of_other_projects(self):
         good, bad, flaky = ({"//a:b": {"status": status}} for status in ("PASSED", "FAILED", "FLAKY"))
         ended, made = {"bazelisk test": {"status": "EXIT CODE 3"}}, {"upstream": "1", "script": "2"}
-        project = {"repository": "x/y", "commit": "c"}
+        project, more = {"repository": "x/y", "commit": "c"}, {"//a:d": {"status": "PASSED"}}
         for first, upstream, ours, why, expected in [
             (good, None, good, "", True),
             (good, None, bad, "", False),  # a target that ours loses
@@ -179,6 +179,8 @@ class Scripts(unittest.TestCase):
             (flaky, good, flaky, projects.NOT_ALL, False),
             ({**good, "//a:c": {"status": "NO RESULT"}}, {**bad, "//a:c": {"status": "BUILT"}}, bad, projects.NOT_ALL, False),
             ({**good, **ended}, {**bad, **ended}, {**bad, **ended}, projects.NOT_ALL, False),
+            # Without what is kept, both would get the same here.
+            ({**good, **more, **ended}, {**bad, **more, **ended}, {**bad, **more, **ended}, projects.NOT_ALL, False),
         ]:
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
                 Path(folder, "projects.json").write_text(json.dumps([project]))
@@ -200,6 +202,7 @@ class Scripts(unittest.TestCase):
                     again = projects.kept_results()["projects"]["x/y"]
                     old = kept["projects"]["x/y"]["PASSED"] if commit == "c" else []
                     self.assertEqual((again["PASSED"], again["runs"]), (old, ["7", "8"] if commit == "c" else ["8"]))
+                    self.assertEqual(again["whole"], commit == "c" and not why)
                 Path(folder, "projects-upstream.json").write_text(json.dumps(kept))
                 Path(folder, "run/0.json").unlink()
                 built = {"x-upstream": upstream, "x-ours": ours, "library-upstream": good, "library-ours": good}
@@ -220,6 +223,40 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (first, upstream, ours))
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
+
+    def test_when_nothing_is_kept_of_other_projects(self):
+        project, good, bad = {"repository": "x/y", "commit": "c"}, *({"//a:b": {"status": it}} for it in ("PASSED", "FAILED"))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+            run, work = Path(folder, "run"), Path(folder, "work")
+            for made in run, work, Path(folder, "rattle/tests/outside"):
+                made.mkdir(parents=True)
+            Path(folder, "projects.json").write_text(json.dumps([project]))
+            result = {**project, "upstream": good, "ours": good, "upstream seconds": 2, "ours seconds": 1}
+            Path(run, "0.json").write_text(json.dumps(result))
+            Path(run, "made-from.json").write_text('{"compiler": "1"}')
+            projects.keep(run, "7")
+
+            # `fresh` builds with upstream's again, and counts only that.
+            build = mock.Mock(return_value=bad)
+            with (
+                mock.patch.multiple(projects, build=build, fetch=mock.Mock(), made_from=lambda upstream: {"compiler": "1"}),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                projects.build_group(0, 1, work, folder, folder, fresh=True)
+            found = json.loads(Path(work, "results/0.json").read_text())
+            self.assertEqual((found["again"], found["upstream"], "kept" in found), ("asked for", bad, False))
+
+            # What another compiler passed goes, and two accounts are none.
+            Path(run, "0.json").write_text(json.dumps({**result, "upstream": bad}))
+            Path(run, "made-from.json").write_text('{"compiler": "2"}')
+            projects.keep(run, "8")
+            kept = projects.kept_results()
+            again = kept["projects"]["x/y"]
+            self.assertEqual((kept["made from"], again["runs"], again["PASSED"]), ({"compiler": "2"}, ["8"], []))
+            Path(run, "other").mkdir()
+            Path(run, "other/made-from.json").write_text('{"compiler": "1"}')
+            with self.assertRaises(SystemExit):
+                projects.keep(run, "9")
 
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
