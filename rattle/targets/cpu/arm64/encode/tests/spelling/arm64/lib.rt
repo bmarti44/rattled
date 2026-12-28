@@ -1,0 +1,49 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A form's words for ARM64. `flags` and `line` are the optimizing generator's own files, so the marks are those that it
+//! would choose. The file for x86-64 has the same two functions.
+
+#![targets("64-bit")]
+
+mod flags;
+mod line;
+
+use line::Line;
+use machine::Width;
+use x64::Inst;
+use x64_asm::Item;
+
+/// Appends the instructions, or says that one of them has no words, or none for the flags that a later one reads.
+pub fn spell(insts: &[Inst], out: &mut Vec<u8>) -> bool {
+    let mut lines: Vec<Line> = Vec::new();
+    for &inst in insts {
+        lines.push(Line::Item(Item::Inst { inst }));
+    }
+    write(&lines, out)
+}
+
+/// A store of `rsi` at `rdi` that comes after all that is before it.
+pub fn spell_release(w: Width, out: &mut Vec<u8>) -> bool {
+    write(&[Line::Release(w)], out)
+}
+
+fn write(lines: &[Line], out: &mut Vec<u8>) -> bool {
+    let needs = flags::needs(lines, 0);
+    for k in 0..lines.len() {
+        let Some(mark) = flags::mark_of(lines[k], needs[k]) else {
+            return false;
+        };
+        let Item::Inst { inst } = lines[k].item() else {
+            return false;
+        };
+        let mut bytes = [0u8; x64_encode::MAX_LENGTH];
+        let Some(end) = x64_encode::try_encode_as(&inst, mark, &mut bytes, 0) else {
+            return false;
+        };
+        for j in 0..end {
+            out.push(bytes[j]);
+        }
+    }
+    true
+}

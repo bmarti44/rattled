@@ -1,0 +1,52 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+
+# How the chosen target spells instructions of the optimizing generator, with one interface for all.
+rattle_library(
+    name = "spelling",
+    proved = False,
+    root = select({
+        "//targets:arm64": ":laid/lib.rt",
+        "//conditions:default": ":x86_64/lib.rt",
+    }),
+    srcs = select({
+        "//targets:arm64": [":laid"],
+        "//conditions:default": [":x86_64/lib.rt"],
+    }),
+    deps = [
+        "//compiler/backend/x86/encode:x64_encode",
+        "//compiler/backend/x86/inst:x64",
+        "//compiler/backend/x86/machine",
+        "//library/std",
+    ] + select({
+        "//targets:arm64": [
+            "//compiler/backend/codegen/optimizing/x86/asm:x64_asm",
+            "//compiler/backend/object",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+# A module's file lies beside its root, so the generator's two files are copied there.
+genrule(
+    name = "laid",
+    srcs = [
+        "arm64/lib.rt",
+        "//targets/cpu/arm64/emit:src",
+    ],
+    outs = [
+        "laid/flags.rt",
+        "laid/lib.rt",
+        "laid/line.rt",
+    ],
+    cmd = """
+        for file in $(SRCS); do
+          case $$file in
+            */arm64/lib.rt | */emit/src/flags.rt | */emit/src/line.rt) cp -L "$$file" "$(RULEDIR)/laid/" ;;
+          esac
+        done
+    """,
+    tags = ["manual"],
+)

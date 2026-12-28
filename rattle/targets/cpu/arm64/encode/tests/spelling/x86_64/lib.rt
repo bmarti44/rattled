@@ -1,0 +1,35 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A form's bytes for x86-64. The file for ARM64 has the same two functions.
+
+#![targets("64-bit")]
+#![allow(unproved_code)]
+
+use machine::Width;
+use x64::{Coding, Inst, Mem, Op, RDI, RSI};
+
+/// Appends the instructions, or says that one of them has no bytes.
+pub fn spell(insts: &[Inst], out: &mut Vec<u8>) -> bool {
+    for &inst in insts {
+        let mut bytes = [0u8; x64_encode::MAX_LENGTH];
+        // It needs `MAX_LENGTH` bytes, and has them.
+        let Some(end) = (unsafe { x64_encode::try_encode(&inst, &mut bytes, 0) }) else {
+            return false;
+        };
+        for k in 0..end {
+            out.push(bytes[k]);
+        }
+    }
+    true
+}
+
+/// A store of `rsi` at `rdi` that comes after all that is before it. Here each store does.
+pub fn spell_release(w: Width, out: &mut Vec<u8>) -> bool {
+    let op = Op::Store {
+        w,
+        dst: Mem::Base { base: RDI, disp: 0 },
+        src: RSI,
+    };
+    spell(&[Inst::Op { coding: Coding::Plain, op }], out)
+}
