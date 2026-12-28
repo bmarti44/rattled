@@ -4,11 +4,13 @@
 
 # Takes ANTT JOBS FOLDER OUT AXIOM,.. FOLDER=PROJECT.. -- CHECKED.., and checks the library that is placed at FOLDER.
 # Each CHECKED is the OUT of a library below it, which antt takes on trust.
-# Changed by the Rattled project: a project file has to enable the native extensions of those that it mounts.
+# Changed by the Rattled project: a project file has to enable the native extensions of those that it mounts, and its
+# rule has to name each axiom that it lists.
 set -euo pipefail
 
 antt=$1 jobs=$2 folder=$3 out=$4
-IFS=, read -ra axioms <<< "Prim.Axiom.lem,Prim.Axiom.ac,$5"
+IFS=, read -ra named <<< "$5"
+axioms=(Prim.Axiom.lem Prim.Axiom.ac "${named[@]}")
 shift 5
 layout=()
 while [ "$1" != -- ]; do
@@ -40,12 +42,27 @@ if [[ $projects =~ axioms|\\ ]]; then
   exit 1
 fi
 
+# Those below may list these two, as antt's own seplogic does, since a proof that rests on one of theirs needs its own project
+# file to list it. So this file does that only if the rule says so too.
+project=$work/tree/$folder
+for name in Prim.Axiom.lem Prim.Axiom.ac; do
+  if grep -qF "\"$name\"" "$project/antt-project.json" && [[ " ${named[*]} " != *" $name "* ]]; then
+    named+=("$name")
+    unnamed=1
+  fi
+done
+if [ "${unnamed:-}" ]; then
+  echo "$folder: its project file lists an axiom that its rule doesn't. Give the antt_library in its BUILD.bazel this line:" >&2
+  printf -v line '"%s", ' "${named[@]}"
+  echo "    axioms = [${line%, }]," >&2
+  exit 1
+fi
+
 # The check below reads only this library's own modules, and `antt check .` also all those of the libraries that it
 # mounts. That needs their native extensions.
 extensions() {
   tr -d '[:space:]' < "$1/antt-project.json" | grep -oE '"native-extensions":\[[^]]*' | grep -oE '"\w+"' || true
 }
-project=$work/tree/$folder
 enabled=$(extensions "$project")
 for mount in $(tr -d '[:space:]' < "$project/antt-project.json" | grep -oE '"mounts":\{[^}]*' | grep -oE ':"[^"]*' | cut -c 3-); do
   for extension in $(extensions "$project/$mount"); do
