@@ -29,3 +29,4 @@ pub mod Requesting
 pub mod ByRow
 pub mod ByExit
 pub mod Reporting
+pub mod ByClaim

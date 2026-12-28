@@ -39,7 +39,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, at-function
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path
 from Rattle.runtime.specs.Kernel use with_barriers
-from Rattle.runtime.types use Any
+from Rattle.runtime.types use Any, kernel-Answer as Answer
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleMemory.Memory use ThreadId
 from native.Bool use eqb
@@ -53,18 +53,22 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 no-words : ORDERS_LOADS ≡ true → length (own_words Block.wait) ≡ 0
 no-words ordered = ap (λ orders. length (cond {A = List ℕ} orders (with_barriers []) [])) ordered
 
--- What it needs of the process at its first word. `slot` is the table's slot for `own`.
-pub record StandsBare (image : Image) (at : Placement) (readable writable : ℕ → Bool) (slot : ℕ) (own : Own) (p : One.Process)
-    : Type 0 where
+-- What it needs of the process at its first word. `slot` is the table's slot for `own`. The way to the function doesn't depend
+-- on what the words behind it do with the answer.
+pub record StandsFor (answer : Answer) (image : Image) (at : Placement) (readable writable : ℕ → Bool) (slot : ℕ) (own : Own)
+    (p : One.Process) : Type 0 where
   pub agrees : Agrees image (plain readable writable) p
   pub to : ℕ
-  pub laid : BlockLayout image at slot [] Any p.registers.pc to
+  pub laid : BlockLayout image at slot [] answer p.registers.pc to
   pub decodes : IsSlotLoad slot
   pub is_aligned : p.registers.pc % 4 ≡ 0
   pub is_low : to < 2 ^ 47
   pub reads : HasBytes readable p.registers.sp
   pub writes : HasBytes writable p.registers.sp
   pub reaches : Reaches image at p.bound slot own
+
+abbrev pub StandsBare : Image → Placement → (readable writable : ℕ → Bool) → (slot : ℕ) → Own → One.Process → Type 0
+StandsBare image at readable writable slot own p = StandsFor Any image at readable writable slot own p
 
 abbrev pub IsBareCall : Image → (readable writable : ℕ → Bool) → Own → One.Process → ThreadId → Doing → Process → Type 0
 IsBareCall image readable writable own p id doing q = IsCalled image readable writable Block.wait own p id doing q
@@ -94,21 +98,21 @@ bare-arrived {image} {readable} {writable} {own} {p} {c} ordered =
 
 -- ## Up to the function, and into it
 
-pub bare-reaches : {image : Image} {readable writable : ℕ → Bool} (at : Placement) {slot : ℕ} {own : Own} {p : One.Process}
-    {q : Process} {id : ThreadId}
+pub bare-reaches : {answer : Answer} {image : Image} {readable writable : ℕ → Bool} (at : Placement) {slot : ℕ} {own : Own}
+    {p : One.Process} {q : Process} {id : ThreadId}
     → ORDERS_LOADS ≡ true
     → HasCode image at.image → ReadsImage image (plain readable writable)
-    → StandsBare image at readable writable slot own p
+    → StandsFor answer image at readable writable slot own p
     → Follows readable p q id
     → doing_of q id ≡ Doing.running
     → Path image readable writable id
         (λ r. IsBareCall image readable writable own p id Doing.running r × KeepsFour p.registers (registers_of r id)) q
-bare-reaches {image} {readable} {writable} at {slot} {own} {p} ordered has_code reads_image stands follows running =
+bare-reaches {answer} {image} {readable} {writable} at {slot} {own} {p} ordered has_code reads_image stands follows running =
     let low : p.registers.pc + 108 + call_size + restore_size < 2 ^ 47 = omega only (stands.laid.ends, stands.is_low) in
     then-path
       (reaches-function {writable = writable} ordered stands.reaches.is_bound (wait-words slot stands.laid.calling)
         (asked-loads {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} {at = at} {changes = []}
-          {changing = []} slot Any stands.reaches.function p stands.agrees has_code reads_image stands.laid
+          {changing = []} slot answer stands.reaches.function p stands.agrees has_code reads_image stands.laid
           stands.decodes refl stands.is_aligned low stands.writes no_more omega tt stands.reaches.holds (λ _ _. tt))
         follows running)
       λ r there.
@@ -133,10 +137,10 @@ bare-reaches {image} {readable} {writable} at {slot} {own} {p} ordered has_code 
        ap (λ (s : Registers). value s 21) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 21 omega),
        ap (λ (s : Registers). value s 22) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 22 omega)))
 
-pub bare-enters : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot : ℕ} {own : Own} {p : One.Process}
-    {q : Process} {id : ThreadId}
+pub bare-enters : {answer : Answer} {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot : ℕ} {own : Own}
+    {p : One.Process} {q : Process} {id : ThreadId}
     → ORDERS_LOADS ≡ true
-    → StandsBare image at readable writable slot own p
+    → StandsFor answer image at readable writable slot own p
     → IsBareCall image readable writable own p id Doing.running q
     → IsLeftAlone image readable writable q id
     → is_report own ≡ false
