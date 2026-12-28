@@ -25,6 +25,8 @@ AXIOM, USE, LIB = (scope[it] for it in ("AXIOM", "USE", "LIB"))
 run, commands = scope["run"], scope["commands"]
 BODY = "        x + 1\n"
 SAME = [True]
+# Whether a step makes the library's project itself, and doesn't take over the one that the process began.
+OWN = [False]
 
 
 def words_in(folder, words, threads):
@@ -165,7 +167,24 @@ def edits(name, source, words, threads):
     taken, result, _ = session.ask()
     compare("back to the first text", result, fresh(words, threads)[1])
     print(f"   back to the first text: {taken:.3f} s; it holds {session.memory()} MiB", flush=True)
+    if name == "small" and threads == 4 and not OWN[0]:
+        grows(source, text, session)
     session.end()
+
+
+def grows(source, text, session):
+    """The process that goes on must not grow with each check."""
+    sizes = []
+    for nth in range(200):
+        source.write_text(text.replace(BODY, f"        x + {nth % 7 + 1}\n" if nth % 3 else f"        x + 0 * {nth}\n"))
+        _, result, _ = session.ask()
+        assert result[0] == bool(nth % 3)
+        sizes.append(session.memory())
+    source.write_text(text)
+    print(f"   200 checks: it holds {sizes[9]} MiB after 10 more, {sizes[99]} after 100, {sizes[-1]} after 200", flush=True)
+    if sizes[-1] > 1.1 * sizes[9]:
+        print("   IT GROWS")
+        SAME[0] = False
 
 
 def isolation(source, words):
@@ -213,6 +232,13 @@ def main():
         print(f"== {name}: {len(texts[name].splitlines())} lines", flush=True)
         for threads in (4, 1):
             edits(name, *programs[name], threads)
+        if name == "small":
+            print(" each step makes the library's project itself:")
+            OWN[0] = True
+            os.environ["TRIAL_OWN_PROJECT"] = "1"
+            edits(name, *programs[name], 4)
+            del os.environ["TRIAL_OWN_PROJECT"]
+            OWN[0] = False
     print("all answers are those of fresh steps" if SAME[0] else "SOME ANSWERS DIFFER")
     sys.exit(not SAME[0])
 

@@ -20,7 +20,7 @@ use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
 /// A library's files, one after another.
-#[derive(PartialEq)]
+#[derive(PartialEq, Eq)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,

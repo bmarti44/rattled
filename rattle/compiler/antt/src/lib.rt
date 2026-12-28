@@ -61,13 +61,61 @@ pub fn build() -> Vec<String>
     positions::strings(&facade::build())
 }
 
-/// From now on this process keeps what a crate's check loads of the crates below, for the next check. Whether it
-/// can. Each such check runs in a copy of the process, so none meets what another one made.
-pub fn hold() -> bool
-    total_if { ⊤ }
+/// How a step ended that ran in a copy of this process ([`serve`]).
+#[derive(Drop)]
+pub enum Stepped {
+    /// Its error is what the step told.
+    Ran(Result<(), String>),
+    /// Why there was no copy, or how that broke off.
+    Lost(String),
+}
+
+/// Runs `step` in a copy of this process, and again as long as `answer` and then `wait` give `true`. Returns how the last one
+/// ended.
+///
+/// This process keeps what antt loads of the libraries that it was given to hold ([`Project::hold`]), and each step's first check
+/// goes on from that. All else that a step does ends with its copy. The three run on another thread than the caller's.
+pub fn serve(
+    step: extern "C" fn(),
+    answer: extern "C" fn() -> bool,
+    wait: extern "C" fn() -> bool,
+) -> Stepped
     panics_only_if { AnttMayPanic }
 {
-    facade::hold()
+    stepped(&facade::serve(step, answer, wait))
+}
+
+/// How the last step ended, for `answer`.
+pub fn last_step() -> Stepped
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    stepped(&facade::last())
+}
+
+/// What a step does last.
+pub fn tell(outcome: &Result<(), String>)
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    match outcome {
+        Ok(()) => facade::tell(true, ""),
+        Err(why) => facade::tell(false, why.as_str()),
+    }
+}
+
+fn stepped(raw: &facade::Stepped) -> Stepped
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    let said = String::from(facade::said(raw));
+    if !facade::has_run(raw) {
+        Stepped::Lost(said)
+    } else if facade::is_ok(raw) {
+        Stepped::Ran(Ok(()))
+    } else {
+        Stepped::Ran(Err(said))
+    }
 }
 
 /// Each name that antt has in every file, with the tactics. Nothing can withhold one.
@@ -76,6 +124,14 @@ pub fn built_in_names() -> Vec<String>
     panics_only_if { AnttMayPanic }
 {
     positions::strings(&facade::built_in_names())
+}
+
+/// TRIAL.
+pub fn trial_is_set(name: &str) -> bool
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::trial_is_set(name)
 }
 
 /// TRIAL.

@@ -169,11 +169,27 @@ struct StatedCrate {
 }
 
 impl Prover {
+    /// The project of any theorem step over these crates, before it has anything of its own crate. So the contracts mustn't
+    /// have that crate's.
+    pub fn begin_library(
+        &self,
+        below: &[Contracts],
+        interfaces: &Interfaces,
+        is_trial: bool,
+    ) -> Project
+        panics_only_if { AnttMayPanic }
+    {
+        let step = if is_trial { Step::Trial } else { Step::Theorem("") };
+        self.project_over(below, interfaces, step)
+    }
+
     /// Proves a crate's MIR, given the contracts of every crate below it. Unless its own are among
     /// them, this checks those too, with `specs`.
     ///
     /// It is about programs whose `max_type_depth` is at least `type_depth`. antt's interface has the
     /// proofs of all the layers. A trial gives neither.
+    ///
+    /// `begun` is what `begin_library` gives for these contracts and interfaces, if the caller has it.
     pub fn check_theorem(
         &self,
         source: &Crate<'_>,
@@ -186,6 +202,7 @@ impl Prover {
         proofs: Vec<File>,
         selection: Selection<'_>,
         type_depth: u32,
+        begun: Option<Project>,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
@@ -210,7 +227,8 @@ impl Prover {
         antt::trial_mark("goals: solve_all, state_crate");
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
-            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, pool,
+            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, begun,
+            pool,
         );
 
         // The step is about to end, so freeing these would only waste time.
@@ -229,6 +247,7 @@ impl Prover {
         authored: Authored,
         selection: Selection<'_>,
         type_depth: u32,
+        begun: Option<Project>,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
@@ -327,8 +346,13 @@ impl Prover {
             Step::Theorem(krate)
         };
         antt::trial_mark("select, read_all");
+        let over = match begun {
+            Some(it) => it,
+            None => self.project_over(contracts, interfaces, step),
+        };
+        antt::trial_mark("project_over");
         let (mut project, mut hiding) = begin_project(
-            self.project_over(contracts, interfaces, step),
+            over,
             &headers,
             contracts,
             krate,
@@ -689,10 +713,13 @@ fn begin_project(
         project.export_no_more();
     }
     let mut hiding = hiding_of(contracts);
+    antt::trial_mark("hiding_of");
     gather_parts(&mut project, contracts, krate, "theorem");
+    antt::trial_mark("gather_parts");
     if let Some(libraries) = unchecked {
         libraries.add_to(&mut project, &mut hiding, krate, pool);
     }
+    antt::trial_mark("unchecked");
     hiding.reveal(&mut project, krate, private);
     hiding.restate(&headers.valued.crates);
     (project, hiding)

@@ -1,6 +1,5 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: two interfaces can be compared.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -297,11 +296,6 @@ impl Interface {
     pub(crate) fn parts(&self) -> impl Iterator<Item = (String, Part<'_>)> {
         let places = self.head.places.iter();
         places.map(|(module, at)| (module.clone(), Part::PassedOn(self, at.clone())))
-    }
-
-    /// Whether they have the same bytes, by a hash of all.
-    pub(crate) fn is_the_same(&self, other: &Interface) -> bool {
-        self.head.hash == other.head.hash
     }
 
     /// Goes through all its parts on another thread, and keeps nothing. So damage is found even where

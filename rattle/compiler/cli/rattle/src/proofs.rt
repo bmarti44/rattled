@@ -35,6 +35,7 @@ use prover::{
 };
 use resolve::Expansion;
 use runtime::RuntimeConfig;
+use std::sync::Mutex;
 use types::Items;
 
 /// An interface with no records begins with its checksum, which ties it to the rest of its file.
@@ -105,7 +106,12 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
-    let (below, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    let Lower {
+        contracts: below,
+        interfaces,
+        made_from,
+    } = read_contracts(arguments, &known, pool)?;
+    inputs.add_all_antt_files(&made_from);
 
     let mut all = Vec::new();
     if prover::reads_bodies(session.items(), arguments.crate_name, &below) {
@@ -235,9 +241,8 @@ fn has_types_from_bodies(items: &Items, crate_name: &str) -> bool {
 fn read_contracts(
     arguments: &Arguments<'_>,
     known: &KnownLogic,
-    inputs: &mut Inputs,
     pool: &Pool,
-) -> Result<(Vec<Contracts>, Interfaces), String> {
+) -> Result<Lower, String> {
     let own = arguments.crate_name;
     let files = pool.map(&arguments.contracts, |path| {
         let is_last = arguments.contracts.last() == Some(path);
@@ -249,7 +254,11 @@ fn read_contracts(
         read_with_passed(arguments, known, path, records)
     });
 
-    let (mut all, mut interfaces) = (Vec::new(), Interfaces::new());
+    let mut lower = Lower {
+        contracts: Vec::new(),
+        interfaces: Interfaces::new(),
+        made_from: Vec::new(),
+    };
     for file in files {
         let (passed, (made_from, whole, interface)) = file?;
         for part in passed.as_slice() {
@@ -259,22 +268,31 @@ fn read_contracts(
                     part.krate()
                 ));
             }
-            part.add_part_to(&mut all);
+            part.add_part_to(&mut lower.contracts);
         }
 
-        inputs.add_antt_files(&made_from);
-        if interfaces
+        lower.made_from.push(made_from);
+        if lower
+            .interfaces
             .insert(Name::new(whole.krate()), interface)
             .is_some()
         {
             return Err(given_twice(whole.krate()));
         }
-        whole.add_to(&mut all);
+        whole.add_to(&mut lower.contracts);
     }
-    Ok((all, interfaces))
+    Ok(lower)
 }
 
 type Whole = (Inputs, Contracts, StoredInterface);
+
+/// What the contracts files say.
+#[derive(Drop)]
+struct Lower {
+    contracts: Vec<Contracts>,
+    interfaces: Interfaces,
+    made_from: Vec<Inputs>,
+}
 
 #[never_panics]
 #[unconfined]
@@ -325,43 +343,121 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 
     antt::trial_mark("begins");
+    if arguments.is_incremental {
+        return serve(arguments, pool);
+    }
     let (prover, known) = start(arguments)?;
     antt::trial_mark("start: the logic's list and files");
     let below = read_below(arguments, pool)?;
     antt::trial_mark("read_below");
-    if !arguments.is_incremental {
-        return check_once(arguments, (&prover, &known), &below, pool);
+    check_once(arguments, (&prover, &known), &below, None, pool)
+}
+
+/// What all theorem steps over the same crates have in common. It comes from those crates and the logic, and has nothing of the
+/// crate itself.
+#[derive(Drop)]
+struct Kept {
+    prover: Prover,
+    known: KnownLogic,
+    below: Below,
+    lower: Lower,
+    begun: antt::Project,
+    threads: usize,
+}
+
+/// Each step runs in a copy of the process, and takes it from there.
+static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+
+#[unconfined]
+fn serve(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let (prover, known) = start(arguments)?;
+    let below = read_below(arguments, pool)?;
+    let lower = read_contracts(arguments, &known, pool)?;
+    if lower.interfaces.get(&Name::new(arguments.crate_name)).is_some() {
+        return Err(String::from(
+            "error: with `--incremental`, give the crate's specs, and not its own contracts",
+        ));
     }
-    // `main` sleeps until this thread ends. Where a process can't copy itself, each check loads all anew.
-    let _can_copy = antt::hold();
+    let mut begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
+    begun.hold();
     let threads = pool.threads();
+    *KEPT.lock() = Some(Kept {
+        prover,
+        known,
+        below,
+        lower,
+        begun,
+        threads,
+    });
+
+    // A process with other threads makes no copy of itself.
     pool.dismiss_workers();
-    loop {
-        // A check ends its pool's workers.
-        let pool = Pool::new(threads);
-        let outcome = check_once(arguments, (&prover, &known), &below, &pool);
-        if !answer_and_wait(&outcome)
-            .map_err(|error| format!("error: can't use a standard stream: {error}"))?
-        {
-            return outcome.map_err(|_| String::from("error: the last check failed"));
+    match antt::serve(run_step, answer_step, wait_for_step) {
+        antt::Stepped::Ran(Ok(())) => Ok(()),
+        antt::Stepped::Ran(Err(_)) => Err(String::from("error: the last check failed")),
+        antt::Stepped::Lost(why) => {
+            Err(format!("error: this process can't go on with `--incremental`: {why}"))
         }
     }
 }
 
-/// Gives `false` once the input has ended.
-#[never_panics]
+/// In a copy of the process.
 #[unconfined]
-fn answer_and_wait(outcome: &Result<(), String>) -> std::io::Result<bool> {
-    incremental::answer(outcome)?;
-    incremental::wait_for_line()
+extern "C" fn run_step() {
+    antt::tell(&step_from(KEPT.lock().take()));
 }
 
-/// Reads the sources anew.
+#[unconfined]
+fn step_from(kept: Option<Kept>) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    let Some(Kept {
+        prover,
+        known,
+        below,
+        lower,
+        begun,
+        threads,
+    }) = kept
+    else {
+        return Err(String::from("error: internal: nothing is kept for this step"));
+    };
+    let words = crate::words()?;
+    let mut arguments = Arguments::parse(&words)?;
+    arguments.threads = Some(threads);
+    disk::remove_old_output(arguments.output)?;
+    let pool = Pool::new(threads);
+    if antt::trial_is_set("TRIAL_OWN_PROJECT") {
+        let begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
+        antt::trial_mark("a project of its own");
+        return check_once(&arguments, (&prover, &known), &below, Some((lower, begun)), &pool);
+    }
+    check_once(&arguments, (&prover, &known), &below, Some((lower, begun)), &pool)
+}
+
+#[unconfined]
+extern "C" fn answer_step() -> bool {
+    match antt::last_step() {
+        antt::Stepped::Ran(outcome) => incremental::answer(&outcome).is_ok(),
+        antt::Stepped::Lost(_) => false,
+    }
+}
+
+#[never_panics]
+#[unconfined]
+extern "C" fn wait_for_step() -> bool {
+    matches!(incremental::wait_for_line(), Ok(true))
+}
+
+/// Reads the sources.
 #[unconfined]
 fn check_once(
     arguments: &Arguments<'_>,
     (prover, known): (&Prover, &KnownLogic),
     below: &Below,
+    kept: Option<(Lower, antt::Project)>,
     pool: &Pool,
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
@@ -392,7 +488,16 @@ fn check_once(
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &below.sums, &sources)?;
     antt::trial_mark("sources, inputs");
-    let (contracts, interfaces) = read_contracts(arguments, known, &mut inputs, pool)?;
+    let (lower, begun) = match kept {
+        Some((lower, begun)) => (lower, Some(begun)),
+        None => (read_contracts(arguments, known, pool)?, None),
+    };
+    let Lower {
+        contracts,
+        interfaces,
+        made_from,
+    } = lower;
+    inputs.add_all_antt_files(&made_from);
     antt::trial_mark("read_contracts");
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
@@ -450,6 +555,7 @@ fn check_once(
             proofs,
             selection,
             arguments.limits.max_type_depth(),
+            begun,
             pool,
         )
         .map_err(
@@ -459,14 +565,9 @@ fn check_once(
         );
 
     antt::trial_mark("check_theorem has returned");
-    // If the process is about to exit, freeing these would only waste time.
-    if arguments.is_incremental {
-        drop(sources);
-        drop((bodies, mir, batches, session));
-    } else {
-        std::mem::forget(sources);
-        std::mem::forget((bodies, mir, batches, session));
-    }
+    // The process is about to exit, so freeing these would only waste time.
+    std::mem::forget(sources);
+    std::mem::forget((bodies, mir, batches, session));
     antt::trial_mark("freed");
     let written = match proved? {
         Some((theorem, interface)) => write_theorem(

@@ -66,10 +66,7 @@ fn start() -> ExitCode
 fn run() -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    let Ok(words) = std::env::try_args() else {
-        return Err(String::from("error: can't read the arguments as UTF-8"));
-    };
-    let words: Vec<String> = words.skip(1).collect();
+    let words = words()?;
     if asks_for(&words, "--help") {
         return print(&format!("{USAGE}\n"));
     }
@@ -146,6 +143,15 @@ fn run() -> Result<(), String>
         | Step::Link => { cli::compile(&arguments, &pool) }
         Step::TestList => testing::list(&arguments, &pool),
     }
+}
+
+#[never_panics]
+#[unconfined]
+fn words() -> Result<Vec<String>, String> {
+    let Ok(words) = std::env::try_args() else {
+        return Err(String::from("error: can't read the arguments as UTF-8"));
+    };
+    Ok(words.skip(1).collect())
 }
 
 /// A later word may be an option's value.

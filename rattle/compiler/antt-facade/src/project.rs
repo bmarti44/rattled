@@ -1,7 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions, and an interface can be held
-// from one check to the next.
+// Changed by the Rattled project: a check can describe some of its definitions.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -17,7 +16,6 @@ use antt_elab::session::RestedOn;
 
 use crate::check::hashed::Hashed;
 use crate::check::hashed::Texts;
-use crate::check::held::as_held;
 use crate::check::BUILT_IN;
 use crate::floors::Floors;
 use crate::floors::TypedBy;
@@ -203,10 +201,8 @@ impl Project {
             return;
         };
 
-        let (interface, was_held) = as_held(head.over(stored));
-        if !was_held {
-            self.looking_for_damage.extend(interface.look_for_damage());
-        }
+        let interface = Arc::new(head.over(stored));
+        self.looking_for_damage.extend(interface.look_for_damage());
         self.interfaces.push((interface, is_passed_on));
     }
 

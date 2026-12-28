@@ -106,10 +106,9 @@ impl Leaves {
 /// A check that exports a library, or checks a folder whole, assumes that its interfaces are from one
 /// build. Any other makes sure of that, so only its result stands alone.
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
-    let cache = PathBuf::from(cache);
-    match held::check(project, cache, threads) {
+    match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
-        Err((project, cache)) => report_of(move |stack| run(project, cache, threads, stack)),
+        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
     }
 }
 

@@ -11,10 +11,9 @@ fn main() {
 #[cfg(target_os = "linux")]
 fn main() {
     use std::io::Write;
-    use std::sync::Arc;
     use std::time::Duration;
 
-    use antt_process_sys::desk::{Desk, read_all, wait_for};
+    use antt_process_sys::copies::{Sleepers, own_thread, read_all, wait_for};
     use antt_process_sys::exit_now;
 
     const REPORT: &[u8] = &[7; 300_000];
@@ -23,24 +22,18 @@ fn main() {
     /// What a copy does, given the end that it writes to.
     type Does = fn(std::io::PipeWriter);
 
-    let desk = Arc::new(Desk::<Does, (Option<Vec<u8>>, bool)>::new(None));
-    let theirs = Arc::clone(&desk);
-    std::thread::spawn(move || {
-        loop {
-            let does = theirs.next();
-            let (mut from, to) = std::io::pipe().expect("a pipe");
-            let Some(copy) = theirs.copy().expect("a copy") else {
-                drop(from);
-                does(to);
-                exit_now(0)
-            };
-            drop(to);
-            let sent = read_all(&mut from, copy, STUCK).ok();
-            theirs.answer((sent, wait_for(copy)));
-        }
-    });
-
-    let ask = |does: Does| desk.ask(does).ok().expect("an answer");
+    let nobody = Sleepers::new(&[]).expect("nobody has to sleep");
+    let ask = |does: Does| {
+        let (mut from, to) = std::io::pipe().expect("a pipe");
+        let Some(copy) = nobody.copy().expect("a copy") else {
+            drop(from);
+            does(to);
+            exit_now(0)
+        };
+        drop(to);
+        let sent = read_all(&mut from, copy, STUCK).ok();
+        (sent, wait_for(copy))
+    };
     let sends = |mut to: std::io::PipeWriter| to.write_all(REPORT).expect("room");
     assert_eq!(ask(sends), (Some(REPORT.to_vec()), true));
     let fails_after_all = |mut to: std::io::PipeWriter| {
@@ -65,4 +58,26 @@ fn main() {
     };
     assert_eq!(ask(works), (Some(REPORT.to_vec()), true));
     assert_eq!(ask(sends), (Some(REPORT.to_vec()), true));
+
+    // A thread that nobody named, one that has moved on, and one that works.
+    let (says, hears) = std::sync::mpsc::channel::<()>();
+    let (tells, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tells.send(own_thread()).expect("it listens");
+        _ = hears.recv();
+        loop {
+            std::thread::park();
+        }
+    });
+    let number = told.recv().expect("its number");
+    assert!(nobody.copy().is_err());
+    let one = Sleepers::new(&[number]).expect("it sleeps");
+    let Some(copy) = one.copy().expect("a copy") else {
+        exit_now(0)
+    };
+    assert!(wait_for(copy));
+    says.send(()).expect("it listens");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(one.copy().is_err());
+    assert!(Sleepers::new(&[own_thread()]).is_err());
 }

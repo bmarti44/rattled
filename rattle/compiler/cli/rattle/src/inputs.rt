@@ -125,6 +125,13 @@ impl Inputs {
     }
 
     #[never_panics]
+    pub fn add_all_antt_files(&mut self, others: &[Inputs]) {
+        for it in others {
+            self.add_antt_files(it);
+        }
+    }
+
+    #[never_panics]
     pub fn add_antt_files(&mut self, other: &Inputs) {
         for (path, sum) in other.antt_files.as_slice() {
             if !has(&self.antt_files, path, *sum) {

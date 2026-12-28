@@ -370,7 +370,7 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    pub type Project;
+    pub type Project: Send;
 
     #[rust_name = "Project::default"]
     pub safe fn new_project() -> Project
@@ -487,7 +487,39 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    pub safe fn hold() -> bool
+    pub safe fn hold(library: &mut Project)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub type Stepped;
+
+    pub safe fn serve(
+        step: extern "C" fn(),
+        answer: extern "C" fn() -> bool,
+        wait: extern "C" fn() -> bool,
+    ) -> Stepped
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn last() -> Stepped
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn tell(is_ok: bool, said: &str)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::has_run"]
+    pub safe fn has_run(stepped: &Stepped) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::is_ok"]
+    pub safe fn is_ok(stepped: &Stepped) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Stepped::said"]
+    pub safe fn said(stepped: &Stepped) -> &str
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
@@ -665,6 +697,10 @@ unsafe extern "Rust" {
 
     #[rust_name = "Report::error"]
     pub safe fn error_at(report: &Report, index: usize) -> Error
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn trial_is_set(name: &str) -> bool
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

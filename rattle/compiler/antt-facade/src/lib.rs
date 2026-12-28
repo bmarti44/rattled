@@ -43,8 +43,12 @@ mod term;
 mod threads;
 
 pub use check::check;
-pub use check::held::answered;
+pub use check::held::Stepped;
+pub use check::held::from_held;
 pub use check::held::hold;
+pub use check::held::last;
+pub use check::held::serve;
+pub use check::held::tell;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;
 pub use levels::Level;
@@ -82,6 +86,11 @@ pub use term::Term;
 
 /// Who antt says made a generated name or module.
 const HOST: &str = "the host";
+
+/// TRIAL.
+pub fn trial_is_set(name: &str) -> bool {
+    std::env::var_os(name).is_some()
+}
 
 /// TRIAL. Says when the process came to this place.
 pub fn trial_mark(what: &str) {

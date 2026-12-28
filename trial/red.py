@@ -12,10 +12,10 @@ import sys
 from pathlib import Path
 
 IMAGE = Path(sys.argv[1])
-DESK = "antt/crates/antt-process-sys/src/desk.rs"
+COPIES = "antt/crates/antt-process-sys/src/copies.rs"
 PARKED = "antt/crates/antt-elab/src/session/checking/parked.rs"
 HELD = "rattle/compiler/antt-facade/src/check/held.rs"
-ENV = {**os.environ, "CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16", "CARGO_PROFILE_RELEASE_OPT_LEVEL": "1"}
+ENV = {**os.environ, "RUST_BACKTRACE": "0", "CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16", "CARGO_PROFILE_RELEASE_OPT_LEVEL": "1"}
 TESTS = {
     "held": ["--test", "held"],
     "facade": ["--lib", "held"],
@@ -26,16 +26,18 @@ AXIOMS = [
     (PARKED, "*axioms != held.axioms", "false"),
 ]
 GUARDS = {
-    "no copy with a further thread": ("held", [(DESK, "if now == expected {", "if now == expected || now.len() > expected.len() {")]),
-    "the first thread sleeps where it slept": ("held", [(DESK, "match self.first.is_none() || place_of_the_first_thread()? == self.first {", "match true {")]),
+    "no copy with a further thread": ("held", [(COPIES, "if now == expected {", "if now == expected || now.len() > expected.len() {")]),
+    "each other thread sleeps where it slept": ("held", [(COPIES, "if place_of(*number)?.as_ref() != Some(place) {", "if false && place_of(*number)?.as_ref() != Some(place) {")]),
+    "a step runs in the copy alone": ("held", [(HELD, '            crate::trial_mark("asked for");\n', "            (self.step)();\n")]),
+    "the process that goes on doesn't grow": ("held", [(HELD, "        *lock(&LAST) = Some(stepped.clone());\n", "        std::mem::forget(vec![1u8; 1 << 20]);\n        *lock(&LAST) = Some(stepped.clone());\n")]),
     "axioms: neither side compares": ("held", AXIOMS),
     "axioms: and the parent keeps the first project's": ("held", [*AXIOMS, (HELD, "        shape.axioms.clear();\n", "")]),
     "the lower crates are the parent's": ("held", [(PARKED, "(sums(met.as_ref()) != sums(self.table.interfaces())).then_some", "false.then_some")]),
     "the folders' texts are the parent's": ("held", [(HELD, "            && self.project.hashed.is_as(&project.hashed)\n", "\n")]),
     "a report has its hash": ("facade", [(HELD, "if Sha256::digest(rest).0 != *hash {", "if Sha256::digest(rest).0 != *hash && false {")]),
-    "a copy that failed after its report": ("copies", [(DESK, "return ended != -1 && status == 0;", "return ended != -1;")]),
-    "a stuck copy is ended": ("copies", [(DESK, "} else if since.elapsed() >= at_most {", "} else if false && since.elapsed() >= at_most {")]),
-    "a copy that works isn't stuck": ("copies", [(DESK, "if now.is_none() || now != used {", "if used.is_none() {")]),
+    "a copy that failed after its report": ("copies", [(COPIES, "return ended != -1 && status == 0;", "return ended != -1;")]),
+    "a stuck copy is ended": ("copies", [(COPIES, "} else if since.elapsed() >= at_most {", "} else if false && since.elapsed() >= at_most {")]),
+    "a copy that works isn't stuck": ("copies", [(COPIES, "if now.is_none() || now != used {", "if used.is_none() {")]),
 }
 
 
