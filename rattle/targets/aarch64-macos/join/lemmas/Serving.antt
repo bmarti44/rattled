@@ -20,10 +20,10 @@ from Rattle.assembler.specs.Machine use Core, set_register
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
-from Rattle.macos_hosted.specs.Answers use AnswersPieces, macos-answers
-from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, macos_kernel, service_of, size_of
+from Rattle.macos_hosted.specs.Answers use AnswersPieces
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, size_of
 from Rattle.macos_hosted.specs.Lemmas.Fragments use is-words
-from Rattle.macos_hosted.specs.Lemmas.Unrunnable use StartsWith, requests-are-not-run
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use StartsWith
 from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi, service_of_block
 from Rattle.macos_join.specs.Lemmas.Laid use head-word
 from Rattle.macos_join.specs.Lemmas.Placing use AsksNothing, IsAsked, block-ends, code_of
@@ -33,7 +33,7 @@ from Rattle.runtime.specs.Kernel use Calls
 from Rattle.runtime_routines.specs.Kernel use HasKernel, IsAt, IsSkipped, Names, Wants, report_words, survives_call
 use Rattle.runtime_routines.specs.Kernel as Shared
 from RattleBehavior.Behavior use Status, exited
-from RattleFunction.Processor use Image
+from RattleFunction.Processor use Cpu, Image, Rights
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use range
 from RattleLanguage.Syntax use i64
@@ -44,7 +44,7 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌||◌
 from std.List use List
 from std.Logic use inl, ◌⊎◌
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The calls
@@ -274,17 +274,6 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {pieces : Piec
   ends-in-overflow s at_pc = answers.serves s (Piece.trap Status.overflowed) (ap pieces at_pc ∙ it.overflows)
 
 mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Pieces) (it : Knows image linked pieces) where
-  -- What the kernel of threads' machine finds for a piece on the map.
-  pub finds-service : (s : Registers) (piece : Piece) → pieces s.pc ≡ some piece
-      → (macos_kernel {abi = abi} pieces).service_at s ≡ service_of piece s
-  finds-service = (macos-answers {abi = abi} pieces).serves
-
-  pub has-resumed : (before after : Registers) (result : ℤ) (piece : Piece)
-      → pieces before.pc ≡ some piece
-      → (macos_kernel {abi = abi} pieces).Resumes before result after
-      → Resumes piece before result after
-  has-resumed = (macos-answers {abi = abi} pieces).resumes
-
   pub gets-there : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (words : List ℕ) (s : Core)
       → HasCode image at.image
       → Own pieces n at from to
@@ -319,8 +308,13 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Piec
   goes-by _ _ _ _ _ s _ (Own.has_nothing AsksNothing.advises_kernel code) _ =
       stops (sym code, record { keeps = λ _ _. refl; same_bytes = refl; has_failed = λ is. absurd (omega is) })
 
-  abbrev pub macos_has_kernel : HasKernel arm64_program abi (macos_kernel pieces) image linked
-  macos_has_kernel = record {
+-- **Any kernel that answers at the pieces** is one for the routines that start no thread, if no instruction is a request.
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {pieces : Pieces} (it : Knows image linked pieces)
+    {kernel : Kernel (processor_of arm64_program abi)} (answers : AnswersPieces {abi = abi} pieces kernel) where
+  abbrev pub pieces_have_kernel :
+      ((rights : Rights) (cpu : Cpu Registers) → arm64_program.MayRun image rights cpu → kernel.service_at cpu.registers ≡ none)
+      → HasKernel arm64_program abi kernel image linked
+  pieces_have_kernel not_run = record {
     Calls = Own pieces;
     IsCall = IsRequest pieces;
     Means = MeansHere;
@@ -330,13 +324,14 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Piec
     asks = asks_for;
     always_asks = (refl, refl, refl, refl);
     calls = λ at scratch n from to words s has_code call is_asking names.
-        gets-there at scratch n from to words s has_code call is_asking names;
-    skips = λ at scratch n from to s has_code call never_asks. goes-by at scratch n from to s has_code call never_asks;
+        gets-there {abi = abi} pieces it at scratch n from to words s has_code call is_asking names;
+    skips = λ at scratch n from to s has_code call never_asks.
+        goes-by {abi = abi} pieces it at scratch n from to s has_code call never_asks;
     serves = λ s pc next words service call at_pc wanted.
-        serves-request {abi = abi} it (macos-answers pieces) s call at_pc wanted;
+        serves-request {abi = abi} it answers s call at_pc wanted;
     resumes = λ before after pc next words result call at_pc resumed.
-        resumes-request {abi = abi} it (macos-answers pieces) before after result call at_pc resumed;
-    is_not_run = requests-are-not-run {abi = abi} {image = image} pieces it.starts;
-    panics = λ s pc is_at at_pc. ends-in-panic {abi = abi} it (macos-answers pieces) s pc is_at at_pc;
-    overflows = λ s at_pc. ends-in-overflow {abi = abi} it (macos-answers pieces) s at_pc;
+        resumes-request {abi = abi} it answers before after result call at_pc resumed;
+    is_not_run = not_run;
+    panics = λ s pc is_at at_pc. ends-in-panic {abi = abi} it answers s pc is_at at_pc;
+    overflows = λ s at_pc. ends-in-overflow {abi = abi} it answers s at_pc;
   }

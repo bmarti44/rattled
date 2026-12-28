@@ -16,7 +16,7 @@ from RattleIntegers.Integer use pos, ℤ
 maps : Gathers Calls IsForPages (λ Own. Own 9)
 maps = gathers-call 9 (IsForPages.has_block _ IsAsked.maps_pages)
 
-unmaps : Gathers Calls IsForPages (λ Own. Own 11)
+pub unmaps : Gathers Calls IsForPages (λ Own. Own 11)
 unmaps = gathers-call 11 (IsForPages.has_block _ IsAsked.unmaps_pages)
 
 remaps : Gathers Calls IsForPages (λ Own. Own 25)
@@ -25,7 +25,7 @@ remaps = gathers-call 25 (IsForPages.has_nothing AsksNothing.remaps_pages)
 advises : Gathers Calls IsForPages (λ Own. Own 28)
 advises = gathers-call 28 (IsForPages.has_nothing AsksNothing.advises_kernel)
 
-gathers-mmap : (flags : ℤ) → Gathers Calls IsForPages (λ Own. CallsMmapBy Own flags)
+pub gathers-mmap : (flags : ℤ) → Gathers Calls IsForPages (λ Own. CallsMmapBy Own flags)
 gathers-mmap flags =
     passing (passing (passing (passing (passing maps))))
 
@@ -38,7 +38,7 @@ gathers-release : (slot reserve : ℤ) → Gathers Calls IsForPages (λ Own. Rel
 gathers-release slot reserve = gathers-label λ done.
     passing (passing (passing (gathers-then unmaps (gathers-none _))))
 
-gathers-room : (reserve : ℤ) → Gathers Calls IsForPages (λ Own. MakesRoomBy Own reserve)
+pub gathers-room : (reserve : ℤ) → Gathers Calls IsForPages (λ Own. MakesRoomBy Own reserve)
 gathers-room reserve = gathers-then (gathers-release (pos 112) reserve) (gathers-release (pos 120) reserve)
 
 pub gathers-map : (reserve : ℤ) → Gathers Calls IsForPages (λ Own. MapCodeBy Own reserve)

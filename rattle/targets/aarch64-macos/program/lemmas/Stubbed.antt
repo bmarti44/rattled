@@ -5,34 +5,40 @@
 -- claimed the stack.
 --
 -- The lemmas about the single routines come from two places: those that are the same on every target from `runtime/routines`,
--- and macOS's own from `../routines`. A program that starts a thread, or names a call without a routine, isn't built.
+-- and macOS's own from `../routines`. A program that names a call without a routine isn't built.
+--
+-- The kernel may be any that answers at the runtime's pieces. Only the routine that starts a thread needs more of it
+-- (`Spawning`), and a program without threads never calls that one.
 
 from Arm64.State use Registers
 from MacosProcess.Process use Callee
 from MacosProcess.Proofs.Listed use list_of
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
-from Rattle.arm64_backed.specs.Lemmas.AtPlace use interface_at, regions-are
-from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at, code-image-has, code_image
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use interface_at, regions-are, starts-are
+use Rattle.arm64_backed.specs.Lemmas.AtPlace as Shared
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    IsBacked, Place, base_abi, build_at, code-image-has, code_image
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
 from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.base.specs.Item use item_id
-from Rattle.macos_hosted.specs.Answers use macos-answers
 from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_join.specs.Lemmas.Asks use in-front, is-listed
-from Rattle.macos_join.specs.Lemmas.AtPlace use supplied
-from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, on, table_page
+from Rattle.macos_join.specs.Lemmas.AtPlace use ServesPieces, alone-serves, in_interface, supplied
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor, macos, macos_by, no_pieces, on_by, table_page
 from Rattle.macos_join.specs.Lemmas.Following use functions, row-functions
 from Rattle.macos_join.specs.Lemmas.Matched use room_first
-from Rattle.macos_join.specs.Lemmas.Naming use AsksOnlyServed, starts-no-thread
+from Rattle.macos_join.specs.Lemmas.Naming use AsksOnlyServed, is_served, starts-no-thread
 from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions
 from Rattle.macos_join.specs.Lemmas.Routines use ArePieces, HasRoutines, are-pieces, call_address, program_pieces, wants
-from Rattle.macos_join.specs.Lemmas.Supplied use RoutinesDo, backed_there, copied_program, routines_there
+from Rattle.macos_join.specs.Lemmas.Supplied use
+    RoutinesDo, backed_there, copied_program, pieces_there, routines_there
 from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions
+from Rattle.macos_loaded.specs.Lemmas.Mapped use mapped_of
 from Rattle.macos_program.specs.Lemmas.Named use IsNamed, which-call
 from Rattle.macos_routines.specs.Lemmas.Exit use exit-does
 from Rattle.macos_routines.specs.Lemmas.Futexes use wait-does, wake-does
@@ -41,13 +47,17 @@ from Rattle.macos_routines.specs.Lemmas.Rows use list-does, row-does
 from Rattle.macos_routines.specs.Lemmas.Served use if-served
 from Rattle.object.types use LocalsEnd, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Object use call_named
+from Rattle.runtime.specs.Routines use SpawnCodeBy
+from Rattle.runtime_routines.specs.Kernel use HasKernel
 from Rattle.runtime_routines.specs.Lemmas.Mapping use does_map
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
 from Rattle.runtime_routines.specs.Lemmas.Operands use same_six
 from Rattle.runtime_routines.specs.Lemmas.Report use does_report
 from Rattle.runtime_routines.specs.Lemmas.Requests use site_of
+from Rattle.runtime_routines.specs.Lemmas.Spawning use does_spawn
 from Rattle.runtime_routines.specs.Lemmas.Unmapping use does_remap, does_unmap
 from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_routines.specs.Threads use HasThreads
 from Rattle.x64_refinement.specs.Convention use reserved_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
 use RattleBehavior.Behavior
@@ -58,6 +68,7 @@ from RattleFunction.Operations use IsRoutine
 from RattleFunction.Processor use Cpu, Routine
 from RattleInstances.Calls use CallOnly
 from RattleInstances.Program use Instances
+from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Range
 from RattleLanguage.Value use Value
 from RattleLemmas.Text use codes
@@ -65,11 +76,11 @@ from RattleMacos.Calls use ListRow, list_rows
 from RattleThreads.Build use Build, IsRegion, Region, setting_of, source_in
 from RattleThreads.Stubs use Does, DoesCall, IsCalled, Knowledge, Stubs
 from native.List use take
-from std.Bool use Bool, false≢true, true
+from std.Bool use Bool, false, false≢true, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_pieces) source mapped)
     (stack_limit : ℕ) (room : Range) {bound : (address : ℕ) → Option Callee} {wanted : ℕ → Bool} {has_clock : Bool}
@@ -81,7 +92,7 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
     (has_row_functions :
         HasRowFunctions (code_image mapped (table_page mapped) (symbol_in backed.interface)) bound
           ((linked_of mapped).address (Symbols.Marker LocalsEnd)))
-    (names : AsksOnlyServed source.program.functions)
+    {spawning : Bool} (names : CallOnly is_served spawning source.program.functions)
     (has_no_foreign : source.program.foreign ≡ no_foreign_code)
     (names_calls : CallOnly (λ name. wanted (item_id [ codes name ])) true source.program.functions) where
   abbrev linked : Linked
@@ -96,99 +107,123 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
   there : ArePieces routines has_code has_functions has_row_functions room
   there = are-pieces routines has_code has_functions has_row_functions room
 
-  abbrev backs : IsBacked (macos pieces) source mapped
-  backs = on pieces backed
+  mod _ {kernel_for : KernelFor} (serves : ServesPieces linked pieces kernel_for) where
+    abbrev backs : IsBacked (macos_by kernel_for) source mapped
+    backs = on_by kernel_for backed
 
-  mod _ (place : Place backs (table_page mapped) stack_limit room) where
-    abbrev interface : Interface
-    interface = interface_at backs (table_page mapped) stack_limit room place
+    mod _ (place : Place backs (table_page mapped) stack_limit room) where
+      abbrev interface : Interface
+      interface = interface_at backs (table_page mapped) stack_limit room place
 
-    abbrev build : Build (processor_of arm64_program (abi_for arm64_program interface))
-    build = build_at backs (table_page mapped) stack_limit room place
+      abbrev build : Build (processor_of arm64_program (abi_for arm64_program interface))
+      build = build_at backs (table_page mapped) stack_limit room place
 
-    abbrev gives : Supplied arm64_program interface linked build
-    gives = supplied backs stack_limit room place there.knows
+      abbrev gives : Supplied arm64_program interface linked build
+      gives = supplied serves backs stack_limit room place there.knows
 
-    answers : Answered {interface = interface} build pieces
-    answers = macos-answers pieces
+      answers : Answered {interface = interface} build pieces
+      answers =
+          in_interface {from = base_abi backs (table_page mapped) stack_limit room} {to = abi_for arm64_program interface}
+            {pieces = pieces} {kernel_for = kernel_for}
+            (serves.answers (base_abi backs (table_page mapped) stack_limit room))
 
-    regions : HasRegions linked build
-    regions = regions-are backs (table_page mapped) stack_limit room place routines.is_small
+      abbrev regions : HasRegions linked build
+      regions = regions-are backs (table_page mapped) stack_limit room place routines.is_small
 
-    is-symbol : (name : String)
-        → symbol_in interface (Routine.system_call name) ≡ some (Symbols.Runtime (call_named (codes name)))
-    is-symbol name = ap (λ id. some (Symbols.Runtime (Runtime.SystemCall id))) (backed.names_calls name)
+      -- **What the routine that starts a thread needs beside the pieces:** a kernel whose calls have the two pieces of
+      -- threads, and the routine's code with its calls on the map.
+      pub record Spawning : Type 1 where
+        pub kernel : HasKernel arm64_program (abi_for arm64_program interface) build.host.kernel build.host.image linked
+        pub threads : HasThreads arm64_program interface linked build kernel
+        pub code : HasFragment linked (linked.address (Symbols.Runtime Runtime.Spawn))
+            (SpawnCodeBy kernel.Calls threads.Starts (pos (reserved_stack source.program)))
 
-    is-entry : (name : String)
-        → build.host.image.entry (Routine.system_call name) ≡ some (call_address linked name)
-    is-entry name = gives.entry (Routine.system_call name) (is-symbol name)
+      pub data MaySpawn : Type 1 where
+        without : spawning ≡ false → MaySpawn
+        by_threads : Spawning → MaySpawn
 
-    mod _ (region : Region) (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region) where
-      does-call : {name : String} {call : SystemCall} (operands values : List Value)
-          → IsNamed name call
-          → wants wanted name
-          → (operands ≡ values) ⊎ (take 6 operands ≡ values)
-          → IsCalled build (setting_of build region) known (Routine.system_call name) values start
-          → DoesCall build region known (Routine.system_call name) values start name operands call
-      does-call operands values IsNamed.is_report has same called =
-          does_report gives region known start is_region (is-symbol "report") (there.report has) operands values
-            (same_six operands values same) called
-      does-call operands values IsNamed.is_exit has same called =
-          exit-does gives region known start is_region answers operands values same (is-entry "exit") (there.exit has)
-            called
-      does-call operands values (IsNamed.is_row {row} is_in) has same called =
-          let there_too = in-front (map (λ (it : ListRow). it.0) list_rows) is_in in
-          row-does gives region known start is_region answers row values there_too (is-entry row.name)
-            (there.calls row there_too has) (routines.calls row there_too has) called operands is_in same
-      does-call operands values (IsNamed.is_a_list which) has same called =
-          let row = (list_of which).0 in
-          let is_in = is-listed which in
-          list-does gives region known start is_region answers which operands values same (is-entry row.name)
-            (there.calls row is_in has) (routines.calls row is_in has) called
+      is-symbol : (name : String)
+          → symbol_in interface (Routine.system_call name) ≡ some (Symbols.Runtime (call_named (codes name)))
+      is-symbol name = ap (λ id. some (Symbols.Runtime (Runtime.SystemCall id))) (backed.names_calls name)
 
-      -- With the operands that MIR has, or their first six.
-      does-system-call : (name : String) (operands values : List Value)
-          → (operands ≡ values) ⊎ (take 6 operands ≡ values)
-          → IsCalled build (setting_of build region) known (Routine.system_call name) values start
-          → Does build region known (Routine.system_call name) values start (Builtin.system_call name operands)
-      does-system-call name operands values same called =
-          if-served {interface = interface} build wanted names has_no_foreign names_calls name operands
-            λ served has call has_call.
-            does-call operands values
-              (which-call name served (ap (λ (calls : String → Option SystemCall). calls name) (sym backed.has_calls) ∙ has_call))
-              has same called
+      is-entry : (name : String)
+          → build.host.image.entry (Routine.system_call name) ≡ some (call_address linked name)
+      is-entry name = gives.entry (Routine.system_call name) (is-symbol name)
 
-      does : {o : Builtin} {routine : Routine} {arguments : List Value}
-          → IsRoutine o routine arguments
-          → IsCalled build (setting_of build region) known routine arguments start
-          → Does build region known routine arguments start o
-      does IsRoutine.maps = does_map gives regions region known start is_region there.map _
-      does IsRoutine.unmaps = does_unmap gives region known start is_region there.unmap _ _
-      -- macOS's code never asks for a remap.
-      does IsRoutine.remaps =
-          does_remap gives region known start is_region there.remap (λ never. absurd (false≢true never)) _ _ _
-      does IsRoutine.spawns = λ _. inr λ reached.
-          starts-no-thread {source = source_in build} names has_no_foreign (_, _, reached)
-      does IsRoutine.waits =
-          wait-does gives region known start is_region answers _ _ _ _ (gives.entry Routine.wait refl) there.wait
-      does (IsRoutine.wakes {count}) =
-          wake-does gives region known start is_region answers _ count (gives.entry Routine.wake refl) there.wake
-      does (IsRoutine.calls_system {name} {operands}) = does-system-call name operands operands (inl refl)
-      does (IsRoutine.calls_system_with_six {name} {operands}) =
-          does-system-call name operands (take 6 operands) (inr refl)
+      mod _ (region : Region) (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region) where
+        does-call : {name : String} {call : SystemCall} (operands values : List Value)
+            → IsNamed name call
+            → wants wanted name
+            → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+            → IsCalled build (setting_of build region) known (Routine.system_call name) values start
+            → DoesCall build region known (Routine.system_call name) values start name operands call
+        does-call operands values IsNamed.is_report has same called =
+            does_report gives region known start is_region (is-symbol "report") (there.report has) operands values
+              (same_six operands values same) called
+        does-call operands values IsNamed.is_exit has same called =
+            exit-does gives region known start is_region answers operands values same (is-entry "exit") (there.exit has)
+              called
+        does-call operands values (IsNamed.is_row {row} is_in) has same called =
+            let there_too = in-front (map (λ (it : ListRow). it.0) list_rows) is_in in
+            row-does gives region known start is_region answers row values there_too (is-entry row.name)
+              (there.calls row there_too has) (routines.calls row there_too has) called operands is_in same
+        does-call operands values (IsNamed.is_a_list which) has same called =
+            let row = (list_of which).0 in
+            let is_in = is-listed which in
+            list-does gives region known start is_region answers which operands values same (is-entry row.name)
+              (there.calls row is_in has) (routines.calls row is_in has) called
 
-    pub stubbed : Stubs build
-    stubbed = record {
-      are_not_run = gives.kernel.is_not_run;
-      do_overflow = λ registers is_at.
-          gives.kernel.overflows registers (cc only (is_at, gives.entry Routine.overflow refl));
-      do_panic = λ registers is_at.
-          let site = site_of build.host.image gives.has_code routines.panic in
-          gives.kernel.panics registers site.at.base
-            (record { at = site.at; has_code = gives.has_code; next = _; is = routines.panic.meets })
-            (cc only (is_at, gives.entry Routine.panic refl));
-      do_routines = λ region known _ _ _ start is_region. does region known start is_region;
-    }
+        -- With the operands that MIR has, or their first six.
+        does-system-call : (name : String) (operands values : List Value)
+            → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+            → IsCalled build (setting_of build region) known (Routine.system_call name) values start
+            → Does build region known (Routine.system_call name) values start (Builtin.system_call name operands)
+        does-system-call name operands values same called =
+            if-served {interface = interface} build wanted names has_no_foreign names_calls name operands
+              λ served has call has_call.
+              does-call operands values
+                (which-call name served
+                  (ap (λ (calls : String → Option SystemCall). calls name) (sym backed.has_calls) ∙ has_call))
+                has same called
+
+        does : {o : Builtin} {routine : Routine} {arguments : List Value}
+            → MaySpawn
+            → IsRoutine o routine arguments
+            → IsCalled build (setting_of build region) known routine arguments start
+            → Does build region known routine arguments start o
+        does _ IsRoutine.maps = does_map gives regions region known start is_region there.map _
+        does _ IsRoutine.unmaps = does_unmap gives region known start is_region there.unmap _ _
+        -- macOS's code never asks for a remap.
+        does _ IsRoutine.remaps =
+            does_remap gives region known start is_region there.remap (λ never. absurd (false≢true never)) _ _ _
+        does (MaySpawn.without isn't) IsRoutine.spawns = λ _. inr λ reached.
+            starts-no-thread {source = source_in build}
+              (subst (λ (spawns : Bool). CallOnly is_served spawns source.program.functions) isn't names) has_no_foreign
+              (_, _, reached)
+        does (MaySpawn.by_threads it) (IsRoutine.spawns {asked}) = λ called.
+            inl (does_spawn (Shared.supplied backs (table_page mapped) stack_limit room place it.kernel) regions it.threads
+              (starts-are backs (table_page mapped) stack_limit room place routines.is_small) it.code region known start
+              is_region _ _ _ asked called)
+        does _ IsRoutine.waits =
+            wait-does gives region known start is_region answers _ _ _ _ (gives.entry Routine.wait refl) there.wait
+        does _ (IsRoutine.wakes {count}) =
+            wake-does gives region known start is_region answers _ count (gives.entry Routine.wake refl) there.wake
+        does _ (IsRoutine.calls_system {name} {operands}) = does-system-call name operands operands (inl refl)
+        does _ (IsRoutine.calls_system_with_six {name} {operands}) =
+            does-system-call name operands (take 6 operands) (inr refl)
+
+      pub stubbed : MaySpawn → Stubs build
+      stubbed may_spawn = record {
+        are_not_run = gives.kernel.is_not_run;
+        do_overflow = λ registers is_at.
+            gives.kernel.overflows registers (cc only (is_at, gives.entry Routine.overflow refl));
+        do_panic = λ registers is_at.
+            let site = site_of build.host.image gives.has_code routines.panic in
+            gives.kernel.panics registers site.at.base
+              (record { at = site.at; has_code = gives.has_code; next = _; is = routines.panic.meets })
+              (cc only (is_at, gives.entry Routine.panic refl));
+        do_routines = λ region known _ _ _ start is_region. does region known start is_region may_spawn;
+      }
 
 -- **So nothing of `RoutinesDo` is open** for a program that asks only for what is served.
 pub routines-do : {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
@@ -199,4 +234,5 @@ routines-do it names has_no_foreign file _ _ _ starts loaded q copied _ place =
     let own = copied_program it starts loaded q copied in
     let backs = backed_there it starts loaded q copied in
     stubbed backs own.first.stack_limit.0 (room_first own) (routines_there it starts loaded q copied) (functions own backs)
-      (row-functions own backs) names has_no_foreign it.program.names_calls place
+      (row-functions own backs) names has_no_foreign it.program.names_calls
+      (alone-serves (linked_of (mapped_of own)) (pieces_there it starts loaded q copied)) place (MaySpawn.without refl)

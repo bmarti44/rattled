@@ -5,7 +5,7 @@
 -- **The start in the machine with threads,** from the copied arguments up to the call of `main`, or it gives up.
 --
 -- What fills the tables is a premise here, and so is what holds once they are there (`Holds`). Whatever macOS answers and
--- leaves on the claimed pages, the proof goes on: `Placed` has these answers.
+-- leaves on the claimed pages, the proof goes on: `Placed` has these answers. The kernel may start threads too.
 
 from Arm64.State use Registers
 from Prim use grind_qf, omega
@@ -22,12 +22,13 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     Above, Alu, Cmov, Cmp, Imm, Mem, Mov, MovAbs, NotEqual, R10, R12, R13, R14, R15, R8, R9, Rax, Rbx, Rcx, Rdi, Rdx, Reg,
     Rsi, Rsp, instruction-Register as Register
+from Rattle.macos_hosted.specs.Answers use AnswersPieces
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces, macos_host, service_of, size_of
 from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
 from Rattle.macos_join.specs.Lemmas.Launching use CallsMainBy, IgnoresBy, PicksSizeBy, RunsMainBy
 from Rattle.macos_join.specs.Lemmas.Placing use IsBlockOf, block-ends
 from Rattle.macos_join.specs.Lemmas.Routines use CallThere
-from Rattle.macos_join.specs.Lemmas.Serving use Knows, finds-service, has-resumed, macos_has_kernel
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, ends-in-overflow
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.runtime.specs.Inputs use RecordsBounds, bounds_symbol
 from Rattle.runtime.specs.Launch use GivesUp, RecordsSettings, max_stack
@@ -48,7 +49,7 @@ from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
-from RattleThreads.Kernel use claims_stack, reads_size, sets_up, stack_limit
+from RattleThreads.Kernel use Kernel, claims_stack, reads_size, sets_up, stack_limit
 from RattleThreads.Machine use Host, stack_above, with_bytes
 from RattleThreads.Start use AreFree, Prepares, asks_for_size, asks_for_stack, gives_up, has_prepared
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
@@ -358,9 +359,10 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
         HoldsImage image told
         × ((address : ℕ) → in_range (range settings 112) address ≡ false → told address ≡ ram address)
 
-    mod _ {abi : Abi arm64_program} (Then : Range → Cpu Registers → Type 0) where
+    mod _ {abi : Abi arm64_program} (kernel : Kernel (processor_of arm64_program abi))
+        (answers : AnswersPieces {abi = abi} pieces kernel) (Then : Range → Cpu Registers → Type 0) where
       abbrev host : Host (processor_of arm64_program abi)
-      host = macos_host pieces image loaded written limit room
+      host = record (macos_host pieces image loaded written limit room) { kernel = kernel }
 
       pages-are : stack_above host probe ≡ pages
       pages-are =
@@ -388,7 +390,7 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
 
       at-overflow : (given : Option Range) (pc : ℕ) (s : Core) → IsOverflow site pc → At arm64_program (Safe given) pc s
       at-overflow _ _ _ is_overflow registers shows =
-          gives_up ((macos_has_kernel {abi = abi} pieces can.knows).overflows registers (shows.is_at ∙ is_overflow))
+          gives_up (ends-in-overflow {abi = abi} can.knows answers registers (shows.is_at ∙ is_overflow))
 
       mod _ (Holds : Space → (ram : (address : ℕ) → ℕ) → Type 0)
           (fills : (placed : Placed) (from to : ℕ) (s : Core)
@@ -423,9 +425,9 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
             let is_pipe : eqb (rdi waiting % 2 ^ 32) 13 ≡ true = (eqb-eq-true_iff _ _).1 (omega in_rdi) in
             let serves : service_of (Piece.block Block.ignore) waiting ≡ some (sets_up (range 0 0)) = rw is_pipe refl in
             has_prepared (range 0 0) (λ _ never. absurd (grind_qf only never))
-              (finds-service {abi = abi} pieces can.knows waiting (Piece.block Block.ignore) found ∙ serves)
+              (answers.serves waiting (Piece.block Block.ignore) found ∙ serves)
               λ after resumes.
-                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (pos 0) (Piece.block Block.ignore) found
+                let resumed = answers.resumes waiting after (pos 0) (Piece.block Block.ignore) found
                       resumes in
                 let is_next : after.pc ≡ it.middle =
                   resumed.answers.0 ∙ ap (λ pc. pc + size_of (Piece.block Block.ignore)) shows.is_at ∙ sym ends_at in
@@ -544,10 +546,10 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
             let is_own : eqb (waiting.x 14 % 2 ^ 64) claim.probe ≡ true = (eqb-eq-true_iff _ _).1 in_r14 in
             let serves : service_of piece waiting ≡ some (claims_stack probe) =
               rw is_own (ap (λ probe. some (claims_stack probe)) can.is_claim.0) in
-            asks_for_stack probe (finds-service {abi = abi} pieces can.knows waiting piece found ∙ serves)
+            asks_for_stack probe (answers.serves waiting piece found ∙ serves)
               (grind_qf only can.has_room)
               (λ after resumes.
-                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (negsuc 13) piece found resumes in
+                let resumed = answers.resumes waiting after (negsuc 13) piece found resumes in
                 let cpu : Cpu Registers = record { registers = after; bytes = s.bytes } in
                 elim resumed.answers [
                   | inl refused ↦
@@ -562,7 +564,7 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
                   | inr granted ↦ absurd (grind_qf only granted.0)
                 ])
               λ on_stack after free resumes.
-                let resumed = has-resumed {abi = abi} pieces can.knows waiting after (negsuc 21) piece found resumes in
+                let resumed = answers.resumes waiting after (negsuc 21) piece found resumes in
                 elim resumed.answers [
                   | inl refused ↦ absurd (grind_qf only refused.0)
                   | inr granted ↦
@@ -598,9 +600,9 @@ mod _ (pieces : Pieces) (image : Image) (loaded written : (address : ℕ) → Bo
               rw (is_stack, is_place) (ap (λ place. some (reads_size stack_limit place)) in_rsi) in
             asks_for_size stack_limit settings
               (λ address inside. grind_qf only (inside, can.may_write.each address))
-              (finds-service {abi = abi} pieces can.knows waiting piece found ∙ serves)
+              (answers.serves waiting piece found ∙ serves)
               λ after resumes answered.
-                let resumed = has-resumed {abi = abi} pieces can.knows waiting after.registers (pos 0) piece found resumes in
+                let resumed = answers.resumes waiting after.registers (pos 0) piece found resumes in
                 let is_next : after.registers.pc ≡ it.middle =
                   resumed.answers.0 ∙ ap (λ pc. pc + size_of piece) shows.is_at ∙ sym ends_at in
                 let is_told : HasTold after.bytes =

@@ -33,6 +33,7 @@ pub mod Placing
 pub mod Sleeping
 pub mod Mapping
 pub mod Listing
+pub mod Spawning
 pub mod Reports
 pub mod Serving
 pub mod Knowing
@@ -51,6 +52,7 @@ pub mod First
 pub mod TooLong
 pub mod Segments
 pub mod Backed
+pub mod AtPlace
 pub mod Matched
 pub mod Bound
 pub mod Length
@@ -59,6 +61,5 @@ pub mod Following
 pub mod FirstMemory
 pub mod Running
 pub mod Preparing
-pub mod AtPlace
 pub mod Prepared
 pub mod Supplied

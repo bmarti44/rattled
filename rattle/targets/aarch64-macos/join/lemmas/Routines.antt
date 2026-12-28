@@ -34,6 +34,8 @@ from Rattle.macos_join.specs.Lemmas.Placing use
     HasFunctions, IsBlockOf, IsForPages, asked-block, calls-block, code_of
 from Rattle.macos_join.specs.Lemmas.Serving use Knows, Own
 from Rattle.macos_join.specs.Lemmas.Sleeping use WaitBy, WakeBy, gathers-wait, gathers-wake
+from Rattle.macos_join.specs.Lemmas.Spawning use
+    IsForThreads, SpawnBy, SpawnCalls, gathers-spawn, reads-spawn, thread_block
 from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions, exit-at, row-at, slot_for, slot_name
 from Rattle.macos_join.specs.Lemmas.TheMap use the_pieces
 from Rattle.object.specs.Code use little_endian
@@ -44,11 +46,12 @@ from Rattle.runtime.specs.Kernel use Calls, breakpoint
 from Rattle.runtime.specs.Launch use RunsProgram, StartCode
 from Rattle.runtime.specs.Object use call_named
 from Rattle.runtime.specs.Routines use
-    MapCode, MapCodeBy, RemapCode, RemapCodeBy, ReportCode, ReportCodeBy, UnmapCode, UnmapCodeBy
+    MapCode, MapCodeBy, RemapCode, RemapCodeBy, ReportCode, ReportCodeBy, SpawnCode, UnmapCode, UnmapCodeBy
 from Rattle.runtime.specs.Vdso use CallCode
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Range
+from RattleLemmas.Quantifiers use Contains as Lists
 from RattleLemmas.Text use codes
 from RattleMacos.Calls use Row, described_rows
 from std.Bool use Bool, false, false≢true, true
@@ -76,6 +79,8 @@ pub record HasRoutines (linked : Linked) (wanted : ℕ → Bool) (has_clock : Bo
   pub map : HasFragment linked (linked.address (Symbols.Runtime Runtime.MapPages)) (MapCode (pos reserve))
   pub unmap : HasFragment linked (linked.address (Symbols.Runtime Runtime.UnmapPages)) UnmapCode
   pub remap : HasFragment linked (linked.address (Symbols.Runtime Runtime.RemapPages)) RemapCode
+  -- Every program has this one, and only one with threads calls it.
+  pub spawn : HasFragment linked (linked.address (Symbols.Runtime Runtime.Spawn)) (SpawnCode (pos reserve))
   pub wait : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wait)) WaitCode
   pub wake : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wake)) WakeCode
   pub report : wants wanted "report" → HasFragment linked (call_address linked "report") ReportCode
@@ -92,7 +97,7 @@ abbrev pub CallThere : Pieces → (number : ℕ) → Fragment
 CallThere pieces number at from to = (it : Block) × IsBlockOf number it × BlockThere pieces it at from to
 
 -- What the shared proofs of the routines for pages ask of a call.
-owned : {pieces : Pieces} {at : Placement} (number : ℕ) (is_meant : IsForPages number) {from to : ℕ}
+pub owned : {pieces : Pieces} {at : Placement} (number : ℕ) (is_meant : IsForPages number) {from to : ℕ}
     → Calls number at from to
     → ((it : Block) → page_block is_meant ≡ some it → pieces from ≡ some (Piece.block it))
     → Own pieces number at from to
@@ -228,6 +233,18 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
           {tables = tables} {reserve = reserve} {Fills = Fills} the_program routines.is_small room);
   }
 
+  abbrev pub spawn_spot : Spot linked
+  spawn_spot = spot_of routines.spawn
+
+  abbrev pub spawn_calls : List (Found SpawnCalls IsForThreads (at_of spawn_spot))
+  spawn_calls = (gathers-spawn (pos reserve) (at_of spawn_spot) _ routines.spawn.to routines.spawn.meets).0
+
+  -- Its blocks. The two pieces of threads aren't among them.
+  abbrev spawn_part : List OnIt
+  spawn_part =
+      part has_code functions room the_claim reads-spawn (SpawnBy (pos reserve)) (gathers-spawn (pos reserve)) spawn_spot
+        routines.spawn.meets
+
   abbrev report_for : wants wanted "report" → List OnIt
   report_for has =
       part has_code functions room the_claim reads-pages ReportCodeBy gathers-report (spot_of (routines.report has))
@@ -270,7 +287,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
   abbrev pub entries : List OnIt
   entries =
       map_part ++ (unmap_part ++ (remap_part ++ (wait_part ++ (wake_part ++ (size_part ++ (main_part ++ (report_part
-      ++ (exit_part ++ (row_part ++ [ claim_entry ])))))))))
+      ++ (exit_part ++ (row_part ++ (spawn_part ++ [ claim_entry ]))))))))))
 
   abbrev pub program_pieces : Pieces
   program_pieces = the_pieces image bound slot_name room the_claim entries
@@ -300,8 +317,11 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
         (has-row rest (λ other more. into other (IsIn.there more)) row later has)
 
   -- What comes after each part.
+  abbrev after_spawn : List OnIt
+  after_spawn = [ claim_entry ]
+
   abbrev after_rows : List OnIt
-  after_rows = [ claim_entry ]
+  after_rows = spawn_part ++ after_spawn
 
   abbrev after_exit : List OnIt
   after_exit = row_part ++ after_rows
@@ -357,6 +377,9 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
   from-rows : Holds after_rows entries
   from-rows _ _ it = from-exit _ _ (behind row_part it)
 
+  from-spawn : Holds after_spawn entries
+  from-spawn _ _ it = from-rows _ _ (behind spawn_part it)
+
   -- ## What the map has
 
   block-there : {spot : Spot linked} (index : Block) (is_meant : Unit {0}) (a b : ℕ) → code_of index (at_of spot) a b
@@ -397,6 +420,10 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
     pub calls : (row : Row) → IsIn row described_rows → wants wanted row.name
         → program_pieces (call_address linked row.name) ≡ some (Piece.row row.symbol (form_of row))
     pub start : IsStartThere
+    -- What a program with threads takes of the spawn routine's calls.
+    pub spawn : (it : Found SpawnCalls IsForThreads (at_of spawn_spot)) → Lists spawn_calls it
+        → (block : Block) → thread_block it.is_meant ≡ some block
+        → program_pieces it.from ≡ some (Piece.block block)
 
   -- The routine is where it was, with other calls in it.
   moved : {base : ℕ} {Old New : Fragment} (has : HasFragment linked base Old) → New (at_of (spot_of has)) base has.to
@@ -408,7 +435,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
     size = calls-there has_code functions room the_claim reads-own (PicksSizeBy stack) (gathers-size stack) start_spot
         the_program.code.first (λ _ _ it. from-wake _ _ (in-front after_size it)) (CallThere program_pieces)
         (call-there {spot = start_spot});
-    claim = finds-it (from-rows _ _ (is-first claim_entry []));
+    claim = finds-it (from-spawn _ _ (is-first claim_entry []));
     runs_main = calls-there has_code functions room the_claim reads-own (RunsMainBy main (pos reserve) Fills)
         (gathers-main main (pos reserve) Fills) start_spot the_program.code.rest.rest.rest.first
         (λ _ _ it. from-size _ _ (in-front after_main it)) (CallThere program_pieces)
@@ -458,4 +485,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
     exit = exit-there;
     calls = λ row is_in has. finds-it (from-exit _ _ (in-front after_rows (has-row described_rows (λ _ inside. inside) row is_in has)));
     start = start-there;
+    spawn = λ it listed block is.
+        finds-it (from-rows _ _ (in-front after_spawn
+          (lists-call reads-spawn {at = at_of spawn_spot} has_code functions spawn_calls it block listed is)));
   }

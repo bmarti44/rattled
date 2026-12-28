@@ -25,7 +25,7 @@ from RattleMacos.Calls use Row, described_rows
 from native.Bool use ltb, ltb-eq-true_iff
 from native.List use get_or
 from std.Bool use and-eq-true_iff, true, ◌&&◌
-from std.List use List, [], all, map, ◌++◌, ◌∷◌
+from std.List use List, [], all, map, ◌∷◌
 from std.Option use Option, some
 from std.Path use ap, refl, ◌≡◌
 

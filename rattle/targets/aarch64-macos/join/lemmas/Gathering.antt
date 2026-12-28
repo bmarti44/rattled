@@ -10,9 +10,12 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.assembler.specs.Assembler use Fragment, Label, Placement, WithLabel, ◌▹◌
-from RattleLemmas.Proofs.Quantifiers use Contains-append_left, Contains-append_right, Contains-head
+from RattleLemmas.Proofs.Quantifiers use
+    Contains-append_left, Contains-append_right, Contains-cons, Contains-cons_cases, Contains-head
 from RattleLemmas.Quantifiers use Contains
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use subst
 
 -- A call where it lies.
 pub record Found {Index : Type 0} (Code : Index → Fragment) (Meant : Index → Type 0) (at : Placement) : Type 0 where
@@ -65,3 +68,41 @@ mod _ {Index : Type 0} {Code : Index → Fragment} {Meant : Index → Type 0} wh
   gathers-label inside at from to code =
       let (found, again) = inside code.label at from to code.code in
       (found, λ Own has. record { label = code.label; code = again Own has })
+
+-- ## Under other names
+
+-- A routine keeps its calls inside of another one that has calls of more kinds. `name` says what each is called there.
+mod _ {Index New : Type 0} {Code : New → Fragment} {Meant : Index → Type 0} {Later : New → Type 0} (name : Index → New)
+    (means : (index : Index) → Meant index → Later (name index)) where
+  abbrev Before : Placement → Type 0
+  Before at = Found (λ index. Code (name index)) Meant at
+
+  abbrev renamed : {at : Placement} → Before at → Found Code Later at
+  renamed it = record {
+    index = name it.index;
+    is_meant = means it.index it.is_meant;
+    from = it.from;
+    to = it.to;
+    code = it.code;
+  }
+
+  abbrev all_renamed : {at : Placement} → List (Before at) → List (Found Code Later at)
+  all_renamed [] = []
+  all_renamed (first ∷ rest) = renamed first ∷ all_renamed rest
+
+  has-renamed : {at : Placement} (found : List (Before at)) (it : Before at) → Contains found it
+      → Contains (all_renamed found) (renamed it)
+  has-renamed [] it (_, never, _) = absurd (omega never)
+  has-renamed (first ∷ rest) it listed = elim (Contains-cons_cases first rest it listed) [
+    | inl here ↦
+        subst (λ one. Contains (all_renamed (first ∷ rest)) (renamed one)) here
+          (Contains-head (renamed first) (all_renamed rest))
+    | inr there ↦ Contains-cons (renamed first) (all_renamed rest) (renamed it) (has-renamed rest it there)
+  ]
+
+  pub gathers-in : {R : Routine Index}
+      → Gathers (λ index. Code (name index)) Meant R → Gathers Code Later (λ Own. R (λ index. Own (name index)))
+  gathers-in inside at from to code =
+      let (found, again) = inside at from to code in
+      (all_renamed found, λ Own has.
+        again (λ index. Own (name index)) λ it listed. has (renamed it) (has-renamed found it listed))

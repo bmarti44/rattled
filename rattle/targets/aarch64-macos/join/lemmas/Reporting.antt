@@ -62,14 +62,14 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## Small things
 
-bound-is : (found : Option Reading) (make : Reading → Transfer) (it : Transfer)
+pub bound-is : (found : Option Reading) (make : Reading → Transfer) (it : Transfer)
     → bind found (λ r. some (make r)) ≡ some it
     → (r : Reading) × (found ≡ some r) × (make r ≡ it)
 bound-is (some r) _ _ is = (r, refl, some-injective _ _ is)
 bound-is none _ _ never = absurd (none-ne-some _ never)
 
 -- A report reads the message and nothing else, and it fills nothing. An empty message has the address 1.
-message-is : (f : ℕ → ℕ) (b : Bytes) (r : Reading) (lent : Bool)
+pub message-is : (f : ℕ → ℕ) (b : Bytes) (r : Reading) (lent : Bool)
     → may_lend (items 2 1) (f 1) (f 2 * 1) ≡ lent
     → read_all 1 report_row.kinds f b nothing_read ≡ some r
     → (r.reads ≡ [ range (f 1) (f 2 * 1) ]) × (r.fills ≡ []) × (f 2 * 1 ≡ 0 → f 1 ≡ 1)
@@ -83,6 +83,44 @@ message-is f b r true lent is =
        | inl more ↦ absurd (omega ((ltb-eq-true_iff _ _).0 more, empty))
        | inr one ↦ (eqb-eq-true_iff _ _).0 one
      ])
+
+-- What threads' machine sends for a report: the list first, which doesn't show.
+abbrev pub reported_at : (list : ℕ) → Reading → Transfer
+reported_at list r = record (transfer_with report_row r) { sent = range list 16 ∷ r.reads; unshown = 1 }
+
+-- **It asks for the same message.** `called` has the message's address and size, and `ram` is what the machine sees.
+pub report-request-same : (list : ℕ) (called : Registers) (r : Reading) (ram b : ℕ → ℕ)
+    → report_reading called b ≡ some r
+    → ((a : ℕ) → in_ranges r.reads a ≡ true → (ram a ≡ b a) × (a < 2 ^ 47))
+    → ((a : ℕ) → b a < 256)
+    → request_for (reported_at list r) (sent_from ram (reported_at list r)) ≡ request_of report_row r
+unfolding drop
+report-request-same list called r ram b reading same small =
+    let address = reg called 1 in
+    let size = reg called 2 * 1 in
+    let message = message-is (argument none called b) b r (may_lend (items 2 1) address size) refl reading in
+    let sends : SendsAll b [] r =
+          all-sends b [] 1 report_row.kinds (argument none called b) nothing_read r ([], refl, refl) reading in
+    let ends : address + size ≤ 2 ^ 64 = cond-split (ltb 0 size)
+          (λ some_byte.
+            let more = (ltb-eq-true_iff _ _).0 some_byte in
+            let last = address + size - 1 in
+            let there : in_ranges r.reads last ≡ true =
+                  subst (λ (parts : List Range). in_ranges parts last ≡ true) (sym message.0)
+                    (or-left _ _
+                      ((and-eq-true_iff _ _).1
+                        ((leb-eq-true_iff address last).1 (omega only more),
+                          (ltb-eq-true_iff last (address + size)).1 (omega only more)))) in
+            omega only ((same last there).1, more))
+          (λ empty.
+            let nothing : size ≡ 0 = omega only ((ltb-eq-false_iff _ _).0 empty) in
+            omega only (nothing, message.2 nothing)) in
+    let low : AreLow r.reads =
+          subst (λ (parts : List Range). all_of (λ part. leb (part.start + part.size) (2 ^ 64)) parts ≡ true)
+            (sym message.0) ((and-eq-true_iff _ _).1 ((leb-eq-true_iff (address + size) (2 ^ 64)).1 ends, refl)) in
+    let sent : sent_from ram (transfer_with report_row r) ≡ r.sent =
+          sent-same ram b r.reads (λ a inside. (same a inside).0) small low ∙ ap (sent_bytes b) sends.1 ∙ sym sends.2 in
+    λ i. record { name = report_row.name; arguments = r.arguments; sent = sent i }
 
 -- What threads' machine asks where its memory finds a call.
 pub found-is : (find : (ℕ → ℕ) → Option Transfer) (seen : ℕ → ℕ) (own : Transfer) → IsFound find seen own
@@ -223,7 +261,7 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
   finds_report bytes = report_transfer (rsi p.registers) bytes p.registers
 
   abbrev pub reported : Reading → Transfer
-  reported r = record (transfer_with report_row r) { sent = range (rsi p.registers) 16 ∷ r.reads; unshown = 1 }
+  reported = reported_at (rsi p.registers)
 
   seen-ram : seen ≡ now.memory.ram
   seen-ram = rw (it.drained 0) refl
@@ -321,18 +359,9 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
     -- ## The request
 
     request-is : request_for (reported r) (sent_from (seen_by now.memory 0) (reported r)) ≡ request_of report_row r
-    unfolding drop
     request-is =
-        let sends : SendsAll p.bytes [] r =
-              all-sends p.bytes [] 1 report_row.kinds (argument none called p.bytes) nothing_read r ([], refl, refl)
-                is_report.reading in
-        let low : AreLow r.reads =
-              subst (λ (parts : List Range). all_of (λ part. leb (part.start + part.size) (2 ^ 64)) parts ≡ true)
-                (sym message.0) ((and-eq-true_iff _ _).1 ((leb-eq-true_iff (address + size * 1) (2 ^ 64)).1 (omega is-low), refl)) in
-        let same : sent_from (seen_by now.memory 0) (transfer_with report_row r) ≡ r.sent =
-              sent-same (seen_by now.memory 0) p.bytes r.reads (λ a inside. seen-same a (known-read a inside)) it.holds_bytes low
-              ∙ ap (sent_bytes p.bytes) sends.1 ∙ sym sends.2 in
-        λ i. record { name = report_row.name; arguments = r.arguments; sent = same i }
+        report-request-same list called r (seen_by now.memory 0) p.bytes is_report.reading
+          (λ a inside. let known = known-read a inside in (seen-same a known, omega only (it.low a known))) it.holds_bytes
 
     -- Threads' machine has asked.
     abbrev pub asking : Middle (processor_of program_chip abi)

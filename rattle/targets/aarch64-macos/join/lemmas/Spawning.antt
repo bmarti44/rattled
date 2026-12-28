@@ -1,0 +1,105 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The calls in the routine that starts a thread.** It maps and unmaps regions as other routines do. Its request for a thread
+-- and the call that ends one are two pieces of their own, which only the kernel of a program with threads has.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, Label, Placement
+from Rattle.assembler.types use Rbx, Rdx, instruction-Register as Register
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Gathering use
+    Gathers, Routine, gathers-call, gathers-in, gathers-label, gathers-none, gathers-then, passing
+from Rattle.macos_join.specs.Lemmas.Listing use Reads, page-code, page_block
+from Rattle.macos_join.specs.Lemmas.Mapping use gathers-mmap, gathers-room, unmaps
+from Rattle.macos_join.specs.Lemmas.Placing use IsForPages, code_of
+from Rattle.runtime.specs.Kernel use Calls, StartsThread
+from Rattle.runtime.specs.Routines use
+    ClonesBy, EndsChildBy, FindsRegionBy, RunsChildBy, SpawnCodeBy, SplitsThreadsBy, UnmapsRegionBy
+from RattleIntegers.Integer use pos, ℤ
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ◌≡◌
+
+pub data SpawnCall : Type 0 where
+  by_number : ℕ → SpawnCall
+  for_thread : SpawnCall
+
+abbrev pub SpawnCalls : SpawnCall → Fragment
+SpawnCalls (SpawnCall.by_number number) = Calls number
+SpawnCalls SpawnCall.for_thread = StartsThread
+
+pub data IsForThreads : SpawnCall → Type 0 where
+  for_pages : {number : ℕ} → IsForPages number → IsForThreads (SpawnCall.by_number number)
+  ends_one : IsForThreads (SpawnCall.by_number 60)
+  starts_one : IsForThreads SpawnCall.for_thread
+
+abbrev pub thread_block : {call : SpawnCall} → IsForThreads call → Option Block
+thread_block (IsForThreads.for_pages asked) = page_block asked
+thread_block IsForThreads.ends_one = none
+thread_block IsForThreads.starts_one = none
+
+pub thread-code : {at : Placement} (call : SpawnCall) (is_meant : IsForThreads call) (it : Block)
+    → thread_block is_meant ≡ some it
+    → {from to : ℕ} → SpawnCalls call at from to
+    → code_of it at from to
+thread-code {at} _ (IsForThreads.for_pages {number} asked) it same code = page-code {at = at} number asked it same code
+thread-code _ IsForThreads.ends_one it never _ = absurd (none-ne-some it never)
+thread-code _ IsForThreads.starts_one it never _ = absurd (none-ne-some it never)
+
+abbrev pub reads-spawn : Reads SpawnCalls IsForThreads
+reads-spawn = record { block_of = λ _ is_meant. thread_block is_meant; as_block = thread-code }
+
+-- The routine, whatever its calls are.
+abbrev pub SpawnBy : (reserve : ℤ) → Routine SpawnCall
+SpawnBy reserve Own = SpawnCodeBy (λ number. Own (SpawnCall.by_number number)) (Own SpawnCall.for_thread) reserve
+
+in-spawn : {R : Routine ℕ} → Gathers Calls IsForPages R
+    → Gathers SpawnCalls IsForThreads (λ Own. R (λ number. Own (SpawnCall.by_number number)))
+in-spawn {R} inside =
+    gathers-in {Code = SpawnCalls} {Later = IsForThreads} SpawnCall.by_number (λ _ asked. IsForThreads.for_pages asked)
+      {R = R} inside
+
+-- ## Its parts
+
+gathers-region : (region : Register) → Gathers Calls IsForPages (λ Own. UnmapsRegionBy Own region)
+gathers-region region = passing (passing (passing (passing unmaps)))
+
+gathers-found : Gathers Calls IsForPages FindsRegionBy
+gathers-found = gathers-label λ fresh. gathers-label λ taken. gathers-label λ found.
+    passing (passing (passing (passing (passing (passing (passing (passing (passing (passing (passing
+    (gathers-then (gathers-mmap (pos 0x2_0022)) (gathers-none _))))))))))))
+
+ends : Gathers SpawnCalls IsForThreads (λ Own. Own (SpawnCall.by_number 60))
+ends = gathers-call (SpawnCall.by_number 60) IsForThreads.ends_one
+
+gathers-end : (reserve : ℤ)
+    → Gathers SpawnCalls IsForThreads (λ Own. EndsChildBy (λ number. Own (SpawnCall.by_number number)) reserve)
+gathers-end reserve = gathers-label λ not_left. gathers-label λ gone.
+    passing (passing (passing (passing (passing (passing (passing (passing
+    (gathers-then (in-spawn {R = λ Own. UnmapsRegionBy Own Rbx} (gathers-region Rbx)) (passing (passing ends))))))))))
+
+gathers-child : (reserve : ℤ)
+    → Gathers SpawnCalls IsForThreads (λ Own. RunsChildBy (λ number. Own (SpawnCall.by_number number)) reserve)
+gathers-child reserve = passing (passing (passing (passing (passing (passing (gathers-end reserve))))))
+
+gathers-split : (reserve : ℤ) (child clone_failed map_failed : Label)
+    → Gathers SpawnCalls IsForThreads
+        (λ Own. SplitsThreadsBy (λ number. Own (SpawnCall.by_number number)) reserve child clone_failed map_failed)
+gathers-split reserve child clone_failed map_failed =
+    passing (passing (passing (passing (passing
+    (gathers-then (in-spawn {R = λ Own. UnmapsRegionBy Own Rdx} (gathers-region Rdx)) (passing
+    (gathers-then (in-spawn (gathers-room reserve)) (passing (passing (passing (gathers-child reserve)))))))))))
+
+gathers-clone : (reserve : ℤ) (child clone_failed map_failed : Label)
+    → Gathers SpawnCalls IsForThreads
+        (λ Own. ClonesBy (λ number. Own (SpawnCall.by_number number)) (Own SpawnCall.for_thread) reserve child clone_failed
+          map_failed)
+gathers-clone reserve child clone_failed map_failed =
+    passing (passing (passing (passing (gathers-then (gathers-call SpawnCall.for_thread IsForThreads.starts_one)
+    (gathers-split reserve child clone_failed map_failed)))))
+
+pub gathers-spawn : (reserve : ℤ) → Gathers SpawnCalls IsForThreads (SpawnBy reserve)
+gathers-spawn reserve = gathers-label λ child. gathers-label λ clone_failed. gathers-label λ map_failed.
+    passing (passing (passing (passing (passing (passing (passing (passing (passing
+    (gathers-then (in-spawn gathers-found) (passing (passing
+    (gathers-clone reserve child clone_failed map_failed))))))))))))

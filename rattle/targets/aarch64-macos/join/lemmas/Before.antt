@@ -84,13 +84,13 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
   abbrev ram : (address : ℕ) → ℕ
   ram address = cond (in_range (range lists 16) address) 0 (p.bytes address)
 
-  ram-bytes : (address : ℕ) → ram address < 256
+  pub ram-bytes : (address : ℕ) → ram address < 256
   ram-bytes address = grind_qf only (starts.holds_bytes address)
 
-  below-stack : (address : ℕ) → address < stack_start p → ram address ≡ p.bytes address
+  pub below-stack : (address : ℕ) → address < stack_start p → ram address ≡ p.bytes address
   below-stack address below = grind_qf only below
 
-  stack-room : (stack_start p % 16384 ≡ 0) × (stack_start p + 65536 < 2 ^ 47)
+  pub stack-room : (stack_start p % 16384 ≡ 0) × (stack_start p + 65536 < 2 ^ 47)
   stack-room = omega only (starts.dyld_stack, starts.stack_deep)
 
   zero-word : (at : ℕ) → lists ≤ at → at + 8 ≤ lists + 16 → load 8 at ram ≡ 0
@@ -100,7 +100,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         let none_there : ram (at + k) ≡ 0 = grind_qf only (above, below, inside) in
         ap (λ (n : ℕ). n % 256) none_there)
 
-  no-strings : (at address : ℕ) → lists ≤ at → at + 8 ≤ lists + 16 → HasStrings ram at address []
+  pub no-strings : (at address : ℕ) → lists ≤ at → at + 8 ≤ lists + 16 → HasStrings ram at address []
   no-strings at address above below = record {
     words = elim [
       | zero ↦ λ _.
@@ -188,10 +188,10 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
   }
 
   mod _ (symbol_for : Routine → Option Symbol) where
-    abbrev start_image : Image
+    abbrev pub start_image : Image
     start_image = code_image start_mapped (table_page start_mapped) symbol_for
 
-    abbrev start_code : HasCode start_image (linked_of start_mapped)
+    abbrev pub start_code : HasCode start_image (linked_of start_mapped)
     start_code = code-image-has start_mapped (table_page start_mapped) symbol_for
 
     -- What the process may do where the image has a byte.
@@ -226,17 +226,17 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         let same : a ≡ wrap a = omega only low in
         (subst (λ (b : ℕ). can_execute p.pages b ≡ true) same (code-page loaded a inside).0, low)
 
-    off-stack : (a : ℕ) → stack_start p ≤ a → a < p.stack_top → start_image.bytes a ≡ none
+    pub off-stack : (a : ℕ) → stack_start p ≤ a → a < p.stack_top → start_image.bytes a ≡ none
     off-stack a above _ =
         none-if (start_image.bytes a) λ x found. omega only ((is-held a x found).3, above)
 
-    abbrev start_rights : Rights
+    abbrev pub start_rights : Rights
     start_rights = plain (start_readable p) (start_writable start_image p)
 
-    agrees-first : Agrees start_image start_rights p
+    pub agrees-first : Agrees start_image start_rights p
     agrees-first = start-agrees (opens starts) start_image holds-image runs-code keeps-image
 
-    reads-first : ReadsImage start_image start_rights
+    pub reads-first : ReadsImage start_image start_rights
     reads-first a x found =
         let held = is-held a x found in
         let same : a ≡ wrap a = omega only (held.3, stack-room) in
@@ -244,7 +244,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         rw (subst (λ (b : ℕ). can_read p.pages b ≡ true) same held.2, own,
           subst (λ (b : ℕ). p.system (b / page_bytes) ≡ false) same own) refl
 
-    start-functions : HasStartFunctions start_image p.bound (table_start loaded)
+    pub start-functions : HasStartFunctions start_image p.bound (table_start loaded)
     start-functions =
         has-start-functions p loaded.finds
           (λ a above below.
@@ -255,7 +255,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
 
     -- ## The run
 
-    is-fresh : IsFresh p
+    pub is-fresh : IsFresh p
     is-fresh =
         let (running, alive, trace, mapped, unmappings, refused, _) = starts.is_new in
         record {
@@ -271,23 +271,23 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
         (routines : (mapped : Mapped) → mapped.objects ≡ objects
           → HasRoutines (linked_of mapped) wanted has_clock main stack tables reserve Fills)
         (small : p.frame_room + 128 ≤ 32768) where
-      abbrev first_routines : HasRoutines start_linked wanted has_clock main stack tables reserve Fills
+      abbrev pub first_routines : HasRoutines start_linked wanted has_clock main stack tables reserve Fills
       first_routines = routines start_mapped refl
 
-      abbrev at : Placement
+      abbrev pub at : Placement
       at = at_of (spot_of first_routines.start)
 
       -- Where the code after the copy starts.
-      abbrev goes_on : ℕ
+      abbrev pub goes_on : ℕ
       goes_on = first_routines.start.meets.rest.middle
 
-      abbrev Rest : Fragment
+      abbrev pub Rest : Fragment
       Rest at from to = (RecordsBounds ▹ RunsProgram has_clock main stack tables (pos reserve) Fills) at from to × (from ≡ goes_on)
 
-      abbrev Copied : Process → Type 0
+      abbrev pub Copied : Process → Type 0
       Copied = HasStarted {image = start_image} {Along = IsFresh} p (opens starts) at start_code Rest
 
-      abbrev TooLong : Process → Type 0
+      abbrev pub TooLong : Process → Type 0
       TooLong = IsTooLong {image = start_image} {Along = IsFresh} p (opens starts) at start_code
 
       runs : ProcRuns IsFresh (λ q. Copied q ⊎ TooLong q) p
@@ -308,11 +308,11 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
 
       -- ## What comes after
 
-      abbrev final_routines : (q : Process) (copied : HasCopied launch.arguments launch.environment p q)
+      abbrev pub final_routines : (q : Process) (copied : HasCopied launch.arguments launch.environment p q)
           → HasRoutines (linked_of (mapped_of (with_copy q copied))) wanted has_clock main stack tables reserve Fills
       final_routines q copied = routines (mapped_of (with_copy q copied)) refl
 
-      at-the-same : (q : Process) (started : Copied q)
+      pub at-the-same : (q : Process) (started : Copied q)
           → q.registers.pc ≡ (final_routines q started.copied).start.meets.rest.middle
       at-the-same q started =
           let final = (final_routines q started.copied).start in
@@ -320,7 +320,7 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
           ∙ same-place {one = at_of (spot_of final)} {other = at} final.meets.first final.meets.rest.first
               first_routines.start.meets.first first_routines.start.meets.rest.first
 
-      too-long : (q : Process) → TooLong q → IsOverflowing q
+      pub too-long : (q : Process) → TooLong q → IsOverflowing q
       too-long q long =
           let word = overflow-word {image = start_image} start_code first_routines.overflow in
           record {
