@@ -23,6 +23,9 @@ import tempfile
 import threading
 import time
 
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    sys.exit("error: this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml")
+
 SECONDS = 20
 FILLED = str(2 * (64 << 20) // 256) + "\n"
 

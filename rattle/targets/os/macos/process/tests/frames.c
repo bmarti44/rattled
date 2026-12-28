@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it also calls what protects a page, what waits, what starts and ends a thread, and what
 // takes a list of buffers. Each call has to succeed or to fail as it is meant to, and none can reach past the bound, not even
-// to read.
+// to read. It compiles only on GitHub's Macs.
 //
 // How much stack each function of libSystem that a program may call uses below SP, and whether it keeps X19 to X29 and D8
 // to D15, and the floating-point mode, as `../src/Calls.antt` and `../src/Theorem.antt`'s `frame_room_bound` say. Each
 // call does real work: a file that exists, a socket that is connected, a directory with entries. It is a sample all the
 // same: the same function may take more in another case.
+#ifndef ON_GITHUBS_MACS
+#error "this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml"
+#endif
 #include <sched.h>
 #include <sys/random.h>
 #include <sys/resource.h>

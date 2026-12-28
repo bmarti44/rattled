@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: Linux writes the programs, and macOS runs them.
+# Changed by the Rattled project: Linux writes the programs, and macOS runs them, only on GitHub's Macs.
 
 """Has the crate write programs that call macOS's library, and has macOS itself run them.
 
     check.py write WRITER FOLDER    on Linux, with the program of BUILD.bazel and a clang
-    check.py run FOLDER             on macOS
+    check.py run FOLDER             on one of GitHub's Macs
 
 A small assembly program is laid out as the linker does it. Some have more code, constants, zeros or functions, since a
 file's parts move with those. One calls another library too, and one has as many functions as the table holds. In one the
@@ -24,6 +24,7 @@ protection on, by hand, and all of them did what they should (macOS 26.7.3, 2026
 """
 
 import hashlib
+import os
 import struct
 import subprocess
 import sys
@@ -252,6 +253,10 @@ def try_broken(folder):
 
 
 def run(name):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit(
+            "error: this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml"
+        )
     wrong = try_broken(Path(name).resolve())
     for i, case in enumerate(CASES):
         program = Path(name).resolve() / f"program{i}"
