@@ -8,13 +8,19 @@ defaults:
   run:
     shell: bash
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
+  antt:
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: See that two builds of AnTT never share a cache, also as libraries of one program
+        working-directory: antt
+        run: |
+          cargo build --locked -p antt-elab --example in_a_library
+          cargo test --locked -p antt-elab --test a_librarys_stamp_is_its_own
+          cargo test --locked -p antt --test antt_report -- --exact a_report_names_its_build_and_the_cache_files_carry_that_stamp
       - name: Test how it measures memory, swap and the disk
         working-directory: antt
         run: cargo test --locked -p antt-meter -p antt-process-sys --lib
