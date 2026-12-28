@@ -1,0 +1,152 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The program's own `exit`, from a thread among others:** from the routine's first word to `_exit`, and into it. `hosted` has
+-- the words, and what each does with one thread. The process ends there, so nothing comes back.
+
+from Arm64.State use Registers, reg
+from Arm64Threads.Process use Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, running_with
+from MacosThreads.Process use Doing, Next, Process, Step, Thread, argument, doing_of, registers_of, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.macos_hosted.specs.Lemmas.Calling use return_size, wait-words
+from Rattle.macos_hosted.specs.Lemmas.Exit use MayReachExit, before_exit, exit-leads, exit-status
+from Rattle.macos_hosted.specs.Lemmas.Routine use row_sp
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, agrees-anywhere
+from Rattle.macos_hosted.specs.Lemmas.Table use AtFunction, after-call
+from Rattle.macos_hosted.specs.Services use rdi
+from Rattle.macos_thread_calls.specs.Lemmas.Around use reaches-function, then-path
+from Rattle.macos_thread_calls.specs.Lemmas.ByRow use Restores, saved-asks, saved-frame
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function, can-enter, enters
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use at-function
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use IsSettled, follows-still, still-doing, still-settled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path, Stays
+from RattleFunction.Processor use Image, plain
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, true
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The thread is at `_exit`, with the low byte of `rdi`, or the function works for it. `p` is the process at the first word.
+pub record IsAtExit (image : Image) (readable writable : ℕ → Bool) (p : One.Process) (id : ThreadId) (doing : Doing)
+    (q : Process) : Type 0 where
+  pub copy : One.Process
+  pub agrees : Agrees image (plain readable writable) copy
+  pub same : copy ≡ running_with p copy.registers copy.bytes
+  pub is_bound : copy.bound copy.registers.pc ≡ some (Callee.own Own.exit)
+  pub status : reg copy.registers 0 % 2 ^ 32 ≡ rdi p.registers % 256
+  pub stack : copy.registers.sp ≡ row_sp p.registers
+  pub returns : copy.registers.x 30 ≡ p.registers.pc + 76 + return_size
+  pub follows : Follows readable copy q id
+  pub is_doing : doing_of q id ≡ doing
+  pub settled : IsSettled q id
+
+-- Whatever others do, the thread is still there.
+pub still-at-exit : {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {id : ThreadId} {doing : Doing}
+    {q now : Process}
+    → Stays readable id q now
+    → IsAtExit image readable writable p id doing q
+    → IsAtExit image readable writable p id doing now
+still-at-exit stays here = record {
+  copy = here.copy;
+  agrees = here.agrees;
+  same = here.same;
+  is_bound = here.is_bound;
+  status = here.status;
+  stack = here.stack;
+  returns = here.returns;
+  follows = follows-still stays here.follows;
+  is_doing = still-doing stays here.is_doing;
+  settled = still-settled true stays here.settled;
+}
+
+-- **From the routine's first word.**
+pub exit-reaches : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) {p : One.Process} {q : Process}
+    {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → MayReachExit image readable writable table slot function p
+    → Follows readable p q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable writable id (IsAtExit image readable writable p id Doing.running) q
+exit-reaches {writable = writable} table slot function {p = p} ordered may follows running =
+    then-path
+      (reaches-function {writable = writable} ordered may.bound (wait-words slot may.words.calls)
+        (exit-leads table slot function p may) follows running)
+      λ r there.
+        let copy : One.Process = at_function there.copy in
+        let called : AtFunction function (p.registers.pc + 76 + return_size) (before_exit p) p copy =
+              after-call {q = copy} there.before (at-function ordered there.copy) refl in
+        Path.arrives (record {
+          copy = copy;
+          agrees = agrees-anywhere there.agrees copy.registers;
+          same = called.same;
+          is_bound = ap copy.bound called.is_at ∙ ap (λ (it : One.Process). it.bound function) called.same ∙ may.bound;
+          status = exit-status {p = p} {q = copy} called;
+          stack = called.stack;
+          returns = called.returns;
+          follows = there.follows;
+          is_doing = there.is_running;
+          settled = there.settled;
+        })
+
+-- The status as the thread itself has it.
+pub exit-gives : {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} {doing : Doing}
+    → IsAtExit image readable writable p id doing q
+    → argument q id 0 % 2 ^ 32 ≡ rdi p.registers % 256
+exit-gives here = ap (λ (s : Registers). reg s 0 % 2 ^ 32) here.follows.registers ∙ here.status
+
+-- **The next step goes into `_exit`.**
+pub exit-enters : {image : Image} {readable writable : ℕ → Bool} {table slot function : ℕ} {p : One.Process} {q : Process}
+    {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → MayReachExit image readable writable table slot function p
+    → Restores readable p
+    → IsAtExit image readable writable p id Doing.running q
+    → IsLeftAlone image readable writable q id
+    → Next q id (with_doing q id (Doing.serving Own.exit))
+      × ((r : Process) → Step q (Mover.by_thread id) r
+          → (r ≡ with_doing q id (Doing.serving Own.exit))
+            × IsAtExit image readable writable p id (Doing.serving Own.exit) r)
+exit-enters {image} {readable} {writable} {slot = slot} {p = p} {q} {id} ordered may restores here alone =
+    let same_sp : (registers_of q id).sp ≡ row_sp p.registers =
+          ap (λ (s : Registers). s.sp) here.follows.registers ∙ here.stack in
+    let asks =
+          saved-asks {p = p} may.enters restores same_sp here.is_doing alone slot (p.registers.pc + 76) ordered may.words.calls
+            (omega may.enters.aligned) may.low
+            (ap (λ (s : Registers). s.x 30) here.follows.registers ∙ here.returns)
+            (ap (λ (s : Registers). q.bound s.pc) here.follows.registers
+              ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
+              ∙ here.is_bound)
+            here.settled.landed in
+    let apart = (saved-frame {p = p} may.enters restores same_sp here.is_doing alone).1 in
+    let its = its-own q.threads id (record (q.threads id) { doing = Doing.serving Own.exit }) in
+    let there : IsAtExit image readable writable p id (Doing.serving Own.exit) (with_doing q id (Doing.serving Own.exit)) =
+          record {
+            copy = here.copy;
+            agrees = here.agrees;
+            same = here.same;
+            is_bound = here.is_bound;
+            status = here.status;
+            stack = here.stack;
+            returns = here.returns;
+            follows = record {
+              registers = ap (λ (thread : Thread). thread.registers) its ∙ here.follows.registers;
+              shows = here.follows.shows;
+              are_bytes = here.follows.are_bytes;
+              errno_at = ap (λ (thread : Thread). thread.errno_at) its ∙ here.follows.errno_at;
+              frame_room = here.follows.frame_room;
+              bound = here.follows.bound;
+              is_alive = here.follows.is_alive;
+            };
+            is_doing = ap (λ (thread : Thread). thread.doing) its;
+            settled = record {
+              landed = here.settled.landed;
+              quiet = ap (λ (thread : Thread). thread.kernel_read) its ∙ here.settled.quiet;
+            };
+          } in
+    (can-enter Own.exit asks here.is_doing refl apart, λ r step.
+      let is = enters Own.exit asks here.is_doing refl apart step in
+      (is, subst (IsAtExit image readable writable p id (Doing.serving Own.exit)) (sym is) there))
