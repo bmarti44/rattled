@@ -15,8 +15,10 @@ from Rattle.runtime.specs.Calls use RoutineCode, answered, is_answered
 from Rattle.runtime.specs.Kernel use Calls, CallsNamed
 from Rattle.runtime.specs.Vdso use CallCode
 from RattleLemmas.Text use codes
+from RattleLinux.Proofs use vectored_row
+from RattleLinux.Vectored use at_cursor
 from native.List use get_elem?
-from std.Bool use Bool, false≢true, true
+from std.Bool use Bool, false, false≢true, true
 from std.List use map
 from std.Logic use inl, inr
 from std.Option use some
@@ -33,6 +35,11 @@ each-has-one = refl
 
 pub row-is-answered : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → is_answered (codes r.name) ≡ true
 row-is-answered = at-each has_answer (λ _. true) rows each-has-one
+
+pub list-is-answered : (fills : Bool) → is_answered (codes (vectored_row (fills, at_cursor)).name) ≡ true
+unfolding answered
+list-is-answered true = refl
+list-is-answered false = refl
 
 pub exit-is-answered : is_answered (codes "exit_group") ≡ true
 unfolding answered

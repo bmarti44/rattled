@@ -7,10 +7,10 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of, load, wrap
 from Arm64.State use reg
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use Row
 from LinuxProcess.Process use
     All, AreFree, AreItsPages, AsksForPages, AsksToGrow, CanLend, IsAtWord, IsRequest, MayAccess, Next, Own, Pages,
-    Probes, Process, Readable, Rights, SIGPIPE, StaysBelowEnd, Writable, are_map_flags, call_in, call_word, first_page,
+    Probes, Process, Readable, Rights, SIGPIPE, StaysBelowEnd, Writable, are_map_flags, call_of, call_word, first_page,
     first_probed, has_right, in_pages, is_sure, overflow_word, page_bytes, page_count, pages_for, panic_word,
     report_kinds, text_at
 from MacosProcess.Calls use Reading, nothing_read, read_all
@@ -401,7 +401,7 @@ mod _ (p : Process) where
   RunsOne = IsAtWord p word_here × ((i : Instr) × (decode word_here ≡ some i) × Runs i)
 
   abbrev pub found_row : Option (Row × Reading)
-  found_row = call_in rows number_here p.registers p.bytes
+  found_row = call_of number_here p.registers p.bytes
 
   abbrev AsksWorld : Type 0
   AsksWorld = IsAtWord p call_word × ((it : Row × Reading) × (found_row ≡ some it) × CanLend p it.1)
@@ -463,7 +463,7 @@ mod _ (p : Process) where
   next-goes (Next.overflows at) = inr (inr (inl at))
   next-goes (Next.asks _ row it asks found lends) =
       let here : found_row ≡ some (row, it) =
-          subst⁻¹ (λ number. call_in rows number p.registers p.bytes ≡ some (row, it)) asks.1 found in
+          subst⁻¹ (λ number. call_of number p.registers p.bytes ≡ some (row, it)) asks.1 found in
       inr (inr (inr (inl (asks.0, ((row, it), here, lends)))))
   next-goes (Next.asks_for_itself _ _ {after} asks own _) =
       inr (inr (inr (inr (inl (asks.0, subst⁻¹ OwnStep asks.1 (after, own))))))

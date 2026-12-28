@@ -13,22 +13,26 @@ from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_join.specs.Pieces use RequestsHaveRows
 from Rattle.linux_kernel.specs.Kernel use Piece, call, service_of, trap
-from Rattle.linux_kernel.specs.Services use find_report
+from Rattle.linux_kernel.specs.Lemmas.Lists use which-list
+from Rattle.linux_kernel.specs.Services use argument, find_report
 from Rattle.linux_kernel.specs.Transfers use
-    allows, asks_in, choose, entry_of, has_its_numbers, is_for, shown_by
+    allows, asks_in, choose, entry_of, has_its_numbers, is_for, list_for, shown_by, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, both, only-some, which
+from RattleBufferLists.Listed use find_vectored, is_valid_list
 from RattleDenotation.Platform use SystemCall
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Range
 from RattleLanguage.Options use all, any, only_if
+from RattleLinux.Proofs use Vectored, call_table
 from RattleLinux.SystemCalls use Entry, kinds_named, linux_calls, meaning, report, same_name
+from RattleLinux.Vectored use Position, at_cursor, vectored
 from RattleThreads.Kernel use Service, Transfer, advises, discards, finds_transfer, request_for, sent_from, waits, wakes
 from native.List use drop
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use refl, subst, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, ◌≡◌
 
 abbrev HasRow : Bytes → Transfer → Type 0
 HasRow bytes it =
@@ -119,6 +123,50 @@ in-rows (r ∷ rest) wanted s bytes it others is =
       ])
       (λ other. in-rows rest wanted s bytes it more (rw other at is))
 
+-- ## A call with a list of buffers
+
+reads-by-list : linux_calls "readv" ≡ some (vectored true at_cursor)
+unfolding call_table
+reads-by-list = refl
+
+writes-by-list : linux_calls "writev" ≡ some (vectored false at_cursor)
+unfolding call_table
+writes-by-list = refl
+
+-- MIR's rule for such a call is on its operands alone, so it takes whatever is sent.
+by-its-name : (fills : Bool) (position : Position) (name : String) (bytes : Bytes) (it : Transfer)
+    → linux_calls name ≡ some (vectored fills position)
+    → name ≡ it.name
+    → HasRow bytes it
+by-its-name fills position name bytes it is same = (vectored fills position, subst (λ own. linux_calls own ≡ _) same is, refl)
+
+in-list : (call : Vectored) (wanted : ℕ) (word : ℕ → ℕ) (bytes : Bytes) (it : Transfer)
+    → list_for wanted ≡ some call
+    → find_vectored call word bytes ≡ some it
+    → HasRow bytes it
+in-list _ wanted word bytes it is = elim (which-list wanted is) [
+  | inl (_, reads) ↦ subst⁻¹ (λ own. find_vectored own word bytes ≡ some it → HasRow bytes it) reads λ found.
+      by-its-name true at_cursor "readv" bytes it reads-by-list
+        (ap (λ (x : Transfer). x.name) (only-some (is_valid_list true word bytes) found).1)
+  | inr (_, writes) ↦ subst⁻¹ (λ own. find_vectored own word bytes ≡ some it → HasRow bytes it) writes λ found.
+      by-its-name false at_cursor "writev" bytes it writes-by-list
+        (ap (λ (x : Transfer). x.name) (only-some (is_valid_list false word bytes) found).1)
+]
+
+in-either : (wanted : ℕ) (s : Registers) (bytes : Bytes) (it : Transfer)
+    → transfer_asked wanted s bytes ≡ some it
+    → HasRow bytes it
+in-either wanted s bytes it = go (list_for wanted) refl
+  where
+    go : (call : Option Vectored) → list_for wanted ≡ call
+        → elim call as (λ _. Option Transfer) [
+            | some own ↦ find_vectored own (argument s) bytes
+            | none ↦ asks_in rows wanted s bytes
+          ] ≡ some it
+        → HasRow bytes it
+    go (some own) is found = in-list own wanted (argument s) bytes it is found
+    go none _ found = in-rows rows wanted s bytes it rows-are-others found
+
 -- ## A piece
 
 abbrev finds_in : Service → Bytes → Option Transfer
@@ -161,7 +209,7 @@ own-finds (IsOwn.is_exit is) = subst HasRows (some-injective _ _ is) finds-none
 asked-finds : {s : Registers} {service : Service} {number : ℕ} → IsAsked s service number → HasRows service
 asked-finds (IsAsked.is_report is) = subst HasRows (only-some _ is).1 (report-has-row _)
 asked-finds {s} (IsAsked.is_row {number} _ same) =
-    subst HasRows same λ bytes it is. in-rows rows number s bytes it rows-are-others is
+    subst HasRows same λ bytes it is. in-either number s bytes it is
 
 piece-finds : (image : Image) (piece : Piece) (s : Registers) {service : Service} → service_of image piece s ≡ some service
     → HasRows service

@@ -1,0 +1,235 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A list of buffers at a call's `svc`:** the model of a process reads the same buffers in memory as MIR's reading of the
+-- program does. The model goes on from 0 after 2^64 and takes each byte modulo 256, which changes nothing in memory that the
+-- program may have.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+use MacosProcess.Calls as Model
+from MacosProcess.Calls use Reading, bytes_at, list_reading, may_be_listed, options_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_operands.specs.Lemmas.Matching use bytes-seen, in_first, in_second
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from RattleBufferLists.Listed use Extras, is_valid_list, listed, loaded_by, transfer_over, word_from
+from RattleLanguage.Bytes use Range, in_range, range
+use RattleLanguage.Options as Options
+from RattleLemmas.Digits use of_digits
+from RattleLinux.Vectored use Position, options_in
+from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, sent_from
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use drop, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, append-nil, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Small things
+
+same-all : (test : Range → Bool) (list : List Range) → all list test ≡ Options.all test list
+unfolding all
+same-all _ [] = refl
+same-all test (first ∷ rest) = ap (test first &&◌) (same-all test rest)
+
+-- What is behind the first ones.
+behind : {A : Type 0} (f : Range → A) (first rest : List Range) → drop (length first) (map f (first ++ rest)) ≡ map f rest
+behind _ [] _ = refl
+behind f (_ ∷ first) rest = behind f first rest
+
+no-list : (count : ℕ) → eqb (16 * count) 0 ≡ eqb count 0
+no-list zero = refl
+no-list (suc count) =
+    (eqb-eq-false_iff (16 * suc count) 0).1 (λ is. omega is) ∙ sym ((eqb-eq-false_iff (suc count) 0).1 (λ is. omega is))
+
+-- ## The list
+
+mod _ (bytes : Bytes) where
+  abbrev pub IsPlainIn : (start size : ℕ) → Type 0
+  IsPlainIn start size =
+      (address : ℕ) → start ≤ address → address < start + size
+      → (bytes address % 256 ≡ bytes address) × (address < 2 ^ 64)
+
+  abbrev pub ArePlain : List Range → Type 0
+  ArePlain parts =
+      (address : ℕ) → in_ranges parts address ≡ true → (bytes address % 256 ≡ bytes address) × (address < 2 ^ 64)
+
+  loads : (size start : ℕ) → IsPlainIn start size → load size start bytes ≡ of_digits 256 (bytes_in bytes start size)
+  unfolding load
+  loads zero _ _ = refl
+  loads (suc size) start plain =
+      let next : start + 1 ≡ suc start = omega in
+      ap₂ (λ (low high : ℕ). low + 256 * high) (plain start omega omega).0
+        (loads size (start + 1) (λ address above below. plain address (omega above) (omega below))
+          ∙ ap (λ at. of_digits 256 (bytes_in bytes at size)) next)
+
+  is-word : (start : ℕ) → IsPlainIn start 8 → load 8 start bytes ≡ word_from bytes start
+  unfolding word_from
+  is-word start plain = loads 8 start plain
+
+  -- Where the next one starts, the model's address may have gone past the end, if there is no next one.
+  from-wrapped : (count start : ℕ) → IsPlainIn start (16 * count)
+      → Model.listed count (wrap start) bytes ≡ listed bytes count start
+  from-wrapped zero _ _ = refl
+  from-wrapped (suc count) start plain =
+      let here : wrap start ≡ start = omega ((plain start omega omega).1) in
+      let next : wrap (start + 8) ≡ start + 8 = omega ((plain (start + 8) omega omega).1) in
+      let address : load 8 start bytes ≡ word_from bytes start =
+        is-word start λ a above below. plain a (omega above) (omega below) in
+      let size : load 8 (wrap (start + 8)) bytes ≡ word_from bytes (start + 8) =
+        ap (λ at. load 8 at bytes) next
+        ∙ is-word (start + 8) (λ a above below. plain a (omega above) (omega below)) in
+      let others : Model.listed count (wrap (start + 16)) bytes ≡ listed bytes count (start + 16) =
+        from-wrapped count (start + 16) λ a above below. plain a (omega above) (omega below) in
+      ap (λ at. Model.listed (suc count) at bytes) here
+      ∙ ap₂ (λ (first : Range) (rest : List Range). first ∷ rest) (ap₂ (λ (a b : ℕ). range a b) address size) others
+
+  lists-agree : (count start : ℕ) → IsPlainIn start (16 * count)
+      → Model.listed count start bytes ≡ listed bytes count start
+  lists-agree zero _ _ = refl
+  lists-agree (suc count) start plain =
+      let here : wrap start ≡ start = omega ((plain start omega omega).1) in
+      ap (λ at. Model.listed (suc count) at bytes) (sym here) ∙ from-wrapped (suc count) start plain
+
+  -- ## The buffers
+
+  part-plain : (part : Range) (rest : List Range) → ArePlain (part ∷ rest) → IsPlainIn part.start part.size
+  part-plain part rest plain address above below =
+      let inside : in_range part address ≡ true =
+        (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below) in
+      plain address (in_first [ part ] rest address (ap (◌|| false) inside))
+
+  are-sent : (parts : List Range) → ArePlain parts
+      → map (λ (it : Range). bytes_at it.size it.start bytes) parts
+        ≡ map (λ (it : Range). bytes_in bytes it.start it.size) parts
+  are-sent [] _ = refl
+  are-sent (part ∷ rest) plain =
+      ap₂ (λ (first : List ℕ) (others : List (List ℕ)). first ∷ others)
+        (bytes-seen 0 (λ _. 0) (λ _. 0) (λ _ _. refl) bytes bytes part.size part.start (part-plain part rest plain))
+        (are-sent rest λ address inside. plain address (in_second [ part ] rest address inside))
+
+-- ## The call
+
+-- Its transfer, if it has nothing but the list and its options.
+abbrev pub only_a_list : (name : String) (options : List ℕ) → Extras
+only_a_list name options =
+    record { name = name; options = options; hidden = 0; header = []; sent = []; filled = [] }
+
+abbrev pub over_list : (fills : Bool) (name : String) (options : List ℕ) (word : ℕ → ℕ) → Bytes → Transfer
+over_list fills name options word bytes =
+    transfer_over fills (only_a_list name options) word (listed bytes (word 2) (word 1))
+
+-- What the model reads is what the transfer says.
+pub record ReadsAs (filling : Bool) (position : Position) (now : Registers) (bytes : Bytes) (it : Transfer) : Type 0 where
+  pub read : Reading
+  pub is_read : list_reading filling position now bytes ≡ some read
+  pub arguments : read.arguments ≡ it.arguments
+  pub sent : read.sent ≡ drop it.unshown (sent_from bytes it)
+  pub reads : read.reads ≡ it.sent
+  pub fills : read.fills ≡ it.filled
+
+mod _ (fills : Bool) (position : Position) (name : String) (options : List ℕ) (word : ℕ → ℕ) (now : Registers)
+    (bytes : Bytes) where
+  abbrev the_list : Range
+  the_list = range (word 1) (16 * word 2)
+
+  abbrev buffers : List Range
+  buffers = listed bytes (word 2) (word 1)
+
+  abbrev it : Transfer
+  it = over_list fills name options word bytes
+
+  abbrev loaded : List Range
+  loaded = loaded_by (only_a_list name options) word
+
+  -- `list_reading`, by the four things that it takes from the registers and by the buffers that it finds.
+  abbrev reading_with : (descriptor address count : ℕ) → Option (List ℕ) → (found : List Range) → Option Reading
+  reading_with descriptor address count own_options found =
+      elim own_options as (λ _. Option Reading) [
+        | some options ↦
+            cond (leb count 1024 && all found (may_be_listed fills (range address (16 * count)))) (some (record {
+              arguments = descriptor % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) found;
+              sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) found);
+              reads = cond (eqb count 0) [] [ range address (16 * count) ] ++ cond fills [] found;
+              fills = cond fills found [];
+            })) none
+        | none ↦ none
+      ]
+
+  -- With MIR's bytes.
+  abbrev the_reading : Reading
+  the_reading = record {
+    arguments = word 0 % 2 ^ 32 ∷ word 2 ∷ options ++ map (λ (it : Range). it.size) buffers;
+    sent = cond fills [] (map (λ (it : Range). bytes_in bytes it.start it.size) buffers);
+    reads = cond (eqb (word 2) 0) [] [ the_list ] ++ cond fills [] buffers;
+    fills = cond fills buffers [];
+  }
+
+  list-plain : ArePlain bytes it.sent → IsPlainIn bytes (word 1) (16 * word 2)
+  list-plain plain address above below =
+      cond-split (eqb (16 * word 2) 0)
+        (λ is. absurd (omega ((eqb-eq-true_iff _ _).0 is, above, below)))
+        (λ isn't. plain address (in_first loaded (cond fills [] buffers ++ []) address (
+          rw (isn't, (leb-eq-true_iff (word 1) address).1 above, (ltb-eq-true_iff address (word 1 + 16 * word 2)).1 below)
+            refl)))
+
+  sent-plain : ArePlain bytes it.sent → ArePlain bytes (cond fills [] buffers)
+  sent-plain plain address inside =
+      plain address (in_second loaded (cond fills [] buffers ++ []) address (
+        ap (λ parts. in_ranges parts address) (append-nil (cond fills [] buffers)) ∙ inside))
+
+  same-sent : ArePlain bytes (cond fills [] buffers)
+      → cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers)
+        ≡ cond fills [] (map (λ (it : Range). bytes_in bytes it.start it.size) buffers)
+  same-sent = by-case fills
+    where
+      by-case : (fills : Bool) → ArePlain bytes (cond fills [] buffers)
+          → cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers)
+            ≡ cond fills [] (map (λ (it : Range). bytes_in bytes it.start it.size) buffers)
+      by-case true _ = refl
+      by-case false plain = are-sent bytes buffers plain
+
+  -- The same words in the registers, options that MIR allows, and a list that keeps its rules.
+  pub reads-list :
+      ((index : ℕ) → index < 3 → reg now index ≡ word index)
+      → options_in fills position (options_of position now) ≡ some options
+      → is_valid_list fills word bytes ≡ true
+      → ArePlain bytes it.sent
+      → ReadsAs fills position now bytes it
+  reads-list same are_options valid plain =
+      let agree : Model.listed (word 2) (word 1) bytes ≡ buffers =
+        lists-agree bytes (word 2) (word 1) (list-plain plain) in
+      let test : leb (word 2) 1024 && all buffers (may_be_listed fills the_list) ≡ true =
+        ap (leb (word 2) 1024 &&◌) (same-all (may_be_listed fills the_list) buffers) ∙ valid in
+      let in_words :
+          list_reading fills position now bytes
+          ≡ reading_with (word 0) (word 1) (word 2) (some options) (Model.listed (word 2) (word 1) bytes) =
+        λ i. reading_with (same 0 omega i) (same 1 omega i) (same 2 omega i) (are_options i)
+          (Model.listed (same 2 omega i) (same 1 omega i) bytes) in
+      record {
+        read = the_reading;
+        is_read =
+            in_words
+            ∙ ap (reading_with (word 0) (word 1) (word 2) (some options)) agree
+            ∙ ap (λ passes. cond passes (some (record the_reading {
+                sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers);
+              })) none) test
+            ∙ ap (λ sent. some (record the_reading { sent = sent })) (same-sent (sent-plain plain));
+        arguments = refl;
+        sent =
+            sym (behind (λ (part : Range). bytes_in bytes part.start part.size) loaded (cond fills [] buffers ++ [])
+              ∙ ap (map (λ (part : Range). bytes_in bytes part.start part.size)) (append-nil (cond fills [] buffers))
+              ∙ either-sent fills);
+        reads =
+            ap₂ (λ (first rest : List Range). first ++ rest)
+              (ap (λ none_there. cond none_there [] [ the_list ]) (sym (no-list (word 2))))
+              (sym (append-nil (cond fills [] buffers)));
+        fills = ap (λ filled. cond fills filled []) (sym (append-nil buffers));
+      }
+    where
+      either-sent : (fills : Bool)
+          → map (λ (part : Range). bytes_in bytes part.start part.size) (cond fills [] buffers)
+            ≡ cond fills [] (map (λ (part : Range). bytes_in bytes part.start part.size) buffers)
+      either-sent true = refl
+      either-sent false = refl

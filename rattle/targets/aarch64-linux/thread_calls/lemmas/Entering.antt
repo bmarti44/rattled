@@ -5,7 +5,7 @@
 
 from Arm64.Decode use Instr
 use LinuxProcess.Process as One
-from LinuxProcess.Process use IsRequest, Own, call_in
+from LinuxProcess.Process use IsRequest, Own, call_of
 from LinuxThreads.Process use
     AreApart, Asks, CanRun, Doing, Fate, Mover, Next, Process, Step, doing_of, fills_for, is_served, reads_for, registers_of,
     view, with_doing
@@ -37,7 +37,7 @@ mod _ {q : Process} {id : ThreadId} {number : ℕ} {one : One.Process} (running 
   only-enters (Next.overflows _ there) = absurd (omega only (same-word {p = view q id} there request.0))
   only-enters (Next.asks _ row it _ asks found _ _) =
       absurd (own-has-no-row own (row, it)
-        (ap (λ n. call_in _ n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
+        (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
   only-enters (Next.reports _ _ asks _ _) = absurd (no-rule asks.0 refl)
   only-enters (Next.enters _ _ asks _ _ _) = ap (λ n. with_doing q id (Doing.serving n)) (same-call asks.0)
   only-enters (Next.serves _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
