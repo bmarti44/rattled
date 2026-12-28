@@ -761,6 +761,16 @@ esac
         self.assertEqual({*re.findall(r"needs\.([\w-]+)\.", publish)}, {"commit"})
         self.assertNotIn("actions/cache", (workflows / "check.yml").read_text(encoding="utf-8"))
 
+    def test_a_run_names_one_compiler_as_its_own(self):
+        # tools/ci/ready.py takes a hash of build/rattle for the compiler that a run used. On a Mac, or on ARM64, that file is
+        # another one.
+        scripts = sorted((CI.parents[1] / "rattle/targets").glob("*/tests/whole.sh"))
+        self.assertGreater(len(scripts), 1)
+        for script in scripts:
+            for line in script.read_text(encoding="utf-8").splitlines():
+                if re.match(r"\s*sha(256sum|sum )", line):
+                    self.assertNotIn("build/rattle", line.partition("#")[0].split(), f"{script}: {line}")
+
     def test_workflows_of_one_run_keep_their_files_apart(self):
         """A release calls other workflows, and what they upload lies beside its own. An expression in a name isn't read."""
         folder = CI.parents[1] / ".github/workflows"

@@ -44,7 +44,8 @@ library() {
   require_same_crates "$at/Cargo.lock"
   install "build/cargo/$target/release/examples/librattle.dylib" build/rattle.dylib
   install build/whole/rattle build/rattle
-  shasum -a 256 build/rattle build/rattle.dylib
+  # Not under the name build/rattle, since tools/ci/ready.py takes that for the compiler of the run.
+  shasum -a 256 build/whole/rattle build/rattle.dylib
 }
 
 case $part in

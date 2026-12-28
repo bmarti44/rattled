@@ -358,7 +358,9 @@ class Report:
         arm64 = [f"arm64-aarch64-{system}-{loads}" for system in ("linux", "macos") for loads in ("plain", "ordered")]
         if run and (crates := self.results(row, run, arm64)):
             crates = [label for label in crates if "/verified" not in label]  # a small compiler is a whole program
-            row.facts.append(f"{len(crates)} targets with the proofs of ARM64's crates passed, which cover parts of a program only")
+            row.facts.append(
+                f"{len(crates)} targets with the proofs of ARM64's crates passed, and none is the verdict on one program"
+            )
 
     def row_4(self, row):
         source = self.run(row, "compiler.yml")
