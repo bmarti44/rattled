@@ -16,5 +16,9 @@ pub mod Quiet
 pub mod Asleep
 pub mod Places
 pub mod Wakes
+pub mod Shifts
+pub mod Behind
+pub mod Mapping
+pub mod Unmapping
 pub mod Own
 pub mod Loading

@@ -1,0 +1,764 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **An unmap.** The program may only unmap what it has mapped, so what goes is in no thread's room. And no other thread's call
+-- uses it: the machine's next step could take the pages away, and then that call would use bytes that aren't mapped, which the
+-- program's soundness rules out (`none-uses`).
+--
+-- macOS may refuse any unmap in the model, although it has no reason to here. Then the machine keeps its pages too, and answers
+-- with the same error.
+
+from Arm64.Execute use load, stored
+from Arm64.State use Registers, reg
+from Arm64Threads.Process use AreWritten, Fate, Mover, is_among
+from Arm64Threads.Proofs.Alongside use empty-too
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Proofs.Trees macos lawful use Settles, inside as place-inside, settled, then-reached
+from Arm64Threads.Proofs.Writing use fits-of, stored-changes
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use
+    Callee, Own, Writable, in_pages, is_apart, page_bytes, pages_for, unmap_pages
+use MacosProcess.Process as One
+use MacosProcess.Proofs.Fair as Fair
+from MacosThreads.Process use
+    Doing, IsRace, Process, Step, doing_of, fills_for, frame_of, lent_to_fill, lent_to_read, pages_asked, reads_for, registers_of,
+    resumed, view
+from MacosThreads.Proofs.Returning use Fills, serves-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, leaves-all
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Gives use stored-loaded
+from Rattle.macos_hosted.specs.Lemmas.Host use came
+from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code, same-of-plain, same-of-unmap, unmap-leaves, unmapped
+from Rattle.macos_hosted.specs.Lemmas.Paging use page-inside
+from Rattle.macos_hosted.specs.Lemmas.Results use i64-low, minus_errno
+from Rattle.macos_hosted.specs.Lemmas.Steps use HasRoom
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
+from Rattle.macos_join.specs.Lemmas.Lending use shares-none
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_join.specs.Lemmas.Remapping use and-parts, still-known
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use served
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use RefusedUnmap, Served, step-did
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
+from Rattle.macos_threads.specs.Beside use Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Behind use returns-shifted
+from Rattle.macos_threads.specs.Lemmas.Inside use from-both, only-frame
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lends-nothing, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Shifts use
+    IsSame, IsShift, Shift, in_machine, in_process, isn't-so, known-off-rooms, one-of, or-second, working-face
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, is_saved, room-unknown, saved-below
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, is_in_call, registers_in, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from RattleBehavior.Budget use Resource
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, assigned, seen_by, through
+from RattleThreads.Kernel use changes_pages, unmaps, whole_pages
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, answered, charged, entered, in_kernel, other_step, ready,
+    sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, is_unmapping, service_of
+from RattleTarget.Target use page_size
+from native.Bool use leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+keeps-false : (gone it : Bool) → it ≡ false → not gone && it ≡ false
+keeps-false true _ _ = refl
+keeps-false false _ is = is
+
+and-true : (b : Bool) → b && true ≡ b
+and-true true = refl
+and-true false = refl
+
+is-frame : (part : Range) (a : ℕ) → is_among [ part ] a ≡ true → in_range part a ≡ true
+is-frame part a is = elim (one-of (in_range part a) false is) [
+  | inl here ↦ here
+  | inr never ↦ absurd (false≢true never)
+]
+
+-- ## The same on both sides
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id : ThreadId) {start : Registers} (address size : ℕ)
+    (at : m.tasks id ≡ in_kernel start (unmaps (range address size)) entered) (serving : doing_of q id ≡ Doing.serving Own.unmap)
+    (framed : (a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+    (quiet : (q.threads id).kernel_read ≡ []) (drained : m.memory.buffers id ≡ []) (is_aligned : address % page_bytes ≡ 0)
+    (sound_there : (who : ThreadId) → IsSound host m who) where
+  has-stack : m.has_stack ≡ true
+  has-stack = (sound_there id).has_stack
+      (ap (λ (task : Task (processor_of arm64_program abi)). changes_pages (service_of task)) at)
+
+  none_lent : (r : Process) → (reads_for Own.unmap r id ≡ []) × (fills_for Own.unmap r id ≡ [])
+  none_lent _ = (refl, refl)
+
+  abbrev is_gone : ℕ → Bool
+  is_gone a = in_range (whole_pages (range address size)) a
+
+  -- The process says it by the page.
+  abbrev goes : ℕ → Bool
+  goes page = in_pages (address / page_bytes) (pages_for size) page
+
+  pub page-goes : (a : ℕ) → goes (a / page_bytes) ≡ true → is_gone a ≡ true
+  page-goes a on =
+      let (above, below) = page-inside (address / page_bytes) (pages_for size) (a / page_bytes) on in
+      let from : address ≤ a = omega (above, is_aligned) in
+      let size_there = (size + (page_size - 1)) / page_size * page_size in
+      let to : a < address + size_there = omega (below, is_aligned) in
+      (and-eq-true_iff _ _).1 ((leb-eq-true_iff address a).1 from, (ltb-eq-true_iff a (address + size_there)).1 to)
+
+  -- The program had mapped it, and not for its stack.
+  pub gone-mapped : (a : ℕ) → is_gone a ≡ true → (m.mapped a ≡ true) × (in_range m.main_stack a ≡ false)
+  gone-mapped a gone =
+      let asked = (sound_there id).unmapping a
+            (ap (λ (task : Task (processor_of arm64_program abi)). is_unmapping task a) at ∙ gone) in
+      let (there, off_stack) = (and-eq-true_iff (m.mapped a || m.leaving a) (not (in_range m.main_stack a))).0 asked in
+      (elim (one-of (m.mapped a) (m.leaving a) there) [
+         | inl mapped ↦ mapped
+         | inr leaving ↦ absurd (false≢true (sym (it.none_leaving a) ∙ leaving))
+       ],
+       isn't-so _ λ on. false≢true (ap not (sym on) ∙ off_stack))
+
+  gone-known : (a : ℕ) → is_gone a ≡ true → is_known host m a ≡ true
+  gone-known a gone = or-second (host.is_loaded a) (gone-mapped a gone).0
+
+  pub room-stays : (who : ThreadId) (a : ℕ) → room_of m q who a ≡ true → goes (a / page_bytes) ≡ false
+  room-stays who a in_room = isn't-so _ λ on. room-unknown it who a in_room (gone-known a (page-goes a on))
+
+  pub loaded-stays : (a : ℕ) → host.is_loaded a ≡ true → goes (a / page_bytes) ≡ false
+  loaded-stays a loaded = isn't-so _ λ on.
+      false≢true (sym (it.loaded_unmapped a loaded) ∙ (gone-mapped a (page-goes a on)).0)
+
+  kept-stays : (a : ℕ) → (host.is_loaded a ≡ true) ⊎ (is_gone a ≡ false) → goes (a / page_bytes) ≡ false
+  kept-stays a (inl loaded) = loaded-stays a loaded
+  kept-stays a (inr stays) = isn't-so _ λ on. false≢true (sym stays ∙ page-goes a on)
+
+  -- ### The pages go
+
+  abbrev pub without_pages : Task (processor_of arm64_program abi)
+  without_pages = in_kernel start (unmaps (range address size)) (answered (pos 0))
+
+  abbrev pub removed : Shift {abi = abi}
+  removed = record {
+    tasks = assigned m.tasks id without_pages;
+    ram = m.memory.ram;
+    mapped = λ a. not (is_gone a) && m.mapped a;
+    leaving = λ a. not (is_gone a) && m.leaving a;
+    stable = λ other a. not (is_gone a) && m.stable other a;
+    ledger = charged m.ledger (unmaps (range address size));
+    bytes = q.memory.ram;
+    pages = unmap_pages q.pages (address / page_bytes) (pages_for size);
+    can_unmap = λ page. q.can_unmap page && not (goes page);
+    asked = q.mapped;
+    unmappings = q.unmappings + 1;
+    refused = q.refused;
+  }
+
+  pub removes : ProcessSteps host m [ other_step ] (in_machine m removed)
+  removes =
+      ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.removes_pages (pos 0) drained))
+        ProcessSteps.stays
+
+  off-same : (a : ℕ) → goes (a / page_bytes) ≡ false → IsSame it id removed a
+  off-same a off = record {
+    byte = refl;
+    page = ap (λ gone. cond gone none (q.pages (a / page_bytes))) off;
+    unmaps = ap (λ gone. q.can_unmap (a / page_bytes) && not gone) off ∙ and-true (q.can_unmap (a / page_bytes));
+  }
+
+  pub removed-fits : IsShift it id removed
+  removed-fits =
+      let own : removed.tasks id ≡ without_pages = assigned-own m.tasks id without_pages in
+      let was = λ (a : ℕ) (known : is_known host (in_machine m removed) a ≡ true).
+            still-known (host.is_loaded a) (is_gone a) (m.mapped a) known in
+      record {
+        others = assigned-other m.tasks id without_pages;
+        registers = ap registers_in own ∙ sym (ap registers_in at);
+        in_call = ap is_in_call own ∙ sym (ap is_in_call at);
+        face = working-face it id removed serving none_lent framed quiet (ap registers_in own ∙ sym (ap registers_in at))
+            (ap is_in_call own) (λ a. ap (machine_sleeps_at a) own);
+        has_stack = has-stack;
+        stays = λ a either. off-same a (elim either [
+          | inl loaded ↦ loaded-stays a loaded
+          | inr (who, in_room) ↦ room-stays who a in_room
+        ]);
+        knows = λ a known.
+            let (old, how) = was a known in
+            record {
+              byte = it.bytes a old;
+              reads =
+                  ap (λ gone. elim (cond gone none (q.pages (a / page_bytes))) [ some page ↦ page.read | none ↦ false ])
+                    (kept-stays a how)
+                  ∙ it.readable a old;
+              low = it.low a old;
+              apart = it.apart a old;
+              off_rooms = known-off-rooms it a old;
+            };
+        writes = λ a known.
+            let (old, how) = still-known (host.is_loaded_writable a) (is_gone a) (m.mapped a) known in
+            ap (λ gone. elim (cond gone none (q.pages (a / page_bytes))) [ some page ↦ page.write | none ↦ false ])
+              (kept-stays a (elim how [ inl loaded ↦ inl (it.writable_loaded a loaded) | inr off ↦ inr off ]))
+            ∙ it.writable a old;
+        loaded_unmapped = λ a loaded. keeps-false (is_gone a) (m.mapped a) (it.loaded_unmapped a loaded);
+        none_leaving = λ a. keeps-false (is_gone a) (m.leaving a) (it.none_leaving a);
+        can_unmap = λ a mapped off_stack.
+            let (stays, old) = and-parts (is_gone a) (m.mapped a) mapped in
+            (and-eq-true_iff _ _).1 (it.can_unmap a old off_stack, ap not (kept-stays a (inr stays)));
+        system_bare = λ page system. cond-split (goes page)
+            (λ on. ap (λ gone. cond gone none (q.pages page)) on)
+            (λ off. ap (λ gone. cond gone none (q.pages page)) off ∙ it.system_bare page system);
+        unmaps_mapped = λ page bare. cond-split (goes page)
+            (λ on. ap (λ gone. q.can_unmap page && not gone) on ∙ and-false (q.can_unmap page))
+            (λ off.
+              ap (λ can. can && not (goes page))
+                (it.unmaps_mapped page (sym (ap (λ gone. cond gone none (q.pages page)) off) ∙ bare)));
+        are_bytes = it.ram_is_bytes;
+        within = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        pins = λ _ _ _ _. refl;
+      }
+    where
+      and-false : (b : Bool) → b && false ≡ false
+      and-false true = refl
+      and-false false = refl
+
+  -- ### They stay
+
+  abbrev pub with_pages : ℤ → Task (processor_of arm64_program abi)
+  with_pages result = in_kernel start (unmaps (range address size)) (answered result)
+
+  abbrev pub kept : ℤ → Shift {abi = abi}
+  kept result = record {
+    tasks = assigned m.tasks id (with_pages result);
+    ram = m.memory.ram;
+    mapped = m.mapped;
+    leaving = m.leaving;
+    stable = m.stable;
+    ledger = charged m.ledger (unmaps (range address size));
+    bytes = q.memory.ram;
+    pages = q.pages;
+    can_unmap = q.can_unmap;
+    asked = q.mapped;
+    unmappings = q.unmappings + 1;
+    refused = q.refused;
+  }
+
+  pub keeps : (result : ℤ) → ProcessSteps host m [ other_step ] (in_machine m (kept result))
+  keeps result =
+      ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at (KernelStep.keeps_pages result drained))
+        ProcessSteps.stays
+
+  pub kept-fits : (result : ℤ) → IsShift it id (kept result)
+  kept-fits result =
+      let own : (kept result).tasks id ≡ with_pages result = assigned-own m.tasks id (with_pages result) in
+      record {
+        others = assigned-other m.tasks id (with_pages result);
+        registers = ap registers_in own ∙ sym (ap registers_in at);
+        in_call = ap is_in_call own ∙ sym (ap is_in_call at);
+        face = working-face it id (kept result) serving none_lent framed quiet (ap registers_in own ∙ sym (ap registers_in at))
+            (ap is_in_call own) (λ a. ap (machine_sleeps_at a) own);
+        has_stack = has-stack;
+        stays = λ _ _. record { byte = refl; page = refl; unmaps = refl };
+        knows = λ a known. record {
+          byte = it.bytes a known;
+          reads = it.readable a known;
+          low = it.low a known;
+          apart = it.apart a known;
+          off_rooms = known-off-rooms it a known;
+        };
+        writes = it.writable;
+        loaded_unmapped = it.loaded_unmapped;
+        none_leaving = it.none_leaving;
+        can_unmap = it.can_unmap;
+        system_bare = it.system_bare;
+        unmaps_mapped = it.unmaps_mapped;
+        are_bytes = it.ram_is_bytes;
+        within = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+            | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+            | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+          ];
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        pins = λ _ _ _ _. refl;
+      }
+
+  -- ### Nobody else uses them
+
+  -- If a call did, it would use them where the machine has just taken them away. But no state of the program's has that.
+  pub none-uses : ((who : ThreadId) → IsSound host (in_machine m removed) who)
+      → (other : ThreadId) → (other ≡ id → ⊥) → (a : ℕ) → is_gone a ≡ true
+      → is_among (lent_to_fill q other ++ lent_to_read q other) a ≡ true → ⊥
+  none-uses sound_after other differs a gone used =
+      elim (from-both (lent_to_fill q other) (lent_to_read q other) a used) [
+        | inl filled ↦ elim (one-of (is_being_filled (m.tasks other) a) (room_of m q other a) ((it.faces other).fills a filled)) [
+            | inl by_kernel ↦ pinned-there (filled-pinned (m.tasks other) by_kernel)
+            | inr in_room ↦ room-unknown it other a in_room (gone-known a gone)
+          ]
+        | inr read ↦ pinned-there ((it.faces other).reads a read)
+      ]
+    where
+      filled-pinned : (task : Task (processor_of arm64_program abi)) → is_being_filled task a ≡ true → is_pinned task a ≡ true
+      filled-pinned task is =
+          let (busy, writes) = (and-eq-true_iff _ _).0 is in
+          (and-eq-true_iff _ _).1 (busy, or-second _ writes)
+
+      pinned-there : is_pinned (m.tasks other) a ≡ true → ⊥
+      pinned-there pinned =
+          let after : is_pinned (removed.tasks other) a ≡ true =
+                ap (λ (task : Task (processor_of arm64_program abi)). is_pinned task a)
+                  (assigned-other m.tasks id without_pages other differs)
+                ∙ pinned in
+          let mapped = ((sound_after other).pins a after).is_mapped in
+          elim (one-of (host.is_loaded a) (not (is_gone a) && m.mapped a) mapped) [
+            | inl loaded ↦ false≢true (sym (it.loaded_unmapped a loaded) ∙ (gone-mapped a gone).0)
+            | inr stays ↦ false≢true (sym (and-parts (is_gone a) (m.mapped a) stays).0 ∙ gone)
+          ]
+
+-- ## A refusal, as the thread sees it
+
+-- **What the function wrote besides its frame is `errno`.** The process's rule doesn't say what else became of its pages, and the
+-- thread doesn't ask.
+returns-anyhow : (q : Process) (id : ThreadId) (one : One.Process) (writes : List (ℕ × ℕ))
+    → doing_of q id ≡ Doing.serving Own.unmap
+    → AreWritten (Fills q id) (seen_by q.memory id) one.bytes writes
+    → ((a : ℕ) → one.bytes a < 256)
+    → q.frame_room ≤ (registers_of q id).sp % 2 ^ 64
+    → (a : ℕ) → in_frame ((registers_of q id).sp % 2 ^ 64) q.frame_room a ≡ false
+    → one.bytes a ≡ stored 4 (q.threads id).errno_at (load 4 (q.threads id).errno_at one.bytes) (seen_by q.memory id) a
+returns-anyhow q id one writes serving written small deep a off_frame =
+    cond-split (in_range (range errno_at 4) a) there elsewhere
+  where
+    abbrev errno_at : ℕ
+    errno_at = (q.threads id).errno_at
+
+    abbrev number : ℕ
+    number = load 4 errno_at one.bytes
+
+    abbrev seen : ℕ → ℕ
+    seen = seen_by q.memory id
+
+    at-word : (k : ℕ) → k < 4 → one.bytes (errno_at + k) ≡ stored 4 errno_at number seen (errno_at + k)
+    at-word k early =
+        sym (stored-loaded 4 errno_at one.bytes (errno_at + k) small)
+        ∙ stored-at 4 errno_at number k one.bytes early ∙ sym (stored-at 4 errno_at number k seen early)
+
+    there : in_range (range errno_at 4) a ≡ true → one.bytes a ≡ stored 4 errno_at number seen a
+    there here =
+        let (above, under) = is-inside errno_at 4 a here in
+        let same : errno_at + (a - errno_at) ≡ a = omega above in
+        subst (λ a. one.bytes a ≡ stored 4 errno_at number seen a) same (at-word (a - errno_at) (omega (above, under)))
+
+    is-frame-byte : in_range (frame_of q id) a ≡ true → ⊥
+    is-frame-byte within =
+        let sp = (registers_of q id).sp % 2 ^ 64 in
+        let (above, under) = is-inside (sp - q.frame_room) q.frame_room a within in
+        let below = (ltb-eq-true_iff a sp).1 (omega (above, under, deep)) in
+        let not_under = ap not ((ltb-eq-false_iff a (sp - q.frame_room)).1 (omega above)) in
+        false≢true (sym off_frame ∙ (and-eq-true_iff _ _).1 (below, not_under))
+
+    elsewhere : in_range (range errno_at 4) a ≡ false → one.bytes a ≡ stored 4 errno_at number seen a
+    elsewhere off =
+        let unwritten : one.bytes a ≡ seen a = elim (fits-of (Fills q id) 1 (λ _. a) seen one.bytes writes written 0) [
+              | inl same ↦ same
+              | inr (within, _) ↦ elim (one-of (in_range (range errno_at 4) a) _ within) [
+                  | inl here ↦ absurd (false≢true (sym off ∙ here))
+                  | inr filled ↦ absurd (is-frame-byte (is-frame (frame_of q id) a
+                      (sym (ap (λ parts. is_among parts a) (only-frame q id serving refl)) ∙ filled)))
+                ]
+            ] in
+        elim (stored-changes 4 errno_at number seen a) [
+          | inl same ↦ unwritten ∙ sym same
+          | inr (i, early, is) ↦
+              absurd (false≢true (sym off ∙ subst (λ a. in_range (range errno_at 4) a ≡ true) is
+                (inside errno_at 4 (errno_at + i) (omega only tt) (omega only early))))
+        ]
+
+-- ## The whole block
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) (here : IsBlockAt host.image bound (registers_of p id).pc Block.unmap)
+    (asks : host.kernel.service_at (registers_of p id)
+      ≡ some (unmaps (range (rdi (registers_of p id)) (rsi (registers_of p id)))))
+    (wants : (rdi (registers_of p id) % page_bytes ≡ 0) × (0 < rsi (registers_of p id)))
+    (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block Block.unmap) (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev address : ℕ
+  address = rdi start
+
+  abbrev size : ℕ
+  size = rsi start
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  abbrev before : Task (processor_of arm64_program abi)
+  before = in_kernel start (unmaps (range address size)) entered
+
+  abbrev IsServedThere : State {abi = abi} → Process → Type 0
+  IsServedThere = IsServedAt host bound first id before p.frame_room
+
+  abbrev IsUnmapping : Process → Type 0
+  IsUnmapping = IsCalled host.image may_load may_store Block.unmap Own.unmap (view p id) id (Doing.serving Own.unmap)
+
+  abbrev IsAlone : Process → Type 0
+  IsAlone q = IsLeftAlone host.image may_load may_store q id
+
+  abbrev Stands : Type 0
+  Stands = StandsAt host.image here.at may_load may_store Block.unmap Own.unmap (view p id)
+
+  nowhere : (a : ℕ) → no_list a ≡ true → is_pinned before a ≡ true
+  nowhere _ never = absurd (false≢true never)
+
+  nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+  nowhere-long _ never _ = false≢true never
+
+  task-awake : (a : ℕ) → machine_sleeps_at a before ≡ false
+  task-awake _ = refl
+
+  lends_none : (r : Process) → (reads_for Own.unmap r id ≡ []) × (fills_for Own.unmap r id ≡ [])
+  lends_none _ = (refl, refl)
+
+  answered-home : (result : ℤ) {m : State {abi = abi}} {r : Process}
+      → Both m r
+      → IsServedAt host bound first id (in_kernel start (unmaps (range address size)) (answered result)) p.frame_room m r
+      → ((result : ℤ) → HasResult result (registers_of r id) → host.kernel.Resumes start result (registers_of r id))
+      → from_bits i64 ((registers_of r id).x 0 % 2 ^ 64) ≡ result
+      → (labels : List Label) × ProcessSteps host m labels (record m { tasks = assigned m.tasks id (ready (registers_of r id)) })
+  answered-home result shared served resumes is =
+      (_, returns-only shared.goes_on.0 served.has_task (resumes result is))
+
+  mod _ (stands : Stands) {m : State {abi = abi}} {q : Process} (shared : Both m q) (served_there : IsServedThere m q)
+      (called : IsUnmapping q) (alone : IsAlone q) where
+    address_q : reg (registers_of q id) 0 ≡ address
+    address_q = ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega
+
+    size_q : reg (registers_of q id) 1 ≡ size
+    size_q = ap (λ (s : Registers). s.x 1 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 1 omega
+
+    sp_q : (registers_of q id).sp % 2 ^ 64 ≡ start.sp % 2 ^ 64 - 128
+    sp_q = ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp
+
+    deep : q.frame_room ≤ (registers_of q id).sp % 2 ^ 64
+    deep = omega (sp_q, stands.has_room, served_there.has_room)
+
+    framed : Writable q.pages (frame_of q id) × ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+    framed = frame-inside sound ordered shared (ap registers_in served_there.has_task) sp_q
+
+    has_room : HasRoom (view q id)
+    has_room = (framed.0, ap (λ (s : Registers). s.sp % 16) called.follows.registers ∙ called.arrived.sp_aligned)
+
+    drained : m.memory.buffers id ≡ []
+    drained = empty-too (shared.stores id) called.settled.landed
+
+    all_sound : (who : ThreadId) → IsSound host m who
+    all_sound who = sound _ _ served_there.reached.1 shared.goes_on.0 who
+
+    abbrev to : Shift {abi = abi}
+    to =
+        removed shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound
+
+    gone-there : (a : ℕ) → in_range (whole_pages (range address size)) a ≡ true
+        → (m.mapped a ≡ true) × (in_range m.main_stack a ≡ false)
+    gone-there =
+        gone-mapped shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound
+
+    goes-there : (a : ℕ) → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ true
+        → in_range (whole_pages (range address size)) a ≡ true
+    goes-there =
+        page-goes shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound
+
+    room-stays-there : (a : ℕ) → room_of m q id a ≡ true
+        → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+    room-stays-there =
+        room-stays shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound id
+
+    loaded-stays-there : (a : ℕ) → host.is_loaded a ≡ true
+        → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+    loaded-stays-there =
+        loaded-stays shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound
+
+    asked-gone : (a : ℕ) → in_range (pages_asked q id) a ≡ true → in_range (whole_pages (range address size)) a ≡ true
+    asked-gone a within =
+        let (above, under) = is-inside _ _ a (subst (λ part. in_range part a ≡ true)
+              (ap (λ start. range start (pages_for (reg (registers_of q id) 1) * page_bytes)) address_q
+                ∙ ap (λ size. range address (pages_for size * page_bytes)) size_q) within) in
+        inside address _ a above (omega under)
+
+    pages-off-frame : is_apart (view q id) [ pages_asked q id ] ≡ true
+    pages-off-frame =
+        ap (λ both. not (both || false)) (shares-none (frame_of q id) (pages_asked q id) λ n above under from to.
+          room-unknown shared id n (framed.1 n (inside _ _ n above under))
+            (or-second (host.is_loaded n) (gone-there n (asked-gone n (inside _ _ n from to))).0))
+
+    -- The function may be asked for this.
+    asks-there : Fair.Asks (view q id) Own.unmap
+    asks-there =
+        (ap (λ n. n % page_bytes) address_q ∙ wants.0,
+         (omega (size_q, wants.1),
+          (pages-off-frame,
+           λ page on.
+             let there : in_pages (address / page_bytes) (pages_for size) page ≡ true =
+                   subst (λ size. in_pages (address / page_bytes) (pages_for size) page ≡ true) size_q
+                     (subst (λ start. in_pages (start / page_bytes) (pages_for (reg (registers_of q id) 1)) page ≡ true)
+                       address_q on) in
+             let whole : page * page_bytes / page_bytes ≡ page = omega in
+             let (mapped, off_stack) = gone-there (page * page_bytes) (goes-there (page * page_bytes)
+                   (subst (λ page. in_pages (address / page_bytes) (pages_for size) page ≡ true) (sym whole) there)) in
+             subst (λ page. q.can_unmap page ≡ true) whole (shared.can_unmap (page * page_bytes) mapped off_stack))))
+
+    -- **No other call uses these pages.**
+    no-race : IsRace q id (pages_asked q id) → ⊥
+    no-race race =
+        let steps = removes shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained
+              wants.0 all_sound in
+        let there = then-reached host Both first served_there.reached steps in
+        none-uses shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+          all_sound (λ who. sound _ _ there.1 shared.goes_on.0 who) race.other race.is_other race.address
+          (asked-gone race.address race.is_there) race.is_used
+
+    -- ### The pages have gone
+
+    mod _ {r : Process} (did : Served q id Own.unmap r) where
+      abbrev one : One.Process
+      one = did.one
+
+      gone_q : unmapped (view q id) ≡ in_pages (address / page_bytes) (pages_for size)
+      gone_q =
+          ap (λ start. in_pages (start / page_bytes) (pages_for (reg (registers_of q id) 1))) address_q
+          ∙ ap (λ size. in_pages (address / page_bytes) (pages_for size)) size_q
+
+      -- What the thread still needs isn't on them.
+      needs-stay : (a : ℕ) → may_load a ≡ true → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+      needs-stay a may = by_image (host.image.bytes a) refl
+        where
+          by_image : (o : Option ℕ) → host.image.bytes a ≡ o
+              → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false
+          by_image (some x) holds = loaded-stays-there a (shared.image a x holds).0
+          by_image none bare =
+              let there = ap registers_in served_there.has_task in
+              let saved = elim (one-of (is_saved start a) false
+                    (sym (ap (λ o. is_some o || (is_saved start a || false)) bare) ∙ may)) [
+                    | inl saved ↦ saved
+                    | inr never ↦ absurd (false≢true never)
+                  ] in
+              room-stays-there a (below-in-room shared id there a (saved-below shared id there a saved))
+
+      wraps : (a : ℕ) → (a < 2 ^ 64 → in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false) → a < 2 ^ 64
+          → in_pages (address / page_bytes) (pages_for size) (a % 2 ^ 64 / page_bytes) ≡ false
+      wraps a stays small =
+          let same : a ≡ a % 2 ^ 64 = omega only small in
+          subst (λ a. in_pages (address / page_bytes) (pages_for size) (a / page_bytes) ≡ false) same (stays small)
+
+      leaves-needed : Leaves host.image (unmapped (view q id)) (plain may_load may_store) (plain may_load may_store)
+      leaves-needed = subst (λ (gone : ℕ → Bool). Leaves host.image gone (plain may_load may_store) (plain may_load may_store))
+          (sym gone_q)
+          (record {
+            code = λ a within.
+                let (_, _, _, low, loaded) = shared.code a within in
+                wraps a (λ _. loaded-stays-there a loaded) (omega low);
+            holds = λ a x holds. loaded-stays-there a (shared.image a x holds).0;
+            reads = λ a may. (may, wraps a (λ _. needs-stay a may) (load-low a may));
+            writes = λ a may.
+                (may, wraps a (λ _. room-stays-there a (below-in-room shared id (ap registers_in served_there.has_task) a
+                  (subst (λ room. is_below room start a ≡ true) (sym served_there.has_room) may))) (store-low a may));
+          })
+        where
+          store-low : (a : ℕ) → may_store a ≡ true → a < 2 ^ 64
+          store-low a may = omega (is-inside _ _ a may, stands.reads.is_low, stands.has_room)
+
+          load-low : (a : ℕ) → may_load a ≡ true → a < 2 ^ 64
+          load-low a may = store-or-image (host.image.bytes a) refl
+            where
+              store-or-image : (o : Option ℕ) → host.image.bytes a ≡ o → a < 2 ^ 64
+              store-or-image (some x) holds =
+                  let known : is_known host m a ≡ true = ap (λ loaded. loaded || m.mapped a) (shared.image a x holds).0 in
+                  omega (shared.low a known)
+              store-or-image none bare =
+                  let saved = elim (one-of (is_saved start a) false (sym (ap (λ o. is_some o || (is_saved start a || false)) bare)
+                        ∙ may)) [ inl saved ↦ saved | inr never ↦ absurd (false≢true never) ] in
+                  omega (is-inside (start.sp % 2 ^ 64 - 128) 128 a saved, stands.has_room)
+
+      left : (one ≡ record (view q id) {
+            registers = one.registers;
+            bytes = one.bytes;
+            pages = unmap_pages q.pages (reg (registers_of q id) 0 / page_bytes) (pages_for (reg (registers_of q id) 1));
+            can_unmap = λ page.
+                q.can_unmap page
+                && not (in_pages (reg (registers_of q id) 0 / page_bytes) (pages_for (reg (registers_of q id) 1)) page);
+            activity = One.Activity.running;
+            unmappings = q.unmappings + 1;
+          })
+          → r ≡ resumed (in_process q to) id one.registers did.writes
+      left same =
+          did.is
+          ∙ ap (λ (one : One.Process). served q id one q.memory.ram did.writes) same
+          ∙ ap
+              (λ start. record (resumed q id one.registers did.writes) {
+                pages = unmap_pages q.pages (start / page_bytes) (pages_for (reg (registers_of q id) 1));
+                can_unmap = λ page.
+                    q.can_unmap page && not (in_pages (start / page_bytes) (pages_for (reg (registers_of q id) 1)) page);
+                unmappings = q.unmappings + 1;
+                fate = Fate.goes_on;
+              })
+              address_q
+          ∙ ap
+              (λ size. record (resumed q id one.registers did.writes) {
+                pages = unmap_pages q.pages (address / page_bytes) (pages_for size);
+                can_unmap = λ page. q.can_unmap page && not (in_pages (address / page_bytes) (pages_for size) page);
+                unmappings = q.unmappings + 1;
+                fate = Fate.goes_on;
+              })
+              size_q
+          ∙ ap (λ (fate : Fate). record (resumed (in_process q to) id one.registers did.writes) { fate = fate })
+              (sym shared.goes_on.1)
+
+      pub lets-go : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+      lets-go =
+          let (returned, zero, same) = unmap-leaves did.step in
+          returns-shifted sound ordered refl here stands takes lends_none {task = before}
+            {given = in_kernel start (unmaps (range address size)) (answered (pos 0))} refl refl refl (λ _. refl) shared
+            served_there called alone to
+            (removed-fits shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained
+              wants.0 all_sound)
+            (removes shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+              all_sound)
+            (assigned-own m.tasks id _) one did.writes
+            (came {error = none} alone.agrees has_room leaves-needed (same-of-unmap same) returned (λ _ _ _. refl))
+            (λ _ _. refl)
+            (ap (λ (one : One.Process). one.pages) same
+              ∙ ap (λ start. unmap_pages q.pages (start / page_bytes) (pages_for (reg (registers_of q id) 1))) address_q
+              ∙ ap (λ size. unmap_pages q.pages (address / page_bytes) (pages_for size)) size_q)
+            (ap (λ (one : One.Process). one.killed) same ∙ shared.is_alive)
+            (let (_, _, _, are_bytes) = returned in are_bytes)
+            did.is_written (left same)
+            (λ {m} {r} shared served _ says resumes.
+              let word : (registers_of r id).x 0 % 2 ^ 64 ≡ 0 = says.0 (omega zero) ∙ zero in
+              answered-home (pos 0) shared served resumes (ap (from_bits i64) word ∙ i64-low 0 omega))
+
+    -- ### They have stayed
+
+    mod _ {r : Process} (refused : RefusedUnmap q id r) where
+      -- As the thread sees it.
+      abbrev back : One.Process
+      back = record (view q id) {
+        registers = refused.one.registers;
+        bytes = refused.one.bytes;
+        activity = One.Activity.running;
+      }
+
+      abbrev errno : ℕ
+      errno = load 4 (q.threads id).errno_at refused.one.bytes
+
+      -- The machine's kernel answers with what the block makes of `errno`.
+      abbrev result : ℤ
+      result = from_bits i64 (minus_errno errno)
+
+      are-bytes : (a : ℕ) → refused.one.bytes a < 256
+      are-bytes = let (_, _, _, are) = refused.returned in are
+
+      returned : One.Returns (view q id) (seen_by q.memory id) none back
+      returned =
+          (refused.returned.0,
+           (errno, tt, λ a _ off_frame.
+             returns-anyhow q id refused.one refused.writes called.is_doing refused.is_written are-bytes deep a off_frame),
+           refl, are-bytes)
+
+      -- Nothing of its own waits.
+      written : AreWritten (Fills q id) q.memory.ram back.bytes refused.writes
+      written = subst (λ (before : ℕ → ℕ). AreWritten (Fills q id) before refused.one.bytes refused.writes)
+          (ap (λ (stores : List Store). through stores q.memory.ram) called.settled.landed) refused.is_written
+
+      pub holds-on : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+      holds-on =
+          returns-shifted sound ordered refl here stands takes lends_none {task = before}
+            {given = in_kernel start (unmaps (range address size)) (answered result)} refl refl refl (λ _. refl) shared
+            served_there called alone
+            (kept shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+              all_sound result)
+            (kept-fits shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+              all_sound result)
+            (keeps shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
+              all_sound result)
+            (assigned-own m.tasks id _) back refused.writes
+            (came {error = none} alone.agrees has_room leaves-all
+              (same-of-plain {expected = seen_by q.memory id} (returned, refl)) returned (λ _ _ _. refl))
+            (λ _ _. refl) refl shared.is_alive are-bytes written refused.is
+            (λ {m} {r} shared served _ says resumes.
+              answered-home result shared served resumes (ap (from_bits i64) (says.1 refused.failed)))
+
+  -- **An unmap,** from the block's first word on.
+  pub unmaps-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  unmaps-there =
+      into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long tt refl
+        (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
+        (λ stands there served called. record {
+          there = there;
+          place = place-inside host Both first λ turn.
+              let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served
+                    turn in
+              let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared
+                    found.served in
+              let still = still-called found.stays called in
+              let (_, did) =
+                    step-did _ id still.is_doing
+                      (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.unmap still.is_doing (inl refl)
+                        (asks-there stands turn.shared found.served still alone) (λ is. absurd (omega (ap own_code is))))
+                      (λ _. no-race stands turn.shared found.served still alone) turn.step in
+              let (settles, goes_on) = elim did [
+                    | inl gone ↦ lets-go stands turn.shared found.served still alone gone
+                    | inr refused ↦ holds-on stands turn.shared found.served still alone refused
+                  ] in
+              settled host Both first turn.step goes_on settles;
+        })

@@ -71,7 +71,7 @@ among-first (part ∷ rest) other a is = elim (one-of (in_range part a) (is_amon
   | inr later ↦ or-second (in_range part a) (among-first rest other a later)
 ]
 
-from-both : (one other : List Range) (a : ℕ) → is_among (one ++ other) a ≡ true
+pub from-both : (one other : List Range) (a : ℕ) → is_among (one ++ other) a ≡ true
     → (is_among one a ≡ true) ⊎ (is_among other a ≡ true)
 from-both [] _ _ is = inr is
 from-both (part ∷ rest) other a is = elim (one-of (in_range part a) (is_among (rest ++ other) a) is) [

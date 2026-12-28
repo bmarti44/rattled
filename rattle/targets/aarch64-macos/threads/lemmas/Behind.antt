@@ -1,0 +1,176 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Back to the program from a function that changed which pages there are** (`returns-shifted`). First both sides get the same
+-- pages, or lose them, while the process's thread stays where it is (`Lemmas/Shifts.antt`). Then the function returns, as any
+-- does. The process does both in one step, but the relation holds in between too.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers
+from Arm64Threads.Process use AreWritten, Fate
+from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, stands-still, then-carries, then-reached
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Callee, Writable, can_write, page_bytes
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    Doing, Process, doing_of, fills_for, frame_of, reads_for, registers_of, resumed, view
+from MacosThreads.Proofs.Returning use Fills
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, comes_back
+from Rattle.macos_hosted.specs.Lemmas.Host use Came
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-served
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
+from Rattle.macos_threads.specs.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Inside use frame-filled, resumed-leaves
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use Finishes, frame-inside, goes-back, no_list
+from Rattle.macos_threads.specs.Lemmas.Shifts use IsShift, Shift, in_machine, in_process, isn't-so, shift-agrees, shift-kept
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, is_in_call, registers_in
+from Rattle.macos_threads.specs.Threads use macos
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by, through
+from RattleThreads.Machine use Host, Label, Task, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true
+from std.List use List, []
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+not-false : (b : Bool) → not b ≡ true → b ≡ false
+not-false true never = absurd (false≢true never)
+not-false false _ = refl
+
+-- `errno` isn't in the function's frame: nobody has rights to its page.
+pub errno-off-frame : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {bound : (address : ℕ) → Option Callee} {m : State {abi = abi}} {q : Process} {id : ThreadId} {its : Registers}
+    → Agrees host m bound q
+    → registers_in (m.tasks id) ≡ some its
+    → Writable q.pages (frame_of q id)
+    → (k : ℕ) → k < 4
+    → in_frame ((registers_of q id).sp % 2 ^ 64) q.frame_room ((q.threads id).errno_at + k) ≡ false
+errno-off-frame {q = q} {id = id} {its = its} shared there framed k early = isn't-so _ λ within.
+    let sp = (registers_of q id).sp % 2 ^ 64 in
+    let errno_at = (q.threads id).errno_at in
+    let a = errno_at + k in
+    let (below, not_under) = (and-eq-true_iff (ltb a sp) (not (ltb a (sp - q.frame_room)))).0 within in
+    let under : a < sp = (ltb-eq-true_iff a sp).0 below in
+    let above = (ltb-eq-false_iff a (sp - q.frame_room)).0 (not-false _ not_under) in
+    let (aligned, system, low) = (shared.can_work id its there).errno_word in
+    let i = a - (sp - q.frame_room) in
+    let same : wrap (sp - q.frame_room + i) ≡ a = omega (above, low, early) in
+    let page : errno_at / page_bytes ≡ a / page_bytes = omega (early, aligned) in
+    let can : can_write q.pages a ≡ true =
+          subst (λ a. can_write q.pages a ≡ true) same (framed i (omega (above, under))) in
+    let bare : q.pages (a / page_bytes) ≡ none = shared.system_bare (a / page_bytes) (ap q.system (sym page) ∙ system) in
+    false≢true (sym (ap (λ page. elim page [ some it ↦ it.write | none ↦ false ]) bare) ∙ can)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {p : Process} {id : ThreadId} {block : Block} (comes : comes_back block ≡ true)
+    (here : IsBlockAt host.image bound (registers_of p id).pc block)
+    (stands : StandsAt host.image here.at (loads_in host.image (registers_of p id) no_list)
+      (is_below p.frame_room (registers_of p id)) block (own_of block) (view p id))
+    (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block block) (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after)
+    (lends_none : (r : Process) → (reads_for (own_of block) r id ≡ []) × (fills_for (own_of block) r id ≡ []))
+    -- Where the machine's kernel was, and where it is once it has given or taken the pages.
+    {task given : Task (processor_of arm64_program abi)} (there_before : registers_in task ≡ some (registers_of p id))
+    (was : registers_in given ≡ some (registers_of p id))
+    (in_call : is_in_call given ≡ true) (awake : (a : ℕ) → machine_sleeps_at a given ≡ false) where
+  -- `one` is what the function leaves for its thread, and `expected` the memory in it.
+  pub returns-shifted : {m : State {abi = abi}} {q r : Process} (shared : Agrees host m bound q)
+      → IsServedAt host bound first id task p.frame_room m q
+      → IsCalled host.image (loads_in host.image (registers_of p id) no_list) (is_below p.frame_room (registers_of p id)) block
+          (own_of block) (view p id) id (Doing.serving (own_of block)) q
+      → IsLeftAlone host.image (loads_in host.image (registers_of p id) no_list) (is_below p.frame_room (registers_of p id)) q id
+      → (to : Shift {abi = abi}) → IsShift shared id to
+      → {labels : List Label} → ProcessSteps host m labels (in_machine m to)
+      → to.tasks id ≡ given
+      → {gone : ℕ → Bool} {expected : Bytes} (one : One.Process) (writes : List (ℕ × ℕ))
+      → Came host.image gone (plain (loads_in host.image (registers_of p id) no_list) (is_below p.frame_room (registers_of p id)))
+          (view q id) expected one
+      → ((a : ℕ) → is_saved (registers_of p id) a ≡ true → expected a ≡ seen_by q.memory id a)
+      → one.pages ≡ to.pages
+      → one.killed ≡ false
+      → ((a : ℕ) → one.bytes a < 256)
+      → AreWritten (Fills q id) to.bytes one.bytes writes
+      → r ≡ resumed (in_process q to) id one.registers writes
+      → Finishes sound ordered comes here stands takes was in_call awake one
+      → Settles host (Agreeing host bound) first id m q r × (r.fate ≡ Fate.goes_on)
+  returns-shifted {m} {q} {r} shared served called alone to fits steps has_task one writes came keeps_save one_pages is_alive
+      are_bytes written is finish =
+      let Both : State {abi = abi} → Process → Type 0 = Agreeing host bound in
+      let start : Registers = registers_of p id in
+      let next : State {abi = abi} = in_machine m to in
+      let left : Process = in_process q to in
+      let up : Carries host Both id m q left = record {
+            next = next;
+            labels = _;
+            steps = steps;
+            shared = shift-agrees shared id to fits;
+            kept = shift-kept shared id to fits;
+          } in
+      let sp : (registers_of q id).sp % 2 ^ 64 ≡ start.sp % 2 ^ 64 - 128 =
+            ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp in
+      let (framed, _) = frame-inside sound ordered shared (ap registers_in served.has_task ∙ there_before) sp in
+      let (framed_there, in_room) = frame-inside sound ordered up.shared (ap registers_in has_task ∙ was) sp in
+      let still_in_call = ap is_in_call has_task ∙ in_call in
+      let still_awake = λ (a : ℕ). ap (machine_sleeps_at a) has_task ∙ awake a in
+      let written_there : AreWritten (Fills left id) (seen_by left.memory id) one.bytes writes =
+            subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills q id) before one.bytes writes)
+              (ap (λ (stores : List Store). through stores to.bytes) called.settled.landed) written in
+      let (agrees, kept) = subst⁻¹
+            (λ (r : Process). Agrees host next bound r
+              × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who next left next r)) is
+            (resumed-leaves up.shared id still_in_call still_awake one.registers writes
+              (frame-filled up.shared id still_in_call still_awake (own_of block) called.is_doing (lends_none left).1 in_room)
+              written_there) in
+      let whole = then-carries host Both up (stands-still host Both agrees kept) in
+      let (behind, runs) =
+            follows-served {q = left} {readable = loads_in host.image start no_list} called.settled.landed
+              (record {
+                is_running = came.same.is_running;
+                system = came.same.system;
+                bound = came.same.bound;
+                errno_at = came.same.errno_at;
+                frame_room = came.same.frame_room;
+                pages = λ page _ _. ap (λ (pages : One.Pages). pages page) one_pages;
+              }) is_alive are_bytes written in
+      let follows : Follows (loads_in host.image start no_list) one (resumed left id one.registers writes) id = record {
+            registers = behind.registers;
+            shows = behind.shows;
+            are_bytes = behind.are_bytes;
+            errno_at = behind.errno_at;
+            frame_room = behind.frame_room;
+            bound = behind.bound;
+            is_alive = behind.is_alive;
+          } in
+      let (follows_there, runs_there) = subst⁻¹
+            (λ (r : Process). Follows (loads_in host.image start no_list) one r id × (doing_of r id ≡ Doing.running)) is
+            (follows, runs) in
+      let frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room) =
+            subst⁻¹ (λ (pages : One.Pages). Writable pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
+              one_pages (subst (λ sp. Writable to.pages (range (sp - q.frame_room) q.frame_room)) sp framed_there) in
+      (goes-back sound ordered comes here stands takes was in_call awake called alone framed came frame keeps_save whole
+        (record {
+          reached = then-reached host Both first served.reached whole.steps;
+          has_task = has_task;
+          has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
+        }) follows_there runs_there finish,
+       agrees.goes_on.1)
