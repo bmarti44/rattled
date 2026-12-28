@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//= returns 133
+
+// The compiler refuses this impl, since `u8` isn't `Below`. Stage 0 checks no impl's header, but can't lower this one. So it
+// stops, unless a list lets it skip the impl. Then `through` overflows as it starts, which is a SIGTRAP. run.sh tries both.
+trait Below { fn below(&self) -> u8; }
+trait Above: Below { fn above(&self) -> u8; }
+
+impl Above for u8 { fn above(&self) -> u8 { 1 } }
+
+fn through<T: Above>(it: &T) -> u8 { it.above() }
+
+fn main() -> u8 { through(&1u8) }

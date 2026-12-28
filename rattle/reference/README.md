@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: stage 0 skips an item only if a list allows it. -->
 # The front end's reference
 
 This is a second front end, which translates source to MIR. It doesn't define the language. It has to accept the compiler, for the bootstrap, and follows the rest of the language as a best effort. It's written in AnTT to be read, and prefers a plain rule to a fast one. Its MIR should behave like the compiler's, but isn't the same text.
@@ -86,7 +87,7 @@ The reference translates these wrongly:
 - A `MutDyn<D>` isn't reborrowed if `D` is a parameter, so stage 0 skips four methods of `&mut dyn Iterator`.
 - A borrowed constant that has to be computed is kept in a thread local, so a `&'static` to it lasts only as long as that thread. So a program from stage 0 should stay on one thread, though it can start more.
 - A cast's type doesn't reach a literal in a block or a branch, so `{ 1.00000006 } as f32` rounds twice.
-- Stage 0 goes on as if an item whose header it refuses weren't there. So a method with an `impl Trait` parameter gives way to one of that name behind `Deref`, and a refused impl of `Drop` never runs.
+- Stage 0 goes on as if an item whose header it refuses weren't there, if the list `SKIPPED` allows it. So a method with an `impl Trait` parameter gives way to one of that name behind `Deref`, and a refused impl of `Drop` never runs.
 - An impl's method can call the wrong impl, or trap, if it reorders the trait's bounds and spells out an associated type in one, as `u8` for `Self::Item`.
 - In a function, `&S { a: 5, ..BASE }` and `&[&*&1, &2]` stay on the stack, so a `&'static` to either dangles.
 - In a constant, a write through `&UnsafeCell::new(0)` crashes.
