@@ -4452,6 +4452,7 @@ impl<'a> Checking<'a, '_> {
 
     /// The loop is over: what it took out of the graph goes back.
     fn ends(mut self, graph: &mut DepGraph) -> Elaborated {
+        super::refining::say_what_was_spent();
         // (however the loop was left)
         if let Some(it) = graph.for_turns.take() {
             it.all.end();

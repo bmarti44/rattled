@@ -169,32 +169,18 @@ def kernels():
 
 
 def main():
-    commits = sys.argv[1:]
+    """TRIAL. One state from nothing, by a compiler that says where its time went."""
+    commit = sys.argv[1]
     OUT.mkdir(exist_ok=True)
     WORK.mkdir(parents=True)
-    before = {}
-    for number, commit in enumerate(commits, 1):
-        print(f"Stage {number}: {commit}", flush=True)
-        real = compiler(commit)
-        print(f"Bazel took {prove(real, 'yes'):.0f} s")
-        before = compare(commit, before)
-        shutil.rmtree(WORK / "kept", ignore_errors=True)
-        (WORK / "new").rename(WORK / "kept")
-    kept = digests()
-    print(f"Stage {len(commits) + 1}: {commits[-1]} from nothing", flush=True)
+    real = compiler(commit)
     print(f"Bazel took {prove(real, 'no'):.0f} s")
-    total = Counter()
     for line in (WORK / "steps").read_text().splitlines():
         key, _, began, ended, user, system = line.split()
         print(f"{key:34} {float(ended) - float(began):6.1f} s, processor {float(user) + float(system):6.1f} s")
-        total += Counter(wall=float(ended) - float(began), processor=float(user) + float(system))
-    print("all, from nothing:", dict(total), flush=True)
-    clean = digests()
-    print(f"{len(clean)} results, of which other than with kept files: {sorted(it for it in clean.keys() | kept.keys() if clean.get(it) != kept.get(it))}", flush=True)
-    wrong = WORK / "wrong"
-    print(wrong.read_text() if wrong.exists() else "No step refused with kept files.", flush=True)
-    print(f"Stage {len(commits) + 2}: the kernels", flush=True)
-    kernels()
+        for said in (WORK / "said" / key).read_text(errors="replace").splitlines():
+            if said.startswith("SPENT"):
+                print("   ", said.replace("; ", "\n      "))
 
 
 main()

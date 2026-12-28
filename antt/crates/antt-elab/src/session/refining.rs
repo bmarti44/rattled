@@ -501,6 +501,9 @@ impl Elaborating {
         }
         let micros = began.elapsed().as_micros() as u64;
         self.door.micros += micros;
+        if matches!(part.what, What::Def(Role::Holder | Role::HolderOfAForm)) {
+            spent(5, micros, 0);
+        }
         let its = |it: &&mut (String, _, _)| {
             (part.name.strip_prefix(&it.0))
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
@@ -1469,6 +1472,18 @@ impl Elaborating {
             elab_micros: (began.elapsed().as_micros() as u64).saturating_sub(door.micros),
             kernel_micros: door.micros,
         };
+        {
+            let sealed = matches!(&group.kind, ScopedKind::Function { .. }) && group.sealing.opaque;
+            let which = match ask {
+                Ask::Statement => 0,
+                Ask::Whole if sealed && group.sealing.instance => 6,
+                Ask::Whole if sealed => 1,
+                Ask::Whole if matches!(&group.kind, ScopedKind::Function { .. }) => 2,
+                Ask::Whole if matches!(&group.kind, ScopedKind::Mutual(_)) => 3,
+                _ => 4,
+            };
+            spent(which, figs.pending.counters.elab_micros, door.micros);
+        }
         figs.add_kernel(door.took);
         figs.steps.generated = door.generated;
         let mut told = told.unwrap_or_else(telling::nothing);
@@ -2011,4 +2026,23 @@ fn cuts(name: &str) -> impl Iterator<Item = (&str, names::Made<'_>, &str)> {
         let (made, rest) = names::Made::at_the_start_of(&name[dot + 1..])?;
         Some((&name[..dot], made, rest))
     })
+}
+
+/// TRIAL: for each kind of run how many there were, and the microseconds outside and inside the kernel.
+static SPENT: [[std::sync::atomic::AtomicU64; 3]; 7] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; 7];
+
+fn spent(which: usize, outside: u64, inside: u64) {
+    for (it, more) in SPENT[which].iter().zip([1, outside, inside]) {
+        it.fetch_add(more, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub(super) fn say_what_was_spent() {
+    const WHICH: [&str; 7] = ["statement alone", "sealed, whole", "function not sealed", "mutual", "types and others", "bodies of sealed in the kernel", "sealed instance"];
+    let all = WHICH.iter().zip(&SPENT).map(|(it, n)| {
+        let [n, a, b] = [0, 1, 2].map(|k| n[k].load(std::sync::atomic::Ordering::Relaxed));
+        format!("{it}: {n}, {:.1} s and in the kernel {:.1} s", a as f64 / 1e6, b as f64 / 1e6)
+    });
+    eprintln!("SPENT {}", all.collect::<Vec<_>>().join("; "));
 }
