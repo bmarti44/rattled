@@ -13,11 +13,14 @@ and only Rattle itself is replaced. In the list, "skipped" says why a project is
 gets right, or didn't get to before its build broke off. Another one is a fault. A test that fails runs again. If it passes
 then with ours, and passed at once with upstream's, that is a fault too, unless "by chance" names it.
 
+"patched" says why a project is changed before it is built: a test of its own fails now and then, also with upstream's
+compiler, and patches/OWNER-NAME.patch mends that. Both compilers build the same patched files.
+
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
-which all passed isn't built with that compiler again, unless the project's commit, upstream's, its compiler, Bazel or
-what builds here is another one, or `fresh` asks for it. Only what passed is kept. The rest may have failed by chance, so
-the whole project is built again each time, and what was kept still counts beside that. So what is kept can only ask more
-of ours.
+which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
+Bazel or what builds here is another one, or `fresh` asks for it. Only what passed is kept. The rest may have failed by
+chance, so the whole project is built again each time, and what was kept still counts beside that. So what is kept can
+only ask more of ours.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -51,6 +54,7 @@ TWICE = "a second build"  # beside the targets, if a proof or that server was ki
 # no test but part of a build, so it has one try.
 TRIES = 5
 MINUTES = 90  # for one project with one compiler
+WHICH = ("commit", "folder", "patch")  # which files of a project are built
 GOOD = ("BUILT", "PASSED")  # a FLAKY test passed too, but not at once
 NOT_ALL = "not all of it passed"
 ALL_MINUTES = 310  # GitHub ends a job after 360
@@ -100,7 +104,20 @@ def build(folder, checkout, work, name):
 
 def listed(skipped=False):
     projects = json.loads((HERE / "projects.json").read_text(encoding="utf-8"))
+    for project in projects:
+        if "patched" in project:
+            project["patch"] = hashlib.sha256(patch_of(project).read_bytes()).hexdigest()
     return [project for project in projects if ("skipped" in project) == skipped]
+
+
+def patch_of(project):
+    return HERE / "patches" / f"{project['repository'].replace('/', '-')}.patch"
+
+
+def patch(project, folder):
+    """Changes the project's files if the list says so."""
+    if "patched" in project:
+        subprocess.run(["git", "-C", folder, "apply", patch_of(project)], check=True, capture_output=True, timeout=60)
 
 
 def fetch(project, folder):
@@ -142,8 +159,8 @@ def why_again(project, before, now):
         return "nothing is kept"
     if other := [name for name in now if before["made from"].get(name) != now[name]]:
         return f"another {', '.join(other)}"
-    if [kept["commit"], kept.get("folder")] != [project["commit"], project.get("folder")]:
-        return "another commit or folder"
+    if any(kept.get(name) != project.get(name) for name in WHICH):
+        return "another commit, folder or patch"
     return "" if kept["whole"] else NOT_ALL
 
 
@@ -190,6 +207,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
                 break
             try:
                 fetch(project, work / "project")
+                patch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
                 result[side] = build(folder, checkout, work, f"{number}-{side}")
             except (OSError, subprocess.SubprocessError) as error:
@@ -205,7 +223,7 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
 def keep(folder, run):
     """Keeps what passed with upstream's compiler in the results below the folder, which are those of the run.
 
-    What an earlier run showed of the same commit stays, so a failure by chance takes nothing away.
+    What an earlier run showed of the same files stays, so a failure by chance takes nothing away.
     """
     made = {file.read_text(encoding="utf-8") for file in Path(folder).rglob("made-from.json")}
     if len(made) != 1:
@@ -220,11 +238,11 @@ def keep(folder, run):
         targets = {label: found["status"] for label, found in built.items() if label.startswith("//")}
         whole = set(targets.values()) <= {*GOOD} and not any(step.startswith("bazelisk ") for step in built)
         old = kept.get(result["repository"], {})
-        if [old.get("commit"), old.get("folder")] != [result["commit"], result.get("folder")]:
+        if any(old.get(name) != result.get(name) for name in WHICH):
             old = {}
         passed = {word: {label for label, status in targets.items() if status == word} for word in GOOD}
         kept[result["repository"]] = {
-            **{name: result[name] for name in ("commit", "folder") if name in result},
+            **{name: result[name] for name in WHICH if name in result},
             "runs": sorted({*old.get("runs", []), run}),
             "seconds": [result[f"{side} seconds"] for side in SIDES],
             "whole": whole or old.get("whole", False),
@@ -301,6 +319,7 @@ def compare(folder):
         shaky = sorted(chances[1] - chances[0] - {*project.get("by chance", [])})
         if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or shaky:
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
+            wrong += [f"    {side}: {it[NOT_THERE]['status']}" for side, it in zip(SIDES, (old, new)) if NOT_THERE in it]
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
             wrong += [f"    failed at first with ours alone, and not in the list: {label}" for label in shaky]
         ours.update(errors(new) - errors(old))
@@ -314,6 +333,9 @@ def compare(folder):
     kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
     kinds["built only with ours, since all of it passed with upstream's compiler in an earlier run"] = kept
     kinds["built with upstream's compiler again"] = again
+    kinds["patched for both compilers"] = [
+        f"{project['repository']}: {project['patched']}" for project in listed() if "patched" in project
+    ]
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
