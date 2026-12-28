@@ -1,0 +1,78 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls with a list of buffers beside those of the table's rows: a number has either the one or the other.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use Form, ListRow, Row, rows
+from LinuxProcess.Process use call_in, call_of, list_row
+from MacosProcess.Calls use Reading, list_reading
+from MacosProcess.Proofs.Decide use none-is-some, same-some
+from Prim.Native.Nat use ℕ
+from RattleLinux.Vectored use Position, at_cursor
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub reads_list : ListRow
+reads_list = (record { name = "readv"; number = 65; form = Form.plain }, true, at_cursor)
+
+abbrev pub writes_list : ListRow
+writes_list = (record { name = "writev"; number = 66; form = Form.plain }, false, at_cursor)
+
+-- **All the calls with a list.**
+pub which-list : (number : ℕ) {it : ListRow} → list_row number ≡ some it
+    → ((number ≡ 65) × (it ≡ reads_list)) ⊎ ((number ≡ 66) × (it ≡ writes_list))
+which-list number {it} = go (eqb 65 number) (eqb 66 number) refl refl
+  where
+    go : (is_read is_write : Bool) → eqb 65 number ≡ is_read → eqb 66 number ≡ is_write
+        → cond is_read (some reads_list) (cond is_write (some writes_list) none) ≡ some it
+        → ((number ≡ 65) × (it ≡ reads_list)) ⊎ ((number ≡ 66) × (it ≡ writes_list))
+    go true _ is _ same = inl (sym ((eqb-eq-true_iff 65 number).0 is), sym (same-some same))
+    go false true _ is same = inr (sym ((eqb-eq-true_iff 66 number).0 is), sym (same-some same))
+    go false false _ _ never = none-is-some never
+
+abbrev IsEither : (number : ℕ) → Registers → Bytes → Row → Reading → Type 0
+IsEither number s bytes row it =
+    ((fills : Bool) × (position : Position) × (list_row number ≡ some (row, fills, position))
+      × (list_reading fills position s bytes ≡ some it))
+    ⊎ (call_in rows number s bytes ≡ some (row, it))
+
+-- What a thread asks is what the list has, or a row.
+pub by-list-or-row : (number : ℕ) (s : Registers) (bytes : Bytes) {row : Row} {it : Reading}
+    → call_of number s bytes ≡ some (row, it)
+    → ((fills : Bool) × (position : Position) × (list_row number ≡ some (row, fills, position))
+      × (list_reading fills position s bytes ≡ some it))
+      ⊎ (call_in rows number s bytes ≡ some (row, it))
+by-list-or-row number s bytes {row} {it} = go (list_row number) refl
+  where
+    read : (own : ListRow) (found : Option Reading) → list_row number ≡ some own
+        → list_reading own.1 own.2 s bytes ≡ found
+        → elim found as (λ _. Option (Row × Reading)) [ some reading ↦ some (own.0, reading) | none ↦ none ]
+          ≡ some (row, it)
+        → IsEither number s bytes row it
+    read _ none _ _ never = none-is-some never
+    read own (some reading) has reads same =
+        let both : (own.0, reading) ≡ (row, it) = same-some same in
+        inl (own.1, own.2, has ∙ ap (λ (pair : Row × Reading). some (pair.0, own.1, own.2)) both,
+          reads ∙ ap (λ (pair : Row × Reading). some pair.1) both)
+    go : (own : Option ListRow) → list_row number ≡ own
+        → elim own as (λ _. Option (Row × Reading)) [
+            | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+            | none ↦ call_in rows number s bytes
+          ] ≡ some (row, it)
+        → IsEither number s bytes row it
+    go none _ is = inr is
+    go (some own) has is = read own (list_reading own.1 own.2 s bytes) has refl is
+
+-- A number that isn't in the list of its own has only its rows.
+pub only-rows : {number : ℕ} → list_row number ≡ none → (s : Registers) (bytes : Bytes)
+    → call_of number s bytes ≡ call_in rows number s bytes
+only-rows {number} no_list s bytes =
+    ap (λ (own : Option ListRow). elim own as (λ _. Option (Row × Reading)) [
+      | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some reading ↦ some (it.0, reading) | none ↦ none ]
+      | none ↦ call_in rows number s bytes
+    ]) no_list
