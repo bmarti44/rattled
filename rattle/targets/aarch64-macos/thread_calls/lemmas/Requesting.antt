@@ -98,9 +98,9 @@ mod _ {q : Process} {id : ThreadId} (running : doing_of q id ≡ Doing.running) 
       → call_for symbol (registers_of q id) (seen_by q.memory id) ≡ some (row, reading)
       → Next q id (asks_world q id row reading)
         × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ asks_world q id row reading)
-  asks-by-row symbol row asks found =
-      let can : Next q id (asks_world q id row reading) = Next.asks symbol row reading running asks found lends apart in
-      (can, λ r step. only (begins-step asks running can step))
+  asks-by-row symbol row wants found =
+      let can : Next q id (asks_world q id row reading) = Next.asks symbol row reading running wants found lends apart in
+      (can, λ r step. only (begins-step wants running can step))
     where
       only : {r : Process} → Begins q id (Callee.system symbol) r → r ≡ asks_world q id row reading
       only (Begins.asks other row' reading' same found') =
@@ -119,9 +119,9 @@ mod _ {q : Process} {id : ThreadId} (running : doing_of q id ≡ Doing.running) 
       → report_reading (registers_of q id) (seen_by q.memory id) ≡ some reading
       → Next q id (asks_world q id report_row reading)
         × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ asks_world q id report_row reading)
-  asks-by-report asks to_errors reads =
-      let can : Next q id (asks_world q id report_row reading) = Next.reports reading running asks to_errors reads lends apart in
-      (can, λ r step. only (begins-step asks running can step))
+  asks-by-report wants to_errors reads =
+      let can : Next q id (asks_world q id report_row reading) = Next.reports reading running wants to_errors reads lends apart in
+      (can, λ r step. only (begins-step wants running can step))
     where
       only : {r : Process} → Begins q id (Callee.own Own.write) r → r ≡ asks_world q id report_row reading
       only (Begins.asks _ _ _ same _) = absurd (none-ne-some _ (sym (ap own_of same)))
@@ -171,11 +171,11 @@ pub record HasReplied (q : Process) (id : ThreadId) (row : Row) (reading : Readi
   pub is_written : IsWritten q id bytes writes
   pub is : r ≡ record (resumed q id registers writes) { trace = q.trace ++ [ Event.replied id reply ] }
 
-is_calling : Doing → Bool
+abbrev is_calling : Doing → Bool
 is_calling (Doing.calling _ _) = true
 is_calling _ = false
 
-asked_of : (otherwise : Row × Reading) → Doing → Row × Reading
+abbrev asked_of : (otherwise : Row × Reading) → Doing → Row × Reading
 asked_of _ (Doing.calling row reading) = (row, reading)
 asked_of otherwise _ = otherwise
 

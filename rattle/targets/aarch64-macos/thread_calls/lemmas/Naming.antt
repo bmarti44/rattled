@@ -77,7 +77,7 @@ pub names-label : {image : Image} {readable writable : ℕ → Bool} {at : Place
     → now.registers.pc ≡ from
     → Names image readable writable (label_address at label) to now
 unfolding encode code_bytes Rattle.object.specs.Code.little_endian
-names-label {image} {readable} {writable} {at} {from = from} now code (distance, is, lands) has reads pc =
+names-label {image} {readable} {writable} {at} {from = from} {to = to} now code (distance, is, lands) has reads pc =
     let (words, ends_at, aligned, small) = is-words code is in
     let low : from + 20 < 2 ^ 47 = omega small in
     let w4 = split (split (split (split (split words).1).1).1).1 in
@@ -85,9 +85,12 @@ names-label {image} {readable} {writable} {at} {from = from} now code (distance,
     let word : load 4 (wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3))) now.bytes ≡ distance =
         rw place (reads_word now.bytes has (word_at (omega (pc, low)) w4.0)) in
     let base : wrap (now.registers.pc + signed 21 20) % 2 ^ 64 ≡ from + 20 = grind_qf only (pc, low) in
+    let end : to ≡ from + 20 = ends_at ∙ omega in
+    let named : (after_name now).registers.x 2 % 2 ^ 64 ≡ displace (from + 20) distance =
+        rw (base, word, sign-same distance) (omega only) in
     record {
       runs = name-exact {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_name now} distance
           from now words reads pc aligned low refl;
-      names = rw (base, word, sign-same distance) (omega only) ∙ ap (λ x. displace x distance) (sym (ends_at ∙ omega)) ∙ lands;
-      is_at = omega (pc, low) ∙ sym (ends_at ∙ omega);
+      names = named ∙ ap (λ x. displace x distance) (sym end) ∙ lands;
+      is_at = omega (pc, low) ∙ sym end;
     }
