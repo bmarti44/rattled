@@ -1,11 +1,11 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the generator reads for a function, as two numbers. If they are the same in the next check, so is
-//! what the generator makes of the function.
+//! What the generator reads for a function, as two numbers. If they are the same in the next check, so should
+//! be what the generator makes of the function.
 //!
-//! A mistake here can't let a wrong proof pass, since antt checks a kept proof like a new one. It could only
-//! have a proof refused that would be right if it were made anew.
+//! A mistake here can't let a wrong proof pass, since antt checks a kept proof like a new one. It could have a
+//! proof refused that would be right if it were made anew, or leave an old meaning in what a theorem shows.
 
 use crate::Crate;
 use crate::generated::{AllWanted, SolvedItem, goals_of};
@@ -88,6 +88,13 @@ pub fn key_of(
         for goal in goals {
             goal.goal.hash(&mut meaning);
             plan.add_row_to(&goal.function, &mut meaning);
+            // The row of an `async fn` has no calls, since its body runs in its future.
+            for method in proof_terms::future_methods(plan.items(), goal.function.id()) {
+                method.hash(&mut meaning);
+                if let Some(method) = plan.function(method) {
+                    plan.add_row_to(method, &mut meaning);
+                }
+            }
         }
         positions.panics.hash(&mut place);
         // A message names the macro that a statement is from. Only an expansion has macros, and it is a file of
