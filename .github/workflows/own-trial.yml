@@ -1,0 +1,23 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: the C tests of what macOS does, on the oldest macOS that we name.
+name: Trial facts-15
+on:
+  push:
+    branches: [trial/facts-15]
+permissions:
+  contents: read
+jobs:
+  facts:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sw_vers
+      - run: rattle/targets/os/macos/process/tests/run.sh
+      - if: ${{ !cancelled() }}
+        run: |
+          cc -o "$RUNNER_TEMP/facts" rattle/logic/macos/calls/tests/facts.c
+          mkdir "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty" && ../facts
