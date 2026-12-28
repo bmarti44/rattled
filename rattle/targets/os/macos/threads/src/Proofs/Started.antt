@@ -1,0 +1,179 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What holds in each state that a process with threads reaches on macOS. And whatever speaks of every thread is decided, since
+-- only so many have started. It is `os/linux/threads/src/Proofs/Started.antt` for macOS.
+
+from Arm64Threads.Order use waits_at
+use Arm64Threads.Proofs.Searches as Searches
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Searches use each-thread, some-in, some-thread
+from Arm64Threads.Proofs.Holding use HoldsBytes
+from Arm64Threads.Proofs.Turns macos use IsDrained
+from MacosProcess.Proofs.Decide use both, decide-as, decide-test, implies, impossible, none-is-some
+from MacosProcess.Proofs.Fair use CanBeAnswered
+from MacosThreads.Process use
+    AreApart, AsksToDetach, Doing, IsAlone, IsFilled, IsRace, IsRead, Process, Thread, argument, doing_of, lent_to_fill,
+    lent_to_read, reads_for
+from MacosThreads.Proofs.Returning use lent_as
+from MacosThreads.Runs use macos
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store
+from native.Decide use dec_lt, ℕ_discrete
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## What holds in each state
+
+-- A call that waits is one that the world can answer.
+abbrev pub WaitsWell : Doing → Type 0
+WaitsWell (Doing.calling row _) = CanBeAnswered row
+WaitsWell Doing.running = Unit
+WaitsWell (Doing.loading _) = Unit
+WaitsWell (Doing.serving _) = Unit
+WaitsWell (Doing.started _) = Unit
+WaitsWell (Doing.sleeping _ _) = Unit
+WaitsWell Doing.woken = Unit
+WaitsWell Doing.absent = Unit
+
+-- A thread that hasn't started. macOS has read nothing for it, and nobody may detach it.
+abbrev pub IsUnused : Thread → Type 0
+IsUnused it = (it.doing ≡ Doing.absent) × (it.kernel_read ≡ []) × (it.detacher ≡ none)
+
+pub record AreWell (threads : ThreadId → Thread) (count : ℕ) : Type 0 where
+  pub none_beyond : (id : ThreadId) → count ≤ id → IsUnused (threads id)
+  pub waits_well : (id : ThreadId) → WaitsWell (threads id).doing
+
+abbrev pub IsWell : Process → Type 0
+IsWell p = AreWell p.threads p.count × HoldsBytes p.memory p.count
+
+-- ## Every thread
+
+abbrev is_absent : Doing → Bool
+is_absent Doing.absent = true
+is_absent _ = false
+
+absent-or-not : (doing : Doing) → Dec (doing ≡ Doing.absent)
+absent-or-not Doing.absent = yes refl
+absent-or-not Doing.running = no λ same. false≢true (ap is_absent same)
+absent-or-not (Doing.loading _) = no λ same. false≢true (ap is_absent same)
+absent-or-not (Doing.serving _) = no λ same. false≢true (ap is_absent same)
+absent-or-not (Doing.started _) = no λ same. false≢true (ap is_absent same)
+absent-or-not (Doing.calling _ _) = no λ same. false≢true (ap is_absent same)
+absent-or-not (Doing.sleeping _ _) = no λ same. false≢true (ap is_absent same)
+absent-or-not Doing.woken = no λ same. false≢true (ap is_absent same)
+
+-- What is read for a call if this is what its thread is doing.
+abbrev reads_if : Process → ThreadId → Doing → List Range
+reads_if p id doing = elim doing [
+  | Doing.serving which ↦ reads_for which p id
+  | Doing.calling _ it ↦ it.reads
+  | _ ↦ []
+]
+
+is-its-or-not : (it : Option ThreadId) (id : ThreadId) → Dec (it ≡ some id)
+is-its-or-not none _ = no λ never. none-is-some never
+is-its-or-not (some other) id =
+    decide-as (λ same. ap (λ (n : ThreadId). some n) same)
+      (λ same. ap (λ (it : Option ThreadId). elim it [ some n ↦ n | none ↦ other ]) same)
+      (ℕ_discrete other id)
+
+mod _ (p : Process) (well : IsWell p) where
+  pub has-started : (id : ThreadId) → (doing_of p id ≡ Doing.absent → ⊥) → id < p.count
+  has-started id there = elim (dec_lt id p.count) [
+    | yes low ↦ low
+    | no high ↦ absurd (there (well.0.none_beyond id (omega only high)).0)
+  ]
+
+  -- Nobody may detach one that hasn't started.
+  pub has-detacher : (id detacher : ThreadId) → (p.threads id).detacher ≡ some detacher → id < p.count
+  has-detacher id _ there = elim (dec_lt id p.count) [
+    | yes low ↦ low
+    | no high ↦ none-is-some (sym (well.0.none_beyond id (omega only high)).2 ∙ there)
+  ]
+
+  fills-nothing : (id : ThreadId) → p.count ≤ id → lent_to_fill p id ≡ []
+  fills-nothing id beyond =
+      subst⁻¹ (λ doing. lent_as p id doing ≡ []) (well.0.none_beyond id beyond).0 refl
+
+  reads-nothing : (id : ThreadId) → p.count ≤ id → lent_to_read p id ≡ []
+  reads-nothing id beyond =
+      let (is_absent_there, none_read, _) = well.0.none_beyond id beyond in
+      subst⁻¹ (λ (parts : List Range). parts ++ reads_if p id (doing_of p id) ≡ []) none_read
+        (subst⁻¹ (λ doing. reads_if p id doing ≡ []) is_absent_there refl)
+
+  pub is-read : (id : ThreadId) (address : ℕ) → Dec (IsRead p id address)
+  is-read = Searches.is-read p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
+
+  pub not-filled : (address : ℕ) → Dec (IsFilled p address → ⊥)
+  not-filled = Searches.not-filled p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
+
+  pub not-used : (id : ThreadId) (address : ℕ) → Dec ((IsFilled p address → ⊥) × (IsRead p id address → ⊥))
+  not-used = Searches.not-used p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing
+
+  pub is-alone : (id : ThreadId) → Dec (IsAlone p id)
+  is-alone id =
+      each-thread p.count {P = λ other. (other ≡ id → ⊥) → doing_of p other ≡ Doing.absent}
+        (λ other beyond _. (well.0.none_beyond other beyond).0)
+        λ other. implies (implies (ℕ_discrete other id) impossible) (absent-or-not (doing_of p other))
+
+  abbrev pub IsWith : ThreadId → Type 0
+  IsWith id = (other : ThreadId) × (other ≡ id → ⊥) × (doing_of p other ≡ Doing.absent → ⊥)
+
+  pub is-with : (id : ThreadId) → Dec (IsWith id)
+  is-with id =
+      decide-as (λ found. (found.0, found.1.0, found.1.1)) (λ found. (found.0, (found.1, found.2)))
+        (some-thread p.count {P = λ other. (other ≡ id → ⊥) × (doing_of p other ≡ Doing.absent → ⊥)}
+          (λ other beyond is. is.1 (well.0.none_beyond other beyond).0)
+          λ other.
+            both (implies (ℕ_discrete other id) impossible)
+              (implies (absent-or-not (doing_of p other)) impossible))
+
+  pub can-detach : (id : ThreadId) → Dec ((other : ThreadId) × AsksToDetach p id other)
+  can-detach id =
+      some-thread p.count {P = λ other. AsksToDetach p id other}
+        (λ other beyond asks. none-is-some (sym (well.0.none_beyond other beyond).2 ∙ asks.is_its))
+        λ other.
+          decide-as (λ holds. record { is_named = holds.0; is_its = holds.1 }) (λ asks. (asks.is_named, asks.is_its))
+            (both (ℕ_discrete (argument p id 0) (p.threads other).handle) (is-its-or-not (p.threads other).detacher id))
+
+  -- Whether another thread's call uses one of these.
+  pub is-race : (id : ThreadId) (part : Range) → Dec (IsRace p id part)
+  is-race id part =
+      let used : ThreadId → List Range = λ other. lent_to_fill p other ++ lent_to_read p other in
+      let unused : (other : ThreadId) → p.count ≤ other → used other ≡ [] =
+        λ other beyond.
+          subst⁻¹ (λ (parts : List Range). parts ++ lent_to_read p other ≡ []) (fills-nothing other beyond)
+            (reads-nothing other beyond) in
+      decide-as
+        (λ found. record {
+          address = found.0;
+          is_there = found.1;
+          other = found.2.0;
+          is_other = found.2.1.0;
+          is_used = found.2.1.1;
+        })
+        (λ race. (race.address, race.is_there, (race.other, (race.is_other, race.is_used))))
+        (some-in {P = λ address. (other : ThreadId) × ((other ≡ id → ⊥) × (is_among (used other) address ≡ true))} part
+          λ address.
+            some-thread p.count {P = λ other. (other ≡ id → ⊥) × (is_among (used other) address ≡ true)}
+              (λ other beyond is.
+                false≢true (subst (λ parts. is_among parts address ≡ true) (unused other beyond) is.1))
+              λ other. both (implies (ℕ_discrete other id) impossible) (decide-test (is_among (used other) address)))
+
+  -- While no store waits, only what other calls use can be in the way.
+  pub are-apart : IsDrained p → (id : ThreadId) (reads fills : List Range) → Dec (AreApart p id reads fills)
+  are-apart drained id reads fills =
+      decide-as
+        (λ holds. record {
+          reads_apart = holds.0;
+          fills_apart = holds.1;
+          none_waits = λ other address _ _.
+              subst⁻¹ (λ (stores : List Store). waits_at stores address ≡ false) (drained other) refl;
+        })
+        (λ apart. (apart.reads_apart, apart.fills_apart))
+        (Searches.none-shared p.count (lent_to_fill p) (lent_to_read p) fills-nothing reads-nothing id reads fills)
