@@ -47,7 +47,7 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           sed -E 's|^[0-9a-f]+ [ *](\./)?||' SHA256SUMS > ../signed # not among the files, or it would hide one of that name
           echo SHA256SUMS >> ../signed
-          [ "$(wc -l < ../signed)" -ge 7 ]
+          [ "$(wc -l < ../signed)" -ge 8 ]
           while read -r file; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
               --source-digest "$COMMIT" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"

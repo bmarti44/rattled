@@ -5,30 +5,33 @@
 # pack-release VERSION FOLDER: puts the files of a release into a folder, made from the last commit and the compiler in
 # rattle/build/rattle, which is ours for x86-64. The same commit and compiler give the same bytes on any two machines.
 #
-# It runs on x86-64 first, with a new folder, and then on ARM64 with the same one, where it needs no compiler. AnTT
-# takes only the proof results that it wrote itself, so each archive's library is made by the compiler in that archive.
+# It runs on x86-64 first, with a new folder, and last on ARM64 with the same one, where it needs no compiler. Between them
+# it runs on a Mac, with the compiler for macOS and its library in rattle/build, and leaves for-macos.tar there. AnTT takes
+# only the proof results that it wrote itself, so each archive's library is made by the compiler in that archive.
 #
 #   rattled-VERSION-x86_64-linux.tar.zst   the commit's files, and in rattle/build what they need to run: the compiler,
 #                                          AnTT's two programs, the library with its proofs, the checked logic, and the
 #                                          licenses
 #   rattled-VERSION-aarch64-linux.tar.zst  the same for ARM64. Its programs are made on x86-64, the compiler by ours
+#   rattled-VERSION-aarch64-macos.tar.xz   the same for a Mac. Its compiler is two files, rattle and rattle.dylib
 #   antt, antt-core                        x86-64's two programs alone, for who only checks proofs in AnTT
 #   checked.tar.gz                         the proof results that Bazel can take (rattle/bazel/checked.bzl), for x86-64
 #   install.sh                             installs the archive for its machine
 #
-# It needs Bazelisk, rustup, a network, 60 GB of disk and about two hours, and half an hour more on ARM64. Afterwards
-# rattle/build/rattle writes programs for ARM64.
+# It needs Bazelisk, rustup, a network, 60 GB of disk and about two hours, and one more on ARM64. After that on x86-64,
+# rattle/build/rattle writes programs for ARM64. On a Mac it uses only what macOS and Apple's command line tools have.
 
 set -euo pipefail
 
-version=$1 out=$(realpath -m "$2")
+version=$1
+mkdir -p "$2"
+out=$(realpath "$2")
 tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 if [ -n "$(git status --porcelain)" ]; then
   echo "error: some changes aren't in a commit" >&2
   exit 1
 fi
-mkdir -p "$out"
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 
@@ -37,72 +40,108 @@ mkdir "$work/bin"
 ln -s "$(command -v bazelisk)" "$work/bin/bazel"
 export PATH=$work/bin:$PATH
 
-(cd antt && rustup toolchain install && rustup target add {x86_64,aarch64}-unknown-linux-musl)
+(cd antt && rustup toolchain install && rustup target add {x86_64,aarch64}-unknown-linux-musl aarch64-apple-darwin)
 
-# programs MACHINE COMPILER FOLDER: puts what runs on it into a new folder, the compiler and AnTT's two programs.
-programs() {
-  # As in the bootstrap's first stage, whose programs are the same wherever they are built.
-  # shellcheck source=/dev/null
-  (cd rattle && source bootstrap/steps.sh && musl=$1-unknown-linux-musl build_antt --package antt-core)
-  mkdir "$3"
-  cp -L "$2" "$3/rattle"
-  cp "rattle/build/cargo/$1-unknown-linux-musl/release"/{antt,antt-core} "$3"
+triple() {
+  if [ "$1" = aarch64-macos ]; then echo aarch64-apple-darwin; else echo "${1%-linux}-unknown-linux-musl"; fi
 }
 
-# pack MACHINE FOLDER: makes the archive for this machine, with the programs in the folder. The compiler among them is
-# in rattle/build/rattle too.
+# programs TARGET COMPILER FOLDER: puts what runs there into a new folder, the compiler and AnTT's two programs.
+programs() (
+  mkdir "$3"
+  cp -L "$2" "$3/rattle"
+  cd rattle
+  # As in the bootstrap's first stage, whose programs are the same wherever they are built.
+  # shellcheck source=/dev/null
+  source bootstrap/steps.sh
+  if [ "$1" = aarch64-macos ]; then
+    unset RUSTC_WRAPPER # it is for musl
+    export MACOSX_DEPLOYMENT_TARGET=15.0
+  fi
+  musl=$(triple "$1") build_antt --package antt-core
+  cp "build/cargo/$(triple "$1")/release"/{antt,antt-core} "$3"
+)
+
+# library FOLDER: has the compiler in this folder make the library, and puts it there. It is in rattle/build too.
+library() {
+  local id
+  (cd rattle && bazel build --//bazel:rattle=//:bootstrapped //bazel:release)
+  cp -RL rattle/bazel-bin/bazel/release "$1"
+
+  # The AnTT in the compiler refuses a file with another build's ID.
+  if [ "$(uname -s)" = Darwin ]; then
+    id=$("$1/rattle" --version | sed -n 's/^its prover: .*\.bid-//p')
+  else
+    id=$(readelf -n "$1/rattle" | sed -n 's/^ *Build ID: //p')
+  fi
+  if [ -z "$id" ] || [ "$(LC_ALL=C grep -rahoE '\.bid-[0-9a-f-]+' "$1/release" | sort -u)" != ".bid-$id" ]; then
+    echo "error: the library in $1 wasn't written by the compiler in it, $id" >&2
+    exit 1
+  fi
+}
+
+# pack TARGET FOLDER: makes the archive for this target, with the programs and the library in the folder.
 pack() {
-  local name=rattled-$version-$1-linux build id
+  local name=rattled-$version-$1 build file sum
   build=$work/$name/rattle/build
   echo "== $name"
   mkdir "$work/$name"
   git archive HEAD | tar -x -C "$work/$name"
-  mkdir "$build"
-  cp "$2"/{rattle,antt,antt-core} "$build"
-  echo "rattled $version for $1-linux, commit $(git rev-parse HEAD)" > "$build/VERSION"
+  mv "$2" "$build"
+  echo "rattled $version for $1, commit $(git rev-parse HEAD)" > "$build/VERSION"
   git --no-replace-objects ls-tree -r HEAD > "$build/files" # verdict.sh compares the release with it
 
-  (cd rattle && bootstrap/notices.sh "$1-unknown-linux-musl")
+  (cd rattle && bootstrap/notices.sh "$(triple "$1")")
   cp -R rattle/build/notices "$build"
-
-  (cd rattle && bazel build --//bazel:rattle=//:bootstrapped //bazel:release)
-  cp -RL rattle/bazel-bin/bazel/release "$build"
-
-  # The AnTT in the compiler refuses a file with another build's ID.
-  id=$(readelf -n "$build/rattle" | sed -n 's/^ *Build ID: //p')
-  if [ "$(LC_ALL=C grep -rahoE '\.bid-[0-9a-f]+' "$build/release" | sort -u)" != ".bid-$id" ]; then
-    echo "error: the library in $name wasn't written by the compiler in it, $id" >&2
-    exit 1
-  fi
 
   # install.sh checks this list before each use of the release.
   (cd "$work/$name" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$work/sums")
   mv "$work/sums" "$build"
 
+  file=$name.tar.zst
+  [ "$1" != aarch64-macos ] || file=$name.tar.xz # macOS's tar needs another program for zstd
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st -c -C "$work" "$name" |
-    zstd -q -19 --long=27 -T0 -o "$out/$name.tar.zst"
-  sed -i "s/\b$1=''/$1=$(sha256sum "$out/$name.tar.zst" | cut -d ' ' -f 1)/" "$out/install.sh"
+    case $file in
+      *.zst) zstd -q -19 --long=27 -T0 ;;
+      *.xz) xz -T2 --lzma2=preset=6,dict=128MiB ;; # with -T1 the bytes are others
+    esac > "$out/$file"
+  sum=${1%-linux}
+  sum=${sum/-/_}
+  sed -i "s/\b$sum=''/$sum=$(sha256sum "$out/$file" | cut -d ' ' -f 1)/" "$out/install.sh"
 }
 
-for_arm64=$out/for-arm64 # this isn't in the release
+if [ "$(uname -s)" = Darwin ]; then
+  programs aarch64-macos rattle/build/rattle "$work/for-macos"
+  cp rattle/build/rattle.dylib "$work/for-macos"
+  library "$work/for-macos"
+  COPYFILE_DISABLE=1 tar --no-xattrs -cf "$out/for-macos.tar" -C "$work" for-macos # or it adds files of its own
+  exit
+fi
+
+for_arm64=$out/for-arm64 # this isn't in the release, and neither is for-macos.tar
 if [ "$(uname -m)" = x86_64 ]; then
   sed "s/^version=.*/version=$version/" "$tools/install.sh" > "$out/install.sh"
 
   (cd rattle && bootstrap/pack-checked.sh)
   mv rattle/build/checked.tar.gz "$out"
-  programs x86_64 rattle/build/rattle "$work/programs"
-  pack x86_64 "$work/programs"
+  programs x86_64-linux rattle/build/rattle "$work/programs"
   cp "$work/programs"/{antt,antt-core} "$out"
+  library "$work/programs"
+  pack x86_64-linux "$work/programs"
 
   rattle/targets/aarch64-linux/tests/whole.sh
-  programs aarch64 rattle/build/whole "$for_arm64"
+  programs aarch64-linux rattle/build/whole "$for_arm64"
   exit
 fi
 
 chmod +x "$for_arm64"/* "$out"/{antt,antt-core,install.sh} # GitHub's artifacts don't keep that
 install -D "$for_arm64/rattle" rattle/build/rattle
-pack aarch64 "$for_arm64"
-rm -r "$for_arm64"
+library "$for_arm64"
+pack aarch64-linux "$for_arm64"
+tar -xf "$out/for-macos.tar" -C "$work"
+rm "$out/for-macos.tar"
+pack aarch64-macos "$work/for-macos"
 
-[ "$(grep -cE "^(version=$version|x86_64=[0-9a-f]{64} aarch64=[0-9a-f]{64})$" "$out/install.sh")" = 2 ]
+sums="version=$version|x86_64=[0-9a-f]{64} aarch64=[0-9a-f]{64}|aarch64_macos=[0-9a-f]{64}"
+[ "$(grep -cE "^($sums)$" "$out/install.sh")" = 3 ]
 (cd "$out" && sums=$(sha256sum ./*) && echo "$sums" | tee SHA256SUMS && ls -l)
