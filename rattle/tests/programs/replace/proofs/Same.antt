@@ -1,0 +1,41 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Trial: on Linux the stage of a call by path is what it was. `old_opening` is upstream's text of `without_opening`.
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Chosen use numbers_by_path
+from Rattle.std.specs.System.Files use
+    Naming, Stage, are_here, as_a_stream, by_descriptor, by_path, misused, naming, next_stage, no_file, open_as, over,
+    unlisted, unopened, without_opening
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleDescriptions.Io.Sessions use is_start
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use pos
+from std.Bool use Bool, cond
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+abbrev old_opening : Naming → (is_start : Bool) (arguments : List ℕ) → Stage
+old_opening by_path _ arguments = cond (are_here arguments) over misused
+old_opening _ starts arguments = as_a_stream starts arguments
+
+same_numbers : (it : SystemRequest) → numbers_by_path it ≡ it.arguments
+same_numbers _ = refl
+
+same_opening : (how : Naming) (starts : Bool) (arguments : List ℕ)
+    → without_opening how starts arguments arguments ≡ old_opening how starts arguments
+same_opening by_descriptor _ _ = refl
+same_opening by_path _ _ = refl
+same_opening no_file _ _ = refl
+same_opening unlisted _ _ = refl
+
+-- `next_stage` changed only in this case.
+same_stage : (call : Exchange)
+    → next_stage unopened call
+      ≡ cond (is_named "openat" call.request.name)
+          (elim call.result as (λ _. Stage) [ pos descriptor ↦ open_as descriptor | _ ↦ over ])
+          (old_opening (naming call) (is_start call) call.request.arguments)
+same_stage call i =
+    cond (is_named "openat" call.request.name)
+      (elim call.result as (λ _. Stage) [ pos descriptor ↦ open_as descriptor | _ ↦ over ])
+      (same_opening (naming call) (is_start call) call.request.arguments i)

@@ -1,0 +1,12 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Trial: on Linux the one line of the claim that changed says what it said.
+from Prim.Native.Nat use ℕ
+from Rattle.cp.specs.Claim use OpensTarget, target
+from Rattle.std.specs.System.Fs.Clauses use IsOpenWith
+from RattleDenotation.Platform use Exchange
+from std.Path use refl, ◌≡◌
+
+same_target : OpensTarget ≡ IsOpenWith 0x80141 0x1b6 target
+same_target = refl
