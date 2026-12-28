@@ -1,13 +1,27 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# Throwaway: a trial of ARM64 Linux's recheck, on a branch trial/... It stands in Diff's place, since GitHub starts by hand only a
+# file that main has too. Without `proofs` it only proves the programs. With `compiler` it is the recheck, by the compiler that
+# another run proved and rechecked.
 
 name: Diff
+
+run-name: "Trial of the recheck for ARM64 Linux: ${{ inputs.target }}"
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The folders of the programs
+        required: true
+      proofs:
+        description: An earlier run, whose proofs this takes
+        default: ""
+      made:
+        description: An earlier run of ARM64 Linux, whose three programs the recheck compares with. If empty, this run makes them
+        default: ""
+
+      compiler:
+        description: The run whose small compiler was proved and rechecked. If empty, an unproved one makes the files, which is no recheck
+        default: ""
 
 permissions:
   contents: read
@@ -17,36 +31,156 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  prove:
+    if: startsWith(github.ref, 'refs/heads/trial/') && !inputs.proofs
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 355
+    permissions:
+      actions: read # to find the compiler that an earlier run built
+      contents: read
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+      - name: Get the commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build what runs on Linux
+        working-directory: rattle
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          mkdir ../tools-made
+          while read -r name target of; do
+            bazelisk build --noshow_progress --norun_validations $of "$target" < /dev/null
+            files=$(bazelisk cquery --noshow_progress $of --output=files "$target" 2> /dev/null < /dev/null)
+            echo "$name: $files"
+            for file in $files; do [ "${file##*/}" != "${target##*:}" ] || cp -L "$(bazelisk info --noshow_progress execution_root)/$file" "../tools-made/$name"; done
+            [ -s "../tools-made/$name" ]
+          done << 'END'
+          antt @antt_src//:antt
+          antt-core @antt_src//:antt-core
+          listing //compiler/cli/listing:listing
+          image //compiler/cli/rattle:rattle_image --define=target=aarch64-linux
+          END
+          install ../tools-made/image build/image
+          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          chmod +x ../tools-made/*
+          ls -l ../tools-made
+      - name: Prove the programs with the compiler for ARM64 Linux, and pack their proofs
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          FOLDERS: ${{ inputs.target }}
+        run: |
+          cd rattle
+          mkdir ../packed
+          for folder in $FOLDERS; do
+            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux \
+              --output_groups=+verdict "//$folder" "//$folder:${folder##*/}.baseline"
+          done
+          bin=$(realpath bazel-bin)
+          # Bazel keeps what it built before for the other program, since both have the same settings.
+          (cd "$bin" && find bazel compiler library targets tests -type d \( -name '*.cache' -o -name '*logic' \) -prune -print
+            for folder in $FOLDERS; do echo "$folder/${folder##*/}"; echo "$folder/${folder##*/}.baseline"; done) > ../packed/list
+          tar -C "$bin" --files-from=../packed/list -c | zstd -T0 > ../packed/proofs.tar.zst
+          cp ../tools-made/* ../packed
+          ls -l ../packed
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: proofs-of-programs
+          path: packed
+          compression-level: 0
+          retention-days: 3
+  make:
+    needs: prove
+    if: "!cancelled() && inputs.proofs"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions:
+      actions: read # to get the proofs of an earlier run
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proofs-of-programs
+          path: packed
+          run-id: ${{ inputs.proofs || github.run_id }}
+          github-token: ${{ github.token }}
+      - if: inputs.made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: three-programs
+          path: three
+          run-id: ${{ inputs.made }}
+          github-token: ${{ github.token }}
+      - if: inputs.compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: small-compiler-for-arm64-linux
+          path: compiler
+          run-id: ${{ inputs.compiler }}
+          github-token: ${{ github.token }}
+      - name: Get the commit's compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Recheck them
+        env:
+          MADE: ${{ inputs.made && 'three' }}
+          PLANTED: "no"
+          FOLDERS: ${{ inputs.target }}
+        run: |
+          mkdir proof made
+          tar -C proof --zstd -xf packed/proofs.tar.zst
+          chmod +x packed/*
+          export BIN=$PWD/proof
+          failed=0
+          for folder in $FOLDERS; do
+            if [ -d compiler ]; then
+              chmod +x compiler/verified
+              rattle/targets/aarch64-linux/verified/trial/count.sh packed compiler "$folder" made < /dev/null | tee "made/${folder##*/}.log" || failed=1
+            else
+              rattle/targets/aarch64-linux/verified/trial/made.sh packed "$folder" made < /dev/null | tee "made/${folder##*/}.log" || failed=1
+            fi
+          done
+          exit $failed
+      - name: Compare the layout with Bazel's, and read the claims
+        if: ${{ !cancelled() }}
+        run: |
+          rattle/bootstrap/recheck/layout.py
+          ANTT=$PWD/packed/antt rattle/bootstrap/recheck/read-claims.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: ${{ inputs.compiler && 'rechecked' || 'made-by-an-unproved-compiler' }}
+          path: made
+  run:
+    needs: make
+    if: "!cancelled() && needs.make.result == 'success'"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.compiler && 'rechecked' || 'made-by-an-unproved-compiler' }}
+          path: made
+      - name: Start them
+        env:
+          FOLDERS: ${{ inputs.target }}
+        run: |
+          cd made
+          for folder in $FOLDERS; do
+            name=${folder##*/}
+            sha256sum "$name/$name"
+            chmod +x "$name/$name"
+            case $name in
+              variable) status=0; env -i MODE=fast "$name/$name" || status=$?; echo "status $status"; [ $status = 102 ] ;;
+              cat) head -c 300000 /dev/urandom > in; "$name/$name" < in > out; cmp in out; echo "the same 300,000 bytes" ;;
+              head) printf 'one\ntwo\n' > in; "$name/$name" < in > out; printf 'one\n' | cmp - out; echo "the first line" ;;
+              *) echo "no trial for $name"; exit 1 ;;
+            esac
+          done
