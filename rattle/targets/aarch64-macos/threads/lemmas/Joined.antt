@@ -1,0 +1,65 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Whatever step a process with threads on macOS takes, the machine with threads goes beside it** (`joins`), in a build whose
+-- loads are ordered. This puts the rows together: an instruction (`Instructions`), a piece of the runtime (`Whole`), a store that
+-- lands or passes others (`Landing`), and what the two show (`Standing`).
+
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Main use is_away
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, Step, doing_of, registers_of
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.arm64_instructions.specs.Lemmas.Instructions macos_shape use from-instruction
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Pieces
+from Rattle.macos_hosted.specs.Threads use ThreadPieces, threads_kernel
+from Rattle.macos_threads.specs.Beside use IsBorn, Onward, Reached, Simulates
+from Rattle.macos_threads.specs.Lemmas.Landing use by-other, store-lands
+from Rattle.macos_threads.specs.Lemmas.Own use macos-own
+from Rattle.macos_threads.specs.Lemmas.Standing use agrees-stands, still-goes
+from Rattle.macos_threads.specs.Lemmas.Whole use GoesAtClaims, KnowsPieces, from-piece
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State
+from Rattle.macos_threads.specs.Threads use macos_shape
+from RattleInstances.Behavior use Source
+from RattleMacos.SystemCalls use macos_calls
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service
+from RattleThreads.Machine use Host, ready
+from RattleThreads.Runs use FollowsSource
+from std.Bool use false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}} {source : Source} {name_at : (slot : ℕ) → String} {the_claim : Claim} {pieces : Pieces}
+    {threads : ThreadPieces} (knows : KnowsPieces host.image bound name_at host.stack_room the_claim pieces threads)
+    (is_kernel : host.kernel ≡ threads_kernel pieces threads) (calls : host.system_calls ≡ macos_calls)
+    (follows : FollowsSource host source first) (ordered : ORDERS_LOADS ≡ true) (main : is_away (first.tasks 0) ≡ false)
+    (at_claims : GoesAtClaims knows is_kernel calls follows ordered main) where
+  at-ready : {now : State {abi = abi}} {p q : Process} (id : ThreadId)
+      → Reached host first (Agreeing host bound) now
+      → Agrees host now bound p
+      → now.tasks id ≡ ready (registers_of p id)
+      → doing_of p id ≡ Doing.running
+      → (found : Option Service) → host.kernel.service_at (registers_of p id) ≡ found
+      → Step p (Mover.by_thread id) q
+      → Onward host first (Agreeing host bound) id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+  at-ready id reached it at running none is step =
+      from-instruction (macos-own host bound) follows ordered id reached it at running is step
+  at-ready id reached it at running (some _) is step =
+      from-piece knows is_kernel calls follows ordered main at_claims it id reached at running is step
+
+  -- **`Simulates` for the relation of `Relation.antt`.**
+  pub joins : Simulates host first (Agreeing host bound)
+  joins = record {
+    goes_on = λ it. still-goes it;
+    stands = λ it. agrees-stands it;
+    from_ready = λ {p = p} id reached it at running step.
+        at-ready id reached it at running (host.kernel.service_at (registers_of p id)) refl step;
+    from_store = λ id reached it step. store-lands follows id reached it step;
+    from_other = λ {q = q} reached it step alive. by-other follows q reached it step alive;
+  }
