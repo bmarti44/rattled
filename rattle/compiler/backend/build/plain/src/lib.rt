@@ -62,6 +62,14 @@ where
     }
 }
 
+/// Why `build` would refuse the program for what it calls, without compiling it. No proof rests on the answer.
+pub fn check(crates: &[Unit], main: ItemId, pool: &Pool) -> Result<(), Refused> {
+    match reached(crates, main, pool) {
+        Ok(kept) => served::check(kept.as_slice()),
+        Err(error) => Err(Refused::Build(error)),
+    }
+}
+
 /// Drops what `main` can't reach. A method that no code selects loses its code first, or an impl would keep what only
 /// such methods call: a program that reads lines would keep the call `readv`.
 fn reached(crates: &[Unit], main: ItemId, pool: &Pool) -> Result<Vec<Unit>, BuildError>

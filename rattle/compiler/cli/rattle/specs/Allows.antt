@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a step that shows MIR, a line for `main`, and `--version`.
+-- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`, and `--version`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -176,6 +176,7 @@ allowances = [
   ("proved::check_optimized", allocations),
   ("proved::worded", allocations),
   ("proved::write_built", calls_named [ "pwrite64" ]),
+  ("refused::run", unrestricted),
   ("run", unrestricted),
   ("sources::impl-Sources-a::none", no_more),
   ("sources::impl-Sources-a::read_library", calls_named [ "close", "fstat", "openat", "read" ]),
