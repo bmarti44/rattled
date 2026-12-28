@@ -3,7 +3,7 @@
 
 // Changed by the Rattled project: it watches the process on macOS too, the tests' memory is there in a
 // release build, a long list of groups hides nothing, and a
-// caller can have swap counted.
+// caller can have swap counted, on macOS as far as the disk has room for it.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
 //! counts for itself: steps, the bytes of its values. What the elaborator's tables, the scope checker,
@@ -161,7 +161,7 @@ pub fn default_limit() -> Option<u64> {
 }
 
 /// The same with swap, of which a group may have a limit of its own. It is for a process that may go on when memory is full, and so goes
-/// with [`resident_or_swapped`]. No swap is counted on macOS, which makes it as it needs it.
+/// with [`resident_or_swapped`]. macOS makes its swap as it needs it, so there this counts at most 8 GiB, and less if the disk has little room.
 pub fn default_limit_with_swap() -> Option<u64> {
     Some(most_with_swap(&groups(), total()?, swap()) / 10 * 9)
 }
@@ -200,9 +200,35 @@ fn total() -> Option<u64> {
     of_the_machine(b"MemTotal:")
 }
 
+/// The most swap that is counted on macOS. The proofs of Rattle's `core` and `std` come to hold 8.1 GiB, and with this a
+/// machine with 7 GiB may hold 13.5. macOS compressed most of that and wrote little of it to the disk.
+#[cfg(any(target_os = "macos", test))]
+const MOST_SWAP: u64 = 8 << 30;
+
+/// So much of the disk is never counted on, so that a check doesn't fill it. The proof of `core` also writes files of 2.5 GiB.
+#[cfg(any(target_os = "macos", test))]
+const KEPT_FREE: u64 = 4 << 30;
+
+/// The swap to count on with so many bytes free on its volume: none if the system doesn't say.
+#[cfg(any(target_os = "macos", test))]
+fn swap_with(free: Option<u64>) -> u64 {
+    free.unwrap_or(0).saturating_sub(KEPT_FREE).min(MOST_SWAP)
+}
+
 #[cfg(target_os = "macos")]
 fn swap() -> u64 {
-    0
+    swap_with(antt_process_sys::memory::free_for_swap())
+}
+
+/// With less than this free on the disk, macOS may soon be unable to make more swap, and then it kills a process. It is
+/// one of its swap files, and less than a check's own files leave of [`KEPT_FREE`].
+#[cfg(any(target_os = "macos", test))]
+const LEAST_FREE: u64 = 1 << 30;
+
+/// Whether a process holds more than it can have without swap, while the disk has no more room for that.
+#[cfg(any(target_os = "macos", test))]
+fn needs_missing_swap(held: u64, without_swap: u64, free: impl FnOnce() -> Option<u64>) -> bool {
+    held > without_swap && free().is_some_and(|it| it < LEAST_FREE)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -364,6 +390,7 @@ impl Drop for Wake {
 /// Runs `work` on a new thread made by `thread` and waits for it, as `spawn` and `join` do. While
 /// it waits, this thread looks at what the process holds, by [`resident`] or [`resident_or_swapped`]. Once that is more than `limit` bytes it calls `over` with the figure, which
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
+/// On macOS it does so also if something else fills the disk meanwhile, once the process needs swap.
 ///
 /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
 pub fn run<T: Send + 'static>(
@@ -374,6 +401,8 @@ pub fn run<T: Send + 'static>(
     work: impl FnOnce(Hold) -> T + Send + 'static,
 ) -> std::io::Result<std::thread::Result<T>> {
     let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
+    #[cfg(target_os = "macos")]
+    let without_swap = default_limit().unwrap_or(u64::MAX);
     let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
     let working: JoinHandle<T> = thread.spawn(move || {
         let _wake = wake;
@@ -381,11 +410,18 @@ pub fn run<T: Send + 'static>(
     })?;
     while !ended.load(Ordering::Acquire) {
         let held = holds().unwrap_or(0);
-        if held > limit {
+        let (is_over, next) = (held > limit, rest(held, limit));
+        #[cfg(target_os = "macos")]
+        let (is_over, next) = {
+            let free = antt_process_sys::memory::free_for_swap;
+            let is_over = is_over || needs_missing_swap(held, without_swap, free);
+            (is_over, if held > without_swap { LOOK } else { next })
+        };
+        if is_over {
             held_off.during(|| over(held));
             break;
         }
-        std::thread::park_timeout(rest(held, limit));
+        std::thread::park_timeout(next);
     }
     Ok(working.join())
 }
@@ -393,6 +429,25 @@ pub fn run<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swap_on_macos_leaves_room_on_the_disk() {
+        let gib = |n: u64| n << 30;
+        assert_eq!(swap_with(None), 0);
+        assert_eq!(swap_with(Some(gib(3))), 0);
+        assert_eq!(swap_with(Some(gib(4))), 0);
+        assert_eq!(swap_with(Some(gib(6))), gib(2));
+        assert_eq!(swap_with(Some(gib(500))), gib(8));
+    }
+
+    #[test]
+    fn a_disk_that_fills_up_ends_only_what_needs_swap() {
+        let gib = |n: u64| n << 30;
+        assert!(needs_missing_swap(gib(7), gib(6), || Some(gib(1) - 1)));
+        assert!(!needs_missing_swap(gib(7), gib(6), || Some(gib(1))));
+        assert!(!needs_missing_swap(gib(6), gib(6), || Some(0)));
+        assert!(!needs_missing_swap(gib(7), gib(6), || None));
+    }
 
     /// A test holds this lock while it relies on [`resident`] or changes it by tens of MB. All the tests here run in one process
     /// and [`resident`] counts them all, so memory that one takes or frees between another's two readings spoils its sums.
