@@ -233,7 +233,6 @@ jobs:
   # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
   # that one is built first. It runs here, with this machine's image, and no proof covers it.
   macos-std:
-    if: ${{ !inputs.targets }}
     needs: compiler
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
