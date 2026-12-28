@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each system has to prove of its process's steps, so that `Absent` and `WholeRuns` hold for it.
+
+from Arm64Threads.Proofs.Threads use Threads
+mod Laws (its : Threads) where
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Names its use MayStay, Process, Step, Thread, doing_of, fate_of, is_killed, sleeps_at, snapshot
+from RattleBehavior.Behavior use HangingCalls, Status
+from RattleMemory.Memory use ThreadId
+from Prim.Native.Nat use ℕ
+from std.Bool use false
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+pub record AreLawful : Type 0 where
+  -- A step is only taken while the process goes on.
+  pub was_going : {p q : Process} {mover : Mover} → Step p mover q → fate_of p ≡ Fate.goes_on
+  -- Only the world kills it, and nobody sees that.
+  pub kills : {p q : Process} {mover : Mover} → Step p mover q
+      → (is_killed q ≡ is_killed p)
+        ⊎ ((signal : ℕ) × (fate_of q ≡ Fate.signalled signal) × (snapshot q ≡ record (snapshot p) { status = Status.running }))
+  pub still_shows : (p : Process) → fate_of p ≡ Fate.goes_on
+      → ((snapshot p).status ≡ Status.deadlocked) ⊎ ((snapshot p).status ≡ Status.running)
+  -- Whoever takes a step is there.
+  pub absent_is_still : {p q : Process} {id : ThreadId} → Step p (Mover.by_thread id) q → doing_of p id ≡ its.absent → ⊥
+  pub absent_may_stay : (may_hang : HangingCalls) (p : Process) (id : ThreadId) → doing_of p id ≡ its.absent
+      → MayStay may_hang p id
+  pub running_is_awake : (address : ℕ) → sleeps_at its.running address ≡ false
+  pub absent_is_awake : (address : ℕ) → sleeps_at its.absent address ≡ false
+  pub woken_is_awake : (it : Thread) (address : ℕ) → sleeps_at (its.doing (its.wake it)) address ≡ false

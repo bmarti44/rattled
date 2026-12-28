@@ -15,7 +15,7 @@ from Rattle.linux_join.specs.Lemmas.Pages use isn't-so
 from Rattle.linux_join.specs.Relation use is_known
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use IsBusy
 from Rattle.linux_threads.specs.Beside use IsBorn, IsKept, Leaves, Onward, Place, Turn
-from Rattle.linux_threads.specs.Lemmas.Buffers use
+from Arm64Threads.Proofs.Buffers use
     IsBytes, assigned-all, assigned-other, assigned-own, patched-bytes, patched-none, through-append, through-at,
     through-bytes, through-skips
 from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-after, ram-bytes

@@ -12,7 +12,7 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Pages use isn't-so
 from Rattle.linux_threads.specs.Beside use Beneath, IsKept, Reached
-from Rattle.linux_threads.specs.Lemmas.Buffers use
+from Arm64Threads.Proofs.Buffers use
     IsBytes, assigned-all, bytes-between, loose, passes-unseen, patched-bytes, patched-none, patched-same,
     through-at, through-bytes, waits-between
 from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-after, not-image, ram-bytes, same-face

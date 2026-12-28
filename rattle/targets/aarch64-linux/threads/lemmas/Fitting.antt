@@ -29,7 +29,7 @@ from Rattle.linux_join.specs.Relation use is_known, is_known_writable
 from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, has_bytes, in-part, reaches
 from Rattle.linux_serving.specs.Lemmas.Stepping use at-word, still-holds
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use is_updating, true-or-false
-from Rattle.linux_threads.specs.Lemmas.Buffers use through-at
+from Arm64Threads.Proofs.Buffers use through-at
 from Rattle.linux_threads.specs.Lemmas.Settling use same-or-not
 from Rattle.linux_threads.specs.Relation use Agrees, is_discarding
 use RattleFunction.Processor as Processor

@@ -19,7 +19,9 @@ from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
 from Rattle.linux_kernel.specs.Lemmas.Cloning use weaken-quietly
 from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBefore, IsBetween, asks-linux, gets-before
 from Rattle.linux_threads.specs.Beside use Place
-from Rattle.linux_threads.specs.Lemmas.Absent use absent-place
+from Arm64Threads.Proofs.Absent linux lawful use absent-place
+from Rattle.linux_threads.specs.Lemmas.Lawful use lawful
+from Rattle.linux_threads.specs.Threads use linux
 from Rattle.linux_threads.specs.Lemmas.Calls use is_away
 from Rattle.linux_threads.specs.Lemmas.Main use main-there
 from Rattle.linux_threads.specs.Lemmas.Nearing use IsPaused, begins-call, through-piece

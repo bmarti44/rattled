@@ -2,8 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Loading
+pub mod Lawful
 pub mod Standing
-pub mod Buffers
 pub mod Remaining
 pub mod Landing
 pub mod Settling
@@ -11,7 +11,6 @@ pub mod Fitting
 pub mod Acting
 pub mod Pieces
 pub mod Instructions
-pub mod WholeRuns
 pub mod Cloning
 pub mod Calls
 pub mod Pages
@@ -31,7 +30,6 @@ pub mod Nearing
 pub mod OwnRules
 pub mod Sleeping
 pub mod Main
-pub mod Absent
 pub mod Exiting
 pub mod Forking
 pub mod Trapping
