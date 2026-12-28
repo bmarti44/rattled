@@ -1,4 +1,4 @@
-# Throwaway: what the optimized image's time is made of, and whether huge pages shorten it.
+# Throwaway: the build from the seed as it is, and one from the whole compiler of an earlier commit, on one machine.
 name: Own trial
 on:
   push:
@@ -10,7 +10,7 @@ defaults:
   run:
     shell: bash
 jobs:
-  image:
+  whole:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -21,12 +21,25 @@ jobs:
       - run: src/tools/ci/make-room 16
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 52405810711 --repo "$GITHUB_REPOSITORY" --name kept --dir kept
-      - run: src/trial/image.sh
-      - if: always()
+        run: |
+          gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir seed
+          gh release download toolchain --repo "$GITHUB_REPOSITORY" --dir earlier --pattern 'rattle-06ce59436f537a0a.zst' --pattern 'rattle-06ce59436f537a0a.sha256'
+      - run: src/trial/setup.sh
+      - run: cp -a src whole
+      - name: From the whole compiler of an earlier commit
+        run: src/trial/whole.sh
+      - name: Where its time went
+        run: python3 -I src/trial/analyze.py out/whole
+      - name: The build from the seed as it is
+        run: src/trial/old.sh
+      - name: Are the results the same?
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          cat out/variants.txt
+          sha256sum {src,whole}/rattle/build/rattle whole/rattle/build/stageA/rattle
+          for it in src whole; do
+            [ "$(sha256sum < $it/rattle/build/rattle)" = "35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9  -" ] && echo "$it: THE SAME COMPILER as from nothing"
+          done
+          cmp src/rattle/build/stage2/antt.shims whole/rattle/build/stageF/antt.shims && cmp src/rattle/build/stage2/rattle.imports whole/rattle/build/stageF/rattle.imports && echo "the image's two files are the same"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
