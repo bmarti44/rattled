@@ -435,7 +435,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let whole = then-carries host Both up (stands-still host Both agrees kept) in
       let leads = subst⁻¹ (λ (r : Process). Follows may_load one r id × (doing_of r id ≡ Doing.running)) is
             (follows-waking called.settled.landed back are not_itself shared.is_alive) in
-      (returns-by sound ordered comes here stands takes {task = behind} refl refl (λ _. refl) called alone framed one writes back leads
+      (returns-by sound ordered {p = p} {id = id} comes here stands takes {task = behind} refl refl (λ _. refl)
+          called alone framed one writes back leads
         whole
         (record {
           reached = then-reached host Both first served.reached whole.steps;

@@ -329,9 +329,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   pub along : {Then : Process → Type 0}
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
           → Settles host Both first id m q r)
-      → {m : State {abi = abi}} {q r : Process}
+      → {r : Process}
       → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
-      → (there : Carries host Both id m q r)
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
       → IsServed there.next r
       → Settles host Both first id m q r
   along home (Path.arrives then) there served = home _ _ _ there served then
@@ -395,7 +395,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               ∙ (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)) in
       let face : Faces (with_its now id task) p id =
             running-face {now = with_its now id task} {p = p} id (ap is_in_call own)
-              (λ a. ap (machine_sleeps_at a) own ∙ entered-awake (registers_of p id) (found_in (seen_by now.memory id) service) a)
+              (λ a. ap (machine_sleeps_at a) own
+                ∙ entered-awake {abi = abi} (registers_of p id) (found_in (seen_by now.memory id) service) a)
               running
               (λ a is. absurd (nothing a is)) in
       task-changes it id task (ap registers_in at) refl refl face

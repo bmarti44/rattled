@@ -110,6 +110,22 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} w
   returns-only {id = id} goes_on at resumes =
       ProcessSteps.then_steps id goes_on (ProcessStep.by_user at (UserStep.resumes resumes)) ProcessSteps.stays
 
+-- How the machine comes home, with what the block leaves in the registers. It has `task` until then, and `one` is what the
+-- function answered.
+abbrev pub Finishes : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (bound : (address : ℕ) → Option Callee) (first : State {abi = abi}) (id : ThreadId) → Block → (start : Registers)
+    → (frame_room : ℕ) → (task : Task (processor_of arm64_program abi)) → One.Process → Type 0
+Finishes {abi = abi} host bound first id block start frame_room task one =
+    (m : State {abi = abi}) (r : Process)
+    → Agreeing host bound m r
+    → IsServedAt host bound first id task frame_room m r
+    → m.memory.buffers id ≡ []
+    → Says (answer_of block) one ((registers_of r id).x 0 % 2 ^ 64)
+    → ((result : ℤ) → elim (answer_of block) [ Any ↦ Unit | _ ↦ HasResult result (registers_of r id) ]
+        → host.kernel.Resumes start result (registers_of r id))
+    → (labels : List Label)
+      × ProcessSteps host m labels (record m { tasks = assigned m.tasks id (ready (registers_of r id)) })
+
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
     (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
@@ -147,7 +163,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           is_aligned = can.is_aligned;
           each = λ a above under.
               or-second (is_some (host.image.bytes a))
-                (or-first (is_saved (registers_of p id) a) (inside (sp - 128) 128 a above (omega only (under, deep))));
+                (or-first (is_saved (registers_of p id) a) {b = listed a} (inside (sp - 128) 128 a above (omega only (under, deep))));
         };
         writes = record {
           is_deep = omega only deep;
@@ -168,8 +184,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             false≢true (sym (can.has_rights a (below a (omega only above) (omega only (under, deep)))).2
               ∙ ap p.system (sym same) ∙ system);
         is_ready = is_ready;
-        reaches = subst (λ b. Reaches host.image at b (slot_of block) (own_of block)) (sym binds) here.reaches;
-        reaches_error = subst (λ b. Reaches host.image at b 0 Own.error_address) (sym binds) here.reaches_error;
+        reaches = subst (λ b. Reaches host.image here.at b (slot_of block) (own_of block)) (sym binds) here.reaches;
+        reaches_error = subst (λ b. Reaches host.image here.at b 0 Own.error_address) (sym binds) here.reaches_error;
       }
 
   -- What is below SP at the function is the thread's own, also while the function works in it.
@@ -302,7 +318,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let can = start.shared.can_work id its (ap registers_in served.has_task) in
           let stands = stands-there listed it.binds can alone here is_ready in
           let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
-                or-first (is_some (host.image.bytes a)) (ap is_some holds) in
+                or-first (is_some (host.image.bytes a)) {b = is_saved its a || listed a} (ap is_some holds) in
           let itself : Follows may_load (view p id) p id = record {
                 registers = refl;
                 shows = λ _ _. refl;
@@ -342,19 +358,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     abbrev its_room : ℕ → Bool
     its_room = is_below p.frame_room start
 
-    -- How the machine comes home, with what the block leaves in the registers. `one` is what the function answered.
-    abbrev pub Finishes : One.Process → Type 0
-    Finishes one =
-        (m : State {abi = abi}) (r : Process)
-        → Both m r
-        → IsServedAt host bound first id task p.frame_room m r
-        → m.memory.buffers id ≡ []
-        → Says (answer_of block) one ((registers_of r id).x 0 % 2 ^ 64)
-        → ((result : ℤ) → elim (answer_of block) [ Any ↦ Unit | _ ↦ HasResult result (registers_of r id) ]
-            → host.kernel.Resumes start result (registers_of r id))
-        → (labels : List Label)
-          × ProcessSteps host m labels (record m { tasks = assigned m.tasks id (ready (registers_of r id)) })
-
     -- **From where the function has returned.** `q` is the process right before that, and `expected` the memory that the
     -- function leaves.
     pub goes-back : {q : Process} {doing : Doing}
@@ -369,7 +372,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         → IsServedAt host bound first id task p.frame_room there.next r
         → Follows may_load_behind one r id
         → doing_of r id ≡ Doing.running
-        → Finishes one
+        → Finishes host bound first id block start p.frame_room task one
         → Settles host Both first id m x r
     goes-back {q} called alone framed {expected = expected} {one} came frame keeps_save there served follows running finish =
         let arrived = called-anew stands called alone in
@@ -378,10 +381,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               is_low = stands.reads.is_low;
               is_aligned = stands.reads.is_aligned;
               each = λ a above under.
-                  or-second (is_some (host.image.bytes a)) (or-first (is_saved start a) (in-save a above under));
+                  or-second (is_some (host.image.bytes a)) (or-first (is_saved start a) {b = no_list a} (in-save a above under));
             } in
         let reads_image : ReadsImage host.image (plain may_load_behind its_room) = λ a x holds.
-              or-first (is_some (host.image.bytes a)) (ap is_some holds) in
+              or-first (is_some (host.image.bytes a)) {b = is_saved start a || no_list a} (ap is_some holds) in
         let path =
               block-ends block comes (anew start q id) (view q id) one ordered here.has_code reads_image
                 (stands-anew stands called alone framed) reads stands.writes arrived came frame

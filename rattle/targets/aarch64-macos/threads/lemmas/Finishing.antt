@@ -56,7 +56,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Nobody is born at a step of the program's code
 
-is_running : Doing → Bool
+abbrev is_running : Doing → Bool
 is_running Doing.running = true
 is_running _ = false
 
@@ -113,7 +113,7 @@ pub record HasEnded (q : Process) (status : Status) (r : Process) : Type 0 where
   -- The world didn't do it.
   pub still_alive : r.killed ≡ q.killed
 
-lives : Fate → Bool
+abbrev lives : Fate → Bool
 lives Fate.goes_on = true
 lives _ = false
 
@@ -124,11 +124,11 @@ is_last Status.panicked = true
 is_last Status.overflowed = true
 is_last _ = false
 
-mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
-    {first now : State {abi = abi}} where
-  abbrev pub ended_as : State {abi = abi} → Status → State {abi = abi}
-  ended_as now status = record now { ended = some status }
+abbrev pub ended_as : {abi : Abi arm64_program} → State {abi = abi} → Status → State {abi = abi}
+ended_as now status = record now { ended = some status }
 
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} where
   has-status : (tasks : ThreadId → Task (processor_of arm64_program abi)) (status : Status) → is_last status ≡ true
       → HasStatus (record (ended_as now status) { tasks = tasks }) status
   has-status _ (Status.exited _) _ = refl
@@ -162,7 +162,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   }
 
   -- **The machine is at its end, and the process ends.**
-  pub ends-there : {id : ThreadId} {before : Registers} {q r : Process} {status : Status}
+  pub ends-there : {first : State {abi = abi}} {id : ThreadId} {before : Registers} {q r : Process} {status : Status}
       → Agrees host now bound q
       → now.tasks id ≡ in_kernel before (ends_process status) entered
       → HasEnded q status r
@@ -231,8 +231,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- The block took the low byte, so the function is asked for a status of 8 bits.
     status-there : {q : Process} → IsExiting q → reg (registers_of q id) 0 % 2 ^ 32 ≡ rdi start % 256
-    status-there called =
-        let first : (registers_of _ id).x 0 % 2 ^ 64 ≡ rdi start % 256 =
+    status-there {q = q} called =
+        let first : (registers_of q id).x 0 % 2 ^ 64 ≡ rdi start % 256 =
               ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega in
         ap (λ n. n % 2 ^ 32) first ∙ omega only tt
 

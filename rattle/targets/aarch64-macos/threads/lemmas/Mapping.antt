@@ -89,10 +89,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     (framed : (a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
     (quiet : (q.threads id).kernel_read ≡ []) (sound_there : (who : ThreadId) → IsSound host m who) where
   has-stack : m.has_stack ≡ true
-  has-stack = (sound_there id).has_stack (ap (λ task. changes task) at)
-    where
-      abbrev changes : Task (processor_of arm64_program abi) → Bool
-      changes task = changes_pages (service_of task)
+  has-stack = (sound_there id).has_stack
+      (ap (λ (task : Task (processor_of arm64_program abi)). changes_pages (service_of task)) at)
 
   none_lent : (r : Process) → (reads_for Own.map r id ≡ []) × (fills_for Own.map r id ≡ [])
   none_lent _ = (refl, refl)
@@ -498,7 +496,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
       pub gets-pages : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       gets-pages =
-          returns-shifted sound ordered refl here stands takes lends_none {task = before} {given = given_pages} refl refl refl
+          returns-shifted sound ordered {p = p} {id = id} refl here stands takes lends_none {task = before} {given = given_pages} refl refl refl
             (λ _. refl) shared served_there called alone to fits
             (grants shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound fresh)
             (assigned-own _ id given_pages)
@@ -557,13 +555,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       errno-is =
           let at_errno = (same-of-refused refused).errno_at in
           ap (λ a. load 4 a did.one.bytes) at_errno
-          ∙ errno-says {q = view q id} refused.error refused.returned at_errno
+          ∙ errno-says {q = view q id} {a = did.one} {expected = seen_by q.memory id} refused.error refused.returned at_errno
               (errno-off-frame shared (ap registers_in served_there.has_task) framed.0)
           ∙ omega refused.is_small
 
       pub gets-error : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       gets-error =
-          returns-shifted sound ordered refl here stands takes lends_none {task = before} {given = given_error} refl refl refl
+          returns-shifted sound ordered {p = p} {id = id} refl here stands takes lends_none {task = before} {given = given_error} refl refl refl
             (λ _. refl) shared served_there called alone no_pages
             (denied-fits shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound error)
             (denies shared id size served_there.has_task called.is_doing framed.1 called.settled.quiet all_sound error)
@@ -604,9 +602,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                       (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.map still.is_doing (inl refl)
                         (asks-there still) (λ is. absurd (omega (ap own_code is))))
                       (λ is. absurd (omega (ap own_code is))) turn.step in
-              let (settles, goes_on) = elim (map-leaves did.step) [
+              let done : Settles host Both first id turn.middle turn.before turn.after × (turn.after.fate ≡ Fate.goes_on) =
+                    elim (map-leaves did.step) [
                     | inl granted_there ↦ gets-pages stands turn.shared found.served still alone did granted_there
                     | inr refused ↦ gets-error stands turn.shared found.served still alone did refused
                   ] in
-              settled host Both first turn.step goes_on settles;
+              settled host Both first turn.step done.1 done.0;
         })

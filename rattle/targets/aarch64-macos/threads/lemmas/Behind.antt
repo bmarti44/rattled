@@ -128,7 +128,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → ((a : ℕ) → one.bytes a < 256)
       → AreWritten (Fills q id) to.bytes one.bytes writes
       → r ≡ resumed (in_process q to) id one.registers writes
-      → Finishes sound ordered comes here stands takes was in_call awake one
+      → Finishes host bound first id block (registers_of p id) p.frame_room given one
       → Settles host (Agreeing host bound) first id m q r × (r.fate ≡ Fate.goes_on)
   returns-shifted {m} {q} {r} shared served called alone to fits steps has_task one writes came keeps_save one_pages is_alive
       are_bytes written is finish =
@@ -187,7 +187,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room) =
             subst⁻¹ (λ (pages : One.Pages). Writable pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
               one_pages (subst (λ sp. Writable to.pages (range (sp - q.frame_room) q.frame_room)) sp framed_there) in
-      (goes-back sound ordered comes here stands takes was in_call awake called alone framed came frame keeps_save whole
+      (goes-back sound ordered {p = p} {id = id} comes here stands takes was in_call awake called alone framed came frame keeps_save whole
         (record {
           reached = then-reached host Both first served.reached whole.steps;
           has_task = has_task;

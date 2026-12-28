@@ -97,7 +97,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Follows (loads_in host.image (registers_of p id) no_list) one r id × (doing_of r id ≡ Doing.running)
       → (there : Carries host (Agreeing host bound) id m x r)
       → IsServedAt host bound first id task p.frame_room there.next r
-      → Finishes sound ordered comes here stands takes was in_call awake one
+      → Finishes host bound first id block (registers_of p id) p.frame_room task one
       → Settles host (Agreeing host bound) first id m x r
   returns-by {q} called alone framed one writes back (follows, runs) there served finish =
       let start : Registers = registers_of p id in
@@ -109,7 +109,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               back.changes_only
               (subst (λ sp. Writable q.pages (range (sp - q.frame_room) q.frame_room))
                 (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp) framed) in
-      goes-back sound ordered comes here stands takes was in_call awake called alone framed came frame (λ _ _. refl) there served
+      goes-back sound ordered {p = p} {id = id} comes here stands takes was in_call awake called alone framed came frame (λ _ _. refl) there served
         follows runs finish
 
   -- It did nothing to others.
@@ -125,7 +125,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → r ≡ resumed q id one.registers writes
       → (there : Carries host (Agreeing host bound) id m x r)
       → IsServedAt host bound first id task p.frame_room there.next r
-      → Finishes sound ordered comes here stands takes was in_call awake one
+      → Finishes host bound first id block (registers_of p id) p.frame_room task one
       → Settles host (Agreeing host bound) first id m x r
   returns-home called alone framed alive one writes back is there served finish =
       returns-by called alone framed one writes back
@@ -169,7 +169,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     task = asked now p id service
 
     task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
-    task-awake a = entered-awake start (found_in (seen_by now.memory id) service) a
+    task-awake a = entered-awake {abi = abi} start (found_in (seen_by now.memory id) service) a
 
     nowhere : (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
     nowhere _ never = absurd (false≢true never)
@@ -206,7 +206,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                   (λ a. ap (machine_sleeps_at a) served.has_task ∙ task-awake a) (own_of block) called.is_doing (lends_none q).1
                   in_room)
                 back.is_written) in
-        (returns-home sound ordered comes here stands takes refl refl task-awake called alone framed shared.is_alive one writes back
+        (returns-home sound ordered {p = p} {id = id} comes here stands takes refl refl task-awake called alone framed shared.is_alive one writes back
           is (stands-still host Both agrees kept)
           (record {
             reached = served.reached;

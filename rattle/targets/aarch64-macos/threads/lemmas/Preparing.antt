@@ -341,8 +341,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                   (frame-filled up.shared id (ap is_in_call there) (λ a. ap (machine_sleeps_at a) there) Own.handle
                     called.is_doing refl in_room)
                   back.is_written) in
-          (returns-home sound ordered {task = last} refl here stands takes refl refl (λ _. refl) called_up alone framed
-            shared.is_alive did.one did.writes back is (then-carries host Both up (stands-still host Both agrees kept))
+          (returns-home sound ordered {p = p} {id = id} refl here stands takes {task = last} refl refl (λ _. refl) called_up
+            alone framed shared.is_alive did.one did.writes back is (then-carries host Both up (stands-still host Both agrees kept))
             (record {
               reached = served_up.reached;
               has_task = there;
@@ -706,7 +706,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                     (λ (one : One.Process). Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
                     plain_there.1
                     (subst (λ sp. Writable q.pages (range (sp - q.frame_room) q.frame_room)) sp framed) in
-            (goes-back sound ordered refl here stands takes {task = told} refl refl (λ _. refl) called alone framed came_there
+            (goes-back sound ordered {p = p} {id = id} refl here stands takes {task = told} refl refl (λ _. refl) called alone framed came_there
               frame
               (λ a saved. elsewhere a (isn't-so _ λ within.
                 room-unknown shared id a

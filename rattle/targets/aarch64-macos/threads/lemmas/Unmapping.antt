@@ -70,11 +70,11 @@ from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Store, assigned, seen_by, through
-from RattleThreads.Kernel use changes_pages, unmaps, whole_pages
+from RattleThreads.Kernel use changes_pages, unmaps, whole_pages, kernel_reads, kernel_writes
 from RattleThreads.Machine use
     Host, KernelStep, Label, ProcessStep, Task, answered, charged, entered, in_kernel, other_step, ready,
     sleeps_at as machine_sleeps_at
-from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, is_unmapping, service_of
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, is_unmapping, service_of, is_answered
 from RattleTarget.Target use page_size
 from native.Bool use leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
@@ -331,8 +331,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     where
       filled-pinned : (task : Task (processor_of arm64_program abi)) → is_being_filled task a ≡ true → is_pinned task a ≡ true
       filled-pinned task is =
-          let (busy, writes) = (and-eq-true_iff _ _).0 is in
-          (and-eq-true_iff _ _).1 (busy, or-second _ writes)
+          let calls = not (is_answered task) in
+          let (reads, writes) = (kernel_reads (service_of task) a, kernel_writes (service_of task) a) in
+          let (busy, inside) = (and-eq-true_iff calls writes).0 is in
+          (and-eq-true_iff calls (reads || writes)).1 (busy, or-second reads inside)
 
       pinned-there : is_pinned (m.tasks other) a ≡ true → ⊥
       pinned-there pinned =
@@ -360,13 +362,13 @@ returns-anyhow : (q : Process) (id : ThreadId) (one : One.Process) (writes : Lis
 returns-anyhow q id one writes serving written small deep a off_frame =
     cond-split (in_range (range errno_at 4) a) there elsewhere
   where
-    abbrev errno_at : ℕ
+    errno_at : ℕ
     errno_at = (q.threads id).errno_at
 
-    abbrev number : ℕ
+    number : ℕ
     number = load 4 errno_at one.bytes
 
-    abbrev seen : ℕ → ℕ
+    seen : ℕ → ℕ
     seen = seen_by q.memory id
 
     at-word : (k : ℕ) → k < 4 → one.bytes (errno_at + k) ≡ stored 4 errno_at number seen (errno_at + k)
@@ -588,7 +590,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           by_image (some x) holds = loaded-stays-there a (shared.image a x holds).0
           by_image none bare =
               let there = ap registers_in served_there.has_task in
-              let saved = elim (one-of (is_saved start a) false
+              let saved : is_saved start a ≡ true = elim (one-of (is_saved start a) false
                     (sym (ap (λ o. is_some o || (is_saved start a || false)) bare) ∙ may)) [
                     | inl saved ↦ saved
                     | inr never ↦ absurd (false≢true never)
@@ -626,8 +628,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                   let known : is_known host m a ≡ true = ap (λ loaded. loaded || m.mapped a) (shared.image a x holds).0 in
                   omega (shared.low a known)
               store-or-image none bare =
-                  let saved = elim (one-of (is_saved start a) false (sym (ap (λ o. is_some o || (is_saved start a || false)) bare)
-                        ∙ may)) [ inl saved ↦ saved | inr never ↦ absurd (false≢true never) ] in
+                  let saved : is_saved start a ≡ true = elim
+                        (one-of (is_saved start a) false
+                          (sym (ap (λ o. is_some o || (is_saved start a || false)) bare) ∙ may)) [
+                          | inl saved ↦ saved
+                          | inr never ↦ absurd (false≢true never)
+                        ] in
                   omega (is-inside (start.sp % 2 ^ 64 - 128) 128 a saved, stands.has_room)
 
       left : (one ≡ record (view q id) {
@@ -668,7 +674,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       pub lets-go : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       lets-go =
           let (returned, zero, same) = unmap-leaves did.step in
-          returns-shifted sound ordered refl here stands takes lends_none {task = before}
+          returns-shifted sound ordered {p = p} {id = id} refl here stands takes lends_none {task = before}
             {given = in_kernel start (unmaps (range address size)) (answered (pos 0))} refl refl refl (λ _. refl) shared
             served_there called alone to
             (removed-fits shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained
@@ -723,7 +729,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
       pub holds-on : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
       holds-on =
-          returns-shifted sound ordered refl here stands takes lends_none {task = before}
+          returns-shifted sound ordered {p = p} {id = id} refl here stands takes lends_none {task = before}
             {given = in_kernel start (unmaps (range address size)) (answered result)} refl refl refl (λ _. refl) shared
             served_there called alone
             (kept shared id address size served_there.has_task called.is_doing framed.1 called.settled.quiet drained wants.0
@@ -762,9 +768,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                       (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.unmap still.is_doing (inl refl)
                         (asks-there stands turn.shared found.served still alone) (λ is. absurd (omega (ap own_code is))))
                       (λ _. no-race stands turn.shared found.served still alone) turn.step in
-              let (settles, goes_on) = elim did [
+              let done : Settles host Both first id turn.middle turn.before turn.after × (turn.after.fate ≡ Fate.goes_on) =
+                    elim did [
                     | inl gone ↦ lets-go stands turn.shared found.served still alone gone
                     | inr refused ↦ holds-on stands turn.shared found.served still alone refused
                   ] in
-              settled host Both first turn.step goes_on settles;
+              settled host Both first turn.step done.1 done.0;
         })

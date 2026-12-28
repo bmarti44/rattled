@@ -423,8 +423,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → IsServedIn (answered (pos 0)) there.next r
       → Settles host Both first id m q r
   goes-home stands called alone framed alive one writes back is there served =
-      returns-home sound ordered comes here stands takes {task = in_phase (answered (pos 0))} refl refl (λ _. refl) called alone framed
-        alive one writes back is there served
+      returns-home sound ordered {p = p} {id = id} comes here stands takes {task = in_phase (answered (pos 0))} refl refl
+        (λ _. refl) called alone framed alive one writes back is there served
         (λ m r shared served _ _ resumes.
           (_, returns-only shared.goes_on.0 served.has_task
             (resumes (pos 0) (subst⁻¹
