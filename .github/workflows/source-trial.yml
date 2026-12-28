@@ -1,0 +1,29 @@
+# Throwaway: stage 0 skips nothing that no list allows.
+name: Source trial
+on:
+  push:
+    branches: ["trial/source-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  lists:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ANTT: ${{ github.workspace }}/antt/target/release/antt
+      JOBS: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: |
+          cd antt
+          rustup toolchain install
+          cargo build --release --locked --bin antt
+      - run: trial/lists.sh
+      - run: RUN_UNDER=env tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
