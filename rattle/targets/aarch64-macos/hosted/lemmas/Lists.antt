@@ -1,0 +1,89 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The bridge** of `Asked` for the functions with a list of buffers: macOS's model finds the list that MIR's reading gives.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use options_of
+from MacosProcess.Proofs.Listed use Which, finds-list, in-list, list_of, position_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_operands.specs.Lemmas.Lists use ArePlain, over_list, reads-list
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsModels, IsPlain
+from Rattle.macos_hosted.specs.Lemmas.Modelled use same_outside
+from Rattle.macos_hosted.specs.Services use called_bytes, called_registers
+from Rattle.macos_hosted.specs.Transfers use asks_in, transfer_asked, words
+from Rattle.runtime.specs.Calls use form_of
+from RattleBufferLists.Listed use find_vectored, is_valid_list
+from RattleIntegers.Integer use pos
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use u64
+from RattleLanguage.Value use int
+from RattleLinux.Vectored use at_offset, options_in
+from RattleMacos.Calls use ListRow, rows
+from RattleThreads.Kernel use Transfer
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- What the routine for such a function asks.
+pub asks_by_list : (which : Which) (form : ℕ) (s : Registers) (bytes : Bytes)
+    → transfer_asked (list_of which).0.symbol form s bytes
+      ≡ find_vectored (which.0, position_of which.1) (words s) bytes
+asks_by_list which form s bytes =
+    ap (λ (own : Option ListRow). elim own as (λ _. Option Transfer) [
+      | some it ↦ find_vectored (it.1, it.2) (words s) bytes
+      | none ↦ asks_in rows (list_of which).0.symbol s bytes
+    ]) (in-list which)
+
+-- The offset, if it has one.
+abbrev options_for : (has_offset : Bool) → (word : ℕ → ℕ) → List ℕ
+options_for has_offset word = cond has_offset [ word 3 ] []
+
+passes : (s : Registers) (index : ℕ) → index < 4 → reg (called_registers s) index ≡ words s index
+passes s zero _ = omega
+passes s (suc zero) _ = omega
+passes s (suc (suc zero)) _ = refl
+passes s (suc (suc (suc zero))) _ = omega
+passes s (suc (suc (suc (suc _)))) never = absurd (omega never)
+
+its-options : (fills has_offset : Bool) (s : Registers)
+    → options_in fills (position_of has_offset) (options_of (position_of has_offset) (called_registers s))
+      ≡ some (options_for has_offset (words s))
+its-options _ false _ = refl
+its-options fills true s = ap (λ word. options_in fills at_offset [ int u64 (pos word) ]) (passes s 3 omega)
+
+-- Its transfer, by its name.
+is-over-list : (which : Which) (s : Registers) (bytes : Bytes) {it : Transfer}
+    → find_vectored (which.0, position_of which.1) (words s) bytes ≡ some it
+    → (is_valid_list which.0 (words s) bytes ≡ true)
+      × (over_list which.0 (list_of which).0.name (options_for which.1 (words s)) (words s) bytes ≡ it)
+is-over-list (true, false) s bytes = only_if_found (is_valid_list true (words s) bytes) _
+is-over-list (false, false) s bytes = only_if_found (is_valid_list false (words s) bytes) _
+is-over-list (true, true) s bytes = only_if_found (is_valid_list true (words s) bytes) _
+is-over-list (false, true) s bytes = only_if_found (is_valid_list false (words s) bytes) _
+
+pub models-list : (which : Which) → IsModels (list_of which).0
+models-list which s bytes it deep found plain =
+    let r = (list_of which).0 in
+    let form = form_of r in
+    let seen = called_bytes form s bytes in
+    let options = options_for which.1 (words s) in
+    let (valid, same) = is-over-list which s bytes (sym (asks_by_list which form s bytes) ∙ found) in
+    let whole : Transfer = over_list which.0 r.name options (words s) bytes in
+    let plain_there : ArePlain seen bytes whole.sent = λ address inside.
+          let (byte, low, outside) = subst⁻¹ (IsPlain s bytes) same plain address inside in
+          (ap (λ n. n % 256) (same_outside s bytes deep form address outside) ∙ omega byte, low) in
+    let read = reads-list which.0 (position_of which.1) r.name options (words s) (called_registers s) seen bytes
+          (λ index few. passes s index (omega few)) (its-options which.0 which.1 s) valid plain_there in
+    (r, read.read, finds-list which (called_registers s) seen read.is_read,
+      (λ i. record {
+        name = r.name;
+        arguments = read.arguments i;
+        sent = read.reads i;
+        unshown = read.counts i;
+        filled = read.fills i;
+        lent = none;
+      }) ∙ same)

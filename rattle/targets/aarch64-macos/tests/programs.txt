@@ -19,15 +19,11 @@ the compiler says. It is an error if one can be built, or if the compiler says s
 Its test names only one file, so it says that with its status, and copies nothing.
 //tests/programs/cp/whole:whole_test
 
-The model of a macOS process has neither of these yet.
-== makes the system call `readv`, which a verdict for this target doesn't allow
+Several buffers in one call: reads and writes, also from an offset.
 //tests/programs/cat/vectored:vectored_test
-== makes the system call `writev`, which a verdict for this target doesn't allow
-//targets/aarch64-macos/tests/refused:writev
-== makes the system call `preadv`, which a verdict for this target doesn't allow
-//targets/aarch64-macos/tests/refused:preadv
-== makes the system call `pwritev`, which a verdict for this target doesn't allow
-//targets/aarch64-macos/tests/refused:pwritev
+//tests/buffer_lists/by_offset:by_offset_test
+
+The model of a macOS process has none of these yet.
 == makes the system call `sendmsg`, which a verdict for this target doesn't allow
 //targets/aarch64-macos/tests/refused:sendmsg
 == makes the system call `recvmsg`, which a verdict for this target doesn't allow

@@ -36,8 +36,8 @@
 --   gets on the stack as they are (`Calls`).
 -- - Of the memory that isn't the process's own, only `errno` is described. libSystem keeps its own data there.
 --
--- The calls that take a list of buffers or a message, and the one that starts a process, aren't described yet: `readv`,
--- `writev`, `preadv`, `pwritev`, `sendmsg`, `recvmsg` and `start_process`. A program that makes one gets no theorem.
+-- The calls for a message, `sendmsg` and `recvmsg`, and the one that starts a process, `start_process`, aren't described
+-- yet. A program that makes one gets no theorem.
 
 from Arm64.Execute use Bytes, load
 from RattleLanguage.Bytes use Range, range

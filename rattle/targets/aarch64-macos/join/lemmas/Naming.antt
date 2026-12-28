@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What a program may ask of macOS for `RunsAs` to be provable: each call that it names is a row of `rows`, `report` or
+-- What a program may ask of macOS for `RunsAs` to be provable: each call that it names is one of `described_rows`, `report` or
 -- `exit`, and it starts no thread. It is asked of the pruned program, by name. A call that the model doesn't have yet leads
 -- to `undefined`.
 
@@ -16,7 +16,7 @@ use RattleLanguage.Syntax as Mir
 from RattleLanguage.Options use any
 from RattleLanguage.Syntax use Function, FunctionId, Statement, assign, block, intrinsic, loop, skip, ◌⨾◌
 from RattleLanguage.Value use Value
-from RattleMacos.Calls use Row, listing, rows
+from RattleMacos.Calls use Row, described_rows, messages
 from RattleMacos.SystemCalls use same_name
 from RattleThreads.Needs use MaySpawn
 from std.Bool use Bool, false, not, true, ◌||◌
@@ -26,7 +26,7 @@ from std.Path use refl, subst⁻¹, ◌≡◌
 
 abbrev pub is_served : (name : String) → Bool
 is_served name =
-    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) rows
+    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) described_rows
 
 -- The premise of `join`.
 abbrev pub AsksOnlyServed : (FunctionId → Option Function) → Type 0
@@ -40,11 +40,14 @@ calls name = assign 0 (intrinsic (Mir.system_call name) [])
 reads-and-exits : calls_only is_served false (calls "read" ⨾ calls "exit" ⨾ skip) ≡ true
 reads-and-exits = refl
 
+writes-a-list : calls_only is_served false (calls "writev" ⨾ calls "exit" ⨾ skip) ≡ true
+writes-a-list = refl
+
 reports : calls_only is_served false (calls "report" ⨾ skip) ≡ true
 reports = refl
 
-no-readv : calls_only is_served false (calls "readv" ⨾ calls "exit" ⨾ skip) ≡ false
-no-readv = refl
+no-messages : calls_only is_served false (calls "sendmsg" ⨾ calls "exit" ⨾ skip) ≡ false
+no-messages = refl
 
 no-start-process : calls_only is_served false (calls "start_process" ⨾ calls "exit" ⨾ skip) ≡ false
 no-start-process = refl
@@ -53,12 +56,12 @@ no-spawn : calls_only is_served false (assign 0 (intrinsic Mir.spawn []) ⨾ cal
 no-spawn = refl
 
 -- Also deep inside.
-no-readv-in-a-loop : calls_only is_served false (calls "read" ⨾ loop (block (calls "readv" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
-no-readv-in-a-loop = refl
+no-messages-in-a-loop : calls_only is_served false (calls "read" ⨾ loop (block (calls "recvmsg" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
+no-messages-in-a-loop = refl
 
-none-of-the-list : all listing (λ row. not (is_served row.name)) ≡ true
+none-of-the-messages : all messages (λ row. not (is_served row.name)) ≡ true
 unfolding all
-none-of-the-list = refl
+none-of-the-messages = refl
 
 -- ## What it gives
 
