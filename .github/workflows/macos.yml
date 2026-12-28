@@ -763,11 +763,19 @@ jobs:
       - run: tools/ci/make-room 32
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: compiler
+          pattern: "{compiler,compiler-ordered}" # and not those of ARM64's workflow, in a release
           path: rattle/build
-      - run: chmod +x rattle/build/rattle && tools/ci/use-antt
+          merge-multiple: true
+      - run: chmod +x rattle/build/rattle rattle/build/rattle.ordered && tools/ci/use-antt
       - name: Ask for a verdict about a program for macOS, and for some that it has to refuse
         run: rattle/tests/verdict/target.sh
+      - name: Ask for a verdict on a program for macOS that starts threads
+        run: mkdir threaded && KEEP=$PWD/threaded rattle/tests/verdict/ordered.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: threaded
+          path: threaded
+          if-no-files-found: error
 
   # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
   verdicts:
@@ -823,7 +831,7 @@ jobs:
           test "$PARTS" = success
 
   run-proved:
-    needs: prove
+    needs: [prove, verdict]
     strategy:
       fail-fast: false
       matrix:
@@ -838,6 +846,10 @@ jobs:
         with:
           name: proved
           path: proved
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: threaded
+          path: threaded
       - name: Run the tests of the proved programs
         run: |
           chmod -R +x proved # an artifact doesn't keep that
@@ -846,5 +858,15 @@ jobs:
             (cd "proved/${file%_test}/test" && TEST_TMPDIR=$(mktemp -d) "./$file.sh" < /dev/null)
             echo "PASS $test"
           done
+      - name: Run the program with threads, if it is the file that has the verdict
+        run: |
+          sum=$(shasum -a 256 < threaded/counter | cut -d ' ' -f 1)
+          grep -Fx 'VERDICT for //tests/programs/counter:counter' threaded/output
+          grep "^executable: .*, SHA-256 $sum\$" threaded/output
+          chmod +x threaded/counter
+          status=0
+          threaded/counter > said 2>&1 || status=$?
+          echo "status $status, output: $(cat said)"
+          [ "$status" = "$(cat threaded/status)" ] && [ ! -s said ]
       - if: failure()
         run: '"$CRASHES"'

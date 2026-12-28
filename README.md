@@ -43,7 +43,7 @@ Then write [a first program](rattle/docs/FIRST_PROGRAM.md). Its three stages nee
 Releases are for Macs with Apple's own processors and macOS 15 or later, from 0.3 on.
 
 - **The release includes the standard library's proofs.** On a Mac `rattle-run` can prove and run a whole program in a development build. For a verdict that counts for macOS, run [`verdict.sh`](rattle/docs/THREAT_MODEL.md#which-build-counts) on x86-64 Linux with a compiler for macOS that you build there from a checkout.
-- **Mac builds have [limits](rattle/docs/THREAT_MODEL_DETAILS.md#macos).** A proved program can't use `-O3`, start threads or use an `asm fn` for x86-64, as [the ray tracer](rattle/examples/ray_tracer) does. Only one of AnTT's two kernels runs on a Mac, so `antt-core` needs `--kernel new`.
+- **Mac builds have [limits](rattle/docs/THREAT_MODEL_DETAILS.md#macos).** A proved program can't use `-O3` or an `asm fn` for x86-64, as [the ray tracer](rattle/examples/ray_tracer) does. For a program that starts threads, `verdict.sh` needs a second compiler, which only a checkout on x86-64 Linux builds. No release includes it. Only one of AnTT's two kernels runs on a Mac, so `antt-core` needs `--kernel new`.
 - **Apple hasn't checked these files,** and we have no developer account there. What stands for them is the signature above and the sum in the installer. If you downloaded the files with a browser, install them with `RATTLED_URL=file://FOLDER bash install.sh`, where `FOLDER` is the full path of their folder.
 
 # About Rattle

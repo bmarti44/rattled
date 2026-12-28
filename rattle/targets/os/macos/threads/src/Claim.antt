@@ -3,7 +3,8 @@
 -- Changed by the Rattled project: it is about a process with threads, on arm64 macOS.
 
 -- What it means for an executable with threads on arm64 macOS to keep `main`'s contract. **This file is trusted.**
--- `verified_with_threads_meets_claim` of `aarch64-macos/program/` is stated with it. No program has a verdict from that yet.
+-- `verified_with_threads_meets_claim` of `aarch64-macos/program/` is stated with it, and a verdict on a program that
+-- can start a thread rests on that.
 --
 -- It is `os/macos/process/src/Claim.antt`, for the starts and runs of a process with threads. The executables, the inputs, the
 -- sizes, and what a run of MIR may show are the same. As there, nothing says that the number of a new file is never one that is

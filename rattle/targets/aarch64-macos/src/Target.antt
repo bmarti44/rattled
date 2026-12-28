@@ -15,8 +15,7 @@ abbrev pub aarch64_macos : Target
 aarch64_macos = record x86_64 { page_size = 16384 }
 
 -- What this compiler's own proofs are about. The theorem in `../program` joins a program's theorem to them: what a build
--- with a verdict makes does only what its source says. It needs the two to be one record, so it fails if they differ. No
--- verdict cites it yet.
+-- with a verdict makes does only what its source says. It needs the two to be one record, so it fails if they differ.
 abbrev pub the_target : Target
 the_target = aarch64_macos
 
