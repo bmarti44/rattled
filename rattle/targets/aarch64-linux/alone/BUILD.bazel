@@ -29,6 +29,7 @@ rattle_library(
     deps = [
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
+        "//targets/aarch64-linux/kernel:linux_kernel",
         "//targets/aarch64-linux/serving:linux_serving",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],

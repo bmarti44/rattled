@@ -29,7 +29,7 @@ case $compiled_for in
 esac
 refused "its executable isn't one for $compiled_for" "" "printf '\\7' | dd conv=notrunc bs=1 seek=$at of=hello"
 
-package=tests/programs/cat/vectored refused "a proof of it fails" "makes the system call \`readv\`"
+package=library/std/tests/system/files_and_peers refused "a proof of it fails" "makes the system call \`sendmsg\`"
 
 # A program that can start threads has another compiler there, build/rattle.ordered, which whole.sh makes too.
 in_order=" with ordered loads"
