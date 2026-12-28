@@ -19,7 +19,8 @@ done
 
 here=$work/programs
 out=$work/out
-mkdir -p "$out"
+times=$work/times
+mkdir -p "$out" "$times"
 cp -rL "$(dirname "$0")" "$here"
 cp -rL "$(dirname "$0")"/../../library/{access,alloc,arena,bump,core,global,heap,os,std} "$here"
 cp -rL "$(dirname "$0")"/../library/promised "$(dirname "$0")"/../../examples/handout "$here"
@@ -90,8 +91,17 @@ antt_files() {
 step() {
     local output=$out/${2##*/}.$1
     [[ ! -L $output ]] || own "$output" || return
-    "$RATTLE" $1 --library-crates $standard \
-        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
+    # TRIAL: how long it takes, and how many of AnTT's files are made and not taken.
+    local mark=$(mktemp -p "$times") status=0 took
+    { took=$({ TIMEFORMAT='%R s, processor %U + %S'; time "$RATTLE" $1 --library-crates $standard \
+        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}" 2>&4 >&5; } 2>&1); } 4>&2 5>&1 || status=$?
+    local made=0 all=0
+    [[ ! -d $output.cache ]] || {
+        made=$(find "$output.cache/" -name '*.oantt' -newer "$mark" | wc -l)
+        all=$(find "$output.cache/" -name '*.oantt' | wc -l)
+    }
+    echo "TIME ${work##*/} | $1 $2 | $took | status $status | files made $made of $all | kept ${KEEP:-yes}" >> "$times/all"
+    return $status
 }
 
 # own OUTPUT: a step that makes one of the library's outputs again gets a place of its own for it, with a copy of what
@@ -99,7 +109,10 @@ step() {
 own() {
     local checked=$(realpath "$1.cache")
     rm "$1"* || return
+    [[ ${KEEP:-yes} == yes ]] || return 0
+    local from=$SECONDS
     [[ ! -d $checked ]] || { cp -r "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
+    echo "TIME ${work##*/} | copy ${1##*/} | $((SECONDS - from)) s, $(du -sm "$1.cache/" | cut -f1) MiB" >> "$times/all"
 }
 
 proving_step() {
@@ -1254,21 +1267,23 @@ free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
-programs=$(compgen -A function check_ | sed 's/^check_//')
-case ${VARIANTS:-} in
-    '') ;;
-    */*) programs=$(awk -v part="${VARIANTS%/*}" -v parts="${VARIANTS#*/}" 'NR % parts == part % parts' <<< "$programs") ;; # 2/3
-    *) programs=$VARIANTS ;;
-esac
-for program in $programs; do
-    while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
-    in_copy $program > "$work/$program.log" 2>&1 &
+programs=
+for program in moves strings vectors exit_status; do
+    for KEEP in yes no; do
+        in_copy $program > "$work/$program-$KEEP.log" 2>&1 & wait $! || true
+        programs+=" $program-$KEEP"
+        rm -rf "$work/$program/programs" "$work/$program/original"
+        [[ ! -e $work/$program/passed ]] || { mkdir -p "$work/$program-$KEEP"; mv "$work/$program/passed" "$work/$program-$KEEP/"; }
+        rm -rf "$work/$program"
+    done
 done
-wait
-
+KEEP=yes
 status=0
 for program in $programs; do
     cat "$work/$program.log"
     [[ -e $work/$program/passed ]] || { echo "FAILED: $program"; status=1; }
 done
+grep -c . "$times/all"
+grep -v "^TIME cache\b" "$times/all"
+echo; grep "^TIME cache\b" "$times/all"
 exit $status
