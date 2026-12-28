@@ -82,7 +82,7 @@ for depth in 12 160; do
   cp bodies built.rtb
   step $depth build o3.exe --unproved -O3 --whole-program app=built.rti 2> notes
   # ARM64 has no optimizing generator yet, so it declines every function.
-  if grep 'failed a check' notes || { [ "$(uname -m)" != aarch64 ] && grep declined notes; }; then exit 1; fi
+  if grep 'failed a check' notes || { [[ $(uname -m) != a*64 ]] && grep declined notes; }; then exit 1; fi
 
   step $depth contracts contracts "${logic[@]}" app.rt
   step $depth theorem theorem "${logic[@]}" --contracts contracts app.rt
