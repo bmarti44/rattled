@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- A process with threads on arm64 macOS, for a build whose loads are ordered. **It is trusted**, as `os/macos/process` is, all but
--- `Proofs`. No program's proof uses it yet.
+-- `Proofs`. The theorem that rests on it is `aarch64-macos/program/lemmas/WithThreads.antt`.
 
 pub mod Process
 pub mod Runs

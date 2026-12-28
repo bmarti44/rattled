@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Parts are from roscopeco's port to ARM64: what is shown of a process.
 
--- A process with threads, on arm64 macOS. **This file is trusted.** No program's proof uses it yet.
+-- A process with threads, on arm64 macOS. **This file is trusted.**
 --
 -- `os/macos/process` says what a process with one thread does. This says it of several, and uses that file for all that one
 -- thread does by itself. For this, `view` is the process as one thread sees it: its own registers and `errno`, the pages that

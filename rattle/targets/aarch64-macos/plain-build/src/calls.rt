@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Parts are from roscopeco's port to ARM64: the list of calls.
 
-//! Which system calls a proved program may name on macOS, and whether it may start a thread. The model of a macOS process
-//! has no threads yet, and no call for messages.
+//! Which system calls a proved program may name on macOS, and whether it may start a thread: only if the compiler's loads
+//! are ordered. The model of a macOS process has no call for messages.
 
 ghost { from Rattle.linked.specs.Calls use is_served as serves };
 ghost { from Rattle.linked.specs.Threads use may_spawn as starts_threads };
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from RattleLemmas.Tests use IsTrue };
+
+use assembler::ORDERS_LOADS;
 
 /// Whether a proved program that is built with `--baseline` takes this build. Here every proved program does.
 pub const IS_BASELINE: bool = true;
@@ -123,5 +125,5 @@ pub(crate) fn is_served(name: &[u8]) -> bool
 pub(crate) fn may_spawn() -> bool
     ensures { result ≡ starts_threads }
 {
-    false
+    ORDERS_LOADS
 }

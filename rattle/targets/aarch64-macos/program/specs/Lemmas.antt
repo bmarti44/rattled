@@ -3,6 +3,10 @@
 
 pub mod Named
 pub mod Stubbed
+pub mod Spawned
+pub mod Together
+pub mod Launched
 pub mod Theorem
 pub mod Begins
 pub mod Verified
+pub mod WithThreads

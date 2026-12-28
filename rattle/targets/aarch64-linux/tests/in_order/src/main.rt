@@ -7,8 +7,8 @@
 //! measured. The other three stay 0 on both, since both compilers write atomic loads that acquire. The second was in the
 //! thousands on the N2 only with a compiler that had a planted fault: it wrote its atomic loads as plain ones.
 //!
-//! It shows that plain loads aren't enough, and can't show that ordered ones are. On ARM64 Linux a proof says that, if our
-//! model of Arm's rules is right. The one for macOS isn't finished.
+//! It shows that plain loads aren't enough, and can't show that ordered ones are. A proof for each of the two systems says
+//! that, if our model of Arm's rules is right.
 //!
 //! On the N2 the last two counts stay 0 even without the barrier before a compare-exchange. So `../barriers.py` looks for each
 //! barrier in a file for Linux.

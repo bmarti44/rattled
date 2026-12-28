@@ -11,15 +11,15 @@
 -- - **`max_atomic_size`:** every atomic access is an `LDAR`, `STLR`, `SWPAL`, `LDADDAL` or `CASAL` of at most 8 bytes, on an
 --   aligned address (`words_of` in `targets/cpu/arm64/assembler/specs/Encoding.antt`). Arm's manual (DDI 0487, B2.2.1,
 --   "Requirements for single-copy atomicity") makes one step of an aligned load or store of one general-purpose register,
---   and of what an atomic instruction reads and writes. It is assumed, since no proof here has two threads.
+--   and of what an atomic instruction reads and writes. It is assumed, also in `targets/os/macos/threads`.
 -- - **`has_fetch`:** it is false for all, which claims nothing: a `fetch` may be a loop.
 -- - **`has_system_calls`:** the table is `macos_calls`, which is trusted.
 -- - **`has_mapping`:** `maps`, `refuses_map` and `unmaps` in `Process.antt`, which are trusted. macOS can't move pages.
 --   MIR lets any such request be refused, and the runtime always refuses it (`targets/aarch64-macos/runtime/src/kernel.rt`).
 -- - **`has_thread_locals`:** they are the compiler's own. The first thread's are in the program's image.
--- - **`has_threads`:** **nothing here shows it.** The runtime uses `pthread_create` and `os_sync_wait_on_address`, but
---   `Process.antt` has no step for starting a thread. So this is about MIR, and no theorem covers the file of a program
---   that starts one.
+-- - **`has_threads`:** the runtime uses `pthread_create` and `os_sync_wait_on_address`. `targets/os/macos/threads` says what they
+--   do, and is trusted. A theorem covers the file of a program that starts a thread only if the compiler's loads are ordered
+--   (`targets/aarch64-macos/program/lemmas/WithThreads.antt`).
 
 mod Known {𝓁} where
 from Prim.Native.String use String

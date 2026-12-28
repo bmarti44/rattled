@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- The runs of a process with threads on macOS. **This file is trusted.** No program's proof uses it yet. What a run is, and when it
--- is fair, is in `cpu/arm64/threads/src/Runs.antt`.
+-- The runs of a process with threads on macOS. **This file is trusted.** What a run is, and when it is fair, is in
+-- `cpu/arm64/threads/src/Runs.antt`.
 
 pub from Arm64Threads.Runs macos use Defined, IsFair, IsNeverKilled, Path, Reachable, Run
 pub from MacosThreads.Staying use MayStay, macos

@@ -1,9 +1,9 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- Where a thread of a process on macOS may stay for ever. **This file is trusted.** No program's proof uses it yet. `Runs` needs
--- it to say which runs are fair. That a sleep with a timeout ends, and that a function of libSystem returns, is part of what is
--- assumed there of a fair run.
+-- Where a thread of a process on macOS may stay for ever. **This file is trusted.** `Runs` needs it to say which runs are
+-- fair. That a sleep with a timeout ends, and that a function of libSystem returns, is part of what is assumed there of a fair
+-- run.
 
 from Arm64Threads.Process use System
 from MacosProcess.Calls use request_of

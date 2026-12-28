@@ -1,0 +1,166 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each process with threads that macOS starts of a built file comes to threads' machine,** by itself: it copies its
+-- arguments, or it is about to say that its stack is too small. `FirstCopy` of `../../threads` has the way there, and
+-- `Together` what comes at its end.
+
+from Arm64Threads.Proofs.Early threads_of lawful use Early, HasMachine, nothing, then-early
+from MacosProcess.Loading use File, Launch, end_of as segments_end
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Process, view
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runtime, main, needed, reserve
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.macos_hosted.specs.Lemmas.Start use opens
+from Rattle.macos_join.specs.Lemmas.Before use
+    Rest, agrees-first, at-the-same, first_routines, off-stack, reads-first, start-functions, start_code, start_image, too-long
+use Rattle.macos_join.specs.Lemmas.Before as Before
+from Rattle.macos_join.specs.Lemmas.FirstMemory use has-memory
+from Rattle.macos_join.specs.Lemmas.Following use HasMemory
+from Rattle.macos_join.specs.Lemmas.Naming use is_served
+from Rattle.macos_join.specs.Lemmas.Placing use reaches-it
+from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
+from Rattle.macos_join.specs.Lemmas.Runs use IsFresh
+from Rattle.macos_join.specs.Lemmas.Supplied use Fills, has_clock, source_at
+use Rattle.macos_join.specs.Lemmas.Supplied as Supplied
+from Rattle.macos_join.specs.Lemmas.TooLong use shows-nothing-yet
+from Rattle.macos_program.specs.Lemmas.Together use begins-there
+from Rattle.macos_threads.specs.Lemmas.FirstCopy use HasBegun, IsFull, copies-first
+from Rattle.macos_threads.specs.Lemmas.FirstSteps use IsFirst
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Overflowing use overflows-alone
+from Rattle.macos_threads.specs.Lemmas.Relation use room_size
+from Rattle.macos_threads.specs.Lemmas.Started use starts-lone
+from Rattle.macos_threads.specs.Lemmas.Threads use macos as threads_of
+from Rattle.object.types use symbol-Symbol as Symbol
+use RattleBehavior.Behavior
+from RattleDenotation.Program use no_foreign_code
+from RattleFunction.Processor use Image, Routine
+from RattleInstances.Behavior use IsSafe, Source
+from RattleInstances.Calls use CallOnly
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+from RattleThreads.Runs use IsShown
+from native.List use get_or
+from std.Bool use Bool, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+-- **A process that dyld has just started is first,** in the words of `FirstSteps`.
+is-first : {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} → Starts file launch frame_room p → IsFirst p
+is-first {p = p} starts =
+    let (_, alive, trace, mapped, unmappings, refused, _) = starts.first.is_new in
+    record {
+      goes_on = starts.goes_on;
+      is_alive = alive;
+      has_threads = subst⁻¹ (λ (n : ℕ). 0 < n) starts.has_one.0 omega;
+      is_alone = starts.others;
+      none_read = λ id _. starts.none_read id;
+      bound_system = starts.first.bound_system;
+      trace = trace;
+      mapped = mapped;
+      unmappings = unmappings;
+      refused = refused;
+      starts = starts.none_asked.0;
+      refused_starts = starts.none_asked.1;
+    }
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    (are_bytes : (i : ℕ) → get_or bytes i 0 < 256)
+    {spawning : Bool} (asks : CallOnly is_served spawning given.program.functions)
+    (has_no_foreign : given.program.foreign ≡ no_foreign_code)
+    {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
+    (loaded : IsLoaded it.objects (view p 0) (2 ^ 32 + starts.first.slide)
+      (segments_end starts.first.executable.segments + starts.first.slide))
+    (is_safe : IsSafe (declaring (source_at it launch) instances)) where
+  abbrev new : Source
+  new = declaring (source_at it launch) instances
+
+  memory : HasMemory (source_at it launch)
+  memory = has-memory it.program (can_start it) it.is_laid_out are_bytes (input_bounds it) instances launch
+      starts.first.strings_fit (needed it).0 is_safe
+
+  -- Some run of the source has shown nothing yet.
+  pub nothing-yet : IsShown new nothing
+  nothing-yet =
+      shows-nothing-yet new is_safe memory.placement memory.statics memory.is_initial (view p 0) starts.first.holds_bytes
+
+  -- ## The start's own code
+
+  -- `Before` of the join has it for the program with empty lists. No routine is asked for there.
+  abbrev no_symbol : Routine → Option Symbol
+  no_symbol _ = none
+
+  abbrev image : Image
+  image = start_image starts.first loaded (can_start it) (input_bounds it) instances no_symbol
+
+  mod _ (small : room_size frame_room ≤ 32768) where
+    room-is-small : (view p 0).frame_room + 128 ≤ 32768
+    room-is-small = omega only (starts.first.has_room, small)
+
+    abbrev at : Placement
+    at = Before.at starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it) room-is-small
+
+    abbrev has_code : HasCode image at.image
+    has_code = start_code starts.first loaded (can_start it) (input_bounds it) instances no_symbol
+
+    abbrev routines_first : HasRoutines at.image it.program.wanted (has_clock it) (main it) given.config.stack_size
+        (is_runtime it).tables (reserve it) (Fills it)
+    routines_first =
+        first_routines starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it)
+          room-is-small
+
+    abbrev Behind : Process → Type 0
+    Behind =
+        HasBegun {launch = launch} {image = image} {Along = IsFresh} (is-first starts) (starts-lone starts).is_lone
+          starts.has_one.1 (opens starts.first) at has_code
+          (Rest starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it) room-is-small)
+
+    abbrev Full : Process → Type 0
+    Full =
+        IsFull {launch = launch} {image = image} {Along = IsFresh} (is-first starts) (starts-lone starts).is_lone
+          starts.has_one.1 (opens starts.first) at has_code
+
+    runs-first : ORDERS_LOADS ≡ true → Early (λ q. Behind q ⊎ Full q) p
+    runs-first ordered =
+        let meets = routines_first.start.meets in
+        let functions =
+          start-functions starts.first loaded (can_start it) (input_bounds it) instances no_symbol in
+        copies-first {launch = launch} {image = image} {Along = IsFresh} (is-first starts) (starts-lone starts).is_lone
+          starts.has_one.1 (opens starts.first) at has_code ordered
+          {Rest = Rest starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it)
+            room-is-small}
+          (agrees-first starts.first loaded (can_start it) (input_bounds it) instances no_symbol)
+          (reads-first starts.first loaded (can_start it) (input_bounds it) instances no_symbol)
+          (off-stack starts.first loaded (can_start it) (input_bounds it) instances no_symbol)
+          (omega only room-is-small) (reaches-it at functions.unblock) (reaches-it at functions.self)
+          (reaches-it at functions.address) (reaches-it at functions.size)
+          (record {
+            middle = meets.middle;
+            first = meets.first;
+            rest = record { middle = meets.rest.middle; first = meets.rest.first; rest = (meets.rest.rest, refl) };
+          })
+          loaded.image.starts meets.first.first.0.is_aligned.0
+
+    -- **So it comes to the machine,** whichever of the two it is.
+    pub comes-there : ORDERS_LOADS ≡ true → Early (HasMachine new) p
+    comes-there ordered =
+        then-early (runs-first ordered) λ q ended. elim ended [
+          | inl behind ↦
+              Early.begun (begins-there it are_bytes asks has_no_foreign starts loaded behind.started.copied is_safe
+                (at-the-same starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it)
+                  room-is-small (view q 0) behind.started)
+                ordered small behind.at_rest)
+          | inr full ↦
+              Early.begun (overflows-alone is_safe memory.placement memory.statics memory.is_initial
+                (too-long starts.first loaded (can_start it) (input_bounds it) instances no_symbol (Supplied.routines it)
+                  room-is-small (view q 0) full.long)
+                full.by_itself full.early full.is_running)
+        ]

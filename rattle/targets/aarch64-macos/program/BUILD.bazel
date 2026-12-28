@@ -42,6 +42,7 @@ rattle_library(
         "//targets/aarch64-macos/join:macos_join",
         "//targets/aarch64-macos/loaded:macos_loaded",
         "//targets/aarch64-macos/routines:macos_routines",
+        "//targets/aarch64-macos/threads:macos_threads",
         "//targets/cpu/arm64/backed:arm64_backed",
         "//targets/cpu/arm64/loading:arm64_loading",
         "//targets/cpu/arm64/theory:arm64_theory",
