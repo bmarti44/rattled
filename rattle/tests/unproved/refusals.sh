@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: more outputs that would overwrite an input, and no edition before 2021 is
-# taken, nothing proves the `core` that it builds, and `--version`.
+# taken, nothing proves the `core` that it builds, `--version`, and values after an equals sign.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -43,6 +43,14 @@ step object app --baseline --interface core.interface --codegen-interface core.c
 
 needs_flag build "core=$core" app=app.rt,core
 needs_flag link {core,app}.object
+
+# A value may follow an equals sign, and have more of them.
+rm app.build
+refuses "isn't a positive number" build --unproved --threads= "core=$core" app=app.rt,core
+refuses 'unknown option `--thread`' build --unproved --thread=1 "core=$core" app=app.rt,core
+echo 'fn main() -> u8 { if env!("NAME") == "a=b" { 7 } else { 1 } }' > named.rt
+step build app --unproved --threads=1 --env=app/NAME=a=b "core=$core" app=named.rt,core
+./app.build || [[ $? == 7 ]]
 
 # Only the build says which crates are the library's.
 echo '#[lang = "prelude"] mod prelude {}' > prelude.rt

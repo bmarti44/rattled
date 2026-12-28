@@ -3,7 +3,8 @@
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
-// `--proved`, `--version`, no edition before 2021, and no `--processor` where the target isn't x86-64.
+// `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, and a value may
+// follow an equals sign.
 
 //! The command line.
 
@@ -42,7 +43,7 @@ steps:
   verdict THEOREM...      link the theorems, with dependencies first, and compile their MIR
   test-list ROOT          write each test's id and name, and how it has to end
 
-options:
+options, whose values may also follow an equals sign, as in --threads=4:
   --unproved                allow an executable with no verdict; build and link require this
   --unchecked               leave out what code has if no theorem covers it: the checks of indexes,
                             overflow, division and casts, and the need for `unsafe` where only a
@@ -369,6 +370,8 @@ impl<'a> Arguments<'a> {
                 arguments.explains = true;
             } else if word.as_str() == "--no-fallback" {
                 arguments.refuses_fallback = true;
+            } else if let Some((option, value)) = word.split_once("=") {
+                arguments.set(option, value)?;
             } else if let Some(value) = words.next() {
                 arguments.set(word.as_str(), value.as_str())?;
             } else {
