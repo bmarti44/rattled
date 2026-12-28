@@ -264,7 +264,9 @@ jobs:
       - name: Prove
         run: |
           macos=(--define=target=aarch64-macos --define=library=macos)
-          tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" //library/std
+          # The test has the list of folders that a reader has to trust, here with macOS's part. Elsewhere it runs with Linux's.
+          targets=(//library/std //logic/generated:trusted_test)
+          tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
 
       - name: Keep the results
         if: always()
