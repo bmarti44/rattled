@@ -19,7 +19,7 @@ from Rattle.macos_hosted.specs.Lemmas.Blocks use Passed, Sleeps
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays
 from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
 from Rattle.macos_hosted.specs.Lemmas.Telling use HasIgnored, HasTold, ignoring, limits_at
-from Rattle.macos_hosted.specs.Services use Block, answer_of, rdi, rsi
+from Rattle.macos_hosted.specs.Services use Block, answer_of, in_a_register, rdi, rsi
 from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno
 from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes, Stands, goes-inside
 from Rattle.macos_join.specs.Lemmas.Limits use soft-limit, word-load
@@ -279,12 +279,15 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
         → Goes host (Matches host bound) (entered now p yields) f
     back-yield answer f takes = back-passed (Block.yield answer) yields f takes KernelStep.has_yielded
 
-    -- A wait with a limit is as good as a yield.
+    -- With one thread, a wait with a time only returns.
     pub back-wait-at-most : (f : Process)
         → Takes Block.wait_at_most
         → HasPassed Block.wait_at_most f
-        → Goes host (Matches host bound) (entered now p yields) f
-    back-wait-at-most f takes = back-passed Block.wait_at_most yields f takes KernelStep.has_yielded
+        → Goes host (Matches host bound)
+            (entered now p (waits (rdi p.registers) (rsi p.registers % 2 ^ 32) (some in_a_register))) f
+    back-wait-at-most f takes =
+        back-passed Block.wait_at_most (waits (rdi p.registers) (rsi p.registers % 2 ^ 32) (some in_a_register)) f takes
+          KernelStep.skips_sleep
 
     -- There is only one thread, so nobody sleeps.
     nobody-sleeps : (address : ℕ) (count : Option ℕ) (other : ThreadId)
