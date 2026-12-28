@@ -3,6 +3,7 @@
 
 import concurrent.futures
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
@@ -379,6 +380,31 @@ esac
         sizes = {"programs": 6, "others": 3, "variants": 3}
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
+
+    def test_workflows_of_one_run_keep_their_files_apart(self):
+        """A release calls other workflows, and what they upload lies beside its own. An expression in a name isn't read."""
+        folder = CI.parents[1] / ".github/workflows"
+
+        def said(workflow, action, field):
+            text = re.sub(r"\$\{\{.*?\}\}", "0", (folder / workflow).read_text(encoding="utf-8"))
+            steps = [step.partition("with:")[2] for step in re.split(r"\n +- ", text) if f"actions/{action}-artifact@" in step]
+            values = [re.findall(rf"""\n +(?:{field}): ["']?([^"'#\n]*[^"'#\s])""", step) for step in steps]
+            self.assertEqual({len(found) for found in values} - {1}, set(), f"{workflow}: not one {field} for each {action}")
+            return [found[0] for found in values]
+
+        release = (folder / "release.yml").read_text(encoding="utf-8")
+        called = re.findall(r"""uses: ["']?\./\.github/workflows/([^"'\s]+)""", release)
+        uploads = {workflow: said(workflow, "upload", "name") for workflow in ("release.yml", *called)}
+        names = [name for workflow in uploads for name in uploads[workflow]]
+        self.assertEqual([name for name in names if names.count(name) > 1], [])
+        # It may take theirs. They also run alone, so they take only their own.
+        patterns = [(workflow, pattern) for workflow in called for pattern in said(workflow, "download", "name|pattern")]
+        self.assertTrue(patterns)
+        for workflow, pattern in patterns:
+            before, one_of, after = re.fullmatch(r"([^{]*)(?:\{(.*)\})?(.*)", pattern).groups(default="")
+            any_of = [before + one + after for one in one_of.split(",")]
+            taken = {name for name in names if any(fnmatch.fnmatch(name, one) for one in any_of)}
+            self.assertTrue(taken and taken <= {*uploads[workflow]}, f"{workflow} takes {taken} by {pattern}")
 
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
