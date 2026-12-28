@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it says that `core` has a proof, and that ARM64 declines at O3
-# and gives a verdict only with the baseline generator.
+# Changed by the Rattled project: it says that `core` has a proof, that ARM64 declines at O3 and
+# gives a verdict only with the baseline generator, and it proves a program at a larger depth.
 
 # Builds and proves programs in each way, at type depths below and above the default. It runs the
 # executables only if its last argument is `run`.
@@ -89,6 +89,9 @@ for depth in 12 160; do
   step $depth typing typing "${logic[@]}" theorem
   step $depth verdict proved-baseline.exe "${logic[@]}" --baseline typing 2> notes || { cat notes; exit 1; }
   if grep 'this is no verdict' notes; then exit 1; fi
+  # The same theorem holds at a larger depth, where the types are checked again.
+  step $other verdict proved-deeper.exe "${logic[@]}" --baseline typing 2> notes || { cat notes; exit 1; }
+  if grep 'this is no verdict' notes; then exit 1; fi
   step $depth verdict proved-dev.exe "${logic[@]}" --no-fallback --bodies bodies typing
   # ARM64's theorem is only about what the baseline generator makes.
   if [ "$(uname -m)" = aarch64 ]; then
@@ -110,7 +113,7 @@ for depth in 12 160; do
   refuses "bodies $mixed" $other export bodies
   refuses "bodies $mixed" $other object bodies
   refuses "built.rtb $mixed" $other build --unproved -O3 app=built.rti
-  # ARM64's only build with a verdict doesn't read them. A theorem holds for each larger depth too, so that verdict is right.
+  # ARM64's only build with a verdict doesn't read them, so it gives the verdict of `proved-deeper.exe`.
   [ "$(uname -m)" = aarch64 ] || refuses "bodies $mixed" $other verdict "${logic[@]}" --bodies bodies typing
 
   exit_with 7 ./*.exe
