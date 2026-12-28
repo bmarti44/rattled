@@ -3,11 +3,12 @@
 
 """A processor's or a system's own files for a crate that others share.
 
-The crate stays one, with one name and one folder. A processor or a system that needs some files to differ has a
-package for them, laid out as the crate is, with `files_instead`. The crate's rule names that package, as in
-`arm64 = "//targets/cpu/arm64/assembler"` or `macos = "//targets/os/macos/std"`, and takes its files when the compiler is
-built for that.
+The crate stays one, with one name and one folder, and names no target. A processor or a system that needs some files to
+differ has a package for them, laid out as the crate is, with `files_instead`. The target's table says which package is for
+which crate, and `rattle_library` takes its files when the compiler is built for that.
 """
+
+load("//targets:all.bzl", "CRATES", "NEVER_SHARED", "TARGETS")
 
 def _path(file):
     # A rule's own output can't lie where the crate's file will, so it lies in `generated/`.
@@ -89,54 +90,41 @@ def files_instead(crate, over = None, without = [], only = None, choice = [], ge
         visibility = ["//visibility:public"],
     )
 
-def with_files_instead(attributes, arm64, macos, macos_by = "target", every_target = False):
-    """The crate's attributes, which take the files of one of those packages when the compiler is built for that.
+def with_files_instead(name, attributes):
+    """The crate's attributes, with what the target's table has for it (../targets/all.bzl) when the compiler is built for that.
 
-    A Mac's processor is an ARM64 one too, so a crate that names both takes only the files of `macos` there.
-    With `macos_by = "library"` it takes those when its own code runs on macOS (../targets/BUILD.bazel). Only `std` says so.
-    With `every_target` the crate's own files are for x86-64 Linux alone, and `arm64` is for ARM64 Linux alone. Then a
-    target that has no package here can't be built, instead of taking another one's files.
+    Without an entry there, the target takes the crate's own files.
     """
-    if macos_by not in ["target", "library"]:
-        fail("`macos_by` is %s, and can be target or library" % macos_by)
-    by_library = macos and macos_by == "library"
-    chosen = {}
-    if macos:
-        chosen[Label("//targets:runs_on_macos" if by_library else "//targets:macos")] = native.package_relative_label(macos)
-    if arm64:
-        for setting in ["arm64_linux", "macos"] if by_library else ["arm64_linux"] if macos or every_target else ["arm64"]:
-            chosen[Label("//targets:" + setting)] = native.package_relative_label(arm64)
-    if not chosen and not every_target:
-        return attributes
+    crate = native.package_relative_label(name)
+    if crate in CRATES:
+        native.filegroup(name = name + "_by_target", tags = ["manual"], visibility = [Label("//targets:__pkg__")])
+
+    chosen = {it.setting: it.files[crate] for it in TARGETS if crate in it.files}
+    chosen |= {it.runs_on: it.files_where_it_runs[crate] for it in TARGETS if crate in it.files_where_it_runs}
+    is_shared = crate not in NEVER_SHARED
 
     def choose(attribute, own, wrapped):
         found = {setting: package.same_package_label(own) for setting, package in chosen.items()}
         if wrapped:
             found = {setting: [label] for setting, label in found.items()}
-        others = Label("//targets:x86_64_linux") if every_target else "//conditions:default"
+        others = "//conditions:default" if is_shared else Label("//targets:x86_64_linux")
         return select(
             found | {others: attributes[attribute]},
             no_match_error = "this crate needs files of its own for each target, and has none for this one",
         )
 
-    return attributes | {
-        "proofs": choose("proofs", "proofs", True),
-        "root": choose("root", "root", False),
-        "specs": choose("specs", "specs", True),
-        "srcs": choose("srcs", "src", True),
-    }
-
-# ../bootstrap/steps.sh reads a crate's `deps` as text, for x86-64 Linux: each line that begins with a label is one. So
-# what only another target has stays on the line of its `on_arm64(` or `on_macos(`.
+    if chosen or not is_shared:
+        attributes = attributes | {
+            "proofs": choose("proofs", "proofs", True),
+            "root": choose("root", "root", False),
+            "specs": choose("specs", "specs", True),
+            "srcs": choose("srcs", "src", True),
+        }
+    deps = {it.setting: it.deps[crate] for it in TARGETS if crate in it.deps}
+    if deps:
+        attributes = attributes | {"deps": attributes["deps"] + select(deps | {"//conditions:default": []})}
+    return attributes
 
 def on_x86(deps):
-    return select({Label("//targets:arm64"): [], "//conditions:default": deps})
-
-def on_arm64(deps):
-    return select({Label("//targets:arm64"): deps, "//conditions:default": []})
-
-def on_linux(deps):
-    return select({Label("//targets:macos"): [], "//conditions:default": deps})
-
-def on_macos(deps):
-    return select({Label("//targets:macos"): deps, "//conditions:default": []})
+    """What a shared crate needs only for x86-64. ../bootstrap/steps.sh takes each line that begins with a label for a dependency."""
+    return select({it.setting: [] for it in TARGETS if it.processor} | {"//conditions:default": deps})

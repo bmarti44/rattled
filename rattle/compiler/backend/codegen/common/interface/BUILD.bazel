@@ -1,14 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: another processor has its own `Host.antt`.
+# Changed by the Rattled project: what only x86-64 needs is marked.
 
-load("//bazel:instead.bzl", "on_arm64", "on_x86")
+load("//bazel:instead.bzl", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "o3_interface",
-    arm64 = "//targets/cpu/arm64/interface",
     proves_on_build = False,
     const_eval = True,
     logic = "//compiler:backend_logic",
@@ -26,7 +25,7 @@ rattle_library(
     ] + on_x86([
         "//compiler/backend/refinement/x86:x86_processor",
         "//compiler/backend/x86/assembler/theory:assembler_theory",
-    ]) + on_arm64(["//targets/cpu/arm64/theory:arm64_theory"]),
+    ]),
 )
 
 theorem_test(

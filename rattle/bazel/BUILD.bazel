@@ -6,7 +6,7 @@ load(":limits.bzl", "LIMITS", "limit")
 load(":logic.bzl", "hashes_instead", "logic")
 load(":proofs.bzl", "checked_logic")
 load(":release.bzl", "release")
-load("//logic/system:stated.bzl", "OF_THE_SYSTEM", "OF_THE_TARGET")
+load("//logic/system:stated.bzl", "HOST_OF_THE_SYSTEM", "OF_THE_SYSTEM", "OF_THE_TARGET")
 load("//targets:stated.bzl", "STATED")
 
 # The compiler that the rules run.
@@ -126,10 +126,7 @@ logic(
     name = "linux_logic",
     base = ":logic",
     # Linux's has the loader for every system.
-    libraries = {"//logic/linux/host": "RattleLinuxHost"} | select({
-        "//targets:runs_on_macos": {"//logic/macos/host": "RattleMacosHost"},
-        "//conditions:default": {},
-    }),
+    libraries = {"//logic/linux/host": "RattleLinuxHost"} | HOST_OF_THE_SYSTEM,
     visibility = ["//visibility:public"],
 )
 

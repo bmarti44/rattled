@@ -6,13 +6,11 @@
 # Linux, whose logic has Linux's. So this goes by `library` and not by `target` (../../targets/BUILD.bazel).
 
 load("//bazel:antt.bzl", "antt_library")
+load(":stated.bzl", "SYSTEM")
 
 alias(
     name = "system",
-    actual = select({
-        "//targets:runs_on_macos": "//targets/os/macos/calls",
-        "//conditions:default": ":linux",
-    }),
+    actual = SYSTEM,
     visibility = ["//visibility:public"],
 )
 

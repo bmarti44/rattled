@@ -1,14 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: what every target shares comes from the crate `linked`, and some files differ for ARM64.
+# Changed by the Rattled project: what every target shares comes from the crate `linked`, and what only x86-64 has is marked.
 
-load("//bazel:instead.bzl", "on_arm64", "on_x86")
+load("//bazel:instead.bzl", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "codegen",
-    arm64 = "//targets/cpu/arm64/codegen",
     proves_on_build = False,
     const_eval = True,
     large = True,
@@ -42,7 +41,7 @@ rattle_library(
         "//compiler/backend/codegen/common/linking:x64_linking",
         "//compiler/backend/refinement/linux",
         "//compiler/backend/runtime/theory:runtime_theory",
-    ]) + on_arm64(["//targets/cpu/arm64/linking:arm64_linking", "//targets/cpu/arm64/loading:arm64_loading"]),
+    ]),
 )
 
 theorem_test(

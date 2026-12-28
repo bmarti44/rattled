@@ -7,8 +7,6 @@ load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "linked",
-    arm64 = "//targets/aarch64-linux/linked",
-    macos = "//targets/aarch64-macos/linked",
     proves_on_build = False,
     const_eval = True,
     logic = "//compiler:backend_logic",
