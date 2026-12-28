@@ -66,13 +66,30 @@ edited 'types with hidden fields' '// end' "$hidden"$'\n// end' "$all told half 
 edited 'a body beside them' 'x + 3 }' 'x + 2 }' 'low told'
 edited 'a body that reads a hidden field' 'it.n }' 'it.n + 0 }' 'told half'
 edited 'that body as it was' 'it.n + 0 }' 'it.n }' 'told half'
-# Any function's key has each static's value, also of one that nobody named, such as a string. So these cost all.
-edited 'a static without a name' '[5, 6, 7]' '[5, 6, 8]' "$all told half text size listed"
+# What a function has without a name, such as a string, is of no other function's concern.
+edited 'a static without a name' '[5, 6, 7]' '[5, 6, 8]' 'told listed'
 edited 'nothing after that static' '// top' '// top' 'told'
-edited 'a string' 'text(it: &str) -> bool { it.is_empty() }' 'text(it: &str) -> bool { it.is_empty() || "yes".is_empty() }' "$all told half text size listed"
-edited 'another string' '"yes"' '"no"' "$all told half text size listed"
-edited 'no string' ' || "no".is_empty()' '' "$all told half text size listed"
-edited 'the static as it was' '[5, 6, 8]' '[5, 6, 7]' "$all told half text size listed"
+edited 'a string' 'text(it: &str) -> bool { it.is_empty() }' 'text(it: &str) -> bool { it.is_empty() || "yes".is_empty() }' 'told text'
+edited 'another string' '"yes"' '"no"' 'told text'
+edited 'no string' ' || "no".is_empty()' '' 'told text'
+edited 'the static as it was' '[5, 6, 8]' '[5, 6, 7]' 'told listed'
+# A proof names a constant and doesn't have its value, so another value costs only the constant's own. But antt checks
+# the kept proofs of those that read it, or speak of it, against the new one: here `reads` and `stated` turn false. A
+# static without a name is its function's own, so that one is made again.
+constants='const TABLE: [u8; 3] = [1, 2, 3];
+pub fn reads() -> u8 ensures { result ≡ 2 } { TABLE[1] }
+pub fn stated() -> u8 ensures { types.TABLE ≡ [ 1, 2, 3 ] } { 0 }
+pub fn second() -> u8 ensures { result ≡ 6 } { let it: &[u8; 3] = &[5, 6, 7]; it[1] }'
+with="TABLE $all told half text size listed reads stated second"
+edited 'constants' '// end' "$constants"$'\n// end' "$with"
+edited 'a value that a function reads' '= [1, 2, 3]' '= [1, 3, 3]' 'TABLE told' '' failed
+edited 'that value as it was' '= [1, 3, 3]' '= [1, 2, 3]' 'told'
+edited 'a value that a contract speaks of' '= [1, 2, 3]' '= [1, 2, 4]' 'TABLE told' '' failed
+edited 'that one as it was' '= [1, 2, 4]' '= [1, 2, 3]' 'told'
+edited 'a value in a function' '&[5, 6, 7]; it' '&[5, 9, 7]; it' 'told second' '' failed
+edited 'that one too' '&[5, 9, 7]; it' '&[5, 6, 7]; it' 'told'
+edited 'a value that nothing says' '&[5, 6, 7]; it' '&[5, 6, 9]; it' 'told second'
+edited 'the constants gone' "${constants/7]; it/9]; it}"$'\n' '' "$all told half text size listed"
 more=${hidden/n: u8/n: u8, m: u8}
 edited 'a hidden field more' "$hidden" "${more/λ n./λ n _.}" "$all told half text size listed"
 
