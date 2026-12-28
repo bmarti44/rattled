@@ -365,17 +365,29 @@ const UNPROVED: &str = "
     // item
 ";
 
+/// With `--unchecked` code needs no permission, but an item can still refuse it.
+const WAIVED: &str = "
+    #[deny(unproved_code)] fn strict(x: u8) -> u8 { x + 1 }
+    struct Leaf;
+    #[forbid(unproved_code)] impl Leaf { fn size(&self) -> u8 { 2 } }
+    fn free(x: u8) -> u8 { x + 3 }
+";
+
 /// Whether an edit is applied in place in a crate that nothing proves: to functions, or by adding items. An edit that
 /// has an error never is.
 fn applies(from: &str, to: &str) -> [bool; 2] {
+    applies_in(UNPROVED, Proofs::Missing, from, to)
+}
+
+fn applies_in(before: &str, proofs: Proofs, from: &str, to: &str) -> [bool; 2] {
     let mut configuration = Configuration::without_features(Tests::Erased);
-    configuration.proofs = Proofs::Missing;
-    let text = UNPROVED.replace(from, to);
+    configuration.proofs = proofs;
+    let text = before.replace(from, to);
     let (old_file, new_file) = (
-        crate::fixture::parsed(UNPROVED),
+        crate::fixture::parsed(before),
         crate::fixture::parsed(&text),
     );
-    assert!(text.as_str() != UNPROVED && new_file.file().errors().is_empty());
+    assert!(text.as_str() != before && new_file.file().errors().is_empty());
 
     let old = source(&old_file).with_configuration(&configuration);
     let clean = source(&new_file).with_configuration(&configuration);
@@ -418,6 +430,15 @@ fn a_lint_refuses_an_edit() {
     assert_eq!(applies("{ 2 }", "{ unsafe { 2 } }"), [false; 2]);
     assert_eq!(applies("x + 5", "unsafe { x }"), [false; 2]);
     assert_eq!(applies("// item", "unsafe fn added() {}"), [false; 2]);
+}
+
+#[test]
+fn an_items_own_level_counts_where_code_needs_no_permission() {
+    let waived = Proofs::Waived;
+    assert_eq!(applies_in(WAIVED, waived, "x + 1", "unsafe { x }"), [false; 2]);
+    assert_eq!(applies_in(WAIVED, waived, "{ 2 }", "{ unsafe { 2 } }"), [false; 2]);
+    assert_eq!(applies_in(WAIVED, waived, "x + 1", "x + 2"), [true, false]);
+    assert_eq!(applies_in(WAIVED, waived, "x + 3", "unsafe { x }"), [true, false]);
 }
 
 #[test]
