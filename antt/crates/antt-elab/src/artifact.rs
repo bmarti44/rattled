@@ -436,6 +436,9 @@ const SOURCE_STAMP_CRATES: &str = antt_source_stamp::SOURCE_STAMP_CRATES;
 fn build_stamp() -> &'static (String, Option<String>) {
     static STAMP: std::sync::OnceLock<(String, Option<String>)> = std::sync::OnceLock::new();
     STAMP.get_or_init(|| {
+        if let Ok(it) = std::env::var("ANTT_TRIAL_STAMP") {
+            return (it, None);
+        }
         let sources = SOURCE_STAMP;
         match linker_build_id() {
             Ok(id) => (format!("src-{sources}.bid-{id}"), None),

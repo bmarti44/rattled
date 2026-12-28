@@ -1144,8 +1144,70 @@ pub(super) fn symbols_reached(
         }
         false
     };
-    let (mut seen, mut defs) = (crate::hash::Set::new(), crate::hash::Set::new());
+    let way = std::env::var("ANTT_TRIAL_WALK").unwrap_or_default();
+    let began = std::time::Instant::now();
     let mut all = Vec::new();
+    if way == "mentions" && only.is_none() {
+        // over what each item mentions, by the kernel's own lists
+        use antt_terms::globals::ItemRef;
+        let mut met = crate::hash::Set::new();
+        let mut items = Vec::new();
+        for t in &todo {
+            ts.for_each_reachable(&[*t], |_, it| {
+                if let Tm::Def(d, _) | Tm::CofSym(d) = it {
+                    items.push(ItemRef::Def(d));
+                }
+            });
+        }
+        while let Some(it) = items.pop() {
+            let ItemRef::Def(d) = it else { continue };
+            if native.contains(&d) || !met.insert(d) {
+                continue;
+            }
+            match globals.def(d).map(|x| x.body) {
+                Some(DefBody::Symbol(_)) if opens(d) => {}
+                Some(DefBody::Symbol(_)) => all.push(d),
+                Some(_) => items.extend(globals.mentions_of(it).iter().copied()),
+                None => {}
+            }
+        }
+        eprintln!("walk {way}: {} definitions, {} symbols, {:.3} s", met.len(), all.len(), began.elapsed().as_secs_f64());
+        return all;
+    }
+    if way == "bits" && only.is_none() {
+        // the same walk as below, with a bit for each term and no list for each term's children
+        let (mut seen, mut defs) = (vec![0u64; 1 << 16], crate::incr::Marks::default());
+        let mut nodes = 0u64;
+        while let Some(t) = todo.pop() {
+            nodes += 1;
+            match ts.get(t) {
+                Tm::CofSym(p) if opens(p) => {}
+                Tm::CofSym(p) => all.push(p),
+                Tm::Def(d, _) if native.contains(&d) => {}
+                Tm::Def(d, _) if defs.mark(d) => match globals.def(d).map(|x| (x.body, x.ty)) {
+                    Some((DefBody::Sealed, ty)) => todo.push(ty),
+                    Some((body, _)) => todo.extend(body.term()),
+                    None => {}
+                },
+                _ => {}
+            }
+            ts.each_child(t, &mut |k| {
+                let (at, bit) = (k.index() as usize / 64, 1u64 << (k.index() % 64));
+                if seen.len() <= at {
+                    seen.resize((at + 1).max(2 * seen.len()), 0);
+                }
+                if seen[at] & bit == 0 {
+                    seen[at] |= bit;
+                    todo.push(k);
+                }
+            });
+        }
+        let mut once = crate::hash::Set::new();
+        all.retain(|p| once.insert(*p));
+        eprintln!("walk {way}: {nodes} terms, {} symbols, {:.3} s", all.len(), began.elapsed().as_secs_f64());
+        return all;
+    }
+    let (mut seen, mut defs) = (crate::hash::Set::new(), crate::hash::Set::new());
     while let Some(t) = todo.pop() {
         match ts.get(t) {
             Tm::CofSym(p) if only.is_some() || opens(p) => {}
@@ -1167,6 +1229,7 @@ pub(super) fn symbols_reached(
     }
     let mut once = crate::hash::Set::new();
     all.retain(|p| once.insert(*p));
+    eprintln!("walk old: {} terms, {} symbols, {:.3} s", seen.len(), all.len(), began.elapsed().as_secs_f64());
     all
 }
 

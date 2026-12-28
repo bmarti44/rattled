@@ -1,8 +1,8 @@
-# Throwaway: stage 1 from nothing, kept for later trials, and what its steps cost alone, together and under perf.
-name: Source trial
+# Throwaway: a faster way for antt to find the symbols under which a normal form unfolds, on steps that run 52391472842 kept.
+name: Own trial
 on:
   push:
-    branches: ["trial/source-**"]
+    branches: ["trial/source-eval-**"]
 permissions:
   contents: read
   actions: read
@@ -10,9 +10,9 @@ defaults:
   run:
     shell: bash
 jobs:
-  stage-1:
+  walk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,16 +20,13 @@ jobs:
       - run: tools/ci/make-room 16
       - run: echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
       - run: trial/setup
-      - run: trial/build.sh
-      - run: trial/stage1.sh off
-      - run: trial/keep.sh
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kept
-          path: kept
-          compression-level: 0
-          retention-days: 5
-      - run: trial/profile.sh
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52391472842 --repo "$GITHUB_REPOSITORY" --name kept --dir kept
+          zstd -dc kept/build.tar.zst | tar -x
+          rm -r kept
+      - run: trial/walk.sh
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
