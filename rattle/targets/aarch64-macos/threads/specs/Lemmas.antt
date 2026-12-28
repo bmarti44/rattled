@@ -7,6 +7,7 @@ pub mod Landing
 pub mod Viewing
 pub mod Within
 pub mod Fitting
+pub mod Entry
 pub mod Settling
 pub mod Own
 pub mod Loading
