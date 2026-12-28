@@ -661,16 +661,18 @@ fn note_target() -> Result<(), String> {
     )
 }
 
-/// `verdict.sh` reads this too, since such a verdict is by another theorem and needs more of the processor.
+/// `verdict.sh` reads this too, since such a verdict is by another theorem and may need more of the processor.
 #[never_panics]
 #[unconfined]
 fn note_loads() -> Result<(), String> {
-    if !runtime::HAS_VERDICT || !runtime::ACQUIRES_LOADS {
+    if !runtime::HAS_VERDICT || !runtime::LOADS_IN_ORDER {
         return Ok(());
     }
-    disk::note(
-        "the program loads in order, so that it may start threads, and it needs a processor with FEAT_LRCPC2",
-    )
+    disk::note(if runtime::ACQUIRES_LOADS {
+        "the program loads in order, so that it may start threads, and it needs a processor with FEAT_LRCPC2"
+    } else {
+        "the program loads in order, so that it may start threads"
+    })
 }
 
 /// A verdict with foreign code is about MIR alone. That counts only where the plain build isn't the one with a theorem.

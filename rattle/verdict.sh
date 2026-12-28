@@ -157,7 +157,7 @@ all_from_commit() {
 }
 all_from_commit
 
-# On ARM64 Linux only a compiler whose programs load in order gives a verdict to one that can start a thread, and those
+# On ARM64 only a compiler whose programs load in order gives a verdict to one that can start a thread, and those
 # are slower, so it is another compiler. The usual one says before any proof whether the program needs that. A wrong answer
 # here can't give a wrong verdict: the last step of the build tests it again, and says which kind of program it made.
 read -ra for_threads <<< "$(of_target "options with ordered loads")"
@@ -173,7 +173,7 @@ if [ "${#for_threads[@]}" != 0 ]; then
   if grep -q " starts a thread, which a verdict by this compiler doesn't allow" "$work/refused"; then
     [ -f "$here/build/rattle.ordered" ] ||
       refuse "it can start a thread, which takes the compiler build/rattle.ordered, and there is none. No release has it. \
-In a checkout, targets/$compiled_for/tests/whole.sh makes it"
+In a checkout, targets/$compiled_for/tests/whole.sh says how to make it"
     cp -L "$here/build/rattle.ordered" "$rattled/build/rattle"
     options+=("${for_threads[@]}")
   fi

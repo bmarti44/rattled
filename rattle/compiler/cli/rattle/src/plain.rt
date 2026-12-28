@@ -47,14 +47,9 @@ pub fn explained(arguments: &Arguments<'_>, refused: &Refused) -> String {
              without a verdict can make it",
             function.as_str()
         ),
-        plain_build::Refused::Thread(function) if IS_LINKERS => format!(
+        plain_build::Refused::Thread(function) => format!(
             "error: `{}` starts a thread, which a verdict by this compiler doesn't allow, since its programs don't load \
              in order; `verdict.sh` takes the compiler for that by itself",
-            function.as_str()
-        ),
-        plain_build::Refused::Thread(function) => format!(
-            "error: `{}` starts a thread, which a verdict for this target doesn't allow; only a build without a \
-             verdict can start one",
             function.as_str()
         ),
     }

@@ -121,17 +121,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/get-compiler .
-      - name: Build the compiler for macOS
-        working-directory: rattle
-        run: |
-          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
-          "${build[@]}" //compiler/cli/rattle:rattle_image
-          install bazel-bin/compiler/cli/rattle/rattle_image build/image
-          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
-          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle.plain
-          "${build[@]}" --define=loads=ordered //targets/aarch64-linux/tests:rattle.whole
-          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle.ordered
-          mv build/rattle.plain build/rattle # last, since it is what built the other one
+      - run: rattle/targets/aarch64-macos/tests/whole.sh linux
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: compiler
@@ -374,11 +364,16 @@ jobs:
       - run: tools/ci/make-room 32
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: compiler
+          pattern: "{compiler,compiler-ordered}" # and not those of ARM64's workflow, in a release
           path: rattle/build
-      - run: chmod +x rattle/build/rattle
-      - name: Ask for a verdict about a program for macOS, and for some that it has to refuse
-        run: rattle/tests/verdict/target.sh
+          merge-multiple: true
+      - run: chmod +x rattle/build/rattle*
+      - name: Ask for verdicts about programs for macOS, one of them with threads, and for some that it has to refuse
+        run: mkdir threaded && KEEP=$PWD/threaded rattle/tests/verdict/target.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: threaded
+          path: threaded
 
   # Asks for a verdict on every proved program. Those that can't have one stand in a list with their reasons.
   verdicts:
@@ -405,7 +400,7 @@ jobs:
           if-no-files-found: error
 
   run-proved:
-    needs: prove
+    needs: [prove, verdict]
     strategy:
       fail-fast: false
       matrix:
@@ -420,6 +415,10 @@ jobs:
         with:
           name: proved
           path: proved
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: threaded
+          path: threaded
       - name: Run the tests of the proved programs
         run: |
           chmod -R +x proved # an artifact doesn't keep that
@@ -428,3 +427,12 @@ jobs:
             (cd "proved/${file%_test}/test" && TEST_TMPDIR=$(mktemp -d) "./$file.sh" < /dev/null)
             echo "PASS $test"
           done
+      - name: Run the program with threads, if it is the file that has the verdict
+        run: |
+          sum=$(shasum -a 256 < threaded/counter | cut -d ' ' -f 1)
+          grep "^executable: .*, SHA-256 $sum\$" threaded/output
+          chmod +x threaded/counter
+          status=0
+          said=$(threaded/counter 2>&1) || status=$?
+          echo "status $status, output: $said"
+          [ "$status" = "$(cat threaded/status)" ] && [ -z "$said" ]

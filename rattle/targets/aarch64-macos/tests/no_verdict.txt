@@ -8,8 +8,8 @@ read. After `at least:` stands how many programs have a verdict at least, so tha
 
 == at least: 800
 
-This answer is for plain loads, which verdicts.py builds with. With ordered ones there is no verdict for macOS yet either.
-== any: starts a thread, which a verdict for this target doesn't allow
+This answer is for plain loads, which verdicts.py builds with. A compiler with ordered ones takes such a program.
+== any: starts a thread, which a verdict by this compiler doesn't allow
 
 == makes the system call `sendmsg`, which a verdict for this target doesn't allow
 //library/std/tests/system/files_and_peers:files_and_peers

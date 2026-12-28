@@ -44,7 +44,10 @@ if [ "$(of_target "options$in_order")" ]; then
   }
   threaded=tests/programs/counter
   gives_in_order $threaded
-  [ "$(uname -m)" != aarch64 ] || [ $ran = 200 ]
+  sed -nE 's/^ *status = ([0-9]+),$/\1/p' $threaded/BUILD.bazel > "$work/status"
+  [ "$(uname -m)" != aarch64 ] || [ $ran = "$(cat "$work/status")" ]
+  # macos.yml starts it on Macs, once it has compared the file with its page.
+  [ -z "${KEEP:-}" ] || cp build/verdicts/$threaded/counter.verdict/counter "$work/output" "$work/status" "$KEEP"
 
   # The answer before the proofs only picks a compiler. With a wrong one, the last step refuses the program, or the verdict
   # is by the theorem for threads, which holds of one thread too.

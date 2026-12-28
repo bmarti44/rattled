@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Makes the whole compiler that runs on macOS. No theorem covers it. Only Apple's linker can make its library, so there
-# are two parts:
+# are two parts. A third makes the compilers for macOS that run on Linux, as ../../../verdict.sh takes them:
 #
+#   whole.sh linux     on Linux, with our own build/rattle for x86-64. Afterwards build/rattle is one for macOS, and so is
+#                      build/rattle.ordered, whose programs load in order, which the proof about threads needs.
 #   whole.sh build     on Linux, with a build/rattle that writes programs for macOS. It leaves these in build/whole:
 #                        rattle          the compiler, which loads the library beside it
 #                        rattle.imports  the arguments for the linker
@@ -15,6 +17,18 @@
 set -euo pipefail
 part=$1
 cd "$(dirname "$0")/../../.."
+
+linux() {
+  local whole=//targets/aarch64-linux/tests:rattle.whole made=bazel-bin/targets/aarch64-linux/tests/rattle.whole
+  local build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+  "${build[@]}" //compiler/cli/rattle:rattle_image
+  install bazel-bin/compiler/cli/rattle/rattle_image build/image
+  "${build[@]}" "$whole"
+  install "$made" build/rattle.new
+  "${build[@]}" --define=loads=ordered "$whole"
+  install "$made" build/rattle.ordered
+  mv build/rattle.new build/rattle # last, since it is what builds the other one
+}
 
 build() {
   bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos --define=library=macos \
@@ -48,6 +62,6 @@ library() {
 }
 
 case $part in
-  build | library) "$part" ;;
-  *) echo "error: the part is build or library"; exit 2 ;;
+  linux | build | library) "$part" ;;
+  *) echo "error: the part is linux, build or library"; exit 2 ;;
 esac

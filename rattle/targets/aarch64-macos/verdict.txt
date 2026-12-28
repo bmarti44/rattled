@@ -10,8 +10,13 @@ file: 0 cffaedfe0c000001
 Bazel's options for it:
 options: --define=target=aarch64-macos --define=library=macos
 
+A program that can start a thread is built by another compiler, build/rattle.ordered, whose programs load in order. Such a
+program has a theorem of its own. These options come besides:
+options with ordered loads: --define=loads=ordered
+
 What the program runs on:
 processor: an Apple processor with macOS 15 or later
+processor with ordered loads: an Apple processor with macOS 15 or later
 system: macOS
 
 Whether a program with a verdict may start others:
@@ -31,3 +36,15 @@ page:   No debugger, other process or thread of Apple's changes it.
 page:   The compiler's driver, `rattle`, wrote out unchanged the file that its proved parts made. No proof covers that step
 page:   in a compiler for macOS.
 page: less than for x86-64 Linux: nothing here says that a new file never gets the number of one that is still open.
+
+What it says after that if the program's loads are in order:
+page with ordered loads: this program may start threads, so the compiler that orders loads made it, and it has the theorem about a
+page with ordered loads:   process with all its threads. That assumes besides:
+page with ordered loads:   macOS starts, wakes and ends threads, and they share memory, as our model of a process with threads says.
+page with ordered loads:   A new thread has a stack of its own with at least 256 KiB free, an `errno` of its own and FPCR at 0, and sees all
+page with ordered loads:   that its parent did before it started it.
+page with ordered loads:   A store may reach the others late, and after later ones to other addresses, but each byte of it reaches all of
+page with ordered loads:   them at once. We ran 4,032 small programs through Arm's model of memory. It finished 4,025, and none of those had
+page with ordered loads:   a result that ours rules out. That is a test and no proof.
+page with ordered loads:   No thread is starved: each one that can go on gets its turns. Without that, all else that is promised still
+page with ordered loads:   holds, but the program may never finish.

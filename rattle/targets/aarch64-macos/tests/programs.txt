@@ -39,7 +39,7 @@ The model of a macOS process has none of these yet.
 //targets/aarch64-macos/tests/refused:recvmsg
 == makes the system call `start_process`, which a verdict for this target doesn't allow
 //targets/aarch64-macos/tests/refused:start_process
-== starts a thread, which a verdict for this target doesn't allow
+== starts a thread, which a verdict by this compiler doesn't allow
 //tests/programs/counter:counter_test
 
 It says which system calls each of its modules makes, as Linux's library makes them. On macOS `TcpStream::connect` makes three
