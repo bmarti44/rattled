@@ -46,7 +46,8 @@ main() {
   point "$home/current" "$version"
   echo "Installed: $said, with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
   if [ "$(uname -m)" = aarch64 ]; then
-    echo "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved."
+    echo "ARM64 is tested, and a program with one thread can have a verdict. One with threads can't by a release: that takes a"
+    echo "second compiler, which only a checkout builds, and no recheck covers such a program yet."
     echo "What that means is under \"ARM64\" in $home/current/rattle/docs/THREAT_MODEL_DETAILS.md"
   fi
   [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
