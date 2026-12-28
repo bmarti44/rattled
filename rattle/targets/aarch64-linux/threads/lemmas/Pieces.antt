@@ -217,7 +217,7 @@ kept-loading : {abi : Abi arm64_program} {host : Host (processor_of arm64_progra
     {now next : Middle (processor_of arm64_program abi)} {p q : Process}
     → (it : IsLoading host id now p) → IsKept id now p next q
     → (after : IsLoading host id next q) × (missing after.size after.from after.got ≡ missing it.size it.from it.got)
-kept-loading {id = id} it (IsKept.same threads task _ _ _ _) =
+kept-loading {id = id} it (IsKept.same threads task _ _ _ _ _) =
     let registers = ap (λ (thread : Thread). thread.registers) threads in
     (record {
       start = it.start;
@@ -234,7 +234,7 @@ kept-loading {id = id} it (IsKept.same threads task _ _ _ _) =
       is_doing = ap (λ (thread : Thread). thread.doing) threads ∙ it.is_doing;
       has = it.has;
     }, refl)
-kept-loading it (IsKept.is_woken address sleeps _ _ _ _ _) =
+kept-loading it (IsKept.is_woken address sleeps _ _ _ _ _ _) =
     absurd (false≢true (ap (λ doing. sleeps_at doing address) (sym it.is_doing) ∙ sleeps))
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first now : Middle (processor_of arm64_program abi)}

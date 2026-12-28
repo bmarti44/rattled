@@ -356,7 +356,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
         kept = λ other is_other. cond-split (are other)
             (λ is. IsKept.is_woken address (woken.sleep other is) (up_is other true is is_other)
               (awake_is other true is is_other)
-              (λ none_waits. none_waits) (λ is. is) (λ is. is))
+              (λ none_waits. none_waits) (λ is. is) (λ is. is) tt)
             (λ isn't. IsKept.same (up_is other false isn't is_other) (awake_is other false isn't is_other) (λ _ _. refl)
-              (λ none_waits. none_waits) (λ is. is) (λ is. is));
+              (λ none_waits. none_waits) (λ is. is) (λ is. is) tt);
       }

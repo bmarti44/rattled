@@ -71,4 +71,6 @@ lawful = record {
   running_is_awake = λ _. refl;
   absent_is_awake = λ _. refl;
   woken_is_awake = λ _ _. refl;
+  keeps_same = λ _ _ _ _. tt;
+  keeps_then = λ _ _ _ _ _. tt;
 }

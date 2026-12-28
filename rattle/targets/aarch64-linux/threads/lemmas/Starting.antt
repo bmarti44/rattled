@@ -139,7 +139,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                     (it.faces other)))
               (calls-with p.threads id own it.calls (λ is. is) (λ never. absurd (false≢true (sym quiet ∙ never)))) within;
         kept = λ other is_other. IsKept.same (at-another p.threads id own other is_other)
-            (at-another now.tasks id task other is_other) (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is);
+            (at-another now.tasks id task other is_other) (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is) tt;
       }
 
   -- ## Linux starts no thread
@@ -295,7 +295,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 refused_threads = it.ledger.refused_threads;
               });
         kept = λ other isn't isn't_new. IsKept.same (others_threads other isn't isn't_new) (others_tasks other isn't isn't_new)
-            (λ _ _. refl) (λ none. no_store other ∙ none) (λ is. is) (λ is. is);
+            (λ _ _. refl) (λ none. no_store other ∙ none) (λ is. is) (λ is. is) tt;
         born = record {
           was_absent = (it.unused p.count omega).0;
           is_there = λ never.
