@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and gives
-// each error once.
+// each error once, and a large module takes what an earlier check kept.
 
 //! What one check takes and gives.
 
@@ -14,8 +14,8 @@ ghost { from RattleLemmas.Results use IfOk };
 
 use crate::import::Import;
 use crate::send::{
-    Locations, Sent, add_imports, add_location, by_file, into_raw_module, raw_module, raw_path,
-    read_error, withhold, without_definitions,
+    Kept, Locations, Sending, Sent, add_imports, add_location, by_file, into_raw_module,
+    raw_module, raw_path, read_error, withhold, without_definitions,
 };
 use crate::{Definition, Error, Location, Mentions, Module, facade};
 use base::{ItemPath, Name};
@@ -408,6 +408,24 @@ impl Project {
         let sent = Sent::new(&large.raw, &more, pool);
         sent.add_to(&mut large.raw, &mut self.large_locations);
         parallel::drop_all(pool, more);
+    }
+
+    /// The same, with definitions that an earlier check kept. Gives what is kept now, for each that is sent.
+    #[partial]
+    pub fn extend_large_and_keep<level l>(
+        &mut self,
+        large: &mut LargeModule,
+        more: Vec<Sending<'_>>,
+        pool: &Pool,
+    ) -> Vec<Option<Kept>>
+        logic l
+        ensures { (libraries_of {l}) self.new ≡ (libraries_of {l}) self.old }
+        panics_only_if { AnttMayPanic }
+    {
+        let (sent, kept) = Sent::and_kept(&large.raw, &more, pool);
+        sent.add_to(&mut large.raw, &mut self.large_locations);
+        parallel::drop_all(pool, more);
+        kept
     }
 
     /// Adds a library of one large module.
