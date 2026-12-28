@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file whose name its folder spells in other capitals.
 
-//! `NoModule`: the file that a check names is no module of a library, so nothing of it is checked (docs/packaging.md §2.2). The seven reasons that `session::resolver_under` finds, and what a
+//! `NoModule`: the file that a check names is no module of a library, so nothing of it is checked (docs/packaging.md §2.2). The eight reasons that `session::resolver_under` finds, and what a
 //! host's own resolver says. The error's place is the top of the file, whatever its text holds.
 
 use super::{FilePath, NamedItem, NamedModule, NotYet, Worded, Wording};
@@ -17,6 +18,8 @@ pub enum Finding in NoModule {
         /// the libraries that it lists, in its order, under none of which the file lies; no word says them
         libraries: Vec<NamedItem>,
     },
+    /// The file was found by its path in other capitals than its folders have it, as some file systems allow.
+    FileIsSpelledOtherwise = "file-is-spelled-otherwise" { file: Box<FilePath>, why: Box<NotYet> },
     /// A host that says itself which module a text is (`ide::Surface::with_resolver`) says that this one is none.
     HostSaysThatTheFileIsNoModule = "host-says-that-the-file-is-no-module" {
         file: Box<FilePath>,
@@ -90,7 +93,8 @@ impl Worded for Finding {
                     .name(library)
                     .words("`'s `src/`, but its path there is no module name: each folder's name, and the file's before `.antt`, is one segment of the name, and a segment is not empty and holds no `.`; rename it");
             }
-            Finding::ModuleHasTwoFiles { file, why }
+            Finding::FileIsSpelledOtherwise { file, why }
+            | Finding::ModuleHasTwoFiles { file, why }
             | Finding::ProjectFileCannotBeUsed { file, why } => {
                 to.path(file).words(" was not checked: ").not_yet(why);
             }

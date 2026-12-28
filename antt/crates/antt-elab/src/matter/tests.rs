@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file whose name its folder spells in other capitals is refused too.
 
 //! Of the macro and of the rules that the files under `matter/` keep. (Here, below `matter`, since `shaped!` is in scope only there. What a caller gets of a real message:
 //! `crate::tests::matter`.)
@@ -1629,7 +1630,14 @@ fn why_a_file_is_no_module_says_what_it_said() {
     let module = |spelled: &str| Box::new(NamedModule(*name(spelled)));
     let file = || Box::new(FilePath::of(std::path::Path::new("p/src/A.antt")));
     let quoted = |tag| Box::new(super::NotYet::of(tag, "w".to_string().into()));
-    let rows: [(no_module::Finding, &str); 7] = [
+    let rows: [(no_module::Finding, &str); 8] = [
+        (
+            no_module::Finding::FileIsSpelledOtherwise {
+                file: file(),
+                why: quoted(Outstanding::WhyOfTheLoader),
+            },
+            "p/src/A.antt was not checked: w",
+        ),
         (
             no_module::Finding::HostSaysThatTheFileIsNoModule {
                 file: file(),
