@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process.
+-- Changed by the Rattled project: a routine starts a process, and `Vectored` is in `../../routines`.
 
 -- The routines, on the assembler's small machine.
 
@@ -9,7 +9,6 @@ pub mod Memory
 pub mod Startup
 pub mod Process
 pub mod Routines
-pub mod Vectored
 pub mod SystemCalls
 pub mod Messages
 pub mod MainThread

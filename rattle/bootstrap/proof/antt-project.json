@@ -15,6 +15,7 @@
     "Rattle.x64_refinement": "../../build/mounts/x64_refinement",
     "Rattle.x86_processor": "../../build/mounts/x86_processor",
     "RattleBehavior": "../../compiler/backend/refinement/behavior",
+    "RattleBufferLists": "../../compiler/backend/refinement/lists",
     "RattleDenotation": "../../logic/semantics/denotation",
     "RattleFunction": "../../compiler/backend/refinement/function",
     "RattleGuarantees": "../../logic/guarantees",

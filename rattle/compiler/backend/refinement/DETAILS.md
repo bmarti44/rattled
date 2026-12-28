@@ -1,6 +1,6 @@
 # What the compiler proves
 
-<!-- Changed by the Rattled project: it says why an overflow has no message, which SIGCHLD may come, what a wait for a child says, and what it means that a program kills itself. -->
+<!-- Changed by the Rattled project: it says why an overflow has no message, which SIGCHLD may come, what a wait for a child says, what it means that a program kills itself, and which library has the lists of buffers. -->
 
 Contracts are proved of MIR. `IsCompiledFrom` says what the compiler has to prove of an executable, so that those contracts hold of it too.
 
@@ -135,6 +135,7 @@ None of this is trusted, except `x86`'s `Subset`. `linux/lemmas/InFlight.antt`, 
 | `instances` | `Program` | MIR's machine, where a call may also run a specialized function. With none of those it has MIR's runs |
 | `function` | `README.md` | What a backend proves of one function |
 | `threads` | `Theorem` | If every function is implemented, so is the program, on a machine with store buffers |
+| `lists` | `Listed` | The lists of buffers that calls like `readv` load, on any processor |
 | `model` | `README.md` | Lemmas about the model of x86-64 and Linux |
 | `x86` | `README.md` | That machine follows the model's instructions |
 | `assembly` | `Follows` | So does the small machine that an `asm fn` is proved on, with the bytes that it assembles |
