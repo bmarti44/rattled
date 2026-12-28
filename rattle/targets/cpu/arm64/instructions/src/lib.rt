@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! That a thread of a process on ARM64, at an instruction of the program's own, does what the machine with threads allows.
+//!
+//! `specs/Shape.antt` and `lemmas/Own.antt` say what a system has to give for that, and `lemmas/Instructions.antt` has the end.
+//! There is no Rattle code.
+
+#![total]
