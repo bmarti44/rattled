@@ -5,7 +5,7 @@
 -- ways: not at all, by stores that wait behind the thread's others, or by an update that all see at once. So this says for each
 -- of them that the two still agree, and that every other thread finds what it needs.
 
-from LinuxThreads.Order use waits_at, with_stores
+from Arm64Threads.Order use waits_at, with_stores
 from LinuxThreads.Process use Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at, stores_waiting
 from LinuxThreads.Runs use MayStay
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌

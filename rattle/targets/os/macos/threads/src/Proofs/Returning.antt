@@ -8,8 +8,8 @@
 
 from Arm64.Execute use load, stored, wrap
 from Arm64.State use Registers
-from LinuxThreads.Process use AreWritten, is_among
-from LinuxThreads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Process use AreWritten, is_among
+from Arm64Threads.Proofs.Stores use inside, is-inside
 from MacosProcess.Process use Own, OwnStep
 use MacosProcess.Process as One
 from MacosProcess.Proofs.Bytes use IsBytes, store-keeps

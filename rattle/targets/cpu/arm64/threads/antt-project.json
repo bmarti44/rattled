@@ -1,0 +1,13 @@
+{
+  "name": "Arm64Threads",
+  "mounts": {
+    "Arm64": "../model",
+    "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "RattleMemory": "../../../../logic/semantics/memory",
+    "RattleThreads": "../../../../compiler/backend/refinement/threads",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

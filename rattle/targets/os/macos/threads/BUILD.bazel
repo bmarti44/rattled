@@ -4,8 +4,6 @@
 load("//bazel:antt.bzl", "antt_library")
 
 # Trusted, and a draft: what macOS does with a process that has threads. `src/Proofs` has what follows from it by itself.
-# It takes the order of loads and stores from Linux's library, which is only checked for ARM64 Linux. So this is too, until
-# that part has a place in `cpu/arm64`.
 antt_library(
     name = "threads",
     tags = ["manual"],
@@ -20,7 +18,7 @@ antt_library(
         "//logic/semantics/machine",
         "//logic/semantics/memory",
         "//targets/cpu/arm64/model",
-        "//targets/os/linux/threads",
+        "//targets/cpu/arm64/threads",
         "//targets/os/macos/process",
     ],
 )

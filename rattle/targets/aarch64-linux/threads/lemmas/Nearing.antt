@@ -10,7 +10,7 @@ from Arm64.Richer use decode_richer
 from Arm64.State use Registers, reg, with_pc
 use LinuxProcess.Process as One
 from LinuxProcess.Process use call_word
-from LinuxThreads.Order use is_full_barrier
+from Arm64Threads.Order use is_full_barrier
 from LinuxThreads.Process use
     Asks, Doing, HasNext, Mover, Process, Step, Thread, doing_of, is_among, registers_of, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌

@@ -1,0 +1,56 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the processes of all systems have in common. **This file is trusted.** Each system's own is in `os/NAME/threads`.
+
+from Arm64.Execute use Bytes
+from Arm64Threads.Order use each_byte
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleBehavior.Behavior use HangingCalls
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use all, any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, through
+from native.Bool use ltb
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List
+from std.Path use ◌≡◌
+
+pub data Fate : Type 0 where
+  goes_on : Fate
+  exited : (code : ℕ) → Fate
+  signalled : (signal : ℕ) → Fate
+  -- What happens now isn't described.
+  undefined : Fate
+
+-- Who takes a step.
+pub data Mover : Type 0 where
+  by_thread : ThreadId → Mover
+  -- The oldest store of this thread lands.
+  by_store : ThreadId → Mover
+  by_other : Mover
+
+-- What `Runs` has to know of a system.
+pub record System : Type 1 where
+  pub Process : Type 0
+  pub Step : Process → Mover → Process → Type 0
+  pub fate_of : Process → Fate
+  pub is_killed : Process → Bool  -- by the world
+  pub stores_waiting : Process → ThreadId → List Store
+  -- Nothing is sure to bring on what this thread does next: no wake and no reply has to come.
+  pub MayStay : HangingCalls → Process → ThreadId → Type 0
+
+abbrev pub is_among : List Range → (address : ℕ) → Bool
+is_among parts address = any (λ (part : Range). in_range part address) parts
+
+-- What a call of this thread wrote to these ranges, byte by byte. That is no barrier, so others may see what the thread stores
+-- later first, or see one of these late. The system may write a byte several times, as any instruction that runs again does, and
+-- something else before: Linux receives a packet anew if the last one's checksum turns out wrong once it's copied (`udp_recvmsg`
+-- in `net/ipv4/udp.c`). Only what the thread itself sees in the end is what the call gives.
+pub record AreWritten (fills : List Range) (before after : Bytes) (writes : List (ℕ × ℕ)) : Type 0 where
+  pub are_inside : all (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) writes ≡ true
+  pub end_as : (address : ℕ) → through (each_byte writes) before address ≡ after address
+
+abbrev pub all_below : (limit : ℕ) → (ℕ → Bool) → Bool
+all_below zero _ = true
+all_below (suc limit) test = test limit && all_below limit test

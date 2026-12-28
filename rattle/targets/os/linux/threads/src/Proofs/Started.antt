@@ -9,7 +9,7 @@ from LinuxProcess.Proofs.Fair use CanReply
 from LinuxThreads.Process use
     AreApart, Doing, IsAlone, IsFilled, IsRead, Process, Thread, doing_of, fills_for, is_among, lent_to_fill, lent_to_read,
     reads_for, stores_waiting, view
-from LinuxThreads.Order use waits_at
+from Arm64Threads.Order use waits_at
 from MacosProcess.Proofs.Decide use both, decide-as, decide-test, each-below, some-below
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleLanguage.Bytes use Range, in_range

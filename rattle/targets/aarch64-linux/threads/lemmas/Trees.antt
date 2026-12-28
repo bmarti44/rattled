@@ -12,7 +12,7 @@
 from Arm64.Decode use Instr
 from Arm64.Execute use access_of, execute
 from Arm64.State use Registers
-from LinuxThreads.Order use is_barrier
+from Arm64Threads.Order use is_barrier
 from LinuxThreads.Process use
     Doing, Fate, Mover, Process, Step, Thread, doing_of, fills_for, is_among, reads_for, sleeps_at, stores_waiting, view
 from Prim.Native.Nat use ℕ

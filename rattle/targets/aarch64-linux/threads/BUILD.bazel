@@ -14,6 +14,7 @@ rattle_logic(
         "//targets/os/linux/calls": "LinuxCalls",
         "//targets/os/macos/process": "MacosProcess",
         "//targets/os/linux/process": "LinuxProcess",
+        "//targets/cpu/arm64/threads": "Arm64Threads",
         "//targets/os/linux/threads": "LinuxThreads",  # after the one with one thread, which it imports
     },
 )

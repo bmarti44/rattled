@@ -5,7 +5,7 @@
 -- store. Its own thread sees what it saw. Others see new values, but only where that thread may write, by `IsSound.buffer`: so
 -- neither in the image nor in what the kernel is using for them.
 
-from LinuxThreads.Order use Lands, Passes, waits_at
+from Arm64Threads.Order use Lands, Passes, waits_at
 from LinuxThreads.Process use Mover, Process, Step, stores_waiting
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.arm64_theory.specs.Chip use arm64_program

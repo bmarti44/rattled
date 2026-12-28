@@ -3,7 +3,7 @@
 
 -- How many bytes a load in pieces still has to get. With each byte that it gets, it's one fewer.
 
-from LinuxThreads.Order use with_byte
+from Arm64Threads.Order use with_byte
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleLanguage.Options use is_some

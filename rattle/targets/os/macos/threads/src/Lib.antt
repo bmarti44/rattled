@@ -6,6 +6,7 @@
 
 pub mod Process
 pub mod Runs
+pub mod Staying
 pub mod Loading
 pub mod Claim
 pub mod Proofs

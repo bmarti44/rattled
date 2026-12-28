@@ -12,7 +12,7 @@
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, access_of, next_pc, set_bytes, set_registers
 from Arm64.State use Registers, with_pc
-from LinuxThreads.Order use Acts, bytes_of, is_whole, may_store_nothing, with_byte
+from Arm64Threads.Order use Acts, bytes_of, is_whole, may_store_nothing, with_byte
 from LinuxThreads.Process use
     CanRun, Doing, Mover, Process, Step, Thread, after_instruction, doing_of, registers_of, sleeps_at, stores_waiting, with_doing
 from Prim.Native.Nat use ℕ, ◌%◌

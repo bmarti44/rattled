@@ -8,11 +8,11 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of, execute
 from Arm64.Richer use Transfer, moves, moves_vector
 from Arm64.State use Registers
-from LinuxThreads.Order use Acts, is_whole, machine_in, waits_for_stores, with_byte
+from Arm64Threads.Order use Acts, is_whole, machine_in, waits_for_stores, with_byte
 from LinuxThreads.Process use
     CanRun, Doing, IsAtWord, IsHeld, Mover, Next, Process, Step, after_instruction, doing_of, registers_of, stores_waiting, view,
     with_doing
-from LinuxThreads.Proofs.Stores use all-once, is-inside, once_each
+from Arm64Threads.Proofs.Stores use all-once, is-inside, once_each
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, has_bytes, in-part
 from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, overflow-unknown, panic-unknown, same-word, unlike

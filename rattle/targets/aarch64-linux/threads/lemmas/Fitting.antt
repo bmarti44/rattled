@@ -12,7 +12,7 @@ from Arm64.Richer use load_acquire
 from Arm64.State use Registers, with_pc
 from Arm64.Traps use aligns
 from LinuxProcess.Process use MayAccess, Readable, Writable, has_right, has_tag
-from LinuxThreads.Order use acquires as orders, is_barrier, may_store_nothing
+from Arm64Threads.Order use acquires as orders, is_barrier, may_store_nothing
 from LinuxThreads.Process use
     CanRun, HasNext, IsApart, IsFilled, IsInOrder, IsRead, NeverChanges, Process, is_among, lent_to_fill, registers_of,
     stores_waiting, view
