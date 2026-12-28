@@ -39,6 +39,10 @@ jobs:
       - name: Test that the bootstrap's steps keep a compiler's files in its folder
         run: rattle/bootstrap/check-steps.sh
 
+      # They change lines of Bazel's rules by their text, and only on ARM64 and macOS, hours later.
+      - name: Test that ARM64's and macOS's tests can still build programs without verdicts
+        run: python3 -B tools/dev/test_without_verdicts.py
+
       # Bazel runs it too, but only in a full run. A Mac lacks the tools for it.
       - name: Test that no spec names a module of a crate's lemmas/, if something in rattle/ changes
         working-directory: rattle
