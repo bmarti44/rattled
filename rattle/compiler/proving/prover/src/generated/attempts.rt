@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an outcome tells its goal's name.
 
 //! Runs the generator on many items at once. An attempt changes nothing that another reads, so what it
 //! gives doesn't depend on the number of threads.
@@ -56,6 +57,13 @@ pub struct Outcome<'a> {
     pub authored: Option<(u32, Vec<(Location, String)>)>,
     pub is_lenient: bool,
     pub lacks_bound: bool,
+}
+
+impl Outcome<'_> {
+    #[never_panics]
+    pub fn goal_name(&self) -> String {
+        self.goal.goal.clone()
+    }
 }
 
 /// Those not in use. A thread takes one, so that it doesn't test an item again for each body.

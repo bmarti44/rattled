@@ -4,6 +4,7 @@
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, and no `--processor` where the target isn't x86-64.
+// A theorem step can run again for each line of its standard input.
 
 //! The command line.
 
@@ -52,7 +53,8 @@ options:
   --proved                  say that steps of their own check this crate's proofs, so its unsafe code
                             and contracts need no `#[allow(unproved_code)]`; build has no such steps
   --incremental             make build run again for each line of its standard input, redoing only
-                            what has changed; it prints `ok` or `failed` after each build
+                            what has changed; it prints `ok` or `failed` after each build. A theorem
+                            step does the same, and first names the functions whose proofs it made
   --watch                   the same, but each time that one of its files changes
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
@@ -498,8 +500,11 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_incremental(&self) -> Result<(), String> {
-        if self.is_incremental && !matches!(self.step, Step::Build) {
-            return Err(String::from("error: only `build` takes `--incremental` or `--watch`"));
+        if self.watches && !matches!(self.step, Step::Build) {
+            return Err(String::from("error: only `build` takes `--watch`"));
+        }
+        if self.is_incremental && !matches!(self.step, Step::Build | Step::Theorem) {
+            return Err(String::from("error: no step but `build` and `theorem` takes `--incremental`"));
         }
         Ok(())
     }
