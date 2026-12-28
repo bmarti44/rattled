@@ -4,6 +4,9 @@
 // Tries on this Mac what `../src/Process.antt` promises of macOS: how an instruction or a signal ends the process, and
 // what each of the runtime's own functions does. What it calls undefined isn't tried. Of what `../src/Loading.antt`
 // assumes, it looks at two moments whether there is one thread, with the default floating-point mode.
+#ifndef ON_GITHUBS_MACS
+#error "this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml"
+#endif
 #include <errno.h>
 #include <mach/mach.h>
 #include <pthread.h>

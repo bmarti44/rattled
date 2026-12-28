@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it asks that a call did its work, and lets it write anywhere in its buffer.
+// Changed by the Rattled project: it asks that a call did its work, lets it write anywhere in its buffer,
+// and compiles only on GitHub's Macs.
 //
 // What a reply leaves, as `../src/Calls.antt`'s `Answers` says: X0 is -1, as wide as C's result, with the
 // error's number in `errno` on a failure, and the result on a success; a buffer that the call fills starts with what the
 // call received, and no memory around it changes. More that it wrote into the buffer would be part of the reply, so
 // nothing here asks about it.
+#ifndef ON_GITHUBS_MACS
+#error "this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>

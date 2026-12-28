@@ -6,10 +6,14 @@
 #
 #   foreign.sh build FOLDER   on Linux, with a build/rattle that writes programs for macOS. It puts each test there, with
 #                             the source of its program's shims and the arguments for the linker.
-#   foreign.sh run FOLDER     on a Mac. It makes each program's library beside it, and runs the test.
+#   foreign.sh run FOLDER     on one of GitHub's Macs. It makes each program's library beside it, and runs the test.
 
 set -euo pipefail
 part=$1
+if [ "$part" = run ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
+  echo "error: this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos.yml" >&2
+  exit 1
+fi
 mkdir -p "$2"
 folder=$(cd "$2" && pwd)
 cd "$(dirname "$0")/../../.."
