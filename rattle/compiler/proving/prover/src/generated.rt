@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a comment on what the borrow checker refuses first, and the goals
-// of a function whose generated proof fails aren't reported beside that. It notes which proofs it makes.
+// of a function whose generated proof fails aren't reported beside that. It notes which proofs it makes,
+// and puts the lines into their texts.
 
 //! Has the generator prove each function that it can, from the author's answers.
 
@@ -19,6 +20,7 @@ mod attempts;
 mod confined;
 mod heaviest;
 mod libraries;
+mod lines;
 mod marks;
 pub(crate) mod order;
 pub(crate) mod parametric;
@@ -48,6 +50,7 @@ use goals::{Callee, Offer, Plan, Planned};
 use known::{Listing, Marks, admit_all};
 use libraries::Libraries;
 use limits::PROVED_ITEMS_PER_THREAD;
+use lines::Lines;
 use parallel::cuts;
 use pool::Pool;
 use proof_terms::{Admitted, Contracts, Proof, Shared, Unread, Unsupported, Written};
@@ -213,6 +216,7 @@ fn prove_all<'a>(
 {
     let (plan, mut theorems, mut debts) = (generator.plan, BTreeMap::new(), Vec::new());
     let (gates, mut shared) = (Gates::new(plan.closed()), Shared::new());
+    let lines = Lines::new(generator.source, generator.wanted, items);
 
     for round in cuts(items.len(), round_size(pool)) {
         let done = std::mem::replace(&mut early, Vec::new());
@@ -228,7 +232,10 @@ fn prove_all<'a>(
                 &mut theorems,
                 &mut debts,
             );
-            for outcome in outcomes {
+            for mut outcome in outcomes {
+                if let Ok(proof) = &mut outcome.proof {
+                    lines.put_into(proof);
+                }
                 let (goal, is_proved) = (outcome.goal, proved.contains_key(&outcome.body));
                 let mut stated = Module::new();
                 let (proof, debt) = answer(plan, outcome, is_proved, &mut stated, answers);
@@ -541,6 +548,7 @@ fn written<'a>(
     Some(Written {
         file: file.source(),
         file_number,
+        body: id,
         start,
         lines: file.lines(),
         macros: file.macros(),

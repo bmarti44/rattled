@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Puts lines into the texts of a proof, before anything prints them.
+
+use super::{AllWanted, SolvedItem, goals_of};
+use crate::Crate;
+use base::ItemId;
+use elaborate::TypedBody;
+use proof_terms::{LineMark, Proof};
+use std::collections::BTreeMap;
+
+/// Where the bodies' statements are now.
+#[derive(Drop)]
+pub struct Lines<'a> {
+    source: &'a Crate<'a>,
+    wanted: &'a AllWanted<'a>,
+    bodies: BTreeMap<ItemId, &'a TypedBody>,
+}
+
+impl<'a> Lines<'a> {
+    #[never_panics]
+    pub fn new(
+        source: &'a Crate<'a>,
+        wanted: &'a AllWanted<'a>,
+        solved: &[(&'a SolvedItem<'a>, &'a crate::closures::inferring::BodyLevels)],
+    ) -> Self {
+        let mut bodies = BTreeMap::new();
+        for (item, _) in solved {
+            for ((id, body), _) in &item.bodies {
+                bodies.insert(*id, body);
+            }
+        }
+        Lines {
+            source,
+            wanted,
+            bodies,
+        }
+    }
+
+    #[never_panics]
+    pub fn put_into(&self, proof: &mut Proof) {
+        self.replace_in(&mut proof.goals);
+        self.replace_in(&mut proof.given_text);
+        for goal in &mut proof.each_goal {
+            self.replace_in(&mut goal.known_text);
+            self.replace_in(&mut goal.text);
+        }
+    }
+
+    #[never_panics]
+    fn replace_in(&self, text: &mut String) {
+        let whole = std::mem::replace(text, String::new());
+        let mut rest = whole.as_str();
+        while let Some((before, mark, after)) = LineMark::first_in(rest) {
+            text.push_str(before);
+            if let Some(line) = self.line_of(mark) {
+                text.push_str(&format!(", line {line}"));
+            }
+            rest = after;
+        }
+        text.push_str(rest);
+    }
+
+    #[never_panics]
+    fn line_of(&self, mark: LineMark) -> Option<usize> {
+        let span = self.bodies.get(&mark.body)?.function().span_of(mark.statement)?;
+        let header = goals_of(self.wanted, mark.body).first()?.location?;
+        let file = self.source.file(self.source.file_of_body(mark.body, header))?;
+        Some(mark.line(file.source(), file.lines(), span))
+    }
+}
