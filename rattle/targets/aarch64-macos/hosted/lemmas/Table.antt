@@ -165,6 +165,7 @@ pub record BeforeCall (image : Image) (function back : ℕ) (there : Cpu Registe
   pub words : HasWords image b.registers.pc last_words
   pub finds : value b.registers 16 ≡ function
   pub arguments : (n : ℕ) → n < 11 → value b.registers n ≡ value there.registers n
+  pub saved : (n : ℕ) → 18 < n → b.registers.x n ≡ there.registers.x n
   pub stack : b.registers.sp ≡ there.registers.sp
   pub bytes : b.bytes ≡ there.bytes
   pub same : b ≡ running_with p b.registers b.bytes
@@ -227,19 +228,22 @@ loads-slot {image} {readable} {writable} table slot function from back is_back a
           finds = ap (λ c. value c.registers 16) is ∙ word;
           arguments = λ n early.
               ap (λ c. value c.registers n) is
-              ∙ ap (λ v. v % 2 ^ 64) (load-keeps slot loaded n early)
+              ∙ ap (λ v. v % 2 ^ 64) (load-keeps slot loaded n (omega early))
               ∙ loads-keeps loads n early
               ∙ ap (λ c. value c.registers n) is_there;
+          saved = λ n past.
+              ap (λ c. c.registers.x n) is ∙ load-keeps slot loaded n (omega past) ∙ loads.saved n past
+              ∙ ap (λ c. c.registers.x n) is_there;
           stack = ap (λ c. c.registers.sp) is ∙ loads.sp ∙ ap (λ c. c.registers.sp) is_there;
           bytes = ap (λ c. c.bytes) is ∙ loads.bytes ∙ ap (λ c. c.bytes) is_there;
           same = kept.same ∙ ap (λ x. running_with x b.registers b.bytes) same_a;
         }))
       (words-run a to agrees along runs (ap (λ sp. sp % 2 ^ 64) loads.sp) loads.bytes)
   where
-    load-keeps : (slot : ℕ) (now : Cpu Registers) (n : ℕ) → n < 11
+    load-keeps : (slot : ℕ) (now : Cpu Registers) (n : ℕ) → (n ≡ 16 → ⊥)
         → (left (slot_load slot) now).registers.x n ≡ now.registers.x n
-    load-keeps slot now n early =
-        let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
+    load-keeps slot now n differs =
+        let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 differs in
         rw not16 refl
 
 -- What the call leaves, for a thread that is right before it.
