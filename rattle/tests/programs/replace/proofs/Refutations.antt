@@ -1,14 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: its calls are those of the system that the program runs on.
 
 -- Every claim on files refuses these sessions.
 
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from Rattle.std.specs.System.Files use misused, over, stage_in, standard
+from Rattle.std.specs.System.Names use rename_call, rename_numbers, status_call
+from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
 from RattleDenotation.Platform use Exchange
 from RattleIntegers.Integer use pos
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
 abbrev call : String → (arguments : List ℕ) (answer : ℕ) → Exchange
@@ -19,15 +22,15 @@ call name arguments answer = record {
 }
 
 abbrev here : ℕ
-here = 0xffffff9c
+here = AT_FDCWD
 
 abbrev rename : (from to : ℕ) → Exchange
-rename from to = call "renameat2" [ from, to, 0 ] 0
+rename from to = call rename_call ([ from, to ] ++ rename_numbers) 0
 
 one_rename_is_fine : stage_in 1 [ rename here here ] ≡ over
 one_rename_is_fine = refl
 
--- Linux ignores an absolute path's directory, so this would rename a file and not use standard output.
+-- The system ignores an absolute path's directory, so this would rename a file and not use standard output.
 renames_as_output : stage_in 0 [ rename 1 1 ] ≡ misused
 renames_as_output = refl
 
@@ -46,11 +49,11 @@ renames_to_elsewhere = refl
 removes_from_elsewhere : stage_in 1 [ call "unlinkat" [ 3, 0 ] 0 ] ≡ misused
 removes_from_elsewhere = refl
 
-one_status_is_fine : stage_in 1 [ call "newfstatat" [ here, 0 ] 0 ] ≡ over
+one_status_is_fine : stage_in 1 [ call status_call [ here, 0 ] 0 ] ≡ over
 one_status_is_fine = refl
 
 -- With an empty path, this would describe another session's file.
-describes_a_descriptor : stage_in 1 [ call "newfstatat" [ 3, 0x1000 ] 0 ] ≡ misused
+describes_a_descriptor : stage_in 1 [ call status_call [ 3, 0x1000 ] 0 ] ≡ misused
 describes_a_descriptor = refl
 
 renames_twice : stage_in 1 [ rename here here, rename here here ] ≡ misused
