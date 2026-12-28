@@ -241,3 +241,48 @@ try edited.rt '/* clause */' "$clause" none
 edit edited.rt '{ x }' '{ x + 1 }' 9
 
 stop
+
+# What `main` claims also decides which names of the library every file has, and what runs around `main`. The library
+# here gives `free` only to a crate whose `main` claims nothing, and then adds 10 to its status.
+cat > std.rt <<'END'
+pub mod prelude {
+    pub mod unconfined { pub fn free() -> u8 { 1 } }
+}
+#[lang = "enter_main"]
+pub fn enter(_: ()) {}
+#[lang = "leave_main"]
+pub fn leave(status: u8) -> u8 { status + 10 }
+END
+cat > claims.rt <<'END'
+#![allow(unproved_code)]
+#![dialect(Rust)]
+// crate
+mod other;
+// on main
+fn main() -> u8 /* clause */ { other::get() }
+END
+echo 'pub fn get() -> u8 { 1 }' > other.rt
+usual=11
+start 11 --crate-name app --library-crates core,std "core=$core.rti" std=std.rt,core app=claims.rt,core,std
+marks() {
+    for mark in '#![total]' '#![never_panics]'; do
+        edit claims.rt '// crate' "$mark" 1
+        edit other.rt '{ 1 }' '{ 2 }' 2
+        edit other.rt '{ 2 }' '{ 1 }' 1
+        edit claims.rt "$mark" '// crate' 11
+    done
+}
+marks
+edit claims.rt '(Rust)' '(Rattle)' 1
+edit claims.rt '// on main' '#[unconfined]' 11
+marks
+edit claims.rt '#[unconfined]' '// on main' 1
+edit claims.rt '(Rattle)' '(Rust)' 11
+try claims.rt '// on main' '#[never_panics]' 1
+try claims.rt '/* clause */' 'ensures { 0 < 1 }' 1
+try claims.rt '(Rust)' '(Rattle)' 1
+edit other.rt '{ 1 }' '{ free() }' 11
+try claims.rt '// on main' '#[never_panics]' 1
+try claims.rt '/* clause */' 'ensures { 0 < 1 }' none
+try claims.rt '(Rust)' '(Rattle)' none
+stop
