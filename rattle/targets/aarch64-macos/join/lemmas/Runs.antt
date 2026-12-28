@@ -429,7 +429,7 @@ shows-first : (source : Given.Source) {may_hang : HangingCalls} (behavior : Beha
 shows-first source _ _ same allowed = ∥∥₁_map allowed λ it. (it.run, it.clock 0, it.starts,
     subst (Given.Explains source it.run (it.clock 0)) same (it.explains 0))
 
-shows-no-more : {new : Source} {old : Given.Source} → StandsFor new old → (seen : Snapshot) → IsShown new seen
+pub shows-no-more : {new : Source} {old : Given.Source} → StandsFor new old → (seen : Snapshot) → IsShown new seen
     → MayShow old seen
 shows-no-more {new} {old} stands seen (run, time, at_start, explains) =
     let (behavior, why, same) =

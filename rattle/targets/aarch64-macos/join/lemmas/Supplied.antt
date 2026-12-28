@@ -19,12 +19,14 @@ from Rattle.arm64_macho_reads.specs.Program use IsLoaded
 from Rattle.assembler.specs.Assembler use Fragment
 from Rattle.link.specs.Link use definitions_of
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_hosted.specs.Start use HasCopied
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn as Lists, in-front
-from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, page-is-low, table_page
+from Rattle.macos_join.specs.Lemmas.AtPlace use ServesPieces, alone-serves
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor, macos, no_pieces, on_by, page-is-low, table_page
 from Rattle.macos_join.specs.Lemmas.Before use with_copy
 from Rattle.macos_join.specs.Lemmas.FirstMemory use has-memory, is-defined
-from Rattle.macos_join.specs.Lemmas.Following use backs
+from Rattle.macos_join.specs.Lemmas.Following use backs, pieces
 from Rattle.macos_join.specs.Lemmas.Matched use room_first
 from Rattle.macos_join.specs.Lemmas.Prepared use prepares-program
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
@@ -88,6 +90,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
           map = is-placed it mapped same _ _ (is_runtime it).map;
           unmap = is-placed it mapped same _ _ (is_runtime it).unmap;
           remap = is-placed it mapped same _ _ (is_runtime it).remap;
+          spawn = is-placed it mapped same _ _ (is_runtime it).spawn;
           wait = is-placed it mapped same _ _ (is_runtime it).wait;
           wake = is-placed it mapped same _ _ (is_runtime it).wake;
           report = λ wanted. is-placed it mapped same _ _ ((is_runtime it).report wanted);
@@ -123,7 +126,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
             given.config.stack_size (is_runtime it).tables (reserve it) Fills
     routines_there q copied = routines (mapped_of (copied_program q copied)) refl
 
-    fits-there : (q : Process) (copied : Copy q)
+    pub fits-there : (q : Process) (copied : Copy q)
         → Fits (source_at launch) (mapped_of (copied_program q copied)) (table_page (mapped_of (copied_program q copied)))
     fits-there q copied =
         let own = copied_program q copied in
@@ -141,22 +144,27 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
     entry false _ = (0, refl)
     entry true has_thunk = (1, rw (has_thunk refl) refl)
 
-    abbrev Prepared : (q : Process) (copied : Copy q) → Type 0
-    Prepared q copied =
+    abbrev pub pieces_there : (q : Process) → Copy q → Pieces
+    pieces_there q copied = pieces (copied_program q copied) (backed_there q copied) (routines_there q copied)
+
+    abbrev Prepared : KernelFor → (q : Process) (copied : Copy q) → Type 0
+    Prepared kernel_for q copied =
         let own = copied_program q copied in
         let limit = own.first.stack_limit.0 in
         let page = table_page (mapped_of own) in
-        let there = backs own (backed_there q copied) (routines_there q copied) in
+        let there = on_by kernel_for (backed_there q copied) in
         let host = base_host there page limit (room_first own) in
         Prepares host
           (IsPreparedIn host (layouts there page limit (room_first own)))
           none (record { registers = own.process.registers; bytes = own.process.bytes })
 
-    is-prepared : (are_bytes : (i : ℕ) → get_or bytes i 0 < 256) → IsSafe (declaring (source_at launch) instances)
-        → (q : Process) (copied : Copy q)
+    -- **The start prepares the program,** whether or not the kernel starts threads too.
+    pub is-prepared : (are_bytes : (i : ℕ) → get_or bytes i 0 < 256) → IsSafe (declaring (source_at launch) instances)
+        → (q : Process) (copied : Copy q) {kernel_for : KernelFor}
+        → ServesPieces (linked_of (mapped_of (copied_program q copied))) (pieces_there q copied) kernel_for
         → q.registers.pc ≡ (routines_there q copied).start.meets.rest.middle
-        → Prepared q copied
-    is-prepared are_bytes safe q copied is_at =
+        → Prepared kernel_for q copied
+    is-prepared are_bytes safe q copied serves is_at =
         let own = copied_program q copied in
         let source = source_at launch in
         let fits : FitsBackend source = record { is_for_x86 = it.fits.is_for_x86; depth_fits = it.fits.depth_fits } in
@@ -168,7 +176,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
         let (way, is_way) = entry it.program.by_thunk it.program.has_entry in
         prepares-program own source it.program.choices it.program.code fits it.program.statics fills (backed_there q copied)
           (record { same_tables = λ _ _. refl; same_image = λ _ _. refl })
-          (routines_there q copied) is_at refl refl
+          (routines_there q copied) serves is_at refl refl
           (fits-there q copied)
           (is-defined it.program (can_start it) it.is_laid_out are_bytes (input_bounds it) instances launch
             starts.strings_fit (needed it).0 safe)
@@ -208,7 +216,11 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
                   starts.strings_fit (needed it).0;
             does = λ q copied is_at. record {
               stubs = does _ _ _ starts loaded q copied is_at;
-              prepares = is-prepared starts loaded are_bytes stands.is_safe q copied is_at;
+              prepares =
+                  is-prepared starts loaded are_bytes stands.is_safe q copied
+                    (alone-serves (linked_of (mapped_of (copied_program starts loaded q copied)))
+                      (pieces_there starts loaded q copied))
+                    is_at;
             };
           })
           (omega only (starts.has_room, is_small)) stands may_hang

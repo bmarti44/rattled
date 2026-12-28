@@ -15,9 +15,9 @@ from Rattle.arm64_macho_reads.specs.Program use IsLoaded
 from Rattle.assembler.specs.Assembler use Fragment
 from Rattle.link.specs.Link use definitions_of
 from Rattle.macos_hosted.specs.Start use HasCopied
-from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, table_page
+from Rattle.macos_join.specs.Lemmas.Backed use alone, macos, no_pieces, table_page
 from Rattle.macos_join.specs.Lemmas.Before use IsOverflowing, is-followed, with_copy
-from Rattle.macos_join.specs.Lemmas.Following use HasMemory, RuntimeDoes, copied-starts
+from Rattle.macos_join.specs.Lemmas.Following use HasMemory, RuntimeDoes, copied-starts, pieces
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
 from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, Starting, runs-as
 from Rattle.macos_join.specs.Lemmas.TooLong use overflows-at-once, shows-nothing-yet
@@ -60,8 +60,9 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
     -- `routines-do` of `../../program` has it, from the proofs of the runtime's routines.
     pub does : (q : Process) (copied : Copy q)
         → q.registers.pc ≡ (routines (copy_of q copied) refl).start.meets.rest.middle
-        → RuntimeDoes (with_copy starts loaded can_start input_bounds instances q copied) (backed q copied)
-            (routines (copy_of q copied) refl)
+        → let own = with_copy starts loaded can_start input_bounds instances q copied in
+          RuntimeDoes own (backed q copied) (routines (copy_of q copied) refl)
+            (alone (pieces own (backed q copied) (routines (copy_of q copied) refl)))
 
   pub runs-as-meant : Supplies → (small : p.frame_room + 128 ≤ 32768) {old : Behavior.Source}
       → StandsFor (declaring source instances) old

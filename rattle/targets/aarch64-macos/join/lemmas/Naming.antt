@@ -3,7 +3,7 @@
 
 -- What a program may ask of macOS for `RunsAs` to be provable: each call that it names is one of `described_rows`, `report` or
 -- `exit`, and it starts no thread. It is asked of the pruned program, by name. A call that the model doesn't have yet leads
--- to `undefined`.
+-- to `undefined`. `reaches-served` holds of a program with threads too.
 
 from Prim.Native.String use String
 from RattleDenotation.Operations use system_call
@@ -65,14 +65,14 @@ none-of-the-messages = refl
 
 -- ## What it gives
 
-pub reaches-served : {source : Source} {name : String} {operands : List Value}
-    → AsksOnlyServed source.program.functions
+pub reaches-served : {source : Source} {name : String} {operands : List Value} {spawning : Bool}
+    → CallOnly is_served spawning source.program.functions
     → source.program.foreign ≡ no_foreign_code
     → MayReach source (system_call name operands)
     → is_served name ≡ true
-reaches-served fits foreign it =
-    reaches_only is_served false fits
-      (subst⁻¹ (ForeignKeeps is_served false) foreign (no_foreign_keeps is_served false))
+reaches-served {spawning = spawning} fits foreign it =
+    reaches_only is_served spawning fits
+      (subst⁻¹ (ForeignKeeps is_served spawning) foreign (no_foreign_keeps is_served spawning))
       it
 
 pub starts-no-thread : {source : Source}

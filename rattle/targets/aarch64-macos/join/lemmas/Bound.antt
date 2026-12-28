@@ -53,12 +53,14 @@ names-block Block.ignore = (refl, (ltb-eq-true_iff _ _).0 refl)
 names-block Block.report = (refl, (ltb-eq-true_iff _ _).0 refl)
 names-block Block.exit = (refl, (ltb-eq-true_iff _ _).0 refl)
 
--- What the runtime calls outside the blocks: for an error's number, for the claim, and before threads' machine starts.
+-- What the runtime calls outside the blocks: for an error's number, for the claim, before threads' machine starts, and for a
+-- thread's start and its end.
 names-others :
     IsNamed 0 (Callee.own Own.error_address) × IsNamed 9 (Callee.own Own.protect) × IsNamed 21 (Callee.own Own.unblock)
     × IsNamed 15 (Callee.own Own.self) × IsNamed 16 (Callee.own Own.stack_address) × IsNamed 17 (Callee.own Own.stack_size)
+    × IsNamed 18 (Callee.own Own.spawn) × IsNamed 19 (Callee.own Own.detach) × IsNamed 20 (Callee.own Own.end_thread)
 unfolding own_in same_bytes symbol_in
-names-others = (refl, refl, refl, refl, refl, refl)
+names-others = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
 
 many-names : 21 < length names
 many-names = (ltb-eq-true_iff _ _).0 refl
@@ -121,6 +123,9 @@ mod _ {image : Image} {table : ℕ} (p : Process)
     of_block = λ it. let named = names-block it in function-in (slot_of it) (own_of it) named.1 named.0;
     error = function-in 0 Own.error_address (omega only many-names) names-others.0;
     protect = function-in 9 Own.protect (omega only many-names) names-others.1;
+    creates = function-in 18 Own.spawn (omega only many-names) names-others.6;
+    detaches = function-in 19 Own.detach (omega only many-names) names-others.7;
+    ends_one = function-in 20 Own.end_thread (omega only many-names) names-others.8;
   }
 
   pub has-row-functions : HasRowFunctions image p.bound table

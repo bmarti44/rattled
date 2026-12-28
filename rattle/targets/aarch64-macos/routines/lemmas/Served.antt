@@ -10,7 +10,7 @@ from Prim.Native.String use String
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.base.specs.Item use item_id
-from Rattle.macos_join.specs.Lemmas.Naming use AsksOnlyServed, is_served, reaches-served
+from Rattle.macos_join.specs.Lemmas.Naming use is_served, reaches-served
 from Rattle.macos_join.specs.Lemmas.Routines use wants
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from Prim.Native.Nat use ℕ
@@ -45,8 +45,8 @@ is-linked wanted names_calls foreign reached =
       reached
 
 mod _ {interface : Interface} (build : Build (processor_of arm64_program (abi_for arm64_program interface)))
-    (wanted : ℕ → Bool)
-    (names : AsksOnlyServed build.source.program.functions)
+    (wanted : ℕ → Bool) {spawning : Bool}
+    (names : CallOnly is_served spawning build.source.program.functions)
     (has_no_foreign : build.source.program.foreign ≡ no_foreign_code)
     -- What the linker put in, as every build says it.
     (names_calls : CallOnly (λ name. wanted (item_id [ codes name ])) true build.source.program.functions) where

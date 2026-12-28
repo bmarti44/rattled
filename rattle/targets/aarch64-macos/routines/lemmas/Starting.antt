@@ -297,11 +297,10 @@ StartsOnMap threads = WithLabel λ child. WithLabel λ done.
     ▹ λ at from to. AsksForThread child done at from to × (threads from ≡ some starts)
 
 -- What the runtime's file promises is that code, if the map has its request. So the three stores here are the runtime's own.
-pub starts-on-map : {threads : ThreadPieces} (at : Placement) (from to : ℕ)
-    → ((child done : Label) (request : ℕ) → AsksForThread child done at request to → threads request ≡ some starts)
-    → StartsThread at from to
+pub starts-on-map : {threads : ThreadPieces} {at : Placement} {from to : ℕ} (code : StartsThread at from to)
+    → threads code.code.code.rest.rest.middle ≡ some starts
     → StartsOnMap threads at from to
-starts-on-map _ _ _ is_there code =
+starts-on-map code is_there =
     let stores = code.code.code in
     record {
       label = code.label;
@@ -316,7 +315,7 @@ starts-on-map _ _ _ is_there code =
             rest = record {
               middle = stores.rest.rest.middle;
               first = stores.rest.rest.first;
-              rest = (stores.rest.rest.rest, is_there code.label code.code.label stores.rest.rest.middle stores.rest.rest.rest);
+              rest = (stores.rest.rest.rest, is_there);
             };
           };
         };

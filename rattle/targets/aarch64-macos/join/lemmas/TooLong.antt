@@ -52,7 +52,7 @@ no_image = record {
 }
 
 -- No function of the program ever runs, so any calling convention does.
-abbrev no_abi : Abi program_chip
+abbrev pub no_abi : Abi program_chip
 no_abi = record {
   Tables = Unit {0};
   Passes = λ _ _ _ _ _ _ _. ⊥;
@@ -71,7 +71,7 @@ no_abi = record {
 }
 
 mod _ (source : Source) where
-  abbrev giving_up : Host (processor_of program_chip no_abi)
+  abbrev pub giving_up : Host (processor_of program_chip no_abi)
   giving_up = record {
     kernel = record {
       service_at = λ _. some (ends_process overflowed);
@@ -104,7 +104,7 @@ mod _ (source : Source) where
     abbrev first : Middle (processor_of program_chip no_abi)
     first = first_with p.registers p.bytes
 
-    is-start : IsStart giving_up no_layouts first
+    pub is-start : IsStart giving_up no_layouts first
     is-start = record {
       registers = p.registers;
       is_new = first-is-new p.registers p.bytes;
@@ -124,7 +124,7 @@ mod _ (source : Source) where
       prepares = Prepares.gives_up refl;
     }
 
-    abbrev gives_up_there : Underway {processor = processor_of program_chip no_abi} source
+    abbrev pub gives_up_there : Underway {processor = processor_of program_chip no_abi} source
     gives_up_there = record {
       host = giving_up;
       Matched = λ _ _. ⊥;

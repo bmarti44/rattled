@@ -4,24 +4,32 @@
 -- **macOS's kernel at a place for the stack.** It knows the pieces there too, since the code is the same. The rest of what
 -- the proofs about the runtime's routines take of a program is `arm64_backed`'s.
 
+from Arm64.State use Registers
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_backed.specs.Lemmas.AtPlace use interface_at
 use Rattle.arm64_backed.specs.Lemmas.AtPlace as Shared
-from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at, code_image, layouts, symbols
+from Rattle.arm64_backed.specs.Lemmas.Backed use
+    IsBacked, Place, base_abi, build_at, code_image, layouts, symbols
 from Rattle.arm64_backed.specs.Lemmas.SameCode use same-word
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Answers use AnswersPieces, macos-answers
 from Rattle.macos_hosted.specs.Kernel use Pieces
-from Rattle.macos_join.specs.Lemmas.Backed use macos, table_page
-from Rattle.macos_join.specs.Lemmas.Serving use Knows, macos_has_kernel
+from Rattle.macos_hosted.specs.Lemmas.Unrunnable use requests-are-not-run
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor, alone, macos_by, table_page
+from Rattle.macos_join.specs.Lemmas.Serving use Knows, pieces_have_kernel
 from Rattle.runtime_routines.specs.Kernel use HasKernel
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of
 from Rattle.runtime_routines.specs.Supplied use Supplied
 from Rattle.x64_refinement.specs.Interface use abi_for
 use RattleBehavior.Behavior
-from RattleFunction.Processor use Image
+from RattleFunction.Processor use Cpu, Image, Rights
 from RattleLanguage.Bytes use Range
+from RattleThreads.Build use Build
 from RattleThreads.Machine use code_bytes
+from std.Option use none
 from std.Path use sym, ◌≡◌
 
 -- What is known of the pieces holds with every image that has the same code.
@@ -38,21 +46,55 @@ knows-there same_bytes same_range it = record {
   overflows = it.overflows;
 }
 
-mod _ {source : Behavior.Source} {mapped : Mapped} {pieces : Pieces} (backed : IsBacked (macos pieces) source mapped)
+-- **What the kernel of a program owes the start and the routines,** whether or not it starts threads too.
+pub record ServesPieces (linked : Linked) (pieces : Pieces) (kernel_for : KernelFor) : Type 1 where
+  pub answers : (abi : Abi arm64_program) → AnswersPieces {abi = abi} pieces (kernel_for abi)
+  pub not_run : (abi : Abi arm64_program) (image : Image) → HasCode image linked → Knows image linked pieces
+      → (rights : Rights) (cpu : Cpu Registers) → arm64_program.MayRun image rights cpu
+      → (kernel_for abi).service_at cpu.registers ≡ none
+
+pub alone-serves : (linked : Linked) (pieces : Pieces) → ServesPieces linked pieces (alone pieces)
+alone-serves linked pieces = record {
+  answers = λ abi. macos-answers {abi = abi} pieces;
+  not_run = λ abi image _ knows. requests-are-not-run {abi = abi} {image = image} pieces knows.starts;
+}
+
+-- No kernel of ours looks at the routines' tables, so what holds with one interface holds with another.
+abbrev pub in_interface : {from to : Abi arm64_program} {pieces : Pieces} {kernel_for : KernelFor}
+    → AnswersPieces {abi = from} pieces (kernel_for from)
+    → AnswersPieces {abi = to} pieces (record {
+        service_at = (kernel_for from).service_at;
+        Resumes = (kernel_for from).Resumes;
+        Forks = (kernel_for from).Forks;
+      })
+in_interface it = record { serves = it.serves; resumes = it.resumes }
+
+mod _ {source : Behavior.Source} {mapped : Mapped} {pieces : Pieces} {kernel_for : KernelFor}
+    (serves : ServesPieces (linked_of mapped) pieces kernel_for) (backed : IsBacked (macos_by kernel_for) source mapped)
     (stack_limit : ℕ) (room : Range) (place : Place backed (table_page mapped) stack_limit room)
     (knows : Knows (code_image mapped (table_page mapped) (symbols backed (table_page mapped) stack_limit room))
       (linked_of mapped) pieces) where
+  abbrev the_build : Build (processor_of arm64_program
+      (abi_for arm64_program (interface_at backed (table_page mapped) stack_limit room place)))
+  the_build = build_at backed (table_page mapped) stack_limit room place
+
+  pub knows-here : Knows the_build.host.image (linked_of mapped) pieces
+  knows-here =
+      let same = (layouts backed (table_page mapped) stack_limit room).has_same_code place in
+      knows-there same.bytes (backed.same_range place.0 place.1.is_space) knows
+
   abbrev pub kernel_at :
       HasKernel arm64_program (abi_for arm64_program (interface_at backed (table_page mapped) stack_limit room place))
-        (build_at backed (table_page mapped) stack_limit room place).host.kernel
-        (build_at backed (table_page mapped) stack_limit room place).host.image (linked_of mapped)
+        the_build.host.kernel the_build.host.image (linked_of mapped)
   kernel_at =
-      let same = (layouts backed (table_page mapped) stack_limit room).has_same_code place in
-      macos_has_kernel {abi = abi_for arm64_program (interface_at backed (table_page mapped) stack_limit room place)}
-        {image = (build_at backed (table_page mapped) stack_limit room place).host.image} {linked = linked_of mapped}
-        pieces (knows-there same.bytes (backed.same_range place.0 place.1.is_space) knows)
+      let before = base_abi backed (table_page mapped) stack_limit room in
+      let here = abi_for arm64_program (interface_at backed (table_page mapped) stack_limit room place) in
+      pieces_have_kernel {abi = here} {image = the_build.host.image} {linked = linked_of mapped} {pieces = pieces} knows-here
+        {kernel = the_build.host.kernel}
+        (in_interface {from = before} {to = here} {pieces = pieces} {kernel_for = kernel_for} (serves.answers before))
+        (serves.not_run before the_build.host.image (Shared.has-code backed (table_page mapped) stack_limit room place)
+          knows-here)
 
   abbrev pub supplied :
-      Supplied arm64_program (interface_at backed (table_page mapped) stack_limit room place) (linked_of mapped)
-        (build_at backed (table_page mapped) stack_limit room place)
+      Supplied arm64_program (interface_at backed (table_page mapped) stack_limit room place) (linked_of mapped) the_build
   supplied = Shared.supplied backed (table_page mapped) stack_limit room place kernel_at
