@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call reads or writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -25,6 +26,8 @@ from Rattle.std.specs.System.Files use Kept, MayMake
 from Rattle.std.specs.System.Fs.Clauses use MayStart, OpenFile, next, progress
 from Rattle.std.specs.System.Fs.Control use IsOpenBy, Options, are_valid, no_options
 from Rattle.std.specs.System.Io use count_of
+from Rattle.std.specs.System.OwnNumbers use asked
+from Rattle.std.specs.Lemmas.Asked use asked_length
 from Rattle.std.specs.Lemmas.Fs use
     IsSame, counted, did_not_open, did_open, did_succeed, ghost_for, may_do, may_start, means_it,
     neither_panics, none_opened, one_more_closed, over_if_failed, same_after, still_same, was_error,
@@ -144,9 +147,10 @@ write_all generics = record {
         (was_error errno call.result is_result known.in_err-written.is);
   split_at-bytes-requires = λ known.
       let (call, is, made, is_result) = known.write-written.ensures.value in
-      subst
-        (λ answer. count_of (record call { result = answer }) ≤ length known.loop-bytes.bytes.now)
-        (was_ok errno call.result is_result known.in_ok-written.is) is.at_most;
+      let bytes = known.loop-bytes.bytes.now in
+      let few : count_of call ≤ length bytes = omega only (is.at_most, asked_length bytes) in
+      subst (λ answer. count_of (record call { result = answer }) ≤ length bytes)
+        (was_ok errno call.result is_result known.in_ok-written.is) few;
   loop-bytes-preserved = λ known.
       let (call, is, made, is_result) = known.write-written.ensures.value in
       let old = known.args.to.old.session in
@@ -157,7 +161,7 @@ write_all generics = record {
           known.borrow-write.new.session known.loop-bytes.invariant.0
           (same_after known.loop-bytes.to.session call (after_one made)),
         subst (Wrote old known.args.bytes.now known.borrow-write.new.session) is_rest (
-          after_write old known.args.bytes.now call known.loop-bytes.invariant.1 is made
+          after_write {bytes = known.loop-bytes.bytes.now} old known.args.bytes.now call known.loop-bytes.invariant.1 is made
             (was_ok errno call.result is_result known.in_ok-written.is)));
   returns-clause-stays = λ known.
       subst (λ (file : OpenFile). IsSame known.args.to.old.session file.session) (sym known.end-to)
@@ -230,7 +234,8 @@ copy_all generics = record {
       let (call, is, made, starts, is_result) = known.read-count.ensures.reads in
       let answer = was_ok errno call.result is_result known.in_ok-count.is in
       let few =
-        subst (λ own. count_of (record call { result = own }) ≤ length known.loop-count.buffer)
+        subst
+          (λ own. count_of (record call { result = own }) ≤ asked (length known.loop-count.buffer))
           answer is.at_most in
       omega only (few, known.read-count.ensures.same_length);
   write_all-requires-clause-claim = λ known. known.requires.claim;
