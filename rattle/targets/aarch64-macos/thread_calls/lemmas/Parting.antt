@@ -1,0 +1,642 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From where `pthread_create` has returned.** The words take the handle off the stack, put back Linux's arguments and make
+-- Linux's answer. After a start they go on to `pthread_detach`, and from there to the piece's end. After a refusal they go to
+-- the end at once.
+
+from Arm64.Decode use Index, Instr, Logic, Size, Sum, decode
+from Arm64.Execute use load, wrap
+from Arm64.State use Registers
+use MacosProcess.Process as One
+from MacosProcess.Process use Own, int_from, running_with
+from MacosThreads.Process use Doing, Process, argument, doing_of, registers_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, word_at
+from Rattle.assembler.specs.Assembler use Label, Placement, RefersToLabel, label_address
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, words_of
+from Rattle.assembler.specs.Follows use HasCode, HasImage, ReadsImage, Runs
+from Rattle.assembler.specs.Instructions use Condition, Instruction, RelativeOp
+from Rattle.assembler.specs.Loaded use displace
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    IsSlotLoad, MayAll, Means, after_all, all-pc, and_then, and_word, is_barrier_word, left, no_more, runs-word, split,
+    stack-aligned
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Far use jump-exact, jumped, jumped-pc
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout, is-words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip
+from Rattle.macos_hosted.specs.Lemmas.Memory use load8-same
+from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
+from Rattle.macos_hosted.specs.Lemmas.Results use i64-high, i64-low
+from Rattle.macos_hosted.specs.Lemmas.Starts use StartLayout, start-layout
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, view
+from Rattle.macos_hosted.specs.Lemmas.Table use image-in-memory
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing, reads-only
+from Rattle.macos_hosted.specs.Services use r10, rdi, rdx, rsi, value
+from Rattle.macos_hosted.specs.Threads use HasStarted, bare_size, keeps_in_start, start_size
+from Rattle.macos_thread_calls.specs.Lemmas.Around use then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use
+    HasReturned, IsBareCall, KeepsFour, StandsBare, bare-ends, bare-reaches
+from Rattle.macos_thread_calls.specs.Lemmas.Given use given-still
+from Rattle.macos_thread_calls.specs.Lemmas.Starting use
+    HasDeepRoom, IsReady, for-plain, is_plain, join-words, room-at, room-below
+from Rattle.macos_thread_calls.specs.Lemmas.Straight use runs-path, words-path
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, Path
+from Rattle.runtime.specs.Kernel use AsksForThread, in_order, take_handle, with_barriers
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from native.Bits use zero-bit_or
+from native.Bool use eqb, eqb-eq-false_iff, ltb, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The thirteen words behind the first call
+
+-- `take_handle` with its barrier, and `Alu Cmp Rax (Imm (pos 0))`.
+abbrev take_words : List ℕ
+take_words = [
+  0xF841_07F7, 0xD503_39BF, 0x9340_7C00, 0xCB00_03E0, 0xAA13_03E7, 0xAA14_03EA, 0xAA15_03E6, 0xAA16_03E2,
+  0xD280_0011, 0xF2A0_0011, 0xF2C0_0011, 0xF2E0_0011, 0xEB11_001F
+]
+
+abbrev takes : List Instr
+takes = [
+  Instr.ldr Size.bits64 Index.post 23 31 16, Instr.dmb_ishld, Instr.sbfm 0 0 31, Instr.sum Sum.sub 0 31 0,
+  Instr.logic Logic.orr 7 31 19, Instr.logic Logic.orr 10 31 20, Instr.logic Logic.orr 6 31 21, Instr.logic Logic.orr 2 31 22,
+  Instr.movz 17 0 0, Instr.movk 17 0 1, Instr.movk 17 0 2, Instr.movk 17 0 3, Instr.sum Sum.subs 31 0 17
+]
+
+take-means : Means take_words takes
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+take-means =
+    and_word refl refl (λ s. refl) (inr (inr refl))
+    (and_then is_barrier_word refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt) no_more))))))))))))
+
+-- `SXTW X0, W0` and `NEG X0, X0`.
+abbrev negated : ℕ → ℕ
+negated x = (0 + (2 ^ 64 - 1 - cond (ltb (x % 2 ^ 32) (2 ^ 31)) (x % 2 ^ 32) (x % 2 ^ 32 + (2 ^ 64 - 2 ^ 32)) % 2 ^ 64) + 1) % 2 ^ 64
+
+-- What they make of an answer below 4096, where 0 is a start.
+negated-is : (x answer : ℕ) → x % 2 ^ 32 ≡ answer → answer < 4096 → negated x ≡ (2 ^ 64 - answer) % 2 ^ 64
+negated-is x answer is small =
+    ap (λ n. (0 + (2 ^ 64 - 1 - cond (ltb n (2 ^ 31)) n (n + (2 ^ 64 - 2 ^ 32)) % 2 ^ 64) + 1) % 2 ^ 64) is
+    ∙ ap (λ b. (0 + (2 ^ 64 - 1 - cond b answer (answer + (2 ^ 64 - 2 ^ 32)) % 2 ^ 64) + 1) % 2 ^ 64)
+        ((ltb-eq-true_iff answer (2 ^ 31)).1 (omega only small))
+    ∙ omega only small
+
+mod _ (now : Cpu Registers) where
+  abbrev taken : Cpu Registers
+  taken = after_all takes now
+
+  taken-sp : now.registers.sp % 2 ^ 64 + 16 < 2 ^ 64 → taken.registers.sp ≡ now.registers.sp % 2 ^ 64 + 16
+  taken-sp low = omega only low
+
+  taken-word : taken.registers.x 23 ≡ load 8 (now.registers.sp % 2 ^ 64) now.bytes
+  taken-word = refl
+
+  taken-answer : value taken.registers 0 ≡ negated (value now.registers 0)
+  taken-answer = omega only
+
+  -- The comparison's one flag that the branch looks at.
+  taken-flag : taken.registers.z ≡ eqb (value taken.registers 0) 0
+  taken-flag =
+      let same : wrap (value taken.registers 0 + (2 ^ 64 - 1 - 0) + 1) ≡ value taken.registers 0 = omega only in
+      ap (λ n. eqb n 0) same
+
+  taken-rdi : value taken.registers 7 ≡ value now.registers 19
+  taken-rdi = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 19 % 2 ^ 64)) ∙ omega only
+
+  taken-r10 : value taken.registers 10 ≡ value now.registers 20
+  taken-r10 = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 20 % 2 ^ 64)) ∙ omega only
+
+  taken-rsi : value taken.registers 6 ≡ value now.registers 21
+  taken-rsi = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 21 % 2 ^ 64)) ∙ omega only
+
+  taken-rdx : value taken.registers 2 ≡ value now.registers 22
+  taken-rdx = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 22 % 2 ^ 64)) ∙ omega only
+
+  taken-plain : (n : ℕ) → n < 16 → is_plain n ≡ true → value taken.registers n ≡ value now.registers n
+  taken-plain =
+      for-plain (λ n. value taken.registers n ≡ value now.registers n) refl refl refl refl refl refl refl refl refl refl
+
+  take-may : {readable writable : ℕ → Bool} → now.registers.sp % 16 ≡ 0 → now.registers.sp % 2 ^ 64 + 8 < 2 ^ 47
+      → ((a : ℕ) → now.registers.sp % 2 ^ 64 ≤ a → a < now.registers.sp % 2 ^ 64 + 8 → readable a ≡ true)
+      → MayAll readable writable takes now
+  take-may even low room = (
+      (record { each = λ a above below. room a (omega only (above, low)) (omega only (below, low)); is_low = omega only low },
+       stack-aligned now.registers even, tt),
+      (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, tt)))))))))))))
+
+-- ## The branch
+
+abbrev skips : Instr
+skips = Instr.branch_if 0 6
+
+abbrev branched : Cpu Registers → Cpu Registers
+branched now = left skips now
+
+branched-pc : (now : Cpu Registers) (b : Bool) → now.registers.z ≡ b
+    → (branched now).registers.pc ≡ cond b (wrap (now.registers.pc + 24)) (wrap (now.registers.pc + 4))
+branched-pc now b is = ap (λ z. cond z (wrap (now.registers.pc + 24)) (wrap (now.registers.pc + 4))) is
+
+branch-exact : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (distance pc : ℕ)
+    (now : Cpu Registers)
+    → HasWords image pc (words_of (Instruction.Relative (RelativeOp.JumpIf Condition.NotEqual) distance))
+    → now.registers.pc ≡ pc → pc % 4 ≡ 0
+    → Runs ordered_chip image (plain readable writable) Then (branched now)
+    → Runs ordered_chip image (plain readable writable) Then now
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+branch-exact {image} {readable} {writable} {Then} distance pc now words at aligned rest =
+    runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now skips (word_at at (split words).0)
+      (omega only (at, aligned)) refl refl tt tt rest
+
+-- `JumpIf NotEqual` of a label, from words that compared with 0.
+branch-taken : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {label : Label} {from to : ℕ}
+    (now : Cpu Registers)
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → RefersToLabel (RelativeOp.JumpIf Condition.NotEqual) label at from to
+    → to ≡ from + 24 → to < 2 ^ 47
+    → HasImage image now.bytes → now.registers.pc ≡ from
+    → now.registers.z ≡ false
+    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ jumped (branched now)) now
+      × ((jumped (branched now)).registers.pc ≡ label_address at label)
+branch-taken {image} {readable} {writable} {from = from} now code reads (distance, is, lands) ends low has at differs =
+    let (words, _, aligned, _) = is-words code is in
+    let rest : HasWords image (from + 4) (words_of (Instruction.Relative RelativeOp.Jump distance)) = (split words).1 in
+    let there : (branched now).registers.pc ≡ from + 4 = branched-pc now false differs ∙ omega only (at, ends, low) in
+    (branch-exact {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ jumped (branched now)} distance
+       from now words at aligned
+       (jump-exact {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ jumped (branched now)} distance
+         (from + 4) (branched now) rest reads there (omega only aligned) (omega only (ends, low)) refl),
+     jumped-pc {image = image} distance (from + 4) (branched now) rest has there (omega only (ends, low))
+     ∙ ap (λ x. displace x distance) (omega only ends) ∙ lands)
+
+branch-passed : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {label : Label} {from to : ℕ}
+    (now : Cpu Registers)
+    → HasCode image at.image
+    → RefersToLabel (RelativeOp.JumpIf Condition.NotEqual) label at from to
+    → to ≡ from + 24 → to < 2 ^ 47
+    → now.registers.pc ≡ from
+    → now.registers.z ≡ true
+    → Runs ordered_chip image (plain readable writable) (λ c. c ≡ branched now) now × ((branched now).registers.pc ≡ to)
+branch-passed {image} {readable} {writable} {from = from} now code (distance, is, _) ends low at same =
+    let (words, _, aligned, _) = is-words code is in
+    (branch-exact {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ branched now} distance from now
+       words at aligned (Runs.arrives refl),
+     branched-pc now true same ∙ omega only (at, ends, low))
+
+-- ## Where the piece ends
+
+all-kept : (before after : Registers)
+    → ((n : ℕ) → n < 16 → is_plain n ≡ true → value after n ≡ value before n)
+    → value after 2 ≡ value before 2 → value after 6 ≡ value before 6 → value after 7 ≡ value before 7
+    → value after 10 ≡ value before 10
+    → (n : ℕ) → n < 16 → keeps_in_start n ≡ true → value after n ≡ value before n
+all-kept _ _ _ _ _ _ _ zero _ never = absurd (false≢true never)
+all-kept _ _ plain_ones _ _ _ _ (suc zero) small _ = plain_ones 1 small refl
+all-kept _ _ _ two _ _ _ (suc (suc zero)) _ _ = two
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc zero))) small _ = plain_ones 3 small refl
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc zero)))) small _ = plain_ones 4 small refl
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc (suc zero))))) small _ = plain_ones 5 small refl
+all-kept _ _ _ _ six _ _ (suc (suc (suc (suc (suc (suc zero)))))) _ _ = six
+all-kept _ _ _ _ _ seven _ (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ = seven
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) small _ = plain_ones 8 small refl
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) small _ =
+    plain_ones 9 small refl
+all-kept _ _ _ _ _ _ ten (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ _ = ten
+all-kept _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ never =
+    absurd (false≢true never)
+all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) small _ =
+    plain_ones (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) small (late n (omega small))
+  where
+    late : (n : ℕ) → 12 + n < 16 → is_plain (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) ≡ true
+    late zero _ = refl
+    late (suc zero) _ = refl
+    late (suc (suc zero)) _ = refl
+    late (suc (suc (suc zero))) _ = refl
+    late (suc (suc (suc (suc n)))) far = absurd (omega far)
+
+-- `p` is the process at the start's first word, and `b` the one where the last function has returned. The thread has Linux's
+-- answer, and goes on behind the piece.
+pub record HasDone (image : Image) (readable writable : ℕ → Bool) (p b : One.Process) (result : ℤ) (d : One.Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) d
+  pub same : d ≡ running_with b d.registers d.bytes
+  -- SP itself, as a block gives it back.
+  pub stack : d.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub has_started : HasStarted p.registers result d.registers
+
+-- `HasReturned` speaks of the call, and this of the whole piece: Linux's arguments are back, and X0 has Linux's answer.
+record IsTaken (image : Image) (readable writable : ℕ → Bool) (p b : One.Process) (t : One.Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) t
+  pub same : t ≡ running_with b t.registers t.bytes
+  pub sp : t.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64
+  pub stack : t.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub word : t.registers.x 23 ≡ load 8 (p.registers.sp % 2 ^ 64 - 16) b.bytes
+  pub answer : value t.registers 0 ≡ negated (value b.registers 0)
+  pub flag : t.registers.z ≡ eqb (value t.registers 0) 0
+  pub back_rdi : value t.registers 7 ≡ rdi p.registers
+  pub back_r10 : value t.registers 10 ≡ r10 p.registers
+  pub back_rsi : value t.registers 6 ≡ rsi p.registers
+  pub back_rdx : value t.registers 2 ≡ rdx p.registers
+  pub has_rdi : value t.registers 19 ≡ rdi p.registers
+  pub plain_ones : (n : ℕ) → n < 16 → is_plain n ≡ true → value t.registers n ≡ value p.registers n
+
+-- ## The second call
+
+plain-differs : (n : ℕ) → n < 16 → is_plain n ≡ true → (eqb n 0 ≡ false) × (eqb n 11 ≡ false)
+plain-differs =
+    for-plain (λ n. (eqb n 0 ≡ false) × (eqb n 11 ≡ false))
+      (refl, refl) (refl, refl) (refl, refl) (refl, refl) (refl, refl) (refl, refl) (refl, refl) (refl, refl) (refl, refl)
+      (refl, refl)
+
+slot-19 : IsSlotLoad 19
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+slot-19 = refl
+
+-- `MOV X7, X23`
+abbrev hands : List Instr
+hands = [ Instr.logic Logic.orr 7 31 23 ]
+
+hand-means : Means [ 0xAA17_03E7 ] hands
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+hand-means = and_then refl refl (λ s. refl) (λ s. tt) no_more
+
+-- `MOV X7, X19` and `Mov Rax (Imm (pos 1))`
+abbrev answer_words : List ℕ
+answer_words = [ 0xAA13_03E7, 0xD280_0020, 0xF2A0_0000, 0xF2C0_0000, 0xF2E0_0000 ]
+
+abbrev answers_one : List Instr
+answers_one = [
+  Instr.logic Logic.orr 7 31 19, Instr.movz 0 1 0, Instr.movk 0 0 1, Instr.movk 0 0 2, Instr.movk 0 0 3
+]
+
+answer-means : Means answer_words answers_one
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+answer-means =
+    and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt) no_more))))
+
+-- `b` is the process where `pthread_create` has returned, and `c` the one at the call of `pthread_detach`.
+pub record HoldsHandle (p b c : One.Process) : Type 0 where
+  pub same : c ≡ running_with b c.registers c.bytes
+  pub is_at : c.registers.pc ≡ p.registers.pc + 144 + bare_size
+  pub sp : c.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64
+  -- What the call takes: the word that `pthread_create` stored.
+  pub handle : rdi c.registers ≡ load 8 (p.registers.sp % 2 ^ 64 - 16) b.bytes % 2 ^ 64
+  -- What the words behind it need.
+  pub has_rdi : value c.registers 19 ≡ rdi p.registers
+  pub back_r10 : value c.registers 10 ≡ r10 p.registers
+  pub back_rsi : value c.registers 6 ≡ rsi p.registers
+  pub back_rdx : value c.registers 2 ≡ rdx p.registers
+  pub plain_ones : (n : ℕ) → n < 16 → is_plain n ≡ true → value c.registers n ≡ value p.registers n
+
+-- The thread is at `pthread_detach`, or in it.
+pub record IsDetaching (image : Image) (at : Placement) (readable writable : ℕ → Bool) (p b : One.Process) (id : ThreadId)
+    (doing : Doing) (q : Process) : Type 0 where
+  pub at_call : One.Process
+  pub holds : HoldsHandle p b at_call
+  pub stands : StandsBare image at readable writable 19 Own.detach at_call
+  pub called : IsBareCall image readable writable Own.detach at_call id doing q
+  pub keeps : KeepsFour at_call.registers (registers_of q id)
+
+pub detaches-handle : {image : Image} {at : Placement} {readable writable : ℕ → Bool} {p b : One.Process} {id : ThreadId}
+    {doing : Doing} {q : Process} → IsDetaching image at readable writable p b id doing q
+    → argument q id 0 ≡ load 8 (p.registers.sp % 2 ^ 64 - 16) b.bytes % 2 ^ 64
+detaches-handle here = given-still here.called 0 omega ∙ here.holds.handle
+
+-- ## The ways
+
+mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {child done : Label} {p : One.Process} {to : ℕ}
+    (ordered : ORDERS_LOADS ≡ true) (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable))
+    (piece : AsksForThread child done at p.registers.pc to) (is_aligned : p.registers.pc % 4 ≡ 0) (low : to < 2 ^ 47)
+    (reads : HasDeepRoom readable p.registers.sp) (writes : HasDeepRoom writable p.registers.sp) where
+  laid : StartLayout image at child done p.registers.pc to
+  laid = start-layout {image = image} {at = at} has_code piece
+
+  barriers : 4 * length (in_order take_handle) ≡ 32
+  barriers = ap (λ orders. 4 * length (cond {A = List ℕ} orders (with_barriers take_handle) take_handle)) ordered
+
+  take-words : HasWords image (p.registers.pc + 64 + bare_size) take_words
+  take-words =
+      join-words
+        [ 0xF841_07F7, 0xD503_39BF, 0x9340_7C00, 0xCB00_03E0, 0xAA13_03E7, 0xAA14_03EA, 0xAA15_03E6, 0xAA16_03E2 ]
+        (omega only barriers)
+        (subst (HasWords image (p.registers.pc + 64 + bare_size))
+          (ap (λ orders. cond {A = List ℕ} orders (with_barriers take_handle) take_handle) ordered) laid.takes)
+        laid.compares
+
+  -- `a` is the process at the call of `pthread_create`, and `b` the one where that has returned.
+  mod _ {before_reads before_writes : ℕ → Bool} {child_at : ℕ} {a b : One.Process} (ready : IsReady child_at p a)
+      (stands : StandsBare image at before_reads before_writes 18 Own.spawn a)
+      (returned : HasReturned image readable writable a b) where
+    ends_there : stands.to ≡ p.registers.pc + 64 + bare_size
+    ends_there = stands.laid.ends ∙ omega only ready.is_at
+
+    -- Up to the branch, whatever the answer is.
+    taken-path : {r : Process} {id : ThreadId} → Follows readable b r id → doing_of r id ≡ Doing.running
+        → Path image readable writable id
+            (λ r. Ends readable id
+                (λ t. IsTaken image readable writable p b t × (t.registers.pc ≡ p.registers.pc + 116 + bare_size)) r
+              × IsSettled r id) r
+    taken-path follows running =
+        then-path
+          (bare-ends {room = writable} a b ordered stands (room-below reads ready.sp) (room-below writes ready.sp) returned
+            follows running)
+          λ r (past, settled).
+        let f = past.copy in
+        let it = past.there in
+        let sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64 - 16 = it.sp ∙ ready.sp in
+        let is_at : f.registers.pc ≡ p.registers.pc + 64 + bare_size = it.is_at ∙ ends_there in
+        let fits : p.registers.pc + 116 + bare_size < 2 ^ 47 = omega only (laid.ends, low, barriers) in
+        then-path
+          (words-path {given = nothing} true ordered reads-only (λ _ _. refl) it.agrees past.follows past.is_running settled
+            take-means (subst (λ x. HasWords image x take_words) (sym is_at) take-words) (omega only (is_at, is_aligned))
+            (omega only (is_at, fits))
+            (take-may (view f) {readable = readable} {writable = nothing} (omega only (sp, reads.is_deep, reads.is_aligned))
+              (omega only (sp, reads.is_low)) (λ k above below.
+                reads.each k (omega only (sp, reads.is_deep, above)) (omega only (sp, reads.is_deep, reads.is_low, below)))))
+          λ r (ends, settled).
+        let t = ends.copy in
+        let is = ends.there.is in
+        let place : f.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 16 = omega only (sp, reads.is_low) in
+        let same_word : load 8 (p.registers.sp % 2 ^ 64 - 16) f.bytes ≡ load 8 (p.registers.sp % 2 ^ 64 - 16) b.bytes =
+              load8-same (p.registers.sp % 2 ^ 64 - 16) f.bytes b.bytes λ k above below.
+                it.bytes k (omega only (reads.is_low, reads.is_deep, below))
+                  (inl (writes.each k (omega only above) (omega only (reads.is_deep, below))))
+                  (not-in-frame (b.registers.sp % 2 ^ 64) b.frame_room k (inr (omega only (returned.sp, ready.sp, above)))) in
+        let taken_there : IsTaken image readable writable p b t = record {
+              agrees = ends.there.agrees;
+              same = ends.there.same ∙ ap (λ (r : One.Process). running_with r t.registers t.bytes) it.same;
+              sp = ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) is
+                  ∙ ap (λ (n : ℕ). n % 2 ^ 64) (taken-sp (view f) (omega only (place, reads.is_low)))
+                  ∙ omega only (place, reads.is_deep, reads.is_low);
+              stack = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ taken-sp (view f) (omega only (place, reads.is_low))
+                  ∙ omega only (place, reads.is_deep);
+              word = ap (λ (c : Cpu Registers). c.registers.x 23) is ∙ taken-word (view f)
+                  ∙ ap (λ (x : ℕ). load 8 x f.bytes) place ∙ same_word;
+              answer = ap (λ (c : Cpu Registers). value c.registers 0) is ∙ taken-answer (view f)
+                  ∙ ap (λ (x : ℕ). negated (x % 2 ^ 64)) it.answer;
+              flag = ap (λ (c : Cpu Registers). c.registers.z) is ∙ taken-flag (view f)
+                  ∙ ap (λ (c : Cpu Registers). eqb (value c.registers 0) 0) (sym is);
+              back_rdi = ap (λ (c : Cpu Registers). value c.registers 7) is ∙ taken-rdi (view f) ∙ it.keeps.0 ∙ ready.has_rdi;
+              back_r10 = ap (λ (c : Cpu Registers). value c.registers 10) is ∙ taken-r10 (view f) ∙ it.keeps.1 ∙ ready.has_r10;
+              back_rsi = ap (λ (c : Cpu Registers). value c.registers 6) is ∙ taken-rsi (view f) ∙ it.keeps.2 ∙ ready.has_rsi;
+              back_rdx = ap (λ (c : Cpu Registers). value c.registers 2) is ∙ taken-rdx (view f) ∙ it.keeps.3 ∙ ready.has_rdx;
+              has_rdi = ap (λ (c : Cpu Registers). value c.registers 19) is ∙ it.keeps.0 ∙ ready.has_rdi;
+              plain_ones = λ n small ok.
+                  ap (λ (c : Cpu Registers). value c.registers n) is ∙ taken-plain (view f) n small ok
+                  ∙ it.registers n small (plain-differs n small ok).0 (plain-differs n small ok).1
+                  ∙ ready.plain_ones n small ok;
+            } in
+        Path.arrives
+          (record {
+             copy = t;
+             there = (taken_there,
+               ap (λ (c : Cpu Registers). c.registers.pc) is
+               ∙ all-pc take-means (p.registers.pc + 64 + bare_size) (view f) is_at (omega only fits) ∙ omega only);
+             follows = ends.follows;
+             is_running = ends.is_running;
+           },
+           settled)
+
+    -- **After a refusal,** the piece ends with the error that `pthread_create` returned.
+    pub refused-path : {error : ℕ} {r : Process} {id : ThreadId} → int_from b ≡ error → 0 < error → error < 4096
+        → Follows readable b r id → doing_of r id ≡ Doing.running
+        → Path image readable writable id
+            (λ r. Ends readable id (HasDone image readable writable p b (negsuc (error - 1))) r × IsSettled r id) r
+    refused-path {error} says some_error small follows running =
+        then-path (taken-path follows running)
+          λ r (ends, settled).
+        let t = ends.copy in
+        let (it, is_at) = ends.there in
+        let answer : value t.registers 0 ≡ 2 ^ 64 - error =
+              it.answer ∙ negated-is (value b.registers 0) error (omega only says) small ∙ omega only (some_error, small) in
+        let differs : t.registers.z ≡ false =
+              it.flag ∙ (eqb-eq-false_iff (value t.registers 0) 0).1 (omega only (answer, small)) in
+        let (runs, lands) =
+              branch-taken {image = image} {readable = readable} {writable = nothing} (view t) has_code reads_image laid.if_refused
+                (omega only) (omega only (laid.ends, low)) (image-in-memory it.agrees) (is_at ∙ omega only barriers) differs in
+        then-path
+          (runs-path {given = nothing} true ordered reads-only (λ _ _. refl) it.agrees ends.follows ends.is_running settled runs)
+          λ r (last, settled).
+        let d = last.copy in
+        let is = last.there.is in
+        let from_t : (n : ℕ) → value (jumped (branched (view t))).registers n ≡ value t.registers n
+              → value d.registers n ≡ value t.registers n =
+              λ n so. ap (λ (c : Cpu Registers). value c.registers n) is ∙ so in
+        Path.arrives
+          (record {
+             copy = d;
+             there = record {
+               agrees = last.there.agrees;
+               same = last.there.same ∙ ap (λ (r : One.Process). running_with r d.registers d.bytes) it.same;
+               stack = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ it.stack;
+               has_started = record {
+                 goes_on = ap (λ (c : Cpu Registers). c.registers.pc) is ∙ lands ∙ laid.is_done ∙ laid.ends;
+                 has_result =
+                     ap (from_bits i64) (from_t 0 refl ∙ answer)
+                     ∙ i64-high (2 ^ 64 - error) (omega only small) (omega only some_error)
+                     ∙ ap negsuc (omega only (some_error, small));
+                 keeps_others =
+                     all-kept p.registers d.registers
+                       (λ n few ok.
+                         from_t n
+                           (for-plain (λ n. value (jumped (branched (view t))).registers n ≡ value t.registers n)
+                             refl refl refl refl refl refl refl refl refl refl n few ok)
+                         ∙ it.plain_ones n few ok)
+                       (from_t 2 refl ∙ it.back_rdx) (from_t 6 refl ∙ it.back_rsi) (from_t 7 refl ∙ it.back_rdi)
+                       (from_t 10 refl ∙ it.back_r10);
+                 keeps_stack = ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) is ∙ it.sp;
+               };
+             };
+             follows = last.follows;
+             is_running = last.is_running;
+           },
+           settled)
+
+    -- **After a start,** the thread gets to `pthread_detach`, with the handle.
+    pub detach-path : {r : Process} {id : ThreadId} → int_from b ≡ 0 → Reaches image at b.bound 19 Own.detach
+        → Follows readable b r id → doing_of r id ≡ Doing.running
+        → Path image readable writable id (IsDetaching image at readable writable p b id Doing.running) r
+    detach-path says reaches follows running =
+        then-path (taken-path follows running)
+          λ r (ends, settled).
+        let t = ends.copy in
+        let (it, is_at) = ends.there in
+        let answer : value t.registers 0 ≡ 0 =
+              it.answer ∙ negated-is (value b.registers 0) 0 (omega only says) (omega only) in
+        let equal : t.registers.z ≡ true = it.flag ∙ ap (λ (x : ℕ). eqb x 0) answer in
+        let (runs, lands) =
+              branch-passed {image = image} {readable = readable} {writable = nothing} (view t) has_code laid.if_refused
+                (omega only) (omega only (laid.ends, low)) (is_at ∙ omega only barriers) equal in
+        then-path
+          (runs-path {given = nothing} true ordered reads-only (λ _ _. refl) it.agrees ends.follows ends.is_running settled runs)
+          λ r (over, settled).
+        let g = over.copy in
+        let is_at_g : g.registers.pc ≡ p.registers.pc + 140 + bare_size =
+              ap (λ (c : Cpu Registers). c.registers.pc) over.there.is ∙ lands ∙ omega only barriers in
+        then-path
+          (words-path {given = nothing} true ordered reads-only (λ _ _. refl) over.there.agrees over.follows over.is_running
+            settled hand-means
+            (subst (λ x. HasWords image x [ 0xAA17_03E7 ]) (omega only (is_at_g, barriers)) laid.names_handle)
+            (omega only (is_at_g, is_aligned)) (omega only (is_at_g, laid.ends, low, barriers)) (tt, tt))
+          λ r (last, settled).
+        let c = last.copy in
+        let whole : view c ≡ after_all hands (branched (view t)) = last.there.is ∙ ap (after_all hands) over.there.is in
+        let same : c ≡ running_with b c.registers c.bytes =
+              last.there.same
+              ∙ ap (λ (r : One.Process). running_with r c.registers c.bytes)
+                  (over.there.same ∙ ap (λ (r : One.Process). running_with r g.registers g.bytes) it.same) in
+        let is_at_c : c.registers.pc ≡ p.registers.pc + 144 + bare_size =
+              ap (λ (c : Cpu Registers). c.registers.pc) last.there.is
+              ∙ all-pc hand-means (p.registers.pc + 140 + bare_size) (view g) is_at_g (omega only (laid.ends, low, barriers))
+              ∙ omega only in
+        let sp : c.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 =
+              ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) whole ∙ it.sp in
+        let holds : HoldsHandle p b c = record {
+              same = same;
+              is_at = is_at_c;
+              sp = sp;
+              handle =
+                  ap (λ (c : Cpu Registers). rdi c.registers) whole
+                  ∙ ap (λ (n : ℕ). n % 2 ^ 64) (zero-bit_or (t.registers.x 23 % 2 ^ 64)) ∙ omega only
+                  ∙ ap (λ (n : ℕ). n % 2 ^ 64) it.word;
+              has_rdi = ap (λ (c : Cpu Registers). value c.registers 19) whole ∙ it.has_rdi;
+              back_r10 = ap (λ (c : Cpu Registers). value c.registers 10) whole ∙ it.back_r10;
+              back_rsi = ap (λ (c : Cpu Registers). value c.registers 6) whole ∙ it.back_rsi;
+              back_rdx = ap (λ (c : Cpu Registers). value c.registers 2) whole ∙ it.back_rdx;
+              plain_ones = λ n few ok.
+                  ap (λ (c : Cpu Registers). value c.registers n) whole
+                  ∙ for-plain (λ n. value (after_all hands (branched (view t))).registers n ≡ value t.registers n)
+                      refl refl refl refl refl refl refl refl refl refl n few ok
+                  ∙ it.plain_ones n few ok;
+            } in
+        let ends_at : ℕ = p.registers.pc + 112 + 2 * bare_size + 4 * length (in_order take_handle) in
+        let stands_there : StandsBare image at readable writable 19 Own.detach c = record {
+              agrees = last.there.agrees;
+              to = ends_at;
+              laid = subst (λ x. BlockLayout image at 19 [] Any x ends_at) (omega only (is_at_c, barriers)) laid.detaches;
+              decodes = slot-19;
+              is_aligned = omega only (is_at_c, is_aligned);
+              is_low = omega only (laid.ends, low);
+              reads = room-at reads sp;
+              writes = room-at writes sp;
+              reaches =
+                  subst (λ bound. Reaches image at bound 19 Own.detach) (sym (ap (λ (r : One.Process). r.bound) same)) reaches;
+            } in
+        then-path (bare-reaches at ordered has_code reads_image stands_there last.follows last.is_running)
+          λ r (called, keeps).
+        Path.arrives (record { at_call = c; holds = holds; stands = stands_there; called = called; keeps = keeps })
+
+  -- **From where `pthread_detach` has returned,** to the end of the piece. `c` is the process at its call.
+  pub started-path : {before_reads before_writes : ℕ → Bool} {b c e : One.Process} {r : Process} {id : ThreadId}
+      → HoldsHandle p b c
+      → StandsBare image at before_reads before_writes 19 Own.detach c
+      → HasReturned image readable writable c e
+      → Follows readable e r id
+      → doing_of r id ≡ Doing.running
+      → Path image readable writable id
+          (λ r. Ends readable id (HasDone image readable writable p e (pos 1)) r × IsSettled r id) r
+  started-path {c = c} {e = e} holds stands returned follows running =
+      then-path
+        (bare-ends {room = writable} c e ordered stands (room-at reads holds.sp) (room-at writes holds.sp) returned follows
+          running)
+        λ r (past, settled).
+      let f = past.copy in
+      let it = past.there in
+      let place : ℕ = p.registers.pc + 112 + 2 * bare_size + 4 * length (in_order take_handle) in
+      let is_at : f.registers.pc ≡ place = it.is_at ∙ stands.laid.ends ∙ omega only (holds.is_at, barriers) in
+      let words : HasWords image place answer_words =
+            join-words [ 0xAA13_03E7 ] {there = place + 4} (omega only)
+              laid.forgets_handle
+              (subst (λ x. HasWords image x [ 0xD280_0020, 0xF2A0_0000, 0xF2C0_0000, 0xF2E0_0000 ]) (omega only)
+                laid.has_started) in
+      then-path
+        (words-path {given = nothing} true ordered reads-only (λ _ _. refl) it.agrees past.follows past.is_running settled
+          answer-means (subst (λ x. HasWords image x answer_words) (sym is_at) words)
+          (omega only (is_at, is_aligned, barriers)) (omega only (is_at, laid.ends, low))
+          (tt, (tt, (tt, (tt, (tt, tt))))))
+        λ r (ends, settled).
+      let t = ends.copy in
+      let is_at_t : t.registers.pc ≡ place + 20 =
+            ap (λ (c : Cpu Registers). c.registers.pc) ends.there.is
+            ∙ all-pc answer-means place (view f) is_at (omega only (laid.ends, low)) in
+      let (distance, jump_is, jump_lands) = laid.goes_on in
+      let (jump_words, _, _, _) = is-words has_code jump_is in
+      let jump_at : ℕ = p.registers.pc + 132 + 2 * bare_size + 4 * length (in_order take_handle) in
+      let there : t.registers.pc ≡ jump_at = is_at_t ∙ omega only in
+      let fits : jump_at + 20 < 2 ^ 47 = omega only (laid.ends, low) in
+      then-path
+        (runs-path {given = nothing} true ordered reads-only (λ _ _. refl) ends.there.agrees ends.follows ends.is_running
+          settled
+          (jump-exact {image = image} {readable = readable} {writable = nothing} {Then = λ c. c ≡ jumped (view t)} distance
+            jump_at (view t) jump_words reads_image there (omega only (is_aligned, barriers)) fits refl))
+        λ r (last, settled).
+      let d = last.copy in
+      let whole : view d ≡ jumped (after_all answers_one (view f)) = last.there.is ∙ ap jumped ends.there.is in
+      let lands : d.registers.pc ≡ p.registers.pc + start_size =
+            ap (λ (c : Cpu Registers). c.registers.pc) last.there.is
+            ∙ jumped-pc {image = image} distance jump_at (view t) jump_words (image-in-memory ends.there.agrees) there fits
+            ∙ ap (λ (x : ℕ). displace x distance) (omega only) ∙ jump_lands ∙ laid.is_done ∙ laid.ends in
+      let from_f : (n : ℕ) → value (jumped (after_all answers_one (view f))).registers n ≡ value f.registers n
+            → value d.registers n ≡ value f.registers n =
+            λ n so. ap (λ (c : Cpu Registers). value c.registers n) whole ∙ so in
+      Path.arrives
+        (record {
+           copy = d;
+           there = record {
+             agrees = last.there.agrees;
+             same =
+                 last.there.same
+                 ∙ ap (λ (r : One.Process). running_with r d.registers d.bytes)
+                     (ends.there.same ∙ ap (λ (r : One.Process). running_with r t.registers t.bytes) it.same);
+             stack = ap (λ (c : Cpu Registers). c.registers.sp) whole ∙ it.sp ∙ holds.sp;
+             has_started = record {
+               goes_on = lands;
+               has_result = ap (λ (c : Cpu Registers). from_bits i64 (value c.registers 0)) whole ∙ i64-low 1 (omega only);
+               keeps_others =
+                   all-kept p.registers d.registers
+                     (λ n few ok.
+                       from_f n
+                         (for-plain (λ n. value (jumped (after_all answers_one (view f))).registers n ≡ value f.registers n)
+                           refl refl refl refl refl refl refl refl refl refl n few ok)
+                       ∙ it.registers n few (plain-differs n few ok).0 (plain-differs n few ok).1
+                       ∙ holds.plain_ones n few ok)
+                     (from_f 2 refl ∙ it.registers 2 (omega only) refl refl ∙ holds.back_rdx)
+                     (from_f 6 refl ∙ it.registers 6 (omega only) refl refl ∙ holds.back_rsi)
+                     (ap (λ (c : Cpu Registers). value c.registers 7) whole
+                       ∙ ap (λ (n : ℕ). n % 2 ^ 64) (zero-bit_or (f.registers.x 19 % 2 ^ 64)) ∙ omega only ∙ it.keeps.0
+                       ∙ holds.has_rdi)
+                     (from_f 10 refl ∙ it.registers 10 (omega only) refl refl ∙ holds.back_r10);
+               keeps_stack =
+                   ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) whole ∙ ap (λ (n : ℕ). n % 2 ^ 64) it.sp
+                   ∙ omega only holds.sp;
+             };
+           };
+           follows = last.follows;
+           is_running = last.is_running;
+         },
+         settled)

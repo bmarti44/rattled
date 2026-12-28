@@ -1,0 +1,97 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project, from roscopeco's port by way of `hosted`'s `Lemmas/Calling.antt`: the address is a label's,
+-- and goes into RDX.
+
+-- **`LoadAddress` of a label, in RDX.** The words load the distance, which lies behind them and never changes.
+
+from Arm64.Decode use Instr, Sum, decode
+from Arm64.Execute use access_of, load, signed, wrap
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsFixed, wanted
+from Rattle.arm64_theory.specs.Lemmas.Control use fixed_word, may_read_word, reads_word
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, word_at
+from Rattle.assembler.specs.Assembler use Label, Placement, RefersToLabel, label_address
+from Rattle.assembler.specs.Encoding use code_bytes, encode, words_of
+from Rattle.assembler.specs.Follows use Allows, HasCode, HasImage, ReadsImage, Runs
+from Rattle.assembler.specs.Instructions use Instruction, RelativeOp
+from Rattle.assembler.specs.Loaded use displace
+from Rattle.assembler.types use Rdx
+from Rattle.macos_hosted.specs.Lemmas.Calling use left, runs-word, sign-same, split
+from Rattle.macos_hosted.specs.Lemmas.Fragments use is-words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip
+use RattleFunction.Processor as Processor
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use range
+from std.Bool use Bool
+from std.Logic use inr
+from std.Option use some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub after_name : Cpu Registers → Cpu Registers
+after_name now =
+    left (Instr.branch 2) (left (Instr.sum Sum.add 2 16 17) (left (Instr.ldrsw_literal 17 3) (left (Instr.adr 16 20) now)))
+
+name-exact : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (distance pc : ℕ)
+    (now : Cpu Registers)
+    → HasWords image pc (words_of (Instruction.Relative (RelativeOp.LoadAddress Rdx) distance))
+    → ReadsImage image (plain readable writable)
+    → now.registers.pc ≡ pc → pc % 4 ≡ 0 → pc + 20 < 2 ^ 47
+    → Then (after_name now)
+    → Runs ordered_chip image (plain readable writable) Then now
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+name-exact {image} {readable} {writable} {Then} distance pc now words reads at aligned low done =
+    let w0 = split words in
+    let w1 = split w0.1 in
+    let w2 = split w1.1 in
+    let w3 = split w2.1 in
+    let w4 = split w3.1 in
+    let s1 = left (Instr.adr 16 20) now in
+    let s2 = left (Instr.ldrsw_literal 17 3) s1 in
+    let s3 = left (Instr.sum Sum.add 2 16 17) s2 in
+    let place : wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3)) ≡ pc + 16 = grind_qf only (at, low) in
+    let fine : Allows (plain readable writable) (wanted (access_of (Instr.ldrsw_literal 17 3) s1.registers)) =
+        subst⁻¹ (λ a. Allows (plain readable writable) (some (Processor.reads (range a 4)))) place
+          (may_read_word readable writable reads (omega low) (word_at (omega (at, low)) w4.0)) in
+    runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} now (Instr.adr 16 20) (word_at at w0.0)
+      (omega (at, aligned)) refl refl tt tt
+      (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s1 (Instr.ldrsw_literal 17 3)
+        (word_at (omega (at, low)) w1.0) (omega (at, aligned, low)) refl refl (fine, refl, tt)
+        (inr (inr (subst⁻¹ (λ a. IsFixed image (range a 4)) place (fixed_word (word_at {b = pc + 4 + 4 + 4 + 4} (omega only) w4.0)))))
+        (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s2 (Instr.sum Sum.add 2 16 17)
+          (word_at (omega (at, low)) w2.0) (omega (at, aligned, low)) refl refl tt tt
+          (runs-word {image = image} {readable = readable} {writable = writable} {Then = Then} s3 (Instr.branch 2)
+            (word_at (omega (at, low)) w3.0) (omega (at, aligned, low)) refl refl tt tt (Runs.arrives done))))
+
+-- What the words leave. No other register changes but X16, X17 and PC.
+pub record Names (image : Image) (readable writable : ℕ → Bool) (address to : ℕ) (now : Cpu Registers) : Type 0 where
+  pub runs : Runs ordered_chip image (plain readable writable) (λ c. c ≡ after_name now) now
+  pub names : (after_name now).registers.x 2 % 2 ^ 64 ≡ address
+  pub is_at : (after_name now).registers.pc ≡ to
+
+pub names-label : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {label : Label} {from to : ℕ}
+    (now : Cpu Registers)
+    → HasCode image at.image
+    → RefersToLabel (RelativeOp.LoadAddress Rdx) label at from to
+    → HasImage image now.bytes → ReadsImage image (plain readable writable)
+    → now.registers.pc ≡ from
+    → Names image readable writable (label_address at label) to now
+unfolding encode code_bytes Rattle.object.specs.Code.little_endian
+names-label {image} {readable} {writable} {at} {from = from} {to = to} now code (distance, is, lands) has reads pc =
+    let (words, ends_at, aligned, small) = is-words code is in
+    let low : from + 20 < 2 ^ 47 = omega small in
+    let w4 = split (split (split (split (split words).1).1).1).1 in
+    let place : wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3)) ≡ from + 16 = grind_qf only (pc, low) in
+    let word : load 4 (wrap (wrap (now.registers.pc + 4) + signed 21 (4 * 3))) now.bytes ≡ distance =
+        rw place (reads_word now.bytes has (word_at (omega (pc, low)) w4.0)) in
+    let base : wrap (now.registers.pc + signed 21 20) % 2 ^ 64 ≡ from + 20 = grind_qf only (pc, low) in
+    let end : to ≡ from + 20 = ends_at ∙ omega in
+    let named : (after_name now).registers.x 2 % 2 ^ 64 ≡ displace (from + 20) distance =
+        rw (base, word, sign-same distance) (omega only) in
+    record {
+      runs = name-exact {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_name now} distance
+          from now words reads pc aligned low refl;
+      names = named ∙ ap (λ x. displace x distance) (sym end) ∙ lands;
+      is_at = omega (pc, low) ∙ sym end;
+    }

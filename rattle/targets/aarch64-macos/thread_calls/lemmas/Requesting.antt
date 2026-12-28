@@ -1,0 +1,254 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A request to the world and its reply,** as steps of the thread that asks. This is the same for a row's function and for a
+-- report.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from Arm64Threads.Order use each_byte
+from Arm64Threads.Process use Fate, Mover
+from MacosProcess.Calls use Answers, Reading
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, CanLend, MayReply, Own, call_for, is_described, report_reading, report_row
+from MacosThreads.Process use
+    AreApart, Asks, Doing, IsWritten, Next, Process, Step, Thread, argument, asks_world, doing_of, frame_of, is_active,
+    is_report, lent_to_read, registers_of, resumed, sleeps, view, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.macos_hosted.specs.Lemmas.Steps use answered, own_of, system_of
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use asleep-isn't, is_running
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own, seen-behind
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use IsSettled
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows
+from RattleDenotation.Platform use Event, Exchange
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## At a function's first instruction
+
+-- What the thread can do there: ask, or begin one of the runtime's own functions.
+pub data Begins (q : Process) (id : ThreadId) (callee : Callee) : Process → Type 0 where
+  asks : (symbol : String) (row : Row) (reading : Reading)
+      → callee ≡ Callee.system symbol
+      → call_for symbol (registers_of q id) (seen_by q.memory id) ≡ some (row, reading)
+      → Begins q id callee (asks_world q id row reading)
+  reports : (reading : Reading)
+      → callee ≡ Callee.own Own.write
+      → report_reading (registers_of q id) (seen_by q.memory id) ≡ some reading
+      → Begins q id callee (asks_world q id report_row reading)
+  enters : (which : Own)
+      → callee ≡ Callee.own which
+      → is_report which ≡ false
+      → Begins q id callee (with_doing q id (Doing.serving which))
+
+mod _ {q : Process} {id : ThreadId} {callee : Callee} (asks : Asks q id callee) (running : doing_of q id ≡ Doing.running) where
+  not-free : {A : Type 0} → q.bound (registers_of q id).pc ≡ none → A
+  not-free free = absurd (none-ne-some _ (sym free ∙ asks.is_there))
+
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_running doing ≡ false → A
+  elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap is_running (sym is ∙ running)))
+
+  same-callee : {other : Callee} → q.bound (registers_of q id).pc ≡ some other → callee ≡ other
+  same-callee there = some-injective _ _ (sym asks.is_there ∙ there)
+
+  begins-next : {r : Process} → Next q id r → Begins q id callee r
+  begins-next (Next.asks symbol row reading _ there found _ _) =
+      Begins.asks symbol row reading (same-callee there.is_there) found
+  begins-next (Next.reports reading _ there _ reads _ _) = Begins.reports reading (same-callee there.is_there) reads
+  begins-next (Next.enters which _ there is_silent _) = Begins.enters which (same-callee there.is_there) is_silent
+  begins-next (Next.runs _ _ can _) = not-free can.is_there.0
+  begins-next (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = not-free can.is_there.0
+  begins-next (Next.has_loaded _ _ _ _ _ can _ _) = not-free can.is_there.0
+  begins-next (Next.panics _ _ there) = not-free there.0
+  begins-next (Next.overflows _ _ there) = not-free there.0
+  begins-next (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  begins-next (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  begins-next (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  begins-next (Next.start_returns _ _ is _ _) = elsewhere is refl
+  begins-next (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  begins-next (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  begins-next (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  begins-next (Next.falls_asleep _ waits _ _) = elsewhere waits.is_there refl
+  begins-next (Next.returns_from_wait _ _ waits _) = elsewhere waits.is_there refl
+  begins-next (Next.stops_sleeping _ asleep _) =
+      elsewhere {doing = doing_of q id} refl (asleep-isn't (doing_of q id) asleep)
+  begins-next (Next.wakes _ _ _ wakes _ _) = elsewhere wakes.0 refl
+
+  -- If it can do something there, that is all.
+  begins-step : {able r : Process} → Next q id able → Step q (Mover.by_thread id) r → Begins q id callee r
+  begins-step _ (Step.moves _ _ next) = begins-next next
+  begins-step can (Step.is_lost _ _ _ no_next _) = absurd (no_next _ can)
+  begins-step _ (Step.races _ _ is _ _) = elsewhere is refl
+  begins-step _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+
+-- ## The request
+
+mod _ {q : Process} {id : ThreadId} (running : doing_of q id ≡ Doing.running) (reading : Reading)
+    (lends : CanLend (view q id) reading) (apart : AreApart q id reading.reads (frame_of q id ∷ reading.fills)) where
+  -- **At a row's function the next step asks the world,** with the row and the reading that the model finds there and then.
+  pub asks-by-row : (symbol : String) (row : Row)
+      → Asks q id (Callee.system symbol)
+      → call_for symbol (registers_of q id) (seen_by q.memory id) ≡ some (row, reading)
+      → Next q id (asks_world q id row reading)
+        × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ asks_world q id row reading)
+  asks-by-row symbol row wants found =
+      let can : Next q id (asks_world q id row reading) = Next.asks symbol row reading running wants found lends apart in
+      (can, λ r step. only (begins-step wants running can step))
+    where
+      only : {r : Process} → Begins q id (Callee.system symbol) r → r ≡ asks_world q id row reading
+      only (Begins.asks other row' reading' same found') =
+          let named : symbol ≡ other = some-injective _ _ (ap (λ (callee : Callee). system_of (some callee)) same) in
+          let pair : (row, reading) ≡ (row', reading') =
+                some-injective _ _
+                  (sym found ∙ ap (λ name. call_for name (registers_of q id) (seen_by q.memory id)) named ∙ found') in
+          ap (λ (it : Row × Reading). asks_world q id it.0 it.1) (sym pair)
+      only (Begins.reports _ same _) = absurd (none-ne-some _ (ap own_of same))
+      only (Begins.enters _ same _) = absurd (none-ne-some _ (ap own_of same))
+
+  -- And at `write` of a panic's message.
+  pub asks-by-report :
+      Asks q id (Callee.own Own.write)
+      → argument q id 0 % 2 ^ 32 ≡ 2
+      → report_reading (registers_of q id) (seen_by q.memory id) ≡ some reading
+      → Next q id (asks_world q id report_row reading)
+        × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ asks_world q id report_row reading)
+  asks-by-report wants to_errors reads =
+      let can : Next q id (asks_world q id report_row reading) = Next.reports reading running wants to_errors reads lends apart in
+      (can, λ r step. only (begins-step wants running can step))
+    where
+      only : {r : Process} → Begins q id (Callee.own Own.write) r → r ≡ asks_world q id report_row reading
+      only (Begins.asks _ _ _ same _) = absurd (none-ne-some _ (sym (ap own_of same)))
+      only (Begins.reports reading' _ reads') =
+          ap (λ (it : Reading). asks_world q id report_row it) (some-injective _ _ (sym reads' ∙ reads))
+      only (Begins.enters which same is_silent) =
+          absurd (false≢true (sym is_silent ∙ ap is_report (some-injective _ _ (sym (ap own_of same)))))
+
+-- Of the thread itself only what it does has changed.
+mod _ {q : Process} {id : ThreadId} (row : Row) (reading : Reading) where
+  its : (asks_world q id row reading).threads id ≡ record (q.threads id) { doing = Doing.calling row reading }
+  its = its-own q.threads id (record (q.threads id) { doing = Doing.calling row reading })
+
+  pub asked-doing : doing_of (asks_world q id row reading) id ≡ Doing.calling row reading
+  asked-doing = ap (λ (thread : Thread). thread.doing) its
+
+  pub asked-follows : {readable : ℕ → Bool} {p : One.Process} → Follows readable p q id
+      → Follows readable p (asks_world q id row reading) id
+  asked-follows follows = record {
+    registers = ap (λ (thread : Thread). thread.registers) its ∙ follows.registers;
+    shows = follows.shows;
+    are_bytes = follows.are_bytes;
+    errno_at = ap (λ (thread : Thread). thread.errno_at) its ∙ follows.errno_at;
+    frame_room = follows.frame_room;
+    bound = follows.bound;
+    is_alive = follows.is_alive;
+  }
+
+  pub asked-settled : IsSettled q id → IsSettled (asks_world q id row reading) id
+  asked-settled settled = record {
+    landed = settled.landed;
+    quiet = ap (λ (thread : Thread). thread.kernel_read) its ∙ settled.quiet;
+  }
+
+-- ## The reply
+
+-- All that the rule says of it.
+pub record HasReplied (q : Process) (id : ThreadId) (row : Row) (reading : Reading) (r : Process) : Type 0 where
+  pub goes_on : q.fate ≡ Fate.goes_on
+  pub reply : Exchange
+  pub registers : Registers
+  pub bytes : Bytes
+  pub writes : List (ℕ × ℕ)
+  pub may : MayReply row q.trace reply
+  pub answers : Answers row reading reply (is_described (view q id)) (q.threads id).errno_at q.frame_room (registers_of q id)
+      (seen_by q.memory id) registers bytes
+  pub is_written : IsWritten q id bytes writes
+  pub is : r ≡ record (resumed q id registers writes) { trace = q.trace ++ [ Event.replied id reply ] }
+
+abbrev is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+abbrev asked_of : (otherwise : Row × Reading) → Doing → Row × Reading
+asked_of _ (Doing.calling row reading) = (row, reading)
+asked_of otherwise _ = otherwise
+
+-- **While the thread waits for the world, its only step is the reply.**
+mod _ {q : Process} {id : ThreadId} {row : Row} {reading : Reading} (calling : doing_of q id ≡ Doing.calling row reading) where
+  not-calling : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_calling doing ≡ false → A
+  not-calling is isn't = absurd (false≢true (sym isn't ∙ ap is_calling (sym is ∙ calling)))
+
+  waits-next : {r : Process} {A : Type 0} → Next q id r → A
+  waits-next (Next.runs _ is _ _) = not-calling is refl
+  waits-next (Next.loads_byte _ _ _ _ _ is _ _ _ _ _) = elim is [
+    | inl loading ↦ not-calling loading refl
+    | inr begins ↦ not-calling begins.0 refl
+  ]
+  waits-next (Next.has_loaded _ _ _ _ is _ _ _) = not-calling is refl
+  waits-next (Next.panics is _ _) = not-calling is refl
+  waits-next (Next.overflows is _ _) = not-calling is refl
+  waits-next (Next.asks _ _ _ is _ _ _ _) = not-calling is refl
+  waits-next (Next.reports _ is _ _ _ _ _) = not-calling is refl
+  waits-next (Next.enters _ is _ _ _) = not-calling is refl
+  waits-next (Next.serves _ _ is _ _ _ _) = not-calling is refl
+  waits-next (Next.refuses_unmap _ _ is _ _ _ _ _ _) = not-calling is refl
+  waits-next (Next.starts_thread _ _ _ _ _ _ is _ _) = not-calling is refl
+  waits-next (Next.start_returns _ _ is _ _) = not-calling is refl
+  waits-next (Next.refuses_thread _ _ _ is _ _ _ _ _) = not-calling is refl
+  waits-next (Next.detaches _ _ is _ _ _) = not-calling is refl
+  waits-next (Next.ends _ is _ _ _ _ _) = not-calling is refl
+  waits-next (Next.falls_asleep _ waits _ _) = not-calling waits.is_there refl
+  waits-next (Next.returns_from_wait _ _ waits _) = not-calling waits.is_there refl
+  waits-next (Next.stops_sleeping _ asleep _) = absurd (false≢true (ap sleeps (sym calling) ∙ asleep))
+  waits-next (Next.wakes _ _ _ wakes _ _) = not-calling wakes.0 refl
+
+  pub has-replied : {r : Process} → Step q (Mover.by_thread id) r → HasReplied q id row reading r
+  has-replied (Step.moves _ _ next) = waits-next next
+  has-replied (Step.is_lost _ _ active _ _) = absurd (false≢true (ap is_active (sym calling) ∙ active))
+  has-replied (Step.races _ _ is _ _) = not-calling is refl
+  has-replied {r} (Step.replies _ row' reading' reply registers bytes writes goes_on is may answers is_written) =
+      let same : (row', reading') ≡ (row, reading) = ap (asked_of (row, reading)) (sym is ∙ calling) in
+      subst (λ (it : Row × Reading). HasReplied q id it.0 it.1 r) same (record {
+        goes_on = goes_on;
+        reply = reply;
+        registers = registers;
+        bytes = bytes;
+        writes = writes;
+        may = may;
+        answers = answers;
+        is_written = is_written;
+        is = refl;
+      })
+
+-- **Then the thread stands beside the process that its function would leave with one thread.**
+pub replied-follows : {readable : ℕ → Bool} {q r : Process} {id : ThreadId} {row : Row} {reading : Reading}
+    (heard : HasReplied q id row reading r)
+    → q.killed ≡ false
+    → Follows readable (answered (view q id) row reading heard.reply heard.registers heard.bytes) r id
+      × (doing_of r id ≡ Doing.running)
+replied-follows {readable} {q} {id = id} {row} {reading} heard is_alive =
+    let own = its-own q.threads id (record (q.threads id) {
+          registers = heard.registers;
+          doing = Doing.running;
+          kernel_read = lent_to_read q id;
+        }) in
+    subst⁻¹
+      (λ (r : Process).
+        Follows readable (answered (view q id) row reading heard.reply heard.registers heard.bytes) r id
+        × (doing_of r id ≡ Doing.running))
+      heard.is
+      (record {
+        registers = ap (λ (it : Thread). it.registers) own;
+        shows = λ a _. seen-behind q.memory id (each_byte heard.writes) a ∙ heard.is_written.end_as a;
+        are_bytes = heard.answers.are_bytes;
+        errno_at = ap (λ (it : Thread). it.errno_at) own;
+        frame_room = refl;
+        bound = refl;
+        is_alive = is_alive;
+      }, ap (λ (it : Thread). it.doing) own)

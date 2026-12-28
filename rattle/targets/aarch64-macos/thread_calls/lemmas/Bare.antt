@@ -1,0 +1,271 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call without words of its own, whose answer nobody reads.** The start of a thread has two of these and its end has one.
+-- They are no `Block`, since threads' machine knows them only as parts of a larger piece.
+--
+-- Such a call has a wait's words but for its slot. So `IsCalled` speaks of it too, with `Block.wait` and another function.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from Arm64Threads.Process use Mover
+from MacosProcess.Calls use in_frame
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, running_with
+from MacosThreads.Process use
+    AreApart, Doing, Next, Process, Step, doing_of, fills_for, is_report, reads_for, registers_of, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Kernel use answer_size, call_size, own_words, restore_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, IsSlotLoad, after_restore, after_save, all-pc, no_more, restore-keeps, restore-means, restore-runs,
+    restored-0, restored-bytes, restored-sp, return_size, slot_words, wait-words
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, stays-described
+from Rattle.macos_hosted.specs.Lemmas.Reply use not-in-frame
+from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith, asked-called, asked-loads, moved, moves-give
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, agrees-anywhere, view
+from Rattle.macos_hosted.specs.Lemmas.Table use after-call
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing, reads-only, tree-in-order, weaken-tree
+from Rattle.macos_hosted.specs.Services use Block, value
+from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, reaches-function, then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use goes-in
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, at-function
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsLeftAlone, Path
+from Rattle.runtime.specs.Kernel use with_barriers
+from Rattle.runtime.types use Any, kernel-Answer as Answer
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleMemory.Memory use ThreadId
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no-words : ORDERS_LOADS ≡ true → length (own_words Block.wait) ≡ 0
+no-words ordered = ap (λ orders. length (cond {A = List ℕ} orders (with_barriers []) [])) ordered
+
+-- What it needs of the process at its first word. `slot` is the table's slot for `own`. The way to the function doesn't depend
+-- on what the words behind it do with the answer.
+pub record StandsFor (answer : Answer) (image : Image) (at : Placement) (readable writable : ℕ → Bool) (slot : ℕ) (own : Own)
+    (p : One.Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) p
+  pub to : ℕ
+  pub laid : BlockLayout image at slot [] answer p.registers.pc to
+  pub decodes : IsSlotLoad slot
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  pub is_low : to < 2 ^ 47
+  pub reads : HasBytes readable p.registers.sp
+  pub writes : HasBytes writable p.registers.sp
+  pub reaches : Reaches image at p.bound slot own
+
+abbrev pub StandsBare : Image → Placement → (readable writable : ℕ → Bool) → (slot : ℕ) → Own → One.Process → Type 0
+StandsBare image at readable writable slot own p = StandsFor Any image at readable writable slot own p
+
+abbrev pub IsBareCall : Image → (readable writable : ℕ → Bool) → Own → One.Process → ThreadId → Doing → Process → Type 0
+IsBareCall image readable writable own p id doing q = IsCalled image readable writable Block.wait own p id doing q
+
+-- X19 to X22, where the start of a thread has what its later words need. C's functions keep them.
+abbrev pub KeepsFour : (before after : Registers) → Type 0
+KeepsFour before after =
+    (value after 19 ≡ value before 19) × (value after 20 ≡ value before 20) × (value after 21 ≡ value before 21)
+    × (value after 22 ≡ value before 22)
+
+pub four-then : {a b c : Registers} → KeepsFour a b → KeepsFour b c → KeepsFour a c
+four-then one two = (two.0 ∙ one.0, two.1 ∙ one.1, two.2 ∙ one.2, two.3 ∙ one.3)
+
+-- The function finds these six registers, and they aren't changed on the way.
+abbrev pub ArrivedBare : Image → (readable writable : ℕ → Bool) → Own → (p c : One.Process) → Type 0
+ArrivedBare image readable writable own p c =
+    ArrivedWith image readable writable 0 (λ n. moved p.registers n) p.registers.pc (Callee.own own) p c
+
+pub bare-arrived : {image : Image} {readable writable : ℕ → Bool} {own : Own} {p c : One.Process}
+    → ORDERS_LOADS ≡ true
+    → ArrivedWith image readable writable (length (own_words Block.wait)) (λ n. moved p.registers n) p.registers.pc
+        (Callee.own own) p c
+    → ArrivedBare image readable writable own p c
+bare-arrived {image} {readable} {writable} {own} {p} {c} ordered =
+    subst (λ count. ArrivedWith image readable writable count (λ n. moved p.registers n) p.registers.pc (Callee.own own) p c)
+      (no-words ordered)
+
+-- ## Up to the function, and into it
+
+pub bare-reaches : {answer : Answer} {image : Image} {readable writable : ℕ → Bool} (at : Placement) {slot : ℕ} {own : Own}
+    {p : One.Process} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → StandsFor answer image at readable writable slot own p
+    → Follows readable p q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable writable id
+        (λ r. IsBareCall image readable writable own p id Doing.running r × KeepsFour p.registers (registers_of r id)) q
+bare-reaches {answer} {image} {readable} {writable} at {slot} {own} {p} ordered has_code reads_image stands follows running =
+    let low : p.registers.pc + 108 + call_size + restore_size < 2 ^ 47 = omega only (stands.laid.ends, stands.is_low) in
+    then-path
+      (reaches-function {writable = writable} ordered stands.reaches.is_bound (wait-words slot stands.laid.calling)
+        (asked-loads {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} {at = at} {changes = []}
+          {changing = []} slot answer stands.reaches.function p stands.agrees has_code reads_image stands.laid
+          stands.decodes refl stands.is_aligned low stands.writes no_more omega tt stands.reaches.holds (λ _ _. tt))
+        follows running)
+      λ r there.
+      let same = there.follows.registers in
+      let saved = there.before.saved in
+      Path.arrives (record {
+        copy = at_function there.copy;
+        arrived =
+            subst
+              (λ count. ArrivedWith image readable writable count (λ n. moved p.registers n) p.registers.pc (Callee.own own) p
+                (at_function there.copy))
+              (sym (no-words ordered))
+              (asked-called {changes = []} {changing = []} low omega stands.writes (refl, refl) (moves-give (view p))
+                stands.reaches.is_bound (agrees-anywhere there.agrees (at_function there.copy).registers)
+                (after-call there.before (at-function ordered there.copy) refl));
+        follows = there.follows;
+        is_doing = there.is_running;
+        settled = there.settled;
+      },
+      (ap (λ (s : Registers). value s 19) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 19 omega),
+       ap (λ (s : Registers). value s 20) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 20 omega),
+       ap (λ (s : Registers). value s 21) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 21 omega),
+       ap (λ (s : Registers). value s 22) same ∙ ap (λ (x : ℕ). x % 2 ^ 64) (saved 22 omega)))
+
+pub bare-enters : {answer : Answer} {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot : ℕ} {own : Own}
+    {p : One.Process} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → StandsFor answer image at readable writable slot own p
+    → IsBareCall image readable writable own p id Doing.running q
+    → IsLeftAlone image readable writable q id
+    → is_report own ≡ false
+    → AreApart q id (reads_for own q id) (fills_for own q id)
+    → ((after : Process) × Next q id after)
+      × ((r : Process) → Step q (Mover.by_thread id) r
+          → (r ≡ with_doing q id (Doing.serving own))
+            × IsBareCall image readable writable own p id (Doing.serving own) r)
+bare-enters {image} {slot = slot} {p = p} ordered stands here alone =
+    let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+    let whole : call_size ≡ 16 = ap (λ orders. cond orders 16 8) ordered in
+    let none : length (own_words Block.wait) ≡ 0 = no-words ordered in
+    goes-in slot ordered
+      (subst (λ count. HasWords image (p.registers.pc + 108 + 4 * count) (slot_words slot)) (sym none) stands.laid.calling)
+      (omega (stands.laid.ends, stands.is_low, size, whole, none)) stands.is_aligned stands.reads stands.writes here alone
+
+-- ## Back from it
+
+-- `p` is the process at the call's first word, and `a` the one where the function has returned. It has kept the registers that
+-- C's functions keep, and nobody has changed what the call saved.
+pub record HasReturned (image : Image) (readable writable : ℕ → Bool) (p a : One.Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) a
+  pub is_at : a.registers.pc ≡ p.registers.pc + 108 + return_size
+  pub sp : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128
+  pub keeps : KeepsFour p.registers a.registers
+  pub bytes : (k : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ k → k < p.registers.sp % 2 ^ 64
+      → a.bytes k ≡ (after_save (view p)).bytes k
+
+pub has-returned : {image : Image} {before_reads before_writes readable writable : ℕ → Bool} {gone : ℕ → Bool}
+    {expected : Bytes} {own : Own} {p c a : One.Process}
+    → ArrivedBare image before_reads before_writes own p c
+    → KeepsFour p.registers c.registers
+    → Came image gone (plain readable writable) c expected a
+    → HasBytes writable p.registers.sp
+    → ((k : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ k → k < p.registers.sp % 2 ^ 64
+        → expected k ≡ (after_save (view p)).bytes k)
+    → HasReturned image readable writable p a
+has-returned {p = p} {c = c} arrived kept came writes saved = record {
+  agrees = came.agrees;
+  is_at = came.keeps.returns_to ∙ arrived.back ∙ omega only;
+  sp = came.keeps.stack ∙ arrived.sp;
+  keeps = (came.keeps.saved 19 refl ∙ kept.0, came.keeps.saved 20 refl ∙ kept.1, came.keeps.saved 21 refl ∙ kept.2,
+    came.keeps.saved 22 refl ∙ kept.3);
+  bytes = λ k above below.
+      came.memory k (omega only (below, writes.is_low)) (inl (writes.each k above below))
+        (not-in-frame (c.registers.sp % 2 ^ 64) c.frame_room k (inr (omega only (arrived.sp, above))))
+      ∙ saved k above below;
+}
+
+-- And `f` is behind the call. X0 is as the function left it, since these calls' own words don't look at it.
+pub record IsPast (image : Image) (readable writable : ℕ → Bool) (p a : One.Process) (to : ℕ) (f : One.Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) f
+  pub same : f ≡ running_with a f.registers f.bytes
+  pub is_at : f.registers.pc ≡ to
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub answer : f.registers.x 0 ≡ a.registers.x 0
+  pub registers : (n : ℕ) → n < 16 → eqb n 0 ≡ false → eqb n 11 ≡ false → value f.registers n ≡ value p.registers n
+  pub keeps : KeepsFour p.registers f.registers
+  pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) a.errno_at c
+      → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
+      → f.bytes c ≡ a.bytes c
+
+pub bare-ends : {image : Image} {at : Placement} {before_reads before_writes readable writable room : ℕ → Bool} {slot : ℕ}
+    {own : Own} (p a : One.Process) {r : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → (stands : StandsBare image at before_reads before_writes slot own p)
+    → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
+    → HasReturned image readable writable p a
+    → Follows readable a r id
+    → doing_of r id ≡ Doing.running
+    → Path image readable room id
+        (λ r. Ends readable id (IsPast image readable writable p a stands.to) r × IsSettled r id) r
+bare-ends {image} {at} {readable = readable} {writable = writable} {slot = slot} p a ordered stands reads writes returned
+    follows running =
+    let laid = stands.laid in
+    let low = stands.is_low in
+    let start : ℕ = p.registers.pc + 108 + call_size + 4 * length {A = ℕ} [] + answer_size (some Any) in
+    let ends : stands.to ≡ start + restore_size = omega only laid.ends in
+    goes-behind {Along = λ _. Unit} ordered
+      (record {
+        agrees = returned.agrees;
+        along = λ _ _. tt;
+        back = p.registers.pc + 108 + 4 * length {A = ℕ} [] + return_size;
+        is_at = returned.is_at ∙ omega only;
+        is_aligned = omega only stands.is_aligned;
+        is_low = omega only (ends, low);
+        waits = wait-words slot laid.calling;
+        goes_on = λ e agrees_e over.
+            let sp : e.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128 = over.kept.stack ∙ returned.sp in
+            let saved : (k : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ k → k < p.registers.sp % 2 ^ 64
+                  → e.bytes k ≡ (after_save (view p)).bytes k = λ k above below.
+                  over.kept.memory k
+                    (stays-described {errno_at = a.errno_at} k returned.agrees (omega only (below, writes.is_low))
+                      (inl (writes.each k above below)))
+                    (not-in-frame (a.registers.sp % 2 ^ 64) a.frame_room k (inr (omega only (returned.sp, above))))
+                  ∙ returned.bytes k above below in
+            weaken-tree
+              (λ f (agrees_f, is, same_f). record {
+                agrees = agrees_f;
+                same = same_f ∙ ap (λ (r : One.Process). running_with r f.registers f.bytes) over.kept.same;
+                is_at = ap (λ (c : Cpu Registers). c.registers.pc) is
+                    ∙ all-pc restore-means start (view e) (over.is_at ∙ omega only) (omega only (ends, low)) ∙ sym ends;
+                sp = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ restored-sp (view e)
+                    ∙ omega only (sp, reads.is_deep, reads.is_low);
+                answer = ap (λ (c : Cpu Registers). c.registers.x 0) is ∙ restored-0 (view e) ∙ ap (λ x. x 0) over.x;
+                registers = λ n small not0 not11.
+                    ap (λ (c : Cpu Registers). value c.registers n) is
+                    ∙ restore-keeps (view p) (view e) reads.is_deep reads.is_low sp saved n small not0 not11;
+                keeps =
+                    (ap (λ (c : Cpu Registers). value c.registers 19) is ∙ ap (λ x. x 19 % 2 ^ 64) over.x ∙ returned.keeps.0,
+                     ap (λ (c : Cpu Registers). value c.registers 20) is ∙ ap (λ x. x 20 % 2 ^ 64) over.x ∙ returned.keeps.1,
+                     ap (λ (c : Cpu Registers). value c.registers 21) is ∙ ap (λ x. x 21 % 2 ^ 64) over.x ∙ returned.keeps.2,
+                     ap (λ (c : Cpu Registers). value c.registers 22) is ∙ ap (λ x. x 22 % 2 ^ 64) over.x ∙ returned.keeps.3);
+                bytes = λ k small stays outside.
+                    ap (λ (c : Cpu Registers). c.bytes k) is ∙ ap (λ (b : Bytes). b k) (restored-bytes (view e))
+                    ∙ over.kept.memory k (stays-described k returned.agrees small stays) outside;
+              })
+              (tree-in-order reads-only (view e)
+                (restore-runs {image = image} {readable = readable} {writable = nothing} {Then = λ c. c ≡ after_restore (view e)}
+                  start (view e) laid.restoring (over.is_at ∙ omega only) (omega only stands.is_aligned) (omega only (ends, low))
+                  (omega only (sp, reads.is_deep, reads.is_aligned)) (omega only (sp, reads.is_deep, reads.is_low))
+                  (λ k above below.
+                    reads.each k (omega only (sp, above)) (omega only (sp, reads.is_deep, below)))
+                  refl)
+                e refl agrees_e (λ _ _. tt));
+      })
+      follows running
