@@ -1,0 +1,335 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From a process's first instruction to where threads' machine starts, for a process that may start threads.** `hosted` says
+-- it of one thread's process (`copies-inputs`), and `as-one` carries that over. Then comes the barrier, behind which the first
+-- thread is at rest. Or the arguments leave no room, and it is about to say so.
+
+from Arm64.Decode use Instr, decode
+from Arm64Threads.Proofs.Early macos lawful use Early, IsEarly, then-early
+from MacosProcess.Loading use Launch, first_stack_room
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, page_bytes
+from MacosThreads.Process use Doing, Process, Thread, doing_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use IsNext
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next
+from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, split
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, words-low
+from Rattle.macos_hosted.specs.Lemmas.Fragments use words-words
+from Rattle.macos_hosted.specs.Lemmas.Landing use HasLanded, lands, lands-words
+from Rattle.macos_hosted.specs.Lemmas.Start use Opens, none-if, start_readable, start_writable
+from Rattle.macos_hosted.specs.Lemmas.Starting use HasStarted, IsTooLong, behind-barrier, copies-inputs, up-to-barrier
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, agrees-anywhere, fetches
+from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
+from Rattle.macos_hosted.specs.Start use stack_start
+from Rattle.macos_threads.specs.Lemmas.Alone use IsByItself
+from Rattle.macos_threads.specs.Lemmas.AsOne use as-one, ends-running
+from Rattle.macos_threads.specs.Lemmas.FirstBarrier use HasPassed, at-instruction, at-rest, first-barrier
+from Rattle.macos_threads.specs.Lemmas.FirstSteps use
+    IsAtInstr, IsFirst, IsForStart, IsStarting, NeverEnds, alive, by-itself, for_start, is-early, narrowed, one_of
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Started use IsAtRest, IsLone
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from Rattle.runtime.specs.Kernel use KeepsFirstStack, Words, until_landed
+from Rattle.runtime.specs.Launch use FindsTop
+from RattleFunction.Processor use Image, Rights, plain
+from RattleLanguage.Bytes use in_range
+from RattleThreads.Buffers use seen_by
+from native.List use length
+from std.Bool use cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## With only the functions that a start calls
+
+bound-before : (bound : Option Callee) {callee : Callee} → for_start bound ≡ some callee
+    → (other : Callee) × (bound ≡ some other)
+bound-before none never = absurd (none-ne-some _ never)
+bound-before (some other) _ = (other, refl)
+
+pub narrows : {launch : Launch} {v : One.Process} → Opens launch v → Opens launch (narrowed v)
+narrows {v = v} opens = record {
+  is_running = opens.is_running;
+  holds_bytes = opens.holds_bytes;
+  bound_system = λ address _ is.
+      let (other, bound) = bound-before (v.bound address) is in
+      opens.bound_system address other bound;
+  system_apart = opens.system_apart;
+  errno_apart = opens.errno_apart;
+  errno_word = opens.errno_word;
+  self_word = opens.self_word;
+  stack_aligned = opens.stack_aligned;
+  dyld_stack = opens.dyld_stack;
+  stack_deep = opens.stack_deep;
+  stack_writable = opens.stack_writable;
+  stack_readable = opens.stack_readable;
+  arguments = opens.arguments;
+  environment = opens.environment;
+  strings_fit = opens.strings_fit;
+}
+
+narrows-agreed : {image : Image} {rights : Rights} {v : One.Process} → Agrees image rights v → Agrees image rights (narrowed v)
+narrows-agreed agrees = record {
+  is_running = agrees.is_running;
+  holds_bytes = agrees.holds_bytes;
+  code = agrees.code;
+  fetch = λ a inside.
+      let (executes, own, wrapped, unbound, small) = agrees.fetch a inside in
+      (executes, own, wrapped, ap for_start unbound, small);
+  reads = agrees.reads;
+  writes = agrees.writes;
+  fixed = agrees.fixed;
+  errno_apart = agrees.errno_apart;
+  errno_low = agrees.errno_low;
+}
+
+-- Code isn't on the system's pages, so none of the other functions is there either.
+widens-agreed : {image : Image} {rights : Rights} {v : One.Process}
+    → ((address : ℕ) (callee : Callee) → v.bound address ≡ some callee → v.system (address / page_bytes) ≡ true)
+    → Agrees image rights (narrowed v)
+    → Agrees image rights v
+widens-agreed {v = v} bound_system agrees = record {
+  is_running = agrees.is_running;
+  holds_bytes = agrees.holds_bytes;
+  code = agrees.code;
+  fetch = λ a inside.
+      let (executes, own, wrapped, _, small) = agrees.fetch a inside in
+      (executes, own, wrapped, none-if (v.bound a) (λ c bound. false≢true (sym own ∙ bound_system a c bound)), small);
+  reads = agrees.reads;
+  writes = agrees.writes;
+  fixed = agrees.fixed;
+  errno_apart = agrees.errno_apart;
+  errno_low = agrees.errno_low;
+}
+
+narrows-slot : {image : Image} {at : Placement} {bound : (address : ℕ) → Option Callee} {slot : ℕ} {own : Own}
+    → IsForStart own → Reaches image at bound slot own → Reaches image at (λ address. for_start (bound address)) slot own
+narrows-slot starts reaches =
+    record { function = reaches.function; holds = reaches.holds; is_bound = ap for_start reaches.is_bound ∙ starts }
+
+-- ## The process as it is
+
+-- Only the registers, memory and the trap signals' block are new.
+sees-first : {first now : Process} → IsStarting first now
+    → view now 0
+      ≡ record (view first 0) {
+          registers = registers_of now 0;
+          bytes = seen_by now.memory 0;
+          blocks_traps = now.blocks_traps;
+        }
+sees-first {first} {now} starting =
+    ap (λ (it : Process). view it 0) starting.same
+    ∙ ap
+        (λ (own : Thread).
+          record (view first 0) {
+            registers = registers_of now 0;
+            bytes = seen_by now.memory 0;
+            blocks_traps = now.blocks_traps;
+            errno_at = own.errno_at;
+            thread_self = own.handle;
+          })
+        starting.own
+
+-- A tree that hasn't ended yet says that no step ends the process.
+goes-on-from : {Along Then : One.Process → Type 0} → ((it : One.Process) → Then it → it.activity ≡ One.Activity.running)
+    → {p : One.Process} → ProcRuns Along Then p → (Then p → ⊥) → p.killed ≡ false → NeverEnds p
+goes-on-from _ (ProcRuns.arrives then) not_yet _ = absurd (not_yet then)
+goes-on-from _ (ProcRuns.killed dead) _ alive = absurd (false≢true (sym alive ∙ dead))
+goes-on-from running (ProcRuns.advances _ _ next) _ _ = λ after step. ends-running running (next after step)
+
+-- ## The copy, and behind it
+
+mod _ {launch : Launch} {image : Image} {Along : One.Process → Type 0} {first : Process} (is_first : IsFirst first)
+    (lone : IsLone first) (running : doing_of first 0 ≡ Doing.running) (opens : Opens launch (view first 0)) (at : Placement)
+    (has_code : HasCode image at.image) where
+  abbrev pub first_seen : One.Process
+  first_seen = view first 0
+
+  -- **Where the machine starts:** the arguments are copied, as `hosted` says it of what the first thread sees.
+  pub record HasBegun (Rest : Fragment) (now : Process) : Type 0 where
+    pub at_rest : IsAtRest now
+    pub started : HasStarted {launch = launch} {image = image} {Along = Along} first_seen opens at has_code Rest (view now 0)
+
+  -- **The arguments leave no room.** What the start stored may still wait.
+  pub record IsFull (now : Process) : Type 0 where
+    pub long : IsTooLong {launch = launch} {image = image} {Along = Along} first_seen opens at has_code (view now 0)
+    pub by_itself : IsByItself now
+    pub early : IsEarly now
+    pub is_running : doing_of now 0 ≡ Doing.running
+
+  -- What `hosted` says of the one thread's process.
+  abbrev Copied : Fragment → One.Process → Type 0
+  Copied Rest =
+      HasStarted {launch = launch} {image = image} {Along = λ _. Unit} (narrowed first_seen) (narrows opens) at
+        has_code Rest
+
+  abbrev TooLong : One.Process → Type 0
+  TooLong =
+      IsTooLong {launch = launch} {image = image} {Along = λ _. Unit} (narrowed first_seen) (narrows opens) at has_code
+
+  abbrev Landed : (before : One.Process) (to : ℕ) → One.Process → Type 0
+  Landed = HasLanded image (start_readable first_seen) (start_writable image first_seen)
+
+  fresh : IsStarting first first
+  fresh = record {
+    same = refl;
+    own = refl;
+    others = λ _ _. refl;
+    others_landed = lone.none_waits;
+    holds_bytes = opens.holds_bytes;
+  }
+
+  mod _ {now : Process} (starting : IsStarting first now) where
+    bound-there : (address : ℕ) (callee : Callee) → now.bound address ≡ some callee → now.system (address / page_bytes) ≡ true
+    bound-there =
+        subst⁻¹
+          (λ (it : Process).
+            (address : ℕ) (callee : Callee) → it.bound address ≡ some callee → it.system (address / page_bytes) ≡ true)
+          starting.same is_first.bound_system
+
+    is-as-begun : now.blocks_traps ≡ false
+        → view now 0
+          ≡ record first_seen {
+              registers = registers_of now 0;
+              bytes = seen_by now.memory 0;
+              blocks_traps = false;
+            }
+    is-as-begun unblocked =
+        sees-first starting
+        ∙ ap (λ blocks. record first_seen { registers = registers_of now 0; bytes = seen_by now.memory 0; blocks_traps = blocks })
+            unblocked
+
+    widens-started : {Rest : Fragment} → Copied Rest (one_of now)
+        → HasStarted {launch = launch} {image = image} {Along = Along} first_seen opens at has_code Rest (view now 0)
+    widens-started started =
+        let copied = started.copied in
+        record {
+          to = started.to;
+          code = started.code;
+          agrees = widens-agreed bound-there started.agrees;
+          copied = record {
+            same = is-as-begun (ap (λ (it : One.Process). it.blocks_traps) copied.same);
+            holds_bytes = copied.holds_bytes;
+            list = copied.list;
+            texts = copied.texts;
+            is_list = copied.is_list;
+            is_aligned = copied.is_aligned;
+            are_texts = copied.are_texts;
+            ends = copied.ends;
+            has_room = copied.has_room;
+            has_arguments = copied.has_arguments;
+            has_environment = copied.has_environment;
+            keeps = copied.keeps;
+            has_start = copied.has_start;
+            has_middle = copied.has_middle;
+            has_end = copied.has_end;
+            has_argv = copied.has_argv;
+            has_envp = copied.has_envp;
+            has_after_envp = copied.has_after_envp;
+            has_stack = copied.has_stack;
+          };
+        }
+
+    widens-long : TooLong (one_of now)
+        → IsTooLong {launch = launch} {image = image} {Along = Along} first_seen opens at has_code (view now 0)
+    widens-long long = record {
+      is_at = long.is_at;
+      agrees = widens-agreed bound-there long.agrees;
+      same = is-as-begun (ap (λ (it : One.Process). it.blocks_traps) long.same);
+      sp = long.sp;
+    }
+
+  mod _ (ordered : ORDERS_LOADS ≡ true) where
+    -- The barrier's word is next, and the code goes on 4 bytes behind it.
+    barrier-next : {q : One.Process} {to : ℕ} → q.registers.pc % 4 ≡ 0 → Words until_landed at q.registers.pc to
+        → IsNext image q.registers Instr.dmb_ish × (to ≡ q.registers.pc + 4) × (to < 2 ^ 47)
+    barrier-next {q} {to} aligned code =
+        let (words, ends) = words-words {image = image} {at = at} has_code lands-words code in
+        let word : HasWords image q.registers.pc [ after_all ] =
+              subst (HasWords image q.registers.pc) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered) words in
+        let size : 4 * length until_landed ≡ 4 =
+              ap (λ orders. 4 * length (cond {A = List ℕ} orders [ after_all ] [])) ordered in
+        (is_next {registers = q.registers} (split word).0 aligned is_full_barrier_word refl, omega only (ends, size),
+         words-low {at = at} code)
+
+    is-at-barrier : {Rest : Fragment} {now : Process} → IsStarting first now
+        → (started : Copied (Words until_landed ▹ Rest) (one_of now))
+        → IsAtInstr (view now 0) Instr.dmb_ish
+    is-at-barrier {now = now} starting started =
+        let q = one_of now in
+        let (next, ends, _) = barrier-next {q = q} started.code.first.0.is_aligned.0 started.code.first in
+        let pc = q.registers.pc in
+        let inside = subst (λ a. in_range image.code a ≡ true) {x = pc + 0} {y = pc} omega (next.has_word.is_code 0 omega) in
+        let never : NeverEnds q =
+              goes-on-from {Then = Landed q started.code.middle} (λ _ landed. landed.agrees.is_running)
+                (lands {image = image} {readable = start_readable first_seen} {writable = start_writable image first_seen}
+                  {Along = λ _. Unit} at has_code q started.agrees started.code.first refl (λ _ _. tt))
+                (λ landed. omega only (landed.is_at, ends)) (alive is_first starting) in
+        at-instruction is_first starting never (started.agrees.fetch pc inside).3
+          (ap decode (fetches started.agrees next) ∙ next.means)
+
+    lands-there : {before now : Process} {to : ℕ}
+        → Agrees image (plain (start_readable first_seen) (start_writable image first_seen)) (one_of before)
+        → (registers_of before 0).pc % 4 ≡ 0
+        → Words until_landed at (registers_of before 0).pc to
+        → HasPassed first before now
+        → Landed (one_of before) to (one_of now)
+    lands-there {before} {now} {to} agrees aligned code passed =
+        let (_, ends, low) = barrier-next {q = one_of before} aligned code in
+        let after = after_word (one_of before) Instr.dmb_ish in
+        subst⁻¹ (Landed (one_of before) to) passed.is (record {
+          agrees = agrees-anywhere agrees after.registers;
+          same = refl;
+          registers = refl;
+          is_at = omega only (ends, low);
+          bytes = refl;
+        })
+
+    -- **The start of a process that may start threads.**
+    pub copies-first : {Rest : Fragment} {from to : ℕ}
+        → Agrees image (plain (start_readable first_seen) (start_writable image first_seen)) first_seen
+        → ReadsImage image (plain (start_readable first_seen) (start_writable image first_seen))
+        → ((a : ℕ) → stack_start first_seen ≤ a → a < first_seen.stack_top → image.bytes a ≡ none)
+        → first_seen.frame_room + 144 ≤ first_stack_room
+        → Reaches image at first_seen.bound 21 Own.unblock
+        → Reaches image at first_seen.bound 15 Own.self
+        → Reaches image at first_seen.bound 16 Own.stack_address
+        → Reaches image at first_seen.bound 17 Own.stack_size
+        → (KeepsFirstStack ▹ FindsTop ▹ Rest) at from to
+        → first_seen.registers.pc ≡ from
+        → from % 4 ≡ 0
+        → Early (λ now. HasBegun Rest now ⊎ IsFull now) first
+    copies-first {Rest} agrees reads_image image_apart small_frame unblocks self address size code is_at aligned =
+        then-early
+          (as-one {Then = λ q. Copied (Words until_landed ▹ Rest) q ⊎ TooLong q} is_first
+            (λ _ ended. elim ended [ inl started ↦ started.agrees.is_running | inr long ↦ long.agrees.is_running ])
+            (copies-inputs {launch = launch} {image = image} {Along = λ _. Unit} (narrowed first_seen) (narrows opens) at
+              has_code {Rest = Words until_landed ▹ Rest} (narrows-agreed agrees) reads_image image_apart small_frame
+              (narrows-slot refl unblocks) (narrows-slot refl self) (narrows-slot refl address) (narrows-slot refl size)
+              (up-to-barrier {at = at} {Rest = Rest} code) is_at aligned (λ _ _. tt) (λ _ _. tt))
+            first refl fresh running)
+          λ now lifted. elim lifted.then [
+            | inr long ↦ Early.begun (inr (record {
+                long = widens-long lifted.starting long;
+                by_itself = by-itself is_first lifted.starting lifted.is_running refl;
+                early = is-early is_first lifted.starting lifted.is_running refl;
+                is_running = lifted.is_running;
+              }))
+            | inl started ↦
+                then-early
+                  (first-barrier is_first lifted.starting (is-at-barrier {Rest = Rest} lifted.starting started)
+                    lifted.is_running)
+                  λ r passed. Early.begun (inl (record {
+                    at_rest = at-rest lone passed;
+                    started = widens-started passed.starting
+                        (behind-barrier {launch = launch} {image = image} {Along = λ _. Unit} (narrowed first_seen)
+                          (narrows opens) at has_code {Rest = Rest} started
+                          (lands-there started.agrees started.code.first.0.is_aligned.0 started.code.first passed));
+                  }))
+          ]

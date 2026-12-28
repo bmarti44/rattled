@@ -1,0 +1,119 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the words of a routine need** that the program calls: a row's, or `exit`'s. They save 96 bytes below SP, and call the
+-- function from there.
+
+from Arm64.State use Registers
+from Arm64Threads.Proofs.Stores use inside
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use page_bytes
+from MacosThreads.Process use Process, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
+from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
+from Rattle.macos_thread_calls.specs.Lemmas.ByRow use Restores
+from Rattle.macos_thread_calls.specs.Lemmas.Starting use HasDeepRoom
+from Rattle.macos_threads.specs.Lemmas.Rounds use no_list, not-false
+from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+from Rattle.macos_threads.specs.Lemmas.Relation use CanWork, is_below, room_size
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use and-eq-true_iff, false, false≢true, not, true, ◌||◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ (image : Image) {p : Process} {id : ThreadId} (can : CanWork p id (registers_of p id)) where
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev top : ℕ
+  top = start.sp % 2 ^ 64
+
+  pub routine-sp : row_sp start ≡ top - 96
+  routine-sp = row-sp start (omega only can.is_deep.0)
+
+  pub routine-reads : ReadsImage image (plain (loads_in image start no_list) (is_below p.frame_room start))
+  routine-reads a x holds = or-first (is_some (image.bytes a)) {b = is_saved start a || no_list a} (ap is_some holds)
+
+  -- It may read what it saves,
+  pub routine-restores : Restores (loads_in image start no_list) (view p id)
+  routine-restores c above below =
+      or-second (is_some (image.bytes c))
+        (or-first (is_saved start c) {b = no_list c}
+          (inside (top - 144) 144 c (omega only (above, routine-sp)) (omega only (below, routine-sp, can.is_deep.0))))
+
+  -- and write there.
+  pub routine-enters : start.pc % 4 ≡ 0 → MayEnter (is_below p.frame_room start) start
+  routine-enters aligned = record {
+    aligned = aligned;
+    stack = can.is_aligned;
+    deep = omega only can.is_deep.0;
+    high = can.is_deep.1;
+    room = λ a above under.
+        inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
+  }
+
+  -- The same for a call that saves its 128 bytes right below SP.
+  pub routine-loads : HasBytes (loads_in image start no_list) start.sp
+  routine-loads = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        or-second (is_some (image.bytes a))
+          (or-first (is_saved start a) {b = no_list a} (inside (top - 144) 144 a (omega only above) (omega only (under, can.is_deep.0))));
+  }
+
+  pub routine-stores : HasBytes (is_below p.frame_room start) start.sp
+  routine-stores = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
+  }
+
+  -- And for a thread's start, which has the new one's handle above that.
+  pub routine-deep-loads : HasDeepRoom (loads_in image start no_list) start.sp
+  routine-deep-loads = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        or-second (is_some (image.bytes a))
+          (or-first (is_saved start a) {b = no_list a} (inside (top - 144) 144 a above (omega only (under, can.is_deep.0))));
+  }
+
+  pub routine-deep-stores : HasDeepRoom (is_below p.frame_room start) start.sp
+  routine-deep-stores = record {
+    is_deep = omega only can.is_deep.0;
+    is_low = can.is_deep.1;
+    is_aligned = can.is_aligned;
+    each = λ a above under.
+        inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only above) (omega only (under, can.is_deep.0));
+  }
+
+  -- `errno` isn't in the function's frame.
+  pub routine-errno : (k : ℕ) → k < 4 → in_frame (row_sp start % 2 ^ 64) p.frame_room ((p.threads id).errno_at + k) ≡ false
+  routine-errno k early = isn't-so _ λ within.
+      let a = (p.threads id).errno_at + k in
+      let bottom = row_sp start % 2 ^ 64 in
+      let (below, not_under) = (and-eq-true_iff (ltb a bottom) (not (ltb a (bottom - p.frame_room)))).0 within in
+      let under = (ltb-eq-true_iff a bottom).0 below in
+      let above = (ltb-eq-false_iff a (bottom - p.frame_room)).0 (not-false _ not_under) in
+      let (aligned, system, _) = can.errno_word in
+      let same : (p.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (early, aligned) in
+      false≢true
+        (sym (can.has_rights a
+            (inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only (above, routine-sp, can.is_deep))
+              (omega only (under, routine-sp, can.is_deep)))).2
+          ∙ ap p.system (sym same) ∙ system)
+
+  -- At the function SP is below what it was.
+  pub routine-moves : start.sp ≡ row_sp start → ⊥
+  routine-moves same = omega only (same, routine-sp, can.is_deep.0, can.is_low)

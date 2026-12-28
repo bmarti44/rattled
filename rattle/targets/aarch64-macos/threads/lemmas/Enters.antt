@@ -1,0 +1,106 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's step into one of the runtime's functions,** while the machine stands still in its kernel. It's the same for each
+-- piece whose words aren't a `Block`: the program's `exit`, a thread's start and its end.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Mover, is_among
+from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside as place-inside, settled, stands-still
+from MacosProcess.Process use Callee, Own
+from MacosThreads.Process use Doing, Process, Step, fills_for, reads_for, registers_of, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌, ◌≤◌, ◌+◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use IsLeftAlone, Stays
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Inside use serving-leaves, serving_with
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use no_list
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, frame-within
+from Rattle.macos_threads.specs.Lemmas.Relation use Agreeing, Agrees, State, is_below, is_in_call, registers_in, room_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Label, Task, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, subst⁻¹, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (id : ThreadId) {start : Registers} {task : Task (processor_of arm64_program abi)} (has : registers_in task ≡ some start)
+    (in_call : is_in_call task ≡ true) (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) (frame_room : ℕ) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below frame_room start
+
+  abbrev IsServed : State {abi = abi} → Process → Type 0
+  IsServed = IsServedAt host bound first id task frame_room
+
+  -- Nothing but the image and what is saved.
+  pub none-pinned : (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
+  none-pinned _ never = absurd (false≢true never)
+
+  pub none-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+  none-long _ never _ = false≢true never
+
+  -- `At` is what is known of the thread at the function, whatever others do. Most of it follows from what they leave of the thread
+  -- (`Stays`), and the rest from what they leave of what it needs later (`IsKept`).
+  mod _ (own : Own) {At : Doing → Process → Type 0}
+      (still : (doing : Doing) (m next : State {abi = abi}) (q now : Process) → IsKept id m q next now → Stays may_load id q now
+        → At doing q → At doing now)
+      (stands : (q : Process) → At Doing.running q
+        → (start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64) × ((registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64))
+      (lends : (m : State {abi = abi}) (q : Process) → Both m q → IsServed m q → At Doing.running q
+        → ((a : ℕ) → is_among (fills_for own (serving_with q id own) id) a ≡ true
+            → is_being_filled (m.tasks id) a || room_of m q id a ≡ true)
+          × ((a : ℕ) → is_among (reads_for own (serving_with q id own) id) a ≡ true → is_pinned (m.tasks id) a ≡ true))
+      (enters : (m : State {abi = abi}) (q r : Process) → Both m q → IsServed m q → At Doing.running q
+        → IsLeftAlone host.image may_load may_store q id
+        → Step q (Mover.by_thread id) r
+        → (r ≡ with_doing q id (Doing.serving own)) × At (Doing.serving own) r)
+      (works : (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
+        → At (Doing.serving own) r → Settles host Both first id m q r) where
+    pub enters-own : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed there.next r
+        → At Doing.running r
+        → Settles host Both first id m q r
+    enters-own there served at_function = record {
+      there = there;
+      place = place-inside host Both first λ turn.
+          let found = finds sound id {before = start} {task = task} has in_call awake frame_room no_list none-pinned none-long
+                there.shared served turn in
+          let alone = alone-there sound id {before = start} {task = task} has in_call awake frame_room no_list none-pinned
+                none-long turn.shared found.served in
+          let here = still Doing.running _ _ _ turn.before turn.kept found.stays at_function in
+          let has_task = found.served.has_task in
+          let its = ap registers_in has_task ∙ has in
+          let (above, under) = stands turn.before here in
+          let below = (frame-within turn.shared id its above under).1 in
+          let (fills, reads) = lends turn.middle turn.before turn.shared found.served here in
+          let (is, inside_there) =
+                enters turn.middle turn.before turn.after turn.shared found.served here alone turn.step in
+          let (agrees, kept) = subst⁻¹
+                (λ (r : Process). Agrees host turn.middle bound r
+                  × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who turn.middle turn.before turn.middle r)) is
+                (serving-leaves turn.shared id (ap is_in_call has_task ∙ in_call)
+                  (λ a. ap (machine_sleeps_at a) has_task ∙ awake a) own
+                  (λ a is. below-in-room turn.shared id its a (below a is)) fills reads) in
+          settled host Both first turn.step agrees.goes_on.1
+            (works turn.middle turn.before turn.after (stands-still host Both agrees kept)
+              (record {
+                reached = turn.is_reached;
+                has_task = has_task;
+                has_room = ap (λ (r : Process). r.frame_room) is ∙ found.served.has_room;
+              })
+              inside_there);
+    }

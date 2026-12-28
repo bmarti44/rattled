@@ -1,0 +1,321 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The call that a row's function finds,** with other threads around: it is the one that the machine's kernel found when the
+-- thread went into the row, and the thread may lend all that it uses.
+--
+-- The machine's kernel holds what it sends and fills from then on, so nobody has changed what decides the call.
+
+from Arm64.Execute use wrap, Bytes
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from MacosProcess.Calls use Reading, on_stack, request_of
+from MacosProcess.Process use AllReadable, Callee, CanLend, call_for, Writable
+from MacosThreads.Process use AreApart, Process, frame_of, lent_to_fill, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Answer use Misses
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsPlain
+from Rattle.macos_hosted.specs.Lemmas.Routine use row-sp, row_sp
+from Rattle.macos_hosted.specs.Services use called_bytes, called_registers, transfer_with
+from Rattle.macos_hosted.specs.Transfers use transfer_asked
+from Rattle.macos_join.specs.Lemmas.Asks use
+    IsFoundCall, Sends, found-call, request-same, transfer-ranges
+from Rattle.macos_join.specs.Lemmas.Calling use misses-all, models-any, starts-rest
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts
+from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf, of-stack
+from Rattle.macos_join.specs.Lemmas.Lending use all-readable, all-writable, are-low, both-readable, shares-none
+from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
+from Rattle.macos_threads.specs.Lemmas.Inside use from-both
+from Rattle.macos_threads.specs.Lemmas.Shifts use one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use seen-known
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, frame-within, known-writable, low-use, room-unknown
+from Rattle.macos_threads.specs.Lemmas.Within use lent-apart, room-landed, room-unfilled, room-unread
+from Rattle.macos_threads.specs.Lemmas.Relation use Agrees, State, is_below, registers_in, room_of, room_size
+from Rattle.runtime.specs.Calls use form_of
+from RattleLanguage.Bytes use Range, in_range, overlap, range, end_of
+from RattleLanguage.Options use any
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use IsFound, Transfer, in_ranges, request_for, sent_from
+from RattleThreads.Machine use Host
+from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- With this memory the model finds the call that the machine has found.
+pub record IsCall (start : Registers) (symbol : String) (form : ℕ) (asked : Transfer) (bytes : Bytes) (r : Row) (own : Reading)
+    : Type 0 where
+  pub found : call_for symbol (called_registers start) bytes ≡ some (r, own)
+  pub same : transfer_with r own ≡ asked
+
+-- Ranges that share no byte with the frame.
+apart-from : (frame : Range) (parts : List Range)
+    → ((a : ℕ) → frame.start ≤ a → a < end_of frame → in_ranges parts a ≡ true → ⊥)
+    → any (overlap frame) parts ≡ false
+apart-from _ [] _ = refl
+apart-from frame (part ∷ rest) never =
+    rw (shares-none frame part λ a above below from to.
+          never a above below (or-first (in_range part a) (inside part.start part.size a from to)))
+      (apart-from frame rest λ a above below is. never a above below (or-second (in_range part a) is))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p)
+    (sound : (who : ThreadId) → IsSound host now who) (id : ThreadId) {start : Registers}
+    (there : registers_in (now.tasks id) ≡ some start) {asked : Transfer}
+    (pins : (a : ℕ) → in_ranges asked.sent a ≡ true → is_pinned (now.tasks id) a ≡ true)
+    (fills : (a : ℕ) → in_ranges asked.filled a ≡ true → is_being_filled (now.tasks id) a ≡ true) where
+  abbrev top : ℕ
+  top = start.sp % 2 ^ 64
+
+  -- SP while a function works for the thread.
+  abbrev bottom : ℕ
+  bottom = (registers_of p id).sp % 2 ^ 64
+
+  abbrev seen : ℕ → ℕ
+  seen = seen_by p.memory id
+
+  abbrev frame : Range
+  frame = frame_of p id
+
+  is-deep : (room_size p.frame_room < top) × (top < 2 ^ 47)
+  is-deep = (it.can_work id start there).is_deep
+
+  -- ## Where it lies
+
+  known-sent : (a : ℕ) → in_ranges asked.sent a ≡ true → is_known host now a ≡ true
+  known-sent a is = ((sound id).pins a (pins a is)).is_mapped
+
+  writable-filled : (a : ℕ) → in_ranges asked.filled a ≡ true → is_known_writable host now a ≡ true
+  writable-filled a is = ((sound id).fills a (fills a is)).is_mapped
+
+  known-filled : (a : ℕ) → in_ranges asked.filled a ≡ true → is_known host now a ≡ true
+  known-filled a is = known-writable it a (writable-filled a is)
+
+  low-known : (a : ℕ) → is_known host now a ≡ true → a < 2 ^ 47
+  low-known a known = low-use it id there a (inl known)
+
+  -- Both see the same of what is sent.
+  pub sees-sent : (a : ℕ) → in_ranges asked.sent a ≡ true → (seen_by now.memory id a ≡ seen a) × (a < 2 ^ 47)
+  sees-sent a is = let known = known-sent a is in (seen-known it id a known, low-known a known)
+
+  -- The program knows nothing of what is right below its SP.
+  pub off-room : (a : ℕ) → is_known host now a ≡ true → (a < top - 128 - p.frame_room) ⊎ (top ≤ a)
+  off-room a known = cond-split (ltb a top)
+      (λ under. cond-split (ltb a (top - room_size p.frame_room))
+        (λ below. inl (omega only ((ltb-eq-true_iff _ _).0 below, is-deep.0)))
+        (λ not_below. absurd (room-unknown it id a
+          (below-in-room it id there a
+            (inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only ((ltb-eq-false_iff _ _).0 not_below))
+              (omega only ((ltb-eq-true_iff _ _).0 under, is-deep.0)))) known)))
+      (λ not_under. inr (omega only ((ltb-eq-false_iff _ _).0 not_under)))
+
+  -- ## What the thread lends for a call
+
+  mod _ (within : (top - 144 ≤ bottom) × (bottom ≤ top)) where
+    -- The function's frame is the thread's own.
+    pub its-frame : Writable p.pages frame × ((a : ℕ) → in_range frame a ≡ true → room_of now p id a ≡ true)
+    its-frame =
+        let (writes, below) = frame-within it id there within.0 within.1 in
+        (writes, λ a is. below-in-room it id there a (below a is))
+
+    -- It reads what is on the stack first, right where the function starts, and then what the machine sends too.
+    mod _ {own : Reading} (front ranges : List Range) (reads_are : own.reads ≡ front ++ ranges)
+        (front_there : (a : ℕ) → in_ranges front a ≡ true → (is_below p.frame_room start a ≡ true) × (bottom ≤ a))
+        (sent_there : (a : ℕ) → in_ranges ranges a ≡ true → in_ranges asked.sent a ≡ true)
+        (filled_there : (a : ℕ) → in_ranges own.fills a ≡ true → in_ranges asked.filled a ≡ true) where
+      -- Each byte that the function reads, the machine's kernel uses, or it is in the room.
+      pub reads-from : (a : ℕ) → is_among own.reads a ≡ true → (in_ranges asked.sent a ≡ true) ⊎ (room_of now p id a ≡ true)
+      reads-from a is =
+          elim (from-both front ranges a (ap (λ parts. is_among parts a) (sym reads_are) ∙ is)) [
+            | inl first ↦ inr (below-in-room it id there a (front_there a first).0)
+            | inr more ↦ inl (sent_there a more)
+          ]
+
+      pub can-lend : CanLend (view p id) own
+      can-lend =
+          let can = it.can_work id start there in
+          (subst (AllReadable p.pages) (sym reads_are)
+            (both-readable front ranges
+              (all-readable p.pages front λ n is.
+                let (below, _) = front_there n is in ((can.has_rights n below).1, low-use it id there n (inr below)))
+              (all-readable p.pages ranges λ n is.
+                let known = known-sent n (sent_there n is) in (it.readable n known, low-known n known))),
+           all-writable p.pages own.fills
+             (λ n is.
+               let writes = writable-filled n (filled_there n is) in
+               (it.writable n writes, low-known n (known-writable it n writes))),
+           ap not (apart-from frame (own.reads ++ own.fills) off-frame))
+        where
+          off-frame : (a : ℕ) → frame.start ≤ a → a < end_of frame → in_ranges (own.reads ++ own.fills) a ≡ true → ⊥
+          off-frame a above below is =
+              let unknown = room-unknown it id a (its-frame.1 a (inside frame.start frame.size a above below)) in
+              elim (from-both own.reads own.fills a is) [
+                | inl read ↦
+                    elim (from-both front ranges a (ap (λ parts. is_among parts a) (sym reads_are) ∙ read)) [
+                      | inl first ↦ omega only (below, (front_there a first).1, within, is-deep.0)
+                      | inr more ↦ unknown (known-sent a (sent_there a more))
+                    ]
+                | inr filled ↦ unknown (known-filled a (filled_there a filled))
+              ]
+
+      -- **Nobody else uses any of it,** the function's frame included.
+      pub is-apart : lent_to_fill p id ≡ [] → AreApart p id own.reads (frame ∷ own.fills)
+      is-apart idle =
+          let framed = its-frame.1 in
+          let others = lent-apart it sound id {reads = asked.sent} {fills = asked.filled} idle pins fills in
+          record {
+            reads_apart = λ a is. elim (reads-from a is) [
+              | inl sent ↦ others.reads_apart a sent
+              | inr inside_room ↦ room-unfilled it sound id a idle inside_room
+            ];
+            fills_apart = λ a is. elim (one-of (in_range frame a) (is_among own.fills a) is) [
+              | inl first ↦ (room-unfilled it sound id a idle (framed a first), room-unread it sound id a (framed a first))
+              | inr more ↦ others.fills_apart a (filled_there a more)
+            ];
+            none_waits = λ other a differs is.
+                elim (one-of (is_among own.reads a) (in_range frame a || is_among own.fills a) is) [
+                  | inl read ↦ elim (reads-from a read) [
+                      | inl sent ↦
+                          others.none_waits other a differs (or-first (is_among asked.sent a) {b = is_among asked.filled a} sent)
+                      | inr inside_room ↦ room-landed it sound id other a differs inside_room
+                    ]
+                  | inr rest ↦ elim (one-of (in_range frame a) (is_among own.fills a) rest) [
+                      | inl first ↦ room-landed it sound id other a differs (framed a first)
+                      | inr more ↦
+                          others.none_waits other a differs (or-second (is_among asked.sent a) (filled_there a more))
+                    ]
+                ];
+          }
+
+  -- ## The call of a row
+
+  mod _ (stack : (registers_of p id).sp ≡ row_sp start) where
+    abbrev called : Registers
+    called = called_registers start
+
+    row-is : row_sp start ≡ top - 96
+    row-is = row-sp start (omega only is-deep.0)
+
+    bottom-is : bottom ≡ top - 96
+    bottom-is = ap (λ sp. sp % 2 ^ 64) stack ∙ omega only (row-is, is-deep.1)
+
+    pub row-within : (top - 144 ≤ bottom) × (bottom ≤ top)
+    row-within = (omega only bottom-is, omega only bottom-is)
+
+    mod _ {symbol : String} {form : ℕ} where
+      -- **Both find this one.**
+      pub is-call : ((a : ℕ) → seen a < 256)
+          → IsRowOf symbol form
+          -- Saved again, nothing changes.
+          → seen ≡ called_bytes form start seen
+          → IsFound (transfer_asked symbol form start) (seen_by now.memory id) asked
+          → (r : Row) × (own : Reading) × IsCall start symbol form asked seen r own
+      is-call small of_row saved_again found =
+          let Finds = λ (symbol : String) (form : ℕ).
+            transfer_asked symbol form start seen ≡ some asked
+            → (r : Row) × (own : Reading)
+              × (call_for symbol called (called_bytes form start seen) ≡ some (r, own))
+              × (transfer_with r own ≡ asked) in
+          let plain : IsPlain start seen asked = λ a is.
+                let known = known-sent a is in
+                (small a, omega only (low-known a known), omega only (off-room a known, row-is, is-deep.0)) in
+          let finds : Finds symbol form =
+                subst (λ form. Finds symbol form) of_row.is_form
+                  (subst (λ symbol. Finds symbol (form_of of_row.named)) of_row.is_symbol
+                    λ asks. models-any of_row.is_in start seen asked (omega only is-deep.0) asks plain) in
+          let (r, own, is, same) = finds (found seen λ a sent. sym (seen-known it id a (known-sent a sent))) in
+          (r, own, record {
+            found = subst (λ bytes. call_for symbol called bytes ≡ some (r, own)) (sym saved_again) is;
+            same = same;
+          })
+
+      -- `bytes` is what the thread saw when it asked. By the time of the reply others may have changed what the call doesn't use.
+      mod _ {bytes : Bytes} {r : Row} {own : Reading} (call : IsCall start symbol form asked bytes r own) where
+        pub is-listed : IsFoundCall symbol called bytes r own
+        is-listed = found-call symbol called bytes r own call.found
+
+        sends : Sends bytes (on_stack r called) own
+        sends = is-listed.sends
+
+        starts : Starts own.reads × Starts own.fills
+        starts = is-listed.starts
+
+        -- What it reads of the program's memory.
+        abbrev ranges : List Range
+        ranges = sends.0 ++ sends.1
+
+        ranges-are : ranges ≡ asked.sent
+        ranges-are = sym (transfer-ranges r called own ranges sends.2) ∙ ap (λ (one : Transfer). one.sent) call.same
+
+        pub fills-are : asked.filled ≡ own.fills
+        fills-are = ap (λ (one : Transfer). one.filled) (sym call.same)
+
+        sent-there : (a : ℕ) → in_ranges ranges a ≡ true → in_ranges asked.sent a ≡ true
+        sent-there a is = ap (λ parts. in_ranges parts a) (sym ranges-are) ∙ is
+
+        filled-there : (a : ℕ) → in_ranges own.fills a ≡ true → in_ranges asked.filled a ≡ true
+        filled-there a is = ap (λ parts. in_ranges parts a) fills-are ∙ is
+
+        low-ranges : AreLow ranges
+        low-ranges =
+            are-low ranges (starts-rest (on_stack r called) ranges (subst Starts sends.2 starts.0))
+              λ a is. low-known a (known-sent a (sent-there a is))
+
+        pub low-fills : AreLow own.fills
+        low-fills = are-low own.fills starts.1 λ a is. low-known a (known-filled a (filled-there a is))
+
+        -- **The machine sends the same.**
+        pub request-is : bytes ≡ seen
+            → ((a : ℕ) → seen a < 256)
+            → request_for asked (sent_from (seen_by now.memory id) asked) ≡ request_of r own
+        request-is unchanged small =
+            let sent_is : (transfer_with r own).sent ≡ ranges = transfer-ranges r called own ranges sends.2 in
+            subst (λ (one : Transfer). request_for one (sent_from (seen_by now.memory id) one) ≡ request_of r own) call.same
+              (request-same r called own (seen_by now.memory id) bytes sends
+                (λ a is.
+                  seen-known it id a (known-sent a (ap (λ (one : Transfer). in_ranges one.sent a) (sym call.same) ∙ is))
+                  ∙ ap (λ (b : Bytes). b a) (sym unchanged))
+                (λ a. subst (λ (b : Bytes). b a < 256) (sym unchanged) (small a)) (subst AreLow (sym sent_is) low-ranges))
+
+        -- ### What the thread lends for it
+
+        -- An argument on the stack is in the thread's room, where the function starts.
+        front-there : (a : ℕ) → in_ranges (on_stack r called) a ≡ true → (is_below p.frame_room start a ≡ true) × (bottom ≤ a)
+        front-there a =
+            of-stack called
+              (λ parts. in_ranges parts a ≡ true → (is_below p.frame_room start a ≡ true) × (bottom ≤ a)) is-listed.is_in
+              (λ never. absurd (false≢true never))
+              λ size few is. elim (one-of (in_range (range (wrap called.sp) size) a) false is) [
+                | inl first ↦
+                    let (from, to) = is-inside (wrap called.sp) size a first in
+                    (inside (top - room_size p.frame_room) (room_size p.frame_room) a (omega only (from, row-is, is-deep))
+                      (omega only (to, few, row-is, is-deep)),
+                     omega only (from, row-is, bottom-is, is-deep))
+                | inr never ↦ absurd (false≢true never)
+              ]
+
+        pub reads-where : (a : ℕ) → is_among own.reads a ≡ true
+            → (in_ranges asked.sent a ≡ true) ⊎ (room_of now p id a ≡ true)
+        reads-where = reads-from row-within {own = own} (on_stack r called) ranges sends.2 front-there sent-there filled-there
+
+        pub row-lends : CanLend (view p id) own
+        row-lends = can-lend row-within {own = own} (on_stack r called) ranges sends.2 front-there sent-there filled-there
+
+        pub row-apart : lent_to_fill p id ≡ [] → AreApart p id own.reads (frame ∷ own.fills)
+        row-apart = is-apart row-within {own = own} (on_stack r called) ranges sends.2 front-there sent-there filled-there
+
+        -- No buffer lies where the row saved the registers.
+        pub fills-miss : (c : ℕ) → row_sp start ≤ c → c < row_sp start + 96 → Misses c own.fills
+        fills-miss c above below = misses-all own.fills c λ a is.
+            let known = known-filled a (filled-there a is) in
+            (low-known a known, λ same. omega only (off-room a known, same, above, below, row-is, is-deep.0))

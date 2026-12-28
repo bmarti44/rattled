@@ -1,0 +1,484 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From a path to a place** (`along`). A `Path` says how a thread of the process gets through a block, whatever the others do
+-- between its steps. Here the machine stands beside it, with its kernel serving the thread, and the path becomes the thread's
+-- tree (`Beside`'s `Place`). `comes-home` is the end: the block is done, and the machine goes back to the program too.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Fate, Mover, is_among
+from Arm64Threads.Proofs.Alongside use empty-too, seen-alike
+from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
+from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside, settled, stands-still
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, Step, Thread, doing_of, registers_of, stores_waiting, with_doing
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.arm64_instructions.specs.Lemmas.Own macos_shape use IsBusy, IsUser
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use IsLeftAlone, IsShown, Path, Stays, Went, own_part
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept, Place, Reached, Turn
+from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Inside use among-first, running-face, went-leaves, went-room
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Settling use user-face
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, errno-in-room, is_saved, room-unknown, saved-below
+from Rattle.macos_threads.specs.Lemmas.Within use left-alone
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agreeing, Agrees, Faces, KeepsToo, State, is_below, is_in_call, registers_in, room_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos, macos_shape
+from RattleFunction.Processor use Image
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Machine use
+    Host, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, ready, sleeps_at as machine_sleeps_at, woken_up
+from RattleThreads.Kernel use Service, found_in
+from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
+from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌, subst⁻¹
+
+-- ## What the words of a block use
+
+-- The image, the bytes that the block saves, and for a report the list of what to write (`listed`).
+abbrev pub loads_in : Image → Registers → (listed : ℕ → Bool) → ℕ → Bool
+loads_in image before listed a = is_some (image.bytes a) || (is_saved before a || listed a)
+
+data Kind (image : Image) (before : Registers) (listed : ℕ → Bool) (a : ℕ) : Type 0 where
+  of_image : (x : ℕ) → image.bytes a ≡ some x → Kind image before listed a
+  of_save : is_saved before a ≡ true → Kind image before listed a
+  of_list : listed a ≡ true → Kind image before listed a
+
+kind : (image : Image) (before : Registers) (listed : ℕ → Bool) (a : ℕ) → loads_in image before listed a ≡ true
+    → Kind image before listed a
+kind image before listed a = by_image (image.bytes a) refl
+  where
+    by_saved : (saved : Bool) → is_saved before a ≡ saved → saved || listed a ≡ true → Kind image before listed a
+    by_saved true is _ = Kind.of_save is
+    by_saved false _ last = Kind.of_list last
+
+    by_image : (found : Option ℕ) → image.bytes a ≡ found → is_some found || (is_saved before a || listed a) ≡ true
+        → Kind image before listed a
+    by_image (some x) is _ = Kind.of_image x is
+    by_image none _ others = by_saved (is_saved before a) refl others
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+-- ## What the others leave
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
+  -- What the program knows, the thread sees on both sides.
+  pub seen-known : {now : State {abi = abi}} {p : Process} → Agrees host now bound p → (id : ThreadId) (a : ℕ)
+      → is_known host now a ≡ true
+      → seen_by now.memory id a ≡ seen_by p.memory id a
+  seen-known {now} {p} it id a known =
+      seen-alike (it.stores id) now.memory.ram p.memory.ram a (isn't-so _ λ inside. room-unknown it id a inside known)
+        (it.bytes a known)
+
+  -- **A thread in a call finds what its words use as it was.** `listed` is pinned, so the program knows it as long as the call
+  -- lasts.
+  stays-there : {now next : State {abi = abi}} {p q : Process} {id : ThreadId} {before : Registers} {listed : ℕ → Bool}
+      → Agrees host now bound p
+      → Agrees host next bound q
+      → registers_in (now.tasks id) ≡ some before
+      → ((a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false)
+      → ((a : ℕ) → listed a ≡ true
+          → (is_known host now a ≡ true) × (is_known host next a ≡ true) × (is_pinned (now.tasks id) a ≡ true))
+      → IsKept id now p next q
+      → (next.tasks id ≡ now.tasks id) × Stays (loads_in host.image before listed) id p q
+  stays-there {id = id} it _ _ awake _ (IsKept.is_woken a asleep _ _ _ _ _ _) =
+      absurd (false≢true (sym (awake a) ∙ (it.faces id).sleeps a ∙ asleep))
+  stays-there {now} {next} {p} {q} {id} {before} {listed} it it_too there _ known (IsKept.same thread tasks pins empties _ _ more) =
+      (tasks, record {
+        thread = thread;
+        shows = shows;
+        landed = empties;
+        bound = more.functions.0;
+        frame_room = more.functions.1;
+      })
+    where
+      shows : (a : ℕ) → IsShown (loads_in host.image before listed) (p.threads id).errno_at a
+          → seen_by q.memory id a ≡ seen_by p.memory id a
+      shows a (inr errno) = (more.room a (errno-in-room it id there a errno)).0
+      shows a (inl may) = elim (kind host.image before listed a may) [
+        | Kind.of_image x is ↦ (it_too.image a x is).3 id ∙ sym ((it.image a x is).3 id)
+        | Kind.of_save saved ↦ (more.room a (below-in-room it id there a (saved-below it id there a saved))).0
+        | Kind.of_list last ↦
+            let (first, later, pinned) = known a last in
+            sym (seen-known it_too id a later) ∙ pins a pinned ∙ seen-known it id a first
+      ]
+
+  -- **One that sleeps finds the same, but it may be awake.** Then it is as if it had only been woken, and nothing else had happened.
+  pub stays-asleep : {now next : State {abi = abi}} {p q : Process} {id : ThreadId} {before : Registers} {listed : ℕ → Bool}
+      → Agrees host now bound p
+      → Agrees host next bound q
+      → registers_in (now.tasks id) ≡ some before
+      → ((a : ℕ) → listed a ≡ true → ⊥)
+      → IsKept id now p next q
+      → ((next.tasks id ≡ now.tasks id) × Stays (loads_in host.image before listed) id p q)
+        ⊎ ((next.tasks id ≡ woken_up (now.tasks id)) × Stays (loads_in host.image before listed) id (with_doing p id Doing.woken) q)
+  stays-asleep {now} {next} {p} {q} {id} {before} {listed} it it_too there nothing kept = elim kept [
+    | IsKept.same thread tasks _ empties _ _ more ↦ inl (tasks, record {
+        thread = thread;
+        shows = shows more;
+        landed = empties;
+        bound = more.functions.0;
+        frame_room = more.functions.1;
+      })
+    | IsKept.is_woken _ _ thread tasks empties _ _ more ↦
+        let own = assigned-own p.threads id (record (p.threads id) { doing = Doing.woken }) in
+        inr (tasks, record {
+          thread = thread ∙ sym (ap own_part own);
+          shows = λ a is. shows more a (subst (λ errno_at. IsShown (loads_in host.image before listed) errno_at a)
+              (ap (λ (thread : Thread). thread.errno_at) own) is);
+          landed = empties;
+          bound = more.functions.0;
+          frame_room = more.functions.1;
+        })
+  ]
+    where
+      shows : KeepsToo id now p q → (a : ℕ) → IsShown (loads_in host.image before listed) (p.threads id).errno_at a
+          → seen_by q.memory id a ≡ seen_by p.memory id a
+      shows more a (inr errno) = (more.room a (errno-in-room it id there a errno)).0
+      shows more a (inl may) = elim (kind host.image before listed a may) [
+        | Kind.of_image x is ↦ (it_too.image a x is).3 id ∙ sym ((it.image a x is).3 id)
+        | Kind.of_save saved ↦ (more.room a (below-in-room it id there a (saved-below it id there a saved))).0
+        | Kind.of_list last ↦ absurd (nothing a last)
+      ]
+
+-- ## Only the machine goes on
+
+mod _ {abi : Abi arm64_program} where
+  abbrev pub with_its : State {abi = abi} → ThreadId → Task (processor_of arm64_program abi) → State {abi = abi}
+  with_its now id task = record now { tasks = assigned now.tasks id task }
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
+  same-threads : (p : Process) (id : ThreadId) → assigned p.threads id (p.threads id) ≡ p.threads
+  same-threads p id = fun_ext
+      (assigned-all (λ who (thread : Thread). thread ≡ p.threads who) p.threads id (p.threads id) refl (λ _ _. refl))
+
+  -- **The thread's task changes on the machine, and nothing in the process.** Its SP stays, so its room does.
+  pub task-agrees : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (task : Task (processor_of arm64_program abi)) {before behind : Registers}
+      → registers_in (now.tasks id) ≡ some before
+      → registers_in task ≡ some behind
+      → before.sp ≡ behind.sp
+      → Faces (with_its now id task) p id
+      → (is_in_call (now.tasks id) ≡ true → is_in_call task ≡ true) ⊎ (stores_waiting p id ≡ [])
+      → Agrees host (with_its now id task) bound p
+        × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p (with_its now id task) p)
+  task-agrees {now} {p} it id task {before} {behind} was is same_sp face hides =
+      let to : Change {abi = abi} = only_own now p (assigned now.tasks id task) (p.threads id) in
+      let last : Process = record p { threads = assigned p.threads id (p.threads id) } in
+      let own : assigned now.tasks id task id ≡ task = assigned-own now.tasks id task in
+      let fits : Fits it id to now.memory p.memory = record {
+            others = λ who differs. assigned-other now.tasks id task who differs;
+            before = before;
+            behind = behind;
+            was = was;
+            is = ap registers_in own ∙ is;
+            same_sp = same_sp;
+            errno_at = refl;
+            own_pages = refl;
+            detacher = refl;
+            handle = refl;
+            face = other-face {now = with_its now id task} {next = with_its now id task} {p = p} {q = last} id refl refl
+                (assigned-own p.threads id (p.threads id)) face;
+            calls = it.calls id;
+            hides = elim hides [
+              | inl still ↦ inl (λ inside. ap is_in_call own ∙ still inside)
+              | inr empty ↦ inr (empty-too (it.stores id) empty, empty)
+            ];
+            traces = it.trace;
+            within = record {
+              asked = it.ledger.asked;
+              refused_maps = it.ledger.refused_maps;
+              refused_threads = it.ledger.refused_threads;
+            };
+            effect = leaves-memory it id;
+          } in
+      let next : State {abi = abi} = with_its now id task in
+      let Both : (ThreadId → Thread) → Type 0 = λ threads.
+            Agrees host next bound (record p { threads = threads })
+            × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next (record p { threads = threads })) in
+      subst Both (same-threads p id)
+        (still-agrees it id to now.memory p.memory fits, others-kept it id to now.memory p.memory fits)
+
+  pub task-changes : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (task : Task (processor_of arm64_program abi)) {before behind : Registers} {labels : List Label}
+      → registers_in (now.tasks id) ≡ some before
+      → registers_in task ≡ some behind
+      → before.sp ≡ behind.sp
+      → Faces (with_its now id task) p id
+      → (is_in_call (now.tasks id) ≡ true → is_in_call task ≡ true) ⊎ (stores_waiting p id ≡ [])
+      → ProcessSteps host now labels (with_its now id task)
+      → (there : Carries host (Agreeing host bound) id now p p) × (there.next ≡ with_its now id task) × (there.labels ≡ labels)
+  task-changes {now} it id task {labels = labels} was is same_sp face hides steps =
+      let (shared, kept) = task-agrees it id task was is same_sp face hides in
+      (record { next = with_its now id task; labels = labels; steps = steps; shared = shared; kept = kept }, refl, refl)
+
+-- ## Along a path
+
+-- The machine's kernel serves the thread, and has got as far as `task` says.
+pub record IsServedAt {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (bound : (address : ℕ) → Option Callee) (first : State {abi = abi}) (id : ThreadId)
+    (task : Task (processor_of arm64_program abi)) (frame_room : ℕ) (m : State {abi = abi}) (r : Process) : Type 0 where
+  pub reached : Reached host first (Agreeing host bound) m
+  pub has_task : m.tasks id ≡ task
+  pub has_room : r.frame_room ≡ frame_room
+
+-- The thread sees these there on the machine.
+abbrev pub Holds : {abi : Abi arm64_program} → ThreadId → (held : ℕ → Bool) → (wanted : ℕ → ℕ) → State {abi = abi} → Type 0
+Holds id held wanted m = (a : ℕ) → held a ≡ true → seen_by m.memory id a ≡ wanted a
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (id : ThreadId) {before : Registers} {task : Task (processor_of arm64_program abi)} (was : registers_in task ≡ some before)
+    (in_call : is_in_call task ≡ true) (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) (frame_room : ℕ)
+    (listed : ℕ → Bool) (pinned : (a : ℕ) → listed a ≡ true → is_pinned task a ≡ true)
+    (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥) where
+  abbrev pub Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev IsServed : State {abi = abi} → Process → Type 0
+  IsServed = IsServedAt host bound first id task frame_room
+
+  is-sound : {m : State {abi = abi}} {r : Process} → Both m r → Reached host first Both m → (who : ThreadId) → IsSound host m who
+  is-sound shared (labels, steps) = sound labels _ steps shared.goes_on.0
+
+  listed-known : {m : State {abi = abi}} {r : Process} → Both m r → Reached host first Both m → m.tasks id ≡ task
+      → (a : ℕ) → listed a ≡ true → is_known host m a ≡ true
+  listed-known shared reached at a is =
+      ((is-sound shared reached id).pins a (ap (λ task. is_pinned task a) at ∙ pinned a is)).is_mapped
+
+  -- ### One step
+
+  pub alone-there : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r
+      → IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
+  alone-there {m} {r} shared served =
+      subst (λ room. IsLeftAlone host.image (loads_in host.image before listed) (is_below room before) r id) served.has_room
+        (left-alone shared (is-sound shared served.reached) id (ap registers_in served.has_task ∙ was) listed
+          (λ a is. ap (λ task. is_pinned task a) served.has_task ∙ pinned a is) short)
+
+  pub in-its-room : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r
+      → (a : ℕ) → is_below frame_room before a ≡ true → room_of m r id a ≡ true
+  in-its-room shared served a is =
+      below-in-room shared id (ap registers_in served.has_task ∙ was) a (ap (λ room. is_below room before a) served.has_room ∙ is)
+
+  -- The thread has taken it, and the machine has stood still.
+  pub record Stepped (m : State {abi = abi}) (r after : Process) : Type 0 where
+    pub carries : Carries host Both id m r after
+    pub served : IsServed carries.next after
+    pub goes_on : after.fate ≡ Fate.goes_on
+    pub stood : carries.next ≡ m
+
+  pub steps-on : {m : State {abi = abi}} {r after : Process} → Both m r → IsServed m r → Went (is_below frame_room before) id r after
+      → Stepped m r after
+  steps-on shared served passed =
+      let its_call = ap is_in_call served.has_task ∙ in_call in
+      let its_awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task ∙ awake a in
+      let in_room = in-its-room shared served in
+      let (still, kept) = went-leaves shared id its_call its_awake (is_below frame_room before) in_room passed in
+      record {
+        carries = stands-still host Both still kept;
+        served = record {
+          reached = served.reached;
+          has_task = served.has_task;
+          has_room = went-room shared id its_call its_awake (is_below frame_room before) in_room passed ∙ served.has_room;
+        };
+        goes_on = still.goes_on.1;
+        stood = refl;
+      }
+
+  -- ### Whatever others do in between
+
+  -- The machine and the process as the thread finds them at its next turn.
+  pub record Finds {m : State {abi = abi}} {r : Process} (turn : Turn host first Both id m r) : Type 0 where
+    pub served : IsServed turn.middle turn.before
+    pub stays : Stays (loads_in host.image before listed) id r turn.before
+
+  pub finds : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r → (turn : Turn host first Both id m r) → Finds turn
+  finds {m} {r} shared served turn =
+      let (tasks, stays) =
+            stays-there shared turn.shared (ap registers_in served.has_task ∙ was)
+              (λ a. ap (machine_sleeps_at a) served.has_task ∙ awake a)
+              (λ a is. (
+                listed-known shared served.reached served.has_task a is,
+                listed-known turn.shared turn.is_reached (same-task turn.kept) a is,
+                ap (λ task. is_pinned task a) served.has_task ∙ pinned a is))
+              turn.kept in
+      record {
+        served = record {
+          reached = turn.is_reached;
+          has_task = tasks ∙ served.has_task;
+          has_room = stays.frame_room ∙ served.has_room;
+        };
+        stays = stays;
+      }
+    where
+      -- The others can't wake a thread that doesn't sleep.
+      same-task : {next : State {abi = abi}} {q : Process} → IsKept id m r next q → next.tasks id ≡ task
+      same-task (IsKept.same _ tasks _ _ _ _ _) = tasks ∙ served.has_task
+      same-task (IsKept.is_woken a asleep _ _ _ _ _ _) =
+          absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (shared.faces id).sleeps a ∙ asleep))
+
+  still-holds : {m next : State {abi = abi}} {r q : Process} {held : ℕ → Bool} {wanted : ℕ → ℕ} → Both m r → IsServed m r
+      → ((a : ℕ) → held a ≡ true → is_pinned task a ≡ true)
+      → IsKept id m r next q
+      → Holds id held wanted m
+      → Holds id held wanted next
+  still-holds _ served pins (IsKept.same _ _ stay _ _ _ _) holds a is =
+      stay a (ap (λ task. is_pinned task a) served.has_task ∙ pins a is) ∙ holds a is
+  still-holds shared served _ (IsKept.is_woken a asleep _ _ _ _ _ _) _ _ _ =
+      absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (shared.faces id).sleeps a ∙ asleep))
+
+  -- **The thread gets through the path to its end, whatever others do.** The machine stands still meanwhile. `home` says how it
+  -- goes on from there.
+  --
+  -- `Keeps` is what else is known of the two on the way. The others may not change that, nor may the thread's own words.
+  pub along-keeping : {Then : Process → Type 0} (Keeps : State {abi = abi} → Process → Type 0)
+      → ((m next : State {abi = abi}) (r q : Process) → Both m r → IsServed m r → IsKept id m r next q → Keeps m r → Keeps next q)
+      → ((m : State {abi = abi}) (r after : Process) → Went (is_below frame_room before) id r after → Keeps m r → Keeps m after)
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
+          → Keeps there.next r → Then r → Settles host Both first id m q r)
+      → {r : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
+      → IsServed there.next r
+      → Keeps there.next r
+      → Settles host Both first id m q r
+  along-keeping _ _ _ home (Path.arrives then) there served keeps = home _ _ _ there served keeps then
+  along-keeping Keeps others own home (Path.goes _ went later) there served keeps = record {
+    there = there;
+    place = inside host Both first λ turn.
+        let it = finds there.shared served turn in
+        let alone = alone-there turn.shared it.served in
+        let passed = went turn.before it.stays alone turn.after turn.step in
+        let one = steps-on turn.shared it.served passed in
+        let still = subst⁻¹ (λ (m : State {abi = abi}). Keeps m turn.after) one.stood
+              (own _ _ _ passed (others _ _ _ _ there.shared served turn.kept keeps)) in
+        settled host Both first turn.step one.goes_on
+          (along-keeping Keeps others own home (later turn.before it.stays alone turn.after turn.step) one.carries one.served
+            still);
+  }
+
+  -- What the machine's kernel has filled for the call (`held`) stays as it is, since nobody else writes there.
+  pub along-holding : {Then : Process → Type 0} (held : ℕ → Bool) (wanted : ℕ → ℕ)
+      → ((a : ℕ) → held a ≡ true → is_pinned task a ≡ true)
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
+          → Holds id held wanted there.next → Then r → Settles host Both first id m q r)
+      → {r : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
+      → IsServed there.next r
+      → Holds id held wanted there.next
+      → Settles host Both first id m q r
+  along-holding held wanted pins =
+      along-keeping (λ m _. Holds id held wanted m) (λ _ _ _ _ shared served kept holds.
+        still-holds shared served pins kept holds)
+        (λ _ _ _ _ holds. holds)
+
+  pub along : {Then : Process → Type 0}
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
+          → Settles host Both first id m q r)
+      → {r : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
+      → IsServed there.next r
+      → Settles host Both first id m q r
+  along home path there served =
+      along-holding (λ _. false) (λ _. 0) (λ _ never. absurd (false≢true never))
+        (λ m q r there served _ then. home m q r there served then) path there served (λ _ never. absurd (false≢true never))
+
+  -- **The first step of a piece,** with nobody else's before it. The machine has gone into its kernel just before.
+  pub sets-out : {Then : Process → Type 0}
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
+          → Settles host Both first id m q r)
+      → {m : State {abi = abi}} {q after : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then q
+      → (Then q → ⊥)
+      → Both m q
+      → IsServed m q
+      → Step q (Mover.by_thread id) after
+      → Settles host Both first id m q after × (after.fate ≡ Fate.goes_on)
+  sets-out _ (Path.arrives then) isn't _ _ _ = absurd (isn't then)
+  sets-out home {q = q} {after = after} (Path.goes _ went later) _ shared served step =
+      let itself = nothing-between q in
+      let alone = alone-there shared served in
+      let one = steps-on shared served (went q itself alone after step) in
+      (along home (later q itself alone after step) one.carries one.served, one.goes_on)
+    where
+      nothing-between : (q : Process) → Stays (loads_in host.image before listed) id q q
+      nothing-between _ = record { thread = refl; shows = λ _ _. refl; landed = λ is. is; bound = refl; frame_room = refl }
+
+-- ## Into the block
+
+mod _ {abi : Abi arm64_program} where
+  pub entered-awake : (registers : Registers) (service : Service) (a : ℕ)
+      → machine_sleeps_at {processor = processor_of arm64_program abi} a (in_kernel registers service entered) ≡ false
+  entered-awake _ (Service.waits _ _ _) _ = refl
+  entered-awake _ _ _ = refl
+
+  -- The task then.
+  abbrev pub asked : State {abi = abi} → Process → ThreadId → Service → Task (processor_of arm64_program abi)
+  asked now p id service = in_kernel (registers_of p id) (found_in (seen_by now.memory id) service) entered
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
+  -- **At the block's first word the machine asks its kernel,** which is the thread's advance.
+  pub goes-in : {now : State {abi = abi}} {p : Process} {id : ThreadId} {service : Service}
+      → Agrees host now bound p
+      → now.tasks id ≡ ready (registers_of p id)
+      → doing_of p id ≡ Doing.running
+      → host.kernel.service_at (registers_of p id) ≡ some service
+      → (there : Carries host (Agreeing host bound) id now p p) × (there.next ≡ with_its now id (asked now p id service))
+        × (there.labels ≡ [ advancing id ])
+  goes-in {now} {p} {id} {service} it at running asks =
+      let task : Task (processor_of arm64_program abi) = asked now p id service in
+      let own : assigned now.tasks id task id ≡ task = assigned-own now.tasks id task in
+      let nothing : (a : ℕ) → is_among (p.threads id).kernel_read a ≡ true → ⊥ = λ a is.
+            false≢true (ap (λ task. is_pinned task a || is_in_call task && room_of now p id a) (sym at)
+              ∙ (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)) in
+      let face : Faces (with_its now id task) p id =
+            running-face {now = with_its now id task} {p = p} id (ap is_in_call own)
+              (λ a. ap (machine_sleeps_at a) own
+                ∙ entered-awake {abi = abi} (registers_of p id) (found_in (seen_by now.memory id) service) a)
+              running
+              (λ a is. absurd (nothing a is)) in
+      task-changes it id task (ap registers_in at) refl refl face
+        (inl (λ never. absurd (false≢true (ap is_in_call (sym at) ∙ never))))
+        (ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_user at (UserStep.enters asks)) ProcessSteps.stays)
+
+-- ## Back to the program
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}} where
+  -- **The block is done, nothing of it waits, and the machine goes back too.**
+  pub comes-home : {m : State {abi = abi}} {r : Process} {id : ThreadId} {before : Registers} {labels : List Label}
+      → Agrees host m bound r
+      → registers_in (m.tasks id) ≡ some before
+      → before.sp ≡ (registers_of r id).sp
+      → doing_of r id ≡ Doing.running
+      → (r.threads id).kernel_read ≡ []
+      → stores_waiting r id ≡ []
+      → ProcessSteps host m labels (record m { tasks = assigned m.tasks id (ready (registers_of r id)) })
+      → Settles host (Agreeing host bound) first id m r r
+  comes-home {m} {r} {id} it was same_sp running quiet landed steps =
+      let task : Task (processor_of arm64_program abi) = ready (registers_of r id) in
+      let next : State {abi = abi} = record m { tasks = assigned m.tasks id task } in
+      let at : next.tasks id ≡ task = assigned-own m.tasks id task in
+      let face : Faces next r id =
+            user-face (subst IsUser (sym at) IsUser.at_rest) (subst IsBusy (sym running) IsBusy.runs)
+              (λ a. ap (λ parts. is_among (parts ++ []) a) quiet) in
+      let (there, is_next, _) = task-changes it id task was refl same_sp face (inr landed) steps in
+      record {
+        there = there;
+        place = Place.is_ready (ap (λ (next : State {abi = abi}). next.tasks id) is_next ∙ at) running;
+      }

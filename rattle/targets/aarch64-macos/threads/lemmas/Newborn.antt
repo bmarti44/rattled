@@ -1,0 +1,221 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A new thread's first five words** (`leave_record`). They only move SP. The machine's new thread is behind them from its birth
+-- on, and `ready` there. In the process it still has them to do, so until then the thread is inside a piece (`newborn-place`).
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use execute, wrap
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts
+from Arm64Threads.Proofs.Buffers use assigned-own
+from Arm64Threads.Proofs.Stores use is-inside
+from Arm64Threads.Proofs.Trees macos lawful use inside as place-inside, settled, stands-still
+from MacosProcess.Process use Callee, page_bytes
+from MacosThreads.Process use
+    Doing, Process, Thread, after_instruction, doing_of, registers_of, sleeps_at, view
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_instructions.specs.Lemmas.Own macos_shape use IsBusy, IsUser
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Calling use left
+from Rattle.macos_thread_calls.specs.Lemmas.Beginning use begun_from
+from Rattle.macos_thread_calls.specs.Lemmas.Following use word-goes
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use IsAt, IsLeftAlone, IsSafe
+from Rattle.macos_threads.specs.Lemmas.Beside use IsKept, Place
+from Rattle.macos_threads.specs.Lemmas.Entry use leaves-memory, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself
+from Rattle.macos_threads.specs.Lemmas.Settling use fits, to
+from Rattle.macos_threads.specs.Lemmas.Viewing use errno-in-room, view-agrees
+from Rattle.macos_threads.specs.Lemmas.Within use room-unfilled
+from Rattle.macos_threads.specs.Lemmas.Relation use Agreeing, Agrees, State, registers_in
+from Rattle.macos_threads.specs.Lemmas.Threads use macos, macos_shape
+from Rattle.runtime.specs.Kernel use leave_record
+from RattleFunction.Processor use Image, plain
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, seen_by
+from RattleThreads.Machine use Host, Label, ready
+from RattleThreads.Runs use IsSound, ProcessSteps
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The words
+
+abbrev one_down : Instr
+one_down = Instr.sub_sp 4080
+
+abbrev pub copies : ℕ → List ℕ
+copies zero = []
+copies (suc n) = 0xD13F_C3FF ∷ copies n
+
+pub five-copies : copies 5 ≡ leave_record
+five-copies = refl
+
+abbrev pub lower : Registers → Registers
+lower s = (left one_down (record { registers = s; bytes = λ _. 0 })).registers
+
+abbrev pub downs : ℕ → Registers → Registers
+downs zero s = s
+downs (suc n) s = downs n (lower s)
+
+pub five-downs : (born : Registers) → downs 5 born ≡ begun_from born
+unfolding begun_from
+five-downs _ = refl
+
+down-word : decode 0xD13F_C3FF ≡ some one_down
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+down-word = refl
+
+lower-pc : (s : Registers) → (lower s).pc ≡ wrap (s.pc + 4)
+lower-pc _ = refl
+
+-- It loads nothing, so memory has no part in it.
+lower-any : (s : Registers) (bytes : ℕ → ℕ) → (execute one_down (record { registers = s; bytes = bytes })).registers ≡ lower s
+lower-any _ _ = refl
+
+first-word : {image : Image} {address word : ℕ} {rest : List ℕ} → HasWords image address (word ∷ rest)
+    → HasWord image address word × HasWords image (address + 4) rest
+first-word (HasWords.then it rest) = (it, rest)
+
+-- ## One of them
+
+lowered : Process → ThreadId → Process
+lowered q id = after_instruction q id one_down (seen_by q.memory id) q.memory
+
+mod _ {q : Process} {id : ThreadId} where
+  same-memory : {memory : Buffered} → Acts one_down (registers_of q id) q.memory id memory → memory ≡ q.memory
+  same-memory (Acts.computes _ _) = refl
+  same-memory (Acts.loads _ _ made _) = absurd (none-ne-some _ made)
+  same-memory (Acts.stores _ _ made _) = absurd (none-ne-some _ made)
+  same-memory (Acts.stores_bytes _ _ _ made _ _) = absurd (none-ne-some _ made)
+  same-memory (Acts.updates _ _ made _) = absurd (none-ne-some _ made)
+
+  does-lower : {r : Process} → Does q id one_down r → r ≡ lowered q id
+  unfolding lowered
+  does-lower (Does.whole _ _ acts) = ap (after_instruction q id one_down (seen_by q.memory id)) (same-memory acts)
+  does-lower (Does.one_byte _ _ _ _ _ made _ _ _) = absurd (none-ne-some _ made)
+  does-lower (Does.all_bytes _ _ _ _ made _) = absurd (none-ne-some _ made)
+
+nothing : ℕ → Bool
+nothing _ = false
+
+no-byte : {A : Type 0} (a : ℕ) → nothing a ≡ true → A
+unfolding nothing
+no-byte _ never = absurd (false≢true never)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true) (id : ThreadId) {begun : Registers} where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  -- `n` words are left.
+  pub record IsBeginning (n : ℕ) (m : State {abi = abi}) (q : Process) : Type 0 where
+    pub has_task : m.tasks id ≡ ready begun
+    pub words : HasWords host.image (registers_of q id).pc (copies n)
+    pub is_aligned : (registers_of q id).pc % 4 ≡ 0
+    pub is_low : (registers_of q id).pc + 4 * n < 2 ^ 47
+    pub becomes : downs n (registers_of q id) ≡ begun
+    pub is_running : doing_of q id ≡ Doing.running
+
+  -- A thread that neither loads nor stores is left alone wherever it is.
+  alone-idle : {m : State {abi = abi}} {q : Process} → Agrees host m bound q → ((who : ThreadId) → IsSound host m who)
+      → {s : Registers} → registers_in (m.tasks id) ≡ some s
+      → IsLeftAlone host.image nothing nothing q id
+  alone-idle {q = q} it all_sound there = record {
+    agrees = view-agrees it id there (plain nothing nothing) (λ a never. no-byte a never) (λ a never. no-byte a never);
+    stays = it.image_stays;
+    errno_stays = λ a is.
+        let (aligned, system, _) = (it.can_work id _ there).errno_word in
+        let (from, to) = is-inside (q.threads id).errno_at 4 a is in
+        let same : (q.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (from, to, aligned) in
+        let bare = it.system_bare (a / page_bytes) (subst (λ page. q.system page ≡ true) same system) in
+        (ap (λ rights. elim rights [ some it ↦ it.write | none ↦ false ]) bare, it.unmaps_mapped (a / page_bytes) bare);
+    reads_low = λ a never. no-byte a never;
+    in_words = λ idle. record {
+      errno_alone = λ a is. room-unfilled it all_sound id a idle (errno-in-room it id there a is);
+      reads_alone = λ a never. no-byte a never;
+      writes_alone = λ a never. no-byte a never;
+      has_frame = λ each. no-byte _ (each 0 (omega only tt)).0;
+    };
+  }
+
+  -- Only itself changes its registers, and it doesn't sleep.
+  still-beginning : {n : ℕ} {m next : State {abi = abi}} {q now : Process} → IsKept id m q next now → IsBeginning n m q
+      → IsBeginning n next now
+  still-beginning {n} (IsKept.same thread tasks _ _ _ _ _) here =
+      let same = sym (ap (λ (it : Thread). it.registers) thread) in
+      record {
+        has_task = tasks ∙ here.has_task;
+        words = subst (λ (s : Registers). HasWords host.image s.pc (copies n)) same here.words;
+        is_aligned = subst (λ (s : Registers). s.pc % 4 ≡ 0) same here.is_aligned;
+        is_low = subst (λ (s : Registers). s.pc + 4 * n < 2 ^ 47) same here.is_low;
+        becomes = subst (λ (s : Registers). downs n s ≡ begun) same here.becomes;
+        is_running = ap (λ (it : Thread). it.doing) thread ∙ here.is_running;
+      }
+  still-beginning (IsKept.is_woken a asleep _ _ _ _ _ _) here =
+      absurd (false≢true (sym (ap (λ (doing : Doing). sleeps_at doing a) here.is_running) ∙ asleep))
+
+  -- On the machine the thread stays where it is.
+  lowered-leaves : {m : State {abi = abi}} {q : Process} → Agrees host m bound q → m.tasks id ≡ ready begun
+      → doing_of q id ≡ Doing.running
+      → Agrees host m bound (lowered q id)
+        × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q m (lowered q id))
+  unfolding lowered
+  lowered-leaves {m} {q} it at running =
+      let user = subst⁻¹ IsUser at IsUser.at_rest in
+      let busy = subst⁻¹ IsBusy running IsBusy.runs in
+      let after = lower (registers_of q id) in
+      let change = to it id user busy m.tasks m.stable (λ _ _. refl) user refl false after {doing = Doing.running}
+            {after = m.memory} {fresh = q.memory} IsBusy.runs (leaves-memory it id) in
+      let its = fits it id user busy m.tasks m.stable (λ _ _. refl) user refl false after {doing = Doing.running}
+            {after = m.memory} {fresh = q.memory} IsBusy.runs (leaves-memory it id) in
+      (still-agrees it id change m.memory q.memory its, others-kept it id change m.memory q.memory its)
+
+  one-less : {n : ℕ} {m : State {abi = abi}} {q : Process} → IsBeginning (suc n) m q → IsBeginning n m (lowered q id)
+  unfolding lowered
+  one-less {n} {q = q} here =
+      let its = registers_of q id in
+      let same : registers_of (lowered q id) id ≡ lower its =
+            ap (λ (it : Thread). it.registers) (assigned-own q.threads id _) in
+      let place : (registers_of (lowered q id) id).pc ≡ its.pc + 4 =
+            ap (λ (s : Registers). s.pc) same ∙ lower-pc its ∙ omega only here.is_low in
+      record {
+        has_task = here.has_task;
+        words = subst⁻¹ (λ a. HasWords host.image a (copies n)) place (first-word here.words).1;
+        is_aligned = omega only (place, here.is_aligned);
+        is_low = omega only (place, here.is_low);
+        becomes = ap (downs n) same ∙ here.becomes;
+        is_running = ap (λ (it : Thread). it.doing) (assigned-own q.threads id _);
+      }
+
+  -- **Where the new thread is,** whatever the others do meanwhile.
+  pub newborn-place : (n : ℕ) {m : State {abi = abi}} {q : Process} → IsBeginning n m q → Place host first Both id false m q
+  newborn-place zero here = Place.is_ready (here.has_task ∙ ap (λ (s : Registers). ready s) (sym here.becomes)) here.is_running
+  newborn-place (suc n) here = place-inside host Both first λ turn.
+      let q = turn.before in
+      let still = still-beginning turn.kept here in
+      let all_sound = λ (who : ThreadId). sound _ _ turn.is_reached.1 turn.shared.goes_on.0 who in
+      let alone = alone-idle turn.shared all_sound (ap registers_in still.has_task) in
+      let next : IsNext host.image (registers_of q id) one_down =
+            is_next (first-word still.words).0 still.is_aligned down-word refl in
+      let (does, _) =
+            (word-goes {p = view q id} ordered alone (follows-itself q id alone.agrees.holds_bytes turn.shared.is_alive) next
+              (IsSafe.by_rights tt tt) still.is_running IsAt.begins).1 turn.after turn.step in
+      let is = does-lower does in
+      let (agrees, kept) = subst⁻¹
+            (λ (r : Process). Agrees host turn.middle bound r
+              × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who turn.middle q turn.middle r)) is
+            (lowered-leaves turn.shared still.has_task still.is_running) in
+      settled host Both first turn.step agrees.goes_on.1 (record {
+        there = stands-still host Both agrees kept;
+        place = newborn-place n (subst⁻¹ (IsBeginning n turn.middle) is (one-less still));
+      })

@@ -1,0 +1,257 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The two match where the machine starts** (`IsBegun`).
+--
+-- What the first thread's view and the machine agree on is `aarch64-macos/join`'s `Matches`. No store waits, so each thread sees
+-- the same memory. All others are absent. The first thread's room lies in dyld's stack, of which the machine knows nothing yet.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Absent macos lawful use absent-place
+from Arm64Threads.Proofs.Alongside use Alongside
+from Arm64Threads.Proofs.Buffers use AreBytes
+from Arm64Threads.Proofs.Stores use is-inside
+from MacosProcess.Process use Callee, page_bytes
+from MacosThreads.Process use Doing, Process, doing_of, registers_of, sleeps_at, stores_waiting, view
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Own macos_shape use IsBusy, IsUser
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, Matches, is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by, reads-by
+from Rattle.macos_threads.specs.Lemmas.Beside use Matches as AreBeside, Place
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Settling use user-face
+from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agreeing, Agrees, CanWork, Faces, State, is_below, is_calling, is_in_call, owned, registers_in, room_at, room_of,
+    room_size
+from Rattle.macos_threads.specs.Lemmas.Started use IsBegun, first_of
+from Rattle.macos_threads.specs.Lemmas.Threads use macos, macos_shape
+from RattleBehavior.Budget use Resource
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by, through
+from RattleThreads.Machine use Host, absent, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use may_stay
+from std.Bool use false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+in-nothing : (n : ℕ) → in_range (range 0 0) n ≡ true → ⊥
+in-nothing n inside = omega (is-inside 0 0 n inside)
+
+-- A thread that isn't there, on either side.
+absent-face : {abi : Abi arm64_program} {now : State {abi = abi}} {p : Process} (id : ThreadId)
+    → now.tasks id ≡ absent
+    → doing_of p id ≡ Doing.absent
+    → (p.threads id).kernel_read ≡ []
+    → Faces now p id
+absent-face {p = p} id task gone quiet = record {
+  is_absent = (λ _. task, λ _. gone);
+  sleeps = λ a. ap (machine_sleeps_at a) task ∙ sym (ap (λ doing. sleeps_at doing a) gone);
+  waits = λ may_hang _. ap (may_stay may_hang) task;
+  fills = λ a among. absurd (false≢true (ap (λ parts. is_among parts a) (sym (fills-by p id gone)) ∙ among));
+  reads = λ a among.
+      let nothing : is_among ((p.threads id).kernel_read ++ []) a ≡ true =
+            ap (λ parts. is_among parts a) (sym (reads-by p id gone)) ∙ among in
+      absurd (false≢true (sym (ap (λ (parts : List Range). is_among (parts ++ []) a) quiet) ∙ nothing));
+  rests = λ a asleep. absurd (false≢true (sym (ap (λ doing. sleeps_at doing a) gone) ∙ asleep));
+}
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {p : Process} (begun : IsBegun host bound p) where
+  abbrev now : State {abi = abi}
+  now = first_of p
+
+  abbrev start : Registers
+  start = registers_of p 0
+
+  one : Matches host bound now (view p 0)
+  one = begun.one
+
+  later : (n : ℕ) → suc n ≡ 0 → ⊥
+  later _ never = omega only never
+
+  -- ## Memory
+
+  none-waits : (id : ThreadId) → stores_waiting p id ≡ []
+  none-waits zero = begun.at_rest.landed
+  none-waits (suc n) = begun.at_rest.is_lone.none_waits (suc n) (later n)
+
+  sees-ram : (id : ThreadId) (a : ℕ) → seen_by p.memory id a ≡ p.memory.ram a
+  sees-ram id a = ap (λ (stores : List Store). through stores p.memory.ram a) (none-waits id)
+
+  -- ## The first thread's room
+
+  can-claim : CanClaim host p.frame_room p.pages p.system start.sp
+  can-claim = one.unclaimed refl
+
+  sp-is : start.sp % 2 ^ 64 ≡ start.sp
+  sp-is = omega only can-claim.is_low
+
+  errno-page : (a : ℕ) → in_range (range (p.threads 0).errno_at 4) a ≡ true → p.system (a / page_bytes) ≡ true
+  errno-page a on =
+      let (from, to) = is-inside (p.threads 0).errno_at 4 a on in
+      subst (λ page. p.system page ≡ true) {x = (p.threads 0).errno_at / page_bytes} {y = a / page_bytes}
+        (omega only (from, to, one.errno_word.0)) one.errno_word.1
+
+
+  -- What is there of it.
+  data Part (a : ℕ) : Type 0 where
+    of_stack : start.sp - room_size p.frame_room ≤ a → a < start.sp → Part a
+    of_errno : p.system (a / page_bytes) ≡ true → Part a
+
+  part : (a : ℕ) → room_at (some start) p.frame_room (p.threads 0).errno_at (owned 0 (p.threads 0).own_pages) a ≡ true → Part a
+  part a inside =
+      elim (one-of (is_below p.frame_room start a || in_range (range (p.threads 0).errno_at 4) a) _ inside) [
+        | inl first ↦ elim (one-of (is_below p.frame_room start a) _ first) [
+            | inl below ↦
+                let (from, to) =
+                      is-inside (start.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a below in
+                Part.of_stack (omega only (from, sp-is))
+                  (omega only (to, sp-is, can-claim.is_deep, begun.frames_fit))
+            | inr errno ↦ Part.of_errno (errno-page a errno)
+          ]
+        | inr own ↦ absurd (in-nothing (a / page_bytes) own)
+      ]
+
+  -- It is on dyld's stack, where the program has nothing.
+  free : (a : ℕ) → start.sp - room_size p.frame_room ≤ a → a < start.sp → host.stack_room.start ≤ a
+  free a above _ = omega only (above, can-claim.is_deep, begun.frames_fit)
+
+  room-off : (a : ℕ) → room_of now p 0 a ≡ true → is_known host now a ≡ false
+  room-off a inside = isn't-so _ λ known. elim (part a inside) [
+    | Part.of_stack above below ↦
+        let off = (can-claim.is_free a (free a above below) below).0 in
+        false≢true (sym (ap (λ b. b || false) off) ∙ known)
+    | Part.of_errno system ↦ false≢true (sym (one.apart a known) ∙ system)
+  ]
+
+  no-room : (n a : ℕ) → room_of now p (suc n) a ≡ false
+  no-room n a =
+      ap (λ task. room_at (registers_in task) p.frame_room (p.threads (suc n)).errno_at (owned (suc n) (p.threads (suc n)).own_pages) a)
+        (one.alone n)
+
+  known-off : (id : ThreadId) (a : ℕ) → room_of now p id a ≡ true → is_known host now a ≡ false
+  known-off zero a on = room-off a on
+  known-off (suc n) a never = absurd (false≢true (sym (no-room n a) ∙ never))
+
+  rooms-apart : (id other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → room_of now p id a ≡ true → room_of now p other a ≡ false
+  rooms-apart _ (suc n) a _ _ = no-room n a
+  rooms-apart zero zero _ differs _ = absurd (differs refl)
+  rooms-apart (suc n) zero a _ never = absurd (false≢true (sym (no-room n a) ∙ never))
+
+  first-works : CanWork p 0 start
+  first-works = record {
+    has_rights = λ a below.
+        let (from, to) = is-inside (start.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a below in
+        let above : start.sp - room_size p.frame_room ≤ a = omega only (from, sp-is) in
+        let under : a < start.sp = omega only (to, sp-is, can-claim.is_deep, begun.frames_fit) in
+        let (_, writes, reads, off) = can-claim.is_free a (free a above under) under in
+        (writes, reads, off);
+    is_deep = (omega only (sp-is, can-claim.is_deep, begun.frames_fit), omega only (sp-is, can-claim.is_low));
+    is_aligned = one.sp_aligned;
+    is_low = omega only can-claim.is_low;
+    errno_word = one.errno_word;
+    on_its_own = λ never. absurd (omega only never);
+    own_stay = λ page mine. absurd (in-nothing page mine);
+  }
+
+  can-work : (id : ThreadId) (s : Registers) → registers_in (now.tasks id) ≡ some s → CanWork p id s
+  can-work zero s there = subst (CanWork p 0) (some-injective _ _ there) first-works
+  can-work (suc n) s there = absurd (none-ne-some s (sym (ap registers_in (one.alone n)) ∙ there))
+
+  off-stack : (s : Registers) → start ≡ s → (id : ThreadId) (a : ℕ) → (0 < id) ⊎ (a + room_size p.frame_room < s.sp)
+      → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
+  off-stack _ _ (suc n) a _ _ _ = no-room n a
+  off-stack _ _ zero _ (inl never) _ _ = absurd (omega only never)
+  off-stack s same zero a (inr far) above below = isn't-so _ λ inside.
+      let sp : start.sp ≡ s.sp = ap (λ (s : Registers). s.sp) same in
+      elim (part a inside) [
+        | Part.of_stack from _ ↦ omega only (from, far, sp)
+        | Part.of_errno system ↦
+            let (_, _, _, off) = can-claim.is_free a above (omega only (below, sp)) in false≢true (sym off ∙ system)
+      ]
+
+  -- ## The threads
+
+  faces : (id : ThreadId) → Faces now p id
+  faces zero =
+      user-face IsUser.at_rest (subst⁻¹ IsBusy begun.at_rest.is_running IsBusy.runs)
+        (λ a. ap (λ (parts : List Range). is_among (parts ++ []) a) begun.at_rest.quiet)
+  faces (suc n) =
+      absent-face (suc n) (one.alone n) (begun.at_rest.is_lone.others (suc n) (later n))
+        (begun.at_rest.is_lone.none_read (suc n) (later n))
+
+  asks-none : (id : ThreadId) → is_calling (doing_of p id) ≡ false
+  asks-none zero = ap is_calling begun.at_rest.is_running
+  asks-none (suc n) = ap is_calling (begun.at_rest.is_lone.others (suc n) (later n))
+
+  pub begins-agreeing : Agrees host now bound p
+  begins-agreeing =
+      let lone = begun.at_rest.is_lone in
+      record {
+        count = sym lone.count;
+        unused = λ id beyond.
+            (lone.others id (λ is. omega only (is, beyond, lone.count)), none-waits id, lone.none_to_detach id);
+        faces = faces;
+        stores = λ id.
+            subst⁻¹ (λ (stores : List Store). Alongside (is_in_call (now.tasks id) ≡ true) (room_of now p id) [] stores)
+              (none-waits id) Alongside.both_empty;
+        are_bytes = λ id. subst⁻¹ AreBytes (none-waits id) tt;
+        rooms = record { unknown = known-off; apart = rooms-apart };
+        can_work = can-work;
+        goes_on = (refl, lone.goes_on);
+        is_alive = one.is_alive;
+        trace = one.trace;
+        ledger = record {
+          asked = elim [
+            | Resource.mapped_bytes ↦ one.ledger.asked Resource.mapped_bytes
+            | Resource.unmappings ↦ one.ledger.asked Resource.unmappings
+            | Resource.new_threads ↦ omega only lone.none_asked.0
+          ];
+          refused_maps = one.ledger.refused_maps;
+          refused_threads = omega only tt;
+        };
+        bytes = λ a _. sees-ram 0 a;
+        ram_is_bytes = λ a. subst (λ n. n < 256) (sees-ram 0 a) (one.holds_bytes a);
+        readable = one.readable;
+        writable = one.writable;
+        writable_loaded = one.writable_loaded;
+        low = one.low;
+        apart = one.apart;
+        loaded_unmapped = one.loaded_unmapped;
+        none_leaving = one.none_leaving;
+        can_unmap = one.can_unmap;
+        system_bare = lone.system_bare;
+        unmaps_mapped = λ page _. lone.none_unmaps page;
+        image = λ a x is.
+            let (byte, loaded, unwritable, no_write) = one.image a x is in
+            (loaded, unwritable, no_write, λ id. sees-ram id a ∙ sym (sees-ram 0 a) ∙ byte);
+        image_stays = λ a _ _. lone.none_unmaps (a / page_bytes);
+        code = λ a inside.
+            let (runs, off, unbound, small) = one.code a inside in (runs, off, unbound, small, one.code_is_loaded a inside);
+        unclaimed = λ s _ there.
+            subst (λ (s : Registers). CanClaim host p.frame_room p.pages p.system s.sp) (some-injective _ _ there) can-claim;
+        stack_apart = λ s _ there. off-stack s (some-injective _ _ there);
+        frames_fit = begun.frames_fit;
+        binds = one.binds;
+        takes_traps = one.takes_traps;
+        ignores_pipes = λ never. absurd (false≢true never);
+        calls = λ id asks. absurd (false≢true (sym (asks-none id) ∙ asks));
+        limit = one.limit;
+      }
+
+  -- **Each thread has its place.**
+  pub begins-beside : AreBeside host now (Agreeing host bound) now p
+  begins-beside = record {
+    shared = begins-agreeing;
+    places = elim [
+      | zero ↦ (false, Place.is_ready refl begun.at_rest.is_running)
+      | suc n ↦ (false, absent-place (suc n) (begun.at_rest.is_lone.others (suc n) (later n)))
+    ];
+  }
