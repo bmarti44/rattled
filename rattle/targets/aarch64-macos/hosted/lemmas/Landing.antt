@@ -26,7 +26,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ## Its words
 
-landing : List Instr
+abbrev landing : List Instr
 landing = cond ORDERS_LOADS [ Instr.dmb_ish ] []
 
 pub lands-words : AreWords until_landed
@@ -37,10 +37,10 @@ lands-words = by ORDERS_LOADS
     by false = are-words [] refl
 
 landing-means : Means until_landed landing
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 landing-means = by ORDERS_LOADS
   where
     by : (orders : Bool) → Means (cond orders [ full_barrier ] []) (cond orders [ Instr.dmb_ish ] [])
-    unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
     by true = and_then refl refl (λ s. refl) (λ s. tt) no_more
     by false = no_more
 
