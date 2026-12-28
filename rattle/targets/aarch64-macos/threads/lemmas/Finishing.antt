@@ -7,15 +7,15 @@
 -- `ended_as` to `ends-there` say word for word what `aarch64-linux/threads/lemmas/Finishing.antt` says, but for the system.
 
 from Arm64.Decode use Instr, decode
-from Arm64.State use Registers, reg
+from Arm64.State use Registers
 from Arm64Threads.Process use Fate, Mover
 from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
-from Arm64Threads.Proofs.Trees macos lawful use Answer, inside as place-inside
+from Arm64Threads.Proofs.Trees macos lawful use Answer, inside as place-inside, Carries, Settles
 from MacosProcess.Process use Callee, Own
 use MacosProcess.Process as One
 from MacosThreads.Process use
-    Asks, CanRun, Doing, IsAtWord, Next, Process, Step, Thread, doing_of, fills_for, reads_for, registers_of, shown_as,
-    sleeps, snapshot, view, with_fate
+    Asks, CanRun, Doing, IsAtWord, Next, Process, Step, Thread, doing_of, fills_for, reads_for, registers_of, shown_as, sleeps,
+    snapshot, view, with_fate, argument, stores_waiting
 from MacosThreads.Proofs.Returning use serves-next
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
@@ -28,14 +28,14 @@ from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
 from Rattle.macos_join.specs.Lemmas.Traps use IsTrap, overflows-as, panics-as, trap-unknown, word-there
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use served
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
-from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use step-did
+from Rattle.macos_thread_calls.specs.ThreadCalls use Stays
 from Rattle.macos_threads.specs.Beside use IsBorn, Leaves, Onward, Reached, Stands
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Rounds use into-block, lends-nothing, no_list
-from Rattle.macos_threads.specs.Lemmas.Trails use alone-there, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.Trails use alone-there, finds, loads_in, IsServedAt
 from Rattle.macos_threads.specs.Lemmas.Viewing use view-agrees
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, registers_in
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, registers_in
 from Rattle.macos_threads.specs.Threads use macos
 from RattleBehavior.Behavior use Status, exited
 from RattleFunction.Processor use plain
@@ -44,8 +44,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned
 from RattleThreads.Kernel use ends_process
 from RattleThreads.Machine use
-    Host, KernelStep, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, other_step, ready,
-    sleeps_at as machine_sleeps_at, with_task
+    Host, KernelStep, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, other_step, ready, with_task
 from RattleThreads.Runs use HasStatus, IsSound, LooksLike, ProcessSteps, is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
@@ -208,57 +207,72 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev start : Registers
   start = registers_of p id
 
+  -- ### The end itself
+
+  abbrev pub exit_task : Task (processor_of arm64_program abi)
+  exit_task = in_kernel start (ends_process (exited (rdi start % 256))) entered
+
+  pub nowhere : (a : ℕ) → no_list a ≡ true → is_pinned exit_task a ≡ true
+  nowhere _ never = absurd (false≢true never)
+
+  pub nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+  nowhere-long _ never _ = false≢true never
+
+  -- `_exit` works for the thread, and has the status that the program gave.
+  pub record IsExiting (q : Process) : Type 0 where
+    pub is_serving : doing_of q id ≡ Doing.serving Own.exit
+    pub has_landed : stores_waiting q id ≡ []
+    pub has_status : argument q id 0 % 2 ^ 32 ≡ rdi start % 256
+
+  -- **Its next step is the end, on both sides.** `At` is what is known of the thread there, whatever others do.
+  pub exits-now : {At : Process → Type 0}
+      → ((q now : Process) → Stays (loads_in host.image start no_list) id q now → At q → At now)
+      → ((q : Process) → At q → IsExiting q)
+      → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r)
+      → IsServedAt host bound first id exit_task p.frame_room there.next r
+      → At r
+      → Settles host Both first id m q r
+  exits-now still knows there served at_exit = record {
+    there = there;
+    place = place-inside host Both first λ turn.
+        let found = finds sound id {before = start} {task = exit_task} refl refl (λ _. refl) p.frame_room no_list nowhere
+              nowhere-long there.shared served turn in
+        let alone = alone-there sound id {before = start} {task = exit_task} refl refl (λ _. refl) p.frame_room no_list
+              nowhere nowhere-long turn.shared found.served in
+        let its = knows turn.before (still _ turn.before found.stays at_exit) in
+        let status = its.has_status in
+        let (_, did) =
+              step-did _ id its.is_serving
+                (serves-next _ id alone.agrees.holds_bytes its.has_landed Own.exit its.is_serving (inl refl)
+                  (omega only status) (λ is. absurd (omega (ap own_code is))))
+                (λ is. absurd (omega (ap own_code is))) turn.step in
+        ends-there turn.shared found.served.has_task
+          (subst (λ code. HasEnded turn.before (Status.exited code) turn.after) status (has-exited (exit-leaves did.step) did.is))
+          refl;
+  }
+
   mod _ (here : IsBlockAt host.image bound start.pc Block.exit)
       (asks : host.kernel.service_at start ≡ some (ends_process (exited (rdi start % 256)))) where
-    abbrev task : Task (processor_of arm64_program abi)
-    task = in_kernel start (ends_process (exited (rdi start % 256))) entered
-
-    task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
-    task-awake _ = refl
-
-    nowhere : (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
-    nowhere _ never = absurd (false≢true never)
-
-    nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
-    nowhere-long _ never _ = false≢true never
-
     lends_none : (r : Process) → (reads_for Own.exit r id ≡ []) × (fills_for Own.exit r id ≡ [])
     lends_none _ = (refl, refl)
-
-    abbrev IsExiting : Process → Type 0
-    IsExiting = IsCalled host.image (loads_in host.image start no_list) (is_below p.frame_room start) Block.exit Own.exit
-        (view p id) id (Doing.serving Own.exit)
-
-    -- The block took the low byte, so the function is asked for a status of 8 bits.
-    status-there : {q : Process} → IsExiting q → reg (registers_of q id) 0 % 2 ^ 32 ≡ rdi start % 256
-    status-there {q = q} called =
-        let first : (registers_of q id).x 0 % 2 ^ 64 ≡ rdi start % 256 =
-              ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega in
-        ap (λ n. n % 2 ^ 32) first ∙ omega only tt
 
     -- **From the block's first word to the end.**
     pub exits-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
     exits-there =
         into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long tt refl
           (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long tt lends_none)
-          (λ _ _ _ _ there served called. record {
-            there = there;
-            place = place-inside host Both first λ turn.
-                let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served
-                      turn in
-                let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared
-                      found.served in
-                let still = still-called found.stays called in
-                let status = status-there still in
-                let (_, did) =
-                      step-did _ id still.is_doing
-                        (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.exit still.is_doing (inl refl)
-                          (omega only status) (λ is. absurd (omega (ap own_code is))))
-                        (λ is. absurd (omega (ap own_code is))) turn.step in
-                let ended = has-exited (exit-leaves did.step) did.is in
-                ends-there turn.shared found.served.has_task
-                  (subst (λ code. HasEnded turn.before (Status.exited code) turn.after) status ended) refl;
-          })
+          (λ _ _ _ _ there served called.
+            exits-now (λ _ _ stays called. still-called stays called)
+              (λ q called.
+                -- The block took the low byte, so the function is asked for a status of 8 bits.
+                let first : (registers_of q id).x 0 % 2 ^ 64 ≡ rdi start % 256 =
+                      ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega in
+                record {
+                  is_serving = called.is_doing;
+                  has_landed = called.settled.landed;
+                  has_status = ap (λ n. n % 2 ^ 32) first ∙ omega only tt;
+                })
+              there served called)
 
 -- ## A trap
 
