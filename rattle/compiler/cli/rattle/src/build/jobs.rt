@@ -177,7 +177,9 @@ impl<'a> Exchange<'a> {
         }
         load_asked(&mut parsed.session, parsed.listed, pool)?;
         let own = if parsed.listed.is_wanted {
-            Some(export(&mut parsed.session, pool)?)
+            let made = export(&mut parsed.session, pool)?;
+            super::trial::write_interfaces(&parsed.session, parsed.listed.name, &made)?;
+            Some(made)
         } else {
             None
         };
@@ -347,9 +349,11 @@ fn compile(
     }
     if listed.is_alone && listed.is_wanted {
         let outcome = session.bodies_and_interfaces(pool);
-        let bodies = worded(session, outcome)?.0;
+        let (bodies, interface, layouts) = worded(session, outcome)?;
         let parts = mir_library::to_parts(&bodies.export(Visible::Generic), true);
-        let export = Export::made(listed.name, limits, parts);
+        let versions = super::trial::versions_of(listed.name, &interface, &layouts, &parts.0);
+        let export = Export::made(listed.name, limits, versions, parts);
+        super::trial::write_export(listed.name, &export)?;
         let wanted = mir_library::wanted_by(&bodies);
         return Ok(Compiled::ToOptimize(bodies, wanted, Some(export)));
     }

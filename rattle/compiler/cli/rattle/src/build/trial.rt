@@ -1,0 +1,117 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! TRIAL, only to measure. A variable of the environment makes a build leave each crate's files, another one makes it
+//! compile the sources together, and a third one lists the files to read and sum first, as a cache has to.
+
+use super::crates::Interfaces;
+use cli::exports::Export;
+use cli::{disk, steps};
+use codegen::Unit;
+use driver::Session;
+use limits::CompilationConfig;
+use link_versions::Versions;
+use mir_library::Layouts;
+use object::Object;
+use pool::{Pool, Started};
+use resolve::Interface;
+use std::sync::Arc;
+
+const FILES_PER_THREAD: usize = 64;
+
+#[never_panics]
+pub fn path_of(what: &str) -> Option<String> {
+    std::env::var(format!("RATTLE_TRIAL_{what}")).ok()
+}
+
+#[never_panics]
+fn file_of(name: &str, extension: &str) -> Option<String> {
+    let folder = path_of("FILES")?;
+    Some(format!("{folder}/{name}.{extension}"))
+}
+
+/// Reads and sums each file of a list.
+#[never_panics]
+#[unconfined]
+pub fn sum_sources(
+    pool: &Pool,
+    started: &Started,
+    most_threads: usize,
+) -> Result<(), String> {
+    let Some(list) = path_of("SOURCES") else {
+        return Ok(());
+    };
+    let Ok(text) = String::from_utf8(disk::read(&list)?) else {
+        return Err(String::from("error: the list of the sources isn't UTF-8"));
+    };
+    let paths: Vec<&str> = text.lines().collect();
+    pool.grow(most_threads.min(paths.len() / FILES_PER_THREAD), started);
+    let mut sum = 0u64;
+    for outcome in pool.map(&paths, |path| sum_of(*path)) {
+        sum = sum.wrapping_mul(31).wrapping_add(outcome?);
+    }
+    if sum == 1 {
+        return disk::note("the sources' sum is one");
+    }
+    Ok(())
+}
+
+#[never_panics]
+#[unconfined]
+fn sum_of(path: &str) -> Result<u64, String> {
+    Ok(u64::from_le_bytes(encoding::checksum_of(&disk::read(path)?)))
+}
+
+#[never_panics]
+#[unconfined]
+pub fn write_interfaces(session: &Session, name: &str, made: &Interfaces) -> Result<(), String> {
+    let (Some(types), Some(layouts)) = (file_of(name, "rti"), file_of(name, "rtc")) else {
+        return Ok(());
+    };
+    let file = steps::file_of_interface(&made.types)?;
+    if let Layouts::Made(unit) = &made.layouts {
+        let mut versions = Versions::none();
+        versions.add_codegen_interface(name, &driver::without_signatures(&made.types, unit));
+        versions.add_checksum(name, encoding::stored_checksum(&file));
+        for (krate, checksum) in session.library_checksums() {
+            versions.add_checksum(krate, checksum);
+        }
+        disk::write_layouts(&layouts, versions, mir_library::layouts_to_bytes(unit, false))?;
+    }
+    disk::write_interface(&types, &made.types, file)
+}
+
+#[never_panics]
+pub fn versions_of(name: &str, interface: &Interface, layouts: &Arc<Unit>, exported: &[u8]) -> Versions {
+    let mut versions = Versions::none();
+    if path_of("FILES").is_some() {
+        versions.add_interface(interface);
+        versions.add_codegen_interface(name, &driver::without_signatures(interface, layouts));
+        versions.add_encoded("exported bodies", exported);
+    }
+    versions
+}
+
+#[never_panics]
+#[unconfined]
+pub fn write_export(name: &str, export: &Export) -> Result<(), String> {
+    match file_of(name, "rtg") {
+        Some(path) => disk::write(&path, export.bytes()),
+        None => Ok(()),
+    }
+}
+
+#[never_panics]
+#[unconfined]
+pub fn write_object(
+    name: &str,
+    export: Option<&Export>,
+    limits: CompilationConfig,
+    object: &Object,
+    pool: &Pool,
+) -> Result<(), String> {
+    let (Some(path), Some(export)) = (file_of(name, "rts"), export) else {
+        return Ok(());
+    };
+    disk::write_object(&path, export.versions(), limits, object, pool)
+}

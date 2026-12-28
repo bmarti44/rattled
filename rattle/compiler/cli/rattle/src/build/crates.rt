@@ -135,7 +135,10 @@ pub fn parse<'a>(
         crates.push(it);
     }
     measure_chains(&mut crates);
-    if !arguments.is_incremental && matches!(arguments.level(), Level::Dev) && may_be_alone(&crates)
+    if !arguments.is_incremental
+        && matches!(arguments.level(), Level::Dev)
+        && may_be_alone(&crates)
+        && super::trial::path_of("TOGETHER").is_none()
     {
         separate(&mut crates);
     }
