@@ -29,8 +29,8 @@ use crate::linux::{
 };
 use crate::at;
 use assembler::AluOp::Cmp;
-use assembler::Instruction::{Alu, Mov, Store};
-use assembler::Register::{R8, R9, R10, R11, Rax, Rcx, Rdx, Rsi};
+use assembler::Instruction::{Alu, Mov, StoreRelease};
+use assembler::Register::{R8, R9, R10, R11, Rax, Rdx, Rsi};
 use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition, ORDERS_LOADS, Width};
@@ -178,11 +178,33 @@ const IF_FAILED_IN_ORDER: &[u32] = &[0xB100_041F, 0x5400_0181];
 /// `ldrsw x0, [x0]`, `neg x0, x0`. No other thread changes this one's `errno`, so the load needs no barrier.
 const READ_ERROR: &[u32] = &[0xB980_0000, 0xCB00_03E0];
 
-/// `str xzr, [sp, #-16]!`, `mov x7, sp`: where `pthread_create` puts the thread's handle.
-const ROOM_FOR_HANDLE: &[u32] = &[0xF81F_0FFF, 0x9100_03E7];
+/// Makes room for the thread's handle, and puts what a start of a thread keeps where C's functions keep it. The first word
+/// moves SP, which no instruction of the program does, so our proofs can tell this code from the program's.
+const ROOM_FOR_HANDLE: &[u32] = &[
+    0xF81F_0FFF, // str xzr, [sp, #-16]!
+    0xAA07_03F3, // mov x19, x7
+    0xAA0A_03F4, // mov x20, x10
+    0xAA06_03F5, // mov x21, x6
+    0xAA02_03F6, // mov x22, x2
+    0x9100_03E7, // mov x7, sp
+];
 
-/// `ldr x7, [sp], #16`, then `sxtw x0, w0` and `neg x0, x0`: unlike the others it answers with the error itself.
-const TAKE_HANDLE: &[u32] = &[0xF841_07E7, 0x9340_7C00, 0xCB00_03E0];
+/// Unlike the others, `pthread_create` answers with the error itself.
+const TAKE_HANDLE: &[u32] = &[
+    0xF841_07F7, // ldr x23, [sp], #16
+    0x9340_7C00, // sxtw x0, w0
+    0xCB00_03E0, // neg x0, x0
+    0xAA13_03E7, // mov x7, x19
+    0xAA14_03EA, // mov x10, x20
+    0xAA15_03E6, // mov x6, x21
+    0xAA16_03E2, // mov x2, x22
+];
+
+/// `mov x7, x23`
+const NAME_HANDLE: &[u32] = &[0xAA17_03E7];
+
+/// `mov x7, x19`
+const FORGET_HANDLE: &[u32] = &[0xAA13_03E7];
 
 /// Five times `sub sp, sp, #4080`, which is more than a page. A new thread's SP starts in the page where macOS keeps the thread's
 /// record. The functions that it calls may only use the pages below that one. The proofs' model has no larger step.
@@ -374,10 +396,12 @@ const FORGET_SET: &[u32] = &[0xF841_07F0];
 
 /// Starts a thread at the next instruction, as Linux's `clone` does. `rsi` has the end of its stack and `rdx` its
 /// region. In `rax` the thread gets 0, and the one that starts it 1 or an error. Both keep `rdx`, `rsi`, `r8` and
-/// `r9`.
+/// `r9`, and the one that starts it all but `rax` and `r11`.
 ///
 /// `pthread_create` gives the thread a stack at SP, for libSystem's functions. It calls the code at `child` with one
 /// argument, the region, whose first words have what the thread needs till it uses its own stack.
+///
+/// `StoreRelease` does what `Store` would. It is what the proof of the routine knows for a word in another thread's region.
 pub fn start_thread(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.StartsThread }
     ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
@@ -387,23 +411,22 @@ pub fn start_thread(asm: &mut Assembler)
     let done = asm.new_label();
     let to_done = done.label();
 
-    asm.emit(Store(Width::Bits64, at(Rdx, 0), R8));
-    asm.emit(Store(Width::Bits64, at(Rdx, 8), R9));
-    asm.emit(Store(Width::Bits64, at(Rdx, 16), Rsi));
+    asm.emit(StoreRelease(Width::Bits64, at(Rdx, 0), R8));
+    asm.emit(StoreRelease(Width::Bits64, at(Rdx, 8), R9));
+    asm.emit(StoreRelease(Width::Bits64, at(Rdx, 16), Rsi));
+    raw(asm, ROOM_FOR_HANDLE);
     asm.emit(Mov(R10, Reg(Rdx)));
-    asm.emit(Mov(Rcx, Reg(Rsi)));
     asm.emit(Mov(Rsi, Imm(0)));
     asm.jump(LoadAddress(Rdx), to_child);
-    raw(asm, ROOM_FOR_HANDLE);
     call_host(asm, PTHREAD_CREATE, &[], Answer::Any);
     raw_in_order(asm, TAKE_HANDLE);
-    asm.emit(Mov(Rdx, Reg(R10)));
-    asm.emit(Mov(Rsi, Reg(Rcx)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.jump(JumpIf(Condition::NotEqual), to_done);
 
     // Nobody waits for it, so macOS may forget it once it has ended.
+    raw(asm, NAME_HANDLE);
     call_host(asm, PTHREAD_DETACH, &[], Answer::Any);
+    raw(asm, FORGET_HANDLE);
     asm.emit(Mov(Rax, Imm(1)));
     asm.jump(Jump, to_done);
 

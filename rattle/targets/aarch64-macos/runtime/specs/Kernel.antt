@@ -5,12 +5,12 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.assembler.specs.Assembler use
-    Binds, Contains, Fragment, Is, Nothing, Placement, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
+    Binds, Contains, Fragment, Is, Label, Nothing, Placement, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads, code_bytes
 from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.assembler.types use
-    Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rcx, Rdx, Reg, Rsi,
-    Store, instruction-Address as Address
+    Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rdx, Reg, Rsi,
+    StoreRelease, instruction-Address as Address
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbols
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
@@ -133,33 +133,52 @@ Calls number =
     cond (eqb number 28) Nothing (
     Words [ 0xD420_0020 ])))))))))))))
 
-abbrev pub StartsThread : Fragment
-StartsThread = WithLabel λ child. WithLabel λ done.
-    Is (Store Bits64 (in_region (pos 0)) R8)
-    ▹ Is (Store Bits64 (in_region (pos 8)) R9)
-    ▹ Is (Store Bits64 (in_region (pos 16)) Rsi)
-    ▹ Is (Mov R10 (Reg Rdx))
-    ▹ Is (Mov Rcx (Reg Rsi))
-    ▹ Is (Mov Rsi (Imm (pos 0)))
-    ▹ RefersToLabel (LoadAddress Rdx) child
-    ▹ Words [ 0xF81F_0FFF, 0x9100_03E7 ]
-    ▹ CallsHost 18 [] Any
-    ▹ Words (in_order [ 0xF841_07E7, 0x9340_7C00, 0xCB00_03E0 ])
-    ▹ Is (Mov Rdx (Reg R10))
-    ▹ Is (Mov Rsi (Reg Rcx))
-    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
-    ▹ RefersToLabel (JumpIf NotEqual) done
-    ▹ CallsHost 19 [] Any
-    ▹ Is (Mov Rax (Imm (pos 1)))
-    ▹ RefersToLabel Jump done
-    ▹ Binds child
-    ▹ Words [ 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF ]
-    ▹ Is (Mov Rdx (Reg Rax))
+-- The words of a start, as `src/kernel.rt` explains them.
+abbrev pub room_for_handle : List ℕ
+room_for_handle = [ 0xF81F_0FFF, 0xAA07_03F3, 0xAA0A_03F4, 0xAA06_03F5, 0xAA02_03F6, 0x9100_03E7 ]
+
+abbrev pub take_handle : List ℕ
+take_handle = [ 0xF841_07F7, 0x9340_7C00, 0xCB00_03E0, 0xAA13_03E7, 0xAA14_03EA, 0xAA15_03E6, 0xAA16_03E2 ]
+
+abbrev pub leave_record : List ℕ
+leave_record = [ 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF ]
+
+-- What the new thread does first on the program's side: it loads what its parent left.
+abbrev pub TakesWords : (done : Label) → Fragment
+TakesWords done =
+    Is (Mov Rdx (Reg Rax))
     ▹ Is (Mov R8 (Mem (in_region (pos 0))))
     ▹ Is (Mov R9 (Mem (in_region (pos 8))))
     ▹ Is (Mov Rsi (Mem (in_region (pos 16))))
     ▹ Is (Mov Rax (Imm (pos 0)))
     ▹ Binds done
+
+-- The request, with both of its ends: the parent goes on at `done`, and the new thread after `leave_record`.
+abbrev pub AsksForThread : (child done : Label) → Fragment
+AsksForThread child done =
+    Words room_for_handle
+    ▹ Is (Mov R10 (Reg Rdx))
+    ▹ Is (Mov Rsi (Imm (pos 0)))
+    ▹ RefersToLabel (LoadAddress Rdx) child
+    ▹ CallsHost 18 [] Any
+    ▹ Words (in_order take_handle)
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf NotEqual) done
+    ▹ Words [ 0xAA17_03E7 ]
+    ▹ CallsHost 19 [] Any
+    ▹ Words [ 0xAA13_03E7 ]
+    ▹ Is (Mov Rax (Imm (pos 1)))
+    ▹ RefersToLabel Jump done
+    ▹ Binds child
+    ▹ Words leave_record
+    ▹ TakesWords done
+
+abbrev pub StartsThread : Fragment
+StartsThread = WithLabel λ child. WithLabel λ done.
+    Is (StoreRelease Bits64 (in_region (pos 0)) R8)
+    ▹ Is (StoreRelease Bits64 (in_region (pos 8)) R9)
+    ▹ Is (StoreRelease Bits64 (in_region (pos 16)) Rsi)
+    ▹ AsksForThread child done
 
 abbrev pub KeepsFirstStack : Fragment
 KeepsFirstStack =
