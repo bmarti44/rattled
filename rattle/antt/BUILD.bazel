@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a rule names the axioms that its project file lists.
 
 load("//bazel:antt.bzl", "antt_own_library")
 
@@ -30,6 +31,10 @@ antt_own_library(
 
 antt_own_library(
     name = "reals_classical",
+    axioms = [
+        "Prim.Axiom.ac",
+        "Prim.Axiom.lem",
+    ],
     folder = "lib/reals-classical",
     deps = [":reals"],
 )
@@ -42,6 +47,10 @@ antt_own_library(
 
 antt_own_library(
     name = "seplogic",
+    axioms = [
+        "Prim.Axiom.ac",
+        "Prim.Axiom.lem",
+    ],
     folder = "port/seplogic",
     deps = [":collections"],
 )

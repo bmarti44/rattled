@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the flag //bazel:antt chooses the proof checker.
+# Changed by the Rattled project: the flag //bazel:antt chooses the proof checker, and a rule names every axiom.
 
 """Libraries that are written in antt alone."""
 
@@ -73,11 +73,12 @@ _checked_test = rule(
     attrs = {"library": attr.label()},
 )
 
-def antt_own_library(name, folder, deps = [], tags = []):
+def antt_own_library(name, folder, deps = [], axioms = [], tags = []):
     """One of the libraries that come with antt, in `folder` below this package."""
     _library(
         name = name,
         srcs = native.glob([folder + "/src/**/*.antt"]),
+        axioms = axioms,
         folder = "%s/%s" % (native.package_name(), folder),
         jobs = 8,
         project = folder + "/antt-project.json",
@@ -94,7 +95,7 @@ def antt_library(name, deps = [], axioms = [], jobs = 1, folder = None, project 
     Args:
       name: the target's name, which need not be the library's.
       deps: the libraries that the project file mounts, but for antt's std, native, text, collections and seplogic.
-      axioms: those that its project file or one below it lists, but for excluded middle and choice.
+      axioms: those that its project file lists, and those that one below it does, but for its excluded middle and choice.
       jobs: how many modules antt checks at a time.
       folder: where other projects mount it, if it's in another repository.
       project: the project file.
