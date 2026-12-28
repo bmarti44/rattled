@@ -21,7 +21,7 @@ from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions, reaches-it, slots-
 from Rattle.runtime.specs.Calls use form_of, imports, slot_in
 from Rattle.runtime.specs.Vdso use CallCode
 from RattleFunction.Processor use Image
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use Row, described_rows
 from native.Bool use ltb, ltb-eq-true_iff
 from native.List use get_or
 from std.Bool use and-eq-true_iff, true, ◌&&◌
@@ -45,34 +45,30 @@ pub alike : {B : Type 0} (f g : Row → B) {row : Row} {list : List Row} → map
 alike f _ {row} same IsIn.here = ap (λ found. get_or found 0 (f row)) same
 alike f g same (IsIn.there more) = alike f g (ap others same) more
 
-all-decode : map (λ row. decode (0xF940_0170 + slot_for row * 1024)) rows ≡ map (λ row. some (slot_load (slot_for row))) rows
+all-decode : map (λ row. decode (0xF940_0170 + slot_for row * 1024)) described_rows ≡ map (λ row. some (slot_load (slot_for row))) described_rows
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 all-decode = refl
 
-all-named : map (λ row. slot_name (slot_for row)) rows ≡ map (λ row. row.symbol) rows
+all-named : map (λ row. slot_name (slot_for row)) described_rows ≡ map (λ row. row.symbol) described_rows
 all-named = refl
 
-all-small : all rows (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) ≡ true
+all-small : all described_rows (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) ≡ true
 unfolding all
 all-small = refl
-
-pub in-front : {row : Row} {list : List Row} (more : List Row) → IsIn row list → IsIn row (list ++ more)
-in-front _ IsIn.here = IsIn.here
-in-front more (IsIn.there later) = IsIn.there (in-front more later)
 
 -- ## Each row
 
 -- The functions of the rows, in the program's one table.
 abbrev pub HasRowFunctions : (image : Image) (bound : (address : ℕ) → Option Callee) (table : ℕ) → Type 0
 HasRowFunctions image bound table =
-    (row : Row) → IsIn row rows
+    (row : Row) → IsIn row described_rows
     → (function : ℕ) × SlotHolds image (table + 8 * slot_for row) function
       × (bound function ≡ some (Callee.system row.symbol))
 
 mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placement} (has_code : HasCode image at.image)
     (functions : HasFunctions image bound (table_at at)) {from last : ℕ} where
   pub row-at : HasRowFunctions image bound (table_at at)
-      → (row : Row) → IsIn row rows
+      → (row : Row) → IsIn row described_rows
       → CallCode (slot_for row) (form_of row) at from last
       → IsRowAt image bound slot_name from row.symbol (form_of row)
   row-at has_functions row is_in code =

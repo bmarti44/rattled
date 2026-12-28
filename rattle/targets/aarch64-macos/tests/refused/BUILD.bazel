@@ -14,11 +14,8 @@ load("//bazel:rules.bzl", "rattle_binary")
         deps = ["//library/std"],
     )
     for call in [
-        "preadv",
-        "pwritev",
         "recvmsg",
         "sendmsg",
         "start_process",
-        "writev",
     ]
 ]
