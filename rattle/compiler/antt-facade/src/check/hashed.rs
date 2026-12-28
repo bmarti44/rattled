@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two such folders can be compared.
 
 //! Holds antt to the bytes of a folder that the caller has hashed.
 
@@ -19,6 +20,7 @@ use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
 /// A library's files, one after another.
+#[derive(PartialEq)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
@@ -60,6 +62,11 @@ pub(crate) struct Hashed {
 impl Hashed {
     pub(crate) fn intact(&self) -> Result<(), String> {
         self.changed.get().map_or(Ok(()), |name| Err(has_changed(name)))
+    }
+
+    /// Whether these are the same libraries with the same texts.
+    pub(crate) fn is_as(&self, other: &Hashed) -> bool {
+        self.libraries == other.libraries
     }
 
     pub(crate) fn over(&self, inner: ProjectModules) -> Over {

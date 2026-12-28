@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: application.rs is new, and it lists a model's binders and
-// antt's own names, and gives its build.
+// antt's own names, and gives its build. A process can hold what its checks load.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -43,6 +43,8 @@ mod term;
 mod threads;
 
 pub use check::check;
+pub use check::held::answered_from_held;
+pub use check::held::hold;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;
 pub use levels::Level;

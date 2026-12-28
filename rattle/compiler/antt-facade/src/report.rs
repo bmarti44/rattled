@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
-// An error's words depend on whether the compiler wrote what is at fault.
+// An error's words depend on whether the compiler wrote what is at fault. An error can be sent
+// to another process.
 
 //! The result of a check.
 
@@ -23,6 +24,10 @@ use antt_elab::session::Status;
 use antt_elab::span::Handle;
 use antt_elab::span::Span;
 
+use crate::check::held::put;
+use crate::check::held::put_number;
+use crate::check::held::take;
+use crate::check::held::take_number;
 use crate::explain::explain;
 use crate::explain::explain_hole;
 use crate::handles::Handles;
@@ -121,6 +126,27 @@ impl Error {
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub(crate) fn put(&self, into: &mut Vec<u8>) {
+        put_number(into, self.location_id as usize);
+        put_number(into, usize::from(self.has_range()));
+        put_number(into, self.start() as usize);
+        put_number(into, self.end() as usize);
+        put_number(into, usize::from(self.is_undefined));
+        put(into, self.message.as_bytes());
+    }
+
+    /// As [`Error::put`] left it.
+    pub(crate) fn take(from: &mut &[u8]) -> Option<Error> {
+        let mut number = || u32::try_from(take_number(from)?).ok();
+        let (location_id, has_range, start, end) = (number()?, number()?, number()?, number()?);
+        Some(Error {
+            location_id,
+            range: (has_range == 1).then_some(start..end),
+            is_undefined: number()? == 1,
+            message: String::from_utf8(take(from)?.to_vec()).ok()?,
+        })
     }
 
     pub(crate) fn has_location(&self) -> bool {
