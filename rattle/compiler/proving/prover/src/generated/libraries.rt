@@ -1,26 +1,80 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: definitions of an earlier check come in between new ones, and new ones are
+// kept for a later check.
 
 //! The two libraries that the generator writes. As terms, a large crate's `needs` would take gigabytes,
 //! so it goes to antt a few items at a time.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
+use super::records::{GivenDefinition, KeptDefinition, KeptGoal, Place, View};
 use crate::hiding::Hiding;
 use crate::prover::FOR_TESTS;
-use antt::{Definition, File, LargeModule, Mentions, Module, Project};
+use antt::{Definition, File, LargeModule, Location, Mentions, Module, Project, Sending};
 use base::{ItemPath, Name};
 use goals::Library;
 use pool::Pool;
+use proof_terms::Shared;
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
-pub struct Libraries {
+/// What a new definition is kept as. The numbers are a round's item and one of its goals.
+#[derive(Clone, Copy)]
+pub enum Target {
+    Claim(usize, usize),
+    Need(usize, usize),
+    Shared,
+}
+
+/// A new definition that is to be kept.
+#[derive(Drop)]
+struct Marked {
+    /// Its position among the new ones since the last flush.
+    position: usize,
+    target: Target,
+    place: Place,
+}
+
+/// One that is sent, and what is noted of it once antt has it.
+#[derive(Drop)]
+struct Sought {
+    /// Its position among all that are sent at once.
+    position: usize,
+    target: Target,
+    name: Name,
+    place: Place,
+    parts: Vec<usize>,
+}
+
+/// What can be kept of one round.
+pub struct Found {
+    pub given: Vec<(Target, GivenDefinition)>,
+    pub needs: Vec<(Target, KeptDefinition)>,
+}
+
+impl Drop for Found {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+pub struct Libraries<'k> {
     /// The definitions since the last flush.
     pub given: Module,
     pub needs: Module,
     all_given: Module,
+    /// An earlier check's since the last flush, each with the number of new ones that come before it.
+    again_given: Vec<(usize, &'k GivenDefinition, Option<Location>)>,
+    again_needed: Vec<(usize, &'k KeptDefinition, Option<Location>)>,
+    /// The new ones since the last flush that are to be kept, in order.
+    marked_given: Vec<Marked>,
+    marked_needs: Vec<Marked>,
     /// What was flushed of `needs` since the last send.
-    unsent: Vec<Definition>,
+    unsent: Vec<Sending<'k>>,
+    sought: Vec<Sought>,
+    found_given: Vec<(Target, GivenDefinition)>,
     all_needs: LargeModule,
     /// For each of the author's libraries, what is only for tests, and so gets a library of its own.
     moves: Vec<(ItemPath, BTreeSet<Name>)>,
@@ -28,14 +82,14 @@ pub struct Libraries {
     mentions: Option<Mentions>,
 }
 
-impl Drop for Libraries {
+impl Drop for Libraries<'_> {
     #[partial]
     fn drop(&mut self)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 }
 
-impl Libraries {
+impl<'k> Libraries<'k> {
     pub fn new(
         krate: &str,
         invariants: &[File],
@@ -54,21 +108,123 @@ impl Libraries {
             given: Module::new(),
             needs: Module::new(),
             all_given: statements::module_for_clauses(krate),
+            again_given: Vec::new(),
+            again_needed: Vec::new(),
+            marked_given: Vec::new(),
+            marked_needs: Vec::new(),
             unsent: Vec::new(),
+            sought: Vec::new(),
+            found_given: Vec::new(),
             all_needs: project.begin_large(&start),
             moves,
             mentions,
         }
     }
 
+    /// Adds what an earlier check made for a goal, where a new proof's definitions would be.
+    #[never_panics]
+    pub fn add_kept(
+        &mut self,
+        goal: &'k KeptGoal,
+        records: View<'k>,
+        already: &mut Shared,
+        location: Option<Location>,
+    ) {
+        let before = self.needs.definitions().len();
+        for it in &goal.claims {
+            self.again_needed.push((before, it, location));
+        }
+        for name in &goal.shared {
+            if already.add(name)
+                && let Some(it) = records.shared(name)
+            {
+                self.again_needed.push((before, it, location));
+            }
+        }
+        for it in &goal.needs {
+            self.again_needed.push((before, it, location));
+        }
+
+        let before = self.given.definitions().len();
+        for it in &goal.given {
+            self.again_given.push((before, it, location));
+        }
+    }
+
+    /// How many new definitions there are of `given` and of `needs` since the last flush.
+    #[never_panics]
+    pub fn counts(&self) -> (usize, usize) {
+        (self.given.definitions().len(), self.needs.definitions().len())
+    }
+
+    /// Has the new definitions from these positions on kept, for this goal of this item. In `needs`, those
+    /// before `proof` are its claims. Gives how many are the goal's alone, or `None` if one can't be kept.
+    #[never_panics]
+    pub fn mark(
+        &mut self,
+        (item, goal): (usize, usize),
+        (given, claims): (usize, usize),
+        proof: usize,
+        shared: &[String],
+        location: Option<Location>,
+    ) -> Option<usize> {
+        let (mut are_all, mut count) = (true, 0usize);
+        for (position, it) in self.given.definitions().iter().enumerate().skip(given) {
+            count = count.saturating_add(1);
+            match Place::of(it.location, location) {
+                Some(place) => self.marked_given.push(Marked {
+                    position,
+                    target: Target::Need(item, goal),
+                    place,
+                }),
+                None => are_all = false,
+            }
+        }
+        for (position, it) in self.needs.definitions().iter().enumerate().skip(claims) {
+            let target = if position < proof {
+                Target::Claim(item, goal)
+            } else if shared.iter().any(|name| name.as_str() == it.name.as_str()) {
+                Target::Shared
+            } else {
+                Target::Need(item, goal)
+            };
+            if !matches!(target, Target::Shared) {
+                count = count.saturating_add(1);
+            }
+            match Place::of(it.location, location) {
+                Some(place) => self.marked_needs.push(Marked {
+                    position,
+                    target,
+                    place,
+                }),
+                None => are_all = false,
+            }
+        }
+        are_all.then_some(count)
+    }
+
+    #[never_panics]
+    pub fn add_moves_to(&self, hasher: &mut DefaultHasher) {
+        hasher.write_usize(self.moves.len());
+        for (from, moved) in &self.moves {
+            format!("{from}").hash(hasher);
+            hasher.write_usize(moved.len());
+            for name in moved {
+                name.as_str().hash(hasher);
+            }
+        }
+    }
+
     /// Apart from each other, the new definitions may cite only what `hiding` has already rewritten.
     #[never_panics]
     pub fn flush(&mut self, krate: &str, hiding: &mut Hiding, pool: &Pool) {
-        hiding.rewrite_on(&Library::Given.path(krate), &mut self.given, pool);
-        for definition in self.given.take_definitions() {
-            self.all_given.add(definition);
+        self.flush_given(&Library::Given.path(krate), hiding, pool);
+
+        let library = Library::Needs.path(krate);
+        for (_, it, _) in &self.again_needed {
+            hiding.enter(&library, &it.name, &it.parts);
         }
-        hiding.rewrite_on(&Library::Needs.path(krate), &mut self.needs, pool);
+        hiding.rewrite_on(&library, &mut self.needs, pool);
 
         let mut definitions = self.needs.take_definitions();
         for (from, moved) in &self.moves {
@@ -79,17 +235,110 @@ impl Libraries {
                 definition.follow_moves(from, &from.child(FOR_TESTS), moved);
             }
         }
-        self.unsent.append(&mut definitions);
+        // Only a trial has these, and it keeps nothing.
+        if let Some(mentions) = &mut self.mentions {
+            mentions.add_definitions(&definitions, pool);
+        }
+
+        let again = std::mem::replace(&mut self.again_needed, Vec::new());
+        let marked = std::mem::replace(&mut self.marked_needs, Vec::new());
+        let (mut next, mut next_marked) = (0usize, 0usize);
+        for (position, definition) in definitions.into_iter().enumerate() {
+            while let Some((before, it, location)) = again.get(next)
+                && *before <= position
+            {
+                self.unsent.push(Sending::Kept(&it.kept, it.place.at(*location)));
+                next = next.saturating_add(1);
+            }
+            match marked.get(next_marked) {
+                Some(mark) if mark.position == position => {
+                    next_marked = next_marked.saturating_add(1);
+                    self.sought.push(Sought {
+                        position: self.unsent.len(),
+                        target: mark.target,
+                        name: definition.name.clone(),
+                        place: mark.place,
+                        parts: hiding.numbers_of(&library, definition.name.as_str()),
+                    });
+                    self.unsent.push(Sending::ToKeep(definition));
+                }
+                _ => self.unsent.push(Sending::New(definition)),
+            }
+        }
+        for (_, it, location) in again.iter().skip(next) {
+            self.unsent.push(Sending::Kept(&it.kept, it.place.at(*location)));
+        }
     }
 
-    pub fn send(&mut self, project: &mut Project, pool: &Pool)
+    #[never_panics]
+    fn flush_given(&mut self, library: &ItemPath, hiding: &mut Hiding, pool: &Pool) {
+        for (_, it, _) in &self.again_given {
+            hiding.enter(library, &it.definition.name, &it.parts);
+        }
+        hiding.rewrite_on(library, &mut self.given, pool);
+
+        let again = std::mem::replace(&mut self.again_given, Vec::new());
+        let marked = std::mem::replace(&mut self.marked_given, Vec::new());
+        let (mut next, mut next_marked) = (0usize, 0usize);
+        for (position, definition) in self.given.take_definitions().into_iter().enumerate() {
+            while let Some((before, it, location)) = again.get(next)
+                && *before <= position
+            {
+                add_again(&mut self.all_given, it, *location);
+                next = next.saturating_add(1);
+            }
+            if let Some(mark) = marked.get(next_marked)
+                && mark.position == position
+            {
+                next_marked = next_marked.saturating_add(1);
+                if let Some(copy) = definition.copy() {
+                    self.found_given.push((
+                        mark.target,
+                        GivenDefinition {
+                            place: mark.place,
+                            parts: hiding.numbers_of(library, definition.name.as_str()),
+                            definition: copy,
+                        },
+                    ));
+                }
+            }
+            self.all_given.add(definition);
+        }
+        for (_, it, location) in again.iter().skip(next) {
+            add_again(&mut self.all_given, it, *location);
+        }
+    }
+
+    /// Gives what can be kept of all that was flushed since the last send.
+    pub fn send(&mut self, project: &mut Project, pool: &Pool) -> Found
         panics_only_if { AnttMayPanic }
     {
         let unsent = std::mem::replace(&mut self.unsent, Vec::new());
-        if let Some(mentions) = &mut self.mentions {
-            mentions.add_definitions(&unsent, pool);
+        let sent = project.extend_large_and_keep(&mut self.all_needs, unsent, pool);
+
+        let sought = std::mem::replace(&mut self.sought, Vec::new());
+        let (mut needs, mut next) = (Vec::new(), 0usize);
+        for (position, kept) in sent.into_iter().enumerate() {
+            let Some(it) = sought.get(next).filter(|it| it.position == position) else {
+                continue;
+            };
+            next = next.saturating_add(1);
+            if let Some(kept) = kept {
+                needs.push((
+                    it.target,
+                    KeptDefinition {
+                        name: it.name.clone(),
+                        place: it.place,
+                        parts: it.parts.clone(),
+                        kept,
+                    },
+                ));
+            }
         }
-        project.extend_large(&mut self.all_needs, unsent, pool);
+        Found {
+            given: std::mem::replace(&mut self.found_given, Vec::new()),
+            needs,
+        }
     }
 
     /// Gives all that was flushed of `given` and of `needs`.
@@ -107,9 +356,24 @@ impl Libraries {
             mentions,
             given: _,
             needs: _,
+            again_given: _,
+            again_needed: _,
+            marked_given: _,
+            marked_needs: _,
             unsent: _,
+            sought: _,
+            found_given: _,
             moves: _,
         } = self;
         (all_given, all_needs, mentions)
+    }
+}
+
+/// A definition that can't be copied isn't kept, so this always finds a copy.
+#[never_panics]
+fn add_again(module: &mut Module, it: &GivenDefinition, location: Option<Location>) {
+    if let Some(mut definition) = it.definition.copy() {
+        definition.location = it.place.at(location);
+        module.add(definition);
     }
 }
