@@ -87,7 +87,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → Agrees image (plain readable writable) a
       → HasRoom a
       → KeepsErrno a
-      → IsOnStack readable a
+      → IsOnStack image readable a
       → Reaches image at a.bound 0 Own.error_address
       → AnswerLayout image at answer from to
       → Agrees image (plain readable writable) e

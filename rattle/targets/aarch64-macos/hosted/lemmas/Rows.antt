@@ -424,11 +424,10 @@ row-resumes {image} {readable} {writable} table slot form function error symbol 
               ap (λ sp. in_frame sp q.frame_room (q.errno_at + k)) (sp_a ∙ sym S_low)
               ∙ ap (λ x. in_frame (S % 2 ^ 64) x.frame_room (x.errno_at + k)) called.same
               ∙ resume.errno_apart k early;
-          on_stack =
-              let may_write = may.enters.room S (omega S_is) (omega (S_is, may.enters.deep)) in
-              (ap readable sp_a ∙ resume.restores S omega omega,
-               ap (can_write a.pages) sp_a
-               ∙ subst (λ n. can_write a.pages n ≡ true) {x = S % 2 ^ 64} S_low (agrees_a.writes S may_write).0);
+          on_stack = λ k early.
+              let may_write = may.enters.room (S + k) (omega S_is) (omega (early, S_is, may.enters.deep)) in
+              (ap (λ sp. readable (sp + k)) sp_a ∙ resume.restores (S + k) omega (omega early),
+               ap (λ sp. image.bytes (sp + k)) sp_a ∙ (agrees_a.writes (S + k) may_write).3);
         } in
     -- `errno` as the model has it is `errno` in memory.
     let errno_is : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =
