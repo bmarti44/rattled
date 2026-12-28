@@ -1,0 +1,88 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: the tests of macOS itself run on GitHub's Macs, and refuse to anywhere else.
+name: Trial guard-macs
+on:
+  push:
+    branches: [trial/guard-macs]
+permissions:
+  actions: read
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CHECK: rattle/targets/os/macos/macho/tests/check.py
+jobs:
+  write:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build the program that writes programs
+        run: |
+          cd rattle
+          ../tools/ci/measure.py writer bazelisk build --noshow_progress --norun_validations //targets/os/macos/macho/tests:writer
+      - run: '"$CHECK" write rattle/bazel-bin/targets/os/macos/macho/tests/writer programs'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: programs
+          path: programs
+
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sw_vers
+      - name: They run here
+        run: |
+          rattle/targets/os/macos/process/tests/run.sh
+          cc -DON_GITHUBS_MACS -o "$RUNNER_TEMP/facts" rattle/logic/macos/calls/tests/facts.c
+          mkdir "$RUNNER_TEMP/empty" && (cd "$RUNNER_TEMP/empty" && ../facts)
+      - name: And not without GitHub or the macro
+        if: ${{ !cancelled() }}
+        run: |
+          refuses() {
+            if "$@" > said.txt 2>&1; then echo "error: this ran: $*"; exit 1; fi
+            grep -m 1 "so it runs only on GitHub's Macs, by the workflow macos" said.txt || { cat said.txt; exit 1; }
+          }
+          P=rattle/targets/os/macos/process/tests
+          refuses env -u GITHUB_ACTIONS $P/run.sh
+          refuses env GITHUB_ACTIONS= $P/run.sh
+          refuses env -u GITHUB_ACTIONS $P/start.py /bin/ls
+          refuses env -u GITHUB_ACTIONS rattle/targets/aarch64-macos/tests/run.py /bin/ls
+          for file in $P/*.c rattle/logic/macos/calls/tests/facts.c; do refuses clang -fsyntax-only $file; done
+
+  start:
+    needs: write
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: programs
+      - run: |
+          chmod -R +x programs
+          rattle/targets/os/macos/process/tests/start.py programs/program0
