@@ -52,6 +52,8 @@ jobs:
           mkdir /tmp/image
           cp -r rattle/bootstrap/image/{Cargo.toml,*.rs} antt/Cargo.lock /tmp/image
           printf '\n[[test]]\nname = "held"\npath = "facade/tests/held.rs"\nharness = false\n' >> /tmp/image/Cargo.toml
+          python3 -I -c 'import re; p = "/tmp/image/Cargo.toml"; t = open(p).read(); u = re.sub(r"\[\[bin\]\]\n.*?\n\n", "[[bin]]\nname = \"image\"\npath = \"nothing.rs\"\n\n", t, flags=re.S); assert u != t; open(p, "w").write(u)'
+          echo 'fn main() {}' > /tmp/image/nothing.rs
           ln -s "$PWD/antt" /tmp/image/antt
           ln -s "$PWD/rattle/compiler/antt-facade" /tmp/image/facade
           cp antt/rust-toolchain.toml .

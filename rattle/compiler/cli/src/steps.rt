@@ -420,7 +420,7 @@ pub fn open_over(
     pool: &Pool,
 ) -> Result<Session, String> {
     let interfaces = below.interfaces.clone();
-    open_with(arguments, arguments.tests, interfaces, &below.layouts, None, pool)
+    load_over(arguments, arguments.tests, interfaces, &below.layouts, None, pool)
 }
 
 /// For a step that leads to no verdict. Call [`check_layouts`] after asking for an output.
@@ -459,12 +459,12 @@ fn load(
         }
         _ => None,
     };
-    let session = open_with(arguments, tests, interfaces, &layouts, loaded.as_ref(), pool)?;
+    let session = load_over(arguments, tests, interfaces, &layouts, loaded.as_ref(), pool)?;
     Ok((session, used, sums))
 }
 
 #[unconfined]
-fn open_with(
+fn load_over(
     arguments: &Arguments<'_>,
     tests: Tests,
     interfaces: Vec<Interface>,
