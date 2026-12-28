@@ -1,0 +1,83 @@
+name: Trial one-proof
+on:
+  push:
+    branches: [trial/one-proof]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BEFORE: 245c76e3cc
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: git checkout -q "$BEFORE"; tools/ci/get-compiler . trial; sha256sum rattle/build/rattle
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/rattle
+  part:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        when: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          WHEN: ${{ matrix.when }}
+        run: |
+          [ "$WHEN" = after ] || git checkout -q "$BEFORE"
+          git log -1 --format=%H
+          tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - env:
+          WHEN: ${{ matrix.when }}
+        run: |
+          chmod +x rattle/build/*
+          sudo sysctl --quiet --write kernel.core_pattern=core
+          tools/ci/measure.py "part-$WHEN" tools/ci/tests.py 20 21
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: part-${{ matrix.when }}
+          path: |
+            results-*.json
+            part-*.json
+            profile-*.gz
+  planted:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/*; bash trial/planted.sh
+      - if: always()
+        run: git clean -fdq; git checkout -q .; git status --short; cd rattle; time ./verdict.sh //tests/programs/semicolons:semicolons.baseline
