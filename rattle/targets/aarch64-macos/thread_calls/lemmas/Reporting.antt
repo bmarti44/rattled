@@ -1,0 +1,145 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A panic's message, from a thread among others.** `InBlock.block-reaches` has the way to `write`, as for any block. Here
+-- are the request, and the way from the world's reply to the block's end.
+
+from Arm64.Execute use load
+from Arm64.State use reg
+from Arm64Threads.Process use Mover
+from MacosProcess.Calls use Reading, argument, in_frame
+use MacosProcess.Process as One
+from MacosProcess.Process use CanLend, Own, Writable, report_reading, report_row
+from MacosThreads.Process use
+    AreApart, Doing, Next, Process, Step, argument as argument_of, asks_world, frame_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Kernel use Resumes, block
+from Rattle.macos_hosted.specs.Lemmas.Answer use answered-agrees
+from Rattle.macos_hosted.specs.Lemmas.Blocks use Resumed, StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Report use listed, same-reading
+from Rattle.macos_hosted.specs.Lemmas.Steps use answered
+from Rattle.macos_hosted.specs.Lemmas.Telling use report-comes, report-says
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew
+from Rattle.macos_thread_calls.specs.Lemmas.Around use then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use called-asks
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, block-ends, called-anew, stands-anew
+from Rattle.macos_thread_calls.specs.Lemmas.Requesting use
+    HasReplied, asked-doing, asked-follows, asked-settled, asks-by-report, replied-follows
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use IsLeftAlone, Path
+from RattleFunction.Processor use Image, plain
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {p : One.Process} {q : Process} {id : ThreadId}
+    {doing : Doing} (stands : StandsAt image at readable writable Block.report Own.write p)
+    (here : IsCalled image readable writable Block.report Own.write p id doing q)
+    (alone : IsLeftAlone image readable writable q id) where
+  -- `write` finds what the 16 bytes at `rsi` list, as memory is now.
+  pub report-reads :
+      report_reading (registers_of q id) (seen_by q.memory id)
+      ≡ report_reading (listed (rsi p.registers) (seen_by q.memory id) p.registers) (seen_by q.memory id)
+  report-reads =
+      let bytes = seen_by q.memory id in
+      let list = listed (rsi p.registers) bytes p.registers in
+      let arrived = called-anew stands here alone in
+      let first : reg (registers_of q id) 1 ≡ reg list 1 =
+            let is : (registers_of q id).x 1 % 2 ^ 64 ≡ load 8 (rsi p.registers) bytes = arrived.arguments 1 omega in omega is in
+      let second : reg (registers_of q id) 2 ≡ reg list 2 =
+            let is : (registers_of q id).x 2 % 2 ^ 64 ≡ load 8 (rsi p.registers + 8) bytes = arrived.arguments 2 omega in
+            omega is in
+      same-reading (argument none (registers_of q id) bytes) (argument none list bytes) bytes bytes first second refl
+
+  to-errors : rdi p.registers % 2 ^ 32 ≡ 2 → argument_of q id 0 % 2 ^ 32 ≡ 2
+  to-errors is =
+      let zeroth : (registers_of q id).x 0 % 2 ^ 64 ≡ rdi p.registers = (called-anew stands here alone).arguments 0 omega in
+      ap (λ n. n % 2 ^ 32) zeroth ∙ is
+
+-- **The next step asks the world to write it.**
+pub report-asks-world : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {p : One.Process} {q : Process}
+    {id : ThreadId} (reading : Reading)
+    → ORDERS_LOADS ≡ true
+    → StandsAt image at readable writable Block.report Own.write p
+    → IsCalled image readable writable Block.report Own.write p id Doing.running q
+    → IsLeftAlone image readable writable q id
+    → rdi p.registers % 2 ^ 32 ≡ 2
+    → report_reading (registers_of q id) (seen_by q.memory id) ≡ some reading
+    → CanLend (view q id) reading
+    → AreApart q id reading.reads (frame_of q id ∷ reading.fills)
+    → Next q id (asks_world q id report_row reading)
+      × ((r : Process) → Step q (Mover.by_thread id) r
+          → (r ≡ asks_world q id report_row reading)
+            × IsCalled image readable writable Block.report Own.write p id (Doing.calling report_row reading) r)
+report-asks-world {image} {readable} {writable} {p = p} {q} {id} reading ordered stands here alone is_errors reads lends apart =
+    let (can, only) =
+          asks-by-report here.is_doing reading lends apart (called-asks ordered stands here alone)
+            (to-errors stands here alone is_errors) reads in
+    let there : IsCalled image readable writable Block.report Own.write p id (Doing.calling report_row reading)
+          (asks_world q id report_row reading) = record {
+            copy = here.copy;
+            arrived = here.arrived;
+            follows = asked-follows report_row reading here.follows;
+            is_doing = asked-doing {q = q} report_row reading;
+            settled = asked-settled {q = q} report_row reading here.settled;
+          } in
+    (can, λ r step.
+      let is = only r step in
+      (is, subst (IsCalled image readable writable Block.report Own.write p id (Doing.calling report_row reading)) (sym is)
+        there))
+
+-- **From the reply to the block's end,** with the world's result, also where it failed and the block reads `errno`. The frame's
+-- rights are a premise, as for any function that is at work.
+pub report-ends : {image : Image} {readable writable room : ℕ → Bool} {at : Placement} {p : One.Process} {q r : Process}
+    {id : ThreadId} {reading : Reading}
+    → ORDERS_LOADS ≡ true
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → (stands : StandsAt image at readable writable Block.report Own.write p)
+    → IsCalled image readable writable Block.report Own.write p id (Doing.calling report_row reading) q
+    → IsLeftAlone image readable writable q id
+    → CanLend (view q id) reading
+    → reading.fills ≡ []
+    → Writable q.pages (frame_of q id)
+    → q.killed ≡ false
+    → (heard : HasReplied q id report_row reading r)
+    → Path image readable room id
+        (λ s. Ends readable id
+            (λ f. Resumed image readable writable Block.report (anew p.registers q id)
+                (answered (view q id) report_row reading heard.reply heard.registers heard.bytes) (seen_by q.memory id) f
+              × Resumes (block Block.report) p.registers heard.reply.result f.registers) s
+          × IsSettled s id) r
+report-ends {readable = readable} {p = p} {q} {id = id} {reading} ordered has_code reads_image stands here alone lends
+    fills_none frame is_alive heard =
+    let now : One.Process = view q id in
+    let first : One.Process = anew p.registers q id in
+    let after : One.Process = answered now report_row reading heard.reply heard.registers heard.bytes in
+    let arrived = called-anew stands here alone in
+    let stands_now = stands-anew stands here alone frame in
+    let agrees_after = answered-agrees {p = now} report_row reading heard.reply heard.registers heard.bytes alone.agrees
+          (frame, arrived.sp_aligned) lends heard.answers in
+    let came = report-comes {q = now} reading heard.reply heard.registers heard.bytes heard.answers alone.agrees agrees_after
+          fills_none in
+    let off_frame : (k : ℕ) → k < 4 → in_frame (now.registers.sp % 2 ^ 64) now.frame_room (now.errno_at + k) ≡ false =
+          λ k early. rw (arrived.sp) (stands_now.errno_outside k early) in
+    let (follows, running) = replied-follows {readable = readable} heard is_alive in
+    then-path
+      (block-ends Block.report refl first now after ordered has_code reads_image stands_now stands.reads stands.writes arrived came
+        stands_now.frame (λ c _ _. ap (λ (bytes : ℕ → ℕ). bytes c) arrived.bytes) follows running)
+      λ s (ends, settled). Path.arrives
+        (record {
+          copy = ends.copy;
+          there =
+              (ends.there,
+               ends.there.resumes heard.reply.result
+                 (report-says {q = now} reading heard.reply heard.registers heard.bytes heard.answers {f = ends.copy} off_frame
+                   ends.there.says));
+          follows = ends.follows;
+          is_running = ends.is_running;
+        }, settled)

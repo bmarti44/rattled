@@ -1,0 +1,115 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a call has got to read and to fill depends only on the thread's own entry** and, for its frame, on `frame_room`
+-- (`same-fills`, `same-reads`). The two lists take the whole process, so this has to be said.
+
+from Arm64.State use reg
+from MacosProcess.Process use Own
+from MacosThreads.Process use
+    Doing, Process, Thread, doing_of, fills_for, frame_of, handle_word, lent_to_fill, lent_to_read, reads_for
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌
+from RattleLanguage.Bytes use Range, range
+from RattleMemory.Memory use ThreadId
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## By what the thread is doing
+
+abbrev pub fill_as : Process → ThreadId → Doing → List Range
+fill_as p id doing = elim doing [
+  | Doing.serving which ↦ frame_of p id ∷ fills_for which p id
+  | Doing.started _ ↦ [ frame_of p id, handle_word p id ]
+  | Doing.calling _ it ↦ frame_of p id ∷ it.fills
+  | Doing.sleeping _ _ ↦ [ frame_of p id ]
+  | Doing.woken ↦ [ frame_of p id ]
+  | _ ↦ []
+]
+
+abbrev pub read_as : Process → ThreadId → Doing → List Range
+read_as p id doing = elim doing [
+  | Doing.serving which ↦ reads_for which p id
+  | Doing.calling _ it ↦ it.reads
+  | _ ↦ []
+]
+
+pub fills-by : (p : Process) (id : ThreadId) {doing : Doing} → doing_of p id ≡ doing → lent_to_fill p id ≡ fill_as p id doing
+fills-by p id is = ap (fill_as p id) is
+
+pub reads-by : (p : Process) (id : ThreadId) {doing : Doing} → doing_of p id ≡ doing
+    → lent_to_read p id ≡ (p.threads id).kernel_read ++ read_as p id doing
+reads-by p id is = ap (λ doing. (p.threads id).kernel_read ++ read_as p id doing) is
+
+-- ## By the thread's entry alone
+
+abbrev frame_with : ℕ → Thread → Range
+frame_with room thread = range (thread.registers.sp % 2 ^ 64 - room) room
+
+abbrev fill_for_it : Own → Thread → List Range
+fill_for_it Own.spawn thread = [ range (reg thread.registers 0) 8 ]
+fill_for_it Own.stack_limit thread = [ range (reg thread.registers 1) 16 ]
+fill_for_it _ _ = []
+
+abbrev read_for_it : Own → Thread → List Range
+read_for_it Own.unblock thread = [ range (reg thread.registers 1) 4 ]
+read_for_it _ _ = []
+
+abbrev fill_with : ℕ → Thread → Doing → List Range
+fill_with room thread doing = elim doing [
+  | Doing.serving which ↦ frame_with room thread ∷ fill_for_it which thread
+  | Doing.started _ ↦ [ frame_with room thread, range (reg thread.registers 0) 8 ]
+  | Doing.calling _ it ↦ frame_with room thread ∷ it.fills
+  | Doing.sleeping _ _ ↦ [ frame_with room thread ]
+  | Doing.woken ↦ [ frame_with room thread ]
+  | _ ↦ []
+]
+
+abbrev read_with : Thread → Doing → List Range
+read_with thread doing = elim doing [
+  | Doing.serving which ↦ read_for_it which thread
+  | Doing.calling _ it ↦ it.reads
+  | _ ↦ []
+]
+
+mod _ (p : Process) (id : ThreadId) where
+  own-fills : (which : Own) → fills_for which p id ≡ fill_for_it which (p.threads id)
+  own-fills Own.spawn = refl
+  own-fills Own.stack_limit = refl
+  own-fills _ = refl
+
+  own-reads : (which : Own) → reads_for which p id ≡ read_for_it which (p.threads id)
+  own-reads Own.unblock = refl
+  own-reads _ = refl
+
+  fills-are : (doing : Doing) → fill_as p id doing ≡ fill_with p.frame_room (p.threads id) doing
+  fills-are (Doing.serving which) = ap (λ (parts : List Range). frame_of p id ∷ parts) (own-fills which)
+  fills-are (Doing.started _) = refl
+  fills-are (Doing.calling _ _) = refl
+  fills-are (Doing.sleeping _ _) = refl
+  fills-are Doing.woken = refl
+  fills-are _ = refl
+
+  reads-are : (doing : Doing) → read_as p id doing ≡ read_with (p.threads id) doing
+  reads-are (Doing.serving which) = own-reads which
+  reads-are (Doing.calling _ _) = refl
+  reads-are _ = refl
+
+  fills-in : lent_to_fill p id ≡ fill_with p.frame_room (p.threads id) (p.threads id).doing
+  fills-in = fills-are (doing_of p id)
+
+  reads-in : lent_to_read p id ≡ (p.threads id).kernel_read ++ read_with (p.threads id) (p.threads id).doing
+  reads-in = ap (λ (parts : List Range). (p.threads id).kernel_read ++ parts) (reads-are (doing_of p id))
+
+pub same-fills : (p q : Process) (id : ThreadId) → q.frame_room ≡ p.frame_room → q.threads id ≡ p.threads id
+    → lent_to_fill q id ≡ lent_to_fill p id
+same-fills p q id same_room same =
+    fills-in q id
+    ∙ ap (λ room. fill_with room (q.threads id) (q.threads id).doing) same_room
+    ∙ ap (λ (thread : Thread). fill_with p.frame_room thread thread.doing) same
+    ∙ sym (fills-in p id)
+
+pub same-reads : (p q : Process) (id : ThreadId) → q.threads id ≡ p.threads id → lent_to_read q id ≡ lent_to_read p id
+same-reads p q id same =
+    reads-in q id
+    ∙ ap (λ (thread : Thread). thread.kernel_read ++ read_with thread thread.doing) same
+    ∙ sym (reads-in p id)

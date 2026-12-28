@@ -1,0 +1,363 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **One word of the runtime's, among other threads.** If the thread's one-thread copy `p` may take the instruction, and
+-- nobody touches what it looks at, then the thread has a step or waits for its own stores. Each of its steps is the same
+-- instruction's or gets a byte of its load, and behind the instruction the thread follows the copy again.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, execute, next_pc, set_bytes, wrap
+from Arm64.State use Registers, with_pc
+from Arm64.Traps use aligns
+from Arm64Threads.Order use is_barrier, with_byte
+from Arm64Threads.Process use Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use reads_errno, word_at
+from MacosThreads.Process use
+    CanRun, Doing, HasNext, IsApart, IsHeld, IsInOrder, Next, Process, Step, Thread, after_instruction, doing_of, lent_to_fill,
+    registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at, same-reads, same-writes
+from Rattle.arm64_theory.specs.Lemmas.Steps use is_allowed, is_next
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_barrier_word, is_full_barrier_word
+from Rattle.macos_hosted.specs.Lemmas.InOrder use HasWait, IsKept
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Takes, agrees-anywhere, can_fetch, fetches, inside, is-free, takes, takes-number
+from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, can-start, lends-none, step-does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-seen, is_updating, its-own
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsAt, IsInWords, IsLeftAlone, IsSafe, IsShown
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, patched, seen_by
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## What the instruction looks at
+
+reads-number-same : (p other : One.Process) (made : Option Access) → p.errno_at ≡ other.errno_at
+    → reads_errno p made ≡ reads_errno other made
+reads-number-same p other none _ = refl
+reads-number-same p other (some (Access.reads start size)) same =
+    ap (λ at. leb at start && leb (start + size) (at + 4)) same
+reads-number-same p other (some (Access.writes _ _)) _ = refl
+reads-number-same p other (some (Access.updates _ _)) _ = refl
+
+in-number : (p : One.Process) (start size a : ℕ) → reads_errno p (some (Access.reads start size)) ≡ true
+    → start ≤ a → a < start + size
+    → in_range (range p.errno_at 4) a ≡ true
+in-number p start size a reading above below =
+    let (low, high) = (and-eq-true_iff _ _).0 reading in
+    inside p.errno_at 4 a
+      (omega ((leb-eq-true_iff p.errno_at start).0 low, above))
+      (omega ((leb-eq-true_iff (start + size) (p.errno_at + 4)).0 high, below))
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {i : Instr} where
+  by-rights : (made : Option Access) → MayAccess (plain readable writable) i p.registers made
+      → (a : ℕ) → reads_at made a ≡ true → readable a ≡ true
+  by-rights none _ _ never = absurd (false≢true never)
+  by-rights (some (Access.reads start size)) may a at =
+      let (above, below) = in-reads start size a at in may.0.each a above below
+  by-rights (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+  by-rights (some (Access.updates _ _)) may _ _ = absurd may.0
+
+  by-number : (made : Option Access) → reads_errno p made ≡ true
+      → (a : ℕ) → reads_at made a ≡ true → in_range (range p.errno_at 4) a ≡ true
+  by-number none never _ _ = absurd (false≢true never)
+  by-number (some (Access.reads start size)) reading a at =
+      let (above, below) = in-reads start size a at in in-number p start size a reading above below
+  by-number (some (Access.writes _ _)) never _ _ = absurd (false≢true never)
+  by-number (some (Access.updates _ _)) never _ _ = absurd (false≢true never)
+
+  pub reads-shown : IsSafe image readable writable p i
+      → (a : ℕ) → reads_at (access_of i p.registers) a ≡ true → IsShown readable p.errno_at a
+  reads-shown (IsSafe.by_rights may _) a at = inl (by-rights (access_of i p.registers) may a at)
+  reads-shown (IsSafe.by_number reading _) a at = inr (by-number (access_of i p.registers) reading a at)
+
+  rights-update : (made : Option Access) → MayAccess (plain readable writable) i p.registers made → is_updating made ≡ false
+  rights-update none _ = refl
+  rights-update (some (Access.reads _ _)) _ = refl
+  rights-update (some (Access.writes _ _)) _ = refl
+  rights-update (some (Access.updates _ _)) may = absurd may.0
+
+  number-update : (made : Option Access) → reads_errno p made ≡ true → is_updating made ≡ false
+  number-update none _ = refl
+  number-update (some (Access.reads _ _)) _ = refl
+  number-update (some (Access.writes _ _)) _ = refl
+  number-update (some (Access.updates _ _)) never = absurd (false≢true never)
+
+  -- The runtime's own words have their atomic instructions in routines of their own.
+  pub updates-nothing : IsSafe image readable writable p i → is_updating (access_of i p.registers) ≡ false
+  updates-nothing (IsSafe.by_rights may _) = rights-update (access_of i p.registers) may
+  updates-nothing (IsSafe.by_number reading _) = number-update (access_of i p.registers) reading
+
+-- ## The thread at the word
+
+held-byte : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
+held-byte none never = absurd (false≢true never)
+held-byte (some byte) _ = (byte, refl)
+
+-- An address of the image's code, with one of these instructions there.
+pub has-next : {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : ThreadId} {is_one : Instr → Bool}
+    (a : ℕ) {word : ℕ} {j : Instr}
+    → IsLeftAlone image readable writable q id
+    → a % 4 ≡ 0
+    → HasWord image a word
+    → decode word ≡ some j
+    → is_allowed j ≡ true
+    → is_one j ≡ true
+    → HasNext q id (wrap a) is_one
+has-next {image} {q = q} {id = id} a {word} {j} alone aligned has means usable is =
+    let is_code : in_range image.code a ≡ true =
+          subst (λ a. in_range image.code a ≡ true) {x = a + 0} omega (has.is_code 0 omega) in
+    let same : wrap a ≡ a = omega ((alone.agrees.fetch a is_code).4) in
+    let there : Registers = with_pc (wrap a) (registers_of q id) in
+    let agrees = agrees-anywhere alone.agrees there in
+    let behind : IsNext image there j =
+          is_next {registers = there} (subst⁻¹ (λ a. HasWord image a word) same has) (omega (aligned, same)) means usable in
+    (behind.word, j, (is-free agrees j behind, can_fetch agrees behind, fetches agrees behind), behind.means, is)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : ThreadId} {i : Instr}
+    (ordered : ORDERS_LOADS ≡ true) (alone : IsLeftAlone image readable writable q id)
+    (next : IsNext image (registers_of q id) i) where
+  its-takes : IsSafe image readable writable (view q id) i → Takes (view q id) i
+  its-takes (IsSafe.by_rights may _) = takes alone.agrees i next may
+  its-takes (IsSafe.by_number reading aligned) = takes-number alone.agrees i next reading aligned
+
+  waits-next : HasWait image ((registers_of q id).pc + 4) → HasNext q id (wrap ((registers_of q id).pc + 4)) is_barrier
+  waits-next (inl has) =
+      has-next ((registers_of q id).pc + 4) alone (omega next.is_aligned) has is_barrier_word refl refl
+  waits-next (inr has) =
+      has-next ((registers_of q id).pc + 4) alone (omega next.is_aligned) has is_full_barrier_word refl refl
+
+  rights-in-order : (made : Option Access) → MayAccess (plain readable writable) i (registers_of q id) made
+      → IsKept image (registers_of q id) made
+      → IsInOrder q id i made
+  rights-in-order none _ _ = tt
+  rights-in-order (some (Access.writes _ _)) _ _ = tt
+  rights-in-order (some (Access.updates _ _)) may _ = absurd may.0
+  rights-in-order (some (Access.reads start size)) _ kept = elim kept [
+    | inl is_plain ↦ absurd (false≢true (sym is_plain ∙ ordered))
+    | inr (inl wait) ↦ inr (inl (waits-next wait))
+    | inr (inr fixed) ↦ inr (inr (inl (λ a there.
+        let (byte, holds) = held-byte (image.bytes a) (fixed a there).1 in
+        ((alone.agrees.fixed a byte holds).0, alone.stays a byte holds))))
+  ]
+
+  number-in-order : (made : Option Access) → reads_errno (view q id) made ≡ true → IsInOrder q id i made
+  number-in-order none _ = tt
+  number-in-order (some (Access.writes _ _)) _ = tt
+  number-in-order (some (Access.updates _ _)) never = absurd (false≢true never)
+  number-in-order (some (Access.reads start size)) reading = inr (inr (inl (λ a there.
+      let (above, below) = in-reads start size a there in
+      alone.errno_stays a (in-number (view q id) start size a reading above below))))
+
+  rights-apart : IsInWords image readable writable q id → (made : Option Access)
+      → MayAccess (plain readable writable) i (registers_of q id) made
+      → IsApart q id i made
+  rights-apart _ none _ = tt
+  rights-apart words (some (Access.reads start size)) may = λ a there.
+      let (above, below) = in-reads start size a there in words.reads_alone a (may.0.each a above below)
+  rights-apart words (some (Access.writes start size)) may = λ a there.
+      let (above, below) = in-reads start size a there in words.writes_alone a (may.0.each a above below)
+  rights-apart _ (some (Access.updates _ _)) may = absurd may.0
+
+  number-apart : IsInWords image readable writable q id → (made : Option Access) → reads_errno (view q id) made ≡ true
+      → IsApart q id i made
+  number-apart _ none _ = tt
+  number-apart _ (some (Access.writes _ _)) never = absurd (false≢true never)
+  number-apart _ (some (Access.updates _ _)) never = absurd (false≢true never)
+  number-apart words (some (Access.reads start size)) reading = λ a there.
+      let (above, below) = in-reads start size a there in
+      words.errno_alone a (in-number (view q id) start size a reading above below)
+
+  pub can-run : lent_to_fill q id ≡ [] → IsSafe image readable writable (view q id) i → CanRun q id i
+  can-run idle safe =
+      let it = its-takes safe in
+      record {
+        word = word_at (view q id);
+        is_there = (it.is_free, it.can_fetch, refl);
+        means = it.means;
+        is_certain = it.is_certain;
+        may_access = it.may_reach;
+        is_in_order = elim safe [
+          | IsSafe.by_rights may kept ↦ rights-in-order (access_of i (registers_of q id)) may kept
+          | IsSafe.by_number reading _ ↦ number-in-order (access_of i (registers_of q id)) reading
+        ];
+        is_apart = elim safe [
+          | IsSafe.by_rights may _ ↦ rights-apart (alone.in_words idle) (access_of i (registers_of q id)) may
+          | IsSafe.by_number reading _ ↦ number-apart (alone.in_words idle) (access_of i (registers_of q id)) reading
+        ];
+      }
+
+-- ## Beside its copy
+
+-- What the instruction leaves depends on what it looks at alone.
+same-registers : (i : Instr) (s other : Registers) (b b' : Bytes) → s ≡ other
+    → ((a : ℕ) → reads_at (access_of i other) a ≡ true → b a ≡ b' a)
+    → (execute i (record { registers = s; bytes = b })).registers
+      ≡ (execute i (record { registers = other; bytes = b' })).registers
+same-registers i s other b b' same agree =
+    ap (λ s. (execute i (record { registers = s; bytes = b })).registers) same
+    ∙ ap (with_pc (next_pc i other)) (same-reads i other b b' agree)
+
+same-bytes : (i : Instr) (s other : Registers) (b b' : Bytes) → s ≡ other
+    → ((a : ℕ) → reads_at (access_of i other) a ≡ true → b a ≡ b' a)
+    → (a : ℕ) → b a ≡ b' a
+    → set_bytes i s b a ≡ set_bytes i other b' a
+same-bytes i s other b b' same agree a here =
+    ap (λ s. set_bytes i s b a) same
+    ∙ cond-split (reaches (access_of i other) a)
+        (λ hit. same-writes i other b b' agree a hit)
+        (λ miss. set_bytes-outside i other b a miss ∙ here ∙ sym (set_bytes-outside i other b' a miss))
+
+abbrev got_in : Doing → Patch
+got_in (Doing.loading got) = got
+got_in _ = λ _. none
+
+got-so-far : {p : One.Process} {i : Instr} {doing : Doing} → IsAt p i doing
+    → (a byte : ℕ) → got_in doing a ≡ some byte → byte ≡ p.bytes a
+got-so-far IsAt.begins _ byte never = absurd (none-ne-some byte never)
+got-so-far (IsAt.loads _ _ _ _ from) a byte there = from a byte there
+
+either-way : (found : Option ℕ) (old want : ℕ) → ((byte : ℕ) → found ≡ some byte → byte ≡ want) → old ≡ want
+    → elim found [ some n ↦ n | none ↦ old ] ≡ want
+either-way none _ _ _ same = same
+either-way (some byte) _ _ from _ = from byte refl
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} {i : Instr}
+    (follows : Follows readable p q id) (safe : IsSafe image readable writable p i) where
+  pub here-safe : IsSafe image readable writable (view q id) i
+  here-safe = elim safe [
+    | IsSafe.by_rights may kept ↦ IsSafe.by_rights
+        (subst⁻¹ (λ s. MayAccess (plain readable writable) i s (access_of i s)) follows.registers may)
+        (subst⁻¹ (λ s. IsKept image s (access_of i s)) follows.registers kept)
+    | IsSafe.by_number reading aligned ↦ IsSafe.by_number
+        (ap (λ s. reads_errno (view q id) (access_of i s)) follows.registers
+          ∙ reads-number-same (view q id) p (access_of i p.registers) follows.errno_at ∙ reading)
+        (ap (λ s. elim (access_of i s) [ some it ↦ aligns i s it | none ↦ true ]) follows.registers ∙ aligned)
+  ]
+
+  seen-alike : (a : ℕ) → reads_at (access_of i p.registers) a ≡ true → seen_by q.memory id a ≡ p.bytes a
+  seen-alike a at = follows.shows a (reads-shown safe a at)
+
+  -- Behind the instruction, with these bytes loaded and this memory.
+  after-follows : (bytes : Bytes) (memory : Buffered)
+      → ((a : ℕ) → reads_at (access_of i p.registers) a ≡ true → bytes a ≡ p.bytes a)
+      → ((a : ℕ) → IsShown readable p.errno_at a → seen_by memory id a ≡ set_bytes i p.registers p.bytes a)
+      → Follows readable (after_word p i) (after_instruction q id i bytes memory) id
+        × (doing_of (after_instruction q id i bytes memory) id ≡ Doing.running)
+  after-follows bytes memory loaded shows =
+      let own = its-own q.threads id (record (q.threads id) {
+            registers = (execute i (record { registers = registers_of q id; bytes = bytes })).registers;
+            doing = Doing.running;
+            kernel_read = cond (is_barrier i) [] (q.threads id).kernel_read;
+          }) in
+      (record {
+        registers =
+            ap (λ (it : Thread). it.registers) own
+            ∙ same-registers i (registers_of q id) p.registers bytes p.bytes follows.registers loaded;
+        shows = shows;
+        are_bytes = λ a. keeps-bytes i p.registers p.bytes a follows.are_bytes;
+        errno_at = ap (λ (it : Thread). it.errno_at) own ∙ follows.errno_at;
+        frame_room = follows.frame_room;
+        bound = follows.bound;
+        is_alive = follows.is_alive;
+      }, ap (λ (it : Thread). it.doing) own)
+
+  loads-nothing-else : {start size : ℕ} → access_of i (registers_of q id) ≡ some (Access.reads start size)
+      → (a : ℕ) → set_bytes i p.registers p.bytes a ≡ p.bytes a
+  loads-nothing-else made a =
+      set_bytes-outside i p.registers p.bytes a
+        (ap (λ s. reaches (access_of i s) a) (sym follows.registers) ∙ ap (λ made. reaches made a) made)
+
+  -- What a step of the thread's leaves: the instruction is done, or its load goes on.
+  abbrev pub Leaves : Process → Type 0
+  Leaves r =
+      (Follows readable (after_word p i) r id × (doing_of r id ≡ Doing.running))
+      ⊎ ((got : Patch) × (doing_of r id ≡ Doing.loading got) × IsAt p i (Doing.loading got) × Follows readable p r id)
+
+  pub does-follow : {doing : Doing} {r : Process} → doing_of q id ≡ doing → IsAt p i doing → Does q id i r → Leaves r
+  does-follow _ _ (Does.whole {memory = memory} _ _ acts) =
+      inl (after-follows (seen_by q.memory id) memory seen-alike (λ a shown.
+        acts-seen i (registers_of q id) q.memory id
+          (ap (λ s. is_updating (access_of i s)) follows.registers ∙ updates-nothing safe) acts a
+        ∙ same-bytes i (registers_of q id) p.registers (seen_by q.memory id) p.bytes follows.registers seen-alike a
+            (follows.shows a shown)))
+  does-follow is at (Does.all_bytes start size got loading made _) =
+      let so_far : (a byte : ℕ) → got a ≡ some byte → byte ≡ p.bytes a =
+            got-so-far (subst (IsAt p i) (sym is ∙ loading) at) in
+      inl (after-follows (patched got (seen_by q.memory id)) q.memory
+        (λ a read. either-way (got a) (seen_by q.memory id a) (p.bytes a) (so_far a) (seen-alike a read))
+        (λ a shown. follows.shows a shown ∙ sym (loads-nothing-else made a)))
+  does-follow is at (Does.one_byte start size address got doing made parts there _) =
+      let made_p : access_of i p.registers ≡ some (Access.reads start size) =
+            ap (access_of i) (sym follows.registers) ∙ made in
+      let so_far : (a byte : ℕ) → got a ≡ some byte → byte ≡ p.bytes a = elim doing [
+        | inl loading ↦ got-so-far (subst (IsAt p i) (sym is ∙ loading) at)
+        | inr (_, nothing) ↦ λ a byte found. absurd (none-ne-some byte (ap (λ (it : Patch). it a) (sym nothing) ∙ found))
+      ] in
+      let own = its-own q.threads id (record (q.threads id) { doing = Doing.loading (with_byte q.memory id got address) }) in
+      inr (with_byte q.memory id got address,
+        ap (λ (it : Thread). it.doing) own,
+        IsAt.loads start size made_p parts (λ a byte found. cond-split (eqb a address)
+          (λ same.
+            let is_new : seen_by q.memory id address ≡ byte =
+                  some-injective _ _ (sym (ap (λ b. cond b (some (seen_by q.memory id address)) (got a)) same) ∙ found) in
+            sym is_new
+            ∙ seen-alike address (ap (λ made. reads_at made address) made_p ∙ there)
+            ∙ ap p.bytes (sym ((eqb-eq-true_iff a address).0 same)))
+          (λ other. so_far a byte
+            (sym (ap (λ b. cond b (some (seen_by q.memory id address)) (got a)) other) ∙ found))),
+        record {
+          registers = ap (λ (it : Thread). it.registers) own ∙ follows.registers;
+          shows = follows.shows;
+          are_bytes = follows.are_bytes;
+          errno_at = ap (λ (it : Thread). it.errno_at) own ∙ follows.errno_at;
+          frame_room = follows.frame_room;
+          bound = follows.bound;
+          is_alive = follows.is_alive;
+        })
+
+-- ## Both
+
+is-busy : {p : One.Process} {i : Instr} {doing : Doing} → IsAt p i doing → IsBusy doing
+is-busy IsAt.begins = IsBusy.runs
+is-busy (IsAt.loads _ _ _ _ _) = IsBusy.loads
+
+-- **The thread at a word of its copy's.** It can go on, and where any step of its own leads.
+pub word-goes : {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} {i : Instr}
+    {doing : Doing}
+    → ORDERS_LOADS ≡ true
+    → IsLeftAlone image readable writable q id
+    → (follows : Follows readable p q id)
+    → IsNext image p.registers i
+    → (safe : IsSafe image readable writable p i)
+    → doing_of q id ≡ doing
+    → IsAt p i doing
+    → (((after : Process) × Next q id after) ⊎ IsHeld q id)
+      × ((r : Process) → Step q (Mover.by_thread id) r
+          → Does q id i r × Leaves {image = image} {writable = writable} {q = q} follows safe r)
+word-goes {image} {p = p} {q = q} {id = id} {i = i} ordered alone follows next safe is at =
+    let next_q : IsNext image (registers_of q id) i = subst⁻¹ (λ s. IsNext image s i) follows.registers next in
+    let can : CanRun q id i =
+          can-run ordered alone next_q (lends-none q id (is-busy at) is) (here-safe follows safe) in
+    let goes : ((after : Process) × Next q id after) ⊎ IsHeld q id = begin can at is in
+    (goes, λ r step.
+      let does = step-does can.is_there can.means (is-busy at) is goes step in
+      (does, does-follow follows safe is at does))
+  where
+    begin : {doing : Doing} → CanRun q id i → IsAt p i doing → doing_of q id ≡ doing
+        → ((after : Process) × Next q id after) ⊎ IsHeld q id
+    begin can IsAt.begins running = can-start can running
+    begin can (IsAt.loads {got} start size made parts _) loading =
+        can-load can start size got loading (ap (access_of i) follows.registers ∙ made) parts

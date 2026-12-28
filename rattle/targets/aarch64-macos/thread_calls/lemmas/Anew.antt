@@ -1,0 +1,167 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread at a function stands as if its piece had only just begun.** While it was on its way there, others changed
+-- memory and pages, so the process at the piece's first word is no more. What comes after the function needs one all the
+-- same. This is the process as it is now, with the registers of the piece's first word: to save them again changes nothing,
+-- since memory has them already.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes, access_of, set_bytes
+from Arm64.State use Registers, base
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Process, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use of-reads, reads_at, same-writes
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, after_early, after_save, after_stores, early_saves, first_save, late_saves, left, save-outside, saves
+from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsLeftAlone
+from RattleFunction.Processor use Cpu, Image
+from RattleMemory.Memory use ThreadId
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Saves over other bytes
+
+-- A store leaves the same byte over different memories, where they had the same or where it writes.
+one-store : (i : Instr) (s : Registers) (b b' : Bytes) (a : ℕ)
+    → ((c : ℕ) → reads_at (access_of i s) c ≡ false)
+    → (b a ≡ b' a) ⊎ (reaches (access_of i s) a ≡ true)
+    → set_bytes i s b a ≡ set_bytes i s b' a
+one-store i s b b' a reads_none alike = go (reaches (access_of i s) a) refl
+  where
+    go : (hit : Bool) → reaches (access_of i s) a ≡ hit → set_bytes i s b a ≡ set_bytes i s b' a
+    go true inside = same-writes i s b b' (λ c read. absurd (false≢true (sym (reads_none c) ∙ read))) a inside
+    go false outside = elim alike [
+      | inl same ↦ set_bytes-outside i s b a outside ∙ same ∙ sym (set_bytes-outside i s b' a outside)
+      | inr inside ↦ absurd (false≢true (sym outside ∙ inside))
+    ]
+
+-- Two memories agree at `a`, or `a` is at or above this end.
+abbrev AlikeTo : (end a : ℕ) → (b b' : Bytes) → Type 0
+AlikeTo end a b b' = (b a ≡ b' a) ⊎ (end ≤ a)
+
+-- Slots one right behind the other, from this offset on.
+abbrev is_row : (low : ℕ) → List (ℕ × ℕ) → Bool
+is_row low [] = true
+is_row low ((offset, _) ∷ slots) = eqb offset low && is_row (low + 8) slots
+
+pub below-or : (a end : ℕ) → (a < end) ⊎ (end ≤ a)
+below-or a end = go (ltb a end) refl
+  where
+    go : (is : Bool) → ltb a end ≡ is → (a < end) ⊎ (end ≤ a)
+    go true below = inl ((ltb-eq-true_iff _ _).0 below)
+    go false past = inr (omega ((ltb-eq-false_iff _ _).0 past))
+
+row-fills : (slots : List (ℕ × ℕ)) (low bottom a : ℕ) (s : Registers) (b b' : Bytes)
+    → s.sp % 2 ^ 64 ≡ bottom → is_row low slots ≡ true → bottom + low + 8 * length slots < 2 ^ 47
+    → AlikeTo (bottom + low) a b b'
+    → AlikeTo (bottom + low + 8 * length slots) a
+        (after_stores slots (record { registers = s; bytes = b })).bytes
+        (after_stores slots (record { registers = s; bytes = b' })).bytes
+row-fills [] low bottom a s b b' _ _ _ alike = elim alike [
+  | inl same ↦ inl same
+  | inr above ↦ inr (omega only above)
+]
+row-fills ((offset, r) ∷ slots) low bottom a s b b' at row small alike =
+    let parts = (and-eq-true_iff (eqb offset low) (is_row (low + 8) slots)).0 row in
+    let same : offset ≡ low = (eqb-eq-true_iff _ _).0 parts.0 in
+    let i : Instr = saves offset r in
+    let start : ℕ = (base s 31 + offset) % 2 ^ 64 in
+    let here : start ≡ bottom + low = omega (at, same, small) in
+    let store : (b a ≡ b' a) ⊎ (reaches (access_of i s) a ≡ true) → set_bytes i s b a ≡ set_bytes i s b' a =
+          one-store i s b b' a (λ _. refl) in
+    let next : AlikeTo (bottom + (low + 8)) a (set_bytes i s b) (set_bytes i s b') = elim alike [
+          | inl same ↦ inl (store (inl same))
+          | inr above ↦ elim (below-or a (bottom + low + 8)) [
+              | inl below ↦
+                  inl (store (inr (of-reads start 8 a (omega only (here, above)) (omega only (here, below)))))
+              | inr past ↦ inr (omega only past)
+            ]
+        ] in
+    let further : bottom + (low + 8) + 8 * length slots ≡ bottom + low + 8 * length ((offset, r) ∷ slots) =
+          omega only in
+    subst (λ end. AlikeTo end a
+        (after_stores slots (left i (record { registers = s; bytes = b }))).bytes
+        (after_stores slots (left i (record { registers = s; bytes = b' }))).bytes)
+      further
+      (row-fills slots (low + 8) bottom a (left i (record { registers = s; bytes = b })).registers
+        (set_bytes i s b) (set_bytes i s b') at parts.1 (omega only small) next)
+
+-- The save fills its 128 bytes from the registers alone.
+save-fills : (s : Registers) (b b' : Bytes) (a : ℕ) → 128 ≤ s.sp % 2 ^ 64 → s.sp % 2 ^ 64 < 2 ^ 47
+    → s.sp % 2 ^ 64 - 128 ≤ a → a < s.sp % 2 ^ 64
+    → (after_save (record { registers = s; bytes = b })).bytes a ≡ (after_save (record { registers = s; bytes = b' })).bytes a
+save-fills s b b' a deep high above below =
+    let bottom : ℕ = s.sp % 2 ^ 64 - 128 in
+    let now : Cpu Registers = record { registers = s; bytes = b } in
+    let other : Cpu Registers = record { registers = s; bytes = b' } in
+    let at : (left first_save now).registers.sp % 2 ^ 64 ≡ bottom = omega deep in
+    let first : AlikeTo (bottom + 8) a (left first_save now).bytes (left first_save other).bytes =
+          elim (below-or a (bottom + 8)) [
+            | inl low ↦ inl (one-store first_save s b b' a (λ _. refl)
+                (inr (of-reads ((s.sp % 2 ^ 64 + (2 ^ 64 - 128)) % 2 ^ 64) 8 a (omega (deep, high, above))
+                  (omega (deep, high, low)))))
+            | inr past ↦ inr past
+          ] in
+    let early : AlikeTo (bottom + 112) a (after_early now).bytes (after_early other).bytes =
+          subst (λ end. AlikeTo end a (after_early now).bytes (after_early other).bytes) (omega only)
+            (row-fills early_saves 8 bottom a (left first_save now).registers (left first_save now).bytes
+              (left first_save other).bytes at refl (omega (deep, high)) first) in
+    let late : AlikeTo (bottom + 112 + 16) a (after_save now).bytes (after_save other).bytes =
+          row-fills late_saves 112 bottom a (after_early now).registers (after_early now).bytes (after_early other).bytes at
+            refl (omega (deep, high)) early in
+    elim late [
+      | inl same ↦ same
+      | inr past ↦ absurd (omega (past, deep, below))
+    ]
+
+-- **To save again what is saved changes nothing.**
+saved-again : {allows : ℕ → Bool} (s : Registers) (old now : Bytes) → HasBytes allows s.sp
+    → ((a : ℕ) → s.sp % 2 ^ 64 - 128 ≤ a → a < s.sp % 2 ^ 64
+        → now a ≡ (after_save (record { registers = s; bytes = old })).bytes a)
+    → now ≡ (after_save (record { registers = s; bytes = now })).bytes
+saved-again s old now room holds = fun_ext λ a. elim (below-or a (s.sp % 2 ^ 64 - 128)) [
+  | inl low ↦ sym (outside a (inl low))
+  | inr above ↦ elim (below-or a (s.sp % 2 ^ 64)) [
+      | inl below ↦ holds a above below ∙ save-fills s old now a room.is_deep room.is_low above below
+      | inr past ↦ sym (outside a (inr past))
+    ]
+]
+  where
+    outside : (a : ℕ) → (a < s.sp % 2 ^ 64 - 128) ⊎ (s.sp % 2 ^ 64 ≤ a)
+        → (after_save (record { registers = s; bytes = now })).bytes a ≡ now a
+    outside a = save-outside (record { registers = s; bytes = now }) a room.is_deep room.is_low
+
+-- ## The process at the piece's first word
+
+abbrev pub anew : (first : Registers) → Process → ThreadId → One.Process
+anew first q id = record (view q id) { registers = first }
+
+-- **The thread has arrived at the function from there.** `c` is the copy at the function, and `p` where its tree began.
+pub arrives-anew : {image : Image} {readable writable : ℕ → Bool} {own from : ℕ} {finds : (number : ℕ) → ℕ} {callee : Callee}
+    {p c : One.Process} {q : Process} {id : ThreadId}
+    → IsLeftAlone image readable writable q id
+    → HasBytes readable p.registers.sp
+    → ArrivedWith image readable writable own finds from callee p c
+    → Follows readable c q id
+    → ArrivedWith image readable writable own finds from callee (anew p.registers q id) (view q id)
+arrives-anew {p = p} {c = c} {q = q} {id = id} alone room arrived follows = record {
+  agrees = alone.agrees;
+  same = refl;
+  is_bound = ap q.bound (ap (λ (s : Registers). s.pc) follows.registers) ∙ ap (λ bound. bound c.registers.pc) follows.bound
+      ∙ arrived.is_bound;
+  arguments = λ n small. ap (λ (s : Registers). s.x n % 2 ^ 64) follows.registers ∙ arrived.arguments n small;
+  sp = ap (λ (s : Registers). s.sp % 2 ^ 64) follows.registers ∙ arrived.sp;
+  sp_aligned = ap (λ (s : Registers). s.sp % 16) follows.registers ∙ arrived.sp_aligned;
+  back = ap (λ (s : Registers). s.x 30 % 2 ^ 64) follows.registers ∙ arrived.back;
+  bytes = saved-again p.registers p.bytes (view q id).bytes room (λ a above below.
+      follows.shows a (inl (room.each a above below)) ∙ ap (λ (b : Bytes). b a) arrived.bytes);
+}
