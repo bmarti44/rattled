@@ -278,11 +278,33 @@ jobs:
             macos-std.json
             profile-*.gz
 
-  # Builds the small compiler for ARM64, and proves what holds only there or on macOS, and the shared
-  # crates that rest on its files.
+  # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
+  # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
+  # the crates are below both, so one machine for each system proves them once.
   arm64:
     if: ${{ !inputs.targets }}
     needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux
+            targets: >-
+              //targets/aarch64-linux/verified/...
+              //targets/cpu/arm64/... //targets/aarch64-linux:proofs //targets/aarch64-linux/answers/...
+              //targets/aarch64-linux/backed/... //targets/aarch64-linux/kernel/... //targets/aarch64-linux/routines/...
+              //targets/aarch64-linux/serving/... //targets/aarch64-linux/join/... //targets/aarch64-linux/alone/...
+              //targets/aarch64-linux/threads/... //targets/aarch64-linux/start/... //targets/aarch64-linux/program/...
+              //targets/os/linux/process/... //targets/os/linux/loads/... //targets/aarch64-linux/thread_calls/...
+              //targets/os/linux/loaded/... //targets/os/linux/threads/... //targets/os/macos/threads/...
+          - target: aarch64-macos
+            targets: >-
+              //targets/aarch64-macos/verified/...
+              //targets/aarch64-macos:proofs //targets/os/macos/macho/reads/... //targets/aarch64-macos/hosted/...
+              //targets/aarch64-macos/loaded/... //targets/aarch64-macos/join/... //targets/aarch64-macos/routines/...
+              //targets/aarch64-macos/program/...
+              //targets/cpu/arm64/linking:arm64_linking_test //targets/cpu/arm64/loading:arm64_loading_test
+              //targets/cpu/arm64/witness:arm64_witness_test
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 350
     steps:
@@ -299,7 +321,8 @@ jobs:
           name: ${{ needs.compiler.outputs.name }}
           path: rattle/build
 
-      - name: Build the small compiler for it
+      - name: Build the small compiler for ARM64 Linux
+        if: matrix.target == 'aarch64-linux'
         working-directory: rattle
         run: |
           chmod +x build/rattle # an artifact doesn't keep that
@@ -308,84 +331,31 @@ jobs:
 
       - name: Prove
         run: |
-          targets=(//targets/cpu/arm64/... //targets/aarch64-linux:proofs //targets/aarch64-linux/answers/...
-            //targets/aarch64-linux/backed/... //targets/aarch64-linux/kernel/... //targets/aarch64-linux/routines/...
-            //targets/aarch64-linux/serving/... //targets/aarch64-linux/join/... //targets/aarch64-linux/alone/...
-            //targets/aarch64-linux/threads/... //targets/aarch64-linux/start/... //targets/aarch64-linux/program/...
-            //targets/os/linux/process/...
-            //targets/os/linux/loads/... //targets/aarch64-linux/thread_calls/...
-            //targets/os/linux/loaded/... //targets/os/linux/threads/... //targets/os/macos/threads/...)
-          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=aarch64-linux "${targets[@]}"
-          # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
+          chmod +x rattle/build/rattle
+          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=${{ matrix.target }} ${{ matrix.targets }}
+
+      # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
+      - name: Prove what differs with ordered loads
+        if: matrix.target == 'aarch64-linux'
+        run: |
           tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=aarch64-linux --define=loads=ordered \
             //targets/aarch64-linux:ordered_proofs
-          macos=(//targets/aarch64-macos:proofs //targets/os/macos/macho/reads/... //targets/aarch64-macos/hosted/...
-            //targets/aarch64-macos/loaded/... //targets/aarch64-macos/join/... //targets/aarch64-macos/routines/...
-            //targets/aarch64-macos/program/...
-            //targets/cpu/arm64/linking:arm64_linking_test //targets/cpu/arm64/loading:arm64_loading_test
-            //targets/cpu/arm64/witness:arm64_witness_test)
-          tools/ci/measure.py arm64-macos tools/ci/tests.py 2 2 --define=target=aarch64-macos "${macos[@]}"
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: arm64 # not a part, since some of its targets are also in one
+          name: arm64-${{ matrix.target }} # not a part, since some of its targets are also in one, for x86-64
           path: |
             results-*.json
             arm64.json
             arm64-ordered.json
-            arm64-macos.json
-            profile-*.gz
-
-  # Proves the small compilers that write for ARM64 Linux and for macOS. A recheck makes its executables for these systems
-  # with them. As in the parts, a whole compiler gets a machine to itself.
-  small-compiler:
-    if: ${{ !inputs.targets }}
-    needs: compiler
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-linux
-            crates: //targets/aarch64-linux/verified/...
-          - target: aarch64-macos
-            crates: //targets/aarch64-macos/verified/...
-    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
-    timeout-minutes: 350
-    steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - run: tools/ci/make-room 32
-
-      - name: Get its compiler
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.compiler.outputs.name }}
-          path: rattle/build
-
-      - name: Prove
-        run: |
-          chmod +x rattle/build/rattle # an artifact doesn't keep that
-          tools/ci/measure.py small-compiler tools/ci/tests.py 1 1 --define=target=${{ matrix.target }} ${{ matrix.crates }}
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: small-compiler-${{ matrix.target }} # not a part, since the crates below are also in one, for x86-64
-          path: |
-            results-*.json
-            small-compiler.json
             profile-*.gz
 
   all-tests:
     name: all tests
     if: ${{ !inputs.targets }}
-    needs: [compiler, test, antt, model, small-compiler, macos-std, arm64] # and it is skipped if one of them fails
+    needs: [compiler, test, antt, model, macos-std, arm64] # and it is skipped if one of them fails
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
