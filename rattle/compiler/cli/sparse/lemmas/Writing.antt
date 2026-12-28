@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system's own name for the call, and how much one call writes.
 
 -- Writes compose, and so do the bytes that they put.
 
@@ -7,14 +8,16 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.sparse_file.specs.Internal.Sparse use Puts
 from Rattle.sparse_file.specs.Writing use
     IsAnyWriteAt, MayWrite, Writes, nothing, put, was_interrupted, wrote
+from Rattle.std.specs.Lemmas.Asked use asked_length, asked_start
 from Rattle.std.specs.Lemmas.Fs use may_again, may_now
 from Rattle.std.specs.System.Fs.Clauses use Ghost, MayDo, OpenFile
 from Rattle.std.specs.System.Fs.Control use Did, IsWriteAt
 from Rattle.std.specs.System.Io use decode
+from Rattle.std.specs.System.Names use named, write_at_call
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
 from RattleDenotation.Platform use Exchange
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
-from RattleLinuxSignatures.Signatures use named
 from RattleSpecs.SystemCalls use IsAnswer
 from native.List use
     drop, drop-drop, drop_left, get_or, length, lengths, replicate, take, take-add, take_left
@@ -93,7 +96,7 @@ at_most : {descriptor offset count : ℕ} {bytes : List ℕ} (call : Exchange)
     → count ≤ length bytes
 at_most {count = count} call (asked, answers) is =
     subst (λ it. count ≤ length (get_or it.sent 0 [])) asked
-      (subst (IsAnswer (named "pwrite64") call) is answers).0
+      (subst (IsAnswer (named write_at_call) call) is answers).0
 
 giving :
     {old new : OpenFile} {Is Gives : Exchange → Type 0} {answer : ℤ} (did : Did old new Is Gives)
@@ -101,11 +104,11 @@ giving :
     → Did old new Is λ call. call.result ≡ answer
 giving did is = record { call = did.call; is = did.is; made = did.made; gives = is }
 
--- One more call, of what is left after `done` bytes.
+-- One more call, of what is left after `done` bytes, or of as much of it as the system takes at once.
 mod _ {first before now : OpenFile} {bytes : List ℕ} {offset done : ℕ} {result : Result ℕ ℕ}
     (within : done ≤ length bytes) (so_far : Puts first offset (take done bytes) before)
     (did : Did before now
-      (IsWriteAt before.descriptor (drop done bytes) (offset + done))
+      (IsWriteAt before.descriptor (asked_bytes (drop done bytes)) (offset + done))
       λ call. result ≡ decode Ok Err call.result) where
   pub puts_more : (count : ℕ)
       → result ≡ Ok count
@@ -114,18 +117,20 @@ mod _ {first before now : OpenFile} {bytes : List ℕ} {offset done : ℕ} {resu
       let is = is_count did.call.result count (sym is_ok ∙ did.gives) in
       let fits = at_most did.call did.is is in
       let front = take done bytes in
-      let back = take count (drop done bytes) in
+      let rest = drop done bytes in
+      let back = take count rest in
       let reaches : offset + done ≡ offset + length front = omega lengths in
-      (omega lengths,
+      (omega (lengths, asked_length rest),
         λ held.
           subst (Writes first held now)
-            (ap (λ it. put it back (put offset front held)) reaches
+            (ap (λ it. put (offset + done) it (put offset front held)) (asked_start count rest fits)
+              ∙ ap (λ it. put it back (put offset front held)) reaches
               ∙ put-append offset front back held
               ∙ ap (λ it. put offset it held) (sym (take-add done count bytes)))
-            (wrote before now _ (drop done bytes) (offset + done) count (so_far held)
+            (wrote before now _ (asked_bytes rest) (offset + done) count (so_far held)
               (giving did is)))
 
   pub puts_no_more : result ≡ Err 4 → Puts first offset (take done bytes) now
   puts_no_more is_error held =
-      was_interrupted before now _ (drop done bytes) (offset + done) (so_far held)
+      was_interrupted before now _ (asked_bytes (drop done bytes)) (offset + done) (so_far held)
         (giving did (is_interruption did.call.result (sym is_error ∙ did.gives)))
