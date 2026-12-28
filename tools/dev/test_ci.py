@@ -158,11 +158,9 @@ class Scripts(unittest.TestCase):
             ({"unread": "our rule"}, good, half_read, True),
             ({"unread": "its own fault"}, good, good, False),
             ({"unread": "its own fault"}, {**good, "bazelisk query": {"status": "EXIT CODE 124"}}, half_read, False),
-            ({}, by_chance, good, True),
+            ({}, by_chance, good, False),
             ({}, good, by_chance, False),
-            ({"by chance": ["//a:b"]}, good, by_chance, True),
-            ({"by chance": ["//a:b"]}, good, failed, False),
-            ({}, by_chance, by_chance, True),
+            ({}, by_chance, by_chance, False),
             ({}, failed, good, False),
             ({}, failed, by_chance, False),
             ({}, by_chance, failed, False),
@@ -227,6 +225,8 @@ class Scripts(unittest.TestCase):
             (good, None, {**good, "//a:c": {"status": "PASSED"}}, "", False),
             ({**bad, **ended}, good, bad, projects.NOT_ALL, False),  # what was kept as a failure really passes
             (flaky, good, flaky, projects.NOT_ALL, False),
+            ({**good, **ended}, good, good, projects.NOT_ALL, True),
+            ({**good, **ended}, bad, good, projects.NOT_ALL, False),  # it failed now and then, though both seem to pass it
             ({**good, "//a:c": {"status": "NO RESULT"}}, {**bad, "//a:c": {"status": "BUILT"}}, bad, projects.NOT_ALL, False),
             ({**good, **ended}, {**bad, **ended}, {**bad, **ended}, projects.NOT_ALL, False),
             # Without what is kept, both would get the same here.
@@ -274,6 +274,44 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (first, upstream, ours))
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
+
+    def test_a_test_that_needs_another_processor(self):
+        def ended(status, *lines):
+            return {"//a:b": {"status": "BUILT"}, "//a:v4": {"status": status, "log": ["Executing", *lines, "1 passed"]}}
+
+        passed, one, two = ended("PASSED"), ended("FAILED", "FAILED  one: panicked"), ended("FAILED", "FAILED  two: panicked")
+        kept = {"runs": ["7"], "BUILT": ["//a:b"], "PASSED": ["//a:v4"]}
+        for lacks, upstream, ours, expected in [
+            (False, passed, passed, True),
+            (False, one, one, False),  # with AVX-512 it's a test like any other
+            (False, passed, one, False),
+            (True, one, one, True),
+            (True, one, two, False),
+            (True, passed, one, False),
+            (True, one, passed, False),
+            (True, ended("FLAKY"), ended("FLAKY"), False),
+            (True, one, {"//a:b": {"status": "BUILT"}}, False),
+            (True, {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "BUILT"}}, False),
+            (True, ended("NO RESULT"), ended("NO RESULT"), False),
+        ]:
+            project = {"repository": "x/y", "commit": "c", "avx512": ["//a:v4"]}
+            build = mock.Mock(side_effect=[{}, {}, upstream, ours])  # both, even if all is kept
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work = Path(folder, "work")
+                work.mkdir()
+                before = {"made from": {}, "projects": {"x/y": {**project, **kept, "whole": lacks, "seconds": [1, 1]}}}
+                with (
+                    mock.patch.multiple(projects, build=build, fetch=mock.Mock(), made_from=mock.Mock(return_value={})),
+                    mock.patch.object(projects, "kept_results", return_value=before),
+                    mock.patch.object(projects, "features", return_value=set() if lacks else projects.AVX512),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
+                ):
+                    projects.build_group(0, 1, work, folder, folder)
+                    self.assertIs(projects.compare(work), expected, (lacks, upstream, ours))
+            self.assertEqual("1 not run: no AVX-512 on that machine\n    x/y: //a:v4" in said.getvalue(), lacks)
+            self.assertIn(f"x/y: upstream {'1 of 1' if lacks else '2 of 2'} good", said.getvalue())
 
     def test_when_nothing_is_kept_of_other_projects(self):
         project, good, bad = {"repository": "x/y", "commit": "c"}, *({"//a:b": {"status": it}} for it in ("PASSED", "FAILED"))
