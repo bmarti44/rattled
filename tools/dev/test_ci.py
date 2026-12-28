@@ -180,6 +180,41 @@ class Scripts(unittest.TestCase):
                 self.assertTrue(all(f"x/y: {side}: //a:b" in said.getvalue() for side in chances))
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
+    def test_both_compilers_build_a_project_with_its_patch(self):
+        patches = {projects.patch_of(project).name for project in projects.listed() if "patched" in project}
+        self.assertEqual({file.name for file in (projects.HERE / "patches").iterdir()}, patches)
+        text = "Why.\n\n--- a/test\n+++ b/test\n@@ -1 +1 @@\n-old\n+new\n"
+        for start, expected in ("old\n", "new\n"), ("other\n", None):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "patches").mkdir()
+                Path(folder, "patches/x-y.patch").write_text(text)
+                Path(folder, "projects.json").write_text(json.dumps([{"repository": "x/y", "commit": "c", "patched": "old"}]))
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work, seen = Path(folder, "work"), {}
+                work.mkdir()
+
+                def fetch(project, where, start=start):
+                    shutil.rmtree(where, ignore_errors=True)
+                    where.mkdir()
+                    subprocess.run(["git", "init", "--quiet", where], check=True)
+                    Path(where, "test").write_text(start)
+
+                def build(where, checkout, work, name, seen=seen):
+                    if not name.startswith("library"):
+                        seen[name] = Path(where, "test").read_text()
+                    return {"//a:b": {"status": "PASSED"}}
+
+                with (
+                    mock.patch.multiple(projects, build=build, fetch=fetch, made_from=mock.Mock(return_value={})),
+                    contextlib.redirect_stdout(io.StringIO()) as said,
+                ):
+                    projects.build_group(0, 1, work, folder, folder)
+                    same = projects.compare(work / "results")
+                self.assertEqual(seen, {"0-upstream": expected, "0-ours": expected} if expected else {})
+                self.assertIs(same, bool(expected))  # one that a patch doesn't fit isn't built, and this says why
+                self.assertEqual("error: patch failed: test:1" in said.getvalue(), not expected)
+                self.assertIn("1 patched for both compilers\n    x/y: old\n", said.getvalue())
+
     def test_what_is_kept_of_other_projects(self):
         good, bad, flaky = ({"//a:b": {"status": status}} for status in ("PASSED", "FAILED", "FLAKY"))
         ended, made = {"bazelisk test": {"status": "EXIT CODE 3"}}, {"upstream": "1", "script": "2"}
@@ -206,7 +241,8 @@ class Scripts(unittest.TestCase):
                 projects.keep(Path(folder, "run"), "7")
                 kept = projects.kept_results()
                 self.assertEqual(projects.why_again(project, kept, made), why)
-                self.assertEqual(projects.why_again({**project, "commit": "d"}, kept, made), "another commit or folder")
+                self.assertEqual(projects.why_again({**project, "commit": "d"}, kept, made), "another commit, folder or patch")
+                self.assertEqual(projects.why_again({**project, "patch": "e"}, kept, made), "another commit, folder or patch")
                 self.assertEqual(projects.why_again({**project, "repository": "x/z"}, kept, made), "nothing is kept")
                 self.assertEqual(projects.why_again(project, kept, {**made, "script": "3"}), "another script")
                 self.assertEqual(projects.parts(2, kept), [[(0, project)], []])

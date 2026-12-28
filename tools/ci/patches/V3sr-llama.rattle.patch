@@ -1,0 +1,19 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+It has lines of https://github.com/V3sr/llama.rattle, which has the same license.
+
+The test's threads spin before they sleep. So it takes 8 seconds alone, but 66 to 91 beside eight loops that never wait on
+a machine with four processors, and Bazel's limit for a small test is 60. The word in `args` is the limit in seconds for
+each of its functions, which was 60 too.
+
+diff --git a/crates/cli/BUILD.bazel b/crates/cli/BUILD.bazel
+--- a/crates/cli/BUILD.bazel
++++ b/crates/cli/BUILD.bazel
+@@ -71,5 +71,7 @@ rattle_test(
+ rattle_test(
+     name = "cli_cpu_test",
+     size = "small",
++    timeout = "moderate",
++    args = ["300"],
+     crate = ":cli_cpu",
+ )
