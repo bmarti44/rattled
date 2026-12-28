@@ -69,7 +69,7 @@ def commands(source):
     return (seen / "theorem").read_text().split("\0")[:-1]
 
 
-def step(compiler, words, threads, plan=(), fails=False, start=None):
+def step(compiler, words, threads, plan=(), fails=False, start=None, perf=None):
     """One theorem step in a folder of its own, empty or a copy of `start`. Gives its seconds and what it said."""
     folder = WORK / "run"
     if start != folder:
@@ -83,7 +83,7 @@ def step(compiler, words, threads, plan=(), fails=False, start=None):
     words[words.index("--threads") + 1] = str(threads)
     (PLACE / "plan").write_text("".join("\t".join(line) + "\n" for line in plan))
     note = WORK / "note"
-    done = run(["/usr/bin/time", "--quiet", "-f", "%e %U %S %M", "-o", note, compiler / "build/rattle", *words], fails)
+    done = run(["/usr/bin/time", "--quiet", "-f", "%e %U %S %M", "-o", note, *(perf or []), compiler / "build/rattle", *words], fails)
     seconds = note.read_text().split("\n")[-2].split()
     return float(seconds[0]), int(seconds[3]) // 1024, done.stderr, folder
 
@@ -116,14 +116,39 @@ def adopt(words):
     print("stands in for", (PLACE / "build").read_text(), flush=True)
 
 
-def session(name, words, loaded, threads, jobs, start=None):
-    plan = [("park", loaded), ("threads", str(threads)), *(("job", *it) for it in jobs)]
-    seconds, mib, said, _ = step(NEW, words, 1, plan, start=start)
-    print(f" {name}, held by the list {Path(loaded).stem}, {threads} threads for each job; the process took {seconds:.2f} s, {mib} MiB")
+def session(name, words, loaded, threads, jobs, start=None, memory="new", perf=None):
+    plan = [("park", loaded), ("threads", str(threads)), ("memory", memory), *(("job", *it) for it in jobs)]
+    seconds, mib, said, _ = step(NEW, words, 1, plan, start=start, perf=perf)
+    print(f" {name}, held by the list {Path(loaded).stem}, {threads} threads for each job, {memory} memory; the process took {seconds:.2f} s, {mib} MiB")
     for line in said.splitlines():
         if line.startswith(("parent", "child", "job")):
             print("  ", line)
     sys.stdout.flush()
+
+
+def profiles(name, words, threads, start):
+    """Where a child's time goes, and which functions touch pages for the first time."""
+    out = PLACE / "perf"
+    out.mkdir(exist_ok=True)
+    for kind, events in (("time", ["-F", "4000"]), ("faults", ["-e", "minor-faults", "-c", "4"])):
+        for memory in ("old", "new"):
+            data = WORK / "perf.data"
+            perf = ["perf", "record", "-q", "-m", "16M", *events, "--call-graph", "fp", "-o", data, "--"]
+            session(name, words, str(PLACE / f"{name}.loaded"), threads, [(f"{name}-perf", "keep")], start=start, memory=memory, perf=perf)
+            target = out / f"{name}.{kind}.{memory}.{threads}.zst"
+            run(["bash", "-c", f"perf script --no-inline -i {data} -F pid,tid,time,ip,sym 2> /dev/null | zstd -q -f -o {target}"])
+
+
+def before_and_after_antt(name, words, threads, start=None):
+    """What a fresh step does outside of AnTT's facade."""
+    all_ = []
+    for _ in range(1 if name == "large" else 5):
+        seconds, _, said, _ = step(NEW, words, threads, [("report", str(PLACE / "unused"))], start=start)
+        end = float(re.search(r"the check's result at ([0-9.]+)", said)[1])
+        all_.append((seconds - end, end))
+    all_.sort()
+    print(f"   {name}, fresh, {threads} threads, {'after an edit' if start else 'from nothing'}: {all_[len(all_) // 2][0]:.3f} s outside of the facade"
+          f" ({all_[0][0]:.3f} to {all_[-1][0]:.3f}), {all_[len(all_) // 2][1]:.3f} in it", flush=True)
 
 
 def edited(name, source, words):
@@ -144,13 +169,16 @@ def edited(name, source, words):
     for threads in (1, 4):
         all_ = sorted(step(NEW, words, threads, start=warm)[0] for _ in range(3))
         print(f"   after an edit, fresh, {threads} threads: {all_[1]:.2f} s ({all_[0]:.2f} to {all_[-1]:.2f})", flush=True)
+        before_and_after_antt(name, words, threads, start=warm)
     fresh = f"{name}-edited-fresh"
     step(NEW, words, 1, [("report", str(PLACE / fresh))], start=warm)
     for threads in (1, 4):
-        for nth in range(3):
-            job = f"{name}-edited-{threads}-{nth}"
-            session(name, words, str(PLACE / f"{name}.loaded"), threads, [(job, "keep")], start=warm)
-            same &= compare(job, job, fresh)
+        for nth in range(1 if name == "large" else 5):
+            for memory in ("old", "new"):
+                job = f"{name}-edited-{memory}-{threads}-{nth}"
+                session(name, words, str(PLACE / f"{name}.loaded"), threads, [(job, "keep")], start=warm, memory=memory)
+                same &= compare(job, job, fresh)
+        profiles(name, words, threads, warm)
     return same
 
 
@@ -162,7 +190,8 @@ def main():
     (PLACE / "none.loaded").write_text("")
     all_texts = texts()
     programs = {}
-    for name in ("small", "proofs", "medium", "large"):
+    all_texts["empty"] = "fn main() {}\n"
+    for name in ("empty", "small", "proofs", "medium", "large"):
         text = all_texts["small" if name == "proofs" else name]
         if name == "proofs":
             source = WORK / "programs" / name
@@ -178,6 +207,9 @@ def main():
     if OLD != NEW:
         adopt(programs["small"][1])
     same = True
+    for name in ("empty", "small"):
+        for threads in (1, 4):
+            before_and_after_antt(name, programs[name][1], threads)
     for name in WANTED:
         source, words = programs[name]
         print(f"== {name}: {len(all_texts['small' if name == 'proofs' else name].splitlines())} lines", flush=True)
@@ -193,7 +225,7 @@ def main():
         print("   it loaded", ", ".join(f"{kinds.count(it)} {it}" for it in ("module", "opened", "item", "body")), flush=True)
         same &= edited(name, source, words) if name != "proofs" else True
         times = 1 if name == "large" else ROUNDS
-        lists = [name] if name == "large" else [name, "none"]
+        lists = [name]
         for loaded in lists:
             for threads in (1, 4):
                 jobs = [(f"{name}-{nth}", "new") for nth in range(times)] + [(f"{name}-kept", "keep")]

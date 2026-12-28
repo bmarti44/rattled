@@ -13,6 +13,7 @@ mod tests;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr::{self, null_mut};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A larger block comes from libc, which maps it.
@@ -119,6 +120,37 @@ const READ_WRITE: i32 = 3;
 const PRIVATE_ANONYMOUS: i32 = 0x22;
 const DONT_NEED: i32 = 4;
 
+/// TRIAL. Where all chunks lie, and where those of a forked child's parent lie.
+static LOWEST: AtomicUsize = AtomicUsize::new(usize::MAX);
+static HIGHEST: AtomicUsize = AtomicUsize::new(0);
+static OLD_FROM: AtomicUsize = AtomicUsize::new(usize::MAX);
+static OLD_TO: AtomicUsize = AtomicUsize::new(0);
+
+/// TRIAL. For a child that has just been forked and has one thread: it gives none of its parent's blocks back, and takes
+/// its own from new chunks. So the allocator writes to no page that the two share.
+#[unsafe(no_mangle)]
+extern "C" fn trial_leaves_the_parents_memory_alone() {
+    OLD_FROM.store(LOWEST.load(Relaxed), Relaxed);
+    OLD_TO.store(HIGHEST.load(Relaxed), Relaxed);
+    KEPT.with(|all| {
+        for kept in all {
+            kept.blocks.set(null_mut());
+            kept.room.set(0);
+        }
+    });
+    for open in &OPEN {
+        lock(open).0 = null_mut();
+    }
+    for pool in &POOLS {
+        *lock(pool) = Pool { spans: null_mut(), count: 0, released: null_mut(), fresh: null_mut(), left: 0 };
+    }
+}
+
+#[inline]
+fn is_the_parents(block: *mut u8) -> bool {
+    block.addr() >= OLD_FROM.load(Relaxed) && block.addr() < OLD_TO.load(Relaxed)
+}
+
 impl Pool {
     fn take(&mut self, size: usize) -> *mut u8 {
         if !self.spans.is_null() {
@@ -139,6 +171,8 @@ impl Pool {
             if start.addr() == usize::MAX {
                 return null_mut();
             }
+            LOWEST.fetch_min(start.addr(), Relaxed);
+            HIGHEST.fetch_max(start.addr() + CHUNK + size, Relaxed);
             self.fresh = start.map_addr(|at| at.next_multiple_of(size));
             self.left = CHUNK;
         }
@@ -349,6 +383,9 @@ unsafe impl GlobalAlloc for Allocator {
     #[inline(never)]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         let Some(class) = class_of(layout) else { return unsafe { System.dealloc(block, layout) } };
+        if is_the_parents(block) {
+            return;
+        }
         KEPT.with(|all| {
             let kept = &all[class];
             unsafe { block.cast::<Block>().write(Block { next: kept.blocks.get() }) };

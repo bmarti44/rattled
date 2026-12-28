@@ -68,7 +68,9 @@ jobs:
         env:
           PROGRAMS: ${{ inputs.target }}
         run: |
-          sudo apt-get install -qq -y time > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_mlock_kb=65536
           lscpu | grep 'Model name'
           read -ra programs <<< "$PROGRAMS"
           python3 -I trial/session.py old rattle "${programs[@]}" 2>&1 | tee said
@@ -80,6 +82,7 @@ jobs:
           name: session
           path: |
             said
+            /tmp/antt-trial/perf
             /tmp/antt-trial/*.loaded
             /tmp/antt-trial/*.result
           if-no-files-found: ignore
