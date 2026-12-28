@@ -1,0 +1,24 @@
+# By the Rattled project. A throwaway: does the watch stop a proof that takes memory without end?
+name: Efficiency trial
+on:
+  push:
+    branches: [trial/eff-plant]
+permissions:
+  actions: read
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  plant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 16
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: tools/ci/get-compiler . trial
+      - run: timeout 900 python3 -I trial/runaway.py whole 4
+      - if: always()
+        run: timeout 900 python3 -I trial/runaway.py 4G 4 sudo --preserve-env systemd-run --quiet --scope --uid=$(id -u) --gid=$(id -g) --property=MemoryMax=4G --property=MemorySwapMax=0
