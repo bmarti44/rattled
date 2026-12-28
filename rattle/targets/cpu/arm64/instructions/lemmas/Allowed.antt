@@ -1,0 +1,163 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What soundness says of an instruction's access.** `IsSound` holds of each state that threads' machine reaches, also of the one
+-- where the thread has begun this instruction. So the instruction stays in the program's memory and races with nobody (`Fits`).
+
+from Rattle.arm64_instructions.specs.Shape use Shape
+mod Allowed (shape : Shape) where
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, set_bytes
+from Arm64.Richer use store_release
+from Arm64.State use Registers
+from Arm64Threads.Order use releases
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_instructions.specs.Own shape use Fits, State, is_known, is_known_writable, is_updating
+from Rattle.arm64_theory.specs.Chip use IsNextStep, MayAccessInOrder, arm64_program, is_ordered, past, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at
+from Rattle.arm64_theory.specs.Lemmas.Steps use same_step
+from Rattle.assembler.specs.Follows use Allows
+from Rattle.assembler.specs.Running use Abi, processor_of
+use RattleFunction.Processor as Processor
+from RattleFunction.Processor use Rights, atomic, plain
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Log, lets_read, lets_write
+from RattleThreads.Kernel use kernel_reads, kernel_writes
+from RattleThreads.Machine use Host, MayBeAlone, Task
+from RattleThreads.Runs use MayRead, MayWrite, is_answered, is_being_filled, is_pinned, is_update, service_of
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- ## What rights allow
+
+pub reads-allowed : (rights : Rights) (made : Option Access) (a : ℕ)
+    → Allows rights (wanted made)
+    → reads_at made a ≡ true
+    → lets_read rights a ≡ true
+reads-allowed (plain _ _) (some (Access.reads start size)) a pass inside =
+    let (above, below) = in-reads start size a inside in pass.each a above below
+reads-allowed (plain _ _) (some (Access.updates _ _)) _ never _ = absurd never
+reads-allowed (plain _ _) (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+reads-allowed (plain _ _) none _ _ never = absurd (false≢true never)
+reads-allowed (atomic _) none _ never _ = absurd never
+reads-allowed (atomic only) (some (Access.reads _ _)) a allowed inside =
+    subst (λ it. lets_read (atomic it) a ≡ true) allowed.0 inside
+reads-allowed (atomic only) (some (Access.updates _ _)) a allowed inside =
+    subst (λ it. lets_read (atomic it) a ≡ true) allowed.0 inside
+reads-allowed (atomic _) (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+
+pub writes-allowed : (rights : Rights) (made : Option Access) (a : ℕ)
+    → Allows rights (wanted made)
+    → reaches made a ≡ true
+    → lets_write rights a ≡ true
+writes-allowed (plain _ _) (some (Access.writes start size)) a pass inside =
+    let (above, below) = in-reads start size a inside in pass.each a above below
+writes-allowed (plain _ _) (some (Access.updates _ _)) _ never _ = absurd never
+writes-allowed (plain _ _) (some (Access.reads _ _)) _ _ never = absurd (false≢true never)
+writes-allowed (plain _ _) none _ _ never = absurd (false≢true never)
+writes-allowed (atomic _) none _ never _ = absurd never
+writes-allowed (atomic only) (some (Access.writes _ _)) a allowed inside =
+    subst (λ it. lets_write (atomic it) a ≡ true) allowed.0 inside
+writes-allowed (atomic only) (some (Access.updates _ _)) a allowed inside =
+    subst (λ it. lets_write (atomic it) a ≡ true) allowed.0 inside
+writes-allowed (atomic _) (some (Access.reads _ _)) _ _ never = absurd (false≢true never)
+
+no-update : (rights : Rights) (made : Option Access) → Allows rights (wanted made) → is_updating made ≡ false
+    → is_update rights ≡ false
+no-update (plain _ _) _ _ _ = refl
+no-update (atomic _) none never _ = absurd never
+no-update (atomic _) (some (Access.reads _ _)) allowed _ = ap (λ it. is_update (atomic it)) (sym allowed.0)
+no-update (atomic _) (some (Access.writes _ _)) allowed _ = ap (λ it. is_update (atomic it)) (sym allowed.0)
+no-update (atomic _) (some (Access.updates _ _)) _ never = absurd (false≢true (sym never))
+
+-- An update reads what it writes.
+update-reads : (made : Option Access) (a : ℕ) → is_updating made ≡ true → reaches made a ≡ true → reads_at made a ≡ true
+update-reads (some (Access.updates _ _)) _ _ inside = inside
+update-reads (some (Access.reads _ _)) _ never _ = absurd (false≢true never)
+update-reads (some (Access.writes _ _)) _ never _ = absurd (false≢true never)
+update-reads none _ never _ = absurd (false≢true never)
+
+-- What the chip allows of the instruction that is there.
+pub alone-may : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {stable : ℕ → Bool}
+    {start here : Registers} {log : Log} {rights : Rights} {bytes : ℕ → ℕ} {i : Instr} (made : Option Access)
+    → IsNextStep host.image start i
+    → past i start ≡ here
+    → access_of i here ≡ made
+    → MayBeAlone host stable start log rights bytes
+    → MayAccessInOrder host.image rights i here made
+alone-may {host = host} {start = start} {rights = rights} {i = i} made step runs_at is alone =
+    let (_, other, _, may) = alone.may_run in
+    subst (MayAccessInOrder host.image rights i _) is
+      (subst (λ s. MayAccessInOrder host.image rights i s (access_of i s)) runs_at
+        (subst (λ i. MayAccessInOrder host.image rights i (past i start) (access_of i (past i start))) (same_step other step) may))
+
+-- An atomic store is an `STLR`.
+pub atomic-releases : (i : Instr) {part : Range} → is_ordered (Processor.writes part) i ≡ true → releases i ≡ true
+atomic-releases (Instr.richer (store_release _ _ _)) _ = refl
+atomic-releases _ never = absurd (false≢true never)
+
+-- ## The access
+
+true-or-false : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+true-or-false true = inl refl
+true-or-false false = inr refl
+
+or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+-- What the kernel writes for a thread it is using.
+filled-pinned : {processor : Processor.Processor} (task : Task processor) (a : ℕ) → is_being_filled task a ≡ true
+    → is_pinned task a ≡ true
+filled-pinned task a fills =
+    let (goes_on, writes) = (and-eq-true_iff (not (is_answered task)) (kernel_writes (service_of task) a)).0 fills in
+    (and-eq-true_iff _ _).1 (goes_on, or-second (kernel_reads (service_of task) a) writes)
+
+-- `state` is `now`, or `now` once the thread has begun the instruction and its stores have landed. The kernel's services are the
+-- same there.
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (now : State {abi = abi}) (id : ThreadId) (i : Instr)
+    (here : Registers) (b : ℕ → ℕ) (made : Option Access) {rights : Rights} (state : State {abi = abi})
+    (others : (who : ThreadId) → (who ≡ id → ⊥) → state.tasks who ≡ now.tasks who)
+    (same_pages : state.mapped ≡ now.mapped) (allows : Allows rights (wanted made))
+    (reading : (a : ℕ) → lets_read rights a ≡ true → MayRead host state id a)
+    (writing : (a : ℕ) → lets_write rights a ≡ true → is_update rights ≡ false → MayWrite host state id a)
+    (writable : (a : ℕ) → reaches made a ≡ true → is_known_writable host now a ≡ true)
+    (updates : is_updating made ≡ true → (who : ThreadId) (a : ℕ) → (who ≡ id → ⊥)
+        → reaches made a ≡ true
+        → is_pinned (now.tasks who) a ≡ true
+        → set_bytes i here b a ≡ b a) where
+  reads-alone : (a : ℕ) → reads_at made a ≡ true → (who : ThreadId) → (who ≡ id → ⊥)
+      → is_being_filled (now.tasks who) a ≡ true → ⊥
+  reads-alone a inside who differs fills = differs (
+      (reading a (reads-allowed rights made a allows inside)).no_race who
+        (subst (λ (task : Task (processor_of arm64_program abi)). is_being_filled task a ≡ true) (sym (others who differs)) fills))
+
+  writes-alone : is_updating made ≡ false → (a : ℕ) → reaches made a ≡ true → (who : ThreadId) → (who ≡ id → ⊥)
+      → is_pinned (now.tasks who) a ≡ true → ⊥
+  writes-alone no_update a inside who differs pins = differs (
+      (writing a (writes-allowed rights made a allows inside) (no-update rights made allows no_update)).no_race who
+        (subst (λ (task : Task (processor_of arm64_program abi)). is_pinned task a ≡ true) (sym (others who differs)) pins))
+
+  pub fits-from : Fits host now id i here b made
+  fits-from = record {
+    reads = λ a inside.
+        (subst (λ (mapped : ℕ → Bool). host.is_loaded a || mapped a ≡ true) same_pages
+            (reading a (reads-allowed rights made a allows inside)).is_mapped,
+          reads-alone a inside);
+    writes = λ a inside.
+        (writable a inside, λ who differs fills.
+          elim (true-or-false (is_updating made)) [
+            | inl is ↦ reads-alone a (update-reads made a is inside) who differs fills
+            | inr isn't ↦ writes-alone isn't a inside who differs (filled-pinned (now.tasks who) a fills)
+          ]);
+    leaves = λ a inside who differs pins.
+        elim (true-or-false (is_updating made)) [
+          | inl is ↦ (is, updates is who a differs inside pins)
+          | inr isn't ↦ absurd (writes-alone isn't a inside who differs pins)
+        ];
+  }

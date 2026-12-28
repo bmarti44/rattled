@@ -29,6 +29,7 @@ rattle_library(
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
         "//targets/aarch64-macos/hosted:macos_hosted",
+        "//targets/cpu/arm64/instructions:arm64_instructions",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )

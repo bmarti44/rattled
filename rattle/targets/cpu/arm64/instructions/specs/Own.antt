@@ -1,0 +1,222 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the proof about the program's own instructions asks of a system.** `Lemmas.Instructions` says what the machine does while a
+-- thread runs an instruction. For that it has to know three things, which each system proves of its own relation (`Own`): the
+-- process describes the instruction, nothing else can happen there, and what the thread leaves suits the others.
+
+from Rattle.arm64_instructions.specs.Shape use Shape, threads_of
+mod Own (shape : Shape) where
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, execute, set_bytes
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, is_barrier, is_whole, may_store_nothing, with_byte
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Beside (threads_of shape) use IsBorn, Leaves, Onward, Place, Turn
+from Arm64Threads.Proofs.Memories use Effect as BothEffect, Layout, Memories, Others
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use IsNext, MayAccessInOrder, arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
+from Rattle.arm64_theory.specs.Lemmas.Frame use reads_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from RattleFunction.Processor use Processor, Rights
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Log, Patch, no_patch, patched, seen_by
+from RattleThreads.Machine use Host, Process as Middle, Task, absent, executing, in_kernel, ready
+from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## The process
+
+abbrev pub Process : Type 0
+Process = shape.system.Process
+
+abbrev pub doing_of : Process → ThreadId → shape.Doing
+doing_of p id = shape.doing (shape.threads p id)
+
+abbrev pub registers_of : Process → ThreadId → Registers
+registers_of p id = shape.registers (shape.threads p id)
+
+abbrev pub is_updating : Option Access → Bool
+is_updating (some (Access.updates _ _)) = true
+is_updating _ = false
+
+-- It's at an instruction, or in the middle of a load.
+pub data IsBusy : shape.Doing → Type 0 where
+  runs : IsBusy shape.running
+  loads : {got : Patch} → IsBusy (shape.loading got)
+
+-- The instruction ran on these bytes.
+abbrev pub after_own : Process → ThreadId → Instr → (ℕ → ℕ) → Buffered → Process
+after_own p id i bytes memory =
+    shape.with_own p id (is_barrier i) (execute i (record { registers = registers_of p id; bytes = bytes })).registers shape.running
+      memory
+
+abbrev pub loading_on : Process → ThreadId → Patch → Process
+loading_on p id got = shape.with_own p id false (registers_of p id) (shape.loading got) (shape.memory p)
+
+-- What a thread at an instruction does next: that instruction, or it gets a byte more of its load.
+pub data Does (p : Process) (id : ThreadId) (i : Instr) : Process → Type 0 where
+  whole : {memory : Buffered}
+      → doing_of p id ≡ shape.running
+      → Acts i (registers_of p id) (shape.memory p) id memory
+      → Does p id i (after_own p id i (seen_by (shape.memory p) id) memory)
+  one_byte : (start size address : ℕ) (got : Patch)
+      → (doing_of p id ≡ shape.loading got) ⊎ ((doing_of p id ≡ shape.running) × (got ≡ no_patch))
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → in_range (range start size) address ≡ true
+      → got address ≡ none
+      → Does p id i (loading_on p id (with_byte (shape.memory p) id got address))
+  all_bytes : (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ shape.loading got
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
+      → Does p id i (after_own p id i (patched got (seen_by (shape.memory p) id)) (shape.memory p))
+
+-- ## The machine
+
+-- The thread is in its own code.
+pub data IsUser {processor : Processor} : Task processor → Type 0 where
+  at_rest : {registers : processor.Registers} → IsUser (ready registers)
+  at_work : {start : processor.Registers} {log : Log} → IsUser (executing start log)
+
+mod _ {abi : Abi arm64_program} where
+  abbrev pub State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  abbrev pub sp_of : Task (processor_of arm64_program abi) → ℕ
+  sp_of (ready registers) = registers.sp
+  sp_of (executing start _) = start.sp
+  sp_of (in_kernel registers _ _) = registers.sp
+  sp_of absent = 0
+
+  mod _ (host : Host (processor_of arm64_program abi)) (now : State) where
+    -- The memory that the program may use: what was loaded, and what it mapped or claimed since.
+    abbrev pub is_known : (address : ℕ) → Bool
+    is_known a = host.is_loaded a || now.mapped a
+
+    abbrev pub is_known_writable : (address : ℕ) → Bool
+    is_known_writable a = host.is_loaded_writable a || now.mapped a
+
+    -- **What soundness says of the instruction's access,** where these are its registers and this is what it sees: it stays in the
+    -- memory that the program may use, and nobody else's kernel uses any of it. Only an update may leave there what it found.
+    pub record Fits (id : ThreadId) (i : Instr) (here : Registers) (b : ℕ → ℕ) (made : Option Access) : Type 0 where
+      pub reads : (a : ℕ) → reads_at made a ≡ true
+          → (is_known a ≡ true)
+            × ((who : ThreadId) → (who ≡ id → ⊥) → is_being_filled (now.tasks who) a ≡ true → ⊥)
+      pub writes : (a : ℕ) → reaches made a ≡ true
+          → (is_known_writable a ≡ true)
+            × ((who : ThreadId) → (who ≡ id → ⊥) → is_being_filled (now.tasks who) a ≡ true → ⊥)
+      pub leaves : (a : ℕ) → reaches made a ≡ true → (who : ThreadId) → (who ≡ id → ⊥)
+          → is_pinned (now.tasks who) a ≡ true
+          → (is_updating made ≡ true) × (set_bytes i here b a ≡ b a)
+
+-- ## What a system proves
+
+pub record Own {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (Shared : State {abi = abi} → Process → Type 0) : Type 1 where
+  -- ### Its process
+
+  pub own_registers : (p : Process) (id : ThreadId) (clears : Bool) (registers : Registers) (doing : shape.Doing) (memory : Buffered)
+      → registers_of (shape.with_own p id clears registers doing memory) id ≡ registers
+  pub own_doing : (p : Process) (id : ThreadId) (clears : Bool) (registers : Registers) (doing : shape.Doing) (memory : Buffered)
+      → doing_of (shape.with_own p id clears registers doing memory) id ≡ doing
+  pub own_memory : (p : Process) (id : ThreadId) (clears : Bool) (registers : Registers) (doing : shape.Doing) (memory : Buffered)
+      → shape.memory (shape.with_own p id clears registers doing memory) ≡ memory
+  pub waiting : (p : Process) (id : ThreadId) → shape.system.stores_waiting p id ≡ (shape.memory p).buffers id
+  pub got_loading : (got : Patch) → shape.got_by (shape.loading got) ≡ some got
+  pub got_running : shape.got_by shape.running ≡ none
+  pub busy_awake : {doing : shape.Doing} (address : ℕ) → IsBusy doing → shape.sleeps_at doing address ≡ false
+
+  -- Nothing else happens at an instruction that the process describes.
+  pub does_new : {p q : Process} {id : ThreadId} {i : Instr} → shape.CanRun p id i
+      → doing_of p id ≡ shape.running
+      → shape.system.Step p (Mover.by_thread id) q
+      → Does p id i q
+  pub does_on : {p q : Process} {id : ThreadId} {i : Instr} → shape.CanRun p id i
+      → (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ shape.loading got
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → shape.system.Step p (Mover.by_thread id) q
+      → Does p id i q
+
+  -- ### What the two agree on
+
+  pub Hides : State → ThreadId → Type 0
+  pub room : State → Process → ThreadId → ℕ → Bool
+
+  pub goes_on : {now : State} {p : Process} → Shared now p → now.ended ≡ none
+  pub writable_known : {now : State} {p : Process} → Shared now p → (a : ℕ) → is_known_writable host now a ≡ true
+      → is_known host now a ≡ true
+  pub image_stays : {now : State} {p : Process} → Shared now p → (a : ℕ) → is_some (host.image.bytes a) ≡ true
+      → is_known_writable host now a ≡ false
+  pub layout : {now : State} {p : Process} → Shared now p
+      → Layout (is_known host now) (λ a. is_some (host.image.bytes a)) (room now p)
+  pub memories : {now : State} {p : Process} → Shared now p
+      → Memories (Hides now) (is_known host now) (room now p) now.memory (shape.memory p)
+  -- Its stores are the same on both sides while it's in its own code.
+  pub hides_none : {now : State} (id : ThreadId) → IsUser (now.tasks id) → Hides now id → ⊥
+
+  -- ### Its instruction
+
+  pub can_run : {now : State} {p : Process} → Shared now p
+      → ((who : ThreadId) → IsSound host now who)
+      → (id : ThreadId) (i : Instr) (rights : Rights)
+      → IsUser (now.tasks id)
+      → IsBusy (doing_of p id)
+      → IsNext host.image (registers_of p id) i
+      → MayAccessInOrder host.image rights i (registers_of p id) (access_of i (registers_of p id))
+      → Fits host now id i (registers_of p id) (seen_by (shape.memory p) id) (access_of i (registers_of p id))
+      → ORDERS_LOADS ≡ true
+      → (may_store_nothing i ≡ true → (shape.memory p).buffers id ≡ [])
+      → shape.CanRun p id i
+
+  -- ### What its step leaves
+
+  -- Only this thread's entry and memory have changed on both sides, and it's still in its own code. SP is the machine's, and no
+  -- instruction of the program's moves that.
+  pub leaves : {first now : State} {p : Process} (it : Shared now p) (id : ThreadId)
+      → IsUser (now.tasks id)
+      → IsBusy (doing_of p id)
+      → (tasks : ThreadId → Task (processor_of arm64_program abi)) (stable : ThreadId → ℕ → Bool)
+      → ((who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who)
+      → IsUser (tasks id)
+      → sp_of (tasks id) ≡ sp_of (now.tasks id)
+      → (clears : Bool) (registers : Registers) {doing : shape.Doing} {after fresh : Buffered}
+      → IsBusy doing
+      → BothEffect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) after fresh
+      → Leaves host first Shared id now p (record now { tasks = tasks; memory = after; stable = stable })
+          (shape.with_own p id clears registers doing fresh)
+        × ((child : ThreadId) → IsBorn child p (shape.with_own p id clears registers doing fresh) → ⊥)
+
+-- ## What comes of it
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (first : State {abi = abi})
+    (Shared : State {abi = abi} → Process → Type 0) where
+  -- What `Simulates.from_ready` asks of a step.
+  abbrev pub Goes : ThreadId → State {abi = abi} → Process → Process → Type 0
+  Goes id now p q = Onward host first Shared id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+
+  -- A thread is where each of its next steps goes on.
+  pub inside-of : {id : ThreadId} {is_due : Bool} {now : State {abi = abi}} {p : Process}
+      → ((turn : Turn host first Shared id now p) → Goes id turn.middle turn.before turn.after)
+      → Place host first Shared id is_due now p
+  inside-of goes = Place.is_inside
+      (λ turn. (goes turn).0.next)
+      (λ turn. (goes turn).0.labels)
+      (λ turn. (goes turn).0.is_due)
+      (λ turn. (goes turn).0.steps)
+      (λ turn. (goes turn).0.leaves)
+      (λ turn _. (goes turn).0.advances)
+      (λ turn goes_on. (goes turn).0.place goes_on)
+      (λ turn child _ born. absurd ((goes turn).1 child born))

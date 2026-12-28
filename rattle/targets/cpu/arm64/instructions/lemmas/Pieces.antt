@@ -1,0 +1,715 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A load or a store that happens in pieces.** The process takes a step for each byte of the load, and writes a store's bytes
+-- each by itself. Threads' machine has an action for each of them, and retires the instruction with nothing more. For an access
+-- in pieces is a plain one, and the machine lets a plain one come in any pieces.
+
+from Rattle.arm64_instructions.specs.Shape use Shape, threads_of
+mod Pieces (shape : Shape) where
+
+from Arm64.Decode use Instr, Size, bits16, bits32, bits64, bits8
+from Arm64.Execute use Access, access_of, byte_count, execute, next_pc, set_bytes, set_registers
+from Arm64.Richer use load_acquire, store_release
+from Arm64.State use Registers, with_pc
+from Arm64Threads.Order use AreItsBytes, each_byte, is_barrier, is_whole, may_store_nothing, waits_at, with_byte, with_stores
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Beside (threads_of shape) use IsKept, Place, Reached
+from Arm64Threads.Proofs.Buffers use AreBytes, assigned-all, assigned-other, assigned-own, both-false
+from Arm64Threads.Proofs.Memories use adds-both, seen-bytes
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Acting shape use
+    Effect, after-sp, all-sound, begins, begun, cond-some, image-unwritten, leaves-memory, same-seen, steps-append, was-busy,
+    was-user
+from Rattle.arm64_instructions.specs.Lemmas.Allowed shape use alone-may, fits-from, reads-allowed, writes-allowed
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Own shape use
+    Does, Fits, Goes, IsBusy, IsUser, Own, Process, State, after_own, doing_of, inside-of, is_known, is_updating, loading_on,
+    registers_of, sp_of
+from Rattle.arm64_theory.specs.Chip use IsNext, IsNextStep, arm64_program, cpu_of, is_ordered, machine_of, past
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at, same-reads, same-writes
+from Rattle.arm64_theory.specs.Lemmas.Retire use allows-of, nothing-within, unwritten
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+use RattleFunction.Processor as Processor
+from RattleFunction.Processor use Rights, atomic, plain
+from RattleInstances.Behavior use Source
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use
+    Buffered, IsPlain, IsWithin, Log, Patch, Permits, Replays, Store, after_action, assigned, loads, no_patch, patched,
+    replayed, seen_by, stores
+from RattleThreads.Machine use
+    Host, Label, MayBeAlone, MayRetire, ProcessStep, Task, UserStep, advancing, executing, other_step, ready
+from RattleThreads.Runs use FollowsSource, ProcessSteps, is_advance_of, is_pinned
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+both-are : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both-are a b both = (and-eq-true_iff a b).0 both
+
+-- ## An access in pieces is a plain one
+
+power-small : (log : ℕ) → leb log 3 ≡ true → 2 ^ log ≤ 8
+power-small zero _ = omega only tt
+power-small (suc zero) _ = omega only tt
+power-small (suc (suc zero)) _ = omega only tt
+power-small (suc (suc (suc zero))) _ = omega only tt
+power-small (suc (suc (suc (suc log)))) small = absurd (omega only ((leb-eq-true_iff (suc (suc (suc (suc log)))) 3).0 small))
+
+abbrev size_in : Option Access → ℕ
+size_in (some (Access.reads _ size)) = size
+size_in (some (Access.writes _ size)) = size
+size_in (some (Access.updates _ size)) = size
+size_in none = 0
+
+size-small : (size : Size) → byte_count size ≤ 8
+size-small bits8 = omega only tt
+size-small bits16 = omega only tt
+size-small bits32 = omega only tt
+size-small bits64 = omega only tt
+
+read-small : (i : Instr) (s : Registers) {part : Range} → is_ordered (Processor.reads part) i ≡ true
+    → size_in (access_of i s) ≤ 8
+read-small (Instr.ldapur size _ _ _) _ _ = size-small size
+read-small (Instr.richer (load_acquire log t _)) _ so = power-small log (both-are (leb log 3) _ so).0
+read-small _ _ never = absurd (false≢true never)
+
+write-small : (i : Instr) (s : Registers) {part : Range} → is_ordered (Processor.writes part) i ≡ true
+    → size_in (access_of i s) ≤ 8
+write-small (Instr.richer (store_release log _ _)) _ so = power-small log so
+write-small _ _ never = absurd (false≢true never)
+
+is-whole : (start size : ℕ) → size ≤ 8 → start % size ≡ 0 → is_whole (range start size) ≡ true
+is-whole start size small aligned = (and-eq-true_iff _ _).1 ((leb-eq-true_iff size 8).1 small, (eqb-eq-true_iff _ _).1 aligned)
+
+-- One byte.
+abbrev pub single : (address byte : ℕ) → Patch
+single address byte other = cond (eqb other address) (some byte) none
+
+single-within : (address byte : ℕ) (area : ℕ → Bool) → area address ≡ true → IsWithin (single address byte) area
+single-within address byte area inside other has =
+    subst (λ a. area a ≡ true) (sym ((eqb-eq-true_iff other address).0 (cond-some (eqb other address) has))) inside
+
+single-is : (address byte other n : ℕ) → single address byte other ≡ some n → (other ≡ address) × (byte ≡ n)
+single-is address byte other n is = cond-split (eqb other address)
+    (λ same. ((eqb-eq-true_iff other address).0 same, some-injective _ _ (rw same at is)))
+    (λ differs. absurd (none-ne-some _ (rw differs at is)))
+
+permits-nothing : (rights : Rights) → IsPlain rights → Permits rights (loads no_patch)
+permits-nothing (plain readable writable) _ = (nothing-within readable, nothing-within writable)
+permits-nothing (atomic _) never = absurd never
+
+-- ## Lists
+
+no-more-stores : (waits : List Store) → waits ++ [] ≡ waits
+no-more-stores [] = refl
+no-more-stores (it ∷ rest) = ap (λ waits. it ∷ waits) (no-more-stores rest)
+
+one-then-more : (waits : List Store) (it : Store) (rest : List Store) → (waits ++ [ it ]) ++ rest ≡ waits ++ it ∷ rest
+one-then-more [] _ _ = refl
+one-then-more (one ∷ more) it rest = ap (λ waits. one ∷ waits) (one-then-more more it rest)
+
+any-last : {A : Type 0} (test : A → Bool) (them : List A) (last : A) → test last ≡ true → any test (them ++ [ last ]) ≡ true
+any-last test [] last is = ap (λ b. b || false) is
+any-last test (it ∷ rest) last is = or-second (test it) (any-last test rest last is)
+  where
+    or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+    or-second true _ = refl
+    or-second false is = is
+
+-- What waits then are bytes, and lies within what the store writes.
+abbrev AreRight : Range → (ℕ → ℕ) → List (ℕ × ℕ) → Type 0
+AreRight part bytes writes = all (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (bytes it.0)) writes ≡ true
+
+written-bytes : (part : Range) (bytes : ℕ → ℕ) (writes : List (ℕ × ℕ)) → ((a : ℕ) → bytes a < 256) → AreRight part bytes writes
+    → AreBytes (each_byte writes)
+written-bytes _ _ [] _ _ = tt
+written-bytes part bytes ((address, byte) ∷ rest) are right =
+    let (first, others) = both-are (in_range part address && eqb byte (bytes address)) _ right in
+    let value = (eqb-eq-true_iff byte (bytes address)).0 (both-are (in_range part address) _ first).1 in
+    (λ other n is. subst (λ n. n < 256) (sym value ∙ (single-is address byte other n is).1) (are address),
+      written-bytes part bytes rest are others)
+
+written-within : (part : Range) (bytes : ℕ → ℕ) (writes : List (ℕ × ℕ)) → AreRight part bytes writes
+    → (a : ℕ) → waits_at (each_byte writes) a ≡ true → in_range part a ≡ true
+written-within _ _ [] _ _ never = absurd (false≢true never)
+written-within part bytes ((address, byte) ∷ rest) right a waits =
+    let (first, others) = both-are (in_range part address && eqb byte (bytes address)) _ right in
+    cond-split (is_some (single address byte a))
+      (λ here. single-within address byte (in_range part) (both-are (in_range part address) _ first).0 a here)
+      (λ isn't. written-within part bytes rest others a (rw isn't at waits))
+
+any-within : (part : Range) (bytes : ℕ → ℕ) (writes : List (ℕ × ℕ)) → AreRight part bytes writes
+    → (a : ℕ) → any (λ (it : ℕ × ℕ). eqb a it.0) writes ≡ true → in_range part a ≡ true
+any-within _ _ [] _ _ never = absurd (false≢true never)
+any-within part bytes ((address, byte) ∷ rest) right a some_does =
+    let (first, others) = both-are (in_range part address && eqb byte (bytes address)) _ right in
+    cond-split (eqb a address)
+      (λ here.
+        subst (λ a. in_range part a ≡ true) (sym ((eqb-eq-true_iff a address).0 here)) (both-are (in_range part address) _ first).0)
+      (λ isn't. any-within part bytes rest others a (rw isn't at some_does))
+
+-- ## What an instruction's log says
+
+-- Of a load's: it has read these bytes, and written none.
+abbrev pub HasRead : Log → Patch → Type 0
+HasRead log got =
+    (bytes : ℕ → ℕ) → Replays log bytes
+    → ((a n : ℕ) → got a ≡ some n → bytes a ≡ n) × ((a : ℕ) → replayed log bytes a ≡ bytes a)
+
+pub has-read-none : HasRead [] no_patch
+has-read-none _ _ = (λ _ _ never. absurd (none-ne-some _ never), λ _. refl)
+
+has-read-more : (log : Log) (got : Patch) (address byte : ℕ) → HasRead log got
+    → HasRead (loads (single address byte) ∷ log) (λ other. cond (eqb other address) (some byte) (got other))
+has-read-more log got address byte has bytes (now_read, before) =
+    let (reads, unchanged) = has bytes before in
+    (λ a n is. cond-split (eqb a address)
+        (λ here.
+          sym (unchanged a) ∙ now_read a byte (ap (λ b. cond b (some byte) none) here) ∙ some-injective _ _ (rw here at is))
+        (λ other. reads a n (rw other at is)),
+      unchanged)
+
+has-new : (memory : Buffered) (id : ThreadId) (got : Patch) (address : ℕ)
+    → is_some (with_byte memory id got address address) ≡ true
+has-new memory id got address =
+    ap (λ b. is_some (cond b (some (seen_by memory id address)) (got address))) ((eqb-eq-true_iff address address).1 refl)
+
+-- ## A thread in the middle of a load
+
+abbrev part_of : Option Access → Range
+part_of (some (Access.reads start size)) = range start size
+part_of _ = range 0 0
+
+pub record IsLoading {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (id : ThreadId)
+    (now : State {abi = abi}) (p : Process) : Type 0 where
+  pub start : Registers
+  pub i : Instr
+  pub from : ℕ
+  pub size : ℕ
+  pub log : Log
+  pub got : Patch
+  pub step : IsNextStep host.image start i
+  pub runs_at : past i start ≡ registers_of p id
+  pub is : access_of i (registers_of p id) ≡ some (Access.reads from size)
+  pub parts : is_whole (range from size) ≡ false
+  pub is_task : now.tasks id ≡ executing start log
+  pub is_doing : doing_of p id ≡ shape.loading got
+  pub has : HasRead log got
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {Shared : State {abi = abi} → Process → Type 0}
+    (own : Own host Shared) where
+  pub one-loading : {doing : shape.Doing} {got other : Patch} → doing ≡ shape.loading got → doing ≡ shape.loading other → got ≡ other
+  one-loading {got = got} {other = other} one two =
+      some-injective _ _ (sym (own.got_loading got) ∙ ap shape.got_by (sym one ∙ two) ∙ own.got_loading other)
+
+  pub not-both : {doing : shape.Doing} {got : Patch} → doing ≡ shape.running → doing ≡ shape.loading got → ⊥
+  not-both {got = got} runs loads =
+      none-ne-some got (sym own.got_running ∙ ap shape.got_by (sym runs ∙ loads) ∙ own.got_loading got)
+
+  -- It goes on where it was, whatever the others did.
+  kept-loading : {id : ThreadId} {now next : State} {p q : Process}
+      → (it : IsLoading host id now p) → IsKept id now p next q
+      → (after : IsLoading host id next q) × (missing after.size after.from after.got ≡ missing it.size it.from it.got)
+  kept-loading {id = id} it (IsKept.same threads task _ _ _ _ _) =
+      let registers = ap shape.registers threads in
+      (record {
+        start = it.start;
+        i = it.i;
+        from = it.from;
+        size = it.size;
+        log = it.log;
+        got = it.got;
+        step = it.step;
+        runs_at = it.runs_at ∙ sym registers;
+        is = ap (access_of it.i) registers ∙ it.is;
+        parts = it.parts;
+        is_task = task ∙ it.is_task;
+        is_doing = ap shape.doing threads ∙ it.is_doing;
+        has = it.has;
+      }, refl)
+  kept-loading it (IsKept.is_woken address sleeps _ _ _ _ _ _) =
+      absurd (false≢true (
+        sym (own.busy_awake address (IsBusy.loads {got = it.got}))
+        ∙ ap (λ doing. shape.sleeps_at doing address) (sym it.is_doing) ∙ sleeps))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {Shared : State {abi = abi} → Process → Type 0}
+    (own : Own host Shared) {first now : State} {source : Source} {p : Process} (follows : FollowsSource host source first)
+    (id : ThreadId) (reached : Reached host first Shared now) (it : Shared now p) {start : Registers} {i : Instr}
+    (step : IsNextStep host.image start i) (runs_at : past i start ≡ registers_of p id) where
+  abbrev here : Registers
+  here = registers_of p id
+
+  -- ## It retires with nothing more
+
+  abbrev after_from : (ℕ → ℕ) → Registers
+  after_from b = with_pc (next_pc i here) (set_registers i b here)
+
+  retires-empty : (stable : ℕ → Bool) (log : Log) (b : ℕ → ℕ)
+      → ((rights : Rights) (bytes : ℕ → ℕ) → MayBeAlone host stable start log rights bytes → IsPlain rights)
+      → ((bytes : ℕ → ℕ) → Replays log bytes
+          → ((a : ℕ) → reads_at (access_of i here) a ≡ true → b a ≡ bytes a)
+            × ((a : ℕ) → replayed log bytes a ≡ set_bytes i here bytes a))
+      → MayRetire host stable start log (loads no_patch) (after_from b)
+  retires-empty stable log b is_plain does rights bytes alone =
+      (permits-nothing rights (is_plain rights bytes alone),
+        λ (_, replays).
+          let (agree, each) = does bytes replays in
+          let regs : after_from b ≡ after_from bytes = ap (with_pc (next_pc i here)) (same-reads i here b bytes agree) in
+          (i, step, subst⁻¹
+            (λ s. record { registers = after_from b; bytes = replayed (loads no_patch ∷ log) bytes }
+              ≡ cpu_of (execute i (machine_of (record { registers = s; bytes = bytes }))))
+            runs_at (rw (regs, fun_ext each) refl)))
+
+  -- The bytes that the thread sees.
+  are-bytes : (a : ℕ) → seen_by (shape.memory p) id a < 256
+  are-bytes = seen-bytes (own.memories it) id
+
+  -- The machine got here by itself since `now`: other threads are where they were.
+  mod _ (tasks : ThreadId → Task (processor_of arm64_program abi)) (memory : Buffered) (stable : ThreadId → ℕ → Bool) (log : Log)
+      {labels : List Label} {fresh : Buffered} (user : IsUser (now.tasks id)) (busy : IsBusy (doing_of p id))
+      (from_here : start.sp ≡ sp_of (now.tasks id)) (is_task : tasks id ≡ executing start log)
+      (others : (who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who)
+      (steps : ProcessSteps host now labels (record now { tasks = tasks; memory = memory; stable = stable }))
+      (effect : Effect own it id memory fresh) where
+    goes-finished : (b : ℕ → ℕ)
+        → MayRetire host (stable id) start log (loads no_patch) (after_from b)
+        → (after_from b).sp ≡ start.sp
+        → Goes host first Shared id now p (after_own p id i b fresh)
+    goes-finished b retire same_sp =
+        let registers = after_from b in
+        let before = record now { tasks = tasks; memory = memory; stable = stable } in
+        let last_tasks = assigned tasks id (ready registers) in
+        let all_others = λ (who : ThreadId) (differs : who ≡ id → ⊥).
+          assigned-other tasks id (ready registers) who differs ∙ others who differs in
+        let is_ready : last_tasks id ≡ ready registers = assigned-own tasks id (ready registers) in
+        let retires : ProcessStep host before id (advancing id) (record before { tasks = last_tasks }) =
+          ProcessStep.by_user is_task
+            (UserStep.retires (loads no_patch) registers
+              (record {
+                finds = λ _ _ never. absurd (none-ne-some _ never);
+                writes_bytes = λ _ _ never. absurd (none-ne-some _ never);
+                is_drained = λ never. absurd never;
+              })
+              retire) in
+        let (leaves, none_born) = own.leaves it id user busy last_tasks stable all_others
+          (subst⁻¹ (λ (task : Task (processor_of arm64_program abi)). IsUser task) is_ready IsUser.at_rest)
+          (ap sp_of is_ready ∙ same_sp ∙ from_here) (is_barrier i) registers IsBusy.runs effect in
+        (record {
+          next = record before { tasks = last_tasks };
+          labels = labels ++ [ advancing id ];
+          is_due = false;
+          steps = steps-append steps (ProcessSteps.then_steps id (own.goes_on it) retires ProcessSteps.stays);
+          leaves = leaves;
+          advances = ap (λ b. b || false) (any-last (is_advance_of id) labels (advancing id) ((eqb-eq-true_iff id id).1 refl));
+          place = λ _. Place.is_ready
+              (is_ready
+                ∙ ap (λ (registers : Registers). ready registers)
+                  (sym (own.own_registers p id (is_barrier i) registers shape.running fresh)))
+              (own.own_doing p id (is_barrier i) registers shape.running fresh);
+        }, none_born)
+
+  -- ## A store
+
+  mod _ (from size : ℕ) (is : access_of i here ≡ some (Access.writes from size)) (parts : is_whole (range from size) ≡ false) where
+    abbrev b : ℕ → ℕ
+    b = seen_by (shape.memory p) id
+
+    abbrev new : ℕ → ℕ
+    new = set_bytes i here b
+
+    plain-store : {stable : ℕ → Bool} {log : Log} (rights : Rights) (bytes : ℕ → ℕ)
+        → MayBeAlone host stable start log rights bytes
+        → IsPlain rights
+    plain-store (plain _ _) _ _ = tt
+    plain-store (atomic only) _ alone =
+        let may = alone-may (some (Access.writes from size)) step runs_at is alone in
+        let small = write-small i here {part = range from size} (subst (λ it. is_ordered it i ≡ true) (sym may.0.0) may.2) in
+        absurd (false≢true (
+          sym parts ∙ is-whole from size (subst (λ made. size_in made ≤ 8) is small) may.0.1))
+
+    store-piece : {stable : ℕ → Bool} {log : Log} (address byte : ℕ) → in_range (range from size) address ≡ true
+        → (rights : Rights) (bytes : ℕ → ℕ)
+        → MayBeAlone host stable start log rights bytes
+        → IsPlain rights × Permits rights (stores (record { patch = single address byte; is_unordered = true }))
+    store-piece address byte inside (plain readable writable) _ alone =
+        let made = some (Access.writes from size) in
+        let may = alone-may made step runs_at is alone in
+        let allows = allows-of host.image (plain readable writable) i here made may in
+        (tt, (nothing-within readable,
+          single-within address byte writable (writes-allowed (plain readable writable) made address allows inside)))
+    store-piece _ _ _ (atomic only) bytes alone = absurd (plain-store (atomic only) bytes alone)
+
+    record Poured (writes : List (ℕ × ℕ)) (log : Log) (tasks : ThreadId → Task (processor_of arm64_program abi)) (memory : Buffered)
+        (stable : ThreadId → ℕ → Bool) : Type 0 where
+      pub labels : List Label
+      pub last_tasks : ThreadId → Task (processor_of arm64_program abi)
+      pub last_memory : Buffered
+      pub last_log : Log
+      pub steps : ProcessSteps host (record now { tasks = tasks; memory = memory; stable = stable }) labels
+          (record now { tasks = last_tasks; memory = last_memory; stable = stable })
+      pub is_task : last_tasks id ≡ executing start last_log
+      pub others : (who : ThreadId) → (who ≡ id → ⊥) → last_tasks who ≡ tasks who
+      pub ram : last_memory.ram ≡ memory.ram
+      pub buffers : (who : ThreadId)
+          → last_memory.buffers who ≡ assigned memory.buffers id (memory.buffers id ++ each_byte writes) who
+      pub written : (bytes : ℕ → ℕ) (a : ℕ) → any (λ (it : ℕ × ℕ). eqb a it.0) writes ≡ true
+          → replayed last_log bytes a ≡ new a
+      pub unwritten : (bytes : ℕ → ℕ) (a : ℕ) → any (λ (it : ℕ × ℕ). eqb a it.0) writes ≡ false
+          → replayed last_log bytes a ≡ replayed log bytes a
+
+    pour : (writes : List (ℕ × ℕ)) (log : Log) (tasks : ThreadId → Task (processor_of arm64_program abi)) (memory : Buffered)
+        (stable : ThreadId → ℕ → Bool)
+        → tasks id ≡ executing start log
+        → AreRight (range from size) new writes
+        → Poured writes log tasks memory stable
+    pour [] log tasks memory stable is_task _ = record {
+      labels = [];
+      last_tasks = tasks;
+      last_memory = memory;
+      last_log = log;
+      steps = ProcessSteps.stays;
+      is_task = is_task;
+      others = λ _ _. refl;
+      ram = refl;
+      buffers = assigned-all (λ who waits. memory.buffers who ≡ waits) memory.buffers id (memory.buffers id ++ [])
+          (sym (no-more-stores (memory.buffers id))) (λ _ _. refl);
+      written = λ _ _ never. absurd (false≢true never);
+      unwritten = λ _ _ _. refl;
+    }
+    pour ((address, byte) ∷ rest) log tasks memory stable is_task right =
+        let (one, more) = both-are (in_range (range from size) address && eqb byte (new address)) _ right in
+        let (inside, same_byte) = both-are (in_range (range from size) address) _ one in
+        let value : byte ≡ new address = (eqb-eq-true_iff byte (new address)).0 same_byte in
+        let piece : Store = record { patch = single address byte; is_unordered = true } in
+        let next_log = stores piece ∷ log in
+        let next_tasks = assigned tasks id (executing start next_log) in
+        let waited = memory.buffers id in
+        let next_memory = after_action memory id (stores piece) in
+        let acts : ProcessStep host (record now { tasks = tasks; memory = memory; stable = stable }) id other_step
+            (record now { tasks = next_tasks; memory = next_memory; stable = stable }) =
+          ProcessStep.by_user is_task
+            (UserStep.acts (stores piece)
+              (record {
+                finds = λ _ _ never. absurd (none-ne-some _ never);
+                writes_bytes = λ other n is_byte.
+                    subst (λ n. n < 256) (sym value ∙ (single-is address byte other n is_byte).1)
+                      (keeps-bytes i here b address are-bytes);
+                is_drained = λ never. absurd never;
+              })
+              (store-piece address byte inside)) in
+        let last = pour rest next_log next_tasks next_memory stable (assigned-own tasks id (executing start next_log)) more in
+        record {
+          labels = other_step ∷ last.labels;
+          last_tasks = last.last_tasks;
+          last_memory = last.last_memory;
+          last_log = last.last_log;
+          steps = ProcessSteps.then_steps id (own.goes_on it) acts last.steps;
+          is_task = last.is_task;
+          others = λ who differs.
+              last.others who differs ∙ assigned-other tasks id (executing start next_log) who differs;
+          ram = last.ram;
+          buffers = λ who.
+              last.buffers who
+              ∙ assigned-all (λ who waits. waits ≡ assigned memory.buffers id (waited ++ piece ∷ each_byte rest) who)
+                next_memory.buffers id (next_memory.buffers id ++ each_byte rest)
+                (ap (λ waits. waits ++ each_byte rest) (assigned-own memory.buffers id (waited ++ [ piece ]))
+                  ∙ one-then-more waited piece (each_byte rest)
+                  ∙ sym (assigned-own memory.buffers id (waited ++ piece ∷ each_byte rest)))
+                (λ who differs.
+                  assigned-other memory.buffers id (waited ++ [ piece ]) who differs
+                  ∙ sym (assigned-other memory.buffers id (waited ++ piece ∷ each_byte rest) who differs))
+                who;
+          written = λ bytes a some_does. cond-split (any (λ (it : ℕ × ℕ). eqb a it.0) rest)
+              (λ later. last.written bytes a later)
+              (λ none_later.
+                let is_here : eqb a address ≡ true = only-first (eqb a address) none_later some_does in
+                last.unwritten bytes a none_later
+                ∙ ap (λ b. elim (cond b (some byte) none) [ some n ↦ n | none ↦ replayed log bytes a ]) is_here
+                ∙ value
+                ∙ ap new (sym ((eqb-eq-true_iff a address).0 is_here)));
+          unwritten = λ bytes a none_does.
+              let (isn't, none_later) = both-false (eqb a address) _ none_does in
+              last.unwritten bytes a none_later
+              ∙ ap (λ b. elim (cond b (some byte) none) [ some n ↦ n | none ↦ replayed log bytes a ]) isn't;
+        }
+      where
+        only-first : (first : Bool) {later : Bool} → later ≡ false → first || later ≡ true → first ≡ true
+        only-first true _ _ = refl
+        only-first false isn't is = absurd (false≢true (sym isn't ∙ is))
+
+    -- **The whole store:** begun, written byte by byte, and retired.
+    pub goes-bytes : (writes : List (ℕ × ℕ))
+        → now.tasks id ≡ ready start
+        → host.kernel.service_at start ≡ none
+        → doing_of p id ≡ shape.running
+        → Fits host now id i here b (access_of i here)
+        → (after_from b).sp ≡ start.sp
+        → AreItsBytes (range from size) new writes
+        → Goes host first Shared id now p (after_own p id i b (with_stores (shape.memory p) id (each_byte writes)))
+    goes-bytes writes at quiet running fits same_sp are =
+        let part = range from size in
+        let starting = begun own follows id reached it at quiet running in
+        let last = pour writes [] starting.tasks now.memory starting.stable (assigned-own now.tasks id (executing start []))
+          are.are_new in
+        let user = was-user own follows id reached it at quiet running in
+        let effect : Effect own it id last.last_memory (with_stores (shape.memory p) id (each_byte writes)) =
+          adds-both (own.layout it) (λ who. is_pinned (now.tasks who)) (own.memories it) id (own.hides_none id user)
+            (each_byte writes) last.last_memory last.ram last.buffers
+            (written-bytes part new writes (λ a. keeps-bytes i here b a are-bytes) are.are_new)
+            (λ a waits. image-unwritten own follows id reached it a
+              (fits.writes a (ap (λ made. reaches made a) is ∙ written-within part new writes are.are_new a waits)).0) in
+        goes-finished last.last_tasks last.last_memory starting.stable last.last_log user
+          (was-busy own follows id reached it at quiet running) (sym (ap sp_of at)) last.is_task
+          (λ who differs. last.others who differs ∙ assigned-other now.tasks id (executing start []) who differs)
+          (ProcessSteps.then_steps id (own.goes_on it) (begins own follows id reached it at quiet running) last.steps)
+          effect b
+          (retires-empty (starting.stable id) last.last_log b plain-store (λ bytes _.
+            (λ a reads. absurd (false≢true (ap (λ made. reads_at made a) (sym is) ∙ reads)),
+              λ a. cond-split (any (λ (it : ℕ × ℕ). eqb a it.0) writes)
+                (λ some_does.
+                  last.written bytes a some_does
+                  ∙ same-writes i here b bytes
+                    (λ a reads. absurd (false≢true (ap (λ made. reads_at made a) (sym is) ∙ reads))) a
+                    (ap (λ made. reaches made a) is ∙ any-within part new writes are.are_new a some_does))
+                (λ none_does.
+                  last.unwritten bytes a none_does
+                  ∙ sym (unwritten i here bytes a
+                    (ap (λ made. reaches made a) is ∙ outside part writes are a none_does))))))
+          same_sp
+      where
+        outside : (part : Range) (writes : List (ℕ × ℕ)) → AreItsBytes part new writes → (a : ℕ)
+            → any (λ (it : ℕ × ℕ). eqb a it.0) writes ≡ false → in_range part a ≡ false
+        outside part writes are a none_does = cond-split (in_range part a)
+            (λ inside. absurd (false≢true (sym none_does ∙ are.has_each a inside)))
+            (λ isn't. isn't)
+
+  -- ## A load
+
+  mod _ (from size : ℕ) (is : access_of i here ≡ some (Access.reads from size)) (parts : is_whole (range from size) ≡ false) where
+    plain-load : {stable : ℕ → Bool} {log : Log} (rights : Rights) (bytes : ℕ → ℕ)
+        → MayBeAlone host stable start log rights bytes
+        → IsPlain rights
+    plain-load (plain _ _) _ _ = tt
+    plain-load (atomic only) _ alone =
+        let may = alone-may (some (Access.reads from size)) step runs_at is alone in
+        let small = read-small i here {part = range from size} (subst (λ it. is_ordered it i ≡ true) (sym may.0.0) may.2) in
+        absurd (false≢true (
+          sym parts ∙ is-whole from size (subst (λ made. size_in made ≤ 8) is small) may.0.1))
+
+    load-piece : {stable : ℕ → Bool} {log : Log} (address byte : ℕ) → in_range (range from size) address ≡ true
+        → (rights : Rights) (bytes : ℕ → ℕ)
+        → MayBeAlone host stable start log rights bytes
+        → IsPlain rights × Permits rights (loads (single address byte))
+    load-piece address byte inside (plain readable writable) _ alone =
+        let made = some (Access.reads from size) in
+        let may = alone-may made step runs_at is alone in
+        let allows = allows-of host.image (plain readable writable) i here made may in
+        (tt,
+          (single-within address byte readable (reads-allowed (plain readable writable) made address allows inside),
+          nothing-within writable))
+    load-piece _ _ _ (atomic only) bytes alone = absurd (plain-load (atomic only) bytes alone)
+
+    -- The machine has read `got`, and nobody has moved since `now`.
+    mod _ (tasks : ThreadId → Task (processor_of arm64_program abi)) (stable : ThreadId → ℕ → Bool) (log : Log) (got : Patch)
+        {labels : List Label} (user : IsUser (now.tasks id)) (busy : IsBusy (doing_of p id))
+        (from_here : start.sp ≡ sp_of (now.tasks id)) (is_task : tasks id ≡ executing start log)
+        (others : (who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who)
+        (steps : ProcessSteps host now labels (record now { tasks = tasks; memory = now.memory; stable = stable }))
+        (has : HasRead log got) where
+      -- **One byte more.**
+      pub gets-byte : (most address : ℕ)
+          → ((next : State) (q : Process) (more : IsLoading host id next q)
+              → suc (missing more.size more.from more.got) ≤ most
+              → Place host first Shared id true next q)
+          → is_known host now address ≡ true
+          → in_range (range from size) address ≡ true
+          → got address ≡ none
+          → missing size from got ≤ most
+          → Goes host first Shared id now p (loading_on p id (with_byte (shape.memory p) id got address))
+      gets-byte most address deeper known inside is_new few =
+          let byte = seen_by (shape.memory p) id address in
+          let piece = loads (single address byte) in
+          let next_log = piece ∷ log in
+          let next_tasks = assigned tasks id (executing start next_log) in
+          let next_got = with_byte (shape.memory p) id got address in
+          let own_task : next_tasks id ≡ executing start next_log = assigned-own tasks id (executing start next_log) in
+          let before = record now { tasks = tasks; memory = now.memory; stable = stable } in
+          let next = record now { tasks = next_tasks; memory = now.memory; stable = stable } in
+          let q = loading_on p id next_got in
+          let still_here : registers_of q id ≡ here =
+            own.own_registers p id false here (shape.loading next_got) (shape.memory p) in
+          let acts : ProcessStep host before id other_step next =
+            ProcessStep.by_user is_task
+              (UserStep.acts piece
+                (record {
+                  finds = λ a n is_byte.
+                      let (at, value) = single-is address byte a n is_byte in
+                      ap (seen_by now.memory id) at ∙ same-seen own it id user address known ∙ value;
+                  writes_bytes = λ _ _ never. absurd (none-ne-some _ never);
+                  is_drained = λ never. absurd never;
+                })
+                (load-piece address byte inside)) in
+          let all_others = λ (who : ThreadId) (differs : who ≡ id → ⊥).
+            assigned-other tasks id (executing start next_log) who differs ∙ others who differs in
+          let (leaves, none_born) = own.leaves it id user busy next_tasks stable all_others
+            (subst⁻¹ (λ (task : Task (processor_of arm64_program abi)). IsUser task) own_task IsUser.at_work)
+            (ap sp_of own_task ∙ from_here) false here (IsBusy.loads {got = next_got}) (leaves-memory own it id) in
+          let (above, below) = in-reads from size address inside in
+          let fewer_now = fewer size from address got next_got (more-with (shape.memory p) id got address) above below is_new
+            (has-new (shape.memory p) id got address) in
+          (record {
+            next = next;
+            labels = labels ++ [ other_step ];
+            is_due = true;
+            steps = steps-append steps (ProcessSteps.then_steps id (own.goes_on it) acts ProcessSteps.stays);
+            leaves = leaves;
+            advances = or-true (any (is_advance_of id) (labels ++ [ other_step ]));
+            place = λ _. deeper next q
+                (record {
+                  start = start;
+                  i = i;
+                  from = from;
+                  size = size;
+                  log = next_log;
+                  got = next_got;
+                  step = step;
+                  runs_at = runs_at ∙ sym still_here;
+                  is = ap (access_of i) still_here ∙ is;
+                  parts = parts;
+                  is_task = own_task;
+                  is_doing = own.own_doing p id false here (shape.loading next_got) (shape.memory p);
+                  has = has-read-more log got address byte has;
+                })
+                (omega only (fewer_now, few));
+          }, none_born)
+        where
+          or-true : (b : Bool) → b || true ≡ true
+          or-true true = refl
+          or-true false = refl
+
+      -- **It has them all.**
+      pub has-bytes : ((address : ℕ) → in_range (range from size) address ≡ true → is_some (got address) ≡ true)
+          → {still : ℕ → Bool} {rights : Rights} {bytes : ℕ → ℕ}
+          → MayBeAlone host still start log rights bytes
+          → Goes host first Shared id now p (after_own p id i (patched got (seen_by (shape.memory p) id)) (shape.memory p))
+      has-bytes all_there {bytes = seen} alone =
+          goes-finished tasks now.memory stable log user busy from_here is_task others steps (leaves-memory own it id) b
+            (retires-empty (stable id) log b plain-load (λ bytes replays.
+              (as_read bytes replays,
+                λ a. (has bytes replays).1 a ∙ sym (unwritten i here bytes a (ap (λ made. reaches made a) is)))))
+            (after-sp i b step runs_at alone (as_read seen alone.replays))
+        where
+          there : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
+          there none never = absurd (false≢true never)
+          there (some byte) _ = (byte, refl)
+
+          abbrev b : ℕ → ℕ
+          b = patched got (seen_by (shape.memory p) id)
+
+          as_read : (bytes : ℕ → ℕ) → Replays log bytes → (a : ℕ) → reads_at (access_of i here) a ≡ true → b a ≡ bytes a
+          as_read bytes replays a inside =
+              let (n, is_byte) = there (got a) (all_there a (ap (λ made. reads_at made a) (sym is) ∙ inside)) in
+              ap (λ (it : Option ℕ). elim it [ some n ↦ n | none ↦ seen_by (shape.memory p) id a ]) is_byte
+              ∙ sym ((has bytes replays).0 a n is_byte)
+
+-- ## The rest of it
+
+loads-only : (i : Instr) (s : Registers) {start size : ℕ} → access_of i s ≡ some (Access.reads start size)
+    → may_store_nothing i ≡ true → ⊥
+loads-only (Instr.casal _ _ _ _) _ is _ = false≢true (ap is_updating (sym is))
+loads-only _ _ _ never = false≢true never
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {Shared : State {abi = abi} → Process → Type 0}
+    (own : Own host Shared) {first : State} {source : Source} (follows : FollowsSource host source first)
+    (ordered : ORDERS_LOADS ≡ true) (id : ThreadId) where
+  -- A step in the middle of a load. `deeper` has what follows where fewer bytes are missing.
+  goes-loading : {now : State} {p q : Process} (most : ℕ)
+      → ((next : State) (q : Process) (more : IsLoading host id next q)
+          → suc (missing more.size more.from more.got) ≤ most
+          → Place host first Shared id true next q)
+      → Reached host first Shared now
+      → Shared now p
+      → (loading : IsLoading host id now p)
+      → missing loading.size loading.from loading.got ≤ most
+      → shape.system.Step p (Mover.by_thread id) q
+      → Goes host first Shared id now p q
+  goes-loading {now} {p} {q} most deeper reached it loading few step =
+      let sound = all-sound own follows id reached it in
+      let here = registers_of p id in
+      let i = loading.i in
+      let user = subst⁻¹ (λ (task : Task (processor_of arm64_program abi)). IsUser task) loading.is_task IsUser.at_work in
+      let busy = subst⁻¹ IsBusy loading.is_doing (IsBusy.loads {got = loading.got}) in
+      let from_here : loading.start.sp ≡ sp_of (now.tasks id) = sym (ap sp_of loading.is_task) in
+      let (rights, _, alone, reading, writing, _, _) = (sound id).instruction loading.start loading.log loading.is_task in
+      let may = alone-may (access_of i here) loading.step loading.runs_at refl alone in
+      let fits : Fits host now id i here (seen_by (shape.memory p) id) (access_of i here) =
+        fits-from host now id i here (seen_by (shape.memory p) id) (access_of i here) now (λ _ _. refl) refl
+          (allows-of host.image rights i here (access_of i here) may) reading writing
+          (λ a inside. absurd (false≢true (ap (λ made. reaches made a) (sym loading.is) ∙ inside)))
+          (λ is_update. absurd (false≢true (ap is_updating (sym loading.is) ∙ is_update))) in
+      let next : IsNext host.image here i = subst (λ s. IsNext host.image s i) loading.runs_at loading.step.itself in
+      let can = own.can_run it sound id i rights user busy next may fits ordered
+        (λ never. absurd (loads-only i here loading.is never)) in
+      let known = λ (a : ℕ) (inside : in_range (range loading.from loading.size) a ≡ true).
+        (fits.reads a (ap (λ made. reads_at made a) loading.is ∙ inside)).0 in
+      by_step
+        (λ address inside is_new.
+          gets-byte own follows id reached it loading.step loading.runs_at loading.from loading.size loading.is loading.parts now.tasks
+            now.stable loading.log loading.got user busy from_here loading.is_task (λ _ _. refl) ProcessSteps.stays
+            loading.has most address deeper (known address inside) inside is_new few)
+        (λ all_there. has-bytes own follows id reached it loading.step loading.runs_at loading.from loading.size loading.is loading.parts now.tasks
+          now.stable loading.log loading.got user busy from_here loading.is_task (λ _ _. refl) ProcessSteps.stays
+          loading.has all_there alone)
+        (own.does_on can loading.from loading.size loading.got loading.is_doing loading.is loading.parts step)
+    where
+      by_step :
+          ((address : ℕ) → in_range (range loading.from loading.size) address ≡ true → loading.got address ≡ none
+            → Goes host first Shared id now p (loading_on p id (with_byte (shape.memory p) id loading.got address)))
+          → (((address : ℕ) → in_range (range loading.from loading.size) address ≡ true
+              → is_some (loading.got address) ≡ true)
+            → Goes host first Shared id now p
+                (after_own p id loading.i (patched loading.got (seen_by (shape.memory p) id)) (shape.memory p)))
+          → {r : Process} → Does p id loading.i r
+          → Goes host first Shared id now p r
+      by_step _ _ (Does.whole running _) = absurd (not-both own running loading.is_doing)
+      by_step one_more _ (Does.one_byte start size address got doing access _ inside is_new) =
+          let same_got : got ≡ loading.got = elim doing [
+            | inl is ↦ one-loading own is loading.is_doing
+            | inr (running, _) ↦ absurd (not-both own running loading.is_doing)
+          ] in
+          let same_part : range start size ≡ range loading.from loading.size = ap part_of (sym access ∙ loading.is) in
+          subst (λ got. Goes host first Shared id now p (loading_on p id (with_byte (shape.memory p) id got address)))
+            (sym same_got)
+            (one_more address (subst (λ part. in_range part address ≡ true) same_part inside)
+              (subst (λ (got : Patch). got address ≡ none) same_got is_new))
+      by_step _ all_there (Does.all_bytes start size got is access has) =
+          let same_got : got ≡ loading.got = one-loading own is loading.is_doing in
+          let same_part : range start size ≡ range loading.from loading.size = ap part_of (sym access ∙ loading.is) in
+          subst
+            (λ got. Goes host first Shared id now p
+              (after_own p id loading.i (patched got (seen_by (shape.memory p) id)) (shape.memory p)))
+            (sym same_got)
+            (all_there (λ address inside.
+              subst (λ (got : Patch). is_some (got address) ≡ true) same_got
+                (has address (subst (λ part. in_range part address ≡ true) (sym same_part) inside))))
+
+  -- **Where a thread in the middle of a load is.** Each step brings a byte that was missing, or the end.
+  pub at-loading : (most : ℕ) {now : State} {p : Process} (loading : IsLoading host id now p)
+      → missing loading.size loading.from loading.got ≤ most
+      → Place host first Shared id true now p
+  at-loading zero loading few = inside-of host first Shared λ turn.
+      let (still, same) = kept-loading own loading turn.kept in
+      goes-loading zero (λ _ _ _ never. absurd (omega only never)) turn.is_reached turn.shared still (omega only (same, few))
+        turn.step
+  at-loading (suc most) loading few = inside-of host first Shared λ turn.
+      let (still, same) = kept-loading own loading turn.kept in
+      goes-loading (suc most) (λ next q more less. at-loading most more (omega only less)) turn.is_reached turn.shared still
+        (omega only (same, few)) turn.step

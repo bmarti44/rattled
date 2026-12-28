@@ -305,6 +305,15 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
         let beside = subst (λ stores. Alongside (Hides id) (room id) (now.buffers id) stores) are (it.stores id) in
         by_machine bytes process waited (passes-too older patch newer beside)
       where
+        or_last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+        or_last true _ = refl
+        or_last false is = is
+
+        among : (before : List Store) (moved : Patch) (after : List Store) (a : ℕ) → is_some (moved a) ≡ true
+            → waits_at (before ++ loose moved ∷ after) a ≡ true
+        among [] _ after a writes = ap (λ b. b || waits_at after a) writes
+        among (it ∷ before) moved after a writes = or_last (is_some (it.patch a)) (among before moved after a writes)
+
         by_machine : IsBytes patch × AreBytes (without older newer)
             → Moves own id patch (without older newer)
                 (record { ram = patched patch own.ram; buffers = assigned own.buffers id (without older newer) })
@@ -339,15 +348,6 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
               may = λ a writes. sound a (subst (λ stores. waits_at stores a ≡ true) (sym is) (among before moved after a writes));
               stores = more;
             }))
-
-        among : (before : List Store) (moved : Patch) (after : List Store) (a : ℕ) → is_some (moved a) ≡ true
-            → waits_at (before ++ loose moved ∷ after) a ≡ true
-        among [] _ after a writes = ap (λ b. b || waits_at after a) writes
-        among (it ∷ before) moved after a writes = or_last (is_some (it.patch a)) (among before moved after a writes)
-
-        or_last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
-        or_last true _ = refl
-        or_last false is = is
 
   -- ### Its own step in the program
 

@@ -25,7 +25,7 @@ from Rattle.macos_hosted.specs.Lemmas.Trees use AsksNumber, IsNumbered, Moves, T
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use
     IsBefore, asks-there, at-barrier, at-branch, at_function, can-enter, enters, past_barrier
 from Rattle.macos_thread_calls.specs.Lemmas.Following use word-goes
-from Rattle.macos_thread_calls.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
 from Rattle.macos_thread_calls.specs.Lemmas.Numbering use numbers
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own

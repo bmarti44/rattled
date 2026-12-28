@@ -4,7 +4,6 @@
 pub mod Stored
 pub mod Moving
 pub mod Following
-pub mod Missing
 pub mod Calling
 pub mod Numbering
 pub mod Walking

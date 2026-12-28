@@ -22,7 +22,7 @@ from Rattle.linux_join.specs.Lemmas.Pages use bounds-of
 from Rattle.linux_join.specs.Relation use is_known
 from Rattle.arm64_theory.specs.Lemmas.Retire use allows-of, nothing-within, unwritten
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches
-from Rattle.linux_thread_calls.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, is_updating, step-does
 from Rattle.linux_threads.specs.Beside use IsKept, Place, Reached
 from Rattle.linux_threads.specs.Lemmas.Acting use

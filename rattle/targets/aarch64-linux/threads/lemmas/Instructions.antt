@@ -25,7 +25,7 @@ from Rattle.arm64_theory.specs.Lemmas.Frame use reads_at
 from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
 from Rattle.arm64_theory.specs.Lemmas.Retire use action_of, allows-of, may-retire, read_patch
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
-from Rattle.linux_thread_calls.specs.Lemmas.Missing use missing
+from Rattle.arm64_instructions.specs.Lemmas.Missing use missing
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-start, is_updating, step-does, true-or-false
 from Rattle.linux_threads.specs.Beside use IsKept, Reached, Turn
 from Rattle.linux_threads.specs.Lemmas.Acting use

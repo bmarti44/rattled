@@ -34,7 +34,7 @@ from Rattle.linux_serving.specs.Lemmas.Stepping use at-word
 from Rattle.linux_serving.specs.Serving use Holds, answered, status_place
 from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBetween
 from Rattle.linux_thread_calls.specs.Lemmas.Leaving use is-inside as has-more, is-low, is-next
-from Rattle.linux_thread_calls.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, can-start, step-does
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleLanguage.Bytes use Range, in_range, range
