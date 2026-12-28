@@ -1,13 +1,17 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# By the Rattled project. FINDS ERRORS ONLY, PROVES NOTHING. It stands in Diff's place on a branch trial/..., since GitHub
+# starts by hand only a file that main has too. tools/ci/find_errors.py says what it does. It keeps nothing that another
+# run takes, and always ends red.
 
 name: Diff
+
+run-name: "FINDS ERRORS ONLY, PROVES NOTHING: ${{ inputs.target }}"
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: Bazel's options, and the targets whose crates to look into
+        required: true
 
 permissions:
   contents: read
@@ -17,36 +21,37 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  find-errors:
+    if: startsWith(github.ref, 'refs/heads/trial/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 355
+    permissions:
+      actions: read # to find the compiler that an earlier run built
+      contents: read
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get the commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: tools/ci/get-compiler . trial
 
-      - name: Compare
+      - name: Find errors
+        timeout-minutes: 325
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          TARGETS: ${{ inputs.target }}
+        run: |
+          read -rd '' -a words <<< "$TARGETS" || true
+          tools/ci/measure.py find-errors tools/ci/find_errors.py "${words[@]}"
 
-      - name: Keep the difference
+      - name: Give the list to read
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: errors-that-prove-nothing
+          path: errors.txt
+          if-no-files-found: ignore
