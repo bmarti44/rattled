@@ -7,7 +7,8 @@
 ghost { from Rattle.codegen.specs.Crate use Crate };
 ghost { from Rattle.codegen.specs.Internal.Index use Every };
 ghost { from Rattle.codegen.specs.Internal.SystemCalls use own_calls_only };
-ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
+ghost { from Rattle.linked.specs.Calls use is_served as serves };
+ghost { from Rattle.linked.specs.Threads use may_spawn as starts_threads };
 ghost { from Rattle.mir.specs.Bodies use statement_of };
 ghost { from Rattle.plain_build.specs.Internal use AsksOnlyServed };
 ghost { from RattleLemmas.Results use IfOk };

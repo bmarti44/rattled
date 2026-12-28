@@ -1,7 +1,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# The one file of `linked` that differs for ARM64 Linux: which of its calls a proved program may make.
+# The files of `linked` that differ for ARM64 Linux: which of its calls a proved program may make, and whether it may start
+# threads.
 
 load("//bazel:instead.bzl", "files_instead")
 

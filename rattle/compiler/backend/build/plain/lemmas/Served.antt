@@ -10,7 +10,8 @@ from Rattle.codegen.specs.Lemmas.Closed.Lookups use all_code_of, found_is_in
 from Rattle.codegen.specs.Lemmas.Lists use from_joined, from_mapped
 from Rattle.codegen.specs.Lemmas.Parts.SystemCalls use suits_function
 from Rattle.codegen.specs.Program use code_of, function_entry, program_of
-from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.linked.specs.Calls use is_served
+from Rattle.linked.specs.Threads use may_spawn
 from Rattle.plain_build.specs.Internal use AsksOnlyServed
 from RattleGuarantees.Crates use CrateCode, with_id
 from RattleInstances.Calls use CallOnly, calls_only
