@@ -30,7 +30,7 @@ Only `src/main.rt` has to be there. [The example `store`](../examples/store/READ
 | | `rattle-run store` proves it all, and runs it |
 | `bazel run //PACKAGE:store.dev -- --only PREFIX` | `rattle-run --only PREFIX store` |
 | the same with `--explain` | `rattle-run --only PREFIX --explain store` |
-| `o3 = True` | `rattle-run -O3 store` |
+| `o3 = True`, on x86-64 | `rattle-run -O3 store`. On ARM64 no proof covers an optimized program, so there this is refused |
 
 `--only` tries the functions whose names start with `PREFIX` and those that they call, and makes no program. Write `-` for `::`, and `impl-` before the type of a method: `command-parse`, `store-impl-Store-set`. You can give it several times. What passes there is not the whole proof, so run without `--only` in the end.
 
