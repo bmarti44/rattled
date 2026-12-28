@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an arm in a test says that it can't run.
+// Changed by the Rattled project: an arm in a test says that it can't run, and a trait's edits reach its impls
+// for `str` and `[T]`.
 
 //! Edits after which a session once differed from a clean build.
 
@@ -361,6 +362,34 @@ fn a_type_that_holds_itself_through_an_impl_becomes_send() {
             &format!("pub struct Inner(crate::Holds<crate::Source>, {field});"),
         );
         assert_eq!(editor.compiles(), is_send);
+    }
+}
+
+#[test]
+fn an_impl_for_text_or_a_slice_follows_its_trait() {
+    let library = "#[lang = \"non_null\"] pub struct NonNull<T>;
+        #[lang = \"ref_slice\"] pub struct RefSlice<'a, T> { start: NonNull<T>, len: usize }
+        #[lang = \"ref_str\"] pub struct RefStr<'a> { bytes: &'a [u8] }";
+    let first = "pub trait Named { fn name(&self) -> u8; }";
+
+    for subject in ["str", "[u8]"] {
+        let mut editor = Editor::new();
+        let user = format!("impl inner::Named for {subject} {{ fn name(&self) -> u8 {{ loop {{}} }} }}");
+        editor.save(ROOT, &format!("#![dialect(Rust)] mod inner; {library} {user}"));
+
+        for (declared, compiles) in [
+            (first, true),
+            ("pub trait Named { fn name(&mut self) -> u8; }", false),
+            (first, true),
+            ("pub trait Named { fn other(&self) -> u8; }", false),
+            (first, true),
+            ("pub trait Named { fn name(&self) -> u8; fn more(&self); }", false),
+            ("pub trait Named { fn name(&self) -> u16; }", false),
+            (first, true),
+        ] {
+            editor.save(INNER, declared);
+            assert!(editor.compiles() == compiles, "{subject}: {declared}");
+        }
     }
 }
 
