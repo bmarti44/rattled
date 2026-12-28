@@ -29,7 +29,6 @@ pub mod InCall
 pub mod Nearing
 pub mod OwnRules
 pub mod Sleeping
-pub mod Main
 pub mod Exiting
 pub mod Forking
 pub mod Trapping

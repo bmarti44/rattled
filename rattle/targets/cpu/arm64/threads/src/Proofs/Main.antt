@@ -2,14 +2,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- **The main thread is always there.** `IsSound` says that it never ends by itself, and no other thread's step ends it. So `exit`
--- never ends the last thread, which the process with threads doesn't describe.
+-- never ends the last thread, which the process with threads doesn't describe. This is about threads' machine alone.
 
-from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.linux_join.specs.Lemmas.AnyThread use at-another
-from Rattle.linux_threads.specs.Lemmas.Calls use is_away
-from Rattle.linux_threads.specs.Lemmas.Pages use StaysSound
+from Arm64Threads.Proofs.Buffers use assigned-other
 from RattleFunction.Processor use Processor
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Kernel use Service
@@ -19,9 +14,21 @@ from RattleThreads.Runs use IsSound, ProcessSteps, is_leaving
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
+itself-or-not : (id : ThreadId) → (0 ≡ id) ⊎ (0 ≡ id → ⊥)
+itself-or-not id = by_test (eqb 0 id) refl
+  where
+    by_test : (test : Bool) → eqb 0 id ≡ test → (0 ≡ id) ⊎ (0 ≡ id → ⊥)
+    by_test true is = inl ((eqb-eq-true_iff 0 id).0 is)
+    by_test false isn't = inr ((eqb-eq-false_iff 0 id).0 isn't)
+
 mod _ {processor : Processor} where
+  abbrev pub is_away : Task processor → Bool
+  is_away = elim [ Task.absent ↦ true | _ ↦ false ]
+
   either-there : (test : Bool) (one other : Task processor) → is_away one ≡ false → is_away other ≡ false
       → is_away (cond test one other) ≡ false
   either-there true _ _ there _ = there
@@ -86,22 +93,24 @@ mod _ {processor : Processor} where
     step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.retires _ _ _ _)) there = either-there (eqb 0 id) _ _ refl there
     step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.enters _)) there = either-there (eqb 0 id) _ _ refl there
     step-keeps {id = id} _ (ProcessStep.by_user _ (UserStep.resumes _)) there = either-there (eqb 0 id) _ _ refl there
-    step-keeps {now} {id = id} its (ProcessStep.by_user at UserStep.leaves) there = cond-split (eqb 0 id)
-        (λ is.
-          let itself : 0 ≡ id = (eqb-eq-true_iff _ _).0 is in
-          absurd (false≢true (sym (its.main_stays refl) ∙ ap (λ id. is_leaving (now.tasks id)) itself ∙ ap is_leaving at)))
-        (λ isn't. ap is_away (at-another now.tasks id absent 0 ((eqb-eq-false_iff _ _).0 isn't)) ∙ there)
+    step-keeps {now} {id = id} its (ProcessStep.by_user at UserStep.leaves) there = elim (itself-or-not id) [
+      | inl itself ↦
+          absurd (false≢true (sym (its.main_stays refl) ∙ ap (λ id. is_leaving (now.tasks id)) itself ∙ ap is_leaving at))
+      | inr another ↦ ap is_away (assigned-other now.tasks id absent 0 another) ∙ there
+    ]
     step-keeps {id = id} _ (ProcessStep.by_kernel _ step) there =
         either-there (eqb 0 id) _ _ refl (kernel-keeps step 0 there)
     step-keeps _ (ProcessStep.flushes _ _ _) there = there
     step-keeps _ (ProcessStep.flushes_early _ _ _ _ _ _) there = there
 
-mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
-  pub main-there : {first now : Process (processor_of arm64_program abi)} {labels : List Label}
-      → StaysSound host first
-      → ProcessSteps host first labels now
-      → is_away (first.tasks 0) ≡ false → is_away (now.tasks 0) ≡ false
-  main-there _ ProcessSteps.stays there = there
-  main-there {first} sound (ProcessSteps.then_steps id goes_on step rest) there =
-      main-there (λ labels last steps. sound _ last (ProcessSteps.then_steps id goes_on step steps)) rest
-        (step-keeps (sound [] first ProcessSteps.stays goes_on 0) step there)
+  -- What the machine's program is sound for, from `first` on, it is sound for after each step.
+  mod _ {host : Host processor} where
+    pub main-there : {first now : Process processor} {labels : List Label}
+        → ((labels : List Label) (next : Process processor) → ProcessSteps host first labels next → next.ended ≡ none
+          → (id : ThreadId) → IsSound host next id)
+        → ProcessSteps host first labels now
+        → is_away (first.tasks 0) ≡ false → is_away (now.tasks 0) ≡ false
+    main-there _ ProcessSteps.stays there = there
+    main-there {first} sound (ProcessSteps.then_steps id goes_on step rest) there =
+        main-there (λ labels last steps. sound _ last (ProcessSteps.then_steps id goes_on step steps)) rest
+          (step-keeps (sound [] first ProcessSteps.stays goes_on 0) step there)
