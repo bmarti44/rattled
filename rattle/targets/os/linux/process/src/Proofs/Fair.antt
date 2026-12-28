@@ -169,10 +169,7 @@ pub asks-well : (number : ℕ) (p : Process) {row : Row} {it : Reading}
     → call_of number p.registers p.bytes ≡ some (row, it)
     → OfRow row
 asks-well number p {row} {it} found = elim (by-list-or-row number p.registers p.bytes found) [
-  | inl (_, _, has, _) ↦ elim (which-list number has) [
-    | inl (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
-    | inr (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
-  ]
+  | inl (_, _, has, _) ↦ let (_, _, is) = which-list number has in subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
   | inr in_rows ↦ found-in OfRow rows number p (row, it) rows-reply in_rows
 ]
 

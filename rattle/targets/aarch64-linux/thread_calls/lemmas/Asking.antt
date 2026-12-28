@@ -14,7 +14,7 @@ from LinuxThreads.Process use
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
-from Rattle.linux_serving.specs.Lemmas.Rows use is_a_call, no-call, own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Rows use is_a_call, no-call, no-message, own-has-no-row
 from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
 from Rattle.linux_serving.specs.Lemmas.Transfers use AsksAs, AsksFor, asks-as, no-own-message
 from Rattle.linux_serving.specs.Serving use Holds, WordsRun, own_number
@@ -101,8 +101,8 @@ mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (runnin
                ∙ found) in
           ap (λ (pair : Row × Reading). asks_world q id (asked_by pair.0 pair.1) pair.1.reads) same_call
           ∙ ap (λ given. asks_world q id given it.reads) same_asked ∙ ap (asks_world q id _) same_reads
-      by (AsksFor.by_message request _ _ _) =
-          absurd (no-call 287 (view q id) refl (row', it')
+      by (AsksFor.by_message request told _ _) =
+          absurd (no-message told (row', it')
             (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym request.1 ∙ there.1) ∙ found'))
 
   by-message : (text : Reading)
@@ -114,7 +114,7 @@ mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (runnin
       by : {given : Asked} {lent : List Range} → AsksFor (view q id) given lent
           → asks_world q id (told_by text') (range (reg (registers_of q id) 1) 16 ∷ text'.reads) ≡ asks_world q id given lent
       by (AsksFor.by_row {number} {row} {it} request found _ _ _) =
-          absurd (no-call 287 (view q id) refl (row, it)
+          absurd (no-message also (row, it)
             (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1) ∙ found))
       by (AsksFor.by_message {text} _ reports same_asked same_reads) =
           let same_text : text' ≡ text = some-injective _ _ (sym also.is_text ∙ reports.is_text) in

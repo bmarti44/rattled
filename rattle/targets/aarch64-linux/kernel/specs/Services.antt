@@ -17,6 +17,7 @@ from RattleCallTable.Linux.External.Signature use Extent
 from RattleLanguage.Bytes use range
 from RattleLanguage.Options use only_if
 from RattleLinux.Translation use may_lend
+from RattleLinux.Vectored use is_reserved
 from RattleTarget.Target use page_size
 from RattleThreads.Kernel use
     Service, Transfer, advises, claims_stack, discards, ends_process, finds_transfer, maps, memory_size, reads_size, remaps,
@@ -135,7 +136,11 @@ mod _ (s : Registers) where
   abbrev pub probe_service : Option Service
   probe_service = only_if (ltb 0 rsi && eqb (rsi % page_size) 0 && eqb rdx 0 && eqb r10 8) (claims_stack rsi)
 
-  -- `pwritev2`, to descriptor 2, of a list of one buffer, in a form that no program can use.
+  -- The form of `pwritev2` that no program can use: at offset -1, without flags. In any other it is a call like `writev`.
+  abbrev pub is_report : Bool
+  is_report = is_reserved false r10 (r9 % 2 ^ 32)
+
+  -- That form, to descriptor 2, of a list of one buffer.
   abbrev pub report_service : Option Service
   report_service =
       only_if (eqb rdi 2 && eqb rdx 1 && eqb r10 (2 ^ 64 - 1) && eqb r8 0 && eqb r9 0) (finds_transfer (find_report rsi))
@@ -158,4 +163,4 @@ mod _ (s : Registers) where
       cond (eqb number 99) (some memory_service) (
       cond (eqb number 202) (some futex_service) (
       cond (eqb number 231) (some exit_service) (
-      cond (eqb number 328) (some report_service) none)))))))))))
+      cond (eqb number 328 && is_report) (some report_service) none)))))))))))
