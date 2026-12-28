@@ -17,7 +17,7 @@ from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own, assigned-twic
 from Arm64Threads.Proofs.Stores use inside
 from Arm64Threads.Proofs.Trees macos lawful use
     Carries, Settles, inside as place-inside, settled, stands-still, then-carries, then-reached
-from MacosProcess.Process use Callee, Readable, Writable, can_read, is_apart
+from MacosProcess.Process use Callee, Writable, can_read
 use MacosProcess.Process as One
 from MacosThreads.Process use
     ComesBack, Doing, IsFilled, IsWritten, Process, Step, Thread, doing_of, fills_for, frame_of, is_report, lent_to_fill,
@@ -36,9 +36,11 @@ from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_join.specs.Lemmas.Lending use shares-none
 from Rattle.macos_join.specs.Lemmas.Limits use word-load
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Asking use MayLook
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use called-with, still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by
+from Rattle.macos_thread_calls.specs.Lemmas.Sleeping use FallsAsleep, GoesBack
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Place, Reached
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
@@ -105,21 +107,6 @@ mod _ {abi : Abi arm64_program} where
 -- ## What a wait's function does
 
 -- The word is the thread's to look at. This is `AsksToWait.may_look`, also where the word isn't aligned.
-abbrev pub CanLook : Process → ThreadId → (address : ℕ) → Type 0
-CanLook q id address =
-    Readable q.pages (range address 4)
-    × (is_apart (view q id) [ range address 4 ] ≡ true)
-    × ((a : ℕ) → in_range (range address 4) a ≡ true → IsFilled q a → ⊥)
-
-abbrev pub FallsAsleep : Process → ThreadId → (address expected : ℕ) → (has_timeout : Bool) → Process → Type 0
-FallsAsleep q id address expected has_timeout r =
-    (load 4 address q.memory.ram ≡ expected) × (r ≡ with_doing q id (Doing.sleeping address has_timeout))
-
-abbrev pub GoesBack : Process → ThreadId → Process → Type 0
-GoesBack q id r =
-    (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
-    × (r ≡ resumed q id one.registers writes)
-
 -- ## What it uses while it sleeps
 
 -- Asleep or woken, its function has its frame,
@@ -216,7 +203,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- **The function may look at it,** since the program's proof says so of the machine's kernel.
   pub can-look : ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
       → ((a : ℕ) → is_among (lent_to_fill q id) a ≡ true → room_of m q id a ≡ true)
-      → CanLook q id address
+      → MayLook q id address
   can-look framed filled =
       (λ i early.
         let known = word-known (address + i) (inside address 4 (address + i) (omega only tt) (omega only early)) in
@@ -529,7 +516,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- ### Into it
 
-    mod _ (does : {q r : Process} → IsWaiting (Doing.serving (own_of block)) q → IsAlone q → CanLook q id address
+    mod _ (does : (q r : Process) → IsWaiting (Doing.serving (own_of block)) q → IsAlone q → MayLook q id address
         → q.fate ≡ Fate.goes_on → Step q (Mover.by_thread id) r
         → FallsAsleep q id address expected has_timeout r ⊎ GoesBack q id r) where
       -- The function's first step.
@@ -546,7 +533,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let may_look = can-look shared there id looks in_room
                 (frame-filled shared id (ap is_in_call served.has_task) (λ a. ap (machine_sleeps_at a) served.has_task)
                   (own_of block) called.is_doing (lends_none q).1 in_room) in
-          elim (does called alone may_look shared.goes_on.1 step) [
+          elim (does _ _ called alone may_look shared.goes_on.1 step) [
             | inl (holds, is) ↦
                 let (falls, has_task) = falls-asleep shared id called.settled.quiet in_room has_timeout without served.has_task
                       (empty-too (shared.stores id) called.settled.landed) (word-known shared there id looks) holds in

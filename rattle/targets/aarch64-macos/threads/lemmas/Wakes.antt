@@ -14,8 +14,8 @@ from Arm64Threads.Proofs.Trees macos lawful use
 from MacosProcess.Process use Callee, Own
 use MacosProcess.Process as One
 from MacosThreads.Process use
-    AreWoken, ComesBack, Doing, IsWritten, Process, Step, Thread, doing_of, fills_for, frame_of, is_report, lent_to_fill,
-    lent_to_read, reads_for, registers_of, resumed, sleeps, sleeps_at, view, wake_up
+    AreWoken, Doing, IsWritten, Process, Step, Thread, doing_of, fills_for, frame_of, is_report, lent_to_fill, lent_to_read,
+    reads_for, registers_of, sleeps, sleeps_at, view, wake_up
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
@@ -26,8 +26,10 @@ from Rattle.macos_hosted.specs.Lemmas.Request use Ready
 from Rattle.macos_hosted.specs.Services use Block, answer_of
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-waking
+from Rattle.macos_thread_calls.specs.Lemmas.Asking use how_many
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Waking use WakesOthers
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Asleep use resting-face, rests-in
@@ -98,18 +100,6 @@ counts-one (suc limit) test one below is = elim (true-or-false (eqb one limit)) 
       omega only (counts-one limit test one later is)
 ]
 
--- ## What a wake's function does
-
-abbrev pub wanted : (wakes_all : Bool) → Option ℕ
-wanted true = none
-wanted false = some 1
-
-abbrev pub WakesOthers : Process → ThreadId → (address : ℕ) → (wakes_all : Bool) → Process → Type 0
-WakesOthers q id address wakes_all r =
-    (are : ThreadId → Bool) × AreWoken q address wakes_all are
-    × (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
-    × (r ≡ resumed (wake_up q are) id one.registers writes)
-
 -- ## A thread that sleeps
 
 mod _ {abi : Abi arm64_program} where
@@ -159,13 +149,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) (id : ThreadId) {start : Registers} {address : ℕ}
-    (wakes_all : Bool) (at : m.tasks id ≡ in_kernel start (wakes address (wanted wakes_all)) entered) {own : Own}
+    (wakes_all : Bool) (at : m.tasks id ≡ in_kernel start (wakes address (how_many wakes_all)) entered) {own : Own}
     (serving : doing_of q id ≡ Doing.serving own)
     (lends_none : (r : Process) → (reads_for own r id ≡ []) × (fills_for own r id ≡ []))
     (framed : (a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
     (quiet : (q.threads id).kernel_read ≡ []) (are : ThreadId → Bool) (woken : AreWoken q address wakes_all are) where
   abbrev last : Task (processor_of arm64_program abi)
-  last = in_kernel start (wakes address (wanted wakes_all)) (answered (pos 0))
+  last = in_kernel start (wakes address (how_many wakes_all)) (answered (pos 0))
 
   -- The thread itself doesn't sleep.
   pub not-itself : are id ≡ false
@@ -292,7 +282,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       (λ is. all who (sym ((it.faces who).sleeps address) ∙ is))
 
   is-enough : (wakes_all : Bool) → AreWoken q address wakes_all are
-      → IsEnough (wanted wakes_all) (some (count_below m.task_count are))
+      → IsEnough (how_many wakes_all) (some (count_below m.task_count are))
         ⊎ ((who : ThreadId) → are who ≡ machine_sleeps_at address (m.tasks who))
   is-enough true they = inr (those-asleep (they.are_all refl))
   is-enough false they = elim (they.is_one refl) [
@@ -374,7 +364,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
     (running : doing_of p id ≡ Doing.running) {block : Block} (here : IsBlockAt host.image bound (registers_of p id).pc block)
     {address : ℕ} (wakes_all : Bool)
-    (asks : host.kernel.service_at (registers_of p id) ≡ some (wakes address (wanted wakes_all)))
+    (asks : host.kernel.service_at (registers_of p id) ≡ some (wakes address (how_many wakes_all)))
     (is_ready : Ready block (loads_in host.image (registers_of p id) no_list) (registers_of p id))
     (comes : comes_back block ≡ true) (may_answer : answer_of block ≡ Any)
     (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block block) (registers_of p id) result after
@@ -394,10 +384,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   may_store = is_below p.frame_room start
 
   abbrev before : Task (processor_of arm64_program abi)
-  before = in_kernel start (wakes address (wanted wakes_all)) entered
+  before = in_kernel start (wakes address (how_many wakes_all)) entered
 
   abbrev behind : Task (processor_of arm64_program abi)
-  behind = in_kernel start (wakes address (wanted wakes_all)) (answered (pos 0))
+  behind = in_kernel start (wakes address (how_many wakes_all)) (answered (pos 0))
 
   abbrev IsServedIn : Task (processor_of arm64_program abi) → State {abi = abi} → Process → Type 0
   IsServedIn task = IsServedAt host bound first id task p.frame_room
