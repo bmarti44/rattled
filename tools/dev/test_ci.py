@@ -366,8 +366,8 @@ esac
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 4)
 
-    @unittest.skipIf(subprocess.run(["mv", "--version"], capture_output=True).returncode, "the installer is for GNU's mv")
     def test_a_release_that_does_not_work_changes_nothing(self):
+        machine = "aarch64-macos" if sys.platform == "darwin" else f"{os.uname().machine}-linux"
         with tempfile.TemporaryDirectory() as folder:
             home, store = Path(folder), Path(folder, "share/rattled")
             for version in ("1.0.0", "2.0.0"):
@@ -376,14 +376,14 @@ esac
                     (store / version / "rattle" / file).touch()
                 (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version} for x\n")
                 (store / version / "rattle/build/rattle").chmod(0o755)
-                said = f"rattled {version} for {os.uname().machine}-linux, commit x\n"
+                said = f"rattled {version} for {machine}, commit x\n"
                 (store / version / "rattle/build/VERSION").write_text(said)
             (store / "3.0.0").mkdir()
             shutil.copytree(store / "2.0.0", store / "4.0.0")  # it says that it is another
             shutil.copytree(store / "1.0.0", store / "6.0.0")
             (store / "6.0.0/rattle/build/VERSION").write_text("rattled 6.0.0 for vax-linux, commit x\n")
             shutil.copytree(store / "1.0.0", store / "7.0.0")
-            listed = "find . -type f -exec sha256sum {} + > ../sums && mv ../sums rattle/build/sums"
+            listed = "find . -type f -exec shasum -a 256 {} + > ../sums && mv ../sums rattle/build/sums"
             for version in ("1.0.0", "2.0.0", "4.0.0", "6.0.0", "7.0.0"):
                 subprocess.run(["bash", "-c", listed], cwd=store / version, check=True)
             shutil.copytree(store / "7.0.0", store / "0.1.0")  # the one release that has no list
@@ -398,7 +398,7 @@ esac
                 sums.write("no hash\n")
 
             def call(version):
-                command = ["bash", CI / "install.sh", "--use", version]
+                command = ["/bin/bash", CI / "install.sh", "--use", version]  # on a Mac, macOS's own
                 settings = {"PATH": os.environ["PATH"], "HOME": folder, "XDG_DATA_HOME": f"{folder}/share"}
                 done = subprocess.run(command, env=settings, capture_output=True, text=True)
                 return done.returncode == 0, done.stdout + done.stderr
@@ -417,7 +417,7 @@ esac
             self.assertIn("3.0.0 isn't whole: it has no rattle/build/sums. Rename it to 3.0.0.old", use("3.0.0")[2])
             self.assertIn("7.0.0 is damaged, in ./rattle/build/antt: FAILED. Rename it to 7.0.0.old", use("7.0.0")[2])
             self.assertIn("8.0.0 is damaged, in rattle/build/sums.", use("8.0.0")[2])
-            self.assertIn(f"it has rattled 6.0.0 for vax-linux, and this is {os.uname().machine}", use("6.0.0")[2])
+            self.assertIn(f"it has rattled 6.0.0 for vax-linux, and this is {machine}", use("6.0.0")[2])
             self.assertEqual(os.readlink(store / "current"), "2.0.0")
             self.assertIn("0.1.0 has no list of hashes, so nothing checks what is in its files", use("0.1.0")[2])
             self.assertEqual(use("2.0.0")[:2], (True, "2.0.0"))
