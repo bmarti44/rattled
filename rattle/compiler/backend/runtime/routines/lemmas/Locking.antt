@@ -2,13 +2,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own; an atomic instruction may
 -- take several steps, of which one makes the access; `Swapping.antt` has what empties a slot. The target says where addresses
--- end.
+-- end. A thread may store any words in another's region.
 
 -- The instructions that fill a slot or clear a region, as the theorem about threads asks for them.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Follows use Chip, Shows
-from Rattle.assembler.specs.Lemmas.Bytes use load-lt
+from Rattle.assembler.specs.Lemmas.Bytes use load-lt, load-stored, load_cong
 from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
 from Rattle.assembler.specs.Machine use
     Core, destination, effective, exchanged, execute, set_flags, set_register, stored
@@ -18,20 +18,23 @@ from Rattle.runtime_routines.specs.Layout use settings_address
 from Rattle.runtime_routines.specs.Lemmas.Asking use gets
 from Rattle.runtime_routines.specs.Lemmas.Bridge use At, load_is_long
 from Rattle.runtime_routines.specs.Lemmas.Requests use Goal
-from Rattle.runtime_routines.specs.Lemmas.Slots use Clearing, IsExchange
+from Rattle.runtime_routines.specs.Lemmas.Slots use Clearing, IsExchange, zeros
 from Rattle.runtime_routines.specs.Lemmas.Swapping use
     GetsNear, finds_value, gets_nearer, leaves_value, may_lock, quietly_so, runs_from_near, seen,
     seen_bytes, seen_image, shows_with
 from Rattle.runtime_routines.specs.Supplied use HasRegions, Supplied
+from Rattle.runtime_routines.specs.Threads use AreLaid, Laying
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleFunction.Processor use Cpu, updates, writes
 from RattleLanguage.Bytes use in_range, range
 from RattleThreads.Build use Build, slot_at, slot_value
 use RattleThreads.Stubs
-from RattleThreads.Stubs use Clears, IsAtLock
+from RattleThreads.Stubs use Clears, IsAtLock, Stores
 from native.Bool use eqb
-from std.Bool use Bool, cond, true
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 
 stores_zeros : (count start : ℕ) (bytes : ℕ → ℕ) (address : ℕ)
     → in_range (range start count) address ≡ true
@@ -41,15 +44,85 @@ stores_zeros zero _ _ _ inside = absurd (grind_qf only inside)
 stores_zeros (suc count) start bytes address inside =
     grind_qf only (inside, stores_zeros count (start + 1) bytes address)
 
+-- What was there before doesn't matter.
+stores_alone : (count start value : ℕ) (bytes : ℕ → ℕ) (address : ℕ)
+    → in_range (range start count) address ≡ true
+    → stored count start value bytes address ≡ stored count start value (λ _. 0) address
+unfolding stored
+stores_alone zero _ _ _ _ inside = absurd (grind_qf only inside)
+stores_alone (suc count) start value bytes address inside =
+    grind_qf only (inside, stores_alone count (start + 1) (value / 256) bytes address)
+
+-- The bytes of these words from there on.
+abbrev pub laid : (values : List ℕ) (from address : ℕ) → ℕ
+laid [] _ _ = 0
+laid (value ∷ rest) from address =
+    cond (in_range (range from 8) address)
+      (stored 8 from value (λ _. 0) address)
+      (laid rest (from + 8) address)
+
+abbrev pub AreIn : (left : ℕ → ℕ) (values : List ℕ) (from : ℕ) → Type 0
+AreIn _ [] _ = Unit
+AreIn left (value ∷ rest) from =
+    ((address : ℕ)
+      → in_range (range from 8) address ≡ true
+      → stored 8 from value (λ _. 0) address ≡ left address)
+    × AreIn left rest (from + 8)
+
+zeros_are_in : (count from : ℕ) → AreIn (λ _. 0) (zeros count) from
+zeros_are_in zero _ = tt
+zeros_are_in (suc count) from =
+    (stores_zeros 8 from (λ _. 0), zeros_are_in count (from + 8))
+
+count_zeros : (count : ℕ) → length (zeros count) ≡ count
+count_zeros zero = refl
+count_zeros (suc count) = ap suc (count_zeros count)
+
+still_in : {old new : ℕ → ℕ} (values : List ℕ) (from : ℕ)
+    → ((address : ℕ) → from ≤ address → old address ≡ new address)
+    → AreIn old values from
+    → AreIn new values from
+still_in [] _ _ _ = tt
+still_in (_ ∷ rest) from same (first, others) =
+    (λ address inside. first address inside ∙ same address (grind_qf only inside),
+      still_in rest (from + 8) (λ address past. same address (omega only past)) others)
+
+pub laid_are_in : (values : List ℕ) (from : ℕ) → AreIn (laid values from) values from
+laid_are_in [] _ = tt
+laid_are_in (_ ∷ rest) from =
+    (λ address inside. rw inside refl,
+      still_in rest (from + 8)
+        (λ address past.
+          let apart : in_range (range from 8) address ≡ false = grind_qf only past in
+          rw apart refl)
+        (laid_are_in rest (from + 8)))
+
+pub finds_laid : (values : List ℕ) (from : ℕ) (bytes : ℕ → ℕ)
+    → ((address : ℕ)
+        → in_range (range from (8 * length values)) address ≡ true
+        → bytes address ≡ laid values from address)
+    → AreLaid values from bytes
+finds_laid [] _ _ _ = tt
+finds_laid (value ∷ rest) from bytes same =
+    (load_cong 8 from from (stored 8 from value (λ _. 0)) bytes
+          (λ i below.
+            let inside : in_range (range from 8) (from + i) ≡ true = grind_qf only below in
+            ap (λ byte. byte % 256) (same (from + i) (grind_qf only below) ∙ rw inside refl))
+        ∙ load-stored 8 from value (λ _. 0),
+      finds_laid rest (from + 8) bytes λ address among.
+        let apart : in_range (range from 8) address ≡ false = grind_qf only among in
+        same address (grind_qf only among) ∙ rw apart refl)
+
 mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     {build : Build (processor_of chip (abi_for chip interface))} where
-  pub clears_from : {scratch : ℕ → Bool} (count from : ℕ) (Then : Stubs.Condition build)
+  pub stores_from :
+      {scratch : ℕ → Bool} (left : ℕ → ℕ) (count from : ℕ) (Then : Stubs.Condition build)
       → ((cpu : Cpu chip.Registers) → GetsNear chip build Then cpu → Then cpu)
       → (cpu : Cpu chip.Registers)
-      → GetsNear chip build (Clears build scratch count from Then) cpu
-      → Clears build scratch count from Then cpu
-  clears_from zero _ _ then_from = then_from
-  clears_from (suc _) _ _ _ = runs_from_near
+      → GetsNear chip build (Stores build scratch left count from Then) cpu
+      → Stores build scratch left count from Then cpu
+  stores_from _ zero _ _ then_from = then_from
+  stores_from _ (suc _) _ _ _ = runs_from_near
 
   mod _ (supplied : Supplied chip interface linked build) (regions : HasRegions linked build) where
     -- After the access the thread may still be on its way, so each condition has to allow for that.
@@ -115,12 +188,13 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     mod _ {scratch : ℕ → Bool} {Then : Goal} (Done : Stubs.Condition build)
         (done_from : (cpu : Cpu chip.Registers) → GetsNear chip build Done cpu → Done cpu)
         (afterwards : (pc : ℕ) (s : Core) → Then pc s → At chip Done pc s) where
-      pub clears : (count from : ℕ)
-          → (from % 8 ≡ 0) × IsUserEnd (from + 8 * count)
-          → (pc : ℕ) (s : Core) → Clearing build.host.image scratch count from Then pc s
-          → At chip (Clears build scratch count from Done) pc s
-      clears zero _ _ pc s done registers shows = afterwards pc s done registers shows
-      clears (suc count) from fits _ _ runs registers shows = gets_nearer (
+      pub lays : (left : ℕ → ℕ) (values : List ℕ) (from : ℕ)
+          → AreIn left values from
+          → (from % 8 ≡ 0) × IsUserEnd (from + 8 * length values)
+          → (pc : ℕ) (s : Core) → Laying build.host.image scratch values from Then pc s
+          → At chip (Stores build scratch left (length values) from Done) pc s
+      lays _ [] _ _ _ pc s done registers shows = afterwards pc s done registers shows
+      lays left (value ∷ rest) from are_in fits _ _ runs registers shows = gets_nearer (
           gets supplied.follows _ runs
             (λ pc s it registers shows.
               let i = StoreRelease Bits64 it.place it.register in
@@ -135,9 +209,20 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                   λ after step.
                     let (_, _, same_bytes, near) = steps after step in
                     (λ address inside.
-                        ap (λ bytes. bytes address) (rw (it.is_at, it.has_zero) at same_bytes)
-                        ∙ stores_zeros 8 from s.bytes address inside,
-                      clears_from count (from + 8) Done done_from _ (quietly_so near λ last shown.
-                        clears count (from + 8) (omega only fits) it.next s it.after last
+                        ap (λ bytes. bytes address) (rw (it.is_at, it.has_value) at same_bytes)
+                        ∙ stores_alone 8 from value s.bytes address inside
+                        ∙ are_in.0 address inside,
+                      stores_from left (length rest) (from + 8) Done done_from _ (quietly_so near λ last shown.
+                        lays left rest (from + 8) are_in.1 (omega only fits) it.next s it.after last
                           (shows_with s shown (refl, refl, refl, refl))))))
             registers shows)
+
+      pub clears : (count from : ℕ)
+          → (from % 8 ≡ 0) × IsUserEnd (from + 8 * count)
+          → (pc : ℕ) (s : Core) → Clearing build.host.image scratch count from Then pc s
+          → At chip (Clears build scratch count from Done) pc s
+      clears count from fits pc s laying =
+          subst (λ (many : ℕ). At chip (Clears build scratch many from Done) pc s)
+            (count_zeros count)
+            (lays (λ _. 0) (zeros count) from (zeros_are_in count from)
+              (rw (count_zeros count) fits) pc s laying)
