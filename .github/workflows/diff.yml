@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. Two small changes to the verdict, before and after on one machine (trial/two.py). The old compiler and the library
+# that both use are those of run 52323454721.
 
 name: Diff
 
@@ -6,47 +7,48 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: How often each step runs
+        default: "15"
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  diff:
+  two:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 8
 
-      - name: Get their compilers
+      - name: Build the new compiler, with an image that keeps its frame pointers as the old one's does
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+
+      - name: Get the old compiler, and the library that it proved
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          mkdir old
+          cd old
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
 
-      - name: Compare
+      - name: Measure
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          ROUNDS: ${{ inputs.target }}
+        run: |
+          sudo apt-get install -qq -y time > /dev/null
+          lscpu | grep 'Model name'
+          python3 -I trial/two.py old rattle "$ROUNDS"
