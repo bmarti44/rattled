@@ -3,29 +3,45 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compares the rules of src/Order.antt with Arm's own model of its memory, `aarch64.cat`, which `herd7` runs.
 
-  order.py write DIR [--count 400] [--seed 1] [--part 0/1]    writes small programs with threads as litmus tests
-  order.py compare DIR LOG                                    each result in herd7's LOG must be one that the rules allow
+  order.py run DIR          writes small programs with threads as litmus tests, runs `herd7` on each, and does what `compare` does
+  order.py compare DIR      each result in DIR/log, which has what `herd7` said, must be one that the rules allow
+  order.py copied RATTLE    whether the rules in this folder are still those that were copied
 
-`herd7` has to run with `-variant mixed -hexa true`. The rules are copied into `Machine` below, by hand. Each
-step there names the constructor of src/Order.antt that it stands for. A rule that allows too little would make a false theorem,
-so for each there is a named program in `named` whose result Arm's model shows, and which a stricter rule (`STRICTER`)
-doesn't allow. `compare` checks that too: it runs each stricter machine on the same log, and its program has to be refused.
+The workflow Thread order does the first, and each check of the repository the last. `SLOW` names the programs that take `herd7`
+too long, so `run` leaves them out. All others have to finish.
+
+**The rules are copied into `Machine` below, by hand.** Each step there names the constructor that it stands for. No test shows
+that the copy is right, so read the two side by side. `COPIED` has hashes of the files that `Machine` was last compared with, so
+that nobody can change a rule and forget the copy.
+
+A rule that allows too little would make a false theorem. So for each way to be too strict that we thought of, `STRICTER` has a
+program in `named` whose result Arm's model shows, and which the stricter rule doesn't allow. `compare` checks that too: it runs
+each stricter machine on the same log, and its program has to be refused.
 
 **One thing it can't show: that a store which isn't whole may write a byte several times** (`AreItsBytes`). Arm's manual says so of
 an instruction that an exception interrupts and that then runs again (DDI 0487, B2.2.1), but `aarch64.cat` has no such
 exception. So "none refused" says nothing about it, and `Machine` writes each byte once.
-
-**Run this again when src/Order.antt changes.** No workflow does. The last comparison was run 52144701549, with herd7's revision
-42ebda15f16d: 3,990 of 4,028 programs, and none refused. The other 38 took longer than their 60 seconds.
 """
 
 import argparse
+import hashlib
 import json
 import multiprocessing
 import os
 import random
 import re
+import subprocess
 import sys
+from multiprocessing.pool import ThreadPool
+
+# The files that have the rules, and where a process uses them, each with a hash of its text without comments.
+COPIED = {
+    "targets/cpu/arm64/threads/src/Order.antt": "f7c39d462f6bea5d",
+    "compiler/backend/refinement/threads/src/Buffers.antt": "82c19d053f7283c9",
+    "targets/os/linux/threads/src/Process.antt": "ff993f390eb62984",
+    "targets/os/macos/threads/src/Process.antt": "73fdef9fe321cf52",
+}
+SLOW = {"T00759", "T02323", "T02676", "T02753", "T03310", "T03463", "T03754"}  # more than ten minutes each
 
 MEMORY = 24  # bytes: x has 16 and y has 8
 # An instruction is (name, size, register, address, value). Of an exchange, `value` is what it stores or adds, and of `CASAL` a
@@ -41,6 +57,10 @@ STRICTER = {  # a stricter rule: the named program that has to notice
     "a load waits for its thread's own stores to a part of its bytes": "own-part",
     "a load waits for all of its thread's stores": "late-store",
     "a load waits for an older STLR": "late-stlr",
+    "an STLR runs only once older stores have landed": "late-store-stlr",
+    "an STLR runs only once older STLRs have landed": "late-stlr-stlr",
+    "an STLR runs only once the parts of an older store have landed": "late-part-stlr",
+    "a plain store passes older ones only while no newer STLR waits": "passes-before-stlr",
     "a plain store waits for older plain ones": "store-passes-store",
     "a plain store waits for an older STLR": "store-passes-stlr",
     "DMB ISHLD waits for stores": "ishld",
@@ -55,6 +75,32 @@ STRICTER = {  # a stricter rule: the named program that has to notice
 }
 
 
+def hash_of(path):
+    with open(path, encoding="utf-8") as file:
+        lines = [line.partition("  -- ")[0].rstrip() for line in file if not line.lstrip().startswith("--")]
+    return hashlib.sha256("\n".join(filter(None, lines)).encode()).hexdigest()[:16]
+
+
+def copied(rattle):
+    """Whether the rules are still those that `Machine` was compared with."""
+    good = True
+    for path, known in COPIED.items():
+        try:
+            has = hash_of(os.path.join(rattle, path))
+        except FileNotFoundError:
+            good = False
+            print(f"rattle/{path} isn't there, and `Machine` in cpu/arm64/threads/tests/order.py has a copy of its rules")
+            print("  Find where they are now, and name that file in COPIED there")
+            continue
+        if has != known:
+            good = False
+            print(f"rattle/{path} changed, and `Machine` in cpu/arm64/threads/tests/order.py has a copy of its rules")
+            print("  First compare the changed lines with `Machine`, which must never allow what the rules don't, and mend it.")
+            print(f"  Then write {has} into COPIED there, and run the workflow Thread order. If the change has nothing")
+            print("  to do with the order of accesses, say so in the commit")
+    return good
+
+
 class TooMany(Exception):
     pass
 
@@ -64,11 +110,16 @@ def is_whole(address, size):
 
 
 class Machine:
-    """`Buffered`, with registers and a place in the code for each thread. A store is ((address, byte), ...), whether it's
+    """**This may allow less than the rules, and never more.** Then, if it allows all that Arm's model shows, so do they. Check just
+    that before you renew a hash in `COPIED`.
+
+    It is `Buffered`, with registers and a place in the code for each thread. A store is ((address, byte), ...), whether it's
     unordered, and whether it's a part of one. `got` is what `with_byte` has collected, or None.
 
-    Where the rules go byte by byte, this goes by `parts`: neighbours that each access of the program has both or neither of, up
-    to an 8-byte line. So it allows a little less than the rules do, and what it allows, they allow."""
+    It leaves out two things, since they could only hide a mistake here:
+    - Where they go byte by byte, this goes by `parts`: neighbours that each access of the program has both or neither of, up to
+      an 8-byte line.
+    - `AreItsBytes` lets a store write a byte several times, and here it writes each once."""
 
     def __init__(self, program, stricter=None, cap=300000):
         self.program, self.stricter, self.cap = program, stricter, cap
@@ -121,12 +172,14 @@ class Machine:
             "a load waits for an older STLR": any(not is_unordered for _, is_unordered, _ in buffer),
         }.get(self.stricter, False)
 
-    def may_pass(self, older, patch, is_part):  # the last premise of `passes`
+    def may_pass(self, buffer, i):  # the last premise of `passes`
+        older, (patch, _, is_part), newer = buffer[:i], buffer[i], buffer[i + 1 :]
         if any(at == place for old, _, _ in older for place, _ in old for at, _ in patch):
             return False
         return not {
             "a plain store waits for older plain ones": any(is_unordered and not of_it for _, is_unordered, of_it in older),
             "a plain store waits for an older STLR": any(not is_unordered for _, is_unordered, _ in older),
+            "a plain store passes older ones only while no newer STLR waits": any(not is_unordered for _, is_unordered, _ in newer),
             "the bytes of a store land in order": is_part and any(of_it for _, _, of_it in older),
         }.get(self.stricter, False)
 
@@ -144,10 +197,10 @@ class Machine:
 
         for t, code in enumerate(self.program):
             buffer = buffers[t]
-            for i, (patch, is_unordered, is_part) in enumerate(buffer):
+            for i, (patch, is_unordered, _) in enumerate(buffer):
                 if i == 0:  # `Lands.lands`
                     yield places, registers, gots, store(ram, patch), put(buffers, t, buffer[1:])
-                elif is_unordered and self.may_pass(buffer[:i], patch, is_part):  # `Passes.passes`, without the empty store
+                elif is_unordered and self.may_pass(buffer, i):  # `Passes.passes`, without the empty store
                     yield places, registers, gots, store(ram, patch), put(buffers, t, buffer[:i] + buffer[i + 1 :])
             if places[t] == len(code):
                 continue
@@ -157,6 +210,12 @@ class Machine:
             if name in WAITS_FOR_STORES and buffer:
                 continue  # `IsHeld`
             if name == "DMB ISHLD" and buffer and self.stricter == "DMB ISHLD waits for stores":
+                continue
+            if name == "STLR" and {
+                "an STLR runs only once older stores have landed": bool(buffer),
+                "an STLR runs only once older STLRs have landed": any(not is_unordered for _, is_unordered, _ in buffer),
+                "an STLR runs only once the parts of an older store have landed": any(is_part for _, _, is_part in buffer),
+            }.get(self.stricter, False):
                 continue
             if name in ("DMB ISH", "DMB ISHLD"):  # `Acts.computes`
                 yield on, registers, gots, ram, buffers
@@ -263,6 +322,27 @@ def named():
         ),
         "late-store": ((thread(st(X), ld(Y)), thread(st(Y), ld(X))), both_old, True),
         "late-stlr": ((thread(st(X, name="STLR"), ld(Y)), thread(st(Y, name="STLR"), ld(X))), both_old, True),
+        # The older store waits with the STLR, and both land after the load.
+        "late-store-stlr": ((thread(st(X), st(X + 8, name="STLR"), ld(Y)), thread(st(Y), ISH, ld(X))), both_old, True),
+        "late-stlr-stlr": (
+            (thread(st(X, name="STLR"), st(X + 8, name="STLR"), ld(Y)), thread(st(Y), ISH, ld(X))),
+            both_old,
+            True,
+        ),
+        "late-part-stlr": (
+            (thread(st(X, 16), st(Y, 4, name="STLR"), ld(Y + 4, 4)), thread(st(Y + 4, 4), ISH, ld(X))),
+            both_old,
+            True,
+        ),
+        # The second store lands before the first, while the STLR waits.
+        "passes-before-stlr": (
+            (
+                thread(st(X, 4), st(X + 4, 4), st(X + 8, 4, name="STLR"), ld(Y)),
+                thread(st(Y), ISH, ld(X + 4, 4), ld(X + 4, 4), ld(X, 4)),
+            ),
+            lambda r: r[0][0] == 0 and r[1][0] == 0 and r[1][1] != 0 and r[1][2] == 0,
+            True,
+        ),
         "store-passes-store": ((thread(st(X), st(Y)), thread(ld(Y), ld(X))), new_then_old, True),
         "store-passes-stlr": ((thread(st(X, name="STLR"), st(Y)), thread(ld(Y), ld(X))), new_then_old, True),
         "ishld": ((thread(st(X), ISHLD, ld(Y)), thread(st(Y), ISHLD, ld(X))), both_old, True),
@@ -481,22 +561,42 @@ def results(lines, programs):
 
 def write(args):
     rng = random.Random(args.seed)
-    part, parts = map(int, args.part.split("/"))
     programs = {name: it[0] for name, it in named().items()}
     drawn = 0
     while drawn < args.count:
         program = draw(rng)
-        if not any(it[0] in STORES | UPDATES for code in program for it in code):
-            continue
-        if drawn % parts == part:
+        if any(it[0] in STORES | UPDATES for code in program for it in code):
             programs[f"T{drawn:05}"] = program
-        drawn += 1
-    os.makedirs(args.folder, exist_ok=True)
+            drawn += 1
+    os.makedirs(args.folder)
     for name, program in programs.items():
         with open(os.path.join(args.folder, name + ".litmus"), "w") as out:
             out.write(litmus(program, name))
     with open(os.path.join(args.folder, "programs.json"), "w") as out:
         json.dump(programs, out)
+    return programs
+
+
+def herd(path, seconds):
+    """What `herd7` says of one program, and what went wrong."""
+    command = ["herd7", "-model", "aarch64.cat", "-variant", "mixed", "-hexa", "true", path]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return "", f"it took over {seconds} seconds"
+    return (done.stdout, "") if done.returncode == 0 else ("", f"status {done.returncode}: {done.stderr[-500:]}")
+
+
+def run(args):
+    names = [name for name in write(args) if name not in SLOW]
+    with ThreadPool(args.jobs) as pool:
+        said = pool.map(lambda name: herd(os.path.join(args.folder, name + ".litmus"), args.seconds), names, 1)
+    with open(os.path.join(args.folder, "log"), "w") as log:
+        log.writelines(out for out, _ in said)
+    for name, (_, error) in zip(names, said, strict=True):
+        if error:
+            print(f"{name}: {error}")
+    return compare(args)
 
 
 def tuples(it):
@@ -524,9 +624,10 @@ def text_of(program):
 
 
 def compare(args):
+    """Whether all is as it should be."""
     with open(os.path.join(args.folder, "programs.json")) as it:
         programs = {name: tuples(program) for name, program in json.load(it).items()}
-    with open(args.log) as lines:
+    with open(os.path.join(args.folder, "log")) as lines:
         found = results(lines, programs)
     good = True
     for name, (program, test, due) in named().items():
@@ -547,6 +648,7 @@ def compare(args):
         out = pool.map(compare_one, jobs, 4)
     wrong = [it for it in out if it[1]]
     skipped = [name for name, bad, _ in out if bad is None]
+    missing = [name for name in programs if not found.get(name) and name not in SLOW]
     ends = sum(len(found[name]) for name, bad, _ in out if bad is not None)
     print(
         f"{len(jobs)} of {len(programs) - len(NOT_DESCRIBED)} programs have results from herd7, {len(skipped)} of these too "
@@ -564,20 +666,21 @@ def compare(args):
         print(f"  {sum(any(test(name, size, at) for name, size, _, at, _ in it) for it in compared):5} of the compared have {what}")
     for name, bad, _ in sorted(wrong, key=lambda it: sum(map(len, programs[it[0]])))[:3]:
         print(name + "\n" + text_of(programs[name]) + "\n  Arm's model shows " + str(bad[0]))
-    return not good or bool(wrong) or not jobs
+    if missing:
+        print(f"error: herd7 gave no result for {len(missing)} programs: {' '.join(missing)}")
+    return good and not wrong and not missing and not skipped
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["write", "compare"])
+    parser.add_argument("what", choices=["run", "compare", "copied"])
     parser.add_argument("folder")
-    parser.add_argument("log", nargs="?")
-    parser.add_argument("--count", type=int, default=400)
-    parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--part", default="0/1")
-    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--count", type=int, default=4000, help="how many random programs, beside the named ones")
+    parser.add_argument("--seed", type=int, default=1, help="SLOW is for 1 only")
+    parser.add_argument("--seconds", type=int, default=1000, help="how long herd7 may take for each")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count())
     args = parser.parse_args()
-    if args.what == "write":
-        write(args)
-    else:
-        sys.exit(compare(args))
+    if args.what == "copied":
+        sys.exit(not copied(args.folder))
+    is_same = copied(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../.."))
+    sys.exit(not (is_same and {"run": run, "compare": compare}[args.what](args)))
