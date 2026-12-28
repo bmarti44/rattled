@@ -2,39 +2,228 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What a process keeps of a crate's proofs from one check to the next.
+//!
+//! A function whose key is as it was gets the definitions that antt had of it, and antt checks them as it
+//! checks new ones. Its goals and the theorem that cites them are stated anew in each check. A closure's
+//! contract is read off its body anew too.
 
-mod keys;
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
-use super::attempts::Attempted;
-use super::{AllWanted, SolvedItem};
+pub(super) mod keys;
+
+use super::attempts::{Attempted, Outcome};
+use super::{AllWanted, SolvedItem, generators_part, invariants_part};
 use crate::Crate;
+use antt::{Definition, Kept, Location};
+use base::{ItemId, Name};
 use codegen::Unit;
+use elaborate::Elaborated;
 use goals::Plan;
 use keys::{Common, Key, key_of};
 use pool::Pool;
-use std::collections::BTreeMap;
+use proof_terms::Proof;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Of one crate, for the checks that a process makes of it one after the other.
-#[derive(Drop)]
 pub struct Records {
+    /// Whether another check may come.
+    are_kept: bool,
     /// The functions whose proofs the last check made, by their goals' names.
     made: Vec<String>,
-    /// Those whose keys are as they were in the check before.
-    unchanged: Vec<String>,
-    /// Those of which only the place has changed since then.
+    /// Those of which only the place has changed since the proofs that are kept.
     moved: Vec<String>,
+    /// The key of each item that the check at hand has, by its position.
+    keys: Vec<Option<(String, Key)>>,
+    /// What decides how a proof's definitions are rewritten, in the check that these are from.
+    rewriting: u64,
     /// By the goal's name of an item's own function.
-    keys: BTreeMap<String, Key>,
+    items: BTreeMap<String, KeptItem>,
+    /// The definitions that functions share, by name.
+    shared: BTreeMap<String, KeptDefinition>,
+    /// What the check at hand has made, until it is known to pass.
+    fresh: Option<Fresh>,
+}
+
+impl Drop for Records {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// A function with its closures.
+pub struct KeptItem {
+    key: Key,
+    pub goals: Vec<KeptGoal>,
+}
+
+impl Drop for KeptItem {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+pub struct KeptGoal {
+    pub body: ItemId,
+    pub name: String,
+    pub proof: Proof,
+    pub is_lenient: bool,
+    pub lacks_bound: bool,
+    pub given: Vec<GivenDefinition>,
+    /// The goals' claims, and then the definitions of the proof itself.
+    pub claims: Vec<KeptDefinition>,
+    pub needs: Vec<KeptDefinition>,
+    /// The names of those that it shares with other functions.
+    pub shared: Vec<String>,
+    /// How many definitions it has but for those.
+    pub wanted: usize,
+}
+
+impl Drop for KeptGoal {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+pub struct KeptDefinition {
+    pub name: Name,
+    pub place: Place,
+    /// The numbers of the hidden parts that it takes.
+    pub parts: Vec<usize>,
+    pub kept: Kept,
+}
+
+impl Drop for KeptDefinition {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// One whose terms the theorem step reads.
+#[derive(Drop)]
+pub struct GivenDefinition {
+    pub place: Place,
+    pub parts: Vec<usize>,
+    pub definition: Definition,
+}
+
+/// Which of its function's locations a definition has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Nowhere,
+    Function,
+    Own,
+    Generic,
+}
+
+/// What one check made, or kept again.
+pub struct Fresh {
+    rewriting: u64,
+    items: BTreeMap<String, KeptItem>,
+    shared: BTreeMap<String, KeptDefinition>,
+    /// The items that were taken from the records.
+    taken: BTreeSet<String>,
+    /// The others, in the crate's order.
+    made: Vec<String>,
+}
+
+impl Drop for Fresh {
+    #[partial]
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+impl KeptGoal {
+    /// Whether each of its definitions was kept.
+    #[never_panics]
+    pub fn is_whole(&self) -> bool {
+        let count = self.given.len().saturating_add(self.claims.len());
+        count.saturating_add(self.needs.len()) == self.wanted
+    }
+}
+
+impl Place {
+    /// `None` if it is another one.
+    #[never_panics]
+    pub fn of(location: Option<Location>, function: Option<Location>) -> Option<Place> {
+        let Some(location) = location else {
+            return Some(Place::Nowhere);
+        };
+        let function = function?;
+        if location == function {
+            Some(Place::Function)
+        } else if location == generators_part(function) {
+            Some(Place::Own)
+        } else if location == invariants_part(function) {
+            Some(Place::Generic)
+        } else {
+            None
+        }
+    }
+
+    #[never_panics]
+    pub fn at(self, function: Option<Location>) -> Option<Location> {
+        match self {
+            Place::Nowhere => None,
+            Place::Function => function,
+            Place::Own => Some(generators_part(function?)),
+            Place::Generic => Some(invariants_part(function?)),
+        }
+    }
+}
+
+impl Fresh {
+    #[never_panics]
+    pub fn new(rewriting: u64) -> Self {
+        Fresh {
+            rewriting,
+            items: BTreeMap::new(),
+            shared: BTreeMap::new(),
+            taken: BTreeSet::new(),
+            made: Vec::new(),
+        }
+    }
+
+    pub fn add_item(&mut self, name: String, key: Key, goals: Vec<KeptGoal>)
+        panics_only_if { AnttMayPanic }
+    {
+        self.items.insert(name, KeptItem { key, goals });
+    }
+
+    pub fn add_shared(&mut self, it: KeptDefinition)
+        panics_only_if { AnttMayPanic }
+    {
+        self.shared.insert(String::from(it.name.as_str()), it);
+    }
+
+    /// Notes an item whose proofs are in this check, by the name of its last goal.
+    #[never_panics]
+    pub fn note(&mut self, name: String, is_taken: bool) {
+        if is_taken {
+            self.taken.insert(name);
+        } else {
+            self.made.push(name);
+        }
+    }
 }
 
 impl Records {
+    /// They keep nothing if no other check comes.
     #[never_panics]
-    pub fn new() -> Self {
+    pub fn new(are_kept: bool) -> Self {
         Records {
+            are_kept,
             made: Vec::new(),
-            unchanged: Vec::new(),
             moved: Vec::new(),
-            keys: BTreeMap::new(),
+            keys: Vec::new(),
+            rewriting: 0,
+            items: BTreeMap::new(),
+            shared: BTreeMap::new(),
+            fresh: None,
         }
     }
 
@@ -44,28 +233,67 @@ impl Records {
         &self.made
     }
 
-    /// The functions for which the last check gave the generator the same as the check before.
-    #[never_panics]
-    pub fn unchanged(&self) -> &[String] {
-        &self.unchanged
-    }
-
-    /// The functions that are the same as in the check before, but on other lines.
+    /// The functions that are as they were when their proofs were made, but on other lines.
     #[never_panics]
     pub fn moved(&self) -> &[String] {
         &self.moved
     }
 
-    #[never_panics]
-    pub(crate) fn begin_check(&mut self) {
+    pub(crate) fn begin_check(&mut self)
+        panics_only_if { AnttMayPanic }
+    {
         self.made = Vec::new();
-        self.unchanged = Vec::new();
         self.moved = Vec::new();
+        self.keys = Vec::new();
+        self.fresh = None;
     }
 
-    /// Compares each item with the check before. `declared` and `mentioned` are as in [`Common::new`].
+    /// If the check has passed, its proofs take the place of those before. Otherwise the ones before stay,
+    /// so that a mistake that is mended costs only its function's proof.
+    pub(crate) fn end_check(&mut self, has_passed: bool)
+        panics_only_if { AnttMayPanic }
+    {
+        let Some(fresh) = self.fresh.take() else {
+            return;
+        };
+        if !has_passed {
+            return;
+        }
+
+        let Fresh {
+            rewriting,
+            items: new_items,
+            shared: new_shared,
+            taken,
+            made: _,
+        } = fresh;
+        let old = std::mem::replace(&mut self.items, new_items);
+        for (name, item) in old {
+            if taken.contains(&name) {
+                self.items.insert(name, item);
+            }
+        }
+
+        let mut used = BTreeSet::new();
+        for item in self.items.values() {
+            for goal in &item.goals {
+                for name in &goal.shared {
+                    used.insert(name.clone());
+                }
+            }
+        }
+        let old = std::mem::replace(&mut self.shared, new_shared);
+        for (name, definition) in old {
+            if used.contains(&name) && !self.shared.contains_key(&name) {
+                self.shared.insert(name, definition);
+            }
+        }
+        self.rewriting = rewriting;
+    }
+
+    /// Finds the keys. `declared` and `mentioned` are as in [`Common::new`].
     #[never_panics]
-    pub(crate) fn compare(
+    pub(crate) fn find_keys(
         &mut self,
         source: &Crate<'_>,
         plan: &Plan<'_>,
@@ -76,38 +304,136 @@ impl Records {
         mentioned: &[String],
         pool: &Pool,
     ) {
-        let common = Common::new(source, plan, whole, declared, mentioned);
-        let found = pool.map(
-            solved,
-            |it| (name_of(wanted, it), key_of(source, common, plan, wanted, it)),
-        );
-        let mut keys = BTreeMap::new();
-        for (name, key) in found {
-            let Some(name) = name else {
-                continue;
-            };
-            match self.keys.get(&name) {
-                Some(before) if *before == key => self.unchanged.push(name.clone()),
-                Some(before) if before.meaning == key.meaning => self.moved.push(name.clone()),
-                _ => {}
+        if self.are_kept {
+            let common = Common::new(source, plan, whole, declared, mentioned);
+            self.keys = pool.map(
+                solved,
+                |it| Some((name_of(wanted, it)?, key_of(source, common, plan, wanted, it))),
+            );
+            for (name, key) in self.keys.iter().flatten() {
+                if let Some(before) = self.items.get(name)
+                    && before.key.meaning == key.meaning
+                    && before.key.place != key.place
+                {
+                    self.moved.push(name.clone());
+                }
             }
-            keys.insert(name, key);
         }
-        self.keys = keys;
     }
 
-    /// The maker's body is an item's last.
+    /// Whether the item at this position is as it was. It may still have to be made anew.
     #[never_panics]
-    pub(crate) fn note(&mut self, attempted: &Attempted<'_>) {
-        if let Some(last) = attempted.outcomes.last() {
-            self.made.push(last.goal_name());
+    pub(crate) fn has(&self, position: usize) -> bool {
+        self.item(position).is_some()
+    }
+
+    #[never_panics]
+    fn item(&self, position: usize) -> Option<&KeptItem> {
+        let (name, key) = self.keys.get(position)?.as_ref()?;
+        self.items.get(name).filter(|it| it.key == *key)
+    }
+
+    #[never_panics]
+    pub(crate) fn are_kept(&self) -> bool {
+        self.are_kept
+    }
+
+    /// With no hash of what decides the rewriting, nothing is kept or used.
+    #[never_panics]
+    pub(super) fn view(&self, rewriting: Option<u64>) -> View<'_> {
+        View {
+            records: self,
+            keeps: rewriting.is_some(),
+            is_same: rewriting == Some(self.rewriting),
         }
+    }
+
+    pub(super) fn set_fresh(&mut self, mut fresh: Fresh)
+        panics_only_if { AnttMayPanic }
+    {
+        self.made = std::mem::replace(&mut fresh.made, Vec::new());
+        self.fresh = Some(fresh);
+    }
+}
+
+/// The records, as one check reads them.
+#[derive(Clone, Copy)]
+pub struct View<'r> {
+    records: &'r Records,
+    keeps: bool,
+    /// Whether definitions are still rewritten as they were.
+    is_same: bool,
+}
+
+impl<'r> View<'r> {
+    /// The name and the key of the item at this position.
+    #[never_panics]
+    pub fn key(self, position: usize) -> Option<(String, Key)> {
+        self.records.keys.get(position)?.clone()
+    }
+
+    /// An author's `prove!` is reported where it is written, so a function that has one is made anew.
+    #[never_panics]
+    pub fn may_keep(self, position: usize, item: &Elaborated) -> bool {
+        self.keeps && item.clauses().is_empty() && self.key(position).is_some()
+    }
+
+    /// The item at this position, if all that its proof needs is here.
+    #[never_panics]
+    pub fn item(self, position: usize) -> Option<&'r KeptItem> {
+        if !self.is_same {
+            return None;
+        }
+        let item = self.records.item(position)?;
+        for goal in &item.goals {
+            for name in &goal.shared {
+                if !self.records.shared.contains_key(name) {
+                    return None;
+                }
+            }
+        }
+        Some(item)
+    }
+
+    #[never_panics]
+    pub fn shared(self, name: &String) -> Option<&'r KeptDefinition> {
+        self.records.shared.get(name)
     }
 }
 
 /// The last goal of an item's last body, which is its own function's. It is `None` if nothing is to be proved.
 #[never_panics]
-fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option<String> {
+pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option<String> {
     let (body, _) = solved.bodies.last()?;
     Some(super::goals_of(wanted, body.0).last()?.goal.clone())
+}
+
+/// What is kept of a new proof but for its definitions, which `Libraries` adds. It is `None` if the proof
+/// depends on its place, or if there is advice for its author.
+#[never_panics]
+pub(super) fn to_keep(outcome: &Outcome<'_>) -> Option<KeptGoal> {
+    if let Some((_, advice)) = &outcome.authored
+        && !advice.is_empty()
+    {
+        return None;
+    }
+    let Ok(proof) = &outcome.proof else {
+        return None;
+    };
+    let mut shared = Vec::new();
+    for it in &proof.shared {
+        shared.push(it.name.clone());
+    }
+    Some(KeptGoal {
+        body: outcome.body,
+        name: outcome.goal_name(),
+        proof: proof.without_definitions()?,
+        is_lenient: outcome.is_lenient,
+        lacks_bound: outcome.lacks_bound,
+        given: Vec::new(),
+        claims: Vec::new(),
+        needs: Vec::new(),
+        shared,
+        wanted: 0,
+    })
 }

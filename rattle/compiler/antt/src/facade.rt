@@ -757,6 +757,12 @@ unsafe impl Drop for Module {
         panics_only_if { AnttMayPanic };
 }
 
+unsafe impl Drop for Kept {
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
 unsafe impl Drop for Parts {
     fn drop(&mut self)
         total_if { ⊤ }
