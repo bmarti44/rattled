@@ -7,8 +7,9 @@
 # the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a
 # change touches one of upstream's folders, or what this runs through.
 #
-# With everything, the tests may run with a compiler that an earlier run finished. Its SHA-256 goes to each job, and the
-# job same-compiler makes the compiler again and compares. The last job needs that one.
+# With everything, the compiler is an O3 build: it takes longer to make, and then each step is faster. The tests may run
+# with one that an earlier run finished. Its SHA-256 goes to each job, and the job same-compiler makes the compiler again
+# and compares. The last job needs that one.
 #
 # With `machine`, all but that one, the proofs of ARM64 and macOS and the last job runs side by side on one large
 # machine of our own. It has a runner with that label for each of these eight jobs. tools/ci/own-machine
@@ -59,10 +60,11 @@ jobs:
           # somebody starts all jobs again, since the finished one may be why the first attempt failed.
           MODE: >-
             ${{ inputs.targets && 'trial' || github.run_attempt == 1 && github.ref_type == 'branch'
-            && github.ref_name != 'main' && 'finished' || '' }}
+            && github.ref_name != 'main' && 'finished' || 'complete' }}
         run: |
-          image=$(tools/ci/compiler-inputs image)
-          printf '%s\n' "name=rattle-$(tools/ci/compiler-inputs)" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
+          image=$(tools/ci/compiler-inputs image) name=rattle-$(tools/ci/compiler-inputs)
+          [ "$MODE" = trial ] || name+=-o3
+          printf '%s\n' "name=$name" "parts=parts-$image" "antt=antt-$image" >> "$GITHUB_OUTPUT"
           tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/antt ] || echo "has_antt=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
@@ -120,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
-        run: tools/ci/get-compiler . "" "$LAST"
+        run: tools/ci/get-compiler . complete "$LAST"
 
       - name: Compare it with the one that the tests run with
         env:

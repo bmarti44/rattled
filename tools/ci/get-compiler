@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# get-compiler CHECKOUT [release|trial|finished] [LAST]: puts the compiler for a checkout's sources where its Bazel rules
-# look for it, in rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
+# get-compiler CHECKOUT [release|trial|complete|finished] [LAST]: puts the compiler for a checkout's sources where its
+# Bazel rules look for it, in rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
 # builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change.
 # A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte. In each
 # case the last line has the compiler's SHA-256.
 #
+# A run of all tests works with it for hours, so there, with `complete` or `finished`, stage 3 is an O3 build. That takes
+# two or three minutes more. It gives the bytes of a release's stages, which are published after the merge, if the last
+# compiler writes the same O3 code for these sources as the new one does. So it was for each of the last five compilers
+# (https://github.com/bmarti44/rattled/actions/runs/52400602847). Only the two SHA-256 show whether it is so again.
+#
 # What Cargo builds, the proof checker and the image that has it for the linker, takes 20 minutes and all else about 2.
 # So both are published with each compiler, and serve again as long as nothing that they are made of has changed.
 #
-# A trial also takes what an earlier run of ours built from the same sources, the compiler or those two. Nothing goes into
-# main for a trial. A trial takes AnTT as Bazel built it too, in rattle/build/antt, if there is one. The tests need that for
-# libraries written in AnTT alone.
+# A trial also takes what an earlier run of ours built from the same sources, the compiler or those two. It prefers an O3
+# build, which runs keep under a name that ends in -o3. Nothing goes into main for a trial. A trial takes AnTT as Bazel
+# built it too, in rattle/build/antt, if there is one. The tests need that for libraries written in AnTT alone.
 #
-# The run of all tests that has to pass for main calls this with `finished`. That takes the finished compiler of an earlier
-# run if there is one, and nothing else, and doesn't run it. Another job makes the compiler again without `finished`, and the
-# run passes only if both have the same SHA-256. The bytes depend on the published compiler that built it, whose name is in
-# rattle/build/built-with, so that job names it as LAST. For both jobs it has to be one of the last two published, since an
-# older one may have a fault that has been mended.
+# The run of all tests that has to pass for main calls this with `finished`. That takes the O3 build that an earlier run
+# finished if there is one, and nothing else, and doesn't run it. Another job makes the compiler again with `complete`, and
+# the run passes only if both have the same SHA-256. The bytes depend on the published compiler that built it, whose name is
+# in rattle/build/built-with, so that job names it as LAST. For both jobs it has to be one of the last two published, since
+# an older one may have a fault that has been mended.
 
 # shellcheck disable=SC2154 # steps.sh sets image and musl
 
@@ -55,7 +60,7 @@ recent() {
 # finished: takes the compiler that an earlier run made, only as bytes, and the name of the published one that built it.
 finished() {
   local with
-  "$tools/earlier.py" "$wanted" build rattle built-with || return
+  "$tools/earlier.py" "$made" build rattle built-with || return
   with=$(< build/built-with)
   recent "$with" && touch build/taken
 }
@@ -65,7 +70,8 @@ earlier "antt-$("$tools/compiler-inputs" image)" build || true
 # The checksum is uploaded last, so a compiler that has one is complete.
 published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
   --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")')
-wanted=rattle-$("$tools/compiler-inputs")
+wanted=rattle-$("$tools/compiler-inputs") made=$wanted o3=(-O3 --profile compiler/cli/rattle/profile.txt)
+[[ $mode != complete && $mode != finished ]] || made=$wanted-o3
 if [ "$last" ]; then
   recent "$last" || { echo "error: $last isn't one of the last two compilers that were published"; exit 1; }
 elif [ "$mode" != release ] && grep -qx "$wanted" <<< "$published"; then
@@ -75,7 +81,7 @@ elif [ "$mode" != release ] && grep -qx "$wanted" <<< "$published"; then
 elif [ "$mode" = finished ] && finished; then
   sha256sum build/rattle
   exit
-elif earlier "$wanted" build; then
+elif earlier "$wanted-o3" build || earlier "$wanted" build; then
   chmod +x build/rattle
   sha256sum build/rattle
   exit
@@ -83,7 +89,7 @@ fi
 
 [ "$last" ] || last=$(tail -n 1 <<< "$published")
 echo "$last" > build/built-with
-echo "Building $wanted with $last"
+echo "Building $made with $last"
 fetch "$last" build/last
 "$tools/compiler-inputs" image > build/inputs
 if ! earlier "parts-$(< build/inputs)" build/kept && download "$last.kept.tar.zst"; then
@@ -141,13 +147,16 @@ stage() {
   cp "build/stage$1/rattle" build/rattle
 }
 
-stage 3 build/last
+if [ "$made" = "$wanted" ]; then
+  stage 3 build/last
+else
+  stage 3 build/last "${o3[@]}"
+fi
 if [ "$mode" = release ]; then
   # From here on this compiler builds itself, and it may write the image's two files in another way than the last did.
   echo "== the image for a release"
   compile_with_prover build/stage3/rattle build/stage2
   make_image
-  o3=(-O3 --profile compiler/cli/rattle/profile.txt)
   stage 4 build/stage3/rattle "${o3[@]}"
   stage 5 build/stage4/rattle "${o3[@]}"
   diff --recursive --brief build/stage4 build/stage5
