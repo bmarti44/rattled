@@ -86,7 +86,7 @@ pub mod shared;
 mod sparse;
 pub mod tactic;
 pub mod token;
-mod trial;
+pub mod trial;
 mod trees;
 mod values;
 mod wired;

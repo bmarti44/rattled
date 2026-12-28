@@ -222,3 +222,100 @@ pub fn wait_for(pid: u32) -> bool {
         }
     }
 }
+
+/// The pages that this process alone has, of memory that it may write: from where to where. In a copy these are the ones that it
+/// has written or made since.
+///
+/// It is only a hint for [`makes_own`], so whatever the system doesn't tell is left out.
+#[cfg(target_os = "linux")]
+pub fn own_pages() -> Vec<(u64, u64)> {
+    use std::os::unix::fs::FileExt;
+
+    const PAGE: u64 = 4096;
+    const IS_THERE: u64 = 1 << 63;
+    const IS_ALONE: u64 = 1 << 56;
+    let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else {
+        return Vec::new();
+    };
+    let Ok(pages) = std::fs::File::open("/proc/self/pagemap") else {
+        return Vec::new();
+    };
+    let (mut all, mut some) = (Vec::<(u64, u64)>::new(), vec![0; 1 << 16]);
+    for line in maps.lines() {
+        let mut words = line.split(' ');
+        let (place, may) = (words.next().unwrap_or_default(), words.next());
+        let number = |it: &str| u64::from_str_radix(it, 16).ok();
+        let Some((from, to)) = place
+            .split_once('-')
+            .and_then(|(a, b)| number(a).zip(number(b)))
+        else {
+            continue;
+        };
+        if may != Some("rw-p") {
+            continue;
+        }
+        let mut at = from / PAGE;
+        while at < to / PAGE {
+            let count = some.len().min((to / PAGE - at) as usize * 8);
+            let Ok(read @ 8..) = pages.read_at(&mut some[..count], at * 8) else {
+                break;
+            };
+            for (entry, page) in some[..read].chunks_exact(8).zip(at..) {
+                let entry = u64::from_le_bytes(entry.try_into().unwrap_or_default());
+                if entry & IS_THERE == 0 || entry & IS_ALONE == 0 {
+                    continue;
+                }
+                let place = page * PAGE;
+                match all.last_mut() {
+                    Some(last) if last.1 == place => last.1 += PAGE,
+                    _ => all.push((place, place + PAGE)),
+                }
+            }
+            at += read as u64 / 8;
+        }
+    }
+    all
+}
+
+/// Has the system give this process pages of its own there, as a write would, but with nothing written: each has what it had. What
+/// isn't mapped, or can't be written, is passed over, and an old system does nothing. So many bytes were given.
+#[cfg(target_os = "linux")]
+pub fn makes_own(pages: &[(u64, u64)]) -> u64 {
+    let mut given = 0;
+    for &(from, to) in pages {
+        let at = std::ptr::with_exposed_provenance_mut(from as usize);
+        // SAFETY: this advice changes no byte and no mapping, wherever it points (madvise(2), Linux 5.14).
+        let done = unsafe { libc::madvise(at, (to - from) as usize, libc::MADV_POPULATE_WRITE) };
+        given += if done == 0 { to - from } else { 0 };
+    }
+    given
+}
+
+/// TRIAL. Page faults, and microseconds in the program and in the system, of all threads.
+#[cfg(target_os = "linux")]
+pub fn usage() -> (i64, i64, i64) {
+    let mut it = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: there is room for the answer, and zeroes are one.
+    let it = unsafe {
+        libc::getrusage(libc::RUSAGE_SELF, it.as_mut_ptr());
+        it.assume_init()
+    };
+    let micros = |it: libc::timeval| it.tv_sec * 1_000_000 + it.tv_usec;
+    (it.ru_minflt, micros(it.ru_utime), micros(it.ru_stime))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn own_pages() -> Vec<(u64, u64)> {
+    Vec::new()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn makes_own(_: &[(u64, u64)]) -> u64 {
+    0
+}
+
+/// TRIAL.
+#[cfg(not(target_os = "linux"))]
+pub fn usage() -> (i64, i64, i64) {
+    (0, 0, 0)
+}

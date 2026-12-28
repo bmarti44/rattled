@@ -199,7 +199,10 @@ impl<'a> Checking<'a, '_> {
             )));
         }
         let job = (parked.next.borrow_mut())();
-        self.takes(graph, parked, job)
+        crate::trial::mark("antt: has the job");
+        let goes = self.takes(graph, parked, job);
+        crate::trial::mark("antt: took the job");
+        goes
     }
 
     fn is_not_served(&mut self, why: String) -> Stop {

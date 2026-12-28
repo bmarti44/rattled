@@ -277,6 +277,7 @@ static MOVES: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
 
 fn begin(checks: Vec<Check>, rounds: usize) {
     checks[0].logic.iter().for_each(|it| check_folder(it));
+    std::fs::write(in_temp("job"), "0").unwrap();
     let fresh = checks.iter().enumerate().map(|(nth, it)| answer(it, library(it), &format!("fresh-{nth}")));
     let fresh = Vec::from_iter(fresh);
     for (check, (is_accepted, said)) in checks.iter().zip(&fresh) {
@@ -303,7 +304,12 @@ extern "C" fn step() {
     if LEFT_BEHIND.swap(true, Ordering::Relaxed) {
         return antt_facade::tell(false, "an earlier step left something behind");
     }
-    let (check, _, round, _) = at(DONE.load(Ordering::Relaxed));
+    antt_facade::wait_for_job();
+    let step = DONE.load(Ordering::Relaxed);
+    if std::fs::read_to_string(in_temp("job")).unwrap() != step.to_string() {
+        return antt_facade::tell(false, "an old job");
+    }
+    let (check, _, round, _) = at(step);
     let held = LIBRARY.lock().unwrap().take();
     // In every other round a step takes over the project that the process began.
     let project = held.filter(|_| check.is_served && round % 2 == 1).unwrap_or_else(|| library(check));
@@ -330,6 +336,8 @@ extern "C" fn compares() -> bool {
 
 extern "C" fn has_more() -> bool {
     let done = DONE.load(Ordering::Relaxed);
+    // A copy that is there already mustn't have looked for it.
+    std::fs::write(in_temp("job"), done.to_string()).unwrap();
     done < at(done).3
 }
 

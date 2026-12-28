@@ -356,6 +356,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
         false => hashed.intact().map_err(fail),
     };
 
+    crate::trial_mark("facade: finish begins");
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
     drop(attempt.libraries);
@@ -450,6 +451,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let names = matches!(leaves, Leaves::Cache).then(|| checked.modules.iter().map(|it| it.name.clone()));
     let names = Vec::from_iter(names.into_iter().flatten());
 
+    crate::trial_mark("facade: judged");
     // What the interface doesn't need goes first, to leave room for it.
     let parts = std::mem::take(&mut checked.handed_back.parts);
     let (table, rest) = held.0.take().map(|it| (it.table, (it.globals, it.modules))).unzip();
@@ -475,7 +477,9 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
         Leaves::Nothing => Vec::new(),
     };
 
+    crate::trial_mark("facade: encoded");
     intact()?;
+    crate::trial_mark("facade: intact");
     Ok(Accepted {
         interface,
         computed,

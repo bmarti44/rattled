@@ -504,6 +504,9 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    pub safe fn wait_for_job()
+        panics_only_if { AnttMayPanic };
+
     pub safe fn tell(is_ok: bool, said: &str)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };

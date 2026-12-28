@@ -93,6 +93,14 @@ pub fn last_step() -> Stepped
     stepped(&facade::last())
 }
 
+/// A step calls this before it reads anything of its crate, or changes a file. The copy that it runs in may have been made before
+/// there was something to do, and then waits here.
+pub fn wait_for_job()
+    panics_only_if { AnttMayPanic }
+{
+    facade::wait_for_job()
+}
+
 /// What a step does last.
 pub fn tell(outcome: &Result<(), String>)
     total_if { bounds-end }

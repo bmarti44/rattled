@@ -1832,6 +1832,7 @@ fn check_modules_once(
         None,
         &TestFault::default(),
     );
+    crate::trial::mark("antt: the loop is over");
     // (nothing below goes by what the check began with, if it got its job later)
     let (roots, opts, road) = match road {
         Road::Parked(parked) if let Some((roots, opts)) = parked.job() => {
@@ -1945,6 +1946,7 @@ fn check_modules_once(
     // (no more than the process's memory limits leave room for, and at most 15: more gain little here)
     let helpers = || antt_text::Pool::new(road.helpers(&opts)).helpers().min(15);
     let mut globals = globals;
+    crate::trial::mark("antt: before the parts");
     let carried = opts.carry.as_ref().map(|own| {
         // (a part states which `mod` lines above its module are not `pub`; a line that was skipped for want of stack is read now)
         for m in &graph.mods {
@@ -1964,6 +1966,7 @@ fn check_modules_once(
             (&mut handed_back, &idle),
         )
     });
+    crate::trial::mark("antt: wrote the parts");
     if let (Some(Ok(written)), Some(met)) = (&carried, table.interfaces())
         && let Some(checked) = met.checked.get()
     {

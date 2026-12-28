@@ -20,7 +20,7 @@ use antt::{Interface, StoredInterface};
 use base::{IdVec, Name};
 use cli::arguments::{Arguments, name_and_path};
 use cli::header::{self, Kind};
-use cli::steps::{Below, open_over, read_below, whole_crate};
+use cli::steps::{Below, begin_over, read_below, read_sources, whole_crate};
 use cli::{disk, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
@@ -86,7 +86,7 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let (prover, known) = start(arguments)?;
     let below = read_below(arguments, pool)?;
-    let mut session = open_for_proofs(arguments, &below, pool)?;
+    let mut session = open_for_proofs(arguments, begin_over(arguments, &below), pool)?;
     let declaring = session.check_declarations(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
@@ -157,10 +157,10 @@ pub fn contracts(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 #[unconfined]
 fn open_for_proofs(
     arguments: &Arguments<'_>,
-    below: &Below,
+    begun: Session,
     pool: &Pool,
 ) -> Result<Session, String> {
-    let mut session = open_over(arguments, below, pool)?;
+    let mut session = read_sources(arguments, begun, pool)?;
     session
         .resolve_for_proofs(pool)
         .map_err(|errors| render::errors(&session, &errors))?;
@@ -350,7 +350,8 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     antt::trial_mark("start: the logic's list and files");
     let below = read_below(arguments, pool)?;
     antt::trial_mark("read_below");
-    check_once(arguments, (&prover, &known), &below, None, pool)
+    let session = begin_over(arguments, &below);
+    check_once(arguments, (&prover, &known), &below, session, None, pool)
 }
 
 /// What all theorem steps over the same crates have in common. It comes from those crates and the logic, and has nothing of the
@@ -427,14 +428,18 @@ fn step_from(kept: Option<Kept>) -> Result<(), String>
     let words = crate::words()?;
     let mut arguments = Arguments::parse(&words)?;
     arguments.threads = Some(threads);
-    disk::remove_old_output(arguments.output)?;
     let pool = Pool::new(threads);
+    let session = begin_over(&arguments, &below);
+
+    // Nothing above has read a source or changed a file.
+    antt::wait_for_job();
+    disk::remove_old_output(arguments.output)?;
     if antt::trial_is_set("TRIAL_OWN_PROJECT") {
         let begun = prover.begin_library(&lower.contracts, &lower.interfaces, arguments.is_trial);
         antt::trial_mark("a project of its own");
-        return check_once(&arguments, (&prover, &known), &below, Some((lower, begun)), &pool);
+        return check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool);
     }
-    check_once(&arguments, (&prover, &known), &below, Some((lower, begun)), &pool)
+    check_once(&arguments, (&prover, &known), &below, session, Some((lower, begun)), &pool)
 }
 
 #[unconfined]
@@ -457,13 +462,14 @@ fn check_once(
     arguments: &Arguments<'_>,
     (prover, known): (&Prover, &KnownLogic),
     below: &Below,
+    begun: Session,
     kept: Option<(Lower, antt::Project)>,
     pool: &Pool,
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     antt::trial_mark("begins");
-    let mut session = open_for_proofs(arguments, below, pool)?;
+    let mut session = open_for_proofs(arguments, begun, pool)?;
     antt::trial_mark("open_for_proofs");
     let batches = session.check(pool).map_err(
         |errors|

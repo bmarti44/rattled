@@ -49,6 +49,7 @@ pub use check::held::hold;
 pub use check::held::last;
 pub use check::held::serve;
 pub use check::held::tell;
+pub use check::held::wait_for_job;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;
 pub use levels::Level;
@@ -94,11 +95,8 @@ pub fn trial_is_set(name: &str) -> bool {
 
 /// TRIAL. Says when the process came to this place.
 pub fn trial_mark(what: &str) {
-    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let began = BEGAN.get_or_init(std::time::Instant::now);
-    if std::env::var_os("TRIAL_PHASES").is_some() {
-        eprintln!("phase\t{what}\t{:.4}", began.elapsed().as_secs_f64());
-    }
+    antt_elab::trial::USAGE.get_or_init(|| antt_process_sys::copies::usage);
+    antt_elab::trial::mark(what);
 }
 
 /// Whether `hash` is the SHA-256, in hexadecimal, of the length as 8 little-endian bytes and then

@@ -30,6 +30,7 @@ GUARDS = {
     "no copy with a further thread": ("held", [(COPIES, "if now == expected {", "if now == expected || now.len() > expected.len() {")]),
     "each other thread sleeps where it slept": ("held", [(COPIES, "if place_of(*number)?.as_ref() != Some(place) {", "if false && place_of(*number)?.as_ref() != Some(place) {")]),
     "a step runs in the copy alone": ("held", [(HELD, '            crate::trial_mark("asked for");\n', "            (self.step)();\n")]),
+    "a spare copy waits for its job": ("held", [(HELD, "    if go.read_exact(&mut [0]).is_err() {\n", "    if false && go.read_exact(&mut [0]).is_err() {\n")]),
     "the process that goes on doesn't grow": ("held", [(HELD, "        *lock(&LAST) = Some(stepped.clone());\n", "        std::mem::forget(vec![1u8; 1 << 20]);\n        *lock(&LAST) = Some(stepped.clone());\n")]),
     "axioms: neither side compares": ("held", AXIOMS),
     "axioms: the parent has none": ("held", [CLEARS]),

@@ -8,11 +8,16 @@
 //! own, and all that it reads and makes ends with the copy. What comes back is how it ended, in words ([`tell`]), and from the
 //! first step the names of what antt loaded.
 //!
+//! While the host waits for a step, a **spare** copy is ready: it has done what no step's crate has a part in, and then waits
+//! ([`wait_for_job`]). It serves one step, like any other copy.
+//!
 //! In a copy the step's first check goes on from what is loaded. If that doesn't fit, and for each further check, it begins from
 //! nothing. Where there can be no copy, no step runs here.
 
 use std::cell::RefCell;
+use std::io::PipeReader;
 use std::io::PipeWriter;
+use std::io::Read;
 use std::io::Write;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -35,6 +40,8 @@ use antt_elab::session::Served;
 use antt_elab::session::ToLoad;
 use antt_elab::session::check_after_loading;
 use antt_process_sys::copies::Sleepers;
+use antt_process_sys::copies::makes_own;
+use antt_process_sys::copies::own_pages;
 use antt_process_sys::copies::own_thread;
 use antt_process_sys::copies::read_all;
 use antt_process_sys::copies::wait_for;
@@ -110,6 +117,23 @@ pub fn last() -> Stepped {
     lock(&LAST).clone().unwrap_or_else(|| Stepped::not_run("no step has run"))
 }
 
+/// In a spare, what comes when there is a step to run.
+static GO: Mutex<Option<PipeReader>> = Mutex::new(None);
+
+/// A step calls this before it reads anything of its crate. In a spare it returns when there is something to do.
+pub fn wait_for_job() {
+    let Some(mut go) = lock(&GO).take() else {
+        return;
+    };
+    crate::trial_mark("spare: ready");
+    if go.read_exact(&mut [0]).is_err() {
+        // The process that holds the library has ended, or wants no more.
+        exit_now(0);
+    }
+    crate::stacks::watch_from_beside();
+    crate::trial_mark("spare: goes");
+}
+
 static FROM_HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// How many steps had a check that went on from what the process holds.
@@ -151,7 +175,7 @@ pub fn serve(step: Step, answer: Ask, wait: Ask) -> Stepped {
     let run = move || {
         let _tells = TellsOfAFault;
         let stepped = match Sleepers::new(&waiting) {
-            Ok(sleepers) => Steps { sleepers, step, answer, wait }.serve(shape),
+            Ok(sleepers) => Steps { sleepers, step, answer, wait, last: RefCell::default() }.serve(shape),
             Err(why) => Stepped::not_run(why),
         };
         end(stepped)
@@ -233,6 +257,18 @@ struct Steps {
     step: Step,
     answer: Ask,
     wait: Ask,
+    /// The copy that sent the last answer, until it has ended.
+    last: RefCell<Option<Copied>>,
+}
+
+/// Another copy of this process.
+struct Copied {
+    number: u32,
+    from: PipeReader,
+    /// Which pages it has written, once it has answered.
+    pages: PipeReader,
+    /// For a spare.
+    go: Option<PipeWriter>,
 }
 
 enum Went {
@@ -248,12 +284,15 @@ impl Steps {
         let mut start = Start { tells_what_came: true, ..Start::default() };
         let mut shape = Some(shape);
         loop {
-            let (stepped, came) = match steps.one(start.clone()) {
+            let (stepped, came) = match steps.one(start.clone(), None) {
                 Went::Here(copy) => copy.answers_from_nothing(),
                 Went::There(stepped, came) => (stepped, came),
             };
             if !steps.answers(&stepped) {
                 return stepped;
+            }
+            if let Err(why) = steps.last_has_ended() {
+                return Stepped::not_run(why);
             }
             if let Some(came) = came
                 && let Some(shape) = shape.take()
@@ -311,29 +350,93 @@ impl Steps {
     /// Returns in a copy. Here it answers each step, and waits for the next.
     fn next_copy(&self) -> InACopy {
         let mut stepped = last();
-        while (self.wait)() {
-            match self.one(Start { from_held: true, ..Start::default() }) {
+        let start = Start { from_held: true, ..Start::default() };
+        let mut pages = Vec::new();
+        loop {
+            let spare = match crate::trial_is_set("TRIAL_NO_SPARE") {
+                true => None,
+                false => match self.copied(&start, Some(&pages)) {
+                    Ok(Side::Here(copy)) => return copy,
+                    Ok(Side::There(spare)) => Some(spare),
+                    Err(why) => end(Stepped::not_run(cannot_copy(&why))),
+                },
+            };
+            if let Err(why) = self.last_has_ended() {
+                end(Stepped::not_run(why));
+            }
+            crate::trial_mark("between two steps");
+            if !(self.wait)() {
+                // (without its word, the spare ends)
+                break;
+            }
+            match self.one(start.clone(), spare) {
                 Went::Here(copy) => return copy,
                 Went::There(it, _) => stepped = it,
             }
             if !self.answers(&stepped) {
                 break;
             }
+            if !crate::trial_is_set("TRIAL_NO_PAGES") {
+                pages = self.pages_of_the_last();
+            }
         }
         end(stepped)
     }
 
+    /// What the copy wrote that answered last. It says so after its answer, so nobody waits for that.
+    fn pages_of_the_last(&self) -> Vec<(u64, u64)> {
+        let mut last = self.last.borrow_mut();
+        let Some(Copied { number, pages, .. }) = &mut *last else {
+            return Vec::new();
+        };
+        // It is a hint, and may be missing.
+        let bytes = read_all(pages, *number, STUCK_AFTER).unwrap_or_default();
+        let numbers = Vec::from_iter(bytes.as_chunks().0.iter().map(|it| u64::from_le_bytes(*it)));
+        numbers.as_chunks().0.iter().map(|&[from, to]| (from, to)).collect()
+    }
+
+    /// The answer went out before the copy ended. If it doesn't end well, nothing more is believed here.
+    fn last_has_ended(&self) -> Result<(), String> {
+        let Some(Copied { number, .. }) = self.last.take() else {
+            return Ok(());
+        };
+        // (its pipes are closed here, so it waits for no reader)
+        match wait_for(number) {
+            true => Ok(()),
+            false => Err("the copy that gave the last answer had a fault after it; check again".to_string()),
+        }
+    }
+
     /// Runs one step, if need be once more from another start.
-    fn one(&self, mut start: Start) -> Went {
+    fn one(&self, mut start: Start, mut spare: Option<Copied>) -> Went {
         loop {
             crate::trial_mark("asked for");
-            let said = match self.copied() {
-                Err(why) => {
-                    let why = format!("it can't copy itself: {why}");
-                    return Went::There(Stepped::not_run(why), None);
+            let spare = spare.take().and_then(|it| match it.go.as_ref().map(|mut go| go.write_all(&[1])) {
+                Some(Ok(())) => Some(it),
+                // It ended while it waited.
+                _ => {
+                    wait_for(it.number);
+                    None
                 }
-                Ok(Copied::Here(to)) => return Went::Here(InACopy::begin(self.step, start, to)),
-                Ok(Copied::There(said)) => said,
+            });
+            let copied = spare.map_or_else(|| self.copied(&start, None), |it| Ok(Side::There(it)));
+            let mut copy = match copied {
+                Err(why) => return Went::There(Stepped::not_run(cannot_copy(&why)), None),
+                Ok(Side::Here(copy)) => return Went::Here(copy),
+                Ok(Side::There(it)) => it,
+            };
+            let bytes = read_all(&mut copy.from, copy.number, STUCK_AFTER);
+            crate::trial_mark("the copy's answer is here");
+            let said = bytes.ok().and_then(|it| Said::read(&it));
+            let said = match said {
+                Some(Said::Ended(..)) => {
+                    *self.last.borrow_mut() = Some(copy);
+                    said
+                }
+                said => {
+                    let ended_well = wait_for(copy.number);
+                    said.filter(|_| ended_well)
+                }
             };
             let why = match said {
                 Some(Said::Ended(stepped, was_from_held, came)) => {
@@ -355,19 +458,27 @@ impl Steps {
         }
     }
 
-    fn copied(&self) -> std::io::Result<Copied> {
-        let (mut from, to) = std::io::pipe()?;
-        let Some(copy) = self.sleepers.copy()? else {
-            drop(from);
-            return Ok(Copied::Here(to));
+    /// A spare one makes these pages its own.
+    fn copied(&self, start: &Start, spare: Option<&[(u64, u64)]>) -> std::io::Result<Side> {
+        let ((from, to), (pages, to_pages)) = (std::io::pipe()?, std::io::pipe()?);
+        let (go, to_go) = spare.map(|_| std::io::pipe()).transpose()?.unzip();
+        let Some(number) = self.sleepers.copy()? else {
+            // (as long as it had an end of its own to write to, a spare wouldn't see that nobody else has one)
+            drop((from, pages, to_go, self.last.take()));
+            *lock(&GO) = go;
+            if let Some(pages) = spare {
+                crate::trial_mark("spare: begins");
+                let given = makes_own(pages);
+                crate::trial_mark(&format!("spare: has {} KiB in {} places", given >> 10, pages.len()));
+            }
+            return Ok(Side::Here(InACopy::begin(self.step, start.clone(), to, to_pages)));
         };
-        drop(to);
-        let bytes = read_all(&mut from, copy, STUCK_AFTER);
-        crate::trial_mark("the copy's answer is here");
-        let ended_well = wait_for(copy);
-        crate::trial_mark("the copy has ended");
-        Ok(Copied::There(bytes.ok().filter(|_| ended_well).and_then(|it| Said::read(&it))))
+        Ok(Side::There(Copied { number, from, pages, go: to_go }))
     }
+}
+
+fn cannot_copy(why: &std::io::Error) -> String {
+    format!("it can't copy itself: {why}")
 }
 
 fn note(what: &str) {
@@ -378,11 +489,10 @@ fn note(what: &str) {
 /// How long a copy may use no processor time.
 const STUCK_AFTER: Duration = Duration::from_secs(30);
 
-enum Copied {
-    /// This is the copy, which is to send how its step ended.
-    Here(PipeWriter),
-    /// What the copy sent. `None`: it broke off.
-    There(Option<Said>),
+enum Side {
+    /// This is the copy, in which the step has begun.
+    Here(InACopy),
+    There(Copied),
 }
 
 /// Whether this process is a copy, which ends without tidying up.
@@ -398,11 +508,25 @@ type Question = (Project, PathBuf, usize);
 /// To the thread that has the library, with where the answer goes. Only a copy has one.
 static ASKS: Mutex<Option<Sender<(Question, Sender<Report>)>>> = Mutex::new(None);
 
+const NO_WAIT: &str = "a step in a spare copy didn't wait for its job";
+
+/// What such a step has read may be older than the job.
+fn has_not_waited() -> bool {
+    lock(&GO).is_some()
+}
+
 /// Gives the question back if this process isn't a copy.
 pub(super) fn check(question: Question) -> Result<Report, Question> {
     let Some(asks) = lock(&ASKS).clone() else {
         return Err(question);
     };
+    if has_not_waited() {
+        return Ok(Report(Err(vec![Error::without_location(NO_WAIT.to_string())])));
+    }
+    let mut question = question;
+    if let Some(it) = std::env::var_os("TRIAL_ANTT_THREADS").and_then(|it| it.to_str()?.parse().ok()) {
+        question.2 = it;
+    }
     let (answers, answer) = channel();
     let lost = "the thread that has the library ended";
     asks.send((question, answers)).map_err(|it| it.0.0)?;
@@ -425,7 +549,8 @@ struct InACopy {
 
 /// What the copy sends in the end.
 struct Outcome {
-    to: Mutex<Option<PipeWriter>>,
+    /// The second is for the pages.
+    to: Mutex<Option<(PipeWriter, PipeWriter)>>,
     was_from_held: AtomicBool,
     came: Mutex<Option<ToLoad>>,
 }
@@ -433,26 +558,37 @@ struct Outcome {
 impl Outcome {
     /// The process ends here. If something goes wrong, the other one sees no whole message.
     fn send(&self, said: Said) -> ! {
-        let Some(mut to) = lock(&self.to).take() else {
+        let Some((mut to, mut to_pages)) = lock(&self.to).take() else {
             // The other thread is about to end the process.
             stay()
         };
-        let was_sent = to.write_all(&said.into_bytes()).is_ok();
+        let is_answer = matches!(said, Said::Ended(..));
+        let was_sent = !has_not_waited() && to.write_all(&said.into_bytes()).is_ok();
         drop(to);
+        if was_sent && is_answer && !crate::trial_is_set("TRIAL_NO_PAGES") {
+            crate::trial_mark("copy: has answered");
+            let pages = own_pages();
+            let bytes = Vec::from_iter(pages.iter().flat_map(|it| [it.0, it.1]).flat_map(u64::to_le_bytes));
+            // It is only a hint.
+            _ = to_pages.write_all(&bytes);
+            crate::trial_mark("copy: has told its pages");
+        }
         exit_now(u8::from(!was_sent))
     }
 }
 
 impl InACopy {
-    fn begin(step: Step, start: Start, to: PipeWriter) -> InACopy {
+    fn begin(step: Step, start: Start, to: PipeWriter, to_pages: PipeWriter) -> InACopy {
         crate::trial_mark("copy: begins");
         ENDS_SOON.store(true, Ordering::Relaxed);
-        crate::stacks::watch_from_beside();
+        if !has_not_waited() {
+            crate::stacks::watch_from_beside();
+        }
         *lock(&LAST) = None;
         let (asks, questions) = channel();
         *lock(&ASKS) = Some(asks);
         let outcome = Arc::new(Outcome {
-            to: Mutex::new(Some(to)),
+            to: Mutex::new(Some((to, to_pages))),
             was_from_held: AtomicBool::new(false),
             came: Mutex::new(None),
         });
@@ -504,12 +640,14 @@ impl InACopy {
     /// What the step wants checked first, if what is loaded serves it.
     fn first_job(&self, shape: &Shape, stack: StackBudget) -> (Job, Run, Attempt) {
         let (question, asker) = self.next();
+        crate::trial_mark("facade: is asked");
         if !self.start.from_held || !is_a_crates(&question.0) || !shape.serves(&question.0) {
             _ = asker.send(self.answer_from_nothing(question));
             self.answers_from_nothing();
         }
         let (project, cache, threads) = question;
         let begun = Run::new(project, cache, threads, stack).and_then(|mut run| {
+            crate::trial_mark("facade: a run");
             self.start.earlier.iter().try_for_each(|it| run.goes_on(*it))?;
             let begun = run.begin()?;
             Ok((run, begun))
@@ -528,6 +666,7 @@ impl InACopy {
     }
 
     fn ends_first_job<E: ToString>(&self, mut run: Run, mut attempt: Attempt, served: Result<Served, E>) -> ! {
+        crate::trial_mark("facade: antt has checked");
         let found = match served {
             Ok(Served::OnItsOwn(why)) => self.outcome.send(Said::OnItsOwn(why)),
             Err(refused) => Err(vec![Error::without_location(refused.to_string())]),

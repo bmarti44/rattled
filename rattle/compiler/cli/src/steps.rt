@@ -419,8 +419,13 @@ pub fn open_over(
     below: &Below,
     pool: &Pool,
 ) -> Result<Session, String> {
-    let interfaces = below.interfaces.clone();
-    load_over(arguments, arguments.tests, interfaces, &below.layouts, None, pool)
+    read_sources(arguments, begin_over(arguments, below), pool)
+}
+
+/// It has read nothing of its crate.
+#[unconfined]
+pub fn begin_over(arguments: &Arguments<'_>, below: &Below) -> Session {
+    begin(arguments, arguments.tests, below.interfaces.clone(), &below.layouts, None)
 }
 
 /// For a step that leads to no verdict. Call [`check_layouts`] after asking for an output.
@@ -459,23 +464,19 @@ fn load(
         }
         _ => None,
     };
-    let session = load_over(arguments, tests, interfaces, &layouts, loaded.as_ref(), pool)?;
+    let session = begin(arguments, tests, interfaces, &layouts, loaded.as_ref());
+    let session = read_sources(arguments, session, pool)?;
     Ok((session, used, sums))
 }
 
 #[unconfined]
-fn load_over(
+fn begin(
     arguments: &Arguments<'_>,
     tests: Tests,
     interfaces: Vec<Interface>,
     layouts: &[Layouts],
     loaded: Option<&Loaded>,
-    pool: &Pool,
-) -> Result<Session, String> {
-    let [root] = arguments.inputs.as_slice() else {
-        return Err(String::from("error: expected one source file"));
-    };
-
+) -> Session {
     let mut session = Session::with_tests(
         tests,
         Mode::OneShot,
@@ -498,6 +499,18 @@ fn load_over(
     session.set_edition(arguments.edition_of(arguments.crate_name));
     session.set_variables(arguments.variables_of(arguments.crate_name));
     session.set_may_be_library(has_name(&arguments.library_crates, arguments.crate_name));
+    session
+}
+
+#[unconfined]
+pub fn read_sources(
+    arguments: &Arguments<'_>,
+    mut session: Session,
+    pool: &Pool,
+) -> Result<Session, String> {
+    let [root] = arguments.inputs.as_slice() else {
+        return Err(String::from("error: expected one source file"));
+    };
     let mut outcome = session.load(&Disk, root, pool);
     if outcome.is_ok() {
         outcome = session.load_asked(&Disk, root, pool);
