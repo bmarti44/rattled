@@ -165,6 +165,7 @@ def main(group, which):
     slow = [label for label in threaded if found[label]["seconds"] > SLOW]
     often = [label for label in threaded if label not in slow]
     print(f"== {len(often)} tests, {TIMES} times each", flush=True)
+    print("".join(f"THREADED {it}\n" for it in often), "".join(f"SLOW {it}\n" for it in slow), flush=True)
     found |= test(often, "--norun_validations", f"--runs_per_test={TIMES}")
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
