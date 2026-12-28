@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. How fast programs run if each package is compiled by itself (trial/running.py). It takes one machine for about
+# 15 minutes and builds no compiler: it installs the latest release and measures that one's programs.
 
 name: Diff
 
@@ -6,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: How often each program runs
+        default: "9"
 
 permissions:
   contents: read
@@ -17,36 +18,26 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  stages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Install the latest release with the README's command, word for word
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          awk '/^## Install/ {part = 1} part && /^```sh/ {on = 1; next} /^```/ {if (on) exit} on' README.md > "$RUNNER_TEMP/install"
+          grep -q 'gh attestation verify' "$RUNNER_TEMP/install"
+          cd "$(mktemp -d)"
+          bash -euo pipefail "$RUNNER_TEMP/install"
+          ~/.local/bin/rattle --version
 
-      - name: Compare
+      - name: Measure
         env:
           TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: python3 -I -u trial/running.py "$(realpath ~/.local/share/rattled/current)/rattle" rattle "$RUNNER_TEMP/running" "$TARGET"
