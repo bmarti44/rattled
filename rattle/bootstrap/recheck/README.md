@@ -28,7 +28,7 @@ MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER= \
   bootstrap/recheck/recheck.sh verified build/verified $(bootstrap/recheck/caches.sh compiler/cli/verified)
 ```
 
-Each step has passed. [`tools/ci/recheck`](../../../tools/ci/recheck) runs steps 2 to 5 for each release, with step 2 on another machine. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. Even so, Cargo runs outside the sandbox on two files that stage 1 writes, `antt.shims` and `rattle.imports`. So a hostile stage 1 can have the compiler's binary include any file that you can read.
+Each step has passed. Run `./bootstrap.sh` without an argument here: given a compiler, it leaves an AnTT that isn't optimized and is many times slower. [`tools/ci/recheck`](../../../tools/ci/recheck) runs steps 2 to 5 for each release, with step 2 on another machine. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. Even so, Cargo runs outside the sandbox on two files that stage 1 writes, `antt.shims` and `rattle.imports`. So a hostile stage 1 can have the compiler's binary include any file that you can read.
 
 | Step | What it gives | What it trusts, besides the list below |
 |---|---|---|

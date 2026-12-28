@@ -1,9 +1,11 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: which antt it needs.
 
 # listing.sh OUTPUT: builds compiler/cli/listing as ../../bootstrap.sh builds stage 1, with only antt.
-# Run it after that script, which builds antt and writes the generated crates.
+# Run it after that script without an argument, which builds antt and writes the generated crates. Given a compiler, it
+# leaves an antt that isn't optimized and is many times slower.
 
 set -euo pipefail
 shopt -s inherit_errexit
