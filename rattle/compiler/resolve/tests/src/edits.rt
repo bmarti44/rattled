@@ -262,6 +262,18 @@ fn a_clause_on_main_needs_the_whole_crate() {
     assert!(!app("mod m { #![dialect(Rust)] } fn main() {}").is_unconfined());
 }
 
+/// `main` has a buffer for what it prints only if it may panic.
+#[test]
+fn a_mark_on_the_crate_touches_main() {
+    let text = "#![dialect(Rust)] // crate
+        fn main() {}";
+    for mark in ["#![total]", "#![never_panics]"] {
+        let (without, with) = (app(text), app(&text.replace("// crate", mark)));
+        assert!(Changes::between(&without, &with).touches(&[id("app::main")]));
+        assert!(Changes::between(&with, &without).touches(&[id("app::main")]));
+    }
+}
+
 #[test]
 fn importing_a_named_impl_touches_no_other_item() {
     let named = "mod loud { pub impl super::Show for u8 as Loud {} }";

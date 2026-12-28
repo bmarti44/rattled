@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate's own mark that takes the buffer from `main` counts as a change.
 
 //! Which bodies an edit to the headers can affect.
 //!
@@ -45,6 +46,7 @@ impl Changes {
         changes.is_everything = !old.names().has_same_fallbacks(new.names())
             || !old.settings.is_same(&new.settings)
             || old.is_unconfined() != new.is_unconfined()
+            || old.main_may_print() != new.main_may_print()
             || old.forms.all() != new.forms.all()
             || old.contested_traits != new.contested_traits
             || may_move_glob_traits(old, new)
