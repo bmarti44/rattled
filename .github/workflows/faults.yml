@@ -1,9 +1,10 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Tries to break a published release. It kills it, fills its disk and memory, and damages its files, as tools/ci/faults.sh
-# says. Beside that it runs two programs that this release proved for 5 hours, and checks their answers (tools/ci/load.py).
-# It is started by hand, before the next release.
+# Tries to break a release, on each target. It kills it, fills its disk and memory, and damages its files, as
+# tools/ci/faults.sh says. Beside that it runs two programs that this release built for 5 hours, and checks their answers
+# (tools/ci/load.py). It is started by hand, with a published version or with the files of a draft. tools/ci/ready.py reads
+# the jobs' names, and the hash of the archive that each one took.
 
 name: Faults
 
@@ -11,13 +12,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: A published version, such as 0.1.0
+        description: Such as 0.2.0
         required: true
+      run:
+        description: The number of the run of Release that packed it, if it isn't published yet
+        default: ""
       minutes:
-        description: How long the two programs run
+        description: How long the two programs run. Fewer than 300 don't count
         default: "300"
 
 permissions:
+  actions: read # for the files of a draft, which are an artifact of the run that made it
   contents: read
 
 defaults:
@@ -28,9 +33,25 @@ env:
   VERSION: ${{ inputs.version }}
 
 jobs:
-  faults:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+  try:
+    name: ${{ matrix.what == 'load' && format('load for {0} minutes', inputs.minutes) || 'faults' }} on ${{ matrix.target.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [faults, load]
+        # `refused` is what the release's compiler says to a program with threads, if it makes no proved one there. After
+        # these words, 0.2.0 goes on with "for this target", and later ones with "by this compiler".
+        target:
+          - name: x86_64-linux
+            machine: ubuntu-24.04
+            refused: ""
+          - name: aarch64-linux
+            machine: ubuntu-24.04-arm
+            refused: starts a thread, which a verdict
+    runs-on: ${{ matrix.target.machine }}
+    timeout-minutes: ${{ matrix.what == 'load' && 350 || 90 }}
+    env:
+      TARGET: ${{ matrix.target.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,35 +60,46 @@ jobs:
       - name: Get the release
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
         run: |
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir release \
-            --pattern install.sh --pattern "rattled-$VERSION-x86_64-linux.tar.zst"
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name release --dir release
+          else
+            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir release \
+              --pattern install.sh --pattern "rattled-$VERSION-$TARGET.tar.*"
+          fi
+          cd release && shasum -a 256 "rattled-$VERSION-$TARGET".tar.*
 
       - name: Break it
+        if: matrix.what == 'faults'
         run: tools/ci/faults.sh "$VERSION" release
 
-  load:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Install it
+        if: matrix.what == 'load'
+        run: RATTLED_URL="file://$PWD/release" bash release/install.sh
 
-      - name: Install the release
+      - name: Prove the two programs, or see that it says why it can't, and build them without proofs
+        if: matrix.what == 'load'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern install.sh
-          bash install.sh
-
-      - name: Prove the two programs
+          REFUSED: ${{ matrix.target.refused }}
         run: |
           export PATH=$HOME/.local/bin:$PATH
-          rattle-run --output service rattle/tests/load/service
-          rattle-run --output words rattle/tests/load/words
+          for it in service words; do
+            if [ -z "$REFUSED" ]; then
+              rattle-run --output $it rattle/tests/load/$it
+              continue
+            fi
+            if rattle-run --output $it rattle/tests/load/$it 2>&1 | tee said; then
+              echo "error: it proves $it now, so this target's row needs no \`refused\`"
+              exit 1
+            fi
+            grep -qF -- "$REFUSED" said || { echo "error: it says something else than: $REFUSED"; exit 1; }
+            [ ! -e $it ]
+            rattle-run --unproved --output $it rattle/tests/load/$it
+          done
 
       - name: Run them
+        if: matrix.what == 'load'
         env:
           MINUTES: ${{ inputs.minutes }}
         run: tools/ci/load.py "$MINUTES" ./service ./words

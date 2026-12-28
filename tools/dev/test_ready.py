@@ -25,9 +25,11 @@ import random_tests  # noqa: E402
 import ready  # noqa: E402
 
 COMMIT, OTHER, COMPILER = "c" * 40, "d" * 40, "a" * 64
-SUMS = f"{'1' * 64}  ./antt\n{'2' * 64}  ./install.sh\n"
-COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, NIGHT = 1, 2, 3, 4, 5, 6, 7, 100
-RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, *range(NIGHT, NIGHT + ready.NIGHTS)]
+FILES = {"antt": "1" * 64, "install.sh": "2" * 64}
+FILES |= {"rattled-1.0.0-x86_64-linux.tar.zst": "3" * 64, "rattled-1.0.0-aarch64-linux.tar.zst": "4" * 64}
+SUMS = "".join(f"{digest}  ./{name}\n" for name, digest in FILES.items())
+COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, FAULTS, NIGHT = 1, 2, 3, 4, 5, 6, 7, 8, 100
+RUNS = [COMPILED, TESTS, RELEASE, PROJECTS, SPEED, ARM, MACOS, FAULTS, *range(NIGHT, NIGHT + ready.NIGHTS)]
 PASSED = {"status": "PASSED"}
 PROBLEMS = [
     {"id": "A1", "problem": "A limit", "blocks_1.0": "no", "status": "limit", "closed_by": "its reason"},
@@ -83,9 +85,12 @@ class Pretended:
         kinds = ("programs", "others", "variants")
         self.add(ARM, "arm64-linux", "itself", {f"{kind}-1-1": {f"results-{kind}-1-1.json": results} for kind in kinds})
         self.add(MACOS, "macos", "run")
-        for number in RUNS[7:]:
+        jobs = [f"{what} on {target}-linux" for target in ("x86_64", "aarch64") for what in ("faults", "load for 300 minutes")]
+        self.add(FAULTS, "faults", ",".join(jobs))
+        self.logs[FAULTS] = "".join(f"2027-01-01 {line}\n" for line in SUMS.replace("./", "").splitlines()[2:])
+        for number in RUNS[8:]:
             self.add(number, "random-tests", "sum", {f"random-{machine}": {"result.json": night()} for machine in range(4)})
-        assets = {"antt": "1" * 64, "install.sh": "2" * 64, "SHA256SUMS": hashlib.sha256(SUMS.encode()).hexdigest()}
+        assets = FILES | {"SHA256SUMS": hashlib.sha256(SUMS.encode()).hexdigest()}
         files = [{"name": name, "digest": f"sha256:{digest}"} for name, digest in assets.items()]
         self.releases = [
             {"tag_name": "v1.0.0", "target_commitish": COMMIT, "assets": files, "prerelease": False, "published_at": None},
@@ -177,12 +182,18 @@ class Ready(unittest.TestCase):
         missing, _ = self.judged(copy.deepcopy(self.good), later=True)
         self.assertEqual(missing, ready.LATER)
         # Whoever takes one away names the computation that replaces it.
-        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 2, 5: 1, 6: 1, 8: 2, 9: 2})
+        self.assertEqual({number: len(later) for number, later in ready.LATER.items()}, {2: 1, 3: 2, 4: 2, 5: 1, 6: 1, 8: 2})
         self.assertTrue(all("Phase" in one for troubles in missing.values() for one in troubles))
 
     def test_each_trouble_is_named_in_its_rows(self):
-        def change(kind, number, **values):
-            return lambda it: getattr(it, kind)[number].update(values)
+        def change(kind, number, *place, **values):
+            def changed(it):
+                it = getattr(it, kind)[number]
+                for step in place:
+                    it = it[step]
+                it.update(values)
+
+            return changed
 
         def new_finding(it, number=NIGHT):
             found = {"what": "another output", "known": "", "seed": 1, "case": 2}
@@ -221,28 +232,42 @@ class Ready(unittest.TestCase):
         def not_drafted(it):
             it.jobs[RELEASE][5]["conclusion"] = "skipped"
 
+        def released(files):
+            """Another release, with a draft that fits."""
+
+            def changed(it):
+                sums = "".join(f"{digest}  ./{name}\n" for name, digest in files.items())
+                it.artifacts[RELEASE]["sums-2"]["SHA256SUMS"] = sums
+                assets = files | {"SHA256SUMS": hashlib.sha256(sums.encode()).hexdigest()}
+                it.releases[0]["assets"] = [{"name": name, "digest": f"sha256:{digest}"} for name, digest in assets.items()]
+
+            return changed
+
+        also_for_macs = released(FILES | {"rattled-1.0.0-aarch64-macos.tar.xz": "5" * 64})
+        without_archives = released({name: digest for name, digest in FILES.items() if not name.startswith("rattled-")})
+
         def without(number):
             return {"runs": [run for run in RUNS if run != number]}
 
         nothing, tests = lambda it: None, {2, 3, 5, 9}
         for name, trouble, given, rows, words in [
             ("no complete run", nothing, without(TESTS), tests, "No runs of tests.yml"),
-            ("no release run", nothing, without(RELEASE), {4, 6}, "No runs of release.yml"),
-            ("no night", nothing, {"runs": RUNS[:7]}, {2, 7}, "No night was given"),
+            ("no release run", nothing, without(RELEASE), {4, 6, 9}, "No runs of release.yml"),
+            ("no night", nothing, {"runs": RUNS[:8]}, {2, 7}, "No night was given"),
             ("a night too few", nothing, without(NIGHT), {7}, "it takes 9,000,000"),
             ("a night twice, for one too few", nothing, {"runs": [*without(NIGHT)["runs"], NIGHT + 1]}, {7}, "it takes 9,000,000"),
             ("a run that isn't there", nothing, {"runs": [*RUNS, 999]}, {0}, "no run 999"),
-            ("two runs", lambda it: it.add(8, "tests", "all tests"), {"runs": [*RUNS, 8]}, tests, "2 runs of tests.yml"),
+            ("two runs", lambda it: it.add(9, "tests", "all tests"), {"runs": [*RUNS, 9]}, tests, "2 runs of tests.yml"),
             ("a red run", change("runs", TESTS, conclusion="failure"), {}, tests, "is red: failure"),
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
-            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {4, 6}, "another commit, dddddddddd"),
+            ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {4, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
             ("an outside run", change("runs", MACOS, event="pull_request"), {}, {5}, "isn't one of our own"),
             ("a night started again", change("runs", NIGHT, run_attempt=2), {}, {2, 7}, "was started again"),
             ("an artifact that is gone", lambda it: it.artifacts[TESTS].update({"part-2": None}), {}, tests, "`part-2` any more"),
             ("a part without results", lambda it: it.artifacts[TESTS].pop("part-2"), {}, tests, "lacks the results of a part"),
             ("a night's artifact is gone", lambda it: it.artifacts[NIGHT].update({"random-1": None}), {}, {2, 7}, "`random-1`"),
-            ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6}, "`sums-2` any more"),
+            ("no checksums", lambda it: it.artifacts[RELEASE].pop("sums-2"), {}, {4, 6, 9}, "`sums-2` any more"),
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
             ("a part of ARM64's", lambda it: it.artifacts[ARM].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
             ("a failed test", failed, {}, tests, "1 of 5 targets"),
@@ -314,6 +339,26 @@ class Ready(unittest.TestCase):
                 "don't block it: A4",
             ),
             ("no reason", nothing, {"problems": [PROBLEMS[0] | {"closed_by": ""}]}, {1}, "have no reason: A1"),
+            ("no faults", nothing, without(FAULTS), {9}, "No runs of faults.yml"),
+            ("faults that were found", change("runs", FAULTS, conclusion="failure"), {}, {9}, "(faults.yml) is red"),
+            ("a target too few", also_for_macs, {}, {9}, "on aarch64-macos: the faults, 5 hours of load, the release's own"),
+            ("a job left out", change("jobs", FAULTS, 2, conclusion="skipped"), {}, {9}, "this on aarch64-linux: the faults"),
+            (
+                "too short a load",
+                change("jobs", FAULTS, 3, name="load for 30 minutes on aarch64-linux"),
+                {},
+                {9},
+                "this on aarch64-linux: 5 hours of load",
+            ),
+            (
+                "faults in another release",
+                lambda it: it.logs.update({FAULTS: it.logs[FAULTS].replace("4" * 64, "5" * 64)}),
+                {},
+                {9},
+                "this on aarch64-linux: the release's own archive",
+            ),
+            ("faults started again", change("runs", FAULTS, run_attempt=2), {}, {9}, "was started again"),
+            ("no archive", without_archives, {}, {9}, "no archive for any target"),
             ("no exercise", nothing, {"issue": None}, {9}, "No issue was given"),
             ("not fixed", lambda it: it.issue.update(state="open"), {}, {9}, "still open"),
             (
@@ -383,6 +428,29 @@ class Ready(unittest.TestCase):
                     self.assertEqual("is not ready" in summary, status == 1)
                 self.assertEqual(green, not red)
 
+    def test_a_target_without_a_verdict_for_threads_has_to_say_so(self):
+        script = step("faults", "Prove the two programs, or see that it says why it can't, and build them without proofs")
+        for says, proves, refused, built in [
+            ("proved", True, "", ["proved", "proved"]),
+            ("a proof fails", False, "", []),
+            ("`x` starts a thread, which", False, "starts a thread", ["unproved", "unproved"]),
+            ("proved", True, "starts a thread", ["proved"]),  # nobody told the row
+            ("a proof fails", False, "starts a thread", []),
+        ]:
+            with self.subTest(says=says, refused=refused), tempfile.TemporaryDirectory() as folder:
+                bin_folder = Path(folder, ".local/bin")
+                bin_folder.mkdir(parents=True)
+                proved = f'echo "{says}" >&2; {"echo proved > $2" if proves else "exit 1"}'.replace("`", "\\`")
+                run = f'#!/bin/bash\nif [ "$1" = --unproved ]; then echo unproved > "$3"; else {proved}; fi\n'
+                (bin_folder / "rattle-run").write_text(run, encoding="utf-8")
+                (bin_folder / "rattle-run").chmod(0o755)
+                given = {"PATH": os.environ["PATH"], "HOME": folder, "REFUSED": refused}
+                command = ["bash", "-e", "-o", "pipefail", "-c", script]
+                done = subprocess.run(command, cwd=folder, env=given, capture_output=True, text=True)
+                there = [Path(folder, name) for name in ("service", "words")]
+                self.assertEqual([it.read_text(encoding="utf-8").strip() for it in there if it.exists()], built, done)
+                self.assertEqual(done.returncode == 0, len(built) == 2, done)
+
     def test_github_that_does_not_answer_is_no_result(self):
         for said, error in (("gh: Not Found (HTTP 404)", ready.Gone), ("rate limit exceeded (HTTP 403)", SystemExit)):
             done = mock.Mock(returncode=1, stderr=said.encode())
@@ -442,9 +510,12 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
 
     def test_the_evidence_has_what_github_deletes(self):
         with tempfile.TemporaryDirectory() as folder:
-            ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [TESTS])
-            kept = json.loads(Path(folder, f"evidence/{TESTS}/run.json").read_text(encoding="utf-8"))
+            ready.Report(copy.deepcopy(self.good), COMMIT, PROBLEMS, Path(folder), None, None, [TESTS, FAULTS])
+            kept, faults = (
+                json.loads(Path(folder, f"evidence/{run}/run.json").read_text(encoding="utf-8")) for run in (TESTS, FAULTS)
+            )
         self.assertEqual((kept["run"]["head_sha"], kept["jobs"]["all tests"], kept["compilers"]), (COMMIT, "success", [COMPILER]))
+        self.assertEqual(faults["archives"], {name: [digest] for name, digest in FILES.items() if name.startswith("rattled-")})
 
     def test_a_row_that_nothing_speaks_for_is_no_yes(self):
         with mock.patch.object(ready.Report, "row_8", lambda self, row: None):
@@ -463,6 +534,9 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         for file, name in (("tests.yml", ready.GATE), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
+        text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")
+        name = "format('load for {0} minutes', inputs.minutes) || 'faults' }} on ${{ matrix.target.name }}\n"
+        self.assertEqual(text.count(name), 1)
 
     def test_the_conditions_are_those_of_the_roadmap(self):
         part = (ROOT / "ROADMAP.md").read_text(encoding="utf-8").partition("## What 1.0 means\n")[2].partition("\n## ")[0]
