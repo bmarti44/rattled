@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file is opened again by its location.
 
 //! Objects whose code stays on disk until a link has chosen what it needs.
 
-use crate::disk::{self, Opened};
+use crate::disk::{self, Location, Opened};
 use crate::header::Kind;
 use base::{ItemId, ItemIndex};
 use foreign::Crossing;
@@ -166,7 +167,7 @@ fn choose(inputs: &[Input], mut choice: Choice<'_>, pool: &Pool) -> Result<Vec<K
         }
         'runs: for run in runs {
             let it = stored.get(run.file).ok_or_else(|| damaged(run.file))?;
-            let is_whole = disk::open_again(&mut files, run.file, &it.path)
+            let is_whole = disk::open_again(&mut files, run.file, Location::Path(&it.path))
                 .and_then(|file| disk::read_run(file, it.pages, run, choice.catalog()))
                 .map_err(|error| it.cannot_read(&error))?;
             if !is_whole {

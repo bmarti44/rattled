@@ -50,6 +50,7 @@ pub fn objects(
     }
     steps::check_versions(arguments, &versions)?;
 
+    let exports: Vec<&Export> = exports.iter().collect();
     let below = [bodies::read_reached(&own, &exports, pool)?];
     match objects::compile_reached(
         arguments.crate_name,
