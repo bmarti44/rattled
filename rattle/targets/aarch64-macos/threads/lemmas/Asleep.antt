@@ -36,7 +36,7 @@ from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_join.specs.Lemmas.Lending use shares-none
 from Rattle.macos_join.specs.Lemmas.Limits use word-load
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
-from Rattle.macos_thread_calls.specs.Lemmas.Asking use MayLook
+from Rattle.macos_thread_calls.specs.Lemmas.Given use MayLook
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use called-with, still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by

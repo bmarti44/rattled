@@ -26,7 +26,7 @@ from Rattle.macos_hosted.specs.Lemmas.Request use Ready
 from Rattle.macos_hosted.specs.Services use Block, answer_of
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-waking
-from Rattle.macos_thread_calls.specs.Lemmas.Asking use how_many
+from Rattle.macos_thread_calls.specs.Lemmas.Given use how_many
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Waking use WakesOthers

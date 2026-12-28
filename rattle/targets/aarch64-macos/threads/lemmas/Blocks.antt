@@ -15,7 +15,7 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
 from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi, service_of_block, report_transfer
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
-from Rattle.macos_thread_calls.specs.Lemmas.Asking use wait-wants, wake-wants
+from Rattle.macos_thread_calls.specs.Lemmas.Given use wait-wants, wake-wants
 from Rattle.macos_thread_calls.specs.Lemmas.Sleeping use looks, wakes as gets-up
 from Rattle.macos_thread_calls.specs.Lemmas.Waking use wakes-others
 from Rattle.macos_threads.specs.Beside use Onward, Reached
