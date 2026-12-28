@@ -7,7 +7,7 @@ from Arm64.Decode use Instr
 from Arm64.Richer use load_acquire
 from Arm64Threads.Order use acquires as orders
 from Rattle.arm64_theory.specs.Chip use acquires, is_ordered
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Encoding use ACQUIRES_LOADS
 use RattleFunction.Processor as Processor
 from RattleLanguage.Bytes use Range
 from native.Bool use eqb, leb
@@ -24,7 +24,7 @@ acquires-too _ never = absurd (false≢true never)
 
 pub ordered-read : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → orders i ≡ true
 ordered-read (Instr.richer (load_acquire log t _)) so = (both-are (leb log 3) (not (eqb t 31)) so).1
-ordered-read (Instr.ldapur _ t _ _) so = (both-are ORDERS_LOADS (not (eqb t 31)) so).1
+ordered-read (Instr.ldapur _ t _ _) so = (both-are ACQUIRES_LOADS (not (eqb t 31)) so).1
 ordered-read _ never = absurd (false≢true never)
 
 pub ordered-update : (i : Instr) {place : Range} → is_ordered (Processor.updates place) i ≡ true → orders i ≡ true

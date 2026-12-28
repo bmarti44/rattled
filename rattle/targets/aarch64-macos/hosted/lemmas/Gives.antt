@@ -22,7 +22,7 @@ from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
 from Rattle.macos_hosted.specs.Kernel use answer_size, call_size
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    IsSlotLoad, call_x16, crossed, last-runs, left, return_size, slot_words, split, wait-words
+    IsSlotLoad, call_x16, crossed, crosses, last-runs, left, return_size, slot_words, split, wait-words, wait_size
 from Rattle.macos_hosted.specs.Lemmas.Host use calls-error, error-came
 from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at
@@ -30,9 +30,9 @@ from Rattle.macos_hosted.specs.Lemmas.Results use
     int-as-long, long-failed, long-passed, minus_errno, unsigned-is, widened
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, agrees-anywhere, inside, then-runs, view
 from Rattle.macos_hosted.specs.Lemmas.Table use
-    FindsTable, HoldsSlot, Kept, Steady, kept-then, loads-slot, steady-here, steady-same, waits-run, words-run
+    FindsTable, HoldsSlot, Kept, Steady, kept-then, loads-slot, steady-here, steady-same, words-run
 from Rattle.macos_hosted.specs.Lemmas.Trees use
-    AsksNumber, IsNumbered, IsOnStack, Tree, forget, nothing, then-tree, tree-errno, weaken-tree
+    AsksNumber, IsNumbered, IsOnStack, Tree, WasNumbered, forget, nothing, then-tree, tree-errno, weaken-tree
 from Rattle.macos_hosted.specs.Services use value
 from Rattle.runtime.specs.Kernel use if_failed
 from Rattle.runtime.types use Int, Long
@@ -161,59 +161,105 @@ errno-kept {a = a} {b = b} kept hears =
         kept.memory c (errno-described a c above below)
           (subst (λ n. in_frame (a.registers.sp % 2 ^ 64) a.frame_room n ≡ false) there (hears.apart k (omega (above, below)))))
 
--- **The call of `__error`, with the barrier before it.** The thread gets `errno`'s address, and goes on after the call.
+-- What holds of the process where `__error` has returned.
+record NumberGiven (image : Image) (rights : Rights) (back : ℕ) (b g : Process) : Type 0 where
+  agrees : Agrees image rights g
+  is_at : g.registers.pc ≡ back
+  word : word_from g ≡ b.errno_at
+  kept : Kept b g
+
+number-given : {image : Image} {readable writable : ℕ → Bool} {back : ℕ} {b g : Process}
+    → Agrees image (plain readable writable) b
+    → AsksNumber image (plain readable nothing) b back
+    → IsNumbered b back g
+    → NumberGiven image (plain readable writable) back b g
+number-given {image} {readable} {writable} {b = b} {g = g} agrees asks it =
+    let e = it.there in
+    let same : running_with b e.registers b.bytes ≡ e = sym it.same in
+    let agrees_e : Agrees image (plain readable writable) e =
+          subst (Agrees image (plain readable writable)) same (agrees-anywhere agrees e.registers) in
+    let kept : Kept b e = record {
+          stack = ap (λ sp. sp % 2 ^ 64) it.stack;
+          memory = λ c _ _. ap (λ p. p.bytes c) it.same;
+          same = it.same ∙ ap (running_with b e.registers) (sym (ap (λ p. p.bytes) it.same));
+        } in
+    let here = error-came agrees_e (room-kept kept asks.has_room) it.returned it.changes_only in
+    let (keeps, (_, is_errno, memory), _, _) = it.returned in
+    let kept_g : Kept e g = record {
+          stack = keeps.stack;
+          memory = λ c described outside.
+              memory c (ap (λ p. is_described p c) it.changes_only ∙ described) outside
+              ∙ ap (λ number. stored 4 e.errno_at number e.bytes c) is_errno
+              ∙ stored-loaded 4 e.errno_at e.bytes c agrees_e.holds_bytes;
+          same = it.changes_only;
+        } in
+    record {
+      agrees = here.agrees;
+      is_at = keeps.returns_to ∙ omega (it.is_back, asks.is_low);
+      word = it.word ∙ ap (λ p. p.errno_at) it.same;
+      kept = kept-then kept kept_g;
+    }
+
+-- **The call of `__error`, with the barriers around it.** The thread gets `errno`'s address, and goes on behind the second.
 number-call : {image : Image} {readable writable : ℕ → Bool} {Along P : Process → Type 0} (back : ℕ) (b : Process)
+    → back % 4 ≡ 0
     → Agrees image (plain readable writable) b
     → Steady Along b
     → AsksNumber image (plain readable nothing) b back
-    → ((g : Process) → Agrees image (plain readable writable) g → g.registers.pc ≡ back → word_from g ≡ b.errno_at → Kept b g
-        → Tree image (plain readable nothing) Along P g)
+    → ((h : Process) → Agrees image (plain readable writable) h → h.registers.pc ≡ back + wait_size
+        → word_from h ≡ b.errno_at → Kept b h → Tree image (plain readable nothing) Along P h)
     → Tree image (plain readable nothing) Along P b
-number-call {image} {readable = readable} {Along = Along} back b agrees along asks rest =
+number-call {image} {readable = readable} {writable = writable} {Along = Along} back b aligned agrees along asks rest =
     let to = left call_x16 (crossed (view b)) in
     let words : Tree image (plain readable nothing) Along
-          (λ e. Agrees image (plain readable _) e × (view e ≡ to) × Kept b e) b =
+          (λ e. Agrees image (plain readable writable) e × (view e ≡ to) × Kept b e) b =
         words-run b to agrees along
           (last-runs {image = image} {readable = readable} {writable = nothing} (view b) asks.words asks.is_aligned
             (omega (asks.is_at, asks.is_low)))
           refl refl in
-    let runs : ProcRuns Along (IsNumbered b back) b = then-runs (forget words) (λ e arrived.
+    let runs : ProcRuns Along (WasNumbered b back) b = then-runs (forget words) (λ e arrived.
           let (agrees_e, is, kept) = arrived in
           let bytes : e.bytes ≡ b.bytes = ap (λ c. c.bytes) is in
           calls-error agrees_e (room-kept kept asks.has_room)
             (steady-here {Along = Along} agrees_e (steady-same {Along = Along} {a = b} {b = e} kept.same along))
             (ap (λ p. p.bound e.registers.pc) kept.same ∙ ap (λ c. b.bound c.registers.pc) is ∙ asks.is_number)
-            (λ a returned word same. ProcRuns.arrives (record {
-              there = e;
-              is_back = ap (λ c. c.registers.x 30) is ∙ omega (asks.is_at, asks.is_low);
-              stack = ap (λ c. c.registers.sp) is;
-              same = kept.same ∙ ap (running_with b e.registers) bytes;
-              returned = returned;
-              word = word;
-              changes_only = same;
-            }))) in
-    Tree.asks_number back asks runs (λ a it.
-      let e = it.there in
-      let same : running_with b e.registers b.bytes ≡ e = sym it.same in
-      let agrees_e : Agrees image (plain readable _) e =
-            subst (Agrees image (plain readable _)) same (agrees-anywhere agrees e.registers) in
-      let kept : Kept b e = record {
-            stack = ap (λ sp. sp % 2 ^ 64) it.stack;
-            memory = λ c _ _. ap (λ p. p.bytes c) it.same;
-            same = it.same ∙ ap (running_with b e.registers) (sym (ap (λ p. p.bytes) it.same));
+            (λ g returned word same.
+              let numbered : IsNumbered b back g = record {
+                    there = e;
+                    is_back = ap (λ c. c.registers.x 30) is ∙ omega (asks.is_at, asks.is_low);
+                    stack = ap (λ c. c.registers.sp) is;
+                    same = kept.same ∙ ap (running_with b e.registers) bytes;
+                    returned = returned;
+                    word = word;
+                    changes_only = same;
+                  } in
+              let given = number-given agrees asks numbered in
+              forget (weaken-tree
+                (λ h (arrived : Agrees image (plain readable writable) h × (view h ≡ crossed (view g)) × Kept g h). record {
+                  copy = g;
+                  is_numbered = numbered;
+                  is = arrived.1.0;
+                  same = arrived.1.1.same;
+                })
+                (words-run g (crossed (view g)) given.agrees
+                  (steady-same {Along = Along} {a = b} {b = g} given.kept.same along)
+                  (crosses {image = image} {readable = readable} {writable = nothing} back (view g) asks.waits given.is_at
+                    aligned)
+                  refl refl)))) in
+    Tree.asks_number back asks runs (λ h it.
+      let g = it.copy in
+      let given = number-given agrees asks it.is_numbered in
+      let bytes : h.bytes ≡ g.bytes = ap (λ c. c.bytes) it.is in
+      let same : h ≡ running_with g h.registers g.bytes = it.same ∙ ap (running_with g h.registers) bytes in
+      let kept_h : Kept g h = record {
+            stack = ap (λ c. c.registers.sp % 2 ^ 64) it.is;
+            memory = λ c _ _. ap (λ (f : Bytes). f c) bytes;
+            same = it.same;
           } in
-      let here = error-came agrees_e (room-kept kept asks.has_room) it.returned it.changes_only in
-      let (keeps, (_, is_errno, memory), _, _) = it.returned in
-      let kept_a : Kept e a = record {
-            stack = keeps.stack;
-            memory = λ c described outside.
-                memory c (ap (λ p. is_described p c) it.changes_only ∙ described) outside
-                ∙ ap (λ number. stored 4 e.errno_at number e.bytes c) is_errno
-                ∙ stored-loaded 4 e.errno_at e.bytes c agrees_e.holds_bytes;
-            same = it.changes_only;
-          } in
-      rest a here.agrees (keeps.returns_to ∙ omega (it.is_back, asks.is_low)) (it.word ∙ ap (λ p. p.errno_at) it.same)
-        (kept-then kept kept_a))
+      rest h (subst (Agrees image (plain readable writable)) (sym same) (agrees-anywhere given.agrees h.registers))
+        (ap (λ c. c.registers.pc) it.is ∙ omega (given.is_at, asks.is_low))
+        (ap (λ c. value c.registers 0) it.is ∙ given.word)
+        (kept-then given.kept kept_h))
 
 -- ## `LDRSW X0, [X0]` and `NEG X0, X0`
 
@@ -403,21 +449,14 @@ error-runs {image} {readable} {writable} {Along} table function at c agrees alon
               has_room = hears_b.room;
               on_stack = hears_b.on_stack;
             } in
-        number-call back b agrees_b along_b asks (λ g agrees_g pc_g word kept_g.
-          let along_g : Steady Along g = steady-same {Along = Along} {a = b} {b = g} kept_g.same along_b in
-          then-tree
-            (waits-run back g agrees_g along_g waits pc_g (omega aligned) (omega low))
-            (λ h waited.
-            let (agrees_h, over) = waited in
-            let kept_h = over.kept in
-            let errno_h : h.errno_at ≡ b.errno_at = ap (λ p. p.errno_at) kept_h.same ∙ ap (λ p. p.errno_at) kept_g.same in
-            let all = kept-then (kept-then kept_b kept_g) kept_h in
-            weaken-tree (λ d finished.
-                let (agrees_d, pc_d, kept_d, x0) = finished in
-                (agrees_d, omega pc_d, kept-then all kept_d, x0 ∙ ap minus_errno (errno-kept all hears)))
-              (errno-words (at + 28 + call_size) h agrees_h (steady-same {Along = Along} {a = g} {b = h} kept_h.same along_g)
-                words.reads (omega over.is_at) (omega aligned) (omega low)
-                (ap (λ x. x 0 % 2 ^ 64) over.x ∙ word ∙ sym errno_h)))))
+        number-call back b (omega aligned) agrees_b along_b asks (λ h agrees_h pc_h word kept_h.
+          let errno_h : h.errno_at ≡ b.errno_at = ap (λ p. p.errno_at) kept_h.same in
+          let all = kept-then kept_b kept_h in
+          weaken-tree (λ d finished.
+              let (agrees_d, pc_d, kept_d, x0) = finished in
+              (agrees_d, omega pc_d, kept-then all kept_d, x0 ∙ ap minus_errno (errno-kept all hears)))
+            (errno-words (at + 28 + call_size) h agrees_h (steady-same {Along = Along} {a = b} {b = h} kept_h.same along_b)
+              words.reads (omega pc_h) (omega aligned) (omega low) (word ∙ sym errno_h))))
 
 pub long-answer : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table function at : ℕ)
     (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)

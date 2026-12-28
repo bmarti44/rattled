@@ -24,13 +24,12 @@ from Rattle.macos_hosted.specs.Lemmas.Request use Arrived, Ready, given, moved
 from Rattle.macos_hosted.specs.Lemmas.Steps use agrees-anywhere
 use Rattle.macos_hosted.specs.Lemmas.Steps as Steps
 from Rattle.macos_hosted.specs.Lemmas.Table use after-call
-from Rattle.macos_hosted.specs.Lemmas.Trees use nothing
 from Rattle.macos_hosted.specs.Services use Block, rsi, slot_of
 from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, arrives-anew
 from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, reaches-function, then-path
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use IsBusy, lends-none
-from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path
 from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use range
@@ -167,7 +166,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
 -- ## From the function's return
 
 -- `a` is the process as one thread's function would leave it, and the thread stands beside it.
-pub block-ends : {image : Image} {at : Placement} {before_reads before_writes readable writable : ℕ → Bool}
+pub block-ends : {image : Image} {at : Placement} {before_reads before_writes readable writable room : ℕ → Bool}
     {gone : ℕ → Bool} {expected : Bytes} (it : Block) (comes : comes_back it ≡ true) {own : Own} (p c a : One.Process)
     {r : Process} {id : ThreadId}
     → ORDERS_LOADS ≡ true
@@ -181,7 +180,7 @@ pub block-ends : {image : Image} {at : Placement} {before_reads before_writes re
         → expected c ≡ (after_save (Steps.view p)).bytes c)
     → Follows readable a r id
     → doing_of r id ≡ Doing.running
-    → Path image readable nothing id (Ends readable id (Resumed image readable writable it p a expected)) r
+    → Path image readable room id (λ r. Ends readable id (Resumed image readable writable it p a expected) r × IsSettled r id) r
 block-ends it comes p c a ordered has_code reads_image stands reads writes arrived came frame saved follows running =
     goes-behind ordered
       (finishes {Along = λ _. Unit} it comes p c a has_code reads_image stands reads writes arrived came frame saved

@@ -15,15 +15,16 @@ from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
 from Rattle.macos_hosted.specs.Lemmas.Calling use call_x16, is_full_barrier_word, split, wait_size, wait_words
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, agrees-anywhere
 from Rattle.macos_hosted.specs.Lemmas.Table use BeforeCall, Behind
-from Rattle.macos_hosted.specs.Lemmas.Trees use Tree, after_word, nothing
+from Rattle.macos_hosted.specs.Lemmas.Trees use Tree, after_word, no-more, reads-only
 from Rattle.macos_hosted.specs.Services use value
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use
     IsBefore, at-barrier, at-branch, at_function, quiet-word
-from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, at-each-turn, follows-still, still-doing, walks
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use
+    Ends, IsSettled, at-each-turn, barrier-settles, follows-still, still-doing, walks
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsSafe, Path, Went
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleMemory.Memory use ThreadId
-from std.Bool use Bool, cond, false≢true, true
+from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
@@ -66,7 +67,8 @@ pub reaches-function : {image : Image} {readable writable stores : ℕ → Bool}
     → Path image readable stores id (IsAtCallee image readable writable function back there p callee id) q
 reaches-function {image} {readable} {writable} {stores} {function = function} {back} {there} {p} {callee = callee} {id = id}
     ordered bound waits tree follows running =
-    then-path (walks ordered tree follows running) λ r ends.
+    then-path (walks false ordered no-more (λ never. absurd (false≢true never)) tree follows running tt) λ r reached.
+      let ends = reached.0 in
       let b : One.Process = ends.copy in
       let before = ends.there.1 in
       let is_before : IsBefore image b callee back = record {
@@ -102,14 +104,15 @@ reaches-function {image} {readable} {writable} {stores} {function = function} {b
 
 -- ## And back from it
 
--- **From where the function has returned.** What it stored lands at the barrier, and the words behind that store nothing.
-pub goes-behind : {image : Image} {readable writable : ℕ → Bool} {Along Then : One.Process → Type 0} {a : One.Process}
+-- **From where the function has returned.** What it stored lands at the barrier, and the words behind that store nothing. So all
+-- is settled where the piece ends.
+pub goes-behind : {image : Image} {readable writable room : ℕ → Bool} {Along Then : One.Process → Type 0} {a : One.Process}
     {q : Process} {id : ThreadId}
     → ORDERS_LOADS ≡ true
     → Behind image readable writable Along Then a
     → Follows readable a q id
     → doing_of q id ≡ Doing.running
-    → Path image readable nothing id (Ends readable id Then) q
+    → Path image readable room id (λ r. Ends readable id Then r × IsSettled r id) q
 goes-behind {image} {readable} {writable} {a = a} ordered it follows running = at-each-turn λ now stays alone.
     let size : wait_size ≡ 4 = ap (λ orders. cond orders 4 0) ordered in
     let barrier : HasWords image it.back [ after_all ] =
@@ -123,10 +126,10 @@ goes-behind {image} {readable} {writable} {a = a} ordered it follows running = a
       let passed = leads r step in
       let e : One.Process = after_word a Instr.dmb_ish in
       (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
-       walks ordered
+       walks true ordered reads-only (λ _ _. refl)
          (it.goes_on e (agrees-anywhere it.agrees e.registers) (record {
            is_at = omega (it.is_at, it.is_low, size);
            x = refl;
            kept = record { stack = refl; memory = λ _ _ _. refl; same = refl };
          }))
-         passed.follows passed.is_running))
+         passed.follows passed.is_running (barrier-settles passed)))

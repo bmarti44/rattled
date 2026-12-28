@@ -7,7 +7,8 @@
 
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, Bytes, access_of, execute
-from Arm64Threads.Order use is_barrier, with_byte
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, is_barrier, with_byte
 from Arm64Threads.Process use Mover
 from Arm64Threads.Proofs.Stores use is-inside
 use MacosProcess.Process as One
@@ -17,14 +18,15 @@ from MacosThreads.Process use
     with_doing
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess
-from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, has_bytes, reaches
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS
-from Rattle.macos_hosted.specs.Lemmas.Calling use call_x16
-from Rattle.macos_hosted.specs.Lemmas.Steps use errno-writes-nothing
-from Rattle.macos_hosted.specs.Lemmas.Trees use AsksNumber, IsNumbered, Moves, Tree, after_word
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.macos_hosted.specs.Lemmas.Calling use call_x16, is_full_barrier_word, last_size, left, split
+from Rattle.macos_hosted.specs.Lemmas.Steps use errno-writes-nothing, view
+from Rattle.macos_hosted.specs.Lemmas.Trees use AllowsMore, AsksNumber, IsNumbered, Moves, Tree, WasNumbered, after_word
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use
-    IsBefore, asks-there, at-barrier, at-branch, at_function, can-enter, enters, past_barrier
+    IsBefore, Passed, asks-there, at-barrier, at-branch, at_function, can-enter, enters, past_barrier, quiet-word
 from Rattle.macos_thread_calls.specs.Lemmas.Following use updates-nothing, word-goes
 from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, lends-none
@@ -32,15 +34,15 @@ from Rattle.macos_thread_calls.specs.Lemmas.Numbering use numbers
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating, its-own
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsLeftAlone, IsSafe, IsShown, Path, Stays, Went
 from RattleFunction.Processor use Image, plain
-from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, Patch, no_patch, patched, seen_by
 from native.Bool use eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true
-from std.List use []
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use Option, none, none-ne-some, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## While the others run
@@ -74,6 +76,107 @@ follows-still {readable} {p} {q} {now} {id} stays follows = record {
 pub still-doing : {readable : ℕ → Bool} {q now : Process} {id : ThreadId} {doing : Doing}
     → Stays readable id q now → doing_of q id ≡ doing → doing_of now id ≡ doing
 still-doing stays is = ap (λ (it : Thread). it.doing) stays.thread ∙ is
+
+-- ## Nothing is left of what it did
+
+-- None of its stores waits, and no function has anything left to read for it. That is so behind a full barrier, and stays so as
+-- long as the thread's words store nothing.
+pub record IsSettled (q : Process) (id : ThreadId) : Type 0 where
+  pub landed : stores_waiting q id ≡ []
+  pub quiet : (q.threads id).kernel_read ≡ []
+
+-- For the words behind a function this is kept, and those before it needn't.
+abbrev pub Settled : (settles : Bool) → Process → ThreadId → Type 0
+Settled true q id = IsSettled q id
+Settled false _ _ = Unit
+
+still-settled : (settles : Bool) {readable : ℕ → Bool} {q now : Process} {id : ThreadId}
+    → Stays readable id q now → Settled settles q id → Settled settles now id
+still-settled true stays settled = record {
+  landed = stays.landed settled.landed;
+  quiet = ap (λ (it : Thread). it.kernel_read) stays.thread ∙ settled.quiet;
+}
+still-settled false _ _ = tt
+
+abbrev is_storing : Option Access → Bool
+is_storing (some (Access.writes _ _)) = true
+is_storing (some (Access.updates _ _)) = true
+is_storing _ = false
+
+-- An access has one byte at least, so one that may store nowhere is no store.
+stores-nothing : {readable writable : ℕ → Bool} (i : Instr) (s : Registers) → ((a : ℕ) → writable a ≡ false)
+    → MayAccess (plain readable writable) i s (access_of i s) → is_storing (access_of i s) ≡ false
+stores-nothing {readable} {writable} i s nowhere may = by_access (access_of i s) (access-has_bytes i s) may
+  where
+    by_access : (made : Option Access) → has_bytes made → MayAccess (plain readable writable) i s made → is_storing made ≡ false
+    by_access none _ _ = refl
+    by_access (some (Access.reads _ _)) _ _ = refl
+    by_access (some (Access.writes start size)) one may =
+        absurd (false≢true (sym (nowhere start) ∙ may.0.each start (omega only tt) (omega only one)))
+    by_access (some (Access.updates _ _)) _ may = absurd may.0
+
+number-stores-nothing : (p : One.Process) (made : Option Access) → One.reads_errno p made ≡ true → is_storing made ≡ false
+number-stores-nothing _ none _ = refl
+number-stores-nothing _ (some (Access.reads _ _)) _ = refl
+number-stores-nothing _ (some (Access.writes _ _)) never = absurd (false≢true never)
+number-stores-nothing _ (some (Access.updates _ _)) never = absurd (false≢true never)
+
+still-nothing : (barrier : Bool) {parts : List Range} → parts ≡ [] → cond barrier [] parts ≡ []
+still-nothing true _ = refl
+still-nothing false is = is
+
+-- What was read for its calls, behind an instruction.
+its-reads : (q : Process) (id : ThreadId) (i : Instr) (bytes : Bytes) (memory : Buffered)
+    → ((after_instruction q id i bytes memory).threads id).kernel_read ≡ cond (is_barrier i) [] (q.threads id).kernel_read
+its-reads q id i bytes memory =
+    ap (λ (it : Thread). it.kernel_read) (its-own q.threads id (record (q.threads id) {
+      registers = (execute i (record { registers = registers_of q id; bytes = bytes })).registers;
+      doing = Doing.running;
+      kernel_read = cond (is_barrier i) [] (q.threads id).kernel_read;
+    }))
+
+quiet-after : (q : Process) (id : ThreadId) (i : Instr) (bytes : Bytes) (memory : Buffered) → (q.threads id).kernel_read ≡ []
+    → ((after_instruction q id i bytes memory).threads id).kernel_read ≡ []
+quiet-after q id i bytes memory quiet = its-reads q id i bytes memory ∙ still-nothing (is_barrier i) quiet
+
+-- An instruction that stores nothing leaves it so.
+does-settle : {q : Process} {id : ThreadId} {i : Instr} {r : Process}
+    → is_storing (access_of i (registers_of q id)) ≡ false → Does q id i r → IsSettled q id → IsSettled r id
+does-settle {q} {id} {i} no_store (Does.whole {memory = memory} _ _ acts) settled = record {
+  landed = by_acts no_store acts;
+  quiet = quiet-after q id i (seen_by q.memory id) memory settled.quiet;
+}
+  where
+    by_acts : {after : Buffered} → is_storing (access_of i (registers_of q id)) ≡ false
+        → Acts i (registers_of q id) q.memory id after → after.buffers id ≡ []
+    by_acts _ (Acts.computes _ _) = settled.landed
+    by_acts _ (Acts.loads _ _ _ _) = settled.landed
+    by_acts isn't (Acts.stores _ _ made _) = absurd (false≢true (sym isn't ∙ ap is_storing made))
+    by_acts isn't (Acts.stores_bytes _ _ _ made _ _) = absurd (false≢true (sym isn't ∙ ap is_storing made))
+    by_acts isn't (Acts.updates _ _ made _) = absurd (false≢true (sym isn't ∙ ap is_storing made))
+does-settle {q} {id} _ (Does.one_byte _ _ address got _ _ _ _ _) settled = record {
+  landed = settled.landed;
+  quiet = ap (λ (it : Thread). it.kernel_read)
+        (its-own q.threads id (record (q.threads id) { doing = Doing.loading (with_byte q.memory id got address) }))
+      ∙ settled.quiet;
+}
+does-settle {q} {id} {i} _ (Does.all_bytes _ _ got _ _ _) settled = record {
+  landed = settled.landed;
+  quiet = quiet-after q id i (patched got (seen_by q.memory id)) q.memory settled.quiet;
+}
+
+-- **Behind a full barrier all is settled.**
+pub barrier-settles : {readable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} {r : Process}
+    → Passed readable p q id Instr.dmb_ish r → IsSettled r id
+barrier-settles {q = q} {id = id} passed = record {
+  landed = ap (λ (memory : Buffered). memory.buffers id) passed.same_memory ∙ passed.landed refl;
+  quiet = by_does passed.does;
+}
+  where
+    by_does : {r : Process} → Does q id Instr.dmb_ish r → (r.threads id).kernel_read ≡ []
+    by_does (Does.whole {memory = memory} _ _ _) = its-reads q id Instr.dmb_ish (seen_by q.memory id) memory
+    by_does (Does.one_byte _ _ _ _ _ never _ _ _) = absurd (none-ne-some _ never)
+    by_does (Does.all_bytes _ _ _ _ never _) = absurd (none-ne-some _ never)
 
 -- ## A load gets nearer to its end
 
@@ -157,35 +260,48 @@ safe-stores {readable = readable} {writable = writable} {p = p} {i = i} (IsSafe.
 safe-stores {p = p} {i = i} (IsSafe.by_number reading _) a at =
     absurd (false≢true (sym (errno-writes-nothing p (access_of i p.registers) a reading) ∙ at))
 
-mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then : Process → Type 0}
+mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then : Process → Type 0} (settles : Bool)
     (ordered : ORDERS_LOADS ≡ true) where
   abbrev Way : Process → Type 0
   Way = Path image readable writable id Then
 
   mod _ {p : One.Process} {i : Instr} (next : IsNext image p.registers i) (safe : IsSafe image readable writable p i)
-      (rest : (r : Process) → Follows readable (after_word p i) r id → doing_of r id ≡ Doing.running → Way r) where
+      (no_store : settles ≡ true → is_storing (access_of i p.registers) ≡ false)
+      (rest : (r : Process) → Follows readable (after_word p i) r id → doing_of r id ≡ Doing.running → Settled settles r id
+        → Way r) where
+    goes-settled : {q r : Process} → Follows readable p q id → Does q id i r → Settled settles q id → Settled settles r id
+    goes-settled {q} {r} follows does settled = by_kind settles no_store settled
+      where
+        by_kind : (settles : Bool) → (settles ≡ true → is_storing (access_of i p.registers) ≡ false) → Settled settles q id
+            → Settled settles r id
+        by_kind true none settled = does-settle (ap (λ s. is_storing (access_of i s)) follows.registers ∙ none refl) does settled
+        by_kind false _ _ = tt
+
     -- One step of it, if the way is known from each load that lacks fewer bytes.
     word-step : {q : Process} {doing : Doing}
         → Follows readable p q id
         → doing_of q id ≡ doing
         → IsAt p i doing
+        → Settled settles q id
         → ((r : Process) (got : Patch) → Follows readable p r id → doing_of r id ≡ Doing.loading got
             → IsAt p i (Doing.loading got)
+            → Settled settles r id
             → ((start size : ℕ) → access_of i p.registers ≡ some (Access.reads start size)
                 → suc (missing size start got) ≤ missing size start (got_in doing))
             → Way r)
         → Way q
-    word-step {q} {doing} follows is at again = at-each-turn λ now stays alone.
+    word-step {q} {doing} follows is at settled again = at-each-turn λ now stays alone.
         let here : Follows readable p now id = follows-still stays follows in
         let doing_now : doing_of now id ≡ doing = still-doing stays is in
         let (can, leads) = word-goes ordered alone here next safe doing_now at in
         (can, λ r step.
           let (does, leaves) = leads r step in
+          let settled_r : Settled settles r id = goes-settled here does (still-settled settles stays settled) in
           (Went.by_word i does (ap (λ s. is_updating (access_of i s)) here.registers ∙ updates-nothing safe) (λ a reached.
              safe-stores safe a (ap (λ s. reaches (access_of i s) a) (sym here.registers) ∙ reached)),
            elim leaves [
-             | inl (after, running) ↦ rest r after running
-             | inr (got, loading, at_r, after) ↦ again r got after loading at_r (λ start size made.
+             | inl (after, running) ↦ rest r after running settled_r
+             | inr (got, loading, at_r, after) ↦ again r got after loading at_r settled_r (λ start size made.
                  subst (λ doing. suc (missing size start got) ≤ missing size start (got_in doing)) doing_now
                    (does-fewer {q = now} (ap (access_of i) here.registers ∙ made) loading does))
            ]))
@@ -194,20 +310,22 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
         → Follows readable p q id
         → doing_of q id ≡ Doing.loading got
         → IsAt p i (Doing.loading got)
+        → Settled settles q id
         → ((start size : ℕ) → access_of i p.registers ≡ some (Access.reads start size) → missing size start got ≤ count)
         → Way q
-    load-path zero got follows is at few =
-        word-step follows is at λ _ _ _ _ at_r less.
+    load-path zero got follows is at settled few =
+        word-step follows is at settled λ _ _ _ _ at_r _ less.
           let (start, size, made) = its-access at_r refl in absurd (omega only (less start size made, few start size made))
-    load-path (suc count) got follows is at few =
-        word-step follows is at λ r new after loading at_r less.
-          load-path count new after loading at_r (λ start size made. omega only (less start size made, few start size made))
+    load-path (suc count) got follows is at settled few =
+        word-step follows is at settled λ r new after loading at_r settled_r less.
+          load-path count new after loading at_r settled_r
+            (λ start size made. omega only (less start size made, few start size made))
 
-    pub word-path : {q : Process} → Follows readable p q id → doing_of q id ≡ Doing.running → Way q
-    word-path follows running =
-        word-step follows running IsAt.begins λ r got after loading at_r _.
+    pub word-path : {q : Process} → Follows readable p q id → doing_of q id ≡ Doing.running → Settled settles q id → Way q
+    word-path follows running settled =
+        word-step follows running IsAt.begins settled λ r got after loading at_r settled_r _.
           let (start, size, made) = its-access at_r refl in
-          load-path (missing size start got) got after loading at_r (λ first count reads.
+          load-path (missing size start got) got after loading at_r settled_r (λ first count reads.
             omega only (ap (λ made. missing (size_of made) (start_of made) got) (sym reads ∙ made)))
 
 -- ## The call of `__error`
@@ -228,11 +346,11 @@ follows-into {q = q} {id = id} doing follows =
       may_write = follows.may_write;
     }
 
-mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then : Process → Type 0}
+mod _ {image : Image} {readable given writable : ℕ → Bool} {id : ThreadId} {Then : Process → Type 0}
     (ordered : ORDERS_LOADS ≡ true) {p : One.Process} {back : ℕ}
-    (asks : AsksNumber image (plain readable writable) p back)
-    (rest : (copy : One.Process) → IsNumbered p back copy → (r : Process) → Follows readable copy r id
-      → doing_of r id ≡ Doing.running → Path image readable writable id Then r) where
+    (asks : AsksNumber image (plain readable given) p back)
+    (rest : (copy : One.Process) → WasNumbered p back copy → (r : Process) → Follows readable copy r id
+      → doing_of r id ≡ Doing.running → IsSettled r id → Path image readable writable id Then r) where
   before : IsBefore image p (Callee.own Own.error_address) back
   before = record {
     is_at = asks.is_at;
@@ -242,6 +360,31 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
     waits = asks.waits;
     is_bound = asks.is_number;
   }
+
+  -- What it stored in its frame and in `errno` lands at the barrier behind it.
+  back-path : {q : Process} {copy : One.Process} → IsNumbered p back copy → Follows readable copy q id
+      → doing_of q id ≡ Doing.running → Path image readable writable id Then q
+  back-path {copy = copy} numbered follows running = at-each-turn λ now stays alone.
+      let barrier : HasWords image back [ after_all ] =
+            subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered) asks.waits in
+      let at_back : copy.registers.pc ≡ back = numbered.returned.0.returns_to ∙ omega (numbered.is_back, asks.is_low) in
+      let size : last_size ≡ 8 = ap (λ orders. cond orders 8 4) ordered in
+      let (can, leads) =
+            quiet-word ordered alone (follows-still stays follows)
+              (is_next {registers = copy.registers} (word_at at_back (split barrier).0)
+                (omega (at_back, asks.is_at, asks.is_aligned, size)) is_full_barrier_word refl)
+              (IsSafe.by_rights tt tt) refl (still-doing stays running) in
+      (can, λ r step.
+        let passed = leads r step in
+        (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
+         rest (after_word copy Instr.dmb_ish)
+           (record {
+             copy = copy;
+             is_numbered = numbered;
+             is = ap (λ orders. cond orders (left Instr.dmb_ish (view copy)) (view copy)) (sym ordered);
+             same = refl;
+           })
+           r passed.follows passed.is_running (barrier-settles passed)))
 
   -- Below SP, as the thread's copy has it.
   abbrev HasFrame : Type 0
@@ -265,7 +408,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
         let here = leads r step in
         (Went.returns here.copy.registers here.writes serving_now
            (λ a is. framed a (ap (λ part. in_range part a) (sym same) ∙ is)) here.is_after here.is_written,
-         rest here.copy here.is_numbered r here.follows here.is_running))
+         back-path here.is_numbered here.follows here.is_running))
 
   enter-path : {q : Process} → Follows readable (at_function p) q id → doing_of q id ≡ Doing.running
       → stores_waiting q id ≡ [] → Path image readable writable id Then q
@@ -317,22 +460,39 @@ pub record Ends (readable : ℕ → Bool) (id : ThreadId) (Then : One.Process �
   pub follows : Follows readable copy q id
   pub is_running : doing_of q id ≡ Doing.running
 
--- **A tree of a piece is a path through it, for any thread that starts beside the tree's process.**
-pub walks : {image : Image} {readable writable : ℕ → Bool} {Along Then : One.Process → Type 0} {p : One.Process} {q : Process}
-    {id : ThreadId}
+-- **A tree of a piece is a path through it, for any thread that starts beside the tree's process.** `given` is where the tree's
+-- words may store. For words that store nowhere, all stays settled.
+pub walks : {image : Image} {readable given writable : ℕ → Bool} {Along Then : One.Process → Type 0} {p : One.Process}
+    {q : Process} {id : ThreadId} (settles : Bool)
     → ORDERS_LOADS ≡ true
-    → Tree image (plain readable writable) Along Then p
+    → AllowsMore (plain readable given) (plain readable writable)
+    → (settles ≡ true → (a : ℕ) → given a ≡ false)
+    → Tree image (plain readable given) Along Then p
     → Follows readable p q id
     → doing_of q id ≡ Doing.running
-    → Path image readable writable id (Ends readable id Then) q
-walks _ (Tree.arrives {p} here) follows running =
-    Path.arrives (record { copy = p; there = here; follows = follows; is_running = running })
-walks _ (Tree.killed dead) follows _ = absurd (false≢true (sym follows.is_alive ∙ dead))
-walks ordered (Tree.advances {p} _ (Moves.by_instruction i next own kept step) _ after) follows running =
-    word-path ordered next (IsSafe.by_rights own kept)
-      (λ r there runs. walks ordered (after (after_word p i) step) there runs) follows running
-walks ordered (Tree.advances {p} _ (Moves.reads_number i next reading aligned step) _ after) follows running =
-    word-path ordered next (IsSafe.by_number reading aligned)
-      (λ r there runs. walks ordered (after (after_word p i) step) there runs) follows running
-walks ordered (Tree.asks_number back asks _ after) follows running =
-    number-path ordered asks (λ copy is r there runs. walks ordered (after copy is) there runs) follows running
+    → Settled settles q id
+    → Path image readable writable id (λ r. Ends readable id Then r × Settled settles r id) q
+walks _ _ _ _ (Tree.arrives {p} here) follows running settled =
+    Path.arrives (record { copy = p; there = here; follows = follows; is_running = running }, settled)
+walks _ _ _ _ (Tree.killed dead) follows _ _ = absurd (false≢true (sym follows.is_alive ∙ dead))
+walks settles ordered allows nowhere (Tree.advances {p} _ (Moves.by_instruction i next own kept step) _ after) follows running
+    settled =
+    word-path settles ordered next (IsSafe.by_rights (allows.accesses i p.registers _ own) kept)
+      (λ yes. stores-nothing i p.registers (nowhere yes) own)
+      (λ r there runs settled_r. walks settles ordered allows nowhere (after (after_word p i) step) there runs settled_r)
+      follows running settled
+walks settles ordered allows nowhere (Tree.advances {p} _ (Moves.reads_number i next reading aligned step) _ after) follows
+    running settled =
+    word-path settles ordered next (IsSafe.by_number reading aligned)
+      (λ _. number-stores-nothing p (access_of i p.registers) reading)
+      (λ r there runs settled_r. walks settles ordered allows nowhere (after (after_word p i) step) there runs settled_r)
+      follows running settled
+walks settles ordered allows nowhere (Tree.asks_number back asks _ after) follows running _ =
+    number-path ordered asks
+      (λ copy is r there runs settled. walks settles ordered allows nowhere (after copy is) there runs
+        (settled-either settles settled))
+      follows running
+  where
+    settled-either : (settles : Bool) {r : Process} {id : ThreadId} → IsSettled r id → Settled settles r id
+    settled-either true settled = settled
+    settled-either false _ = tt

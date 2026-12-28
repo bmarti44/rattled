@@ -11,8 +11,8 @@ rattle_logic(
     base = "//compiler:backend_logic",
     libraries = {
         "//logic/macos/calls": "RattleMacos",
-        "//targets/cpu/arm64/threads": "Arm64Threads",
         "//targets/os/macos/process": "MacosProcess",
+        "//targets/cpu/arm64/threads": "Arm64Threads",
         "//targets/os/macos/threads": "MacosThreads",  # after the libraries that it imports
     },
 )
