@@ -280,9 +280,10 @@ jobs:
 
   # Proves, for ARM64 Linux and for macOS, the small compiler that writes for it, what else holds only there, and the
   # shared crates that rest on its files. A recheck makes its executables for these systems with these compilers. Most of
-  # the crates are below both, so one machine for each system proves them once.
+  # the crates are below both, so one machine for each system proves them once. The compilers with ordered loads get two
+  # more, which prove much of that again, but nothing has to wait for them.
   arm64:
-    name: arm64 (${{ matrix.target }}) # or it would have all the targets in it
+    name: arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads) # or it would have all the targets in it
     if: ${{ !inputs.targets }}
     needs: compiler
     strategy:
@@ -290,6 +291,7 @@ jobs:
       matrix:
         include:
           - target: aarch64-linux
+            loads: plain
             targets: >-
               //targets/aarch64-linux/verified/...
               //targets/cpu/arm64/... //targets/aarch64-linux:proofs //targets/aarch64-linux/answers/...
@@ -299,6 +301,7 @@ jobs:
               //targets/os/linux/process/... //targets/os/linux/loads/... //targets/aarch64-linux/thread_calls/...
               //targets/os/linux/loaded/... //targets/os/linux/threads/... //targets/os/macos/threads/...
           - target: aarch64-macos
+            loads: plain
             targets: >-
               //targets/aarch64-macos/verified/...
               //targets/aarch64-macos:proofs //targets/os/macos/macho/reads/... //targets/aarch64-macos/hosted/...
@@ -306,6 +309,13 @@ jobs:
               //targets/aarch64-macos/program/...
               //targets/cpu/arm64/linking:arm64_linking_test //targets/cpu/arm64/loading:arm64_loading_test
               //targets/cpu/arm64/witness:arm64_witness_test
+          # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
+          - target: aarch64-linux
+            loads: ordered
+            targets: //targets/aarch64-linux:ordered_proofs
+          - target: aarch64-macos
+            loads: ordered
+            targets: //targets/aarch64-macos:ordered_proofs
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 350
     steps:
@@ -323,7 +333,7 @@ jobs:
           path: rattle/build
 
       - name: Build the small compiler for ARM64 Linux
-        if: matrix.target == 'aarch64-linux'
+        if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
         working-directory: rattle
         run: |
           chmod +x build/rattle # an artifact doesn't keep that
@@ -333,23 +343,17 @@ jobs:
       - name: Prove
         run: |
           chmod +x rattle/build/rattle
-          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=${{ matrix.target }} ${{ matrix.targets }}
-
-      # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
-      - name: Prove what differs with ordered loads
-        run: |
-          tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=${{ matrix.target }} --define=loads=ordered \
-            //targets/${{ matrix.target }}:ordered_proofs
+          options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
+          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 "${options[@]}" ${{ matrix.targets }}
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: arm64-${{ matrix.target }} # not a part, since some of its targets are also in one, for x86-64
+          name: arm64-${{ matrix.target }}-${{ matrix.loads }} # not a part, since some of its targets are also in one, for x86-64
           path: |
             results-*.json
             arm64.json
-            arm64-ordered.json
             profile-*.gz
 
   all-tests:
