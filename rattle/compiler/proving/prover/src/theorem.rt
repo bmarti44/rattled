@@ -315,6 +315,9 @@ impl Prover {
 
         let (exported, by_hand) = (authored.declared(), authored.public_functions());
         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
+        records.compare(
+            source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
+        );
         let (of_closures, early) = read_all(
             source,
             solved,

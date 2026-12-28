@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! The levels at which a function with further levels is used.
 //!
@@ -66,7 +67,7 @@ impl Instance {
 }
 
 /// That a function uses an item at these levels, which may name the function's own.
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Asked {
     pub item: ItemId,
     pub levels: Vec<Level>,
