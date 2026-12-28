@@ -1,4 +1,4 @@
-# TRIAL. How much of the library's proofs the last ten states of `main` have in common (trial/chain.py).
+# TRIAL. What of the kernels' time is reading, beside a proof from nothing and one from kept files (trial/chain.py).
 
 name: Diff
 
@@ -7,7 +7,7 @@ on:
     inputs:
       commits:
         description: The states of main, oldest first
-        default: 80284f38a2 268c528059 aa73dd4508 cbfeee066e 7e03e6a098 8c53d98bad 32b0cf70e3 866f31381a 7bd48fa934 7d5687fe83
+        default: 7d5687fe83 7d5687fe83
 
 permissions:
   actions: read # for the compilers that earlier runs built

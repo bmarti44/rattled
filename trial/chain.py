@@ -69,7 +69,8 @@ def prove(real, keep):
         shutil.rmtree(WORK / it, ignore_errors=True)
     (WORK / "steps").unlink(missing_ok=True)
     text = (HERE / "step.sh").read_text().replace("REAL", str(real), 1).replace("WORK", str(WORK), 1).replace("KEEP", keep, 1)
-    (RATTLE / "build/rattle").write_text(text)
+    # Else Bazel would find nothing to do for the same commit again.
+    (RATTLE / "build/rattle").write_text(text + f"# {time.time()}\n")
     (RATTLE / "build/rattle").chmod(0o755)
     began = time.monotonic()
     run("bazelisk", "build", "--noshow_progress", "--define", "checked=off", TARGET)
@@ -144,24 +145,26 @@ def kernels():
     shutil.copy(root / asked, core)
     core.chmod(0o755)
     run("bazelisk", "build", "--noshow_progress", "--define", "checked=off", TARGET)
-    logic = (RATTLE / "bazel-bin/bazel/checked_linux_logic").resolve()
-    library = [it.resolve() for it in sorted((RATTLE / "bazel-bin/library").rglob("*.cache")) if it.name.endswith((".contracts.cache", ".theorem.cache"))]
-    # Each folder comes after those that it uses.
-    order = {}
-    for line in (WORK / "steps").read_text().splitlines():
-        order[line.split()[0]] = len(order)
-    library.sort(key=lambda it: order.get(str(it).split("/bin/", 1)[1].removesuffix(".cache").replace("/", "_"), 999))
-    print("folders:", [it.name for it in library])
+    made = RATTLE / "bazel-bin"
+    logic = next(it.resolve() for it in made.glob("bazel/checked_linux_logic*") if it.is_dir())
+    crates = ("core", "global", "os", "alloc", "access", "heap", "std")  # each after those that it uses
+    contracts = [(made / f"library/{name}/{name}.contracts.cache").resolve() for name in crates]
+    library = [(made / f"library/{name}/{name}.{step}.cache").resolve() for name in crates for step in ("contracts", "theorem")]
     run("bazelisk", "shutdown")
-    for kernel in ("new", "both"):
-        for title, folders in (("the logic", [logic]), ("the logic and the library", [logic, *library])):
+    # What both kernels share is the reading of the files, so it is `new` and `proved`, less `both`.
+    failed = 0
+    for title, folders in (("the logic", [logic]), ("the logic and all contracts", [logic, *contracts]), ("the logic and the library", [logic, *library])):
+        for kernel in ("new", "proved", "both", "new"):
             words = [str(core), "--kernel", kernel, "-j", str(os.cpu_count()), "--step-limit", "400000000000", "--memory-limit", "256GiB"]
             words += ["--arena-nodes", "4000000000", "--allow-native-ext", "nat,char,string", "--allow-axioms", "Prim.Axiom.ac,Prim.Axiom.lem", "--hashes"]
             began, used = time.monotonic(), os.times()
             done = subprocess.run([*words, *map(str, folders)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", check=False)
             now = os.times()
             processor = now.children_user + now.children_system - used.children_user - used.children_system
-            print(f"kernel {kernel}, {title}: {time.monotonic() - began:.0f} s, processor {processor:.0f} s, status {done.returncode}: {done.stderr[-400:]}", flush=True)
+            print(f"kernel {kernel}, {title}: {time.monotonic() - began:.1f} s, processor {processor:.1f} s, status {done.returncode}: {done.stderr[-400:]}", flush=True)
+            failed |= done.returncode
+    if failed:
+        raise SystemExit("a kernel refused something")
 
 
 def main():
