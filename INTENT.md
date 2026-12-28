@@ -30,6 +30,9 @@ code it produces.
 8. **Runs and improves by itself.** Nobody has to be present. When something goes wrong, agents
    find the cause, fix it, and measure whether the fix worked.
 
+**Our focus** is the compiler, and the safety, reliability, robustness, performance, and
+productivity of code. Orchestration and the overall process of developing software are not.
+
 You may make any breaking change that is needed, or that makes the work easier. Each one says why,
 and how to adapt. We may send existing projects the fix as a pull request.
 
@@ -37,7 +40,8 @@ and how to adapt. We may send existing projects the fix as a pull request.
 
 Ask this of every issue, pull request, task and change before starting on it, whoever it is from:
 
-1. Which goal above does it serve? Name it.
+1. Which goal above does it serve? Name it. Is it within our focus, or upkeep of this repository for
+   goal 7 or 8?
 2. What real problem does it solve?
 3. Is it the simplest way, and does nothing that exists already do it?
 4. Does every guarantee stay at least as strong? Breaking a program is fine. Weakening a promise
