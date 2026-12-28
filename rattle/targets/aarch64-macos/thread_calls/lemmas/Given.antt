@@ -90,7 +90,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (has_timeout : Bool) {p
       (Doing.serving (wait_for has_timeout)) q) where
   pub waits-at : (argument q id 0 ≡ rdi p.registers) × (argument q id 1 ≡ rsi p.registers)
   waits-at =
-      let (first, second, _) = wait-given has_timeout p.registers p.bytes in
+      let (first, second, _, _, _) = wait-given has_timeout p.registers p.bytes in
       (given-still here 0 omega ∙ first, given-still here 1 omega ∙ second)
 
   pub asks-to-wait : WantsToWait has_timeout p.registers

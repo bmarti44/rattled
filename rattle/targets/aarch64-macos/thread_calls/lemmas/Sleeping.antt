@@ -65,7 +65,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (has_timeout : Bool) {p
       let asks : AsksToWait q id has_timeout =
             asks-to-wait has_timeout here wants (λ _. subst⁻¹ (MayLook q id) at may_look) in
       let (_, did) =
-            step-did q id here.is_doing (waits-next q id alone.agrees.holds_bytes has_timeout asks) (is-wait has_timeout) step in
+            step-did q id here.is_doing (waits-next q id alone.agrees.holds_bytes has_timeout asks)
+              (λ is. absurd (is-wait has_timeout is)) step in
       elim (did-wait has_timeout did) [
         | inl falls ↦
             inl (ap (λ (a : ℕ). load 4 a q.memory.ram) (sym at) ∙ falls.holds ∙ ap (λ (n : ℕ). n % 2 ^ 32) value,

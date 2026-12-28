@@ -30,7 +30,7 @@ from Rattle.assembler.specs.Follows use Allows, HasImage, ReadsImage, Runs
 from Rattle.assembler.specs.Instructions use Instruction, RelativeOp
 from Rattle.assembler.specs.Loaded use displace, rotate_right
 from Rattle.arm64_theory.specs.Lemmas.Decoding use is_add, is_movk, is_movz, is_rorv
-from native.Bool use ltb
+from native.Bool use eqb, eqb-eq-false_iff, ltb
 from RattleLemmas.Tests use if◌then◌else◌
 from Rattle.arm64_theory.specs.Lemmas.More use displaces, rotates
 use RattleFunction.Processor as Processor
@@ -252,6 +252,11 @@ far-table {image} {readable} {writable} d1 d2 low high stub table land pc m w_ju
         | R14 ↦ refl
         | R15 ↦ refl
     ] in
+  let kept : (n : ℕ) → 18 < n → F.registers.x n ≡ m.registers.x n = λ n past.
+      let not11 : eqb n 11 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+      let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+      let not17 : eqb n 17 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+      rw (not11, not16, not17) refl in
   record {
     runs = all;
     stands = record {
@@ -264,4 +269,5 @@ far-table {image} {readable} {writable} d1 d2 low high stub table land pc m w_ju
     };
     sp = refl;
     bytes = refl;
+    saved = kept;
   }

@@ -25,6 +25,8 @@ rattle_library(
     logic = ":logic",
     tags = ["manual"],
     deps = [
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
         "//compiler/backend/x86/assembler",
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
