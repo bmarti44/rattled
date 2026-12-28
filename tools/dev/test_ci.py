@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -20,6 +21,7 @@ from unittest import mock
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import diff  # noqa: E402
+import earlier  # noqa: E402
 import measure  # noqa: E402
 import projects  # noqa: E402
 import second_reading  # noqa: E402
@@ -230,13 +232,14 @@ class Scripts(unittest.TestCase):
 
         self.assertEqual(printed("true"), printed("false"))
 
-    @unittest.skipUnless(shutil.which("jq") and shutil.which("sha256sum"), "GitHub's machines have both")
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
     def test_only_a_trial_takes_what_an_earlier_run_of_ours_built(self):
         git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
         found = {}
         for case, words, repository, text in (
             ("ours", ["trial"], 1, b"right"),
-            ("a run of all tests", [], 1, b"right"),
+            ("a run of all tests", ["finished"], 1, b"right"),
+            ("its comparison", [], 1, b"right"),
             ("a release", ["release"], 1, b"right"),
             ("an outside pull request's", ["trial"], 2, b"right"),
             ("damaged", ["trial"], 1, b"stale"),
@@ -252,7 +255,7 @@ class Scripts(unittest.TestCase):
                     with zipfile.ZipFile(kept, "w") as file:
                         file.writestr(name, text)
                     digest = hashlib.sha256(kept.read_bytes() if text == b"right" else b"").hexdigest()
-                    run = {"head_repository_id": repository, "repository_id": 1}
+                    run = {"head_repository_id": repository, "repository_id": 1, "id": 70}
                     artifact = {"id": number, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
                     listed = {"artifacts": [{**artifact, "id": 6, "expired": True}, artifact]}
                     Path(folder, f"{name}.list").write_text(json.dumps(listed))
@@ -260,8 +263,8 @@ class Scripts(unittest.TestCase):
 case "$1 $2" in
   "release view") echo rattle-last ;;
   *artifacts/[78]/zip) id=${{2%/zip}}; cat "{folder}/${{id##*/}}.zip" ;;
-  *artifacts\\?name=rattle-*) jq -r "$4" "{folder}/rattle.list" ;;
-  *artifacts\\?name=antt-*) jq -r "$4" "{folder}/antt.list" ;;
+  *artifacts\\?name=rattle-*) cat "{folder}/rattle.list" ;;
+  *artifacts\\?name=antt-*) cat "{folder}/antt.list" ;;
   *) exit 1 ;;
 esac
 """)
@@ -275,6 +278,117 @@ esac
                 )
                 self.assertNotEqual(found[case], "with rattle-last" in done.stdout, done.stdout + done.stderr)
         self.assertEqual([case for case, taken in found.items() if taken], ["ours"])
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_a_run_of_all_tests_takes_a_finished_compiler_without_running_it(self):
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+        for case, words, members, taken in (
+            ("finished", ["finished"], {"rattle": "ours", "built-with": "rattle-old\n"}, True),
+            ("built with an older one", ["finished"], {"rattle": "ours", "built-with": "rattle-older\n"}, False),
+            ("with two of one name", ["finished"], [("rattle", "ours"), ("rattle", "x"), ("built-with", "rattle-old\n")], False),
+            (
+                "with other files",
+                ["finished"],
+                {"rattle": "ours", "built-with": "rattle-old\n", "antt": "x", "kept/image": "x"},
+                True,
+            ),
+            ("without the name of what built it", ["finished"], {"rattle": "ours"}, False),
+            ("built with one that isn't published", ["finished"], {"rattle": "ours", "built-with": "rattle-x\n"}, False),
+            ("built with two", ["finished"], {"rattle": "ours", "built-with": "rattle-old\nrattle-new\n"}, False),
+            ("the comparison", ["", "rattle-old"], {"rattle": "ours", "built-with": "rattle-old\n"}, False),
+            ("compared with one that isn't published", ["", "rattle-x"], {}, None),
+            ("compared with an older one", ["", "rattle-older"], {}, None),
+        ):
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                checkout, gh, zipped = Path(folder, "checkout"), Path(folder, "gh"), Path(folder, "7.zip")
+                (checkout / "rattle").mkdir(parents=True)
+                (checkout / "rattle/a.rt").write_text("fn main() {}")
+                for command in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
+                    subprocess.run([*git, *command], cwd=checkout, check=True)
+                with warnings.catch_warnings(action="ignore"), zipfile.ZipFile(zipped, "w") as file:
+                    for name, text in members.items() if isinstance(members, dict) else members:
+                        file.writestr(name, text)
+                run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
+                digest = hashlib.sha256(zipped.read_bytes()).hexdigest()
+                listed = {"artifacts": [{"id": 7, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}]}
+                Path(folder, "list").write_text(json.dumps(listed))
+                gh.write_text(f"""#!/bin/bash
+case "$1 $2" in
+  "release view") printf 'rattle-older\\nrattle-old\\nrattle-new\\n' ;;
+  *artifacts/7/zip) cat "{zipped}" ;;
+  *artifacts\\?name=*) echo "$2" >> "{folder}/asked"; cat "{folder}/list" ;;
+  *) exit 1 ;;
+esac
+""")
+                gh.chmod(0o755)
+                settings = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "a/b"}
+                done = subprocess.run(["bash", CI / "get-compiler", checkout, *words], env=settings, capture_output=True, text=True)
+                build, asked = checkout / "rattle/build", Path(folder, "asked")
+                self.assertEqual((build / "taken").exists(), bool(taken), done.stdout + done.stderr)
+                self.assertEqual("Building" in done.stdout, taken is False)
+                self.assertFalse((build / "antt").exists() or (build / "kept/image").exists())
+                # It asks for the compiler and for nothing else, and the comparison asks for nothing.
+                names = re.findall(r"name=([a-z]+)-", asked.read_text()) if asked.exists() else []
+                self.assertEqual(names, ["rattle"] if words == ["finished"] else [])
+                if taken:
+                    self.assertEqual((done.returncode, (build / "rattle").read_text()), (0, "ours"))
+                    self.assertFalse(os.access(build / "rattle", os.X_OK))
+                elif taken is False:
+                    self.assertEqual((build / "built-with").read_text(), (words[1:] or ["rattle-new"])[0] + "\n")
+
+    def test_a_file_that_is_too_large_is_not_unpacked(self):
+        with io.BytesIO() as packed, tempfile.TemporaryDirectory() as folder:
+            with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as file:
+                file.writestr("rattle", bytes(1001))
+            content = packed.getvalue()
+            artifact = {"id": 7, "digest": f"sha256:{hashlib.sha256(content).hexdigest()}"}
+            for largest, good in ((1001, True), (1000, False)):
+                patches = mock.patch.object(earlier, "get", lambda _: content), mock.patch.object(earlier, "LARGEST", largest)
+                with patches[0], patches[1], contextlib.nullcontext() if good else self.assertRaises(ValueError):
+                    earlier.fetch(artifact, folder, "rattle")
+                self.assertEqual(Path(folder, "rattle").exists(), good)
+                Path(folder, "rattle").unlink(missing_ok=True)
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "GitHub's machines have it")
+    def test_a_job_takes_only_the_compiler_that_the_first_one_named(self):
+        def plain(folder):
+            (folder / "rattle").write_text("ours")
+
+        def link(folder):
+            (folder.parent / "other").write_text("ours")
+            (folder / "rattle").symlink_to(folder.parent / "other")
+
+        def package(folder):
+            plain(folder)
+            (folder / "x").mkdir()
+            (folder / "x/BUILD.bazel").touch()
+
+        def hidden(folder):
+            plain(folder)
+            (folder / ".bazelrc").touch()
+
+        cases = {
+            "ours": (plain, "ours", True),
+            "another": (plain, "another", False),
+            "none named": (plain, None, False),
+            "a link": (link, "ours", False),
+            "a package beside it": (package, "ours", False),
+            "a hidden file beside it": (hidden, "ours", False),
+            "a folder": (lambda folder: (folder / "rattle").mkdir(), "ours", False),
+            "nothing": (lambda folder: None, "", False),
+        }
+        for case, (fill, named, good) in cases.items():
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                script, unpacked = Path(folder, "tools/ci/take-compiler"), Path(folder, "compiler")
+                script.parent.mkdir(parents=True)
+                shutil.copy(CI / "take-compiler", script)
+                unpacked.mkdir()
+                fill(unpacked)
+                digest = "" if named is None else hashlib.sha256(named.encode()).hexdigest()
+                done = subprocess.run([script, "compiler"], cwd=folder, env={**os.environ, "SHA256": digest}, capture_output=True)
+                taken = Path(folder, "rattle/build/rattle")
+                self.assertEqual((done.returncode == 0, taken.exists()), (good, good), done.stderr)
+                self.assertEqual([it.name for it in taken.parent.glob("*")], ["rattle"] if good else [])
 
     @unittest.skipUnless(shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have both")
     def test_another_compiler_under_a_commits_name_is_refused(self):
@@ -356,6 +470,26 @@ esac
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
         self.assertEqual({*needed}, jobs.keys() - {"all-tests"})
+        # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
+        self.assertEqual(re.findall(r"^    if: (.*)$", jobs["all-tests"], re.MULTILINE), ["${{ !inputs.targets }}"])
+        same = jobs["same-compiler"]
+        self.assertNotRegex(same, "download-artifact|continue-on-error|inputs.machine")
+        self.assertIn('run: tools/ci/get-compiler . "" "$LAST"\n', same)
+        # The first job takes a finished one only on a branch, and not again if somebody starts all jobs again.
+        mode = " ".join(jobs["compiler"].partition(" MODE: >-\n")[2].partition("\n        run:")[0].split())
+        first = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' && 'finished'"
+        self.assertEqual(mode, "${{ inputs.targets && 'trial' || " + first + " || '' }}")
+        self.assertIn('[ "$(sha256sum < rattle/build/rattle)" = "$SHA256  -" ] ||', same)
+        # Whoever gets the compiler of the first job checks it before the next step, and nobody unpacks it anywhere else.
+        for name, job in jobs.items():
+            steps = job.split("\n\n")
+            for step, following in zip(steps, [*steps[1:], ""]):
+                if "download-artifact" in step and " name: compiler\n" in step:
+                    self.assertTrue(step.endswith("          path: compiler"), name)
+                    self.assertTrue(following.endswith("        run: tools/ci/take-compiler compiler"), name)
+                    self.assertIn("SHA256: ${{ needs.compiler.outputs.sha256 }}\n", following)
+        users = {name for name, job in jobs.items() if "take-compiler" in job}
+        self.assertEqual(users, {name for name, job in jobs.items() if "tests.py" in job or "bazelisk" in job})
         run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, run)  # the whole folder, so that no later test in it is forgotten
@@ -383,15 +517,15 @@ esac
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("compiler-inputs", "get-compiler"):
+            for name in ("compiler-inputs", "get-compiler", "earlier.py"):
                 shutil.copy(CI / name, folder)
-            for text in ("", "\nprintf x >> build/rattle\n"):
-                with open(Path(folder, "get-compiler"), "a", encoding="utf-8") as recipe:
+            for name, text in (("earlier.py", ""), ("earlier.py", "\n# x\n"), ("get-compiler", "\nprintf x >> build/rattle\n")):
+                with open(Path(folder, name), "a", encoding="utf-8") as recipe:
                     recipe.write(text)
                 for words in ([], ["image"]):
                     command = [Path(folder, "compiler-inputs"), *words]
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
-        self.assertEqual(len(hashes), 4)
+        self.assertEqual(len(hashes), 6)
 
     def test_a_release_that_does_not_work_changes_nothing(self):
         machine = "aarch64-macos" if sys.platform == "darwin" else f"{os.uname().machine}-linux"

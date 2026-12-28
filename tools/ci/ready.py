@@ -113,6 +113,9 @@ class Run:
             self.wrong.append(f"{self.name} hasn't finished")
         elif said["conclusion"] != "success":
             self.wrong.append(f"{self.name} is red: {said['conclusion']}")
+        # On another branch it may start with a compiler that an earlier run finished.
+        if self.file == "tests.yml" and not re.fullmatch(r"main|v[0-9.]+", said["head_branch"]):
+            self.wrong.append(f"{self.name} was started on `{said['head_branch']}`, not on `main` or a release's tag")
         if self.wrong:
             return
         jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
