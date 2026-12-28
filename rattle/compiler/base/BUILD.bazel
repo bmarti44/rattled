@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a thread local notes who makes an id.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -14,6 +15,7 @@ rattle_library(
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/lemmas/std:std_lemmas",
         "//compiler/limits",
+        "//library/access",
         "//library/std",
     ],
 )

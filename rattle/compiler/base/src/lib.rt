@@ -26,7 +26,9 @@ pub use boxed::Boxed;
 pub use buckets::Buckets;
 pub use diagnostics::Diagnostics;
 pub use id::{Id, IdVec, table_is_full};
-pub use item::{Claim, ItemId, ItemPath, NoClaims, claims, hash_with, start_claims};
+pub use item::{
+    Claim, ItemId, ItemPath, NoClaims, claims, hash_with, make_ids_for, notes, start_claims, start_notes,
+};
 pub use item_index::{EMPTY, FixedIndex, ItemIndex, REMOVED};
 pub use key_filter::KeyFilter;
 pub use name::Name;
