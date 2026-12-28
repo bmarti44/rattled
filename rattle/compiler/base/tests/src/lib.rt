@@ -41,6 +41,36 @@ mod tests {
     }
 
     #[test]
+    fn each_maker_has_its_ids_noted() {
+        let root = ItemId::root("app");
+        base::start_claims();
+        assert!(base::notes().is_none());
+        for _ in 0..2 {
+            base::start_claims();
+            base::start_notes();
+            root.child("of nobody");
+            base::make_ids_for(3);
+            root.child("of both");
+            root.child("of three");
+            base::make_ids_for(!0);
+            root.child("of both");
+            std::thread::spawn(move || root.child("of another thread").to_bits()).join().expect("it ends");
+            root.child("of both");
+            base::make_ids_for(0);
+            root.child("of nobody");
+
+            let mut found = Vec::new();
+            for (maker, (id, (parent, name))) in base::notes().expect("there are notes") {
+                assert_eq!((id, parent), (root.child_by_bytes(name.as_slice()), root));
+                found.push((maker, name.as_slice().to_vec()));
+            }
+            let noted = |maker: u32, name: &str| (maker, name.as_bytes().to_vec());
+            assert_eq!(found, [noted(3, "of both"), noted(3, "of three"), noted(!0, "of both")]);
+            assert_eq!(base::claims().ok().expect("the log has room").len(), 4);
+        }
+    }
+
+    #[test]
     fn a_log_that_starts_again_is_empty() {
         let root = ItemId::root("app");
         // Three of these together don't fit.
