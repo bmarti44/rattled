@@ -25,7 +25,10 @@ AARCH64_MACOS = target(
         "//compiler/syntax/expand:expansion": "//targets/aarch64-macos/expand",
     },
     # A compiler for macOS is built on Linux, with Linux's.
-    files_where_it_runs = {"//library/std": "//targets/os/macos/std"},
+    files_where_it_runs = {
+        "//compiler/cli/sparse:sparse_file": "//targets/os/macos/sparse",
+        "//library/std": "//targets/os/macos/std",
+    },
     deps = {
         "//compiler/backend/abi/ffi/hosted": ["//targets/os/macos/macho:arm64_macho"],
         "//compiler/cli/executable:executable_file": [
