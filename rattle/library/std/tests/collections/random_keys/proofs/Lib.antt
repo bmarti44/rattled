@@ -1,4 +1,51 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher, fixed_hasher
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.core.specs.Traits.Hash use Digest, FromSeed, IsFixed, State
+use Rattle.random_keys.crate.needs {𝓁} as needs
+from Rattle.std.specs.Collections.Hashed use AreDistinct, IsMap, IsSameMap, Map, entries, is_some, lookup
 pub from Rattle.std.specs.Lemmas.Lookups use with_maps as default_tactic
+from std.Bool use Bool
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev eq : ℕ → ℕ → Bool
+eq x y = is_eq (nat_cmp x y)
+
+pub finds_when_fixed-returns : needs.finds_when_fixed-returns-goal
+finds_when_fixed-returns it =
+    let key = it.args.key in
+    let added = (it.insert.ensures.value fixed_hasher).1 in
+    let is_there : lookup it.borrow-insert.new (eq key) ≡ some 42 = grind only (added.lookups key) in
+    it.contains_key.ensures.value fixed_hasher ∙ ap is_some is_there
+
+-- A spec that speaks of a key's hash gives it the builder before the key.
+pub still_there : (hash : ℕ → ℕ → ℕ → Type 0) (key : ℕ) (old new : Map ℕ ℕ)
+    → IsSameMap eq hash old new
+    → lookup new (eq key) ≡ lookup old (eq key)
+still_there _ key _ _ kept = kept.lookups key
+
+-- Only the `ℕ` says here what type the builder has.
+pub all_alike : (pairs : Map ℕ ℕ)
+    → AreDistinct eq (entries pairs)
+    → IsMap eq (λ (_ : ℕ) key n. n ≡ 0) pairs
+all_alike _ distinct = record {
+  is_function = λ _ _ _ _ first second. first ∙ sym second;
+  distinct = distinct;
+}
+
+-- A `FoldState` is its seed. Two hashers that it builds start alike.
+pub start_alike : (builder : ℕ) (digest other_digest : Digest) (start other_start : State)
+    → FromSeed builder digest start
+    → FromSeed builder other_digest other_start
+    → (digest ≡ other_digest) × (start ≡ other_start)
+start_alike _ _ _ _ _ first second = (first.0 ∙ sym second.0, first.1 ∙ sym second.1)
+
+-- So each `FoldState`, such as a default one, always gives a key the same number.
+pub always_the_same : IsFixed FromSeed
+always_the_same = default_hasher

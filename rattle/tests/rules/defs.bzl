@@ -1,10 +1,11 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: overflow_checks_test is new.
+# Changed by the Rattled project: overflow_checks_test and proved_mir_test are new.
 
 """Tests of which proofs a build would run, and of AnTT's flags. They read the action graph, and build nothing."""
 
 load("//bazel:proofs.bzl", "ProofInfo")
+load("//bazel:rules.bzl", "CrateInfo")
 
 _GraphInfo = provider(fields = {"actions": "A depset of a target's actions, and those of all the targets below it."})
 
@@ -84,3 +85,26 @@ _overflow_checks_test = rule(
 def overflow_checks_test(**kwargs):
     """Checks that each Rust crate of AnTT below `target`, third-party ones included, is compiled with overflow checks."""
     _overflow_checks_test(**dict(kwargs, size = "small"))
+
+def _proved_mir_test_impl(ctx):
+    crate = ctx.attr.crate[CrateInfo]
+    read = ctx.attr.target[CrateInfo].mir.to_list()
+
+    # `docs/CHANGES.md` gives this to whoever writes a rule.
+    mir = (crate.unchecked or crate).mir.to_list()
+    errors = ["doesn't use %s" % file.short_path for file in mir if file not in read]
+    errors += ["uses %s, which has checks" % file.short_path for file in crate.mir.to_list() if file in read and file not in mir]
+    return _script(ctx, errors)
+
+_proved_mir_test = rule(
+    implementation = _proved_mir_test_impl,
+    attrs = {
+        "crate": attr.label(providers = [CrateInfo]),
+        "target": attr.label(providers = [CrateInfo]),
+    },
+    test = True,
+)
+
+def proved_mir_test(**kwargs):
+    """Checks that a rule can find the MIR of `crate` that its proof is about, which the proved program `target` uses."""
+    _proved_mir_test(**dict(kwargs, size = "small"))
