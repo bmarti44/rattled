@@ -11,6 +11,10 @@
 //!
 //! libSystem's functions run on the stack that macOS gave the thread, at SP, which a program never uses. The
 //! program's stack is at X4.
+//!
+//! **With threads, a function has to come after all that the program did before it, and before all that it does later.** A
+//! function of libSystem promises no such thing by itself. So in a compiler with ordered loads a `dmb ish` stands on each side
+//! of the `blr`, and `raw_in_order` puts a barrier behind each load that others could notice.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
 ghost { from Rattle.assembler.specs.Encoding use code_bytes };
@@ -168,7 +172,10 @@ const SIGN_EXTEND: &[u32] = &[0x9340_7C00];
 /// `cmn x0, #1`, then `b.ne` past the nine words that read `errno`.
 const IF_FAILED: &[u32] = &[0xB100_041F, 0x5400_0141];
 
-/// `ldrsw x0, [x0]`, `neg x0, x0`
+/// The same past eleven words, for a compiler with ordered loads.
+const IF_FAILED_IN_ORDER: &[u32] = &[0xB100_041F, 0x5400_0181];
+
+/// `ldrsw x0, [x0]`, `neg x0, x0`. No other thread changes this one's `errno`, so the load needs no barrier.
 const READ_ERROR: &[u32] = &[0xB980_0000, 0xCB00_03E0];
 
 /// `str xzr, [sp, #-16]!`, `mov x7, sp`: where `pthread_create` puts the thread's handle.
@@ -181,6 +188,15 @@ const TAKE_HANDLE: &[u32] = &[0xF841_07E7, 0x9340_7C00, 0xCB00_03E0];
 /// record. The functions that it calls may only use the pages below that one. The proofs' model has no larger step.
 const LEAVE_RECORD: &[u32] = &[0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF, 0xD13F_C3FF];
 
+/// `blr x16`
+const CALL: u32 = 0xD63F_0200;
+
+/// `dmb ish`: no access after it comes before one ahead of it.
+const AFTER_ALL: u32 = 0xD503_3BBF;
+
+/// `dmb ishld`: nothing after it comes before a load ahead of it.
+const AFTER_LOADS: u32 = 0xD503_39BF;
+
 /// `brk #1`, for a call that the runtime doesn't make here.
 const STOP: &[u32] = &[0xD420_0020];
 
@@ -190,7 +206,7 @@ const STOP: &[u32] = &[0xD420_0020];
 /// `remap` then copies, since macOS can't grow a mapping, and advice about pages does nothing.
 pub fn call(asm: &mut Assembler, number: u16)
     ensures appends { Appends asm.old asm.new (spec.Calls number) }
-    ensures settles { SettlesWithin asm.old asm.new (96 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new spec.call_bytes }
 {
     match number {
         SYS_WRITE => call_host(asm, WRITE, &[], Answer::Long),
@@ -212,16 +228,16 @@ pub fn call(asm: &mut Assembler, number: u16)
 
 /// Calls the function in this slot, after `changes` to its arguments.
 pub fn call_host(asm: &mut Assembler, slot: u16, changes: &[u32], answer: Answer)
-    requires { length changes.now ≤ 2 }
+    requires { length (spec.in_order changes.now) ≤ 4 }
     ensures appends { Appends asm.old asm.new (spec.CallsHost slot changes.now answer) }
-    ensures settles { SettlesWithin asm.old asm.new (96 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new spec.call_bytes }
 {
     raw(asm, SAVE);
     raw(asm, ARGUMENTS);
-    raw(asm, changes);
+    raw_in_order(asm, changes);
     call_slot(asm, slot);
     give_answer(asm, answer);
-    raw(asm, RESTORE);
+    raw_in_order(asm, RESTORE);
 }
 
 /// Turns C's answer in X0 into Linux's, where a failure is minus the error's number.
@@ -244,18 +260,70 @@ fn read_error_if_failed(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.ReadsErrorIfFailed }
     ensures settles { SettlesWithin asm.old asm.new (24 * SIZE_FACTOR) }
 {
-    raw(asm, IF_FAILED);
+    raw(asm, if_failed());
     call_slot(asm, ERROR);
     raw(asm, READ_ERROR);
 }
 
-/// Loads the table's address, then `ldr x16, [x11, #8 * slot]`, `blr x16`.
+fn if_failed() -> &'static [u32]
+    ensures { result.now ≡ spec.if_failed }
+{
+    if ORDERS_LOADS { IF_FAILED_IN_ORDER } else { IF_FAILED }
+}
+
+/// Loads the table's address, then `ldr x16, [x11, #8 * slot]`, `blr x16`. Nobody ever changes the table.
 pub fn call_slot(asm: &mut Assembler, slot: u16)
     ensures appends { Appends asm.old asm.new (spec.CallsSlot slot) }
-    ensures settles { SettlesWithin asm.old asm.new (18 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (20 * SIZE_FACTOR) }
 {
     asm.refer(LoadAddress(R11), Symbol::Marker(Marker::LocalsEnd));
-    raw(asm, &[0xF940_0170 + slot as u32 * 1024, 0xD63F_0200]);
+    load_and_call(asm, 0xF940_0170 + slot as u32 * 1024);
+}
+
+fn load_and_call(asm: &mut Assembler, load: u32)
+    ensures appends { Appends asm.old asm.new (spec.Words (spec.calling load)) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * SIZE_FACTOR) }
+{
+    if ORDERS_LOADS {
+        raw(asm, &[load, AFTER_ALL, CALL, AFTER_ALL]);
+    } else {
+        raw(asm, &[load, CALL]);
+    }
+}
+
+/// The same as `raw`, and with ordered loads a barrier behind each word that loads.
+pub fn raw_in_order(asm: &mut Assembler, words: &[u32])
+    ensures appends { Appends asm.old asm.new (spec.Words (spec.in_order words.now)) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * length (spec.in_order words.now)) }
+{
+    let ordered = in_order(words);
+    raw(asm, &ordered);
+}
+
+fn in_order(words: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec.in_order words.now }
+{
+    let mut ordered = Vec::with_capacity(words.len());
+    for word in words {
+        add_in_order(&mut ordered, *word);
+    }
+    ordered
+}
+
+fn add_in_order(ordered: &mut Vec<u32>, word: u32)
+    ensures { ordered.new ≡ ordered.old ++ spec.one_in_order word }
+{
+    ordered.push(word);
+    if ORDERS_LOADS && is_load(word) {
+        ordered.push(AFTER_LOADS);
+    }
+}
+
+/// Whether it loads one register. All such words that this file and its neighbours have are alike in these bits.
+fn is_load(word: u32) -> bool
+    ensures { result ≡ spec.is_load word }
+{
+    word / 0x200_0000 % 32 == 28 && word / 0x40_0000 % 4 != 0
 }
 
 /// Words that the runtime can't say in the assembler's instructions. The comment at each says what it is.
@@ -328,7 +396,7 @@ pub fn start_thread(asm: &mut Assembler)
     asm.jump(LoadAddress(Rdx), to_child);
     raw(asm, ROOM_FOR_HANDLE);
     call_host(asm, PTHREAD_CREATE, &[], Answer::Any);
-    raw(asm, TAKE_HANDLE);
+    raw_in_order(asm, TAKE_HANDLE);
     asm.emit(Mov(Rdx, Reg(R10)));
     asm.emit(Mov(Rsi, Reg(Rcx)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
@@ -359,7 +427,7 @@ pub fn keep_first_stack(asm: &mut Assembler)
     raw(asm, KEEP_LISTS);
     raw(asm, SET_OF_FAULTS);
     call_host(asm, SIGMASK, &[], Answer::Any);
-    raw(asm, FORGET_SET);
+    raw_in_order(asm, FORGET_SET);
 }
 
 /// `brk #1` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A word that is no

@@ -7,9 +7,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod Kernel {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Appends, Draft, Fragment
-from Rattle.assembler.specs.Encoding use code_bytes, relative_opcode
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads, code_bytes, relative_opcode
 from Rattle.assembler.specs.Lemmas.Appends use
-    appends_nothing, code_bytes-append, length-code_bytes, with_label, ◌▸◌
+    appends_nothing, code_bytes-append, length-code_bytes, weaken, with_label, ◌▸◌
 from Rattle.assembler.specs.Lemmas.Words use length-words
 from Rattle.assembler.types use LoadAddress, R11
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
@@ -19,10 +19,12 @@ from Rattle.object.contracts use relocation-Relocation-Value, symbol-Symbol-Valu
 from Rattle.object.specs.Code use little_endian, width
 from Rattle.object.specs.Lemmas.Bytes use little_endian-4
 use Rattle.runtime.crate.needs {𝓁} as goal
-from Rattle.runtime.specs.Kernel use Sized
+from Rattle.runtime.specs.Kernel use Sized, Words, calling, is_load, one_in_order, with_barrier, with_barriers
 from native.List use length
-from std.List use [], append-nil, ◌++◌, ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- Code of exactly `size` bytes, added after `old`, is `Sized size` of what it meets.
 sized : {old new : Draft} {fragment : Fragment} (size : ℕ)
@@ -77,19 +79,129 @@ pub kernel-code-returns : goal.kernel-code-returns-goal
 kernel-code-returns known =
     rw (known.new-2.ensures.value, known.bytes_of.ensures.value) (length-words known.args.words.now)
 
+-- ## Order among threads
+
+with_barriers-last : (seen : List ℕ) (word : ℕ)
+    → with_barriers (seen ++ [ word ]) ≡ with_barriers seen ++ with_barrier word
+with_barriers-last [] word = append-nil _
+with_barriers-last (first ∷ seen) word =
+    ap (λ rest. with_barrier first ++ rest) (with_barriers-last seen word)
+    ∙ sym (append_assoc (with_barrier first) (with_barriers seen) (with_barrier word))
+
+one_more : (orders : Bool) (seen : List ℕ) (word : ℕ)
+    → cond orders (with_barriers (seen ++ [ word ])) (seen ++ [ word ])
+      ≡ cond orders (with_barriers seen) seen ++ cond orders (with_barrier word) [ word ]
+one_more true seen word = with_barriers-last seen word
+one_more false _ _ = refl
+
+with_its_barrier : (orders loads : Bool) (seen : List ℕ) (word : ℕ)
+    → orders ≡ true → loads ≡ true
+    → (seen ++ [ word ]) ++ [ after_loads ] ≡ seen ++ cond orders (cond loads [ word, after_loads ] [ word ]) [ word ]
+with_its_barrier true true seen word _ _ = append_assoc seen [ word ] [ after_loads ]
+with_its_barrier false _ _ _ never _ = absurd (false≢true never)
+with_its_barrier true false _ _ _ never = absurd (false≢true never)
+
+without_barrier : (orders loads : Bool) (seen : List ℕ) (word : ℕ)
+    → (orders ≡ false) ⊎ (loads ≡ false)
+    → seen ++ [ word ] ≡ seen ++ cond orders (cond loads [ word, after_loads ] [ word ]) [ word ]
+without_barrier false _ _ _ _ = refl
+without_barrier true false _ _ _ = refl
+without_barrier true true _ _ (inl never) = absurd (false≢true (sym never))
+without_barrier true true _ _ (inr never) = absurd (false≢true (sym never))
+
+pub kernel-add_in_order-returns : goal.kernel-add_in_order-returns-goal
+kernel-add_in_order-returns known =
+    let old = known.args.ordered.old in
+    let word = known.args.word in
+    elim known.after-if.branch [
+      | inl way ↦
+          way.push-then-is_load.ensures.value
+          ∙ ap (λ ordered. ordered ++ [ after_loads ]) known.push.ensures.value
+          ∙ with_its_barrier ORDERS_LOADS (is_load word) old word way.if.is
+            (sym way.is_load.ensures.value ∙ way.if-is_load.is)
+      | inr way ↦
+          way.end-ordered
+          ∙ known.push.ensures.value
+          ∙ without_barrier ORDERS_LOADS (is_load word) old word (elim way.not-then.branch [
+              | inl plain ↦ inl plain.if.is
+              | inr other ↦ inr (sym other.is_load.ensures.value ∙ other.if-is_load.is)
+            ])
+    ]
+
+pub kernel-in_order-loop-word-init : goal.kernel-in_order-loop-word-init-goal
+kernel-in_order-loop-word-init known =
+    record { yielded = []; whole = refl; holds = known.with_capacity-ordered.ensures.value }
+
+pub kernel-in_order-loop-word-preserved : goal.kernel-in_order-loop-word-preserved-goal
+kernel-in_order-loop-word-preserved known =
+    let loop = known.loop-word.invariant in
+    let word = known.in-Some.field-0.now in
+    let steps : known.loop-word.word-iterator ≡ word ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.yielded_step loop steps (
+      known.add_in_order.ensures.value
+      ∙ ap (λ ordered. ordered ++ one_in_order word) loop.holds
+      ∙ sym (one_more ORDERS_LOADS loop.yielded word))
+
+pub kernel-in_order-returns : goal.kernel-in_order-returns-goal
+kernel-in_order-returns known =
+    let loop = known.loop-word.invariant in
+    let same : known.into_iter.result ≡ known.args.words.now = grind_qf in
+    let ended : known.loop-word.word-iterator ≡ [] =
+      (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    rw (← same, loop.whole, ended, append-nil) loop.holds
+
+pub kernel-raw_in_order-returns-clause-appends : goal.kernel-raw_in_order-returns-clause-appends-goal
+kernel-raw_in_order-returns-clause-appends known =
+    rw (known.deref.ensures.value, known.in_order-ordered.ensures.value) at known.raw.ensures.appends
+
+pub kernel-raw_in_order-returns-clause-settles : goal.kernel-raw_in_order-returns-clause-settles-goal
+kernel-raw_in_order-returns-clause-settles known =
+    rw (known.deref.ensures.value, known.in_order-ordered.ensures.value) at known.raw.ensures.settles
+
+-- The load is any, so these are the words themselves, by which kind of compiler it is.
+called_in_order : (load : ℕ) → ORDERS_LOADS ≡ true → calling load ≡ [ load, 0xD503_3BBF, 0xD63F_0200, 0xD503_3BBF ]
+called_in_order load is =
+    ap (λ orders. cond orders [ load, 0xD503_3BBF, 0xD63F_0200, 0xD503_3BBF ] [ load, 0xD63F_0200 ]) is
+
+called_plainly : (load : ℕ) → ORDERS_LOADS ≡ false → calling load ≡ [ load, 0xD63F_0200 ]
+called_plainly load is =
+    ap (λ orders. cond orders [ load, 0xD503_3BBF, 0xD63F_0200, 0xD503_3BBF ] [ load, 0xD63F_0200 ]) is
+
+pub kernel-load_and_call-returns-clause-appends : goal.kernel-load_and_call-returns-clause-appends-goal
+kernel-load_and_call-returns-clause-appends known = elim known.if.branch [
+  | inl way ↦
+      let is : ORDERS_LOADS ≡ true = grind_qf in
+      weaken way.raw.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (called_in_order known.args.load is) there
+  | inr way ↦
+      let is : ORDERS_LOADS ≡ false = grind_qf in
+      weaken way.raw-else.ensures.appends λ at from to there.
+        subst⁻¹ (λ words. Words words at from to) (called_plainly known.args.load is) there
+]
+
+pub kernel-read_error_if_failed-returns-clause-appends :
+    goal.kernel-read_error_if_failed-returns-clause-appends-goal
+kernel-read_error_if_failed-returns-clause-appends known =
+    (rw known.if_failed.ensures.value at known.raw.ensures.appends)
+    ▸ known.call_slot.ensures.appends
+    ▸ known.raw-2.ensures.appends
+
+-- ## Calls
+
 pub kernel-call_slot-returns-clause-appends : goal.kernel-call_slot-returns-clause-appends-goal
 kernel-call_slot-returns-clause-appends known =
     sized 20 known.refer.ensures.appends (omega (known.refer.ensures.exact, load_address_bytes))
-    ▸ known.raw.ensures.appends
+    ▸ known.load_and_call.ensures.appends
 
 pub kernel-call_host-returns-clause-appends : goal.kernel-call_host-returns-clause-appends-goal
 kernel-call_host-returns-clause-appends known =
     known.raw.ensures.appends
     ▸ known.raw-2.ensures.appends
-    ▸ known.raw-3.ensures.appends
+    ▸ known.raw_in_order.ensures.appends
     ▸ known.call_slot.ensures.appends
     ▸ known.give_answer.ensures.appends
-    ▸ known.raw-4.ensures.appends
+    ▸ known.raw_in_order-2.ensures.appends
 
 pub kernel-keep_first_stack-returns-clause-appends :
     goal.kernel-keep_first_stack-returns-clause-appends-goal
@@ -97,7 +209,7 @@ kernel-keep_first_stack-returns-clause-appends known =
     known.raw.ensures.appends
     ▸ known.raw-2.ensures.appends
     ▸ known.call_host.ensures.appends
-    ▸ known.raw-3.ensures.appends
+    ▸ known.raw_in_order.ensures.appends
 
 pub kernel-start_thread-returns-clause-appends :
     goal.kernel-start_thread-returns-clause-appends-goal
@@ -113,7 +225,7 @@ kernel-start_thread-returns-clause-appends known =
         ▸ known.jump.ensures.appends
         ▸ known.raw.ensures.appends
         ▸ known.call_host.ensures.appends
-        ▸ known.raw-2.ensures.appends
+        ▸ known.raw_in_order.ensures.appends
         ▸ known.emit-7.ensures.appends
         ▸ known.emit-8.ensures.appends
         ▸ known.emit-9.ensures.appends
@@ -122,7 +234,7 @@ kernel-start_thread-returns-clause-appends known =
         ▸ known.emit-10.ensures.appends
         ▸ known.jump-3.ensures.appends
         ▸ (rw (← known.label-to_child.ensures.value) at known.bind.ensures.appends)
-        ▸ known.raw-3.ensures.appends
+        ▸ known.raw-2.ensures.appends
         ▸ known.emit-11.ensures.appends
         ▸ (rw known.at-4.ensures.value at known.emit-12.ensures.appends)
         ▸ (rw known.at-5.ensures.value at known.emit-13.ensures.appends)

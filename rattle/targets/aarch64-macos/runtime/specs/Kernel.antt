@@ -3,10 +3,10 @@
 
 -- How macOS answers the runtime's calls, and how it starts a program. `src/kernel.rt` says what each word is.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.assembler.specs.Assembler use
     Binds, Contains, Fragment, Is, Nothing, Placement, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
-from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads, code_bytes
 from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.assembler.types use
     Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rcx, Rdx, Reg, Rsi,
@@ -17,13 +17,13 @@ from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use eqb
 from native.List use length
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, not, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 -- The code of a call takes at most this much room.
 abbrev pub call_bytes : ℕ
-call_bytes = 96 * SIZE_FACTOR
+call_bytes = 108 * SIZE_FACTOR
 
 -- A page has two to this many bytes, and `page_rest` is one less than its size.
 abbrev pub page_bits : ℕ
@@ -37,6 +37,33 @@ abbrev pub Words : List ℕ → Fragment
 Words words at from to =
     Contains (record { bytes = code_bytes words; relocations = [] }) at from to
     × (to ≡ from + length (code_bytes words))
+
+-- ## Order among threads
+
+-- A load of one register. All such words that the runtime has are alike in these bits, and no other word of its is.
+abbrev pub is_load : (word : ℕ) → Bool
+is_load word = eqb (word / 2 ^ 25 % 32) 28 && not (eqb (word / 2 ^ 22 % 4) 0)
+
+abbrev pub with_barrier : (word : ℕ) → List ℕ
+with_barrier word = cond (is_load word) [ word, after_loads ] [ word ]
+
+abbrev pub with_barriers : List ℕ → List ℕ
+with_barriers [] = []
+with_barriers (word ∷ rest) = with_barrier word ++ with_barriers rest
+
+abbrev pub one_in_order : (word : ℕ) → List ℕ
+one_in_order word = cond ORDERS_LOADS (with_barrier word) [ word ]
+
+-- With ordered loads there is a barrier behind each load.
+abbrev pub in_order : List ℕ → List ℕ
+in_order words = cond ORDERS_LOADS (with_barriers words) words
+
+-- Loads a function's address into X16, and calls it. A function of libSystem orders nothing by itself. So with ordered loads
+-- there is a barrier right before the call, and one right behind it.
+abbrev pub calling : (load : ℕ) → List ℕ
+calling load = cond ORDERS_LOADS [ load, after_all, 0xD63F_0200, after_all ] [ load, 0xD63F_0200 ]
+
+-- ## Calls
 
 -- A fragment that ends `size` bytes after it starts.
 pub record Sized (size : ℕ) (fragment : Fragment) (at : Placement) (from to : ℕ) : Type 0 where
@@ -64,11 +91,15 @@ restore = [
 abbrev pub CallsSlot : (slot : ℕ) → Fragment
 CallsSlot slot =
     Sized 20 (RefersToSymbol (LoadAddress R11) (Symbols.Marker LocalsEnd))
-    ▹ Words [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ]
+    ▹ Words (calling (0xF940_0170 + slot * 1024))
+
+-- Goes past what reads `errno`, which has two words more with ordered loads.
+abbrev pub if_failed : List ℕ
+if_failed = cond ORDERS_LOADS [ 0xB100_041F, 0x5400_0181 ] [ 0xB100_041F, 0x5400_0141 ]
 
 abbrev pub ReadsErrorIfFailed : Fragment
 ReadsErrorIfFailed =
-    Words [ 0xB100_041F, 0x5400_0141 ] ▹ CallsSlot 0 ▹ Words [ 0xB980_0000, 0xCB00_03E0 ]
+    Words if_failed ▹ CallsSlot 0 ▹ Words [ 0xB980_0000, 0xCB00_03E0 ]
 
 abbrev pub GivesAnswer : Answer → Fragment
 GivesAnswer Long = ReadsErrorIfFailed
@@ -77,7 +108,8 @@ GivesAnswer Any = Nothing
 
 abbrev pub CallsHost : (slot : ℕ) (changes : List ℕ) → Answer → Fragment
 CallsHost slot changes answer =
-    Words save ▹ Words arguments ▹ Words changes ▹ CallsSlot slot ▹ GivesAnswer answer ▹ Words restore
+    Words save ▹ Words arguments ▹ Words (in_order changes) ▹ CallsSlot slot ▹ GivesAnswer answer
+    ▹ Words (in_order restore)
 
 -- The start of a thread's region, in `rdx`.
 abbrev pub in_region : ℤ → Address
@@ -112,7 +144,7 @@ StartsThread = WithLabel λ child. WithLabel λ done.
     ▹ RefersToLabel (LoadAddress Rdx) child
     ▹ Words [ 0xF81F_0FFF, 0x9100_03E7 ]
     ▹ CallsHost 18 [] Any
-    ▹ Words [ 0xF841_07E7, 0x9340_7C00, 0xCB00_03E0 ]
+    ▹ Words (in_order [ 0xF841_07E7, 0x9340_7C00, 0xCB00_03E0 ])
     ▹ Is (Mov Rdx (Reg R10))
     ▹ Is (Mov Rsi (Reg Rcx))
     ▹ Is (Alu Cmp Rax (Imm (pos 0)))
@@ -134,7 +166,7 @@ KeepsFirstStack =
     Words [ 0xD100_2023, 0xAA02_03ED ]
     ▹ Words [ 0xD280_C310, 0xF81F_0FF0, 0x9100_03E6, 0xD280_0047, 0xD280_0002 ]
     ▹ CallsHost 21 [] Any
-    ▹ Words [ 0xF841_07F0 ]
+    ▹ Words (in_order [ 0xF841_07F0 ])
 
 abbrev pub breakpoint : Code
 breakpoint = record { bytes = [ 0x20, 0x00, 0x20, 0xD4, 0, 0, 0, 0 ]; relocations = [] }

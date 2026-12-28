@@ -4,8 +4,10 @@
 -- A program's calls on macOS, and reading a clock, which is a call like any other.
 
 from Prim.Native.Nat use ℕ
-from Rattle.assembler.specs.Assembler use Fragment, Nothing, ◌▹◌
-from Rattle.runtime.specs.Kernel use CallsSlot, GivesAnswer, Words
+from Rattle.assembler.specs.Assembler use Fragment, Is, Nothing, ◌▹◌
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.types use Ret
+from Rattle.runtime.specs.Kernel use CallsSlot, GivesAnswer, Words, in_order
 from Rattle.runtime.types use Int, Long
 from native.Bool use eqb
 from std.Bool use cond
@@ -26,8 +28,7 @@ enter = [
 
 abbrev pub leave : List ℕ
 leave = [
-  0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF, 0xF846_07F0,
-  0xF840_8490, 0xD61F_0200
+  0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF, 0xF846_07F0
 ]
 
 abbrev pub copy_header : List ℕ
@@ -36,24 +37,26 @@ copy_header = [
   0xF940_0C23, 0xF900_0FE3, 0xF940_1023, 0xF900_13E3, 0xF940_1423, 0xF900_17E3, 0x9100_03E1
 ]
 
+-- With ordered loads its first jump goes past two barriers more.
 abbrev pub give_sizes : List ℕ
 give_sizes = [
-  0xF940_07E3, 0xF940_17E4, 0xF843_07F0, 0xB100_041F, 0x5400_00E0, 0xF940_2FE5, 0xF900_14A4, 0xF940_0FE4,
-  0xF100_009F, 0x5400_0040, 0xB900_08A3
+  0xF940_07E3, 0xF940_17E4, 0xF843_07F0, 0xB100_041F, cond ORDERS_LOADS 0x5400_0120 0x5400_00E0, 0xF940_2FE5,
+  0xF900_14A4, 0xF940_0FE4, 0xF100_009F, 0x5400_0040, 0xB900_08A3
 ]
 
 abbrev pub ChangesArguments : (form : ℕ) → Fragment
 ChangesArguments form =
     cond (eqb form 3) (Words [ 0xF900_03E2, 0xF900_07E3 ]) (
     cond (eqb form 4) (Words [ 0xF900_03E3, 0xF900_07E4 ]) (
-    cond (eqb form 5) (Words copy_header) (
+    cond (eqb form 5) (Words (in_order copy_header)) (
     cond (eqb form 6) (Words [ 0xD340_1C00 ]) Nothing)))
 
 abbrev pub Returns : (form : ℕ) → Fragment
 Returns form =
     cond (eqb form 0) (GivesAnswer Long) (
     cond (eqb form 2) (Words [ 0x2A00_03E0 ]) (
-    cond (eqb form 5) (Words give_sizes ▹ GivesAnswer Long) (GivesAnswer Int)))
+    cond (eqb form 5) (Words (in_order give_sizes) ▹ GivesAnswer Long) (GivesAnswer Int)))
 
 abbrev pub CallCode : (slot form : ℕ) → Fragment
-CallCode slot form = Words enter ▹ ChangesArguments form ▹ CallsSlot slot ▹ Returns form ▹ Words leave
+CallCode slot form =
+    Words enter ▹ ChangesArguments form ▹ CallsSlot slot ▹ Returns form ▹ Words (in_order leave) ▹ Is Ret

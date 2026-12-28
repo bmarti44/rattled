@@ -9,7 +9,7 @@ from Rattle.assembler.types use
     Add, Alu, Bits32, Bits64, Cmp, Equal, Imm, Jump, JumpIf, Lea, Load, Mem, Mov, NotEqual, R10, R12, R13, R14,
     R8, R9, Rax, Rbx, Rdi, Rdx, Reg, Ret, Rsi, Store, Sub, instruction-Address as Address,
     instruction-Register as Register
-from Rattle.runtime.specs.Kernel use CallsHost, Words
+from Rattle.runtime.specs.Kernel use CallsHost, Words, in_order
 from Rattle.runtime.specs.Routines use Calls, JumpsIfFailed, offset_from
 from Rattle.runtime.types use Any
 from RattleIntegers.Integer use pos, ℤ
@@ -135,5 +135,5 @@ StartProcessCode = WithLabel λ no_attributes. WithLabel λ no_actions. WithLabe
     ▹ Binds no_actions
     ▹ Forgets (pos 8) 87
     ▹ Binds no_attributes
-    ▹ Words [ 0xF940_13E3, 0xF940_17EC, 0xF940_1BED, 0xF940_1FEE, 0xF844_07F0 ]
+    ▹ Words (in_order [ 0xF940_13E3, 0xF940_17EC, 0xF940_1BED, 0xF940_1FEE, 0xF844_07F0 ])
     ▹ Is Ret
