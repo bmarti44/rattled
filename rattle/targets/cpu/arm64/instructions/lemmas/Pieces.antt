@@ -22,7 +22,7 @@ from Rattle.arm64_instructions.specs.Lemmas.Acting shape use
     Effect, after-sp, all-sound, begins, begun, cond-some, image-unwritten, leaves-memory, same-seen, steps-append, was-busy,
     was-user
 from Rattle.arm64_instructions.specs.Lemmas.Allowed shape use alone-may, fits-from, reads-allowed, writes-allowed
-from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, has-new, missing, more-with
 from Rattle.arm64_instructions.specs.Own shape use
     Does, Fits, Goes, IsBusy, IsUser, Own, Process, State, after_own, doing_of, inside-of, is_known, is_updating, loading_on,
     registers_of, sp_of
