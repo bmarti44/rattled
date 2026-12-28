@@ -94,7 +94,7 @@ for depth in 12 160; do
   if grep 'this is no verdict' notes; then exit 1; fi
   step $depth verdict proved-dev.exe "${logic[@]}" --no-fallback --bodies bodies typing
   # ARM64's theorem is only about what the baseline generator makes.
-  if [ "$(uname -m)" = aarch64 ]; then
+  if [[ $(uname -m) = a*64 ]]; then
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" -O3 --whole-program --bodies bodies typing
     refuses 'a verdict goes only with the baseline generator' $depth verdict "${logic[@]}" --fuel 1 --bodies bodies typing
   else
