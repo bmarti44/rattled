@@ -7,7 +7,7 @@
 //! So a contract doesn't depend on whether its closure is proved by hand.
 
 use super::heaviest::{heaviest_first, in_order};
-use super::{AllWanted, Gate, SolvedItem, generators_part, round_size, written};
+use super::{AllWanted, Gate, Open, SolvedItem, generators_part, round_size, written};
 use crate::closures::inferring::BodyLevels;
 use crate::generated::attempts::{Attempted, Closures, Gates, Generator};
 use crate::generated::by_hand::Attempt;
@@ -65,6 +65,7 @@ struct Reader<'a, 's> {
     declared: &'a [String],
     mentioned: &'a [String],
     wanted: &'a AllWanted<'a>,
+    open: &'a Open<'a>,
 }
 
 /// An item to read, to attempt, or both.
@@ -101,6 +102,7 @@ pub fn read_all<'a>(
     headers: &'a Headers,
     declared: &'a [String],
     mentioned: &'a [String],
+    open: &'a Open<'a>,
     records: &Records,
     closures: &mut Module,
     pool: &Pool,
@@ -115,6 +117,7 @@ pub fn read_all<'a>(
         declared: &*declared,
         mentioned: &*mentioned,
         wanted: &*wanted,
+        open: &*open,
     };
     let tasks = tasks_for(solved, leveled, &owners, early, records);
     reader.read_each(&tasks, &positions, closures, pool)
@@ -251,6 +254,7 @@ impl<'a> Reader<'a, '_> {
             wanted: self.wanted,
             declared: self.declared,
             mentioned: self.mentioned,
+            open: self.open,
         };
         let closures = Closures {
             contracts: &contracts,
@@ -350,7 +354,7 @@ fn read<'a, 't: 'a>(
         own: &levels.own.items,
         levels: levels.of(id),
         written: written(
-            item, source, id, location, has_given, mentioned, contracts, unread,
+            owner.solved, reader.open, source, id, location, has_given, mentioned, contracts, unread,
         ),
         declared: reader.declared,
     };

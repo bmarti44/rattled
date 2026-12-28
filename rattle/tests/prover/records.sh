@@ -21,23 +21,28 @@ app=$work/app.rt
 theorem=(theorem --crate-name app --proved --library-crates core --threads 1 "${logic[@]}"
   --checked-logic "$work/core.logic" --interface "$work/core.interface" --contracts "$work/core.contracts" "$app")
 
-# answered MADE MOVED OUTCOME: what the session has to say of this check.
+# answered MADE MOVED OUTCOME: what the session has to say of this check. No function may need a check to run
+# again, and `fixed` has those whose proofs can't leave the places of their panics open.
+fixed=''
 answered() {
-  local made moved outcome
+  local made moved bound again outcome
   if ! read -r -t 300 made <&"${COPROC[0]}" || ! read -r -t 300 moved <&"${COPROC[0]}" ||
+    ! read -r -t 300 bound <&"${COPROC[0]}" || ! read -r -t 300 again <&"${COPROC[0]}" ||
     ! read -r -t 300 outcome <&"${COPROC[0]}"; then
     echo "the session ended"
     cat "$work/session.errors"
     exit 1
   fi
-  if [ "$made" != "made:${1:+ $1}" ] || [ "$moved" != "moved:${2:+ $2}" ] || [ "$outcome" != "$3" ]; then
-    echo "$edit: expected \`$1\`, moved \`$2\` and $3"
+  if [ "$made" != "made:${1:+ $1}" ] || [ "$moved" != "moved:${2:+ $2}" ] || [ "$outcome" != "$3" ] ||
+    [ "$bound" != "fixed:${fixed:+ $fixed}" ] || [ "$again" != "again:" ]; then
+    echo "$edit: expected \`$1\`, moved \`$2\`, fixed \`$fixed\` and $3"
     cat "$work/session.errors"
     failed=1
   fi
-  echo "$edit: $made, $moved, $outcome"
+  echo "$edit: $made, $moved, $bound, $again, $outcome"
 
-  # A cache of its own, so that nothing comes from an earlier step.
+  # A cache of its own, so that nothing comes from an earlier step. This step isn't told to keep its proofs, so they are
+  # about their own places, and those of the session mostly for any. The theorem has to be the same, byte for byte.
   rm -rf "$work"/clean && mkdir "$work/clean"
   if "$RATTLE" "${theorem[@]}" --output "$work/clean/app.theorem" 2> "$work/errors"; then
     [ "$3" = ok ] || failed=1
@@ -160,7 +165,8 @@ edited 'futures' '// end' "$cycle"$'\n// end' "turns other $all told half text s
 edited 'a cycle through a future' 'future = other(n)' 'future = turns(n)' 'turns told again' '' failed
 edited 'the cycle ends' 'future = turns(n)' 'future = other(n)' 'told'
 
-# In the dialect, a crate's panics say where they are, and a proof is about that number.
+# In the dialect, a crate's panics say where they are. A proof holds for any places, so it is kept when they move.
+# `moved` compares with the check that made the proof.
 dialect='#![dialect(Rust)]
 // top
 pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
@@ -173,10 +179,17 @@ pub fn sure(x: u8) -> u8 { x + 3 }
 // end'
 edited 'a crate with places' "$(< "$app")" "$dialect" 'low high alone sure'
 edited 'nothing, with places' '// top' '// top' ''
-edited 'a line at the top, with places' '// top' $'// top\n// more' 'low sure' 'low sure'
-edited 'a line in a function, with places' '// first' $'// first\n    // more' 'sure' 'sure'
-edited 'a line below, with places' '// end' $'// more\n// end' ''
-edited 'a body, with places' 'x + 1' 'x + 2' 'low'
+edited 'a line at the top, with places' '// top' $'// top\n// more' '' 'low sure'
+edited 'a line in a function, with places' '// first' $'// first\n    // more' '' 'low sure'
+edited 'a line below, with places' '// end' $'// more\n// end' '' 'low sure'
+edited 'a body, with places' 'x + 1' 'x + 2' 'low' 'sure'
+edited 'the lines as they were' $'// top\n// more' '// top' '' 'low sure'
+edited 'the other line too' $'// first\n    // more' '// first' '' 'low'
+
+# A future's proof is about the places that it has now, so it is made again.
+fixed='later'
+edited 'a future' '// end' $'pub async fn later(x: u8) -> u8 { x + 3 }\n// end' 'later low high alone sure'
+edited 'a line above a future' '// top' $'// top\n// more' 'later' 'later low sure'
 
 input=${COPROC[1]}
 exec {input}>&-

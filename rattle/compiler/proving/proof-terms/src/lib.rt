@@ -21,6 +21,7 @@ mod inferred;
 mod items;
 mod operators;
 mod ownership;
+mod places;
 mod resources;
 mod scalars;
 mod statements;
@@ -41,6 +42,7 @@ use goals::{Library, Plan, Planned};
 use handles::Subject;
 pub use inferred::{Contract, Contracts, Unread};
 use items::Mentioned;
+pub use places::values_of;
 use std::collections::BTreeSet;
 use terms::expr::Exprs;
 pub use terms::lines::LineMark;
@@ -72,6 +74,10 @@ pub struct Written<'a> {
     pub closures: &'a Contracts,
     /// Those that should be among them, but aren't yet.
     pub unread: Option<Unread<'a>>,
+    /// What `src` has of it.
+    pub mir: Option<&'a mir::PackedFunction>,
+    /// The places that its panics name, each once. With none, the proof is about just this MIR.
+    pub places: &'a [u64],
 }
 
 impl Written<'_> {
@@ -97,6 +103,8 @@ pub struct Modules {
 pub enum Role {
     /// It goes in `Modules::given`, and the others in `Modules::needs`.
     Given,
+    /// It goes there too, but nothing can unfold it.
+    Placed,
     Abbreviation,
     /// Nothing has to unfold it.
     Lemma,
@@ -212,6 +220,8 @@ pub struct Proof {
     pub inferred: Option<(Contract, Vec<(String, Term)>)>,
     /// A limit that only antt can detect. If it rejects the proof, the error names this and not a compiler bug.
     pub doubt: Option<&'static str>,
+    /// The definition with the places of its panics, if it holds for any others too. See [`values_of`].
+    pub placed: Option<String>,
 }
 
 impl Goal {
@@ -391,7 +401,7 @@ fn build<'a>(
         known::Body::Function(it) => {
             let erasure = lower::Erasure::of_function(it).ok().ok_or(unlowered)?;
             let subject = Subject::of_function(items, it, erasure, levels).ok_or(malformed)?;
-            inputs.walk(handles::Function::new(&subject), derivation)
+            inputs.walk_at_places(handles::Function::new(&subject), derivation)
         }
         known::Body::Coroutine(it) => {
             let Ok(erasure) = lower::Erasure::of_coroutine(it) else {
@@ -462,6 +472,24 @@ struct Way {
 }
 
 impl<'a> Given<'a> {
+    /// The proof holds for any places of the function's panics, unless it would show them to others.
+    fn walk_at_places(
+        &self,
+        body: handles::Function<'a>,
+        derivation: &'a Derivation,
+    ) -> Result<Proof, Unsupported> {
+        if !matches!(self.written, Some(it) if !it.places.is_empty()) {
+            return self.walk(body, derivation);
+        }
+        if let Ok(proof) = self.walk(body, derivation)
+            && !proof.shows_places()
+        {
+            return Ok(proof);
+        }
+        let written = self.written.map(|it| Written { places: &[], ..it });
+        Given { written, ..*self }.walk(body, derivation)
+    }
+
     fn walk(
         &self,
         body: handles::Function<'a>,
@@ -690,6 +718,7 @@ impl Proof {
             let ty = plan.for_any(&opaque, ty);
             match role {
                 Role::Given => given.define(&name, ty, body, own),
+                Role::Placed => given.define_opaque(&name, ty, body, own),
                 Role::Abbreviation => needs.define(&name, ty, body, own),
                 Role::Lemma => needs.define_opaque(&name, ty, body, own),
                 Role::Check => needs.define_opaque(&name, ty, body, location),
@@ -743,6 +772,7 @@ impl Proof {
             hypotheses,
             inferred: _,
             doubt,
+            placed,
         } = self;
         if !hands.is_empty() || !hypotheses.is_empty() {
             return None;
@@ -772,6 +802,7 @@ impl Proof {
             hypotheses: Vec::new(),
             inferred: None,
             doubt: *doubt,
+            placed: placed.clone(),
         })
     }
 }

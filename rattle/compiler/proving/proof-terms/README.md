@@ -1,6 +1,6 @@
 # Proof terms
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, so is a limit that the borrow checker now refuses first, and a static with a cell writes out fewer scalars. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, so is a limit that the borrow checker now refuses first, a static with a cell writes out fewer scalars, and a proof can hold wherever the panics are. -->
 
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
 
@@ -16,6 +16,7 @@ This crate turns a function's derivation into its goals, and a proof of the func
 | `NAME-LABEL-goal` | A statement that is proved by hand, in the separation logic (`resources/hands.rt`). |
 | `NAME-drop_at_exit-goal` | For a thread local's accessor, that the value's `drop` ends and doesn't panic. It has a default answer if each `drop` that it reaches is `#[total]`. |
 | `NAME-lemma` | The function's theorem, from the answers. |
+| `NAME-at_places`, `NAME-placed` | The function's MIR with a variable for the line and column of each panic, and the ones that it has (`places.rt`). |
 
 A definition that doesn't depend on the function is shared. The crate gets it once, from the first proof that has it. So a static that has a name is checked once (`callees/statics/shared.rt`), and so are the laws of usual types (`certificate/rows.rt`), a type's facts (`ownership/facts/reading.rt`), own bounds (`callees/bounds/own.rt`) and calls within an allowance (`callees/bounds/allowances.rt`).
 
@@ -37,6 +38,7 @@ The lemma has two halves. `logic/checker` accepts the derivation by computing, w
 10. **Plain clauses owe only panics.** A call's goal `-allowed` then says that the callee's panic implies the caller's. In a function with a `spec` it says that the callee does no more than the caller may, and every call has one (`callees/calls/allowed.rt`). A boxed `dyn` that is called by value counts as doing anything.
 11. **A large term that is repeated gets a `let`** (`terms/repeats.rt`). Nested impls repeat their witnesses exponentially often, as nested structs do the proofs that they are `Copy`. A wrong name can only make AnTT refuse the proof, or change a goal into another that the proof must then use. In a definition that no author reads, small terms get one too. Goals name the sums of large enums by terms' numbers (`flow/variant_sums.rt`), so where `keeps_numbers` is set, a walk must make the same terms in the same order.
 12. **A call shows each impl's bounds once,** innermost first (`callees/bounds/sharing.rt`), and leaves AnTT no constraint to infer (`callees/bounds/evidence.rt`). That an impl's methods end, or don't panic, is a lemma if it is used again (`callees/bounds/lemmas.rt`), and so are bounds that several calls need, in whole or in part (`callees/bounds/reused.rt`). So its cost is about linear in how deeply they nest. It still doubles at each level of a trait with only generic methods, or of `for<'a>` bounds that leave a type open. Past about five levels, so does a trait with several supertraits.
+13. **A proof doesn't read where the panics are.** It is about `NAME-at_places` at the numbers of the opaque `NAME-placed`, which also shows that the MIR with these is the function's own. So if a function only moves, nothing else has to be made again. A goal that would show an author such a number gives the proof today's lines instead, and so does a future, a thread local's accessor or a contract that binds the account.
 
 ## Where things are
 

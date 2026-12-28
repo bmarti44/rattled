@@ -4,7 +4,8 @@
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
-// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input.
+// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input, and
+// can make proofs that a later run may take.
 
 //! The command line.
 
@@ -56,6 +57,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             what has changed; it prints `ok` or `failed` after each build. A theorem
                             step does the same, and first names the functions whose proofs it made
   --watch                   the same, but each time that one of its files changes
+  --keeps-proofs            for a theorem step whose OUTPUT.cache will be there when the step runs again:
+                            make proofs that stay good when only lines have moved. That takes a little
+                            longer, so without this they are about their own lines
   --disk-cache=on           have a dev build compile each crate by itself, as the single steps do. Its
                             code then follows from the crate and from what is below it, so a later
                             build could take it from the disk; so far none does. Without this (auto,
@@ -248,6 +252,8 @@ pub struct Arguments<'a> {
     pub logic: Vec<&'a str>,
     pub logic_hashes: Option<&'a str>,
     pub is_incremental: bool,
+    /// Whether a later run may find this one's proofs. A process that goes on always does.
+    pub keeps_proofs: bool,
     pub watches: bool,
     disk_cache: Option<DiskCache>,
     pub is_untracked: bool,
@@ -310,6 +316,7 @@ impl<'a> Arguments<'a> {
             logic: Vec::new(),
             logic_hashes: None,
             is_incremental: false,
+            keeps_proofs: false,
             watches: false,
             disk_cache: None,
             is_untracked: false,
@@ -362,6 +369,8 @@ impl<'a> Arguments<'a> {
                 arguments.is_proved = true;
             } else if word.as_str() == "--incremental" {
                 arguments.is_incremental = true;
+            } else if word.as_str() == "--keeps-proofs" {
+                arguments.keeps_proofs = true;
             } else if word.as_str() == "--watch" {
                 arguments.is_incremental = true;
                 arguments.watches = true;
@@ -523,6 +532,9 @@ impl<'a> Arguments<'a> {
         }
         if self.is_incremental && !matches!(self.step, Step::Build | Step::Theorem) {
             return Err(String::from("error: no step but `build` and `theorem` takes `--incremental`"));
+        }
+        if self.keeps_proofs && (self.is_trial || !matches!(self.step, Step::Theorem)) {
+            return Err(String::from("error: only the `theorem` step takes `--keeps-proofs`, and not with `--trial`"));
         }
         if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--disk-cache`"));

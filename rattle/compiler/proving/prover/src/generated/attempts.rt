@@ -7,7 +7,7 @@
 
 use super::heaviest::{heaviest_first, in_order};
 use super::records::KeptItem;
-use super::{Gate, SolvedItem, Wanted, goals_of, statement_at, written};
+use super::{Gate, Open, SolvedItem, Wanted, goals_of, statement_at, written};
 use crate::Crate;
 use crate::closures::inferring::BodyLevels;
 use crate::generated::by_hand::Attempt;
@@ -31,6 +31,7 @@ pub struct Generator<'a, 's> {
     /// What `Invariants.antt` exports, and what is `pub` in or below it.
     pub declared: &'a [String],
     pub mentioned: &'a [String],
+    pub open: &'a Open<'a>,
 }
 
 /// What is known of closures' contracts when an item is attempted.
@@ -68,6 +69,12 @@ impl Outcome<'_> {
     #[never_panics]
     pub fn goal_name(&self) -> String {
         self.goal.goal.clone()
+    }
+
+    /// Whether its proof holds for any places of the body's panics.
+    #[never_panics]
+    pub fn is_open(&self) -> bool {
+        matches!(&self.proof, Ok(it) if it.placed.is_some())
     }
 }
 
@@ -242,7 +249,8 @@ impl<'a> Generator<'a, '_> {
                     own: &levels.own.items,
                     levels: levels.of(*id),
                     written: written(
-                        item,
+                        solved,
+                        self.open,
                         self.source,
                         *id,
                         goal.location.as_ref(),

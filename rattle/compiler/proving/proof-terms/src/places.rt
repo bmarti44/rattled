@@ -1,0 +1,193 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The numbers of the places that a function's panics name, each a line and a column. No step of a proof uses
+//! which ones they are. So the proof is about the body at any places, `NAME-at_places`, and only `NAME-placed`
+//! has the function's own. If the function moves, that is all that has to be made anew.
+
+use crate::builder::Builder;
+use crate::terms::expr::{Braces, Expr, Node};
+use crate::terms::rewrite::Rewrite;
+use crate::{Proof, Role};
+use antt::{Fields, Subterms, Term};
+use goals::Library;
+
+impl<'a> Builder<'a> {
+    /// Declares both, if the function has places and a goal of the usual form. A constant, a future, a thread
+    /// local's accessor and an allocator have other proofs, and never come here.
+    pub(crate) fn declare_places(&mut self) {
+        let Some(written) = self.written else {
+            return;
+        };
+        let Some(mir) = written.mir else {
+            return;
+        };
+        if written.places.is_empty() || self.binds_account() {
+            return;
+        }
+
+        self.places = written.places;
+        let (x, own) = (self.exprs, self.import(&quote::quote_function(mir), &[]));
+        let mut body = self.at_any_places(own);
+        let mut ty = self.import(&quote::constructor("Function"), &[]);
+        let (mut types, mut places) = (Vec::new(), Vec::new());
+        for index in 0..self.places.len() {
+            let (place, bound) = (x.common(&place_name(index)), x.common(&bound_name(index)));
+            types.push((place, x.library("Natural")));
+            types.push((bound, x.call("IsU64", &[x.bound(place)])));
+            places.push(x.bound(place));
+        }
+        for index in (0..self.places.len()).rev() {
+            let place = x.common(&place_name(index));
+            body = x.lambda(place, body);
+            ty = x.pi(place, x.library("Natural"), ty);
+        }
+
+        let at_places = self.declare_as(self.own_name("at_places"), Role::Given, ty, body);
+        let is_same = x.apply(
+            self.import(&quote::cite("std", "Path", "◌≡◌"), &[]),
+            &[x.apply(at_places, &places), self.own_mir()],
+        );
+        types.push((x.common(IS_SAME), is_same));
+        self.declare_as(
+            self.own_name(PLACED),
+            Role::Placed,
+            x.record(Braces::Telescope, &types),
+            self.import(&values_of(self.places), &[]),
+        );
+    }
+
+    /// The place with this number, and that it is below `2 ^ 64`.
+    pub(crate) fn place_at(&self, bits: u64) -> Option<(Expr<'a>, Expr<'a>)> {
+        let (x, index) = (self.exprs, self.places.iter().position(|it| *it == bits)?);
+        let placed = self.own_places();
+        Some((
+            x.field(placed, &place_name(index)),
+            x.field(placed, &bound_name(index)),
+        ))
+    }
+
+    /// The MIR that the proof is about.
+    pub(crate) fn proved_mir(&self) -> Expr<'a> {
+        if self.places.is_empty() {
+            return self.own_mir();
+        }
+        let (x, placed, mut places) = (self.exprs, self.own_places(), Vec::new());
+        for index in 0..self.places.len() {
+            places.push(x.field(placed, &place_name(index)));
+        }
+        let at_places = x.global(&self.modules.given, &self.own_name("at_places"));
+        x.apply(at_places, &places)
+    }
+
+    /// Takes a proof about `proved_mir` to one about the function's own MIR.
+    pub(crate) fn at_own_places(
+        &self,
+        goal: Expr<'a>,
+        proof: Expr<'a>,
+    ) -> (Expr<'a>, Expr<'a>) {
+        if self.places.is_empty() {
+            return (goal, proof);
+        }
+        let (x, subject) = (self.exprs, self.subject());
+        let goal_of = |mir: Expr<'a>| {
+            let mut fields = Vec::new();
+            for name in ["uses", "mir", "contract", "size", "terms"] {
+                fields.push((name, if name == "mir" { mir } else { x.field(subject, name) }));
+            }
+            x.call("GoalOf", &[x.value(&fields)])
+        };
+        let any = x.common("any-mir");
+        let transported = x.apply(
+            self.import(&quote::cite("std", "Path", "subst"), &[]),
+            &[
+                x.lambda(any, goal_of(x.bound(any))),
+                x.field(self.own_places(), IS_SAME),
+                proof,
+            ],
+        );
+        (goal_of(self.own_mir()), transported)
+    }
+
+    pub(crate) fn name_of_placed(&self) -> Option<String> {
+        if self.places.is_empty() {
+            return None;
+        }
+        Some(self.own_name(PLACED))
+    }
+
+    fn own_places(&self) -> Expr<'a> {
+        self.exprs
+            .global(&self.modules.given, &self.own_name(PLACED))
+    }
+
+    fn own_mir(&self) -> Expr<'a> {
+        self.import(&self.own_planned().cite(Library::Src, ""), &[])
+    }
+
+    /// The body with a variable for each constant that is a place.
+    fn at_any_places(&self, body: Expr<'a>) -> Expr<'a> {
+        let (x, mut copy) = (self.exprs, Rewrite::of(self.exprs, body));
+        let constant = self.import(&quote::constructor("constant"), &[]);
+        while let Some(part) = copy.next() {
+            if let Node::Apply(typed, last) = x.node(part)
+                && let Node::Apply(head, _) = x.node(typed)
+                && head == constant
+                && let Node::Number(bits) = x.node(last)
+                && let Some(index) = self.places.iter().position(|it| *it == bits)
+            {
+                copy.put(x.apply(typed, &[x.the(&place_name(index))]));
+            } else if x.node(part).parts().1.is_some() {
+                copy.enter();
+            } else {
+                copy.put(part);
+            }
+        }
+        copy.result()
+    }
+}
+
+const PLACED: &str = "placed";
+
+const IS_SAME: &str = "is_same";
+
+fn place_name(index: usize) -> String {
+    format!("place-{index}")
+}
+
+fn bound_name(index: usize) -> String {
+    format!("below-{index}")
+}
+
+/// The body of `NAME-placed` at these places. Its type names none of them, so a kept one stays right.
+pub fn values_of(places: &[u64]) -> Term {
+    let refl = || quote::cite("std", "Path", "refl");
+    let mut fields = Fields::cons(IS_SAME, refl(), Fields::Empty);
+    for (index, place) in places.iter().enumerate().rev() {
+        fields = Fields::cons(&bound_name(index), refl(), fields);
+        fields = Fields::cons(&place_name(index), Term::Number(*place), fields);
+    }
+    Term::record_value(fields)
+}
+
+impl Proof {
+    /// Whether what others read names a place, which only `NAME-placed` has a number for. An author's proof may
+    /// need the number, and a closure's contract is stated before that.
+    pub(crate) fn shows_places(&self) -> bool {
+        let Some(placed) = &self.placed else {
+            return false;
+        };
+        let names_it = |term: &Term| {
+            Subterms::of(term).any(|it| {
+                matches!(it, Term::Global(_, name) | Term::GlobalAt(_, name, _) if name.as_str() == placed.as_str())
+            })
+        };
+        if self.each_goal.iter().any(|it| names_it(&it.claim)) {
+            return true;
+        }
+        match &self.inferred {
+            Some((_, terms)) => terms.iter().any(|it| names_it(&it.1)),
+            None => false,
+        }
+    }
+}
