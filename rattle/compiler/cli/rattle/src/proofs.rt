@@ -346,17 +346,26 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 }
 
-/// Names the functions whose proofs the check made, and gives `false` once the input has ended.
+/// Names the functions whose proofs the check made, those for which the generator would get the same as before,
+/// and those that are only on other lines. Gives `false` once the input has ended.
 #[never_panics]
 #[unconfined]
 fn answer_and_wait(outcome: &Result<(), String>, records: &Records) -> io::Result<bool> {
-    let mut made = String::from("made:");
-    for name in records.made() {
-        made.push(' ');
-        made.push_str(name);
+    let mut said = String::new();
+    for (what, names) in [
+        ("made", records.made()),
+        ("unchanged", records.unchanged()),
+        ("moved", records.moved()),
+    ] {
+        said.push_str(what);
+        said.push(':');
+        for name in names {
+            said.push(' ');
+            said.push_str(name);
+        }
+        said.push('\n');
     }
-    made.push('\n');
-    io::stdout().write_all(made.as_bytes())?;
+    io::stdout().write_all(said.as_bytes())?;
     incremental::answer(outcome)?;
     incremental::wait_for_line()
 }
