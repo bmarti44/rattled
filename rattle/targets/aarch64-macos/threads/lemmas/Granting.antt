@@ -99,12 +99,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev on_page : (page : ℕ) → Bool
   on_page page = eqb page (top / page_bytes)
 
-  page-bounds : (a : ℕ) → on_page (a / page_bytes) ≡ true → (top ≤ a) × (a < top + page_bytes)
+  pub page-bounds : (a : ℕ) → on_page (a / page_bytes) ≡ true → (top ≤ a) × (a < top + page_bytes)
   page-bounds a on =
       let same : a / page_bytes ≡ top / page_bytes = (eqb-eq-true_iff _ _).0 on in
       (omega only (same, own.is_deep), omega only (same, own.is_deep))
 
-  page-is-free : (a : ℕ) → on_page (a / page_bytes) ≡ true
+  pub page-is-free : (a : ℕ) → on_page (a / page_bytes) ≡ true
       → (host.is_loaded a ≡ false) × (q.system (a / page_bytes) ≡ false) × ((who : ThreadId) → room_of m q who a ≡ false)
   page-is-free a on =
       let (from, to) = page-bounds a on in

@@ -1,0 +1,458 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The first thread claims the program's stack** (`claims-there`). In the process it asks macOS to take the rights off the page
+-- above that stack. In the machine it is one request to the kernel, which grants or refuses it.
+--
+-- The machine grants right before `mprotect` returns, and it refuses only once the start gives up. Nobody else is there to see
+-- either.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Trees macos lawful use
+    Carries, Settles, inside as place-inside, settled, stands-still, then-carries, then-reached
+from MacosProcess.Process use Callee, Own, can_write, is_own, page_bytes, without_rights
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    Doing, IsAlone, Process, Step, argument, doing_of, frame_of, lent_to_read, registers_of, resumed, view, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Resumes, is_granted, is_refused, service_of
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed-resumes, claimed_top, without-resumes, without_page
+from Rattle.macos_join.specs.Lemmas.Laid use IsClaimAt
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use bare-arrived
+from Rattle.macos_thread_calls.specs.Lemmas.ByClaim use
+    Can, Claimed, IsClaiming, IsProtected, IsRefused, Without, claims-ends, claims-enters, claims-reaches, still-claiming
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use same-fills, same-reads
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Path
+from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Enters use enters-own
+from Rattle.macos_threads.specs.Lemmas.Fewer use fewer-path
+from Rattle.macos_threads.specs.Lemmas.Granting use grants-there, image-off-page, own, protected
+from Rattle.macos_threads.specs.Lemmas.Inside use entry, frame-filled, resumed-leaves
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Preparing use only-one
+from Rattle.macos_threads.specs.Lemmas.Rounds use
+    answers-at-once, follows-itself, frame-inside, into-piece, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Routines use routine-deep-loads, routine-reads
+from Rattle.macos_threads.specs.Lemmas.Starts use no-more, no-one, off-range
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, along, alone-there, comes-home, finds, goes-in, loads_in
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, CanWork, State, is_below, is_in_call, registers_in, room_of, room_size
+from Rattle.macos_threads.specs.Threads use macos
+from RattleArithmetic.Ranges use inside
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use only_if
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned
+from RattleThreads.Kernel use Service, claims_stack, prepares_process
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Task, answered, entered, in_kernel, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, service_of as service_in
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+-- Below the page, or above it.
+beside-page : (sp a : ℕ) → 65536 ≤ sp → eqb (a / page_bytes) (claimed_top sp / page_bytes) ≡ false
+    → (a < claimed_top sp) ⊎ (claimed_top sp + 16384 ≤ a)
+beside-page sp a deep off = off-range (claimed_top sp) 16384 a λ is.
+    let (above, below) = (and-eq-true_iff _ (ltb a (claimed_top sp + 16384))).0 is in
+    let from = (leb-eq-true_iff (claimed_top sp) a).0 above in
+    let to = (ltb-eq-true_iff a (claimed_top sp + 16384)).0 below in
+    false≢true (sym off ∙ (eqb-eq-true_iff _ _).1 (omega only (from, to, deep)))
+
+-- What can be read is the program's own page.
+is-own : {p : One.Process} (a : ℕ) → One.can_read p.pages a ≡ true → is_own p (a / page_bytes) ≡ true
+is-own {p} a reads = elim-page (p.pages (a / page_bytes)) refl
+  where
+    elim-page : (found : Option One.Page) → p.pages (a / page_bytes) ≡ found → is_own p (a / page_bytes) ≡ true
+    elim-page (some _) is = ap (λ (found : Option One.Page). elim found [ some _ ↦ true | none ↦ false ]) is
+    elim-page none is = absurd (false≢true
+        (sym (ap (λ (found : Option One.Page). elim found [ some page ↦ page.read | none ↦ false ]) is) ∙ reads))
+
+-- The service is the claim only where `r14` has the stack's start.
+asks-claim : (test : Bool) {claims service : Service} → only_if test claims ≡ some service → test ≡ true
+asks-claim true _ = refl
+asks-claim false never = absurd (none-ne-some _ never)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) {claim : Claim}
+    (here : IsClaimAt host.image bound host.stack_room (registers_of p id).pc claim)
+    (takes : (result : ℤ) (after : Registers) → Resumes (Piece.claim claim) (registers_of p id) result after
+      → host.kernel.Resumes (registers_of p id) result after)
+    {service : Service} (wants : service_of (Piece.claim claim) (registers_of p id) ≡ some service)
+    (asks : host.kernel.service_at (registers_of p id) ≡ some service) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  abbrev top : ℕ
+  top = claimed_top start.sp
+
+  abbrev task : Task (processor_of arm64_program abi)
+  task = in_kernel start (claims_stack claim.probe) entered
+
+  abbrev has_stack : Task (processor_of arm64_program abi)
+  has_stack = in_kernel start (claims_stack claim.probe) (answered is_granted)
+
+  abbrev IsServed : Task (processor_of arm64_program abi) → State {abi = abi} → Process → Type 0
+  IsServed task = IsServedAt host bound first id task p.frame_room
+
+  can : CanWork p id start
+  can = it.can_work id start (ap registers_in at)
+
+  reads_image : ReadsImage host.image (plain may_load may_store)
+  reads_image = routine-reads host.image can
+
+  probe_there : start.x 14 % 2 ^ 64 ≡ claim.probe
+  probe_there = (eqb-eq-true_iff _ _).0 (asks-claim (eqb (start.x 14 % 2 ^ 64) claim.probe) wants)
+
+  asks_it : host.kernel.service_at start ≡ some (claims_stack claim.probe)
+  asks_it =
+      asks ∙ sym wants
+      ∙ ap (λ test. only_if test (claims_stack claim.probe)) (asks-claim (eqb (start.x 14 % 2 ^ 64) claim.probe) wants)
+
+  in_room : host.stack_room.start ≤ claim.probe
+  in_room = omega only here.is_probe
+
+  -- ## The claiming thread is the first, and alone
+
+  pub record IsFirst (m : State {abi = abi}) (q : Process) : Type 0 where
+    pub is_first : id ≡ 0
+    pub nobody : IsAlone q id
+    pub has_none : m.has_stack ≡ false
+    pub registers : registers_in (m.tasks 0) ≡ some start
+
+  first-there : {m : State {abi = abi}} {q : Process} → Both m q → Reached host first Both m → m.tasks id ≡ task → IsFirst m q
+  first-there {m} shared (labels, steps) there =
+      let every = λ (who : ThreadId). sound labels m steps shared.goes_on.0 who in
+      let (is_first, nobody) = only-one shared every id (ap (λ task. prepares_process (service_in task)) there) in
+      record {
+        is_first = is_first;
+        nobody = nobody;
+        has_none = ((every id).claims_once start claim.probe there).0;
+        registers = subst (λ who. registers_in (m.tasks who) ≡ some start) is_first (ap registers_in there);
+      }
+
+  -- It is so before the first word too, since the machine enters its kernel without anybody's help.
+  first-now : IsFirst now p
+  first-now =
+      let (begun, is_next, _) = goes-in it at running asks_it in
+      let there : begun.next.tasks id ≡ task =
+            ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task in
+      let is = first-there begun.shared (then-reached host Both first reached begun.steps) there in
+      record {
+        is_first = is.is_first;
+        nobody = is.nobody;
+        has_none = ap (λ (s : State {abi = abi}). s.has_stack) (sym is_next) ∙ is.has_none;
+        registers = subst (λ who. registers_in (now.tasks who) ≡ some start) is.is_first (ap registers_in at);
+      }
+
+  owns : {m : State {abi = abi}} {q : Process} → Both m q → IsFirst m q → CanClaim host q.frame_room q.pages q.system start.sp
+  owns shared is = own shared is.registers is.has_none in_room
+
+  -- The page above the stack is still the thread's.
+  owns-page : {m : State {abi = abi}} {q : Process} → Both m q → IsFirst m q → is_own (view q id) (top / page_bytes) ≡ true
+  owns-page {q = q} shared is =
+      let mine = owns shared is in
+      is-own {p = view q id} top (mine.is_free top (omega only mine.is_deep) (omega only mine.is_deep)).2
+
+  -- **What one thread's claim asks for,** at its first word.
+  can-claim : IsLeftAlone host.image may_load may_store p id
+      → Can {image = host.image} {readable = may_load} {writable = may_store} here.at ordered here.has_code reads_image (view p id)
+  can-claim alone =
+      let mine = owns it first-now in
+      let probe_is : start.x 14 % 2 ^ 64 ≡ host.stack_room.start = probe_there ∙ here.is_probe in
+      record {
+        agrees = alone.agrees;
+        protect = subst (λ b. Reaches host.image here.at b 9 Own.protect) (sym it.binds) here.reaches;
+        error_address = subst (λ b. Reaches host.image here.at b 0 Own.error_address) (sym it.binds) here.reaches_error;
+        is_low = mine.is_low;
+        is_aligned = can.is_aligned;
+        reads = λ a above below.
+            (routine-deep-loads host.image can).each a (omega only (above, mine.is_low)) (omega only (below, mine.is_low));
+        writes = λ a above below.
+            inside (start.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only (above, mine.is_low))
+              (omega only (below, mine.is_low, can.is_deep.0));
+        image_apart = λ a x holds.
+            beside-page start.sp a (omega only mine.is_deep)
+              (image-off-page it first-now.registers first-now.has_none in_room a x holds);
+        is_ours = owns-page it first-now;
+        deep = omega only (probe_is, mine.is_deep);
+        room = mine.has_room;
+        code_apart = λ a runs. cond-split (ltb a host.stack_room.start)
+            (λ below. inl (omega only (probe_is, (ltb-eq-true_iff a host.stack_room.start).0 below)))
+            (λ above. cond-split (ltb a start.sp)
+              (λ under.
+                let free = mine.is_free a ((ltb-eq-false_iff a host.stack_room.start).0 above)
+                      ((ltb-eq-true_iff a start.sp).0 under) in
+                absurd (false≢true (sym free.0 ∙ (it.code a runs).4)))
+              (λ over. inr ((ltb-eq-false_iff a start.sp).0 over)));
+      }
+
+  -- ## Home
+
+  abbrev Gives : One.Process → One.Process → Type 0
+  Gives = Without {image = host.image} {readable = may_load} {writable = may_store} here.at ordered here.has_code reads_image
+      here.failed
+
+  -- **The start gives up.** The machine refuses only now, and nothing else has happened there.
+  home-without : (b : One.Process) → b.registers ≡ start → {m : State {abi = abi}} {x r : Process}
+      (there : Carries host Both id m x r)
+      → IsServed task there.next r
+      → Ends may_load id (Gives b) r
+      → IsSettled r id
+      → Settles host Both first id m x r
+  home-without b begins there served ends quiet {r = r} =
+      let without = ends.there in
+      let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
+      let same_sp : start.sp ≡ (registers_of r id).sp =
+            sym (ap (λ (s : Registers). s.sp) same ∙ without.sp ∙ ap (λ (s : Registers). s.sp) begins) in
+      let resumes : Resumes (Piece.claim claim) start is_refused (registers_of r id) =
+            subst⁻¹ (λ after. Resumes (Piece.claim claim) start is_refused after) same
+              (subst (λ before. Resumes (Piece.claim claim) before is_refused ends.copy.registers) begins
+                (without-resumes {image = host.image} {readable = may_load} {writable = may_store} {Along = λ _. Unit} here.at
+                  here.has_code reads_image claim without here.is_refused)) in
+      let last = comes-home there.shared (ap registers_in served.has_task) same_sp ends.is_running quiet.quiet quiet.landed
+            (answers-at-once there.shared.goes_on.0 served.has_task KernelStep.refuses_stack
+              (takes is_refused (registers_of r id) resumes)) in
+      record { there = then-carries host Both there last.there; place = last.place }
+
+  abbrev Has : One.Process → One.Process → Type 0
+  Has = Claimed {image = host.image} {readable = may_load} {writable = may_store} here.at ordered here.has_code reads_image
+      claim.reserve (start.pc + claim.size)
+
+  -- **The program has its stack.** The machine granted it before.
+  home-claimed : (b : One.Process) → b.registers ≡ start → {m : State {abi = abi}} {x r : Process}
+      (there : Carries host Both id m x r)
+      → IsServed has_stack there.next r
+      → Ends (without_page may_load top) id (Has b) r
+      → IsSettled r id
+      → Settles host Both first id m x r
+  home-claimed b begins there served ends quiet {r = r} =
+      let claimed = ends.there in
+      let mine = owns it first-now in
+      let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
+      let same_sp : start.sp ≡ (registers_of r id).sp =
+            sym (ap (λ (s : Registers). s.sp) same ∙ claimed.sp ∙ ap (λ (s : Registers). s.sp) begins) in
+      let resumes : Resumes (Piece.claim claim) start is_granted (registers_of r id) =
+            subst⁻¹ (λ after. Resumes (Piece.claim claim) start is_granted after) same
+              (subst (λ before. Resumes (Piece.claim claim) before is_granted ends.copy.registers) begins
+                (claimed-resumes {image = host.image} {readable = may_load} {writable = may_store} {Along = λ _. Unit} here.at
+                  here.has_code reads_image claim claimed
+                  (sym (ap (λ (s : Registers). s.x 14 % 2 ^ 64) begins ∙ probe_there))
+                  (here.is_top ∙ mine.is_below_page ∙ ap (λ (s : Registers). claimed_top s.sp) (sym begins))
+                  refl (ap (λ (s : Registers). s.pc + claim.size) begins))) in
+      let last = comes-home there.shared (ap registers_in served.has_task) same_sp ends.is_running quiet.quiet quiet.landed
+            (returns-only there.shared.goes_on.0 served.has_task (takes is_granted (registers_of r id) resumes)) in
+      record { there = then-carries host Both there last.there; place = last.place }
+
+  -- ## In `mprotect`
+
+  abbrev IsThere : Doing → Process → Type 0
+  IsThere doing q =
+      IsClaiming {image = host.image} {readable = may_load} {writable = may_store} here.at ordered here.has_code reads_image
+        here.failed claim.reserve (start.pc + claim.size) (view p id) id doing q
+
+  -- The function runs right below the thread's 128 bytes, and its page is the one above the stack.
+  sp-there : {doing : Doing} {q : Process} → IsThere doing q → (registers_of q id).sp % 2 ^ 64 ≡ start.sp % 2 ^ 64 - 128
+  sp-there there =
+      ap (λ (s : Registers). s.sp % 2 ^ 64) there.called.follows.registers ∙ there.called.arrived.sp
+      ∙ ap (λ sp. sp % 2 ^ 64 - 128) (there.asking.sp ∙ there.settled.sp)
+
+  page-there : {doing : Doing} {q : Process} → IsThere doing q → argument q id 0 ≡ top
+  page-there there =
+      ap (λ (s : Registers). s.x 0 % 2 ^ 64) there.called.follows.registers
+      ∙ (bare-arrived ordered there.called.arrived).arguments 0 (omega only tt)
+      ∙ there.asking.arguments.0
+      ∙ ap claimed_top there.settled.sp
+
+  deep : 144 ≤ start.sp % 2 ^ 64
+  deep = omega only can.is_deep.0
+
+  -- The machine's grant, for the thread by its own number.
+  grants-for : (who : ThreadId) → who ≡ 0 → {m : State {abi = abi}} {q : Process} → Both m q
+      → m.tasks who ≡ task
+      → doing_of q who ≡ Doing.serving Own.protect
+      → ((a : ℕ) → in_range (frame_of q who) a ≡ true → room_of m q who a ≡ true)
+      → (q.threads who).kernel_read ≡ []
+      → m.has_stack ≡ false
+      → IsAlone q who
+      → (there : Carries host Both who m q (protected q start.sp)) × (there.next.tasks who ≡ has_stack)
+  grants-for who is {m} {q} shared =
+      subst⁻¹
+        (λ who.
+          m.tasks who ≡ task
+          → doing_of q who ≡ Doing.serving Own.protect
+          → ((a : ℕ) → in_range (frame_of q who) a ≡ true → room_of m q who a ≡ true)
+          → (q.threads who).kernel_read ≡ []
+          → m.has_stack ≡ false
+          → IsAlone q who
+          → (there : Carries host Both who m q (protected q start.sp)) × (there.next.tasks who ≡ has_stack))
+        is
+        (λ there serving framed quiet has_none nobody.
+          grants-there shared there serving framed quiet has_none in_room nobody)
+
+  mod _ {m : State {abi = abi}} {q r : Process} (shared : Both m q) (served : IsServed task m q)
+      (there : IsThere (Doing.serving Own.protect) q) where
+    abbrev doing : doing_of q id ≡ Doing.serving Own.protect
+    doing = there.called.is_doing
+
+    -- **macOS has protected the page.**
+    protects : IsProtected q id r
+        → Path host.image (without_page may_load top) may_store id
+            (λ s. Ends (without_page may_load top) id (Has (anew start q id)) s × IsSettled s id) r
+        → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+    protects did path =
+        let is_it = first-there shared served.reached served.has_task in
+        let framed = frame-inside sound ordered shared (ap registers_in served.has_task) (sp-there there) in
+        let (up, at_up) =
+              grants-for id is_it.is_first shared served.has_task doing framed.1 there.called.settled.quiet is_it.has_none
+                is_it.nobody in
+        let left : Process = protected q start.sp in
+        let calls = ap is_in_call at_up in
+        let awake = λ (a : ℕ). ap (machine_sleeps_at a) at_up in
+        let framed_up = frame-inside sound ordered up.shared (ap registers_in at_up) (sp-there there) in
+        let written : AreWritten (Fills left id) q.memory.ram did.bytes did.writes =
+              subst (λ (parts : List Range). AreWritten (range (q.threads id).errno_at 4 ∷ parts) q.memory.ram did.bytes did.writes)
+                (sym (same-fills q left id refl refl)) did.is_written in
+        let seen : AreWritten (Fills left id) (seen_by left.memory id) did.bytes did.writes =
+              subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills left id) before did.bytes did.writes)
+                (ap (λ (stores : List Store). through stores q.memory.ram) there.called.settled.landed) written in
+        let is : r ≡ resumed left id did.registers did.writes =
+              did.is
+              ∙ ap
+                  (λ a. record (resumed q id did.registers did.writes) { pages = without_rights q.pages (a / page_bytes) })
+                  (page-there there)
+              ∙ ap
+                  (λ reads. record left {
+                    threads = assigned q.threads id (entry q id did.registers Doing.running reads);
+                    memory = with_stores q.memory id (each_byte did.writes);
+                  })
+                  (sym (same-reads q left id refl)) in
+        let (agrees, kept) = subst⁻¹
+              (λ (r : Process). Agrees host up.next bound r
+                × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who up.next left up.next r)) is
+              (resumed-leaves up.shared id calls awake did.registers did.writes
+                (frame-filled up.shared id calls awake Own.protect doing refl framed_up.1) seen) in
+        let whole : Carries host Both id m q r = then-carries host Both up (stands-still host Both agrees kept) in
+        (along sound id {before = start} {task = has_stack} refl refl (λ _. refl) p.frame_room no_list
+           (λ a never. no-one a never) (λ a never _. no-one a never)
+           (λ _ _ _ there served (ends, quiet). home-claimed (anew start q id) refl there served ends quiet)
+           (fewer-path (λ a may. ((and-eq-true_iff (may_load a) _).0 may).0) path) whole
+           (record {
+             reached = then-reached host Both first served.reached whole.steps;
+             has_task = at_up;
+             has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
+           }),
+         agrees.goes_on.1)
+
+    -- **It hasn't.** All is as it was, and the start gives up.
+    protects-not : IsRefused q id r
+        → Path host.image may_load may_store id (λ s. Ends may_load id (Gives (anew start q id)) s × IsSettled s id) r
+        → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+    protects-not did path =
+        let calls = ap is_in_call served.has_task in
+        let awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task in
+        let framed = frame-inside sound ordered shared (ap registers_in served.has_task) (sp-there there) in
+        let seen : AreWritten (Fills q id) (seen_by q.memory id) did.bytes did.writes =
+              subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills q id) before did.bytes did.writes)
+                (ap (λ (stores : List Store). through stores q.memory.ram) there.called.settled.landed) did.is_written in
+        let (agrees, kept) = subst⁻¹
+              (λ (r : Process). Agrees host m bound r × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q m r)) did.is
+              (resumed-leaves shared id calls awake did.registers did.writes
+                (frame-filled shared id calls awake Own.protect doing refl framed.1) seen) in
+        (along sound id {before = start} {task = task} refl refl (λ _. refl) p.frame_room no_list
+           (λ a never. no-one a never) (λ a never _. no-one a never)
+           (λ _ _ _ there served (ends, quiet). home-without (anew start q id) refl there served ends quiet)
+           path (stands-still host Both agrees kept)
+           (record {
+             reached = served.reached;
+             has_task = served.has_task;
+             has_room = ap (λ (r : Process). r.frame_room) did.is ∙ served.has_room;
+           }),
+         agrees.goes_on.1)
+
+  -- **From the function's first instruction on.**
+  at-protect : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServed task there.next r
+      → IsThere Doing.running r → Settles host Both first id m q r
+  at-protect =
+      enters-own sound id {start = start} {task = task} refl refl (λ _. refl) p.frame_room Own.protect {At = IsThere}
+        (λ _ _ _ stays there. still-claiming here.at ordered here.has_code reads_image stays there)
+        (λ _ there. let sp = sp-there there in (omega only sp, omega only sp))
+        (λ _ _ _ _ _. (λ a never. no-more a never, λ a never. no-more a never))
+        (λ _ _ r _ _ there alone step.
+          (claims-enters here.at ordered here.has_code reads_image alone there).1 r step)
+        (λ _ _ _ there served claiming. record {
+          there = there;
+          place = place-inside host Both first λ turn.
+              let found = finds sound id {before = start} {task = task} refl refl (λ _. refl) p.frame_room no_list
+                    (λ a never. no-one a never) (λ a never _. no-one a never) there.shared served turn in
+              let alone = alone-there sound id {before = start} {task = task} refl refl (λ _. refl) p.frame_room no_list
+                    (λ a never. no-one a never) (λ a never _. no-one a never) turn.shared found.served in
+              let still = still-claiming here.at ordered here.has_code reads_image found.stays claiming in
+              let is = first-there turn.shared found.served.reached found.served.has_task in
+              let (_, leads) =
+                    claims-ends here.at ordered here.has_code reads_image alone still (owns-page turn.shared is)
+                      {room = may_store} turn.shared.is_alive is.is_first is.nobody in
+              let (settles, goes_on) = elim (leads turn.after turn.step) [
+                    | inl (did, path) ↦ protects turn.shared found.served still did path
+                    | inr (did, path) ↦ protects-not turn.shared found.served still did path
+                  ] in
+              settled host Both first turn.step goes_on settles;
+        })
+
+  -- ## From its first word
+
+  abbrev AtFunction : Process → Type 0
+  AtFunction q = IsThere Doing.running q ⊎ (Ends may_load id (Gives (view p id)) q × IsSettled q id)
+
+  not-yet : AtFunction p → ⊥
+  not-yet (inl there) = omega only (sp-there there, deep)
+  not-yet (inr (ends, _)) =
+      here.is_elsewhere
+        (here.is_refused ∙ sym (ap (λ (s : Registers). s.pc) ends.follows.registers ∙ ends.there.is_at))
+
+  -- **The claim, from the thread's first step at it.**
+  pub claims-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  claims-there =
+      into-piece sound ordered it id reached at running asks_it no_list (λ a never. no-one a never)
+        (λ a never _. no-one a never) {AtFunction = AtFunction}
+        (λ alone.
+          claims-reaches here.at ordered here.has_code reads_image here.failed (can-claim alone) here.is_small here.laid
+            here.is_aligned (follows-itself p id alone.agrees.holds_bytes it.is_alive) running
+            (record { quiet = quiet-there; landed = landed-there }))
+        not-yet
+        (λ _ _ _ _ there served arrived. elim arrived [
+          | inl called ↦ at-protect there served called
+          | inr (ends, quiet) ↦ home-without (view p id) refl there served ends quiet
+        ])

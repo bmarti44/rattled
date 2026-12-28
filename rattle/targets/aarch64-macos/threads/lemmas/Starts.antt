@@ -98,7 +98,7 @@ no-one _ never = absurd (false≢true never)
 no-more : {A : Type 0} (a : ℕ) → is_among [] a ≡ true → A
 no-more _ never = absurd (false≢true never)
 
-off-range : (start size a : ℕ) → (in_range (range start size) a ≡ true → ⊥) → (a < start) ⊎ (start + size ≤ a)
+pub off-range : (start size a : ℕ) → (in_range (range start size) a ≡ true → ⊥) → (a < start) ⊎ (start + size ≤ a)
 off-range start size a isn't = cond-split (ltb a start)
     (λ is. inl ((ltb-eq-true_iff a start).0 is))
     (λ above. cond-split (ltb a (start + size))
