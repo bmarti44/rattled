@@ -333,6 +333,22 @@ weaken-behind less it = record {
   goes_on = λ e agrees_e over. weaken-tree less (it.goes_on e agrees_e over);
 }
 
+-- More words that store nothing.
+pub then-behind : {image : Image} {readable writable : ℕ → Bool} {Along P Q : Process → Type 0} {a : Process}
+    → Behind image readable writable Along P a
+    → ((q : Process) → P q → Tree image (plain readable nothing) Along Q q)
+    → Behind image readable writable Along Q a
+then-behind it more = record {
+  agrees = it.agrees;
+  along = it.along;
+  back = it.back;
+  is_at = it.is_at;
+  is_aligned = it.is_aligned;
+  is_low = it.is_low;
+  waits = it.waits;
+  goes_on = λ e agrees_e over. then-tree (it.goes_on e agrees_e over) more;
+}
+
 -- With one thread.
 pub from-return : {image : Image} {readable writable : ℕ → Bool} {Along Then : Process → Type 0} {a : Process}
     → Behind image readable writable Along Then a → ProcRuns Along Then a
