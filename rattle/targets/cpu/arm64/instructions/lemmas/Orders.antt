@@ -1,0 +1,34 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the chip counts as ordered, the process does.
+
+from Arm64.Decode use Instr
+from Arm64.Richer use load_acquire
+from Arm64Threads.Order use acquires as orders
+from Rattle.arm64_theory.specs.Chip use acquires, is_ordered
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+use RattleFunction.Processor as Processor
+from RattleLanguage.Bytes use Range
+from native.Bool use eqb, leb
+from std.Bool use Bool, and-eq-true_iff, false≢true, not, true, ◌&&◌
+from std.Path use ◌≡◌
+
+both-are : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both-are a b both = (and-eq-true_iff a b).0 both
+
+pub acquires-too : (i : Instr) → acquires i ≡ true → orders i ≡ true
+acquires-too (Instr.ldapur _ _ _ _) so = so
+acquires-too (Instr.richer (load_acquire _ _ _)) so = so
+acquires-too _ never = absurd (false≢true never)
+
+pub ordered-read : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → orders i ≡ true
+ordered-read (Instr.richer (load_acquire log t _)) so = (both-are (leb log 3) (not (eqb t 31)) so).1
+ordered-read (Instr.ldapur _ t _ _) so = (both-are ORDERS_LOADS (not (eqb t 31)) so).1
+ordered-read _ never = absurd (false≢true never)
+
+pub ordered-update : (i : Instr) {place : Range} → is_ordered (Processor.updates place) i ≡ true → orders i ≡ true
+ordered-update (Instr.swpal _ _ _ _) so = so
+ordered-update (Instr.ldaddal _ _ _ _) so = so
+ordered-update (Instr.casal _ _ _ _) so = so
+ordered-update _ never = absurd (false≢true never)

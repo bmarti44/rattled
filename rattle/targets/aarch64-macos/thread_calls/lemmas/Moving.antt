@@ -94,7 +94,7 @@ mod _ {p : Process} {id : ThreadId} {word : ℕ} {i : Instr} {doing : Doing} (at
   same-instruction can =
       some-injective _ _ (sym can.means ∙ ap decode (sym can.is_there.2) ∙ ap decode at.2 ∙ means)
 
-  next-does : {q : Process} → Next p id q → Does p id i q
+  pub next-does : {q : Process} → Next p id q → Does p id i q
   next-does {q} (Next.runs j is_running can acts) =
       subst (λ i. Does p id i q) (same-instruction can) (Does.whole is_running can acts)
   next-does {q} (Next.loads_byte j start size address got doing can access parts inside is_new) =

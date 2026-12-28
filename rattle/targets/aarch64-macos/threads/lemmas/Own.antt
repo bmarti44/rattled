@@ -1,0 +1,108 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **All that the proof about the program's own instructions asks of macOS.** `arm64_instructions` has the rest.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of
+from Arm64.State use Registers
+from Arm64Threads.Order use is_whole
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use assigned-own
+from MacosProcess.Process use Callee
+from MacosThreads.Process use CanRun, Doing, Process, Step, Thread, doing_of, registers_of
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_instructions.specs.Own macos_shape use Does as BothDoes, IsUser, Own
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use is_known_writable
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy as IsBusyHere, can-load, can-start, step-does
+from Rattle.macos_threads.specs.Lemmas.Fitting use can-run
+from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Lemmas.Settling use busy-awake, step-leaves
+from Rattle.macos_threads.specs.Lemmas.Viewing use known-writable
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_in_call, room_of
+from Rattle.macos_threads.specs.Threads use macos_shape
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch
+from RattleThreads.Machine use Host, Task
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use []
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev its_entry : Process → ThreadId → (clears : Bool) → Registers → Doing → Thread
+its_entry p id clears registers doing = record (p.threads id) {
+  registers = registers;
+  doing = doing;
+  kernel_read = cond clears [] (p.threads id).kernel_read;
+}
+
+does-too : {p q : Process} {id : ThreadId} {i : Instr} → Does p id i q → BothDoes p id i q
+does-too (Does.whole running _ acts) = BothDoes.whole running acts
+does-too (Does.one_byte start size address got doing is parts inside is_new) =
+    BothDoes.one_byte start size address got doing is parts inside is_new
+does-too (Does.all_bytes start size got loads is has) = BothDoes.all_bytes start size got loads is has
+
+does-new : {p q : Process} {id : ThreadId} {i : Instr} → CanRun p id i → doing_of p id ≡ Doing.running
+    → Step p (Mover.by_thread id) q → BothDoes p id i q
+does-new can running step = does-too (step-does can.is_there can.means IsBusyHere.runs running (can-start can running) step)
+
+does-on : {p q : Process} {id : ThreadId} {i : Instr} → CanRun p id i → (start size : ℕ) (got : Patch)
+    → doing_of p id ≡ Doing.loading got
+    → access_of i (registers_of p id) ≡ some (Access.reads start size)
+    → is_whole (range start size) ≡ false
+    → Step p (Mover.by_thread id) q
+    → BothDoes p id i q
+does-on can start size got loads is parts step =
+    does-too (step-does can.is_there can.means IsBusyHere.loads loads (can-load can start size got loads is parts) step)
+
+abbrev Hides : {abi : Abi arm64_program} → State {abi = abi} → ThreadId → Type 0
+Hides now id = is_in_call (now.tasks id) ≡ true
+
+user-hides : {abi : Abi arm64_program} {now : State {abi = abi}} (id : ThreadId) → IsUser (now.tasks id) → Hides now id → ⊥
+user-hides {now = now} id user hides = by_kind (now.tasks id) user hides
+  where
+    by_kind : (task : Task (processor_of arm64_program abi)) → IsUser task → is_in_call task ≡ true → ⊥
+    by_kind _ IsUser.at_rest never = false≢true never
+    by_kind _ IsUser.at_work never = false≢true never
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (bound : (address : ℕ) → Option Callee) where
+  -- No byte of the image is where the program may write.
+  image-stays : {now : State {abi = abi}} {p : Process} → Agrees host now bound p → (a : ℕ)
+      → is_some (host.image.bytes a) ≡ true
+      → is_known_writable host now a ≡ false
+  image-stays it a is_there = let (x, is) = there (host.image.bytes a) is_there in (it.image a x is).1.0
+    where
+      there : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
+      there none never = absurd (false≢true never)
+      there (some byte) _ = (byte, refl)
+
+  pub macos-own : Own host (Agreeing host bound)
+  macos-own = record {
+    own_registers = λ p id clears registers doing _.
+        ap (λ (it : Thread). it.registers) (assigned-own p.threads id (its_entry p id clears registers doing));
+    own_doing = λ p id clears registers doing _.
+        ap (λ (it : Thread). it.doing) (assigned-own p.threads id (its_entry p id clears registers doing));
+    own_memory = λ _ _ _ _ _ _. refl;
+    waiting = λ _ _. refl;
+    got_loading = λ _. refl;
+    got_running = refl;
+    busy_awake = busy-awake;
+    does_new = does-new;
+    does_on = does-on;
+    Hides = Hides;
+    room = room_of;
+    goes_on = λ it. it.goes_on.0;
+    writable_known = λ it a. known-writable it a;
+    image_stays = image-stays;
+    layout = λ it. layout it;
+    memories = λ it. memories it;
+    hides_none = user-hides;
+    can_run = λ it _ id i rights user busy next may fits ordered empty.
+        can-run it id i rights user busy next may fits ordered empty;
+    leaves = λ it id user busy tasks stable others still same_sp clears registers is_busy effect.
+        step-leaves it id user busy tasks stable others still same_sp clears registers is_busy effect;
+  }

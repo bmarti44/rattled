@@ -7,7 +7,6 @@
 
 from Arm64.Decode use Instr
 from Arm64.Execute use Access, access_of, wrap
-from Arm64.Richer use load_acquire
 from Arm64.State use Registers, with_pc
 from Arm64.Traps use aligns
 from LinuxProcess.Process use MayAccess, Readable, Writable, has_right, has_tag
@@ -16,7 +15,7 @@ from LinuxThreads.Process use
     CanRun, HasNext, IsApart, IsFilled, IsInOrder, NeverChanges, Process, doing_of, is_among, lent_to_fill, registers_of
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsFixed, IsInOrder as ChipInOrder, IsNext, MayAccessInOrder, acquires, arm64_program, is_ordered
+    HasWord, IsFixed, IsInOrder as ChipInOrder, IsNext, MayAccessInOrder, arm64_program, is_ordered
 from Rattle.arm64_theory.specs.Lemmas.Decoding use is_ordered_load
 from Rattle.arm64_theory.specs.Lemmas.Steps use word_at
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads
@@ -27,6 +26,7 @@ from Rattle.linux_join.specs.Lemmas.Pages use either, isn't-so, or-left, or-righ
 from Rattle.linux_join.specs.Relation use is_known, is_known_writable
 from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, has_bytes, in-part
 from Rattle.linux_serving.specs.Lemmas.Stepping use at-word, still-holds
+from Rattle.arm64_instructions.specs.Lemmas.Orders use acquires-too, ordered-read, ordered-update
 from Rattle.arm64_instructions.specs.Own linux_shape use Fits, IsBusy, IsUser
 from Rattle.linux_threads.specs.Lemmas.Settling use busy-fills, same-or-not
 from Rattle.linux_threads.specs.Relation use Agrees, is_discarding
@@ -40,34 +40,12 @@ from RattleThreads.Buffers use seen_by
 from RattleThreads.Kernel use discards
 from RattleThreads.Machine use Host, Process as Middle, Task, in_kernel, working
 from RattleThreads.Runs use IsSound, is_being_filled
-from native.Bool use eqb, leb, leb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌
+from native.Bool use leb, leb-eq-true_iff
+from std.Bool use and-eq-true_iff, false, false≢true, not, true, ◌&&◌
 from std.List use []
 from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- ## Its order
-
-both-are : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
-both-are a b both = (and-eq-true_iff a b).0 both
-
--- What the chip counts as ordered, the process does.
-acquires-too : (i : Instr) → acquires i ≡ true → orders i ≡ true
-acquires-too (Instr.ldapur _ _ _ _) so = so
-acquires-too (Instr.richer (load_acquire _ _ _)) so = so
-acquires-too _ never = absurd (false≢true never)
-
-ordered-read : (i : Instr) {place : Range} → is_ordered (Processor.reads place) i ≡ true → orders i ≡ true
-ordered-read (Instr.richer (load_acquire log t _)) so = (both-are (leb log 3) (not (eqb t 31)) so).1
-ordered-read (Instr.ldapur _ t _ _) so = (both-are ORDERS_LOADS (not (eqb t 31)) so).1
-ordered-read _ never = absurd (false≢true never)
-
-ordered-update : (i : Instr) {place : Range} → is_ordered (Processor.updates place) i ≡ true → orders i ≡ true
-ordered-update (Instr.swpal _ _ _ _) so = so
-ordered-update (Instr.ldaddal _ _ _ _) so = so
-ordered-update (Instr.casal _ _ _ _) so = so
-ordered-update _ never = absurd (false≢true never)
 
 -- ## What the kernel is using
 

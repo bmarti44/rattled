@@ -142,6 +142,8 @@ mod _ {abi : Abi arm64_program} where
       pub image : (a x : ℕ) → host.image.bytes a ≡ some x
           → (host.is_loaded a ≡ true) × (is_known_writable host now a ≡ false) × (can_write p.pages a ≡ false)
             × ((id : ThreadId) → seen_by p.memory id a ≡ x)
+      -- No thread can unmap it, so a load of a constant needs no order.
+      pub image_stays : (a x : ℕ) → host.image.bytes a ≡ some x → p.can_unmap (a / page_bytes) ≡ false
       pub code : (a : ℕ) → in_range host.image.code a ≡ true
           → (can_execute p.pages a ≡ true) × (p.system (a / page_bytes) ≡ false) × (p.bound a ≡ none) × (a < 2 ^ 47)
             × (host.is_loaded a ≡ true)

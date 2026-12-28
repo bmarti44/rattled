@@ -45,17 +45,17 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     abbrev pinned_by : ThreadId → ℕ → Bool
     pinned_by who = is_pinned (now.tasks who)
 
-    abbrev Hides : ThreadId → Type 0
+    abbrev pub Hides : ThreadId → Type 0
     Hides id = is_in_call (now.tasks id) ≡ true
 
-    layout : Layout (is_known host now) in_image (room_of now p)
+    pub layout : Layout (is_known host now) in_image (room_of now p)
     layout = record {
       rooms = it.rooms;
       image_is_known = λ a there.
           let (x, is) = has-some (host.image.bytes a) there in ap (λ b. b || now.mapped a) (it.image a x is).0;
     }
 
-    memories : Memories Hides (is_known host now) (room_of now p) now.memory p.memory
+    pub memories : Memories Hides (is_known host now) (room_of now p) now.memory p.memory
     memories = record { stores = it.stores; are_bytes = it.are_bytes; ram_is_bytes = it.ram_is_bytes; bytes = it.bytes }
 
     -- The image lies where no program may write.
@@ -142,6 +142,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         image = λ a x is.
             let (loaded, unwritable, no_write, sees) = it.image a x is in
             (loaded, unwritable, no_write, λ who. effect.image_stays who a (ap is_some is) ∙ sees who);
+        image_stays = it.image_stays;
         code = it.code;
         unclaimed = it.unclaimed;
         binds = it.binds;
