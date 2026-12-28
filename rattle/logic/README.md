@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the row for `system`. -->
+<!-- Changed by the Rattled project: the row for `system`, and where macOS's part lies. -->
 # Rattle's logic
 
 Each library's `src/Lib.antt` lists its modules in reading order.
@@ -61,6 +61,8 @@ All of the logic beyond the choice tree, its folds and the form of a spec may st
 | `generated` | What a header in source means |
 
 A few of their definitions are built from a proof. Most such lemmas are in those libraries' `Proofs/`, which a reader can skip; `specs`' has the first rules of the separation logic, and in `SepScript` the proof mode's steps, such as `have` and `update`. `triples` also cites `NoneBelow` and `All`, from the semantics' `Proofs/`. `//logic/generated:trusted_test` lists the files that do either, and fails on any other.
+
+A theorem about macOS's calls rests on more folders, which `read` lists in [macOS's table](../targets/aarch64-macos/table.bzl). One of them, `@call_table`, is made by Bazel: after `bazelisk fetch --repo=@call_table` it is `external/+call_table+call_table` in the folder that `bazelisk info output_base` prints.
 
 The theorem also depends on:
 

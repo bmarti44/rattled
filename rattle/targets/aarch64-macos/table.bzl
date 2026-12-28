@@ -42,6 +42,10 @@ AARCH64_MACOS = target(
         host = {"//logic/macos/host": "RattleMacosHost"},
         # Linux's table and signatures are in every target's logic, since others import them too.
         read = [
+            # The text of logic/linux/table lies here. call_table.bzl there copies it from the repository's x86-model/, and takes
+            # only the files that model.lock has the sums of. macOS needs it since its rows say a buffer's length and a result
+            # in the table's terms (`Extent`, `Result`), and since logic/linux/calls, whose meanings they share, imports the rest.
+            "@call_table",
             "logic/linux/calls",
             "logic/linux/table",
             "logic/macos/calls",
