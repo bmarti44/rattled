@@ -4,7 +4,7 @@
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
-// an equals sign, and `--disk-cache`.
+// an equals sign, and `--disk-cache`. A theorem step can run again for each line of its standard input.
 
 //! The command line.
 
@@ -53,7 +53,8 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --proved                  say that steps of their own check this crate's proofs, so its unsafe code
                             and contracts need no `#[allow(unproved_code)]`; build has no such steps
   --incremental             make build run again for each line of its standard input, redoing only
-                            what has changed; it prints `ok` or `failed` after each build
+                            what has changed; it prints `ok` or `failed` after each build. A theorem
+                            step does the same, and first names the functions whose proofs it made
   --watch                   the same, but each time that one of its files changes
   --disk-cache=on           have a dev build compile each crate by itself, as the single steps do. Its
                             code then follows from the crate and from what is below it, so a later
@@ -517,8 +518,11 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_incremental(&self) -> Result<(), String> {
-        if self.is_incremental && !matches!(self.step, Step::Build) {
-            return Err(String::from("error: only `build` takes `--incremental` or `--watch`"));
+        if self.watches && !matches!(self.step, Step::Build) {
+            return Err(String::from("error: only `build` takes `--watch`"));
+        }
+        if self.is_incremental && !matches!(self.step, Step::Build | Step::Theorem) {
+            return Err(String::from("error: no step but `build` and `theorem` takes `--incremental`"));
         }
         if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--disk-cache`"));
