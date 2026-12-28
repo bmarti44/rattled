@@ -1,0 +1,406 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call that asks the world,** beside the machine: the request (`asks-there`), the reply (`replies-there`), and the call's end
+-- (`ends-copying`).
+--
+-- The function returns with the reply. But the machine's kernel ends its call only behind the runtime's barrier after the `blr`:
+-- until then what the function read for the thread counts as in use, on both sides. So the machine stays at `copying` while the
+-- process takes the words behind the function.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use Alongside, empty-too, seen-alike
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Holding use each-is-byte
+from Arm64Threads.Proofs.Memories use adds-beside
+from Arm64Threads.Proofs.Stores use inside
+from Arm64Threads.Proofs.Trees macos lawful use Carries, steps-both
+from MacosProcess.Calls use Answers, Reading, answer_of, in_frame, request_of
+from MacosProcess.Process use Callee, is_described
+from MacosThreads.Process use
+    Doing, IsWritten, Process, Thread, asks_world, doing_of, frame_of, lent_to_fill, lent_to_read, registers_of, resumed,
+    stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use outside
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Answer use readable-described
+from Rattle.macos_hosted.specs.Lemmas.Telling use result-fits
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow, fits-both
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_join.specs.Lemmas.Reply use answer-memory
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fills-by
+from Rattle.macos_threads.specs.Lemmas.Behind use not-false
+from Rattle.macos_threads.specs.Lemmas.Copying use Copied, beside-writes, copies-all, for_machine, may-copy, written-where
+from Rattle.macos_threads.specs.Lemmas.Entry use
+    Change, Fits, in_process, leaves-memory, on_machine, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, from-both, showing, works-running
+from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use Holds, seen-known
+from Rattle.macos_threads.specs.Lemmas.Viewing use errno-in-room, known-writable, room-unknown
+from Rattle.macos_threads.specs.Lemmas.Within use has-byte
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_in_call, is_in_use, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned, seen_by, through
+from RattleThreads.Kernel use Transfer, filled_with, fits_buffers, in_lent, in_ranges, request_for, sent_from, transfers
+from RattleThreads.Machine use
+    Host, KernelStep, Label, Phase, ProcessStep, Task, UserStep, absent, answered, asking, copying, entered, holding, in_kernel,
+    other_step, ready, sleeps_at as machine_sleeps_at, with_task
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, may_stay
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} where
+  -- Where the machine's kernel is with it.
+  abbrev pub at_phase : Registers → Transfer → Phase → Task (processor_of arm64_program abi)
+  at_phase start asked phase = in_kernel start (transfers asked) phase
+
+  -- What it reads for the call, as long as that lasts.
+  abbrev uses_in : Process → ThreadId → ℕ → Task (processor_of arm64_program abi) → Bool
+  uses_in p id a task =
+      is_pinned task a
+      || is_in_call task && room_at (registers_in task) p.frame_room (p.threads id).errno_at (p.threads id).own_pages a
+
+  abbrev is_out : Task (processor_of arm64_program abi) → Bool
+  is_out absent = true
+  is_out _ = false
+
+abbrev is_gone : Doing → Bool
+is_gone Doing.absent = true
+is_gone _ = false
+
+-- ## The call's end
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} where
+  -- **What the program is to find in its buffers is there,** so the machine's kernel ends the call and goes back.
+  pub ends-copying : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {asked : Transfer} {wanted : ℕ → ℕ}
+      {result : ℤ}
+      → m.ended ≡ none
+      → m.tasks id ≡ at_phase before asked (copying wanted result)
+      → Holds id (in_ranges asked.filled) wanted m
+      → host.kernel.Resumes before result after
+      → ProcessSteps host m [ other_step, other_step ]
+          (record m { tasks = assigned (assigned m.tasks id (at_phase before asked (answered result))) id (ready after) })
+  ends-copying {m} {id} {before} {asked = asked} {result = result} goes_on at holds resumes =
+      ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at (KernelStep.has_copied holds))
+        (ProcessSteps.then_steps id goes_on
+          (ProcessStep.by_user (assigned-own m.tasks id (at_phase before asked (answered result))) (UserStep.resumes resumes))
+          ProcessSteps.stays)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId) {start : Registers}
+    (asked : Transfer) (r : Row) (own : Reading) (same_fills : asked.filled ≡ own.fills)
+    (framed : (a : ℕ) → in_range (frame_of p id) a ≡ true → room_of now p id a ≡ true) where
+  abbrev its_sent : List (List ℕ)
+  its_sent = sent_from (seen_by now.memory id) asked
+
+  -- ## The request
+
+  mod _ (at : now.tasks id ≡ at_phase start asked entered) (quiet : (p.threads id).kernel_read ≡ [])
+      (same_request : request_for asked its_sent ≡ request_of r own) (set_up : now.is_set_up ≡ true)
+      (reads : (a : ℕ) → is_among own.reads a ≡ true → (in_ranges asked.sent a ≡ true) ⊎ (room_of now p id a ≡ true)) where
+    abbrev its_holding : Task (processor_of arm64_program abi)
+    its_holding = at_phase start asked (holding its_sent)
+
+    abbrev its_asking : Task (processor_of arm64_program abi)
+    its_asking = at_phase start asked (asking its_sent)
+
+    abbrev calling : Thread
+    calling = record (p.threads id) { doing = Doing.calling r own }
+
+    abbrev request : Change {abi = abi}
+    request = record (only_own now p (assigned (assigned now.tasks id its_holding) id its_asking) calling) {
+      shown = now.trace ++ [ Event.requested id (request_for asked its_sent) ];
+      shows = p.trace ++ [ Event.requested id (request_of r own) ];
+    }
+
+    abbrev requested : State {abi = abi}
+    requested = on_machine now request now.memory
+
+    is-asking : requested.tasks id ≡ its_asking
+    is-asking = assigned-own (assigned now.tasks id its_holding) id its_asking
+
+    request-face : Faces requested (showing p calling) id
+    request-face =
+        let same_room : registers_in (requested.tasks id) ≡ registers_in (now.tasks id) =
+              ap registers_in is-asking ∙ sym (ap registers_in at) in
+        let in_room : (a : ℕ) → room_of now p id a ≡ true → room_of requested p id a ≡ true = λ a inside.
+              ap (λ s. room_at s p.frame_room (p.threads id).errno_at (p.threads id).own_pages a) same_room ∙ inside in
+        record {
+          is_absent =
+              (λ gone. absurd (false≢true (ap is_gone gone)),
+               λ gone. absurd (false≢true (sym (ap is_out is-asking) ∙ ap is_out gone)));
+          sleeps = λ a. ap (machine_sleeps_at a) is-asking;
+          waits = λ may_hang stays.
+              ap (may_stay may_hang) is-asking
+              ∙ ap (λ (request : SystemRequest). may_hang request.name request.arguments) same_request ∙ stays;
+          fills = λ a is. elim (one-of (in_range (frame_of p id) a) (is_among own.fills a) is) [
+            | inl within ↦ or-second (is_being_filled (requested.tasks id) a) (in_room a (framed a within))
+            | inr lent ↦
+                or-first (is_being_filled (requested.tasks id) a)
+                  (ap (λ task. is_being_filled task a) is-asking
+                    ∙ or-second (in_lent asked.lent a) (ap (λ parts. is_among parts a) same_fills ∙ lent))
+          ];
+          reads = λ a is. elim (from-both (p.threads id).kernel_read own.reads a is) [
+            | inl before ↦ absurd (false≢true (sym (ap (λ parts. is_among parts a) quiet) ∙ before))
+            | inr read ↦ elim (reads a read) [
+                | inl sent ↦
+                    or-first (is_pinned (requested.tasks id) a)
+                      (ap (λ task. is_pinned task a) is-asking ∙ or-first (in_ranges asked.sent a) sent)
+                | inr inside_room ↦
+                    or-second (is_pinned (requested.tasks id) a)
+                      ((and-eq-true_iff (is_in_call (requested.tasks id)) (room_of requested p id a)).1
+                        (ap is_in_call is-asking, in_room a inside_room))
+              ]
+          ];
+          rests = λ _ never. absurd (false≢true never);
+        }
+
+    request-fits : Fits it id request now.memory p.memory
+    request-fits = record {
+      others = λ who differs.
+          assigned-other (assigned now.tasks id its_holding) id its_asking who differs
+          ∙ assigned-other now.tasks id its_holding who differs;
+      before = start;
+      behind = start;
+      was = ap registers_in at;
+      is = ap registers_in is-asking;
+      same_sp = refl;
+      errno_at = refl;
+      own_pages = refl;
+      detacher = refl;
+      handle = refl;
+      face = other-face {now = requested} {next = requested} {p = showing p calling}
+          {q = in_process p id request p.memory} id refl refl (assigned-own p.threads id calling) request-face;
+      calls = λ _. set_up;
+      hides = inl (λ _. ap is_in_call is-asking);
+      traces = λ i. it.trace i ++ [ Event.requested id (same_request i) ];
+      within = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      effect = leaves-memory it id;
+    }
+
+    -- **The process asks, and the machine's kernel reads the same bytes and asks the same.**
+    pub asks-there : (there : Carries host (Agreeing host bound) id now p (asks_world p id r own))
+        × (there.next.tasks id ≡ at_phase start asked (asking (sent_from (seen_by now.memory id) asked)))
+    asks-there =
+        (record {
+          next = requested;
+          labels = [ other_step, other_step ];
+          steps = ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.by_kernel at KernelStep.gathers)
+              (ProcessSteps.then_steps id it.goes_on.0
+                (ProcessStep.by_kernel (assigned-own now.tasks id its_holding) KernelStep.sends) ProcessSteps.stays);
+          shared = still-agrees it id request now.memory p.memory request-fits;
+          kept = others-kept it id request now.memory p.memory request-fits;
+        }, is-asking)
+
+  -- ## The reply
+
+  mod _ (sound : (who : ThreadId) → IsSound host now who) {sent : List (List ℕ)}
+      (at : now.tasks id ≡ at_phase start asked (asking sent)) (waits : doing_of p id ≡ Doing.calling r own)
+      (landed : stores_waiting p id ≡ []) (same_request : request_for asked sent ≡ request_of r own)
+      (low : AreLow own.fills) (call : SystemCall) (named : host.system_calls asked.name ≡ some call)
+      {reply : Exchange} {registers : Registers} {bytes : Bytes} {writes : List (ℕ × ℕ)}
+      (allows : call.allows p.trace reply ≡ true)
+      (answers : Answers r own reply (is_described (view p id)) (p.threads id).errno_at p.frame_room (registers_of p id)
+        (seen_by p.memory id) registers bytes)
+      (written : IsWritten p id bytes writes) where
+    -- What the program is to find.
+    abbrev wanted : ℕ → ℕ
+    wanted = filled_with asked.filled reply.received (seen_by now.memory id)
+
+    abbrev its_copying : Task (processor_of arm64_program abi)
+    its_copying = at_phase start asked (copying wanted reply.result)
+
+    abbrev halfway : State {abi = abi}
+    halfway = with_task (record now { trace = now.trace ++ [ Event.replied id reply ] }) id its_copying
+
+    -- ### Where the function has written
+
+    filled-there : (a : ℕ) → in_ranges asked.filled a ≡ true → is_being_filled (now.tasks id) a ≡ true
+    filled-there a is = ap (λ task. is_being_filled task a) at ∙ or-second (in_lent asked.lent a) is
+
+    filled-known : (a : ℕ) → in_ranges asked.filled a ≡ true → is_known host now a ≡ true
+    filled-known a is = known-writable it a ((sound id).fills a (filled-there a is)).is_mapped
+
+    abbrev may_write : ℕ × ℕ → Bool
+    may_write one = is_among (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) one.0 && ltb one.1 256
+
+    writes-where : (a : ℕ) → is_among (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) a ≡ true
+        → (room_of now p id a ≡ true) ⊎ (in_ranges asked.filled a ≡ true)
+    writes-where a is = elim (one-of (in_range (range (p.threads id).errno_at 4) a) (is_among (lent_to_fill p id) a) is) [
+      | inl errno ↦ inl (errno-in-room it id (ap registers_in at) a errno)
+      | inr more ↦
+          elim (one-of (in_range (frame_of p id) a) (is_among own.fills a)
+                (sym (ap (λ parts. is_among parts a) (fills-by p id waits)) ∙ more)) [
+            | inl within ↦ inl (framed a within)
+            | inr lent ↦ inr (ap (λ parts. is_among parts a) same_fills ∙ lent)
+          ]
+    ]
+
+    test-says : (one : ℕ × ℕ) → may_write one ≡ true
+        → ((room_of now p id one.0 ≡ true) ⊎ (in_ranges asked.filled one.0 ≡ true)) × (one.1 < 256)
+    test-says one is =
+        let (among, small) = (and-eq-true_iff _ (ltb one.1 256)).0 is in
+        (writes-where one.0 among, (ltb-eq-true_iff one.1 256).0 small)
+
+    abbrev new : List Store
+    new = each_byte writes
+
+    abbrev mine : List Store
+    mine = for_machine (room_of now p id) writes
+
+    beside : Alongside (is_in_call (now.tasks id) ≡ true) (room_of now p id) mine new
+    beside = beside-writes (ap is_in_call at) writes
+
+    -- ### The machine copies the same
+
+    copied : Copied host halfway id start (transfers asked) wanted reply.result mine
+    copied =
+        copies-all host halfway id start (transfers asked) wanted reply.result mine it.goes_on.0
+          (assigned-own now.tasks id its_copying)
+          (may-copy (transfers asked) (room_of now p id) may_write
+            (λ one is.
+              let (where_to, small) = test-says one is in
+              (λ outside_room. elim where_to [
+                | inl inside_room ↦ absurd (false≢true (sym outside_room ∙ inside_room))
+                | inr within ↦ or-second (in_lent asked.lent one.0) within
+              ], small))
+            writes written.are_inside)
+
+    abbrev after : Buffered
+    after = record now.memory { buffers = copied.buffers }
+
+    abbrev fresh : Buffered
+    fresh = with_stores p.memory id new
+
+    abbrev back : Thread
+    back = entry p id registers Doing.running (lent_to_read p id)
+
+    abbrev answer : Change {abi = abi}
+    answer = record (only_own now p copied.tasks back) {
+      shown = now.trace ++ [ Event.replied id reply ];
+      shows = p.trace ++ [ Event.replied id reply ];
+    }
+
+    abbrev replied_there : State {abi = abi}
+    replied_there = on_machine now answer after
+
+    fit : fits_buffers asked.filled reply.received ≡ true
+    fit = ap (λ parts. fits_buffers parts reply.received) same_fills ∙ fits-both own.fills reply.received answers.received_fit
+
+    copies : (labels : List Label) × ProcessSteps host now labels replied_there
+    copies =
+        (_, ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at (KernelStep.replies call reply.received reply.result reply
+            (λ i. record {
+              request = (answers.is_its_reply ∙ sym same_request) i;
+              received = reply.received;
+              result = reply.result;
+            })
+            named
+            (ap (λ trace. call.allows trace reply) it.trace ∙ allows)
+            (ap (fits i64) answers.result ∙ result-fits (answer_of r.result) (registers.x 0) answers.errno)
+            fit))
+          copied.steps)
+
+    -- What was read for the thread still is in use.
+    still-used : (a : ℕ) → is_among (lent_to_read p id) a ≡ true → is_in_use replied_there p id a ≡ true
+    still-used a is = ap (uses_in p id a) copied.is_there ∙ sym (ap (uses_in p id a) at) ∙ (it.faces id).reads a is
+
+    reply-fits : Fits it id answer after fresh
+    reply-fits = record {
+      others = λ who differs. copied.others who differs ∙ assigned-other now.tasks id its_copying who differs;
+      before = start;
+      behind = start;
+      was = ap registers_in at;
+      is = ap registers_in copied.is_there;
+      same_sp = refl;
+      errno_at = refl;
+      own_pages = refl;
+      detacher = refl;
+      handle = refl;
+      face = other-face {now = replied_there} {next = replied_there} {p = showing p back}
+          {q = in_process p id answer fresh} id refl refl (assigned-own p.threads id back)
+          (call-face {now = replied_there} {p = p} id (ap is_in_call copied.is_there)
+            (λ a. ap (machine_sleeps_at a) copied.is_there)
+            (works-running {now = replied_there} {p = p} {id = id} {registers = registers} still-used));
+      calls = λ never. absurd (false≢true never);
+      hides = inl (λ _. ap is_in_call copied.is_there);
+      traces = ap (λ trace. trace ++ [ Event.replied id reply ]) it.trace;
+      within = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      effect = adds-beside (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id landed mine new after beside refl
+          copied.has (each-is-byte may_write (λ one is. (test-says one is).1) writes written.are_inside)
+          (λ a waits_there in_image.
+            elim (written-where may_write (λ one is. (test-says one is).0) writes written.are_inside a waits_there) [
+              | inl inside_room ↦ room-unknown it id a inside_room ((layout it).image_is_known a in_image)
+              | inr within ↦
+                  let (x, holds) = has-byte (host.image.bytes a) in_image in
+                  false≢true (sym (it.image a x holds).1 ∙ ((sound id).fills a (filled-there a within)).is_mapped)
+            ]);
+    }
+
+    -- What the program is to find, the thread sees on the machine.
+    holds-wanted : Holds id (in_ranges asked.filled) wanted replied_there
+    holds-wanted a is =
+        let known = filled-known a is in
+        let its_own : copied.buffers id ≡ mine =
+              copied.has id
+              ∙ assigned-own now.memory.buffers id (now.memory.buffers id ++ mine)
+              ∙ ap (λ (stores : List Store). stores ++ mine) (empty-too (it.stores id) landed) in
+        let off_room : room_of now p id a ≡ false = isn't-so _ λ inside_room. room-unknown it id a inside_room known in
+        let off_errno : in_range (range (p.threads id).errno_at 4) a ≡ false = isn't-so _ λ errno.
+              false≢true (sym off_room ∙ errno-in-room it id (ap registers_in at) a errno) in
+        let off_frame : in_frame ((registers_of p id).sp % 2 ^ 64) p.frame_room a ≡ false = isn't-so _ λ within.
+              let sp = (registers_of p id).sp % 2 ^ 64 in
+              let (below, not_under) = (and-eq-true_iff (ltb a sp) (not (ltb a (sp - p.frame_room)))).0 within in
+              let under = (ltb-eq-true_iff a sp).0 below in
+              let above = (ltb-eq-false_iff a (sp - p.frame_room)).0 (not-false _ not_under) in
+              false≢true (sym off_room ∙ framed a (inside (sp - p.frame_room) p.frame_room a above (omega (above, under)))) in
+        ap (λ (stores : List Store). through stores now.memory.ram a) its_own
+        ∙ seen-alike beside now.memory.ram p.memory.ram a off_room (it.bytes a known)
+        ∙ ap (λ (stores : List Store). through new (through stores p.memory.ram) a) (sym landed)
+        ∙ written.end_as a
+        ∙ answer-memory r own reply (is_described (view p id)) (p.threads id).errno_at p.frame_room (registers_of p id) registers
+            (seen_by p.memory id) bytes (seen_by now.memory id) a answers (readable-described (view p id) a (it.readable a known))
+            off_frame (outside (p.threads id).errno_at 4 a off_errno) low (sym (seen-known it id a known))
+        ∙ ap (λ parts. filled_with parts reply.received (seen_by now.memory id) a) (sym same_fills)
+
+    -- **The world answers.** The function writes and returns, and the machine's kernel copies the same.
+    pub replies-there : (there : Carries host (Agreeing host bound) id now p (record (resumed p id registers writes) {
+          trace = p.trace ++ [ Event.replied id reply ];
+        }))
+        × (there.next.tasks id
+          ≡ at_phase start asked (copying (filled_with asked.filled reply.received (seen_by now.memory id)) reply.result))
+        × Holds id (in_ranges asked.filled) (filled_with asked.filled reply.received (seen_by now.memory id)) there.next
+    replies-there =
+        (record {
+          next = replied_there;
+          labels = _;
+          steps = copies.1;
+          shared = still-agrees it id answer after fresh reply-fits;
+          kept = others-kept it id answer after fresh reply-fits;
+        }, copied.is_there, holds-wanted)

@@ -40,7 +40,7 @@ from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌, subst⁻¹
 
 -- ## What the words of a block use
 
@@ -74,7 +74,7 @@ isn't-so false _ = refl
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
   -- What the program knows, the thread sees on both sides.
-  seen-known : {now : State {abi = abi}} {p : Process} → Agrees host now bound p → (id : ThreadId) (a : ℕ)
+  pub seen-known : {now : State {abi = abi}} {p : Process} → Agrees host now bound p → (id : ThreadId) (a : ℕ)
       → is_known host now a ≡ true
       → seen_by now.memory id a ≡ seen_by p.memory id a
   seen-known {now} {p} it id a known =
@@ -233,6 +233,10 @@ pub record IsServedAt {abi : Abi arm64_program} (host : Host (processor_of arm64
   pub has_task : m.tasks id ≡ task
   pub has_room : r.frame_room ≡ frame_room
 
+-- The thread sees these there on the machine.
+abbrev pub Holds : {abi : Abi arm64_program} → ThreadId → (held : ℕ → Bool) → (wanted : ℕ → ℕ) → State {abi = abi} → Type 0
+Holds id held wanted m = (a : ℕ) → held a ≡ true → seen_by m.memory id a ≡ wanted a
+
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
     (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
@@ -274,6 +278,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     pub carries : Carries host Both id m r after
     pub served : IsServed carries.next after
     pub goes_on : after.fate ≡ Fate.goes_on
+    pub stood : carries.next ≡ m
 
   pub steps-on : {m : State {abi = abi}} {r after : Process} → Both m r → IsServed m r → Went (is_below frame_room before) id r after
       → Stepped m r after
@@ -290,6 +295,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           has_room = went-room shared id its_call its_awake (is_below frame_room before) in_room passed ∙ served.has_room;
         };
         goes_on = still.goes_on.1;
+        stood = refl;
       }
 
   -- ### Whatever others do in between
@@ -324,8 +330,43 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       same-task (IsKept.is_woken a asleep _ _ _ _ _ _) =
           absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (shared.faces id).sleeps a ∙ asleep))
 
+  still-holds : {m next : State {abi = abi}} {r q : Process} {held : ℕ → Bool} {wanted : ℕ → ℕ} → Both m r → IsServed m r
+      → ((a : ℕ) → held a ≡ true → is_pinned task a ≡ true)
+      → IsKept id m r next q
+      → Holds id held wanted m
+      → Holds id held wanted next
+  still-holds _ served pins (IsKept.same _ _ stay _ _ _ _) holds a is =
+      stay a (ap (λ task. is_pinned task a) served.has_task ∙ pins a is) ∙ holds a is
+  still-holds shared served _ (IsKept.is_woken a asleep _ _ _ _ _ _) _ _ _ =
+      absurd (false≢true (sym (ap (machine_sleeps_at a) served.has_task ∙ awake a) ∙ (shared.faces id).sleeps a ∙ asleep))
+
   -- **The thread gets through the path to its end, whatever others do.** The machine stands still meanwhile. `home` says how it
   -- goes on from there.
+  --
+  -- What the machine's kernel has filled for the call (`held`) stays as it is too, since nobody else writes there.
+  pub along-holding : {Then : Process → Type 0} (held : ℕ → Bool) (wanted : ℕ → ℕ)
+      → ((a : ℕ) → held a ≡ true → is_pinned task a ≡ true)
+      → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r
+          → Holds id held wanted there.next → Then r → Settles host Both first id m q r)
+      → {r : Process}
+      → Path host.image (loads_in host.image before listed) (is_below frame_room before) id Then r
+      → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
+      → IsServed there.next r
+      → Holds id held wanted there.next
+      → Settles host Both first id m q r
+  along-holding _ _ _ home (Path.arrives then) there served holds = home _ _ _ there served holds then
+  along-holding held wanted pins home (Path.goes _ went later) there served holds = record {
+    there = there;
+    place = inside host Both first λ turn.
+        let it = finds there.shared served turn in
+        let alone = alone-there turn.shared it.served in
+        let one = steps-on turn.shared it.served (went turn.before it.stays alone turn.after turn.step) in
+        let still = subst⁻¹ (Holds id held wanted) one.stood (still-holds there.shared served pins turn.kept holds) in
+        settled host Both first turn.step one.goes_on
+          (along-holding held wanted pins home (later turn.before it.stays alone turn.after turn.step) one.carries one.served
+            still);
+  }
+
   pub along : {Then : Process → Type 0}
       → ((m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServed there.next r → Then r
           → Settles host Both first id m q r)
@@ -334,16 +375,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → {m : State {abi = abi}} {q : Process} (there : Carries host Both id m q r)
       → IsServed there.next r
       → Settles host Both first id m q r
-  along home (Path.arrives then) there served = home _ _ _ there served then
-  along home (Path.goes _ went later) there served = record {
-    there = there;
-    place = inside host Both first λ turn.
-        let it = finds there.shared served turn in
-        let alone = alone-there turn.shared it.served in
-        let one = steps-on turn.shared it.served (went turn.before it.stays alone turn.after turn.step) in
-        settled host Both first turn.step one.goes_on
-          (along home (later turn.before it.stays alone turn.after turn.step) one.carries one.served);
-  }
+  along home path there served =
+      along-holding (λ _. false) (λ _. 0) (λ _ never. absurd (false≢true never))
+        (λ m q r there served _ then. home m q r there served then) path there served (λ _ never. absurd (false≢true never))
 
   -- **The first step of a piece,** with nobody else's before it. The machine has gone into its kernel just before.
   pub sets-out : {Then : Process → Type 0}
