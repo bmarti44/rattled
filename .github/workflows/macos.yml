@@ -52,7 +52,9 @@ jobs:
           python3 - <<'END'
           import sys
           sys.path.insert(0, "targets/aarch64-linux/tests")
+          import os, tempfile
           import run as r
+          os.chdir(tempfile.mkdtemp())
           r.without_verdicts()
           r.get_gnu()
           labels = "//tests/library/net:options_test //tests/library/paths:tree_test //tests/library/pointers/heap:rebuild_test //tests/library/paths:kept_paths_test //tests/language/target_names:target_names_test //tests/library/process:variables_test".split()
@@ -72,4 +74,3 @@ jobs:
         run: |
           mv build/whole build/first
           true
-
