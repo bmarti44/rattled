@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `describe` and `has_library` are new.
+// Changed by the Rattled project: `describe` and `has_library` are new, and no axioms need no project.
 
 //! What every step shares.
 
@@ -115,6 +115,10 @@ impl Prover {
     pub fn describe_axioms(&self, names: &[String]) -> Result<Vec<String>, Vec<Error>>
         panics_only_if { AnttMayPanic }
     {
+        // A project copies all the logic.
+        if names.is_empty() && self.logic.axioms.is_empty() {
+            return Ok(Vec::new());
+        }
         self.project()
             .describe_axioms(names, &self.cache, self.threads)
             .map_err(from_antt)
