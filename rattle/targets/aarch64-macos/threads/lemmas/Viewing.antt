@@ -8,8 +8,8 @@ from Arm64.Execute use wrap
 from Arm64.State use Registers
 from Arm64Threads.Proofs.Memories use seen-bytes
 from Arm64Threads.Proofs.Stores use inside, is-inside
-from MacosProcess.Process use Callee, can_execute, can_read, can_write, page_bytes
-from MacosThreads.Process use Process, view
+from MacosProcess.Process use Callee, can_execute, can_read, can_write, page_bytes, Writable
+from MacosThreads.Process use Process, view, frame_of, registers_of
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -91,6 +91,22 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let deep = can-work.is_deep.0 in
         inside (s.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only above)
           (omega only (under, deep))
+
+    -- **The frame of a function that is called in there is the thread's own.**
+    pub frame-within : s.sp % 2 ^ 64 - 144 ≤ (registers_of p id).sp % 2 ^ 64 → (registers_of p id).sp % 2 ^ 64 ≤ s.sp % 2 ^ 64
+        → Writable p.pages (frame_of p id) × ((a : ℕ) → in_range (frame_of p id) a ≡ true → is_below p.frame_room s a ≡ true)
+    frame-within above under =
+        let bottom = (registers_of p id).sp % 2 ^ 64 in
+        let (deep, low) = can-work.is_deep in
+        let below : (a : ℕ) → in_range (frame_of p id) a ≡ true → is_below p.frame_room s a ≡ true = λ a is.
+              let (from, to) = is-inside (bottom - p.frame_room) p.frame_room a is in
+              inside (s.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only (from, above))
+                (omega only (from, to, above, under, deep)) in
+        (λ i early.
+          let a = bottom - p.frame_room + i in
+          subst (λ a. can_write p.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, above, under, deep, low))
+            (can-work.has_rights a (below a (inside (bottom - p.frame_room) p.frame_room a (omega only tt) (omega only early)))).0,
+         below)
 
     below-low : (a : ℕ) → is_below p.frame_room s a ≡ true → a < 2 ^ 47
     below-low a below =

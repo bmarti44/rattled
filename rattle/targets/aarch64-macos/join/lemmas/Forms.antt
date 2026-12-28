@@ -4,20 +4,23 @@
 -- What the rows of macOS's calls say of the routines that make them. The list of rows is fixed, so each of these is a
 -- computation, and no premise about a program.
 
-from MacosProcess.Calls use Answer, answer_of
-from Prim.Native.Nat use ℕ, ◌-◌
+from Arm64.Execute use wrap
+from Arm64.State use Registers
+from MacosProcess.Calls use Answer, answer_of, on_stack
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌*◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Rows use kind_of_form
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all
 from Rattle.runtime.specs.Calls use form_of
+from RattleLanguage.Bytes use Range, range
 from RattleMacos.Calls use Row, rows
 from RattleMacos.SystemCalls use same_name
-from native.Bool use eqb, eqb-eq-true_iff, leb
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
 from native.List use length
 from std.Bool use Bool, false≢true, not, true, ◌||◌
-from std.List use all
-from std.Option use none, some
+from std.List use all, List, [], ◌∷◌
+from std.Option use none, some, Option
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The words after the call read X0 as the model of macOS says that this function answers.
@@ -40,6 +43,23 @@ pub one-on-stack : all rows (λ row. elim row.fixed [
 ]) ≡ true
 unfolding all
 one-on-stack = refl
+
+pub of-stack : {r : Row} (s : Registers) (Good : List Range → Type 0) → IsIn r rows → Good []
+    → ((size : ℕ) → size ≤ 8 → Good [ range (wrap s.sp) size ])
+    → Good (on_stack r s)
+of-stack {r} s Good is_in nothing one = go r.fixed refl
+  where
+    few : elim r.fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true
+    few = in-all (λ row. elim row.fixed [ some count ↦ leb (length row.kinds - count) 1 | none ↦ true ]) one-on-stack is_in
+
+    go : (fixed : Option ℕ) → r.fixed ≡ fixed
+        → Good (elim fixed [ some count ↦ [ range (wrap s.sp) (8 * (length r.kinds - count)) ] | none ↦ [] ])
+    go none _ = nothing
+    go (some count) is =
+        let one_there : leb (length r.kinds - count) 1 ≡ true =
+              subst (λ (fixed : Option ℕ). elim fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true)
+                is few in
+        one (8 * (length r.kinds - count)) (omega ((leb-eq-true_iff _ _).0 one_there))
 
 -- The routine for a function was made for one of its rows.
 pub record IsRowOf (symbol : String) (form : ℕ) : Type 0 where

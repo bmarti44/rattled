@@ -14,7 +14,7 @@ from MacosProcess.Calls use Answers, Reading, answer_of, in_frame, on_stack, req
 from MacosProcess.Process use
     Activity, AllReadable, Callee, CanLend, MayReply, Own, Process, Step, call_for, can_read, can_write, is_described,
     running_with, with_activity
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -37,11 +37,11 @@ from Rattle.macos_hosted.specs.Services use
 from Rattle.macos_hosted.specs.Transfers use transfer_asked
 from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno, or-right, writable-known
 from Rattle.macos_join.specs.Lemmas.Asks use
-    IsFoundIn, Sends, found-in, in-all, number-of, reading-sends, reading-starts, reply-is-allowed, request-same,
-    request-steps, row-is-named, transfer-ranges
+    IsFoundIn, Sends, found-in, number-of, reading-sends, reading-starts, reply-is-allowed, request-same, request-steps,
+    row-is-named, transfer-ranges
 from Rattle.macos_join.specs.Lemmas.Beside use Advances, Goes, Stands
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts, fits-both
-from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf, answers-alike, one-on-stack
+from Rattle.macos_join.specs.Lemmas.Forms use IsRowOf, answers-alike, of-stack
 from Rattle.macos_join.specs.Lemmas.Laid use IsExitAt, IsRowAt
 from Rattle.macos_join.specs.Lemmas.Lending use
     all-readable, all-writable, are-low, both-readable, buffers-are-apart, none-of-both, shares-none
@@ -70,11 +70,10 @@ from RattleThreads.Kernel use
 from RattleThreads.Machine use Host, Label, Phase, Process as Middle, Task
 from RattleThreads.Runs use ProcessSteps
 from native.Bool use eqb, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use length
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use Option, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Small things
@@ -86,7 +85,7 @@ along-runs _ (ProcRuns.arrives here) = ProcRuns.arrives here
 along-runs _ (ProcRuns.killed dead) = ProcRuns.killed dead
 along-runs so (ProcRuns.advances along may after) = ProcRuns.advances (so _ along) may λ q step. along-runs so (after q step)
 
-starts-rest : (front ranges : List Range) → Starts (front ++ ranges) → Starts ranges
+pub starts-rest : (front ranges : List Range) → Starts (front ++ ranges) → Starts ranges
 starts-rest [] _ starts = starts
 starts-rest (_ ∷ front) ranges starts = starts-rest front ranges ((and-eq-true_iff _ _).0 starts).1
 
@@ -105,7 +104,7 @@ in-one part rest j early =
     let below : ltb (part.start + j) (part.start + part.size) ≡ true = (ltb-eq-true_iff _ _).1 (omega early) in
     rw (above, below) refl
 
-misses-all : (parts : List Range) (c : ℕ) → ((a : ℕ) → in_ranges parts a ≡ true → (a < 2 ^ 47) × (a ≡ c → ⊥)) → Misses c parts
+pub misses-all : (parts : List Range) (c : ℕ) → ((a : ℕ) → in_ranges parts a ≡ true → (a < 2 ^ 47) × (a ≡ c → ⊥)) → Misses c parts
 misses-all [] _ _ = Misses.none_left
 misses-all (part ∷ rest) c apart = Misses.one_more
     (λ j early hits.
@@ -334,32 +333,15 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
       abbrev frame : Range
       frame = range (lower % 2 ^ 64 - p.frame_room) p.frame_room
 
-      -- On the stack there is one argument at most.
-      of-front : (Good : List Range → Type 0) → Good [] → ((size : ℕ) → size ≤ 8 → Good [ range (wrap called.sp) size ])
-          → Good (on_stack r called)
-      of-front Good nothing one = go r.fixed refl
-        where
-          few : elim r.fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true
-          few = in-all (λ row. elim row.fixed [ some count ↦ leb (length row.kinds - count) 1 | none ↦ true ]) one-on-stack
-              here.is_in
-          go : (fixed : Option ℕ) → r.fixed ≡ fixed
-              → Good (elim fixed [ some count ↦ [ range (wrap called.sp) (8 * (length r.kinds - count)) ] | none ↦ [] ])
-          go none _ = nothing
-          go (some count) is =
-              let one_there : leb (length r.kinds - count) 1 ≡ true =
-                    subst
-                      (λ (fixed : Option ℕ). elim fixed [ some count ↦ leb (length r.kinds - count) 1 | none ↦ true ] ≡ true) is few in
-              one (8 * (length r.kinds - count)) (omega ((leb-eq-true_iff _ _).0 one_there))
-
       front-readable : AllReadable p.pages (on_stack r called)
-      front-readable = of-front (AllReadable p.pages) AllReadable.none_left λ size small.
+      front-readable = of-stack called (AllReadable p.pages) here.is_in AllReadable.none_left λ size small.
           all-readable p.pages [ range (wrap called.sp) size ] λ n inside.
             let bounds = only-in (wrap called.sp) size n inside in
             let below : n < p.registers.sp % 2 ^ 64 = omega (bounds, small, lower-is, it.deep.0) in
             ((it.room n (omega (bounds, lower-is, it.deep.0)) below).1, omega (below, it.deep.1))
 
       front-apart : any (overlap frame) (on_stack r called) ≡ false
-      front-apart = of-front (λ parts. any (overlap frame) parts ≡ false) refl λ size _.
+      front-apart = of-stack called (λ parts. any (overlap frame) parts ≡ false) here.is_in refl λ size _.
           ap (λ test. test || false)
             (shares-none frame (range (wrap called.sp) size) λ n _ below above _. omega (below, above, lower-is, it.deep.0))
 
