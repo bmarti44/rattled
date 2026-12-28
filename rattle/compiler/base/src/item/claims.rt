@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a process that proves more than once starts each proof with an empty log.
 
 //! A log of every id that this process makes, so that a proof step can refuse two paths with one id.
 //!
@@ -19,8 +20,17 @@ pub type Claim = (ItemId, (ItemId, IdVec<(), u8>));
 static LOG: SetOnce<Log> = SetOnce::new();
 
 /// Until this is called, making an id leaves no trace.
+///
+/// A later call empties the log, for a process that proves a crate again. That is right only if everything is
+/// made anew after it, as in a process of its own: a collision with an id that was made before it and is still
+/// in use would go unnoticed. So a process that keeps items from one proof to the next can't call this
+/// again. No other thread may be making an id meanwhile.
 pub fn start_claims() {
-    let _unused = LOG.set(Log::new());
+    if let Some(log) = LOG.get() {
+        log.clear();
+    } else {
+        let _unused = LOG.set(Log::new());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +136,14 @@ impl Log {
         }
         let len = AtomicUsize::new(0);
         Log { words, len, starts }
+    }
+
+    /// The words need no change, since no start leads to them any more.
+    fn clear(&self) {
+        self.len.store(0, Relaxed);
+        for start in &self.starts {
+            start.store(NO_START, Relaxed);
+        }
     }
 
     #[inline(never)]
