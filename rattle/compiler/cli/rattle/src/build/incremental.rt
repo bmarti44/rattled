@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the theorem step waits and answers in the same way.
 
 //! A build that runs again when it is asked or a file changes, and redoes only what the edits reach.
 //!
@@ -227,7 +228,7 @@ fn pause_after(look: u64) -> u64 {
 
 #[never_panics]
 #[unconfined]
-fn answer(outcome: &Result<(), String>) -> io::Result<()> {
+pub(crate) fn answer(outcome: &Result<(), String>) -> io::Result<()> {
     match outcome {
         Ok(()) => io::stdout().write_all("ok\n".as_bytes())?,
         Err(report) => {
@@ -240,7 +241,7 @@ fn answer(outcome: &Result<(), String>) -> io::Result<()> {
 
 #[never_panics]
 #[unconfined]
-fn wait_for_line() -> io::Result<bool> {
+pub(crate) fn wait_for_line() -> io::Result<bool> {
     let mut byte = [0u8];
     while byte[0] != b'\n' {
         if io::stdin().read(&mut byte)? == 0 {

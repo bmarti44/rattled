@@ -3,7 +3,7 @@
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 // Where no theorem covers an executable, `verdict` says so, and its notes speak of proofs instead. A target may take no
-// optimized one.
+// optimized one. The theorem step can run again for each line of its standard input.
 
 //! What each proving step reads and writes.
 
@@ -12,6 +12,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 mod beside;
 
 use crate::{axioms, plain};
+use crate::build::incremental;
 use crate::ids::{Ids, StoredIds};
 use crate::inputs::{Inputs, StoredInputs};
 use crate::sources::Sources;
@@ -30,11 +31,12 @@ use limits::{CompilationConfig, DEFAULT_STACK_BYTES, DEFAULT_TABLE_SPACE_BYTES};
 use link_versions::Versions;
 use pool::Pool;
 use prover::{
-    Computed, Contracts, Interfaces, Layers, Layouts, Logic, Prover, Selection, Theorem, all_layers,
+    Computed, Contracts, Interfaces, Layers, Layouts, Logic, Prover, Records, Selection, Theorem, all_layers,
     list_left_out,
 };
 use resolve::Expansion;
 use runtime::RuntimeConfig;
+use std::io::{self, Write};
 use types::Items;
 
 /// An interface with no records begins with its checksum, which ties it to the rest of its file.
@@ -322,6 +324,44 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
+    let mut records = Records::new();
+    if !arguments.is_incremental {
+        return check_once(arguments, &mut records, pool);
+    }
+    loop {
+        let outcome = check_once(arguments, &mut records, pool);
+        if !answer_and_wait(&outcome, &records)
+            .map_err(|error| format!("error: can't use a standard stream: {error}"))?
+        {
+            return outcome.map_err(|_| String::from("error: the last check failed"));
+        }
+    }
+}
+
+/// Names the functions whose proofs the check made, and gives `false` once the input has ended.
+#[never_panics]
+#[unconfined]
+fn answer_and_wait(outcome: &Result<(), String>, records: &Records) -> io::Result<bool> {
+    let mut made = String::from("made:");
+    for name in records.made() {
+        made.push(' ');
+        made.push_str(name);
+    }
+    made.push('\n');
+    io::stdout().write_all(made.as_bytes())?;
+    incremental::answer(outcome)?;
+    incremental::wait_for_line()
+}
+
+/// Reads the sources anew.
+#[unconfined]
+fn check_once(
+    arguments: &Arguments<'_>,
+    records: &mut Records,
+    pool: &Pool,
+) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
     let (prover, known) = start(arguments)?;
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
     let batches = session.check(pool).map_err(
@@ -401,6 +441,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             proofs,
             selection,
             arguments.limits.max_type_depth(),
+            records,
             pool,
         )
         .map_err(
@@ -409,7 +450,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             { sources.render(&errors) },
         );
 
-    // The process is about to exit, so freeing these would only waste time.
+    // The process is about to exit, or to check one more edit, so freeing these would only waste time.
     std::mem::forget(sources);
     std::mem::forget((bodies, mir, batches, session));
     match proved? {
