@@ -9,10 +9,13 @@
 
 use crate::Crate;
 use crate::generated::{AllWanted, SolvedItem, goals_of};
+use base::ItemId;
 use body::Positions;
-use codegen::Unit;
+use codegen::{Named, Unit};
 use encoding::{Encode, to_payload};
 use goals::Plan;
+use mir::{Declaration, PackedDeclaration};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// What all functions of one check have in common.
@@ -25,6 +28,102 @@ fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
     hasher.write(&bytes);
 }
 
+/// The statics that nobody named and that lie in one function or constant, such as its strings. Another one's proof
+/// can read them only through a static that it reads itself, as with `&[NAME]` if `NAME` is a constant with a string.
+/// So a function's key has all that its own statics lead to.
+#[derive(Drop)]
+pub struct Statics<'a> {
+    all: BTreeSet<ItemId>,
+    /// By the position of the item that has them.
+    by_item: BTreeMap<usize, Vec<ItemId>>,
+    /// Every static of the crate's code, with the items that it points to.
+    declarations: BTreeMap<ItemId, (&'a Named<PackedDeclaration>, Vec<ItemId>)>,
+}
+
+impl<'a> Statics<'a> {
+    #[never_panics]
+    pub fn among(whole: &'a Unit, solved: &[SolvedItem<'_>]) -> Self {
+        let mut functions = BTreeSet::new();
+        for it in whole.functions() {
+            functions.insert(it.id());
+        }
+        let mut owners: BTreeMap<ItemId, Vec<usize>> = BTreeMap::new();
+        for (position, it) in solved.iter().enumerate() {
+            let (item, mut inside) = (it.item, BTreeSet::new());
+            for own in item.items() {
+                inside.insert(own.id());
+            }
+            for (id, _) in item.strings() {
+                inside.insert(*id);
+            }
+            // A constant is computed by a function. The strings of a static with a name belong to nobody.
+            let is_function = item
+                .bodies()
+                .iter()
+                .any(|it| functions.contains(&it.0) && !inside.contains(&it.0));
+            if is_function {
+                for id in inside {
+                    owners.entry(id).or_insert_with(Vec::new).push(position);
+                }
+            }
+        }
+
+        let (mut all, mut by_item) = (BTreeSet::new(), BTreeMap::new());
+        let mut declarations = BTreeMap::new();
+        for it in whole.declarations() {
+            let Declaration::Static(declared) = it.item().get() else {
+                continue;
+            };
+            let mut leads_to = Vec::new();
+            goals::in_static(declared, &mut leads_to);
+            declarations.insert(it.id(), (it, leads_to));
+            if let Some(positions) = owners.get(&it.id()) {
+                all.insert(it.id());
+                for position in positions {
+                    by_item.entry(*position).or_insert_with(Vec::new).push(it.id());
+                }
+            }
+        }
+        Statics { all, by_item, declarations }
+    }
+
+    /// Those that an item's proof can read: its own, and what these and the other items that it uses lead to. The
+    /// statics of nobody are left out, since each key has them.
+    #[never_panics]
+    fn read_by(&self, position: usize, used: Vec<ItemId>) -> Vec<&'a Named<PackedDeclaration>> {
+        let (mut pending, mut reached) = (used, BTreeSet::new());
+        if let Some(own) = self.by_item.get(&position) {
+            for id in own {
+                pending.push(*id);
+            }
+        }
+        while let Some(id) = pending.pop() {
+            if let Some((_, leads_to)) = self.declarations.get(&id)
+                && reached.insert(id)
+            {
+                for next in leads_to {
+                    pending.push(*next);
+                }
+            }
+        }
+        let mut read = Vec::new();
+        for id in &reached {
+            if self.all.contains(id)
+                && let Some((it, _)) = self.declarations.get(id)
+            {
+                read.push(*it);
+            }
+        }
+        read
+    }
+
+    /// Whether the item at this position has any of its own.
+    #[never_panics]
+    pub fn has_own(&self, position: usize) -> bool {
+        self.by_item.contains_key(&position)
+    }
+}
+
 impl Common {
     /// `declared` and `mentioned` are what `Invariants.antt` exports, and what is `pub` in or below it.
     #[never_panics]
@@ -32,16 +131,18 @@ impl Common {
         source: &Crate<'_>,
         plan: &Plan<'_>,
         whole: &Unit,
+        statics: &Statics<'_>,
         declared: &[String],
         mentioned: &[String],
     ) -> Self {
         let mut hasher = DefaultHasher::new();
-        plan.add_common_to(&mut hasher);
+        plan.add_common_to(&statics.all, &mut hasher);
         crate::target::are_listed(source).hash(&mut hasher);
-        hasher.write_usize(whole.declarations().len());
         for it in whole.declarations() {
-            it.id().hash(&mut hasher);
-            add(&mut hasher, it.item());
+            if !statics.all.contains(&it.id()) {
+                it.id().hash(&mut hasher);
+                add(&mut hasher, it.item());
+            }
         }
         declared.hash(&mut hasher);
         mentioned.hash(&mut hasher);
@@ -60,13 +161,16 @@ pub struct Key {
 }
 
 /// The key of an item, which is a function with its closures. It leaves out the contracts that are read off
-/// closures' bodies. The borrows and the levels of its bodies follow from what is here.
+/// closures' bodies. The borrows and the levels of its bodies follow from what is here. It has no `statics` only if
+/// a test wants it to miss them.
 #[never_panics]
 pub fn key_of(
     source: &Crate<'_>,
     common: Common,
     plan: &Plan<'_>,
     wanted: &AllWanted<'_>,
+    statics: Option<&Statics<'_>>,
+    position: usize,
     solved: &SolvedItem<'_>,
 ) -> Key {
     let (mut meaning, mut place) = (DefaultHasher::new(), DefaultHasher::new());
@@ -78,6 +182,7 @@ pub fn key_of(
             add(&mut meaning, it);
         }
     }
+    let mut used = Vec::new();
     meaning.write_usize(item.bodies().len());
     for (id, body) in item.bodies() {
         let mut positions = Positions::new();
@@ -88,11 +193,17 @@ pub fn key_of(
         for goal in goals {
             goal.goal.hash(&mut meaning);
             plan.add_row_to(&goal.function, &mut meaning);
+            for it in goal.function.uses() {
+                used.push(it.id());
+            }
             // The row of an `async fn` has no calls, since its body runs in its future.
             for method in proof_terms::future_methods(plan.items(), goal.function.id()) {
                 method.hash(&mut meaning);
                 if let Some(method) = plan.function(method) {
                     plan.add_row_to(method, &mut meaning);
+                    for it in method.uses() {
+                        used.push(it.id());
+                    }
                 }
             }
         }
@@ -108,6 +219,14 @@ pub fn key_of(
                 span.hash(&mut meaning);
             }
             positions.spans.hash(&mut meaning);
+        }
+    }
+    if let Some(statics) = statics {
+        let read = statics.read_by(position, used);
+        meaning.write_usize(read.len());
+        for it in read {
+            plan.add_owned_to(it.id(), &mut meaning);
+            add(&mut meaning, it.item());
         }
     }
     meaning.write_usize(item.closures().len());
