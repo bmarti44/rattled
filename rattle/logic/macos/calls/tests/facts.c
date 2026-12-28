@@ -1,11 +1,15 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-// What `src/Calls.antt` says of macOS and Apple's headers don't. Build it on a Mac with `cc facts.c`, and run it in an
-// empty folder. It prints what is wrong, and ends with 0 if nothing is.
+// What `src/Calls.antt` says of macOS and Apple's headers don't. The workflow macos-numbers.yml builds it and runs
+// it in an empty folder. It prints what is wrong, and ends with 0 if nothing is.
 //
 // Tried on arm64 with macOS 15.8.3 and 26.7.3, as was `headers.py`. macOS 15 is the oldest that GitHub offers, and so
 // the oldest that we name.
+
+#ifndef ON_GITHUBS_MACS
+#error "this tests macOS itself with code from a port, so it runs only on GitHub's Macs, by the workflow macos-numbers.yml"
+#endif
 
 #include <errno.h>
 #include <fcntl.h>
