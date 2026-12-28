@@ -19,4 +19,7 @@ pub mod Sleeping
 pub mod Waking
 pub mod Bare
 pub mod Creating
+pub mod Straight
+pub mod Beginning
+pub mod Naming
 pub mod Exiting
