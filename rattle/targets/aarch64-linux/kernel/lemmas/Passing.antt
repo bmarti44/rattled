@@ -15,9 +15,8 @@ from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
 from Rattle.linux_kernel.specs.Lemmas.Telling use is_narrow
 from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Transfers use choose, is_for, list_for, shown_by, transfer_asked
+from Rattle.linux_kernel.specs.Transfers use choose, find_listed, is_for, list_for, shown_by, transfer_asked
 unfoldable pub from Rattle.linux_kernel.specs.Transfers use asks_in
-from RattleBufferLists.Listed use find_vectored
 from RattleDenotation.Platform use Footprint
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use pos
@@ -152,14 +151,14 @@ same-transfer s t same wanted = fun_ext λ bytes. go bytes (list_for wanted)
   where
     go : (bytes : Bytes) (it : Option Vectored)
         → elim it as (λ _. Option Transfer) [
-            | some own ↦ find_vectored own (argument s) bytes
+            | some own ↦ find_listed own (argument s) bytes
             | none ↦ asks_in rows wanted s bytes
           ]
           ≡ elim it as (λ _. Option Transfer) [
-            | some own ↦ find_vectored own (argument t) bytes
+            | some own ↦ find_listed own (argument t) bytes
             | none ↦ asks_in rows wanted t bytes
           ]
-    go bytes (some it) = ap (λ (word : ℕ → ℕ). find_vectored it word bytes) same
+    go bytes (some it) = ap (λ (word : ℕ → ℕ). find_listed it word bytes) same
     go bytes none = asks-the-same s t same rows wanted bytes
 
 -- ## Which are cleared
