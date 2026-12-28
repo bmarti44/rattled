@@ -101,7 +101,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- What goes to the world has its own proof.
   abbrev pub Reports : Type 0
-  Reports = {service : Service} → IsHere Block.report service → {q : Process} → GoesOn q
+  Reports = (service : Service) → IsHere Block.report service → (q : Process) → GoesOn q
 
   -- **`Simulates.from_ready`, at the first word of a block.**
   pub block-goes : Reports → (block : Block) {service : Service} → IsHere block service → {q : Process} → GoesOn q
@@ -135,5 +135,5 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   block-goes _ Block.ignore here =
       let (wants, is) = ignore-wants start here.wants in
       ignores-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
-  block-goes reports Block.report here = reports here
+  block-goes reports Block.report here = reports _ here _
   block-goes _ Block.exit here = exits-there sound ordered it id reached at running here.laid (here.asks ∙ sym here.wants)
