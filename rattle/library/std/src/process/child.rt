@@ -165,7 +165,8 @@ impl Child {
             if has_output {
                 read_or_close(&mut self.stdout, stdout)?;
             }
-            if has_errors {
+            // Both can be copies of one pipe, and then the first read may have taken all that was there.
+            if has_errors && (!has_output || has_something(&self.stderr)?) {
                 read_or_close(&mut self.stderr, stderr)?;
             }
             if has_ended {
@@ -480,11 +481,19 @@ fn read_waiting(pipe: &mut Option<PipeReader>, bytes: &mut Vec<u8>) -> io::Resul
         read_or_close(pipe, bytes)?;
         left = left.saturating_sub(bytes.len().saturating_sub(before));
     }
-    let [_, is_ready, _] = wait_for_any([NOTHING, number_of(pipe), NOTHING], 0)?;
-    if is_ready {
+    if has_something(pipe)? {
         read_or_close(pipe, bytes)?;
     }
     Ok(())
+}
+
+/// Whether a read of it returns at once now.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn has_something(pipe: &Option<PipeReader>) -> io::Result<bool> {
+    let [_, is_ready, _] = wait_for_any([NOTHING, number_of(pipe), NOTHING], 0)?;
+    Ok(is_ready)
 }
 
 /// How many bytes are in the pipe.
