@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a packed term can be copied.
 
 //! Keeps a module's terms small until antt asks for them. As trees, a crate's proofs take gigabytes.
 
@@ -18,7 +19,8 @@ use crate::term::Preorder;
 use crate::term::Snippet;
 use crate::term::Term;
 
-#[derive(Default)]
+/// A copy has the same nodes.
+#[derive(Clone, Default)]
 pub(crate) struct Packed {
     /// The term's nodes, each without its children, and as a rule once.
     nodes: Box<[Arc<Term>]>,
@@ -27,6 +29,7 @@ pub(crate) struct Packed {
 }
 
 /// In the narrowest type that fits.
+#[derive(Clone)]
 enum Order {
     Narrow(Box<[u8]>),
     Middle(Box<[u16]>),

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a pattern's variable may be called.
+// Changed by the Rattled project: what a pattern's variable may be called, and kept.rs sees more.
 
 //! A generated module.
 
@@ -55,9 +55,9 @@ pub(crate) struct Definition {
     pub names_levels: bool,
     pub numbers: BTreeMap<u32, String>,
     /// The items that it cites, each with the levels that are written.
-    cited: Box<[Arc<Citation>]>,
-    snippets: Vec<Snippet>,
-    sum_of_terms: OnceLock<Sum>,
+    pub(crate) cited: Box<[Arc<Citation>]>,
+    pub(crate) snippets: Vec<Snippet>,
+    pub(crate) sum_of_terms: OnceLock<Sum>,
 }
 
 /// `cited` and `snippets` follow from the terms, for which their sum stands.
@@ -406,7 +406,7 @@ impl Module {
         }
     }
 
-    fn import(&mut self, module: &Path) {
+    pub(crate) fn import(&mut self, module: &Path) {
         if !self.imports.contains_key(module) {
             self.imports.insert(module.clone(), String::new());
         }
