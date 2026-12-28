@@ -1,47 +1,37 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- In a fair run each load that a thread has begun ends: `LoadsEnd`.
+-- In a fair run each load that a thread has begun ends: `LoadsEnd`. `Rattle.arm64_instructions` has the way through the run, and
+-- here is what Linux's steps do to a thread that loads.
 
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of
 from Arm64Threads.Order use with_byte
+from Arm64Threads.Process use Mover
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
 from LinuxThreads.Process use
-    Doing, Fate, IsAtWord, Mover, Next, Process, Step, Thread, doing_of, registers_of, returned_to, sleeps_at,
-    wake_up
-from LinuxThreads.Runs use IsFair, MayStay, Run
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+    Doing, Fate, IsAtWord, Next, Process, Step, Thread, doing_of, registers_of, returned_to, sleeps_at, wake_up
+from LinuxThreads.Runs use MayStay, Run
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Loading linux_shape use Leaves, Loader, load-ends
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
-from Rattle.linux_threads.specs.Loading use IsAtLoad, IsDone, LoadsEnd
+from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, next-does
+from Rattle.linux_threads.specs.Loading use IsAtLoad, LoadsEnd
+from Rattle.linux_threads.specs.Threads use linux_shape
 from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range, in_range, range
-from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Patch, assigned, no_patch, seen_by
-from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true
-from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some, some-injective
+from RattleThreads.Buffers use Patch, no_patch
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-pub has-new : (memory : Buffered) (id : ThreadId) (got : Patch) (address : ℕ)
-    → is_some (with_byte memory id got address address) ≡ true
-has-new memory id got address =
-    ap (λ b. is_some (cond b (some (seen_by memory id address)) (got address))) ((eqb-eq-true_iff address address).1 refl)
 
 -- ## A step of another's
 
 abbrev is_loading : Doing → Bool
 is_loading (Doing.loading _) = true
 is_loading _ = false
-
-assigned-other : {A : Type 0} (table : ThreadId → A) (own : ThreadId) (new : A) (id : ThreadId) → (id ≡ own → ⊥)
-    → assigned table own new id ≡ table id
-assigned-other table own new id other = ap (λ b. cond b new (table id)) ((eqb-eq-false_iff id own).1 other)
-
-assigned-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) → assigned table id new id ≡ new
-assigned-own table id new = ap (λ b. cond b new (table id)) ((eqb-eq-true_iff id id).1 refl)
 
 still-asleep : (address : ℕ) (doing : Doing) → is_loading doing ≡ true → sleeps_at doing address ≡ false
 still-asleep _ (Doing.loading _) _ = refl
@@ -90,40 +80,24 @@ next-keeps {p} id isn't _ _ (Next.wakes_up _ _ _) = assigned-other p.threads _ _
 next-keeps {p} id isn't loads _ (Next.wakes are _ _ _ _ woken _ _) =
     assigned-other (wake_up p are).threads _ _ id isn't ∙ not-woken p id _ are loads woken.sleep
 
-abbrev is_by : ThreadId → Mover → Bool
-is_by id (Mover.by_thread own) = eqb id own
-is_by _ _ = false
-
 step-keeps : {p q : Process} (id : ThreadId) {mover : Mover}
-    → is_by id mover ≡ false
+    → (mover ≡ Mover.by_thread id → ⊥)
     → is_loading (doing_of p id) ≡ true
     → (p.count ≤ id → doing_of p id ≡ Doing.absent)
     → Step p mover q
     → q.threads id ≡ p.threads id
-step-keeps id isn't loads unused (Step.moves _ _ next) = next-keeps id ((eqb-eq-false_iff _ _).0 isn't) loads unused next
+step-keeps id differs loads unused (Step.moves _ _ next) =
+    next-keeps id (λ same. differs (ap Mover.by_thread (sym same))) loads unused next
 step-keeps _ _ _ _ (Step.is_lost _ _ _ _ _) = refl
 step-keeps _ _ _ _ (Step.races _ _ _ _ _ _ _) = refl
 step-keeps _ _ _ _ (Step.lands _ _ _) = refl
 step-keeps _ _ _ _ (Step.passes _ _ _) = refl
-step-keeps {p} id isn't _ _ (Step.replies _ _ _ _ _ _ _ _ _ _) =
-    assigned-other p.threads _ _ id ((eqb-eq-false_iff _ _).0 isn't)
+step-keeps {p} id differs _ _ (Step.replies _ _ _ _ _ _ _ _ _ _) =
+    assigned-other p.threads _ _ id (λ same. differs (ap Mover.by_thread (sym same)))
 step-keeps _ _ _ _ (Step.breaks_pipe _ _ _ _ _ _) = refl
 step-keeps _ _ _ _ (Step.is_killed _ _) = refl
 
 -- ## A step of its own
-
-abbrev IsOver : Process → Type 0
-IsOver p = p.fate ≡ Fate.goes_on → ⊥
-
--- What a step of its own leaves: the load is done, or the process, or the thread has one byte more.
-pub record GetsByte (id : ThreadId) (part : Range) (got : Patch) (p q : Process) : Type 0 where
-  pub address : ℕ
-  pub is_new : got address ≡ none
-  pub is_inside : in_range part address ≡ true
-  pub threads : q.threads id ≡ record (p.threads id) { doing = Doing.loading (with_byte p.memory id got address) }
-
-abbrev Leaves : ThreadId → Range → Patch → Process → Process → Type 0
-Leaves id part got p q = IsOver q ⊎ (doing_of q id ≡ Doing.running) ⊎ GetsByte id part got p q
 
 abbrev got_in : Doing → Patch
 got_in (Doing.loading got) = got
@@ -137,161 +111,57 @@ abbrev goes : Fate → Bool
 goes Fate.goes_on = true
 goes _ = false
 
-mod _ {p : Process} {id : ThreadId} {got : Patch} (loads : doing_of p id ≡ Doing.loading got) where
+mod _ {p : Process} {id : ThreadId} {got : Patch} (loads : doing_of p id ≡ Doing.loading got) {first size : ℕ} where
   never : {A : Type 0} {doing : Doing} → doing_of p id ≡ doing → is_loading doing ≡ false → A
   never is isn't = absurd (false≢true (sym isn't ∙ ap is_loading (sym is ∙ loads)))
 
-  same-got : {other : Patch} → doing_of p id ≡ Doing.loading other → other ≡ got
-  same-got is = ap got_in (sym is ∙ loads)
-
-  own-next : {q : Process} {word : ℕ} {i : Instr} {part : Range}
-      → IsAtWord p id word
-      → decode word ≡ some i
-      → part_of (access_of i (registers_of p id)) ≡ part
-      → Next p id q
-      → Leaves id part got p q
-  own-next _ _ _ (Next.runs _ is _ _) = never is refl
-  own-next {word = word} {i = i} {part = part} at means reads
-      (Next.loads_byte own first size address other doing can access _ inside is_none) = elim doing [
+  does-leaves : {i : Instr} {q : Process} → access_of i (registers_of p id) ≡ some (Access.reads first size) → Does p id i q
+      → Leaves id (range first size) got p q
+  does-leaves _ (Does.whole is _ _) = never is refl
+  does-leaves reads (Does.one_byte start count address other doing access _ inside is_none) = elim doing [
     | inl is ↦
-        let same = same-got is in
-        let is_word : can.word ≡ word = sym can.is_there.2 ∙ at.2 in
-        let is_own : own ≡ i = some-injective _ _ (sym can.means ∙ ap decode is_word ∙ means) in
-        let is_part : range first size ≡ part =
-          ap part_of (sym access) ∙ ap (λ i. part_of (access_of i (registers_of p id))) is_own ∙ reads in
+        let same : other ≡ got = ap got_in (sym is ∙ loads) in
+        let is_part : range start count ≡ range first size = ap part_of (sym access ∙ reads) in
         inr (inr (record {
           address = address;
           is_new = subst (λ (it : Patch). it address ≡ none) same is_none;
           is_inside = subst (λ part. in_range part address ≡ true) is_part inside;
-          threads =
-              assigned-own p.threads id _
-              ∙ ap (λ (it : Patch). record (p.threads id) { doing = Doing.loading (with_byte p.memory id it address) }) same;
+          registers = ap (λ (it : Thread). it.registers) (assigned-own p.threads id _);
+          doing =
+              ap (λ (it : Thread). it.doing) (assigned-own p.threads id _)
+              ∙ ap (λ (it : Patch). Doing.loading (with_byte p.memory id it address)) same;
         }))
     | inr (is, _) ↦ never is refl
   ]
-  own-next _ _ _ (Next.has_loaded _ _ _ _ _ _ _ _) = inr (inl (ap (λ (it : Thread). it.doing) (assigned-own p.threads id _)))
-  own-next _ _ _ (Next.panics is _) = never is refl
-  own-next _ _ _ (Next.overflows is _) = never is refl
-  own-next _ _ _ (Next.asks _ _ _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.reports _ is _ _ _) = never is refl
-  own-next _ _ _ (Next.enters _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.serves _ _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.answers _ _ _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.starts_thread _ _ _ is _ _ _ _ _) = never is refl
-  own-next _ _ _ (Next.refuses_thread _ _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.ends _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.sleeps _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.returns_from_wait _ _ is _ _ _ _) = never is refl
-  own-next _ _ _ (Next.times_out _ _ _ is _ _) = never is refl
-  own-next _ _ _ (Next.wakes_up _ is _) = never is refl
-  own-next _ _ _ (Next.wakes _ _ _ is _ _ _ _) = never is refl
+  does-leaves _ (Does.all_bytes _ _ _ _ _ _) = inr (inl (ap (λ (it : Thread). it.doing) (assigned-own p.threads id _)))
 
-  own-step : {q : Process} {mover : Mover} {word : ℕ} {i : Instr} {part : Range}
-      → is_by id mover ≡ true
+  own-step : {q : Process} {word : ℕ} {i : Instr}
       → IsAtWord p id word
       → decode word ≡ some i
-      → part_of (access_of i (registers_of p id)) ≡ part
-      → Step p mover q
-      → Leaves id part got p q
-  own-step {q = q} by at means reads (Step.moves _ _ next) =
-      own-next at means reads (subst (λ own. Next p own q) (sym ((eqb-eq-true_iff _ _).0 by)) next)
-  own-step _ _ _ _ (Step.is_lost _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
-  own-step _ _ _ _ (Step.races _ _ _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
-  own-step by _ _ _ (Step.lands _ _ _) = absurd (false≢true by)
-  own-step by _ _ _ (Step.passes _ _ _) = absurd (false≢true by)
-  own-step by _ _ _ (Step.replies own _ _ _ _ _ is _ _ _) =
-      never (ap (doing_of p) ((eqb-eq-true_iff id own).0 by) ∙ is) refl
-  own-step by _ _ _ (Step.breaks_pipe _ _ _ _ _ _) = absurd (false≢true by)
-  own-step by _ _ _ (Step.is_killed _ _) = absurd (false≢true by)
+      → access_of i (registers_of p id) ≡ some (Access.reads first size)
+      → Step p (Mover.by_thread id) q
+      → Leaves id (range first size) got p q
+  own-step at means reads (Step.moves _ _ next) = does-leaves reads (next-does at means IsBusy.loads loads next)
+  own-step _ _ _ (Step.is_lost _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
+  own-step _ _ _ (Step.races _ _ _ _ _ _ _) = inl (λ going. false≢true (ap goes going))
+  own-step _ _ _ (Step.replies _ _ _ _ _ _ is _ _ _) = never is refl
 
 -- ## The run
 
-mod _ {start : Process} (run : Run start) (may_hang : HangingCalls) (id : ThreadId) (fair : IsFair may_hang run)
-    (begun : ℕ) (at : IsAtLoad run id begun) where
-  -- The thread is at the load, and has got this.
-  record Loads (now : ℕ) (got : Patch) : Type 0 where
-    pub registers : registers_of (run.state now) id ≡ registers_of (run.state begun) id
-    pub doing : doing_of (run.state now) id ≡ Doing.loading got
-
-  abbrev lacks : Patch → ℕ
-  lacks got = missing at.size at.first got
-
-  -- What a fair run promises of a thread at some time.
-  abbrev Moves : ℕ → Type 0
-  Moves time =
-      IsOver (run.state time) ⊎ (run.mover time ≡ Mover.by_thread id)
-      ⊎ MayStay may_hang (doing_of (run.state time) id)
-
-  abbrev Onward : Patch → Type 0
-  Onward got = (time : ℕ) (more : Patch) → suc (lacks more) ≤ lacks got → Loads time more → IsDone run id time
-
-  later-done : {now later : ℕ} → now ≤ later → IsDone run id later → IsDone run id now
-  later-done before (time, after, done) = (time, omega only (before, after), done)
-
-  after-own : (now : ℕ) (got : Patch) → Onward got → Loads now got → is_by id (run.mover now) ≡ true → IsDone run id now
-  after-own now got onward loads by = elim (run.steps now) [
-    | inr (by_other, _) ↦ absurd (false≢true (sym (ap (is_by id) by_other) ∙ by))
-    | inl step ↦ elim (own-step loads.doing by (at.stays now loads.registers) at.means reads step) [
-        | inl over ↦ (suc now, omega, inl over)
-        | inr (inl is) ↦ (suc now, omega, inr is)
-        | inr (inr more) ↦
-            let (low, high) = (and-eq-true_iff _ _).0 more.is_inside in
-            let new = with_byte (run.state now).memory id got more.address in
-            later-done {now = now} {later = suc now} omega (onward (suc now) new
-              (fewer at.size at.first more.address got new (more-with (run.state now).memory id got more.address)
-                ((leb-eq-true_iff _ _).0 low) ((ltb-eq-true_iff _ _).0 high) more.is_new
-                (has-new (run.state now).memory id got more.address))
-              (record {
-                registers = ap (λ (it : Thread). it.registers) more.threads ∙ loads.registers;
-                doing = ap (λ (it : Thread). it.doing) more.threads;
-              }))
-      ]
-  ]
-    where
-      reads : part_of (access_of at.i (registers_of (run.state now) id)) ≡ range at.first at.size
-      reads = ap (λ s. part_of (access_of at.i s)) loads.registers ∙ ap part_of at.reads
-
-  -- Until its next step nothing of it changes.
-  after-others : (now : ℕ) (got : Patch) → Loads now got → is_by id (run.mover now) ≡ false → Loads (suc now) got
-  after-others now got loads isn't =
-      let same : (run.state (suc now)).threads id ≡ (run.state now).threads id = elim (run.steps now) [
-        | inl step ↦ step-keeps id isn't (ap is_loading loads.doing) (at.unused now) step
-        | inr (_, stays) ↦ ap (λ (p : Process). p.threads id) stays
-      ] in
+loader : {start : Process} (run : Run start) (may_hang : HangingCalls) (id : ThreadId) (begun : ℕ) (at : IsAtLoad run id begun)
+    → Loader run id may_hang (registers_of (run.state begun) id) at.first at.size
+loader run may_hang id begun at = record {
+  own = λ now _ loads step.
+      own-step loads.doing (at.stays now loads.same) at.means (ap (access_of at.i) loads.same ∙ at.reads) step;
+  others = λ now _ loads differs step.
+      let same = step-keeps id differs (ap is_loading loads.doing) (at.unused now) step in
       record {
-        registers = ap (λ (it : Thread). it.registers) same ∙ loads.registers;
+        same = ap (λ (it : Thread). it.registers) same ∙ loads.same;
         doing = ap (λ (it : Thread). it.doing) same ∙ loads.doing;
-      }
-
-  walk : (wait now : ℕ) (got : Patch) → Onward got → Loads now got → Moves (now + wait) → IsDone run id now
-  walk zero now got onward loads moves = cond-split (is_by id (run.mover now))
-      (after-own now got onward loads)
-      (λ isn't.
-        let same : now + 0 ≡ now = omega in
-        elim (subst Moves same moves) [
-          | inl over ↦ (now, omega, inl over)
-          | inr (inl by) ↦ absurd (false≢true (sym isn't ∙ ap (is_by id) by ∙ (eqb-eq-true_iff id id).1 refl))
-          | inr (inr stays) ↦ absurd (subst (MayStay may_hang) loads.doing stays)
-        ])
-  walk (suc wait) now got onward loads moves = cond-split (is_by id (run.mover now))
-      (after-own now got onward loads)
-      (λ isn't.
-        let same : now + suc wait ≡ suc now + wait = omega in
-        later-done {now = now} {later = suc now} omega
-          (walk wait (suc now) got onward (after-others now got loads isn't) (subst Moves same moves)))
-
-  next-step : (now : ℕ) (got : Patch) → Loads now got → Onward got → IsDone run id now
-  next-step now got loads onward =
-      let (later, after, moves) = fair.to_threads id now in
-      let same : later ≡ now + (later - now) = omega only after in
-      walk (later - now) now got onward loads (subst Moves same moves)
-
-  ends : (most now : ℕ) (got : Patch) → lacks got ≤ most → Loads now got → IsDone run id now
-  ends zero now got few loads = next-step now got loads (λ _ _ less _. absurd (omega only (few, less)))
-  ends (suc most) now got few loads =
-      next-step now got loads (λ time more less still. ends most time more (omega only (few, less)) still)
+      };
+  goes_on = λ _ _ loads stays. subst (MayStay may_hang) loads.doing stays;
+}
 
 pub loads-end : LoadsEnd
 loads-end _ run may_hang id now got fair at loads =
-    ends run may_hang id fair now at (lacks run may_hang id fair now at got) now got omega
-      (record { registers = refl; doing = loads })
+    load-ends run id fair (loader run may_hang id now at) now got (record { same = refl; doing = loads })
