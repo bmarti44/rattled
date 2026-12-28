@@ -106,6 +106,7 @@ options:
   --foreign-stack BYTES     with --image, how much stack foreign code can count on
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
+                            logic, contracts, theorem, typing and verdict take at most one per processor
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
 
 options of build, object and verdict, which by default make a dev build. That specializes generic
