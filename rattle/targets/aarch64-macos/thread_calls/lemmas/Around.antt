@@ -8,7 +8,7 @@ from Arm64.Decode use Instr
 from Arm64.State use Registers
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee
-from MacosThreads.Process use Doing, Process, doing_of, stores_waiting
+from MacosThreads.Process use Doing, Process, doing_of
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
@@ -20,7 +20,7 @@ from Rattle.macos_hosted.specs.Services use value
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use
     IsBefore, at-barrier, at-branch, at_function, quiet-word
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use
-    Ends, IsSettled, at-each-turn, barrier-settles, follows-still, still-doing, walks
+    Ends, IsSettled, at-each-turn, barrier-settles, does-settle, follows-still, still-doing, still-settled, walks
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsSafe, Path, Went
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleMemory.Memory use ThreadId
@@ -52,7 +52,7 @@ pub record IsAtCallee (image : Image) (readable writable : ℕ → Bool) (functi
   pub is_before : IsBefore image copy callee back
   pub follows : Follows readable (at_function copy) q id
   pub is_running : doing_of q id ≡ Doing.running
-  pub landed : stores_waiting q id ≡ []
+  pub settled : IsSettled q id
 
 -- **From a tree that ends right before a call.**
 pub reaches-function : {image : Image} {readable writable stores : ℕ → Bool} {Along : One.Process → Type 0}
@@ -84,13 +84,14 @@ reaches-function {image} {readable} {writable} {stores} {function = function} {b
               at-barrier ordered is_before alone (still-doing stays ends.is_running) (follows-still stays ends.follows) in
         (can, λ s step.
           let (passed, landed) = leads s step in
+          let settled = barrier-settles passed in
           (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
            at-each-turn λ now stays alone.
              let (can, leads) =
                    at-branch ordered is_before alone (still-doing stays passed.is_running) (follows-still stays passed.follows)
                      (stays.landed landed) in
              (can, λ t step.
-               let (passed, landed) = leads t step in
+               let (passed, _) = leads t step in
                (Went.by_word call_x16 passed.does refl (λ _ never. absurd (false≢true never)),
                 Path.arrives (record {
                   copy = b;
@@ -99,7 +100,7 @@ reaches-function {image} {readable} {writable} {stores} {function = function} {b
                   is_before = is_before;
                   follows = passed.follows;
                   is_running = passed.is_running;
-                  landed = landed;
+                  settled = does-settle refl passed.does (still-settled true stays settled);
                 })))))
 
 -- ## And back from it

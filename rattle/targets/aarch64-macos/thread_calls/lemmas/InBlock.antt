@@ -9,7 +9,7 @@ from Arm64.Execute use Bytes, load
 from Arm64.State use Registers
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own, Writable
-from MacosThreads.Process use AreApart, Doing, Process, doing_of, frame_of, stores_waiting, view
+from MacosThreads.Process use AreApart, Doing, Process, doing_of, frame_of, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
@@ -51,7 +51,8 @@ pub record IsCalled (image : Image) (readable writable : ℕ → Bool) (it : Blo
   pub arrived : Arrived image readable writable it p.registers.pc (Callee.own own) p copy
   pub follows : Follows readable copy q id
   pub is_doing : doing_of q id ≡ doing
-  pub landed : stores_waiting q id ≡ []
+  -- Nothing of it waits, nor is anything still to be read for a call of its.
+  pub settled : IsSettled q id
 
 -- With ordered loads the call has its barrier.
 at-function : ORDERS_LOADS ≡ true → (p : One.Process) → Steps.view (at_function p) ≡ left call_x16 (crossed (Steps.view p))
@@ -78,7 +79,7 @@ block-reaches {image} {readable} {writable} at it {p = p} ordered has_code reads
               (after-call there.before (at-function ordered there.copy) refl);
         follows = there.follows;
         is_doing = there.is_running;
-        landed = there.landed;
+        settled = there.settled;
       })
 
 -- ## At the function, as if the block had only just begun

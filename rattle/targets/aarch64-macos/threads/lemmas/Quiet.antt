@@ -131,10 +131,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let quiet = (lends_none q).1 in
         let aligned : (registers_of q id).sp % 16 ≡ 0 =
               ap (λ (s : Registers). s.sp % 16) called.follows.registers ∙ called.arrived.sp_aligned in
-        let came = came-back called.landed back alone.agrees (framed, aligned) (λ _ _ _. refl) in
+        let came = came-back called.settled.landed back alone.agrees (framed, aligned) (λ _ _ _. refl) in
         let (follows, runs) = subst⁻¹
               (λ (r : Process). Follows may_load one r id × (doing_of r id ≡ Doing.running)) is
-              (follows-back called.landed back shared.is_alive) in
+              (follows-back called.settled.landed back shared.is_alive) in
         let (agrees, kept) = subst⁻¹
               (λ (r : Process). Agrees host m bound r
                 × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q m r)) is
@@ -196,9 +196,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (λ {q} called alone goes_on step.
           let (_, it) =
                 step-did q id called.is_doing
-                  (serves-next q id alone.agrees.holds_bytes called.landed Own.yield called.is_doing (inl refl) tt
+                  (serves-next q id alone.agrees.holds_bytes called.settled.landed Own.yield called.is_doing (inl refl) tt
                     (λ is. absurd (omega (ap own_code is))))
                   (λ is. absurd (omega (ap own_code is))) step in
           let (returned, same) = yield-leaves it.step in
-          let (back, is) = returns-like goes_on called.landed returned same it.is_written in
+          let (back, is) = returns-like goes_on called.settled.landed returned same it.is_written in
           (it.one, it.writes, back, it.is ∙ is))

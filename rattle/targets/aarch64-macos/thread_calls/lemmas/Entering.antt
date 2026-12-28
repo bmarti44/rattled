@@ -22,7 +22,7 @@ from Rattle.macos_hosted.specs.Services use Block, slot_of
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use can-enter, enters
 from Rattle.macos_thread_calls.specs.Lemmas.Following use has-next
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, called-frame
-from Rattle.macos_thread_calls.specs.Lemmas.Walking use follows-still, still-doing
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use follows-still, still-doing, still-settled
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Stays
 use MacosProcess.Process as One
 from RattleFunction.Processor use Image
@@ -45,7 +45,7 @@ still-called stays here = record {
   arrived = here.arrived;
   follows = follows-still stays here.follows;
   is_doing = still-doing stays here.is_doing;
-  landed = stays.landed here.landed;
+  settled = still-settled true stays here.settled;
 }
 
 one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
@@ -114,7 +114,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
             ∙ here.arrived.is_bound;
         has_room = (called-frame stands here alone refl).0;
         is_aligned = ap (λ (s : Registers). s.sp % 16) here.follows.registers ∙ here.arrived.sp_aligned;
-        none_waits = here.landed;
+        none_waits = here.settled.landed;
         is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
             (has-next back alone back-aligned (split is-behind).0 is_full_barrier_word refl refl));
       }
@@ -149,5 +149,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
               is_alive = here.follows.is_alive;
             };
             is_doing = ap (λ (thread : Thread). thread.doing) its;
-            landed = here.landed;
+            settled = record {
+              landed = here.settled.landed;
+              quiet = ap (λ (thread : Thread). thread.kernel_read) its ∙ here.settled.quiet;
+            };
           }

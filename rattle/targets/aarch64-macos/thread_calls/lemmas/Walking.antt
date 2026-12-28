@@ -89,7 +89,7 @@ abbrev pub Settled : (settles : Bool) → Process → ThreadId → Type 0
 Settled true q id = IsSettled q id
 Settled false _ _ = Unit
 
-still-settled : (settles : Bool) {readable : ℕ → Bool} {q now : Process} {id : ThreadId}
+pub still-settled : (settles : Bool) {readable : ℕ → Bool} {q now : Process} {id : ThreadId}
     → Stays readable id q now → Settled settles q id → Settled settles now id
 still-settled true stays settled = record {
   landed = stays.landed settled.landed;
@@ -139,7 +139,7 @@ quiet-after : (q : Process) (id : ThreadId) (i : Instr) (bytes : Bytes) (memory 
 quiet-after q id i bytes memory quiet = its-reads q id i bytes memory ∙ still-nothing (is_barrier i) quiet
 
 -- An instruction that stores nothing leaves it so.
-does-settle : {q : Process} {id : ThreadId} {i : Instr} {r : Process}
+pub does-settle : {q : Process} {id : ThreadId} {i : Instr} {r : Process}
     → is_storing (access_of i (registers_of q id)) ≡ false → Does q id i r → IsSettled q id → IsSettled r id
 does-settle {q} {id} {i} no_store (Does.whole {memory = memory} _ _ acts) settled = record {
   landed = by_acts no_store acts;
