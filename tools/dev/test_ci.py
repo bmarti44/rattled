@@ -181,6 +181,7 @@ class Scripts(unittest.TestCase):
     def test_both_compilers_build_a_project_with_its_patch(self):
         patches = {projects.patch_of(project).name for project in projects.listed() if "patched" in project}
         self.assertEqual({file.name for file in (projects.HERE / "patches").iterdir()}, patches)
+        self.assertTrue(all(project["mended"] for project in projects.listed() if "patched" in project))
         text = "Why.\n\n--- a/test\n+++ b/test\n@@ -1 +1 @@\n-old\n+new\n"
         for start, expected in ("old\n", "new\n"), ("other\n", None):
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
@@ -211,7 +212,12 @@ class Scripts(unittest.TestCase):
                 self.assertEqual(seen, {"0-upstream": expected, "0-ours": expected} if expected else {})
                 self.assertIs(same, bool(expected))  # one that a patch doesn't fit isn't built, and this says why
                 self.assertEqual("error: patch failed: test:1" in said.getvalue(), not expected)
-                self.assertIn("1 patched for both compilers\n    x/y: old\n", said.getvalue())
+                self.assertIn("1 patched for both compilers\n    x/y: old, and nothing shows", said.getvalue())
+
+    def keep(self, folder, run):
+        """Keeps results that a green run could have beside others, or that are from before such a run had to be green."""
+        with mock.patch.object(projects, "compare", return_value=True):
+            projects.keep(folder, run)
 
     def test_what_is_kept_of_other_projects(self):
         good, bad, flaky = ({"//a:b": {"status": status}} for status in ("PASSED", "FAILED", "FLAKY"))
@@ -238,18 +244,18 @@ class Scripts(unittest.TestCase):
                 Path(folder, "run/made-from.json").write_text(json.dumps(made))
                 result = {**project, "upstream": first, "ours": good, "upstream seconds": 2, "ours seconds": 1}
                 Path(folder, "run/0.json").write_text(json.dumps(result))
-                projects.keep(Path(folder, "run"), "7")
+                self.keep(Path(folder, "run"), "7")
                 kept = projects.kept_results()
                 self.assertEqual(projects.why_again(project, kept, made), why)
-                self.assertEqual(projects.why_again({**project, "commit": "d"}, kept, made), "another commit, folder or patch")
-                self.assertEqual(projects.why_again({**project, "patch": "e"}, kept, made), "another commit, folder or patch")
+                self.assertEqual(projects.why_again({**project, "commit": "d"}, kept, made), "another commit")
+                self.assertEqual(projects.why_again({**project, "patch": "e"}, kept, made), "another patch")
                 self.assertEqual(projects.why_again({**project, "repository": "x/z"}, kept, made), "nothing is kept")
                 self.assertEqual(projects.why_again(project, kept, {**made, "script": "3"}), "another script")
                 self.assertEqual(projects.parts(2, kept), [[(0, project)], []])
                 # A later failure takes nothing away, but another commit's results replace these.
                 for commit, passed in ("c", {**first, **bad}), ("d", bad):
                     Path(folder, "run/0.json").write_text(json.dumps({**result, "commit": commit, "upstream": passed}))
-                    projects.keep(Path(folder, "run"), "8")
+                    self.keep(Path(folder, "run"), "8")
                     again = projects.kept_results()["projects"]["x/y"]
                     old = kept["projects"]["x/y"]["PASSED"] if commit == "c" else []
                     self.assertEqual((again["PASSED"], again["runs"]), (old, ["7", "8"] if commit == "c" else ["8"]))
@@ -274,6 +280,82 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(work), expected, (first, upstream, ours))
                 self.assertEqual("x-upstream" in sides, bool(why))
                 self.assertEqual("library-upstream" in sides, bool(why))
+
+    def compared(self, folder, project, kept, upstream, ours, made=None, **options):
+        """Builds a patched project, where both compilers get these results. True if the comparison is green, and what it says."""
+
+        def build(where, checkout, work, name):
+            (work / f"results/{name}.log").write_text("")
+            return ours if name.endswith("ours") else upstream
+
+        Path(folder, "projects.json").write_text(json.dumps([project]))
+        Path(folder, "patches").mkdir()
+        projects.patch_of(project).write_text("a patch")
+        Path(folder, "rattle/tests/outside").mkdir(parents=True)
+        if kept:
+            text = json.dumps({"made from": {"script": "1"}, "projects": {"x/y": kept}})
+            Path(folder, "projects-upstream.json").write_text(text)
+        work = Path(folder, "work")
+        work.mkdir()
+        made = mock.Mock(return_value=made or {"script": "1"})
+        with (
+            mock.patch.multiple(projects, build=build, fetch=mock.Mock(), patch=mock.Mock(), made_from=made),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            projects.build_group(0, 1, work, folder, folder, **options)
+            return projects.compare(work), said.getvalue()
+
+    def test_a_patch_that_takes_a_test_away(self):
+        good, gone = ({"//a:b": {"status": "BUILT"}, "//a:c": {"status": status}} for status in ("PASSED", "NO RESULT"))
+        project = {"repository": "x/y", "commit": "c", "patched": "why", "mended": []}
+        kept = {"commit": "c", "runs": ["7"], "BUILT": ["//a:b"], "PASSED": ["//a:c"], "whole": True, "seconds": [1, 1]}
+        for fresh in False, True:
+            for before, script, found, expected in [
+                (kept, "1", good, True),
+                (kept, "1", gone, False),
+                (kept, "2", gone, False),  # another script at the same time hides nothing
+                ({**kept, "commit": "d"}, "1", gone, True),
+                (None, "1", gone, True),
+            ]:
+                with (
+                    self.subTest(fresh=fresh, before=before, script=script, found=found),
+                    tempfile.TemporaryDirectory() as folder,
+                    mock.patch.object(projects, "HERE", Path(folder)),
+                ):
+                    same, said = self.compared(folder, project, before, found, found, {"script": script}, fresh=fresh)
+                    self.assertIs(same, expected)
+                    self.assertEqual("x/y: why, and nothing shows what passed before the patch\n" in said, before != kept)
+                    # Else a red run would be the record from then on, and the next one green.
+                    kept_before = projects.kept_results()
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        if expected:
+                            projects.keep(Path(folder, "work"), "8")
+                        else:
+                            self.assertRaisesRegex(SystemExit, "is red", projects.keep, Path(folder, "work"), "8")
+                    self.assertEqual(projects.kept_results() == kept_before, not expected)
+
+    def test_a_test_that_a_patch_is_for(self):
+        project = {"repository": "x/y", "commit": "c", "patched": "why", "differs": "our rule", "lost": ["//a:c"]}
+        kept = {"commit": "c", "runs": ["7"], "BUILT": ["//a:b"], "PASSED": [], "whole": False, "seconds": [1, 1]}
+        digest = projects.hashlib.sha256(b"a patch").hexdigest()
+        ours = {"//a:b": {"status": "BUILT"}, "//a:c": {"status": "NO RESULT"}}
+        for listed in {"mended": ["//a:c"]}, {"mended": [], "avx512": ["//a:c"]}:
+            # Nothing is kept of it, or it passed with the same patch in an earlier run.
+            for before in kept, {**kept, "patch": digest, "PASSED": ["//a:c"]}:
+                for status in "PASSED", "NO RESULT", "TIMEOUT", "FAILED", "FLAKY":
+                    with (
+                        self.subTest(listed=listed, before=before, status=status),
+                        tempfile.TemporaryDirectory() as folder,
+                        mock.patch.object(projects, "HERE", Path(folder)),
+                        mock.patch.object(projects, "features", return_value=projects.AVX512),
+                    ):
+                        # Another one is lost, so that the project differs in any case.
+                        extra = {"//a:d": {"status": "BUILT"}}, {"//a:d": {"status": "NO RESULT"}}
+                        upstream = {**ours, "//a:c": {"status": status}, **extra[0]}
+                        more = {**project, **listed, "lost": ["//a:c", "//a:d"]}
+                        same, said = self.compared(folder, more, before, upstream, {**ours, **extra[1]})
+                        self.assertIs(same, status == "PASSED")
+                        self.assertEqual("compiler and the patch: //a:c" in said, status != "PASSED")
 
     def test_a_test_that_needs_another_processor(self):
         def ended(status, *lines):
@@ -323,7 +405,7 @@ class Scripts(unittest.TestCase):
             result = {**project, "upstream": good, "ours": good, "upstream seconds": 2, "ours seconds": 1}
             Path(run, "0.json").write_text(json.dumps(result))
             Path(run, "made-from.json").write_text('{"compiler": "1"}')
-            projects.keep(run, "7")
+            self.keep(run, "7")
 
             # `fresh` builds with upstream's again, and counts only that.
             build = mock.Mock(return_value=bad)
@@ -338,13 +420,13 @@ class Scripts(unittest.TestCase):
             # What another compiler passed goes, and two accounts are none.
             Path(run, "0.json").write_text(json.dumps({**result, "upstream": bad}))
             Path(run, "made-from.json").write_text('{"compiler": "2"}')
-            projects.keep(run, "8")
+            self.keep(run, "8")
             kept = projects.kept_results()
             again = kept["projects"]["x/y"]
             self.assertEqual((kept["made from"], again["runs"], again["PASSED"]), ({"compiler": "2"}, ["8"], []))
             Path(run, "other").mkdir()
             Path(run, "other/made-from.json").write_text('{"compiler": "1"}')
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, "2 accounts"):
                 projects.keep(run, "9")
 
     def test_what_was_killed_has_a_second_build(self):
