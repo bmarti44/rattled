@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl for `str` or `[T]` follows the impls of its supertraits.
 
 //! Edits to a dependency after which a session once differed from a clean build.
 
+use crate::edits::UNSIZED;
 use driver::Session;
 use engine::Mode;
 use files::Memory;
@@ -12,9 +14,13 @@ use pool::Pool;
 const ROOT: &str = "src/lib.rt";
 
 fn open(mode: Mode) -> Vec<Session> {
+    open_all(mode, &["low", "mid", "top"])
+}
+
+fn open_all(mode: Mode, names: &[&str]) -> Vec<Session> {
     let (limits, effort) = (CompilationConfig::default(), EffortConfig::default());
     let mut sessions = Vec::new();
-    for name in ["low", "mid", "top"] {
+    for &name in names {
         sessions.push(Session::new(mode, name, limits, effort, Vec::new(), &[]));
     }
     sessions
@@ -129,5 +135,24 @@ fn a_borrowed_constant_follows_what_private_fields_hold() {
     let mut sessions = open(Mode::Incremental);
     for (ty, is_frozen) in [("u8", true), ("Unknown", false), ("u8", true)] {
         assert_eq!(compiles(&mut sessions, &[&low.replace("@", ty), mid]), is_frozen);
+    }
+}
+
+/// The library's own traits aren't asked for, so the traits are in a crate above it.
+#[test]
+fn an_impl_for_text_or_a_slice_follows_its_supertraits_impl() {
+    let (names, library) = (["std", "app"], format!("#![dialect(Rust)] {UNSIZED}"));
+    for subject in ["str", "[u8]"] {
+        let mut sessions = open_all(Mode::Incremental, &names);
+        for implemented in ["impl<T> Base for T {}", &format!("impl Base for {subject} {{}}")] {
+            for (parent, is_met) in [(implemented, true), ("", false), (implemented, true)] {
+                let traits = "pub trait Base {} pub trait Named: Base {}";
+                let app = format!("#![dialect(Rust)] {traits} {parent} impl Named for {subject} {{}}");
+                let texts = [library.as_str(), app.as_str()];
+                let clean = build(&mut open_all(Mode::OneShot, &names), &texts);
+                assert_eq!(build(&mut sessions, &texts), clean);
+                assert!(clean.is_ok() == is_met, "{subject}, `{parent}`: {:?}", clean.err());
+            }
+        }
     }
 }
