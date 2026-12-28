@@ -310,7 +310,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let (first, there, same) = registers-before 0 s is in
           same-room who a
           ∙ it.stack_apart first before there who a
-              (subst (λ sp. (0 < who) ⊎ (a + room_size p.frame_room ≤ sp)) (sym same) either) above
+              (subst (λ sp. (0 < who) ⊎ (a + room_size p.frame_room < sp)) (sym same) either) above
               (subst (λ sp. a < sp) (sym same) under);
       frames_fit = it.frames_fit;
       binds = it.binds;

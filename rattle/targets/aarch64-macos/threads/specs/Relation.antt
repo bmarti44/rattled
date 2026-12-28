@@ -169,7 +169,7 @@ mod _ {abi : Abi arm64_program} where
           → CanClaim host p.frame_room p.pages p.system s.sp
       -- A thread that ends before the claim takes none of dyld's stack away, and the first thread's own room is only its upper end.
       pub stack_apart : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
-          → (id : ThreadId) → (a : ℕ) → (0 < id) ⊎ (a + room_size p.frame_room ≤ s.sp)
+          → (id : ThreadId) → (a : ℕ) → (0 < id) ⊎ (a + room_size p.frame_room < s.sp)
           → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
       -- A new thread has room for them behind its first words, which move SP far down. And the page that the claim protects is
       -- below the first thread's room.
