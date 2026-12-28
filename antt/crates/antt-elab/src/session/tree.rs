@@ -802,8 +802,6 @@ impl Kept {
         self.paths.retain(|_, _| keeps);
         if !keeps {
             self.listings = Default::default();
-        }
-        if !keeps {
             self.forget_what_was_read_ahead();
         }
         did

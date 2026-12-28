@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a module's file is looked for by the names that its folders have.
 
 //! Where modules' texts come from, and the reading of a text by its names alone.
 
@@ -1013,7 +1014,9 @@ pub(crate) fn resolver_under(
         }));
     };
     let (root, name) = (from.library, project.name_of(&from));
-    if let Some(why) = project.has_two_files(&from, &mut |at| looked.at(&name, at)) {
+    let mut listings = crate::project::Listings::default();
+    let look = &mut |at: &std::path::Path| looked.at(&name, at, &mut listings);
+    if let Some(why) = project.has_two_files(&from, look) {
         let (file, why) = (file(), found::said_by_the_loader(&why));
         return Err(NoModule::of(No::ModuleHasTwoFiles { file, why }));
     }
