@@ -100,8 +100,8 @@ def on_all_threads(label):
     return ["--threads", str(JOBS)] if does("threads") and label in ("library/core", "library/alloc", "library/std") else []
 
 
-def object_step(compiler, folder, label, level, below):
-    return step(compiler, folder, name(label), "object", *level, *[f"{folder}/{name(it)}.bodies" for it in [label, *below]])
+def object_step(compiler, folder, label, level, below, kind="bodies"):
+    return step(compiler, folder, name(label), "object", *level, f"{folder}/{name(label)}.bodies", *[f"{folder}/{name(it)}.{kind}" for it in below])
 
 
 def link_step(compiler, folder, crate, *image):
@@ -169,8 +169,8 @@ def baseline_stage(stage, compiler, top, needs):
     return [f"{stage} object {name(it)}" for it in labels]
 
 
-def optimizing_stage(stage, compiler, level, needs, without, given=None):
-    folder, labels = f"build/stage{stage}", [it for it in everything if it not in without]
+def optimizing_stage(stage, compiler, level, needs, without, given=None, top=TOP, exports=False):
+    folder, labels = f"build/stage{stage}", [it for it in crates(top) if it not in without]
     if not given:
         interfaces(stage, compiler, folder, labels, needs, without)
     below = {}
@@ -178,11 +178,11 @@ def optimizing_stage(stage, compiler, level, needs, without, given=None):
         # The same order as in steps.sh, which decides nothing, but so the arguments are the same.
         below[it] = list(dict.fromkeys(d for each in dependencies(it) if each not in without for d in [*below[each], each]))
         ready = needs if given else [*needs, *after_interfaces(stage, it, without)]
-        add(f"{stage} bodies {name(it)}", lambda it=it: source_step(compiler, folder, it, "bodies", given=given, without=without), ready, 1.5 + size[it] / 3000)
+        add(f"{stage} bodies {name(it)}", lambda it=it: source_step(compiler, folder, it, "bodies", *(["--export-output", f"{folder}/{name(it)}.rtg"] if exports else []), given=given, without=without), ready, 1.5 + size[it] / 3000)
     for position, it in enumerate(labels):
         seconds = 2 + size[it] / 1500 if does("largest") else 1000 - position
         inputs = [f"{stage} bodies {name(d)}" for d in [*below[it], it]]
-        add(f"{stage} object {name(it)}", lambda it=it: object_step(compiler, folder, it, level, below[it]), inputs, seconds)
+        add(f"{stage} object {name(it)}", lambda it=it: object_step(compiler, folder, it, level, below[it], "rtg" if exports else "bodies"), inputs, seconds)
     return [f"{stage} object {name(it)}" for it in labels]
 
 
@@ -295,7 +295,7 @@ def run():
             sys.exit(1)
         if task.after:
             task.after()
-        if task.slots == 0 or "link" in task.title or task.title in ("listing", "source hash", "2 imports", "stub"):
+        if task.slots == 0 or re.fullmatch(r"\S+( last)? link", task.title) or task.title in ("listing", "source hash", "2 imports", "stub"):
             print(f"  {(time.time() - began) / 60:.2f} min: {task.title}", flush=True)
         done += 1
         for it in task.users:

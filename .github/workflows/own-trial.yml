@@ -1,63 +1,41 @@
-# Throwaway: the build from the seed as it is and in another order, one after the other on one machine.
+# Throwaway: other ways to make the stages, one after the other on one machine.
 name: Own trial
 on:
   push:
     branches: ["trial/source-eval-**"]
 permissions:
   contents: read
-  actions: read
 defaults:
   run:
     shell: bash
 jobs:
-  whole:
+  ideas:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: src
-      - run: src/tools/ci/make-room 16
+          path: patched
+      - run: patched/tools/ci/make-room 16
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 52363612890 --repo "$GITHUB_REPOSITORY" --name whole --dir seed
-      - run: src/trial/setup.sh
-      - run: cp -a src new
-      - name: The build as it is
-        run: src/trial/old.sh
-      - name: Where its time went
-        run: python3 -I src/trial/analyze.py out/old
-      - name: The same in another order
-        run: src/trial/new.sh
-      - name: Where its time went
-        run: python3 -I src/trial/analyze.py out/new
-      - name: Are the results the same?
+        run: patched/trial/setup2.sh
+      - name: Other ways to make the stages
+        run: |
+          export TRACER=$PWD/bin/trace TRACE=$PWD/out/ideas.trace
+          python3 -I patched/trial/sample.py out/ideas.samples &
+          cd patched/rattle
+          ../tools/ci/measure.py ideas python3 -B ../trial/ideas.py ../../published/rattle 2>&1 | python3 -I ../trial/stamp.py ../../out/ideas.log
+      - if: always()
+        run: patched/trial/antt.sh
+      - if: always()
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          sha256sum {src,new}/rattle/build/{rattle,stage1/bootstrap,stage2/rattle,stage3/rattle}
-          python3 -I src/trial/compare.py src/rattle/build new/rattle/build
-          for it in src new; do
-            [ "$(sha256sum < $it/rattle/build/rattle)" = "35278ca5fde417998777f47b6a749cff9175b9f19cf213330632cc0403b538c9  -" ] && echo "$it: THE SAME COMPILER as from nothing"
-          done
-      - name: Keep what later trials need
-        run: |
-          mkdir -p kept
-          cd new/rattle/build
-          tar -c rattle stage1/bootstrap stage2/{rattle,antt.shims,rattle.imports} stage2/*.{interface,rtc} stage3/rattle stage4/rattle stub/image \
-            cargo/x86_64-unknown-linux-musl/release/image cargo/release/antt compiler | zstd -q -T0 -9 -o ../../../kept/kept.tar.zst
-          ls -l ../../../kept
+          (cd patched/rattle/build && find stage* one -type f -printf '%s %p\n') > out/ideas.sizes
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: out
           path: out
           retention-days: 7
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kept
-          path: kept
-          compression-level: 0
-          retention-days: 3
-      - run: src/trial/perf.sh
