@@ -575,8 +575,8 @@ class Resident(Blood):
         if before and now["pid"] != before["pid"]:
             raise Problem(f"its daemon ended by itself, and another one began: {before} and then {now}")
         grown = {it: now[it] - (before[it] if before else 0) for it in ("requests", "session_hits", "session_misses", "cache_hits", "cache_misses")}
-        # A command that it gives back counts as a request, and opens no session.
-        if grown["requests"] != commands or grown["session_hits"] + grown["session_misses"] < commands:
+        # A command that it gives back counts as a request, but looks for nothing that it kept.
+        if grown["requests"] != commands or sum(grown.values()) - commands < commands:
             faults.append(f"{commands} commands were for Blood's daemon, and it had {grown}")
             raise Problem(faults[-1])
         return grown
@@ -681,6 +681,7 @@ def attempt(what, function, *arguments):
 BODY, CONSTANT, NOTHING = "one line of a function's body", "a constant that other functions read", "nothing edited"
 ADDED, FIRST = "a comment line added at the top of a file", "the same, as the session's first edit of that file"
 MISTAKE, SCRATCH = "a mistake in one line, until it's reported", "from nothing"
+ALONE = "the finished program once more, without a build"
 WAYS_OWN = "Blood, its own backend, runs"
 WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": WAYS_OWN}
 RESIDENT = {"build": "Blood, its daemon", "its own backend": "Blood, its daemon and own backend"}
@@ -700,6 +701,14 @@ def within(chosen):
         yield it
         if time.monotonic() - began > SERIES:
             return
+
+
+def once_more(column, executable, number):
+    """What the program itself takes, which is in each time until it has run."""
+    for _ in range(PLACES):
+        time.sleep(REST)
+        began = time.perf_counter()
+        note(ALONE, column, has_to_print(executable, number) - began)
 
 
 def names_its_line(side, copy, build, executable):
@@ -772,6 +781,8 @@ def blood_block(blood, turns, alone=False):
         for how, column in list(WAYS.items())[: 1 if alone else None]:
             try:
                 series(blood, row, column, chosen, change, lambda how=how: blood.runs(how))
+                if row == BODY and how != "run":
+                    once_more(column, blood.executable_of(how), copy.number)
                 if row == ADDED and how != "run":
                     names_its_line(column, copy, lambda how=how: blood.build(how), blood.executable_of(how))
             except Problem as problem:
@@ -810,6 +821,8 @@ def resident_block(blood, turns):
                 print(f"{name}, after its checks: {side.status()}, holds {holding(side.pid)[0]:,.0f} MiB", flush=True)
             for row, chosen, change in rows_of(copy, turns):
                 series(side, row, f"{name}, runs", chosen, change, lambda: side.runs(how))
+                if row == BODY:
+                    once_more(f"{name}, runs", side.executable_of(how), copy.number)
                 if row == ADDED:
                     names_its_line(name, copy, lambda: side.build(how), side.executable_of(how))
             held[name].append(holding(side.pid))
@@ -858,6 +871,8 @@ def session_block(rattled, option, turns):
             after, mib = session.used()
             used[row, f"{column}, runs"].append(((after - before) * 1000 / len(chosen), mib))
             held[column].append(holding(session.process.pid))
+            if row == BODY:
+                once_more(f"{column}, runs", rattled.executable, copy.number)
             if row == ADDED:
                 session.quiet()
                 names_its_line(column, copy, build, rattled.executable)
@@ -888,6 +903,7 @@ def process_block(rattled, turns):
             ended = rattled.build()
             note(row, "Rattled, new process, checked", time.perf_counter() - began, ended.processor, ended.mib)
             note(row, "Rattled, new process, runs", has_to_print(rattled.executable, copy.number) - began)
+    once_more("Rattled, new process, runs", rattled.executable, copy.number)
     for place in within(five):
         path, line = copy.where(place)
         right = copy.current(place)
@@ -1223,7 +1239,7 @@ def page():
     theirs, both = "Blood, its daemon", "Blood, its daemon and own backend"
     print(f"\n== for the page, at {LINES:,} lines\n\n**Without proofs.** Blood's daemon and Rattled's `--watch` keep a process running from edit to edit. Without its daemon Blood starts "
           "a new process for each command, and finds its store on the disk. A new process of Rattled's starts from nothing each time.\n")
-    table("ms until the program has run with the right answer", [BODY, FIRST, ADDED, CONSTANT, SCRATCH],
+    table("ms until the program has run with the right answer", [BODY, FIRST, ADDED, CONSTANT, SCRATCH, ALONE],
           [("Blood", "Blood, runs"), ("Blood, its own backend¹", WAYS_OWN), ("Blood, daemon²", f"{theirs}, runs"), ("Blood, daemon and own backend", f"{both}, runs"),
            ("Rattled, `--watch`", f"{ours}, runs"), ("Rattled, new process", f"{alone}, runs")])
     table("ms until it's checked. Rattled also writes the executable in that time, and Blood doesn't", [BODY, FIRST, ADDED, CONSTANT, MISTAKE, SCRATCH],
