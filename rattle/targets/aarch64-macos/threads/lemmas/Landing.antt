@@ -120,6 +120,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               is_aligned = can.is_aligned;
               errno_word = can.errno_word;
               on_its_own = can.on_its_own;
+              own_stay = can.own_stay;
             };
         goes_on = it.goes_on;
         is_alive = it.is_alive;
@@ -139,6 +140,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         loaded_unmapped = it.loaded_unmapped;
         none_leaving = it.none_leaving;
         can_unmap = it.can_unmap;
+        system_bare = it.system_bare;
+        unmaps_mapped = it.unmaps_mapped;
         image = λ a x is.
             let (loaded, unwritable, no_write, sees) = it.image a x is in
             (loaded, unwritable, no_write, λ who. effect.image_stays who a (ap is_some is) ∙ sees who);

@@ -70,7 +70,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let (deep, low) = can-work.is_deep in
         omega only (above, deep, low)
 
-    low-use : (a : ℕ) → MayUse a → a < 2 ^ 47
+    pub low-use : (a : ℕ) → MayUse a → a < 2 ^ 47
     low-use a (inl known) = omega only (it.low a known)
     low-use a (inr below) = below-low a below
 

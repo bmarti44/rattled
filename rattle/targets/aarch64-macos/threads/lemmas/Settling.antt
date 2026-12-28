@@ -34,7 +34,7 @@ from RattleThreads.Runs use is_pinned
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌
 from std.Logic use inl, inr
-from std.Option use Option, some, some-injective
+from std.Option use Option, none, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
@@ -277,6 +277,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         on_its_own = λ later a below.
             subst (λ (own_pages : Range). in_range own_pages (a / page_bytes) ≡ true) own_pages
               (can.on_its_own later a (subst (λ sp. below_at sp a ≡ true) (sym same) below));
+        own_stay = subst (λ (own_pages : Range). (page : ℕ) → in_range own_pages page ≡ true
+              → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)) own_pages can.own_stay;
       }
     where
       abbrev below_at : ℕ → ℕ → Bool
@@ -319,6 +321,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     loaded_unmapped = it.loaded_unmapped;
     none_leaving = it.none_leaving;
     can_unmap = it.can_unmap;
+    system_bare = it.system_bare;
+    unmaps_mapped = it.unmaps_mapped;
     image = λ a x is.
         let (loaded, unwritable, no_write, sees) = it.image a x is in
         (loaded, unwritable, no_write, λ who. effect.image_stays who a (ap is_some is) ∙ sees who);

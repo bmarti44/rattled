@@ -82,6 +82,14 @@ isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
 isn't-so true never = absurd (never refl)
 isn't-so false _ = refl
 
+first-or-rest : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+first-or-rest true _ _ = inl refl
+first-or-rest false _ is = inr is
+
+behind-too : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+behind-too true _ = refl
+behind-too false is = is
+
 mod _ {Hides : Type 0} {room : ℕ → Bool} where
   off-room : (patch : Patch) (a : ℕ) → IsWithin patch room → room a ≡ false → is_some (patch a) ≡ false
   off-room patch a inside outside = isn't-so _ λ writes. false≢true (sym outside ∙ inside a writes)
@@ -108,6 +116,29 @@ mod _ {Hides : Type 0} {room : ℕ → Bool} where
       ap (λ b. b || waits_at now a) first ∙ waits-too rest a others
   waits-too (Alongside.hidden _ _ _ _ rest) a none_waits = waits-too rest a (both-false _ _ none_waits).1
   waits-too (Alongside.only_own _ _ _ _) _ _ = refl
+
+  -- One of the process's waits in the machine too, or it writes in the room.
+  pub waits-either : {now own : List Store} → Alongside Hides room now own
+      → (a : ℕ) → waits_at own a ≡ true → (waits_at now a ≡ true) ⊎ (room a ≡ true)
+  waits-either Alongside.both_empty _ never = absurd (false≢true never)
+  waits-either (Alongside.same it {now = now} {own = own} rest) a waits =
+      elim (first-or-rest (is_some (it.patch a)) (waits_at own a) waits) [
+        | inl first ↦ inl (ap (λ b. b || waits_at now a) first)
+        | inr later ↦ elim (waits-either rest a later) [
+            | inl there ↦ inl (behind-too (is_some (it.patch a)) there)
+            | inr inside ↦ inr inside
+          ]
+      ]
+  waits-either (Alongside.hidden _ patch _ {own = own} inside rest) a waits =
+      elim (first-or-rest (is_some (patch a)) (waits_at own a) waits) [
+        | inl first ↦ inr (inside a first)
+        | inr later ↦ waits-either rest a later
+      ]
+  waits-either (Alongside.only_own _ it {own = own} inside rest) a waits =
+      elim (first-or-rest (is_some (it.patch a)) (waits_at own a) waits) [
+        | inl first ↦ inr (inside a first)
+        | inr later ↦ waits-either rest a later
+      ]
 
   pub empty-too : {now own : List Store} → Alongside Hides room now own → own ≡ [] → now ≡ []
   empty-too Alongside.both_empty _ = refl

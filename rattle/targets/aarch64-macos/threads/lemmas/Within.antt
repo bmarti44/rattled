@@ -1,0 +1,266 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a thread in a call may count on:** `IsLeftAlone`, out of the relation. The machine's kernel serves the thread, and in the
+-- process the runtime's own words and libSystem's function do. They read the image, the 128 bytes that the block saves, and for
+-- a report the list of what to write. They write below SP. The program knows nothing of that room, and no other thread's call
+-- uses it.
+
+from Arm64.State use Registers
+from Arm64Threads.Order use waits_at
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use waits-either
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from MacosProcess.Process use Callee, can_write, page_bytes
+from MacosThreads.Process use
+    IsFilled, IsRead, Process, frame_of, lent_to_fill, registers_of, stores_waiting
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsInWords, IsLeftAlone
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, known-writable, low-use, room-unknown, view-agrees
+from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_at, room_of, room_size
+from RattleFunction.Processor use plain
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host
+from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true _ _ = inl refl
+one-of false _ is = inr is
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+has-byte : (it : Option ℕ) → is_some it ≡ true → (x : ℕ) × (it ≡ some x)
+has-byte none never = absurd (false≢true never)
+has-byte (some x) _ = (x, refl)
+
+same-or-not : (who id : ThreadId) → (who ≡ id) ⊎ (who ≡ id → ⊥)
+same-or-not who id = cond-split (eqb who id)
+    (λ is. inl ((eqb-eq-true_iff who id).0 is))
+    (λ isn't. inr ((eqb-eq-false_iff who id).0 isn't))
+
+-- The bytes that a block saves the thread's registers in.
+abbrev pub is_saved : Registers → ℕ → Bool
+is_saved before = in_range (range (before.sp % 2 ^ 64 - 128) 128)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p)
+    (sound : (who : ThreadId) → IsSound host now who) where
+  -- ## Where nobody fills or reads
+
+  -- The machine's kernel fills it, or it's in that thread's room.
+  their-fills : (other : ThreadId) (a : ℕ) → is_among (lent_to_fill p other) a ≡ true
+      → (is_being_filled (now.tasks other) a ≡ true) ⊎ (room_of now p other a ≡ true)
+  their-fills other a among = one-of _ _ ((it.faces other).fills a among)
+
+  filled-writable : (other : ThreadId) (a : ℕ) → is_being_filled (now.tasks other) a ≡ true → is_known_writable host now a ≡ true
+  filled-writable other a fills = ((sound other).fills a fills).is_mapped
+
+  -- Whoever fills it is another thread, since nothing is being filled for this one.
+  is-another : (id other : ThreadId) (a : ℕ) → lent_to_fill p id ≡ [] → is_among (lent_to_fill p other) a ≡ true → other ≡ id → ⊥
+  is-another id other a idle among same =
+      false≢true (
+        sym (ap (λ parts. is_among parts a) (ap (λ who. lent_to_fill p who) same ∙ idle))
+        ∙ among)
+
+  pub room-unfilled : (id : ThreadId) (a : ℕ) → lent_to_fill p id ≡ [] → room_of now p id a ≡ true → IsFilled p a → ⊥
+  room-unfilled id a idle inside (other, among) = elim (their-fills other a among) [
+    | inl fills ↦ room-unknown it id a inside (known-writable it a (filled-writable other a fills))
+    | inr theirs ↦ false≢true (sym (it.rooms.apart id other a (is-another id other a idle among) inside) ∙ theirs)
+  ]
+
+  pub room-unread : (id : ThreadId) (a : ℕ) → room_of now p id a ≡ true → IsRead p id a → ⊥
+  room-unread id a inside (other, (_, among)) =
+      room-unknown it id a inside ((sound other).pins a ((it.faces other).reads a among)).is_mapped
+
+  -- Nor does the machine have a store that waits there.
+  pub room-landed : (id other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → room_of now p id a ≡ true
+      → waits_at (stores_waiting p other) a ≡ false
+  room-landed id other a differs inside = isn't-so _ λ waits. elim (waits-either (it.stores other) a waits) [
+    | inl there ↦ room-unknown it id a inside (known-writable it a ((sound other).buffer a there).is_mapped)
+    | inr theirs ↦ false≢true (sym (it.rooms.apart id other a differs inside) ∙ theirs)
+  ]
+
+  image-unfilled : (a : ℕ) → is_some (host.image.bytes a) ≡ true → IsFilled p a → ⊥
+  image-unfilled a there (other, among) =
+      let (x, holds) = has-byte (host.image.bytes a) there in
+      let (loaded, unwritable, _) = it.image a x holds in
+      elim (their-fills other a among) [
+        | inl fills ↦ false≢true (sym unwritable ∙ filled-writable other a fills)
+        | inr theirs ↦ room-unknown it other a theirs (or-first (host.is_loaded a) loaded)
+      ]
+
+  -- What the machine's kernel reads for a call, nobody fills meanwhile.
+  pub pinned-unfilled : (id : ThreadId) (a : ℕ) → lent_to_fill p id ≡ [] → is_pinned (now.tasks id) a ≡ true → IsFilled p a → ⊥
+  pinned-unfilled id a idle pins (other, among) = elim (their-fills other a among) [
+    | inl fills ↦ is-another id other a idle among (sym (((sound other).fills a fills).no_race id pins))
+    | inr theirs ↦ room-unknown it other a theirs ((sound id).pins a pins).is_mapped
+  ]
+
+  -- ## One thread's rights
+
+  -- `listed` is what a report reads, before its call. It's 16 bytes of the program's, or none.
+  mod _ (id : ThreadId) {before : Registers} (there : registers_in (now.tasks id) ≡ some before)
+      (listed : ℕ → Bool)
+      (pinned : (a : ℕ) → listed a ≡ true → is_pinned (now.tasks id) a ≡ true)
+      (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥) where
+    abbrev pub may_load : ℕ → Bool
+    may_load a = is_some (host.image.bytes a) || is_saved before a || listed a
+
+    abbrev pub may_store : ℕ → Bool
+    may_store = is_below p.frame_room before
+
+    can : (a : ℕ) → may_store a ≡ true → (can_write p.pages a ≡ true) × (a < 2 ^ 47)
+    can a below = (((it.can_work id before there).has_rights a below).0, low-use it id there a (inr below))
+
+    below : (a : ℕ) → before.sp % 2 ^ 64 - room_size p.frame_room ≤ a → a < before.sp % 2 ^ 64 → may_store a ≡ true
+    below a above under =
+        let deep = (it.can_work id before there).is_deep.0 in
+        inside (before.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a above (omega only (under, deep))
+
+    in-room : (a : ℕ) → may_store a ≡ true → room_of now p id a ≡ true
+    in-room = below-in-room it id there
+
+    saved-below : (a : ℕ) → is_saved before a ≡ true → may_store a ≡ true
+    saved-below a saved =
+        let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 a saved in
+        let deep = (it.can_work id before there).is_deep.0 in
+        below a (omega only above) (omega only (under, deep))
+
+    listed-known : (a : ℕ) → listed a ≡ true → is_known host now a ≡ true
+    listed-known a is = ((sound id).pins a (pinned a is)).is_mapped
+
+    -- Each byte that it may read is of one of three kinds.
+    data Kind (a : ℕ) : Type 0 where
+      of_image : is_some (host.image.bytes a) ≡ true → Kind a
+      of_save : is_saved before a ≡ true → Kind a
+      of_list : listed a ≡ true → Kind a
+
+    kind : (a : ℕ) → may_load a ≡ true → Kind a
+    kind a may = elim (one-of (is_some (host.image.bytes a) || is_saved before a) (listed a) may) [
+      | inl first ↦ elim (one-of (is_some (host.image.bytes a)) (is_saved before a) first) [
+          | inl image ↦ Kind.of_image image
+          | inr saved ↦ Kind.of_save saved
+        ]
+      | inr last ↦ Kind.of_list last
+    ]
+
+    image-known : (a : ℕ) → is_some (host.image.bytes a) ≡ true → is_known host now a ≡ true
+    image-known a is =
+        let (x, holds) = has-byte (host.image.bytes a) is in or-first (host.is_loaded a) (it.image a x holds).0
+
+    may-use : (a : ℕ) → may_load a ≡ true → (is_known host now a ≡ true) ⊎ (may_store a ≡ true)
+    may-use a may = elim (kind a may) [
+      | Kind.of_image image ↦ inl (image-known a image)
+      | Kind.of_save saved ↦ inr (saved-below a saved)
+      | Kind.of_list last ↦ inl (listed-known a last)
+    ]
+
+    -- ## Its frame
+
+    -- **If SP and the 16 bytes behind it are what the thread saved, or the list, then SP is in its room.** The image can't be
+    -- written, and the list isn't long enough for both ends.
+    sp-inside : (sp : ℕ)
+        → ((k : ℕ) → k < 17 → (may_load (sp + k) ≡ true) × (can_write p.pages (sp + k) ≡ true))
+        → (before.sp % 2 ^ 64 - 128 ≤ sp) × (sp < before.sp % 2 ^ 64)
+    sp-inside sp each = elim (kind-of 0 (omega only tt)) [
+      | inl first ↦
+          let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 (sp + 0) first in
+          (omega only above, omega only (under, deep))
+      | inr first ↦ elim (kind-of 16 (omega only tt)) [
+          | inl last ↦
+              let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 (sp + 16) last in
+              absurd (room-unknown it id (sp + 0)
+                (in-room (sp + 0) (below (sp + 0) (omega only (above, deep)) (omega only (under, deep))))
+                (listed-known (sp + 0) first))
+          | inr last ↦
+              absurd (short (sp + 0) first (subst (λ a. listed a ≡ true) {x = sp + 16} {y = sp + 0 + 16} (omega only tt) last))
+        ]
+    ]
+      where
+        deep : room_size p.frame_room < before.sp % 2 ^ 64
+        deep = (it.can_work id before there).is_deep.0
+
+        kind-of : (k : ℕ) → k < 17 → (is_saved before (sp + k) ≡ true) ⊎ (listed (sp + k) ≡ true)
+        kind-of k early = elim (kind (sp + k) (each k early).0) [
+          | Kind.of_image image ↦
+              let (x, holds) = has-byte (host.image.bytes (sp + k)) image in
+              absurd (false≢true (sym (it.image (sp + k) x holds).1.1.0 ∙ (each k early).1))
+          | Kind.of_save saved ↦ inl saved
+          | Kind.of_list last ↦ inr last
+        ]
+
+    -- ## All of it
+
+    in-words : lent_to_fill p id ≡ [] → IsInWords may_load may_store p id
+    in-words idle = record {
+      errno_alone = λ a is. room-unfilled id a idle (errno-inside a is);
+      reads_alone = λ a may. elim (kind a may) [
+        | Kind.of_image image ↦ image-unfilled a image
+        | Kind.of_save saved ↦ room-unfilled id a idle (in-room a (saved-below a saved))
+        | Kind.of_list last ↦ pinned-unfilled id a idle (pinned a last)
+      ];
+      writes_alone = λ a may. (room-unfilled id a idle (in-room a may), room-unread id a (in-room a may));
+      has_frame = λ each.
+          let sp = (registers_of p id).sp % 2 ^ 64 in
+          let (above, under) = sp-inside sp each in
+          let framed : (a : ℕ) → in_range (frame_of p id) a ≡ true → may_store a ≡ true = λ a is.
+                let (from, to) = is-inside (sp - p.frame_room) p.frame_room a is in
+                let deep = (it.can_work id before there).is_deep.0 in
+                below a (omega only (from, above)) (omega only (to, above, under, deep)) in
+          let only-frame : (a : ℕ) → is_among [ frame_of p id ] a ≡ true → may_store a ≡ true = λ a is.
+                elim (one-of (in_range (frame_of p id) a) false is) [
+                  | inl first ↦ framed a first
+                  | inr never ↦ absurd (false≢true never)
+                ] in
+          (λ i early.
+            let (writes, small) = can (sp - p.frame_room + i)
+                  (framed (sp - p.frame_room + i) (inside (sp - p.frame_room) p.frame_room _ (omega only tt) (omega only early))) in
+            subst (λ a. can_write p.pages a ≡ true) {x = sp - p.frame_room + i} (omega small) writes,
+           record {
+             reads_apart = λ _ never. absurd (false≢true never);
+             fills_apart = λ a is.
+                 let room = in-room a (only-frame a is) in (room-unfilled id a idle room, room-unread id a room);
+             none_waits = λ other a differs is. room-landed id other a differs (in-room a (only-frame a is));
+           });
+    }
+      where
+        errno-inside : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true
+        errno-inside a is =
+            subst (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true)
+              (sym there) (or-first _ (or-second (may_store a) is))
+
+    pub left-alone : IsLeftAlone host.image may_load may_store p id
+    left-alone = record {
+      agrees = view-agrees it id there (plain may_load may_store) may-use (λ _ may. inr may);
+      stays = it.image_stays;
+      errno_stays = λ a is.
+          let (aligned, system, _) = (it.can_work id before there).errno_word in
+          let (from, to) = is-inside (p.threads id).errno_at 4 a is in
+          let same : (p.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (from, to, aligned) in
+          let bare = it.system_bare (a / page_bytes) (subst (λ page. p.system page ≡ true) same system) in
+          (ap (λ rights. elim rights [ some it ↦ it.write | none ↦ false ]) bare, it.unmaps_mapped (a / page_bytes) bare);
+      reads_low = λ a may. low-use it id there a (may-use a may);
+      in_words = in-words;
+    }

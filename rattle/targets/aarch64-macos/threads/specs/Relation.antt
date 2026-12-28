@@ -95,6 +95,9 @@ mod _ {abi : Abi arm64_program} where
     -- So one that ends runs on pages of its own to the last. The first thread never ends by itself.
     pub on_its_own : 0 < id → (address : ℕ) → is_below p.frame_room s address ≡ true
         → in_range (p.threads id).own_pages (address / page_bytes) ≡ true
+    -- Nobody can unmap those, and none of them is free for somebody else.
+    pub own_stay : (page : ℕ) → in_range (p.threads id).own_pages page ≡ true
+        → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)
 
   mod _ (host : Host (processor_of arm64_program abi)) (now : State) where
     pub record IsWithin (p : Process) : Type 0 where
@@ -137,6 +140,10 @@ mod _ {abi : Abi arm64_program} where
       pub none_leaving : (a : ℕ) → now.leaving a ≡ false
       pub can_unmap : (a : ℕ) → now.mapped a ≡ true → in_range now.main_stack a ≡ false
           → p.can_unmap (a / page_bytes) ≡ true
+
+      -- ## The system's pages, and those that aren't there
+      pub system_bare : (page : ℕ) → p.system page ≡ true → p.pages page ≡ none
+      pub unmaps_mapped : (page : ℕ) → p.pages page ≡ none → p.can_unmap page ≡ false
 
       -- ## The image's code and constants, as each thread sees them
       pub image : (a x : ℕ) → host.image.bytes a ≡ some x
