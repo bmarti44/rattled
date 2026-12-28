@@ -18,12 +18,9 @@ jobs:
           persist-credentials: false
       - name: Crash
         run: |
-          ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -60
           mkdir small
           for name in trap_outside trap_child_outside trap_inside trap_child_inside; do cc -o small/$name trial/trap.c; done
           cp trial/crash.sh small/crash.sh
-          echo 'int main(void) { return *(volatile int *)0; }' > small/null.c
-          cc -o small/null small/null.c
           cp trial/small.bzl.txt small/BUILD.bazel
           cp rattle/.bazelversion small/.bazelversion
           touch small/MODULE.bazel
@@ -33,17 +30,4 @@ jobs:
           cat bazel-bin/said
           exit 1
       - if: failure()
-        run: |
-          date
-          ls -lT "$GITHUB_EVENT_PATH"
-          rattle/targets/aarch64-macos/tests/crashes.py
-          echo "== everything there"
-          find ~/Library/Logs /Library/Logs/DiagnosticReports -newer "$GITHUB_EVENT_PATH" -exec ls -ldT {} +
-          echo "== twenty more traps, and twenty of a shell that reads address 0"
-          for n in {1..20}; do small/trap_outside || true; done
-          for n in {1..20}; do small/null || true; done
-          sleep 40
-          find ~/Library/Logs /Library/Logs/DiagnosticReports -newer "$GITHUB_EVENT_PATH" -exec ls -ldT {} +
-          echo "== what ReportCrash says"
-          log show --last 5m --info --debug --style compact --predicate 'process == "ReportCrash"' | grep -vE "containermanager|com.apple.xpc|GenerativeModels" | cut -c1-260 | head -80
-          rattle/targets/aarch64-macos/tests/crashes.py
+        run: rattle/targets/aarch64-macos/tests/crashes.py

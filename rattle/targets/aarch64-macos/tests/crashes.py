@@ -5,11 +5,10 @@
 """Prints macOS's reports of the programs that crashed in this job. macos.yml runs it when a job has failed.
 
 A crash of a system program that a test uses may come once in many thousand runs, and nothing else says where it was.
-Many tests want a program of ours to crash, so those come last.
+Many tests want a program of ours to crash, so those come last. macOS leaves out some, if many crash at once.
 """
 
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -22,9 +21,9 @@ FRAMES = 30
 
 
 def reports():
-    """Each crash since the job began, as its report's name and content. The machine's image has older ones."""
-    began = Path(os.environ["GITHUB_EVENT_PATH"]).stat().st_mtime
-    for path in sorted(path for folder in FOLDERS if folder.is_dir() for path in folder.glob("*.ips")):
+    """Each crash since the job's checkout, which wrote this file: its report's name and content. The machine has older ones."""
+    began = Path(__file__).stat().st_mtime
+    for path in sorted(path for folder in FOLDERS for path in folder.rglob("*.ips")):
         try:
             if path.stat().st_mtime < began:
                 continue
