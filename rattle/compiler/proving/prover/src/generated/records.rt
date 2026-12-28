@@ -8,20 +8,31 @@ use super::attempts::Attempted;
 /// Of one crate, for the checks that a process makes of it one after the other.
 #[derive(Drop)]
 pub struct Records {
+    /// Whether another check may come.
+    are_kept: bool,
     /// The functions whose proofs the last check made, by their goals' names.
     made: Vec<String>,
 }
 
 impl Records {
+    /// `are_kept` says whether another check may come.
     #[never_panics]
-    pub fn new() -> Self {
-        Records { made: Vec::new() }
+    pub fn new(are_kept: bool) -> Self {
+        Records {
+            are_kept,
+            made: Vec::new(),
+        }
     }
 
     /// The functions whose proofs the last check made, in the crate's order. A closure's is its maker's.
     #[never_panics]
     pub fn made(&self) -> &[String] {
         &self.made
+    }
+
+    #[never_panics]
+    pub(crate) fn are_kept(&self) -> bool {
+        self.are_kept
     }
 
     #[never_panics]
