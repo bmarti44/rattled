@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Max Proske
+// SPDX-License-Identifier: MIT
+// Changed by the Rattled project: `adc_decimal` of `cpu/src/ops.rt` with other names, and `wrong_sign` with
+// another body too.
+
+//! rattle-dragster's sum of two decimal digits in a byte. No list is here, so a lemma about lists may not cost this proof.
+
+pub struct Digits {
+    pub both: u8,
+    pub over: bool,
+    pub empty: bool,
+    pub wraps: bool,
+    pub high: bool,
+}
+
+fn turns(one: u8, other: u8, sum: u8) -> bool
+    ensures { result ≡ cond (leb 128 one) (leb 128 other && not (leb 128 sum)) (not (leb 128 other) && leb 128 sum) }
+{
+    let is_high = one >= 128;
+    is_high == (other >= 128) && is_high != (sum >= 128)
+}
+
+/// Adds two more digits. `over` is what it carries, and the other three say what the sum looks like.
+pub fn add(digits: &mut Digits, more: u8)
+    ensures { digits.new ≡ specs.added digits.old more }
+{
+    let one: u8 = if digits.over { 1 } else { 0 };
+    let mut ones = (digits.both & 0x0F) + (more & 0x0F) + one;
+    if ones >= 0x0A {
+        ones = ((ones + 6) & 0x0F) + 0x10;
+    }
+    let all = (digits.both & 0xF0) as u16 + (more & 0xF0) as u16 + ones as u16;
+    let tens = if all >= 0xA0 { all + 0x60 } else { all };
+    digits.empty = digits.both.wrapping_add(more).wrapping_add(one) == 0;
+    digits.high = (all & 0x80) != 0;
+    digits.wraps = turns(digits.both, more, (all & 0xFF) as u8);
+    digits.over = tens > 0xFF;
+    digits.both = (tens & 0xFF) as u8;
+}

@@ -5,10 +5,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Joining
+pub mod Masks
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Lists use drop_least, fill_pushed, front_and_rest, take_least
 from Rattle.core.specs.Lemmas.Text.Pattern use front_is, has_front
 from Rattle.found.crate.proofs.Joining use parts-append, reads, reads_back
+from Rattle.found.crate.proofs.Masks use high_half, low_byte, low_half, top_bit
 from RattleSpecs.SystemCalls use next_entry, no_entries
 from native.List use take_left
 from std.List use append-nil, append_assoc
@@ -20,3 +22,4 @@ pub ruleset polls-default_tactic = (auto, next_entry, no_entries)
 pub ruleset prefixes-default_tactic = (auto, front_is, has_front)
 pub ruleset prefixes-follow-default_tactic = (auto, front_and_rest, take_left)
 pub ruleset joined-default_tactic = (auto, parts-append, reads, reads_back)
+pub ruleset third_party-dragster-decimal-default_tactic = (auto, high_half, low_byte, low_half, top_bit)
