@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict counts only if AnTT ended well.
+# Changed by the Rattled project: a verdict counts only if AnTT ended well. Stage 0 may skip only what a list allows.
 
 # Checks each case against its "//=" lines. README.md says how to run this.
 
@@ -37,7 +37,22 @@ for crate in core os access heap global alloc std; do
 done > crates
 echo "declared $here/helpers/declared/lib.rt std" >> crates
 echo "cases cases/main.rt os std declared" >> crates
-WORK=$PWD/work "$here/../stage0/stage0.sh" --unproved crates program
+
+# Stage 0 can't lower an impl of skipped_impl.rt, and its caller `through` would trap. So it has to stop without a list for
+# either, and go on with both.
+for i in "${!programs[@]}"; do
+  [[ ${programs[i]} != */skipped_impl.rt ]] || refused=cases::case$i
+done
+stage_0() { WORK=$PWD/work "$here/../stage0/stage0.sh" --unproved crates program; }
+if SKIPPED='' UNCOMPILED='' stage_0 2>&1 | tee refusal >&2; then echo "error: stage 0 skips items that no list has" >&2; exit 1; fi
+sed -n "s/^error: SKIPPED doesn't list $refused::_: /$refused::_: /p" refusal > own
+[ "$(wc -l < own)" = 1 ] || { echo "error: stage 0 doesn't name the impl that it skips" >&2; exit 1; }
+cat "$here/../../bootstrap/skipped" own > allowed
+echo "$refused::through" > overflows
+if SKIPPED=allowed UNCOMPILED='' stage_0 2>&1 | tee refusal >&2; then echo "error: stage 0 leaves functions uncompiled that no list has" >&2; exit 1; fi
+grep -qxF "error: UNCOMPILED doesn't list $refused::through" refusal ||
+  { echo "error: stage 0 doesn't name the function that it leaves uncompiled" >&2; exit 1; }
+SKIPPED=allowed UNCOMPILED=overflows stage_0
 
 # compare CASE: prints a line unless the standard input is what the case expects, but for spaces.
 compare() {
@@ -53,7 +68,8 @@ for i in "${!programs[@]}"; do
 done > failures
 
 # Stage 0 skips what it refuses, so a case could pass without the item that it is about.
-{ grep ' cases::' work/skipped || :; } | { grep -v '::unused: ' || :; } >> failures
+{ grep ' cases::' work/skipped || :; } | { grep -vF -e '::unused: ' -f own || :; } >> failures
+cmp -s overflows work/uncompiled || echo "stage 0 left other functions uncompiled than skipped_impl.rt's: work/uncompiled" >> failures
 
 # judge CASE: takes it through the checks that stage 0 skips too.
 judge() {
