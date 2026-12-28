@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. How long a dev build from nothing takes before and after each package is compiled by itself (trial/building.py). It
+# takes one machine for about 25 minutes. The program is the race's (trial/race.py).
 
 name: Diff
 
@@ -6,10 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The commit before, the rounds, and the sizes in lines
+        default: "7ad8ee128c 12 100000 1000000 3600000"
 
 permissions:
+  actions: read # to take a compiler that an earlier run built
   contents: read
 
 defaults:
@@ -17,36 +19,49 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  building:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Make both compilers, and the library with each
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          read -ra target <<< "$TARGET"
+          git worktree add -q --detach ../before "${target[0]}"
+          crates=(core os access heap global alloc std)
+          for side in before after; do
+            folder=$PWD to=$RUNNER_TEMP/$side
+            [ "$side" = after ] || folder=$(realpath ../before)
+            (
+              cd "$folder"
+              git log --format='%h %s' -1
+              tools/ci/get-compiler . trial
+              cd rattle
+              bazelisk build --noshow_progress --norun_validations --output_groups=code "${crates[@]/#///library/}"
+              mkdir -p "$to"/build/release/library
+              cp build/rattle "$to/build/rattle"
+              for it in "${crates[@]}"; do cp -L bazel-bin/library/"$it"/"$it".rt? "$to/build/release/library/"; done
+              echo "${crates[@]}" > "$to/build/release/crates"
+              ls -l "$to/build/release/library" | head -50
+              bazelisk shutdown
+            )
+          done
+          sha256sum "$RUNNER_TEMP"/{before,after}/build/rattle
 
-      - name: Compare
+      - name: Measure
         env:
           TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: |
+          read -ra target <<< "$TARGET"
+          for lines in "${target[@]:2}"; do
+            env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+              python3 -I -u trial/building.py "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" "$RUNNER_TEMP/building" "$lines" "${target[1]}"
+          done
