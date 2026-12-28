@@ -42,6 +42,7 @@ use crate::contracts::reaching::Step;
 use crate::contracts::unchecked::Unchecked;
 use crate::contracts::{check_coverage, gather_parts, hiding_of};
 use crate::generated::inferred::read_all;
+use crate::generated::Open;
 use crate::generated::records::Records;
 use crate::generated::{Generated, SolvedItem, generate, not_by_hand, solve_all};
 use crate::headers::accounting::check_nothing_is_skipped;
@@ -218,7 +219,7 @@ impl Prover {
         records.end_check(proved.is_ok());
 
         // If the step is about to end, freeing these would only waste time.
-        if records.are_kept() {
+        if records.are_kept() || records.has_to_repeat() {
             drop((solved, moved, hidden));
         } else {
             std::mem::forget((solved, moved, hidden));
@@ -318,6 +319,13 @@ impl Prover {
         records.find_keys(
             source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
         );
+        // Such a proof takes longer to make, and pays off only if a later check finds it again. A trial's answer is
+        // for its author to read, and nobody keeps its proofs.
+        let open = if selection.is_trial || !records.leave_places_open() {
+            Open::none()
+        } else {
+            Open::new(whole, records)
+        };
         let (of_closures, early) = read_all(
             source,
             solved,
@@ -328,6 +336,7 @@ impl Prover {
             &headers,
             &exported,
             &mentioned,
+            &open,
             &*records,
             &mut closures,
             pool,
@@ -384,6 +393,7 @@ impl Prover {
             &headers,
             &exported,
             &mentioned,
+            &open,
             &of_closures,
             &authored.invariants,
             dispensable(krate, selection),
@@ -482,18 +492,19 @@ impl Prover {
             &assembly,
             interfaces,
             &mut answers,
+            records,
             selection.is_trial,
             pool,
         );
 
         // As in `check_theorem`. Each goes before what it borrows from.
-        if records.are_kept() {
+        if records.are_kept() || records.has_to_repeat() {
             drop((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            drop((plan, hiding, debts, answers, words, owed, laws));
+            drop((plan, open, hiding, debts, answers, words, owed, laws));
             drop((headers, known, inferred));
         } else {
             std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
-            std::mem::forget((plan, hiding, debts, answers, words, owed, laws));
+            std::mem::forget((plan, open, hiding, debts, answers, words, owed, laws));
             std::mem::forget((headers, known, inferred));
         }
         let (checked, machine_code) = outcome?;

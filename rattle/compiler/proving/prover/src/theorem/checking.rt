@@ -14,6 +14,7 @@ use crate::constants::{cells, shapes};
 use crate::contracts::owed::Debts;
 use crate::generated::answers::Answers;
 use crate::generated::{Debt, explain, explain_confined, generators_part};
+use crate::generated::records::Records;
 use crate::headers::Headers;
 use crate::hiding::Hiding;
 use crate::select::Selected;
@@ -41,6 +42,7 @@ pub(super) fn check_and_assemble(
     assembly: &Assembly,
     below: &Interfaces,
     answers: &mut Answers,
+    records: &mut Records,
     is_trial: bool,
     pool: &Pool,
 ) -> Result<(Interface, Vec<Code>), Vec<Error>>
@@ -49,6 +51,9 @@ pub(super) fn check_and_assemble(
     let checked = match prover.check_on(project, pool) {
         Ok(it) => it,
         Err(errors) => {
+            if records.blame(&errors) {
+                return Err(Vec::new());
+            }
             let errors = unmet::explain(errors, headers);
             let errors = crate::contracts::tactics::explain(errors, source);
             let errors = crate::contracts::unkept::explain(errors);

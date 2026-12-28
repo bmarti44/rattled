@@ -7,14 +7,17 @@
 //! checks new ones. The claims of its goals and the hidden parts of its future are among them. The crate's
 //! code, its contracts, its final statement and what a closure promises are made anew in each check.
 //! Nothing checks yet whether the final statement reaches a definition that is kept.
+//!
+//! If only the places of a function's panics have changed, `NAME-placed` is made anew, and the rest is kept. antt
+//! may refuse a proof that leaves the places open. Then the check runs again, with a proof about just these.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 pub(super) mod keys;
 
 use super::attempts::{Attempted, Outcome};
-use super::{AllWanted, SolvedItem, generators_part, invariants_part};
-use crate::Crate;
+use super::{AllWanted, SolvedItem, generators_part, invariants_part, rejection_at};
+use crate::{Crate, Error};
 use antt::{Definition, Kept, Location};
 use base::{IdVec, ItemId, Name};
 use codegen::Unit;
@@ -29,10 +32,22 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Records {
     /// Whether another check may come.
     are_kept: bool,
+    /// Whether a new proof is one that stays good when its function's lines move.
+    leave_places_open: bool,
     /// The functions whose proofs the last check made, by their goals' names.
     made: Vec<String>,
     /// Those of which only the place has changed since the proofs that are kept.
     moved: Vec<String>,
+    /// Those whose proofs are about just the places that their panics have now.
+    fixed: Vec<String>,
+    /// Those whose proofs antt refused in the last check, though they may pass in another form.
+    again: Vec<String>,
+    /// The functions whose proofs can't leave the places open, each with its key's meaning if it has a key.
+    refused: BTreeMap<String, Option<u64>>,
+    /// The bodies of those that the check at hand has.
+    fixed_bodies: BTreeSet<ItemId>,
+    /// Whether the check at hand has to run again.
+    has_to_repeat: bool,
     /// The key of each item that the check at hand has, by its position.
     keys: Vec<Option<(String, Key)>>,
     /// What decides how a proof's definitions are rewritten, in the check that these are from.
@@ -55,6 +70,8 @@ impl Drop for Records {
 /// A function with its closures.
 pub struct KeptItem {
     key: Key,
+    /// Whether its proofs hold wherever its panics are.
+    is_open: bool,
     pub goals: Vec<KeptGoal>,
     /// The parent and the name of each id that its proof takes. A theorem lists all of its crate's ids, so that a
     /// verdict finds two that are the same.
@@ -62,6 +79,16 @@ pub struct KeptItem {
 }
 
 impl KeptItem {
+    #[never_panics]
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    #[never_panics]
+    fn is_for(&self, key: Key) -> bool {
+        self.key == key || self.is_open && self.key.meaning == key.meaning
+    }
+
     #[never_panics]
     pub fn make_ids(&self) {
         for (parent, name) in &self.ids {
@@ -142,6 +169,10 @@ pub struct Fresh {
     taken: BTreeSet<String>,
     /// The others, in the crate's order.
     made: Vec<String>,
+    /// Among all of them.
+    fixed: Vec<String>,
+    /// Where antt reports a fault of each goal's proof, with the item, and whether that proof is open.
+    locations: Vec<(Location, String, bool)>,
 }
 
 impl Drop for Fresh {
@@ -200,15 +231,25 @@ impl Fresh {
             shared: BTreeMap::new(),
             taken: BTreeSet::new(),
             made: Vec::new(),
+            fixed: Vec::new(),
+            locations: Vec::new(),
         }
     }
 
     /// `maker` is the item's number, by which its ids are noted.
-    pub fn add_item(&mut self, name: String, maker: u32, key: Key, goals: Vec<KeptGoal>)
+    pub fn add_item(
+        &mut self,
+        name: String,
+        maker: u32,
+        key: Key,
+        is_open: bool,
+        goals: Vec<KeptGoal>,
+    )
         panics_only_if { AnttMayPanic }
     {
         self.makers.insert(name.clone(), maker);
-        self.items.insert(name, KeptItem { key, goals, ids: Vec::new() });
+        let ids = Vec::new();
+        self.items.insert(name, KeptItem { key, is_open, goals, ids });
     }
 
     /// Gives each new item its ids. With no notes of them, nothing new is kept.
@@ -241,23 +282,40 @@ impl Fresh {
 
     /// Notes an item whose proofs are in this check, by the name of its last goal.
     #[never_panics]
-    pub fn note(&mut self, name: String, is_taken: bool) {
+    pub fn note(&mut self, name: String, is_taken: bool, is_open: bool) {
+        if !is_open {
+            self.fixed.push(name.clone());
+        }
         if is_taken {
             self.taken.insert(name);
         } else {
             self.made.push(name);
         }
     }
+
+    /// Notes where one of its goals is.
+    #[never_panics]
+    pub fn note_location(&mut self, function: Option<Location>, name: String, is_open: bool) {
+        if let Some(location) = function {
+            self.locations.push((location, name, is_open));
+        }
+    }
 }
 
 impl Records {
-    /// They keep nothing if no other check comes.
+    /// They keep nothing if no other check comes. `outlive` says that a later process may find the check's proofs.
     #[never_panics]
-    pub fn new(are_kept: bool) -> Self {
+    pub fn new(are_kept: bool, outlive: bool) -> Self {
         Records {
             are_kept,
+            leave_places_open: are_kept || outlive,
             made: Vec::new(),
             moved: Vec::new(),
+            fixed: Vec::new(),
+            again: Vec::new(),
+            refused: BTreeMap::new(),
+            fixed_bodies: BTreeSet::new(),
+            has_to_repeat: false,
             keys: Vec::new(),
             rewriting: 0,
             items: BTreeMap::new(),
@@ -278,12 +336,80 @@ impl Records {
         &self.moved
     }
 
+    /// The functions whose proofs would have to be made again if they moved.
+    #[never_panics]
+    pub fn fixed(&self) -> &[String] {
+        &self.fixed
+    }
+
+    /// The functions for which the last check ran more than once.
+    #[never_panics]
+    pub fn again(&self) -> &[String] {
+        &self.again
+    }
+
+    /// Whether the check has failed only since a proof was kept that no longer passes, or left the places of its
+    /// panics open where it can't. If so, it says nothing of the program, and has to run again.
+    #[never_panics]
+    pub fn has_to_repeat(&self) -> bool {
+        self.has_to_repeat
+    }
+
+    /// Whether this body's proof is to be about just its own places.
+    #[never_panics]
+    pub(super) fn is_fixed(&self, body: ItemId) -> bool {
+        self.fixed_bodies.contains(&body)
+    }
+
+    /// Finds those among a failed check's errors that another run may mend, and says whether there are any. Each
+    /// takes away a kept proof or leaves one function fewer open, so the runs come to an end.
+    pub(crate) fn blame(&mut self, errors: &[Error]) -> bool
+        panics_only_if { AnttMayPanic }
+    {
+        let Some(fresh) = &self.fresh else {
+            return false;
+        };
+        let is_at = |place: Location| errors.iter().any(|it| rejection_at(place, it).is_some());
+        // Something that the author states is wrong, and that may be the cause of the rest.
+        if fresh.locations.iter().any(|it| is_at(it.0)) {
+            return false;
+        }
+
+        let mut blamed = Vec::new();
+        for (location, name, is_open) in &fresh.locations {
+            let is_taken = fresh.taken.contains(name);
+            if (is_taken || *is_open) && is_at(generators_part(*location)) {
+                blamed.push((name.clone(), is_taken));
+            }
+        }
+        for (name, is_taken) in blamed {
+            if is_taken {
+                self.items.remove(&name);
+            } else {
+                let key = self.keys.iter().flatten().find(|it| it.0 == name);
+                let meaning = key.map(|it| it.1.meaning);
+                self.refused.insert(name.clone(), meaning);
+            }
+            if !self.again.contains(&name) {
+                self.again.push(name);
+            }
+            self.has_to_repeat = true;
+        }
+        self.has_to_repeat
+    }
+
     /// Comes before all else of a check, so that one which ends early names no functions.
     pub fn begin_check(&mut self)
         panics_only_if { AnttMayPanic }
     {
         self.made = Vec::new();
         self.moved = Vec::new();
+        self.fixed = Vec::new();
+        if !self.has_to_repeat {
+            self.again = Vec::new();
+        }
+        self.has_to_repeat = false;
+        self.fixed_bodies = BTreeSet::new();
         self.keys = Vec::new();
         self.fresh = None;
     }
@@ -307,6 +433,8 @@ impl Records {
             shared: new_shared,
             taken,
             made: _,
+            fixed: _,
+            locations: _,
         } = fresh;
         let old = std::mem::replace(&mut self.items, new_items);
         for (name, item) in old {
@@ -360,6 +488,25 @@ impl Records {
                 }
             }
         }
+        if self.refused.is_empty() {
+            return;
+        }
+        for (position, it) in solved.iter().enumerate() {
+            let Some(name) = name_of(wanted, it) else {
+                continue;
+            };
+            let key = self.keys.get(position).and_then(|it| it.as_ref());
+            let is_refused = match self.refused.get(&name) {
+                Some(Some(meaning)) => key.map(|it| it.1.meaning) == Some(*meaning),
+                Some(None) => true,
+                None => false,
+            };
+            if is_refused {
+                for (body, _) in &it.bodies {
+                    self.fixed_bodies.insert(body.0);
+                }
+            }
+        }
     }
 
     /// Whether the item at this position is as it was. It may still have to be made anew.
@@ -371,12 +518,17 @@ impl Records {
     #[never_panics]
     fn item(&self, position: usize) -> Option<&KeptItem> {
         let (name, key) = self.keys.get(position)?.as_ref()?;
-        self.items.get(name).filter(|it| it.key == *key)
+        self.items.get(name).filter(|it| it.is_for(*key))
     }
 
     #[never_panics]
     pub(crate) fn are_kept(&self) -> bool {
         self.are_kept
+    }
+
+    #[never_panics]
+    pub(crate) fn leave_places_open(&self) -> bool {
+        self.leave_places_open
     }
 
     /// With no hash of what decides the rewriting, nothing is kept or used.
@@ -393,6 +545,7 @@ impl Records {
         panics_only_if { AnttMayPanic }
     {
         self.made = std::mem::replace(&mut fresh.made, Vec::new());
+        self.fixed = std::mem::replace(&mut fresh.fixed, Vec::new());
         if self.are_kept {
             fresh.add_ids();
         }

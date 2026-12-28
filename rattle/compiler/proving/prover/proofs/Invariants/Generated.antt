@@ -38,6 +38,7 @@ generated-prove_all = record {
   loop-offset = λ now. Unit;
   loop-index = λ now. Unit;
   loop-it = λ now. Unit;
+  loop-it-2 = λ now. Unit;
 }
 
 abbrev pub generated-ranged : goal.generated-ranged-given {0}

@@ -119,6 +119,50 @@ pub struct SolvedItem<'a> {
     pub ranged: Vec<Ranged<'a>>,
     /// Its number among all, from 1 on. The ids that its proof takes are noted for it.
     pub maker: u32,
+    /// What each body's panics name. See [`Function::panic_places`].
+    pub places: Vec<(ItemId, Option<Vec<u64>>)>,
+}
+
+impl SolvedItem<'_> {
+    /// The places that a proof of this body can leave open.
+    #[never_panics]
+    pub fn places_of(&self, body: ItemId) -> &[u64] {
+        for (id, places) in &self.places {
+            if *id == body
+                && let Some(places) = places
+            {
+                return places.as_slice();
+            }
+        }
+        &[]
+    }
+}
+
+/// The MIR of the functions whose proofs may leave the places of their panics open, as `src` has it.
+#[derive(Drop)]
+pub struct Open<'a>(BTreeMap<ItemId, &'a mir::PackedFunction>);
+
+impl<'a> Open<'a> {
+    #[never_panics]
+    pub fn new(whole: &'a codegen::Unit, records: &Records) -> Self {
+        let mut all = BTreeMap::new();
+        for function in whole.functions() {
+            if !records.is_fixed(function.id()) {
+                all.insert(function.id(), function.item());
+            }
+        }
+        Open(all)
+    }
+
+    #[never_panics]
+    pub fn none() -> Self {
+        Open(BTreeMap::new())
+    }
+
+    #[never_panics]
+    fn mir(&self, id: ItemId) -> Option<&'a mir::PackedFunction> {
+        self.0.get(&id).copied()
+    }
 }
 
 /// One goal that the generator is to prove.
@@ -158,6 +202,7 @@ pub fn generate<'a>(
     headers: &Headers,
     declared: &'a [String],
     mentioned: &'a [String],
+    open: &'a Open<'a>,
     closures: &'a Contracts,
     invariants: &[File],
     mentions: Option<Mentions>,
@@ -184,6 +229,7 @@ pub fn generate<'a>(
         wanted,
         declared,
         mentioned,
+        open,
     };
     let items = with_levels(solved, leveled);
     // A trial leaves things out, so it keeps nothing.
@@ -262,6 +308,12 @@ fn prove_all<'a, 'k>(
             let position = round.start().saturating_add(offset);
             let Attempted { item, maker, outcomes, is_kept } = attempted;
             let kept_item = if is_kept { records.item(position) } else { None };
+            let solved = items.get(position).map(|it| it.0);
+            let is_open = match (kept_item, solved) {
+                (Some(kept), _) => kept.is_open(),
+                (None, Some(solved)) => is_open(solved, &outcomes),
+                (None, None) => false,
+            };
             base::make_ids_for(maker);
             let mut keeps = kept_item.is_none() && records.may_keep(position, item);
             let mut kept_goals = Vec::new();
@@ -274,7 +326,10 @@ fn prove_all<'a, 'k>(
                 &mut debts,
             );
             if let Some(last) = outcomes.last() {
-                fresh.note(last.goal_name(), kept_item.is_some());
+                fresh.note(last.goal_name(), kept_item.is_some(), is_open);
+                for it in &outcomes {
+                    fresh.note_location(it.goal.location, last.goal_name(), it.is_open());
+                }
             }
 
             for (index, mut outcome) in outcomes.into_iter().enumerate() {
@@ -298,7 +353,11 @@ fn prove_all<'a, 'k>(
                     // The proof has no definitions, and those of its claims are among the kept ones.
                     let (mut given, mut needs, mut none) = (Module::new(), Module::new(), Shared::new());
                     add_proof(plan, goal, proof, &mut given, &mut needs, &mut none, &mut theorems);
-                    out.add_kept(before, records, &mut shared, goal.location);
+                    let places = match solved {
+                        Some(solved) => solved.places_of(before.body),
+                        None => &[],
+                    };
+                    out.add_kept(before, records, &mut shared, goal.location, places);
                     continue;
                 }
 
@@ -333,6 +392,7 @@ fn prove_all<'a, 'k>(
                 maker,
                 goals: kept_goals,
                 keeps,
+                is_open,
             });
         }
         parallel::drop_all(pool, shared.take_repeats());
@@ -363,12 +423,27 @@ fn with_kept<'a, 'k>(
     all
 }
 
+/// Whether an item's proofs hold wherever its panics are. A body with places but no goal, like a static's, may
+/// be read by a proof as it is.
+#[never_panics]
+fn is_open(solved: &SolvedItem<'_>, outcomes: &[Outcome<'_>]) -> bool {
+    solved.places.iter().all(|(id, places)| {
+        let Some(places) = places else {
+            return false;
+        };
+        places.is_empty()
+            || outcomes.iter().any(|it| it.body == *id)
+                && outcomes.iter().all(|it| it.body != *id || it.is_open())
+    })
+}
+
 /// An item that this round made, with its goals but not yet their definitions.
 struct Making {
     position: usize,
     maker: u32,
     goals: Vec<KeptGoal>,
     keeps: bool,
+    is_open: bool,
 }
 
 impl Drop for Making {
@@ -416,7 +491,7 @@ fn keep_round(mut making: Vec<Making>, mut found: Found, records: View<'_>, fres
             && goals.iter().all(|goal| goal.is_whole())
             && let Some((name, key)) = records.key(it.position)
         {
-            fresh.add_item(name, it.maker, key, goals);
+            fresh.add_item(name, it.maker, key, it.is_open, goals);
         }
     }
 }
@@ -652,6 +727,7 @@ fn solve<'a>(tested: &mut Tested<'_>, item: &'a Elaborated) -> Result<SolvedItem
             bodies: beside(bodies, solutions),
             ranged: ranged(&functions),
             maker: 0,
+            places: places_of(&functions),
         }),
         Err(errors) => Err(from_borrowck(&errors)),
     }
@@ -666,6 +742,15 @@ fn functions_of(bodies: &[(ItemId, TypedBody)]) -> Vec<(ItemId, &Function)>
         functions.push((*id, body.function()));
     }
     functions
+}
+
+#[never_panics]
+fn places_of(functions: &[(ItemId, &Function)]) -> Vec<(ItemId, Option<Vec<u64>>)> {
+    let mut all = Vec::new();
+    for (id, function) in functions {
+        all.push((*id, function.panic_places()));
+    }
+    all
 }
 
 #[never_panics]
@@ -695,7 +780,8 @@ fn beside(
 
 #[never_panics]
 fn written<'a>(
-    item: &'a Elaborated,
+    solved: &'a SolvedItem<'a>,
+    open: &'a Open<'a>,
     source: &'a Crate<'_>,
     id: ItemId,
     location: Option<&Location>,
@@ -714,11 +800,13 @@ fn written<'a>(
         start,
         lines: file.lines(),
         macros: file.macros(),
-        claims: item.clauses(),
+        claims: solved.item.clauses(),
         has_given,
         declared,
         closures,
         unread,
+        mir: open.mir(id),
+        places: solved.places_of(id),
     })
 }
 
