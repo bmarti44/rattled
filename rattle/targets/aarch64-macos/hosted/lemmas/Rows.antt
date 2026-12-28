@@ -9,7 +9,6 @@
 -- `recvmsg` and the five calls with lists of buffers (`listing` in `Calls`) have no row here. The model leaves them
 -- undefined, so a program that can reach one of them gets no theorem.
 
-from Arm64.Decode use decode
 from Arm64.Execute use Bytes, load, stored
 from Arm64.State use Registers
 from MacosProcess.Calls use Answer, Answers, Reading, answer_of as answer_of_result, in_frame, result_of
@@ -17,25 +16,26 @@ from MacosProcess.Process use
     CanLend, Callee, Own, Process, Step, Writable, call_for, can_write, is_described, running_with
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
-from Rattle.arm64_theory.specs.Chip use arm64_chip
 from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
-from Rattle.macos_hosted.specs.Kernel use Resumes, answer_size, keeps, row, size_of
+from Rattle.macos_hosted.specs.Kernel use Resumes, answer_size, call_size, keeps, leave_size, row, size_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use
     Misses, answered-agrees, filled-misses, with-errno-outside, writable-described
-from Rattle.macos_hosted.specs.Lemmas.Calling use slot_load
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, return_size, slot_words, wait-words
 from Rattle.macos_hosted.specs.Lemmas.Found use call-same
 from Rattle.macos_hosted.specs.Lemmas.Gives use
-    ErrorWords, Gives, HearsErrno, errno-described, int-answer, load-same, load-stored4, long-answer, unsigned-answer
+    ErrorWords, Gives, HearsErrno, errno-described, gives-from, hears-kept, int-answer, load-same, load-stored4, long-answer,
+    unsigned-answer
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order, ordered_chip
 from Rattle.macos_hosted.specs.Lemmas.Memory use load-outside, load-stored8, load8-same
 from Rattle.macos_hosted.specs.Lemmas.Results use result-low
 from Rattle.macos_hosted.specs.Lemmas.Routine use
     Left, MayEnter, changes-length, changes-run, enter-runs, entered, entered-called, leave-runs, leave_words, row-sp,
     row_changes, row_sp
 from Rattle.macos_hosted.specs.Lemmas.Steps use
-    Agrees, HasRoom, ProcRuns, answered, asked, asks-cases, bridge-keeps, then-runs, view, weaken-runs
-from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, Steady, calls-slot, slot_word, steady-same
+    Agrees, HasRoom, ProcRuns, answered, asked, asks-cases, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, Steady, calls-slot, steady-same, waits-run
 from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at, moved_all, words_at
 from Rattle.macos_hosted.specs.Services use
     answer_of_form, called_bytes, called_registers, passed_on_stack, saved_by_row, value
@@ -68,16 +68,16 @@ AnswerWords image rights table (some Int) at =
 AnswerWords image rights table (some Any) at = ⊥
 AnswerWords image rights table none at = HasWords image at [ 0x2A00_03E0 ]
 
--- `CallCode slot form` at `start`, but for its last two words.
+-- `CallCode slot form` at `start`, but for its return.
 pub record RowWords (image : Image) (rights : Rights) (table slot form start : ℕ) : Type 0 where
-  pub decodes : decode (slot_word slot) ≡ some (slot_load slot)
+  pub decodes : IsSlotLoad slot
   pub enters : HasWords image start enter
   pub changes : HasWords image (start + 52) (row_changes form)
   pub finds : FindsTable image rights table (start + 52 + change_size form)
-  pub calls : HasWords image (start + 72 + change_size form) [ slot_word slot, 0xD63F_0200 ]
-  pub answers : AnswerWords image rights table (answer_of_form form) (start + 80 + change_size form)
+  pub calls : HasWords image (start + 72 + change_size form) (slot_words slot)
+  pub answers : AnswerWords image rights table (answer_of_form form) (start + 72 + call_size + change_size form)
   pub leaves :
-      HasWords image (start + 80 + change_size form + answer_size (answer_of_form form)) leave_words
+      HasWords image (start + 72 + call_size + change_size form + answer_size (answer_of_form form)) leave_words
 
 change-size-by : (three four : Bool)
     → 4 * length {A = ℕ} (cond three [ 0xF900_03E2, 0xF900_07E3 ] (cond four [ 0xF900_03E3, 0xF900_07E4 ] [])) ≡ cond (three || four) 8 0
@@ -86,15 +86,15 @@ change-size-by false true = refl
 change-size-by false false = refl
 
 row-size : (symbol : String) (form : ℕ)
-    → size_of (row symbol form) ≡ 112 + change_size form + answer_size (answer_of_form form)
+    → size_of (row symbol form) ≡ 72 + call_size + leave_size + change_size form + answer_size (answer_of_form form)
 row-size symbol form =
-    ap (λ n. 112 + n + answer_size (answer_of_form form)) (sym (change-size-by (eqb form 3) (eqb form 4)))
+    ap (λ n. 72 + call_size + leave_size + n + answer_size (answer_of_form form)) (sym (change-size-by (eqb form 3) (eqb form 4)))
 
-answer-size-small : (form : ℕ) → (answer_size (answer_of_form form) ≤ 48) × (answer_size (answer_of_form form) % 4 ≡ 0)
+answer-size-small : (form : ℕ) → (answer_size (answer_of_form form) ≤ 56) × (answer_size (answer_of_form form) % 4 ≡ 0)
 answer-size-small form = go (eqb form 0) (eqb form 2)
   where
     go : (none_needed never : Bool)
-        → let size = answer_size (cond none_needed (some Long) (cond never none (some Int))) in (size ≤ 48) × (size % 4 ≡ 0)
+        → let size = answer_size (cond none_needed (some Long) (cond never none (some Int))) in (size ≤ 56) × (size % 4 ≡ 0)
     go true _ = (omega, refl)
     go false true = (omega, refl)
     go false false = (omega, refl)
@@ -107,7 +107,7 @@ pub record MayAsk (image : Image) (readable writable : ℕ → Bool) (table slot
   pub reads : ReadsImage image (plain readable writable)
   pub words : RowWords image (plain readable writable) table slot form p.registers.pc
   -- The row ends there, as `Kernel.size_of` has it.
-  pub low : p.registers.pc + 112 + change_size form + answer_size (answer_of_form form) < 2 ^ 47
+  pub low : p.registers.pc + 72 + call_size + leave_size + change_size form + answer_size (answer_of_form form) < 2 ^ 47
   pub enters : MayEnter writable p.registers
   pub slot_is : HoldsSlot image table slot function
 
@@ -118,7 +118,7 @@ Beside p q = q ≡ running_with p q.registers q.bytes
 -- The process at the function's first instruction. `Services` says what its registers and memory are.
 pub record Called (form function : ℕ) (p q : Process) : Type 0 where
   pub is_at : q.registers.pc ≡ function
-  pub returns : q.registers.x 30 ≡ p.registers.pc + 80 + change_size form
+  pub returns : q.registers.x 30 ≡ p.registers.pc + 72 + return_size + change_size form
   pub stack : q.registers.sp ≡ (called_registers p.registers).sp
   pub arguments : (n : ℕ) → n < 11 → value q.registers n ≡ value (called_registers p.registers) n
   pub bytes : q.bytes ≡ called_bytes form p.registers p.bytes
@@ -139,13 +139,13 @@ row-arrives {image} {readable} {writable} table slot form function p may =
     let to = cpu_at (record (entered s) { pc = at + 52 + change_size form }) bytes in
     let aligned = may.enters.aligned in
     let low = may.low in
-    let entering : Runs arm64_chip image R (λ c. c ≡ to) (view p) =
+    let entering : Runs ordered_chip image R (λ c. c ≡ to) (view p) =
         enter-runs {image = image} {readable = readable} {writable = writable} s p.bytes words.enters may.enters (omega low)
           (changes-run {image = image} {readable = readable} {writable = writable} form (entered s) (saved_by_row s (row_sp s) p.bytes) words.changes
             (omega aligned) (omega low) (omega (S, may.enters.stack, may.enters.deep)) (omega (S, may.enters.high, may.enters.deep))
             (λ a above below. may.enters.room a (omega (S, above)) (omega (S, below, may.enters.deep)))
             (Runs.arrives refl)) in
-    then-runs (bridge-keeps (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
+    then-runs (bridge-in-order (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
       let (agrees_a, is, same_a) = arrived in
       let there : at + 52 + change_size form + 20 ≡ at + 72 + change_size form = omega in
       weaken-runs (λ q finished.
@@ -161,7 +161,7 @@ row-arrives {image} {readable} {writable} table slot form function p may =
           }))
         (calls-slot table slot function (at + 52 + change_size form) a agrees_a
           (steady-same {Along = Beside p} {a = p} {b = a} same_a (λ _ _. refl)) may.reads may.slot_is words.decodes words.finds
-          (subst⁻¹ (λ n. HasWords image n [ slot_word slot, 0xD63F_0200 ]) there words.calls)
+          (subst⁻¹ (λ n. HasWords image n (slot_words slot)) there words.calls)
           (ap (λ c. c.registers.pc) is) (omega aligned) (omega (low, few))))
 
 -- The process while the function runs, as far as the model's rules for a call look at it.
@@ -427,10 +427,21 @@ row-resumes {image} {readable} {writable} table slot form function error symbol 
           ∙ with-errno-outside q.errno_at answers.errno answers.filled c (agrees_q.errno_apart c may_write)
           ∙ filled-misses it.fills reply.received q.bytes answers.filled c answers.fills (resume.apart c above below) (omega small)
           ∙ ap (λ f. f c) called.bytes in
-    let at = start + 80 + change_size form in
-    let pc_a : registers.pc ≡ at = answers.keeps.returns_to ∙ omega (called.returns, low, few) in
-    then-runs
-      (answer-runs {Along = Beside a} table error at answer a agrees_a (λ _ _. refl) may.reads hears may.words.answers pc_a (omega aligned) (omega (low, few)))
+    let at = start + 72 + call_size + change_size form in
+    let back = start + 72 + change_size form + return_size in
+    let pc_a : registers.pc ≡ back = answers.keeps.returns_to ∙ omega (called.returns, low, few) in
+    then-runs {P = λ b. Agrees image (plain readable writable) b × Gives (kind_by answer) (at + answer_size answer) a b}
+      (then-runs
+        (waits-run {Along = Beside a} back a agrees_a (λ _ _. refl) (wait-words slot may.words.calls) pc_a (omega aligned)
+          (omega (low, few)))
+        (λ e waited.
+          let (agrees_e, pc_e, same_x, kept_e) = waited in
+          weaken-runs
+            (λ b answered_there.
+              (answered_there.0, gives-from (kind_by answer) kept_e hears (ap (λ x. x 0) same_x) answered_there.1))
+            (answer-runs {Along = Beside a} table error at answer e agrees_e
+              (steady-same {Along = Beside a} {a = a} {b = e} kept_e.same (λ _ _. refl)) may.reads (hears-kept kept_e hears)
+              may.words.answers (omega pc_e) (omega aligned) (omega (low, few)))))
       (λ b arrived.
         let (agrees_b, given) = arrived in
         let sp_b : b.registers.sp % 2 ^ 64 ≡ S = given.kept.stack ∙ sp_a in
@@ -475,4 +486,4 @@ row-resumes {image} {readable} {writable} table slot form function error symbol 
                         ∙ ap (λ x. in_frame (S % 2 ^ 64) x.frame_room c) called.same ∙ outside);
               same = same_f ∙ ap (λ x. running_with x f.registers f.bytes) given.kept.same;
             }))
-          (bridge-keeps (view b) leaving b refl agrees_b (steady-same {Along = Beside a} {a = a} {b = b} given.kept.same (λ _ _. refl))))
+          (bridge-in-order (view b) leaving b refl agrees_b (steady-same {Along = Beside a} {a = a} {b = b} given.kept.same (λ _ _. refl))))

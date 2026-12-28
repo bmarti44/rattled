@@ -12,7 +12,6 @@ from Prim.Native.String use String
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.macos_hosted.specs.Lemmas.Calling use slot_load
-from Rattle.macos_hosted.specs.Lemmas.Carry use words-low
 from Rattle.macos_hosted.specs.Lemmas.Fragments use row-layout
 from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
 from Rattle.macos_hosted.specs.Services use Block
@@ -79,7 +78,7 @@ mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placemen
   row-at has_functions row is_in code =
       let small = (and-eq-true_iff _ _).0 (in-all (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) all-small is_in) in
       let slot_small : slot_for row < 4096 = (ltb-eq-true_iff _ _).0 small.0 in
-      let (to, laid, ends_at) = row-layout {image = image} {at = at} has_code slot_small code in
+      let (to, laid, back) = row-layout {image = image} {at = at} has_code slot_small code in
       let (function, holds, is_bound) = has_functions row is_in in
       record {
         at = at;
@@ -92,7 +91,7 @@ mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placemen
         laid = laid;
         decodes = alike (λ row. decode (0xF940_0170 + slot_for row * 1024)) (λ row. some (slot_load (slot_for row))) all-decode is_in;
         is_aligned = code.first.0.is_aligned.0;
-        is_low = omega (words-low {at = at} code.rest.rest.rest.rest, ends_at);
+        is_low = omega only back.has_text.in_user_space;
         function = function;
         holds = holds;
         is_bound = is_bound;
@@ -102,7 +101,7 @@ mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placemen
   -- `exit`'s routine calls the function that the runtime ends a program with itself.
   pub exit-at : CallCode 1 6 at from last → IsExitAt image bound from
   exit-at code =
-      let (to, laid, ends_at) = row-layout {image = image} {at = at} has_code omega code in
+      let (to, laid, back) = row-layout {image = image} {at = at} has_code omega code in
       record {
         at = at;
         has_code = has_code;
@@ -111,6 +110,6 @@ mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placemen
         laid = laid;
         decodes = slots-decode Block.exit;
         is_aligned = code.first.0.is_aligned.0;
-        is_low = omega (words-low {at = at} code.rest.rest.rest.rest, ends_at);
+        is_low = omega only back.has_text.in_user_space;
         reaches = reaches-it at (functions.of_block Block.exit);
       }

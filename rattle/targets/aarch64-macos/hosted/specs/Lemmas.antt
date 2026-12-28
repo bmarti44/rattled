@@ -6,6 +6,7 @@ pub mod Steps
 pub mod Answer
 pub mod Own
 pub mod Host
+pub mod InOrder
 pub mod Symbolic
 pub mod Strings
 pub mod Copied

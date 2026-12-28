@@ -12,13 +12,14 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use own_words
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, either
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
 from Rattle.macos_hosted.specs.Lemmas.Request use Ready
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
-from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
+from Rattle.macos_hosted.specs.Services use Block, answer_of, slot_of
 from Rattle.macos_join.specs.Lemmas.Agree use matches-agrees, or-right
 from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
 from RattleFunction.Processor use Image, plain
@@ -50,7 +51,7 @@ mod _ {abi : Abi program_chip} (host : Host (processor_of program_chip abi)) (no
 -- This speaks of the image only.
 pub record IsLaid (image : Image) (at : Placement) (it : Block) (from : ℕ) : Type 0 where
   pub to : ℕ
-  pub laid : BlockLayout image at (slot_of it) (changes_of it) (answer_of it) from to
+  pub laid : BlockLayout image at (slot_of it) (own_words it) (answer_of it) from to
   pub decodes : IsSlotLoad (slot_of it)
   pub is_aligned : from % 4 ≡ 0
   pub is_low : to < 2 ^ 47

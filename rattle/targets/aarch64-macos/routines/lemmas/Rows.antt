@@ -11,11 +11,9 @@ from Arm64.State use Registers
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs
 from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Lemmas.Appends use split_text
 from Rattle.assembler.specs.Assembler use HasFragment, Placement
-from Rattle.assembler.specs.Encoding use code_bytes, encode
 from Rattle.assembler.specs.Follows use HasCode
-from Rattle.assembler.specs.Loaded use HasText, Linked
+from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use Ret
 from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel, size_of
@@ -26,10 +24,8 @@ from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all, number-of
 from Rattle.macos_join.specs.Lemmas.Routines use call_address
 from Rattle.macos_join.specs.Lemmas.Tabled use slot_for
 from Rattle.macos_routines.specs.Lemmas.Pieces use finds-service, returns-after
-from Rattle.object.specs.Code use little_endian
 from Rattle.runtime.specs.Calls use form_of
-from Rattle.runtime.specs.Kernel use Words
-from Rattle.runtime.specs.Vdso use CallCode, leave
+from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_routines.specs.Kernel use IsAt
 from Rattle.runtime_routines.specs.Lemmas.Operands use
     AreHeld, IsHeldAs as IsHeldInAll, has_whole_frame, held, holds_operands, same_six
@@ -48,50 +44,14 @@ from RattleMemory.Memory use Memory
 from RattleThreads.Build use Build, IsRegion, Region
 from RattleThreads.Stubs use DoesCall, Knowledge, has_run
 from native.Bool use ltb, ltb-eq-true_iff
-from native.List use length, take
+from native.List use take
 from std.Bool use and-eq-true_iff, false≢true, true, ◌&&◌
-from std.List use List, [], all, ◌++◌
+from std.List use List, [], all
 from std.Logic use inr, ◌⊎◌
 from std.Option use none, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The return
-
-splits : code_bytes leave ≡ code_bytes (take 8 leave) ++ encode Ret
-unfolding code_bytes encode little_endian
-splits = refl
-
-size-kept : length (code_bytes (take 8 leave)) ≡ 32
-unfolding code_bytes little_endian
-size-kept = refl
-
-size-left : length (code_bytes leave) ≡ 40
-unfolding code_bytes little_endian
-size-left = refl
-
-size-ret : length (encode Ret) ≡ 8
-unfolding code_bytes encode little_endian
-size-ret = refl
-
--- A row's last two words are the return of every other routine.
-ends-with-return : {image : Image} {at : Placement} {from last : ℕ}
-    → HasCode image at.image
-    → Words leave at from last
-    → IsAt image Ret (from + 32)
-ends-with-return {at} {from} code (loaded, _) =
-    let text = split_text (code_bytes (take 8 leave)) (encode Ret)
-      (subst (λ bytes. HasText at.image.text from bytes) splits loaded.has_text) in
-    record {
-      at = at;
-      has_code = code;
-      next = from + 32 + length (encode Ret);
-      is = record {
-        has_text = subst (λ size. HasText at.image.text (from + size) (encode Ret)) size-kept text.1;
-        ends = refl;
-        in_range = (tt, refl);
-        is_aligned = omega only loaded.is_aligned.0;
-      };
-    }
 
 all-fit : all rows (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) ≡ true
 unfolding all
@@ -103,14 +63,12 @@ returns-there : {image : Image} {at : Placement} {from last : ℕ} (row : Row)
     → HasCode image at.image
     → CallCode (slot_for row) (form_of row) at from last
     → IsAt image Ret (from + size_of (Piece.row row.symbol (form_of row)))
-returns-there {image} {at} {from} row is_in has_code code =
+returns-there {image} {at} {from} {last} row is_in has_code code =
     let small = (and-eq-true_iff _ _).0 (in-all (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) all-fit is_in) in
-    let (to, laid, ends_at) = row-layout {image = image} {at = at} has_code ((ltb-eq-true_iff _ _).0 small.0) code in
-    let leaves = code.rest.rest.rest in
-    let same : leaves.middle + 32 ≡ from + size_of (Piece.row row.symbol (form_of row)) =
-      omega only (leaves.rest.1, size-left, ends_at)
-      ∙ row-ends {image = image} {at = at} row.symbol (form_of row) has_code ((ltb-eq-true_iff _ _).0 small.1) laid in
-    subst (IsAt image Ret) same (ends-with-return {at = at} has_code leaves.rest)
+    let (to, laid, back) = row-layout {image = image} {at = at} has_code ((ltb-eq-true_iff _ _).0 small.0) code in
+    subst (IsAt image Ret)
+      (row-ends {image = image} {at = at} row.symbol (form_of row) has_code ((ltb-eq-true_iff _ _).0 small.1) laid)
+      (record { at = at; has_code = has_code; next = last; is = back })
 
 -- ## The operands
 

@@ -6,25 +6,25 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Process use Callee, Own, Process, running_with, word_from
-from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
 from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
 from Rattle.assembler.specs.Encoding use number
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.assembler.types use Rax, instruction-Register as Register
 from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone
-from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, return_size, save-outside, wait-words
 from Rattle.macos_hosted.specs.Lemmas.Carry use HasStack, Reaches, carry-along, onward, words-low
 from Rattle.macos_hosted.specs.Lemmas.Fragments use block-layout
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
-from Rattle.macos_hosted.specs.Lemmas.Reply use replies
+from Rattle.macos_hosted.specs.Lemmas.Reply use GoesFrom, crosses-from, replies
 from Rattle.macos_hosted.specs.Lemmas.Request use
     ArrivedWith, arrived-room, moved, plain-arrives
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view, weaken-runs
 from Rattle.runtime.specs.Kernel use CallsHost
 from Rattle.runtime.types use Any
-from RattleFunction.Processor use Image, plain
+from RattleFunction.Processor use Cpu, Image, plain
 from native.Bool use eqb
 from std.Bool use Bool, false
 from std.List use []
@@ -88,6 +88,12 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
             λ a done answered came.
               let same : a ≡ running_with (leaves p) a.registers a.bytes =
                   done ∙ looks_at_neither q arrived.same a.registers a.bytes in
+              let along_a : (registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes) =
+                  carry-along {Along = Along} {p = leaves p} {q = a} same along_after in
+              then-runs
+                (crosses-from {Along = Along} (from + 108 + 0 + return_size) a came.agrees (wait-words slot laid.calling)
+                  (came.keeps.returns_to ∙ arrived.back) (omega only aligned) (omega only (laid.ends, low)) along_a)
+                λ b (goes, is_b).
               weaken-runs
                 (λ f served. record {
                   to = to;
@@ -96,14 +102,17 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                   agrees = served.agrees;
                   same = onward {p = leaves p} {q = a} {last = f} same served.same;
                   sp = served.sp ∙ omega only stack.is_low;
-                  answer = subst Answers (sym (ap (λ (n : ℕ). n % 2 ^ 64) served.answer)) answered;
+                  answer =
+                      subst Answers
+                        (sym (ap (λ (n : ℕ). n % 2 ^ 64) (served.answer ∙ ap (λ (c : Cpu Registers). c.registers.x 0) is_b)))
+                        answered;
                   registers = λ r. served.registers (number r) (number-lt r);
                   bytes = λ c small may apart.
                       served.bytes c small may (omega only (apart, stack.is_low))
                       ∙ ap (λ (g : ℕ → ℕ). g c) arrived.bytes
                       ∙ save-outside (view p) c deep stack.writes.is_low (omega only (apart, stack.is_low));
                 })
-                (replies p q a a laid aligned low stack.reads stack.writes
+                (replies p q a b laid aligned low stack.reads stack.writes
                   (record {
                     sp = arrived.sp;
                     frame_room = ap (λ (r : Process). r.frame_room) arrived.same;
@@ -111,11 +120,5 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                     returns = arrived.back;
                   })
                   (λ c _ _. ap (λ (g : ℕ → ℕ). g c) arrived.bytes) came
-                  (record {
-                    agrees = came.agrees;
-                    same = ap (λ s. record a { activity = s }) came.agrees.is_running;
-                    is_at = came.keeps.returns_to ∙ arrived.back ∙ omega only;
-                    sp = refl;
-                    bytes = λ _ _ _ _. refl;
-                  })
-                  (carry-along {Along = Along} {p = leaves p} {q = a} same along_after))
+                  (subst (λ there. GoesFrom image readable writable a there b) (omega only) goes)
+                  along_a)

@@ -12,9 +12,11 @@ from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Services use Block, answer_of, answer_of_form, changes_of, rdi, service_of_block
 from Rattle.macos_hosted.specs.Transfers use transfer_asked
+from Rattle.runtime.specs.Kernel use in_order
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleBehavior.Behavior use Status, exited
 from RattleFunction.Processor use Image
@@ -29,6 +31,7 @@ from RattleThreads.Machine use Host
 from native.Bool use eqb, leb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -45,7 +48,7 @@ pub record Claim : Type 0 where
 pub data Piece : Type 0 where
   -- `CallsHost`, from its first save to its last load.
   block : Block → Piece
-  -- `CallCode`, up to its last two words. Those take the address to return to from the program's stack, and return.
+  -- `CallCode`, up to its return, which takes the address to go to from the program's stack.
   row : (symbol : String) (form : ℕ) → Piece
   -- `CallCode` for `exit`, which never comes back.
   exits : Piece
@@ -54,18 +57,36 @@ pub data Piece : Type 0 where
   trap : Status → Piece
 
 -- ## How long a piece is
+--
+-- In a compiler with ordered loads a barrier follows each load, and one is on each side of a call.
+
+-- From the load of a function's address to the word after its call.
+abbrev pub call_size : ℕ
+call_size = cond ORDERS_LOADS 16 8
+
+-- 17 words with 16 loads.
+abbrev pub restore_size : ℕ
+restore_size = cond ORDERS_LOADS 132 68
+
+-- 8 loads.
+abbrev pub leave_size : ℕ
+leave_size = cond ORDERS_LOADS 64 32
 
 abbrev pub answer_size : Option Answer → ℕ
-answer_size (some Long) = 44
-answer_size (some Int) = 48
+answer_size (some Long) = cond ORDERS_LOADS 52 44
+answer_size (some Int) = cond ORDERS_LOADS 56 48
 answer_size (some Any) = 0
 answer_size none = 4
 
--- 17 words for the saves, 5 for the arguments, 7 for the call and 17 for the loads. A row has 13 before the arguments on the
--- stack, 7 for the call, and 8 of its last 10.
+-- A block's own words, with their barriers.
+abbrev pub own_words : Block → List ℕ
+own_words it = in_order (changes_of it)
+
+-- 17 words for the saves, 5 for the arguments and 5 for the table's address. A row has 13 before the arguments on the stack.
 abbrev pub size_of : Piece → ℕ
-size_of (block it) = 184 + 4 * length (changes_of it) + answer_size (some (answer_of it))
-size_of (row _ form) = 112 + cond (eqb form 3 || eqb form 4) 8 0 + answer_size (answer_of_form form)
+size_of (block it) = 108 + call_size + restore_size + 4 * length (own_words it) + answer_size (some (answer_of it))
+size_of (row _ form) =
+    72 + call_size + leave_size + cond (eqb form 3 || eqb form 4) 8 0 + answer_size (answer_of_form form)
 size_of exits = 0
 size_of (claim it) = it.size
 size_of (trap _) = 4

@@ -14,21 +14,25 @@ from MacosProcess.Calls use Answer, in_frame, result_of
 from MacosProcess.Process use
     Callee, Own, Process, is_described, is_own, machine_of, page_bytes, reads_errno, running_with, word_from, Writable
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Chip use IsNext
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, word_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
-from Rattle.macos_hosted.specs.Lemmas.Calling use left, slot_load, split
+from Rattle.macos_hosted.specs.Kernel use answer_size, call_size
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, left, return_size, slot_words, split, wait-words
 from Rattle.macos_hosted.specs.Lemmas.Host use calls-error
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip, own-step
 from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at
 from Rattle.macos_hosted.specs.Lemmas.Results use
     int-as-long, long-failed, long-passed, minus_errno, unsigned-is, widened
 from Rattle.macos_hosted.specs.Lemmas.Steps use
     Agrees, HasRoom, ProcRuns, errno-read, inside, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Table use
-    FindsTable, HoldsSlot, Kept, Steady, calls-slot, kept-then, slot_word, steady-here, steady-same, words-run
+    FindsTable, HoldsSlot, Kept, Steady, calls-slot, kept-then, steady-here, steady-same, waits-run, words-run
 from Rattle.macos_hosted.specs.Services use value
+from Rattle.runtime.specs.Kernel use if_failed
+from Rattle.runtime.types use Int, Long
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLanguage.Bytes use range
 from RattleLanguage.Syntax use i64
@@ -206,8 +210,8 @@ errno-words {image} {readable} {writable} {Along} at g agrees along words pc ali
       let h = running_with g (execute loads_errno (machine_of g)).registers (execute loads_errno (machine_of g)).bytes in
       let pc_h : h.registers.pc ≡ at + 4 = omega (pc, low) in
       let to = left negates (view h) in
-      let runs : Runs arm64_chip image R (λ c. c ≡ to) (view h) =
-          on (first_step (word_at pc_h second) (omega (pc_h, aligned)) negates-decodes refl tt (Runs.arrives refl)) in
+      let runs : Runs ordered_chip image R (λ c. c ≡ to) (view h) =
+          own-step (word_at pc_h second) (omega (pc_h, aligned)) negates-decodes refl tt tt (Runs.arrives refl) in
       let word : (0 + (2 ^ 64 - 1 - extended 32 64 (Arm64.RicherRuns.load_bytes 4 ((value g.registers 0 + 0) % 2 ^ 64) g.bytes) % 2 ^ 64) + 1) % 2 ^ 64
             ≡ minus_errno (load 4 g.errno_at g.bytes) =
           ap minus_errno (richer-load4 ((value g.registers 0 + 0) % 2 ^ 64) g.bytes ∙ ap (λ a. load 4 a g.bytes) from) in
@@ -220,18 +224,25 @@ errno-words {image} {readable} {writable} {Along} at g agrees along words pc ali
 
 -- ## A `long`
 
--- `CMN X0, #1`, and `B.NE` past the nine words that read `errno`
+-- `CMN X0, #1`, and `B.NE` past the nine words that read `errno`, or eleven with their two barriers
 abbrev compares : Instr
 compares = Instr.richer (Richer.sum_constant true false true 1 31 0)
 
 abbrev skips : Instr
-skips = Instr.branch_if 1 10
+skips = Instr.branch_if 1 (cond ORDERS_LOADS 12 10)
+
+-- The size of `ReadsErrorIfFailed`, and of an `int`'s answer.
+abbrev pub long_size : ℕ
+long_size = answer_size (some Long)
+
+abbrev pub int_size : ℕ
+int_size = answer_size (some Int)
 
 compares-decodes : decode 0xB100_041F ≡ some compares
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 compares-decodes = refl
 
-skips-decodes : decode 0x5400_0141 ≡ some skips
+skips-decodes : decode (cond ORDERS_LOADS 0x5400_0181 0x5400_0141) ≡ some skips
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 skips-decodes = refl
 
@@ -239,28 +250,28 @@ abbrev checked : Cpu Registers → Cpu Registers
 checked now = left skips (left compares now)
 
 -- X0 isn't -1: the branch is taken.
-checked-passes : (now : Cpu Registers) (at : ℕ) → now.registers.pc ≡ at → at + 44 < 2 ^ 47
-    → eqb (value now.registers 0) (2 ^ 64 - 1) ≡ false → (checked now).registers.pc ≡ at + 44
+checked-passes : (now : Cpu Registers) (at : ℕ) → now.registers.pc ≡ at → at + long_size < 2 ^ 47
+    → eqb (value now.registers 0) (2 ^ 64 - 1) ≡ false → (checked now).registers.pc ≡ at + long_size
 checked-passes now at pc low other =
     let z : eqb ((value now.registers 0 % 2 ^ 64 + 1 + 0) % 2 ^ 64) 0 ≡ false =
         (eqb-eq-false_iff _ _).1 (omega ((eqb-eq-false_iff _ _).0 other)) in
     rw z (omega (pc, low))
 
-checked-fails : (now : Cpu Registers) (at : ℕ) → now.registers.pc ≡ at → at + 44 < 2 ^ 47
+checked-fails : (now : Cpu Registers) (at : ℕ) → now.registers.pc ≡ at → at + long_size < 2 ^ 47
     → eqb (value now.registers 0) (2 ^ 64 - 1) ≡ true → (checked now).registers.pc ≡ at + 8
 checked-fails now at pc low failed =
     let z : eqb ((value now.registers 0 % 2 ^ 64 + 1 + 0) % 2 ^ 64) 0 ≡ true =
         (eqb-eq-true_iff _ _).1 (omega ((eqb-eq-true_iff _ _).0 failed)) in
     rw z (omega (pc, low))
 
--- `ReadsErrorIfFailed`, 44 bytes from `at`.
+-- `ReadsErrorIfFailed`, from `at` on.
 pub record ErrorWords (image : Image) (rights : Rights) (table at : ℕ) : Type 0 where
-  pub tests : HasWords image at [ 0xB100_041F, 0x5400_0141 ]
+  pub tests : HasWords image at if_failed
   pub finds : FindsTable image rights table (at + 8)
-  pub calls : HasWords image (at + 28) [ slot_word 0, 0xD63F_0200 ]
-  pub reads : HasWords image (at + 36) [ 0xB980_0000, 0xCB00_03E0 ]
+  pub calls : HasWords image (at + 28) (slot_words 0)
+  pub reads : HasWords image (at + 28 + call_size) [ 0xB980_0000, 0xCB00_03E0 ]
 
-slot_zero-decodes : decode (slot_word 0) ≡ some (slot_load 0)
+slot_zero-decodes : IsSlotLoad 0
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 slot_zero-decodes = refl
 
@@ -270,17 +281,30 @@ pub record Gives (kind : Answer) (to : ℕ) (a b : Process) : Type 0 where
   pub kept : Kept a b
   pub result : from_bits i64 (value b.registers 0) ≡ result_of kind (a.registers.x 0) (load 4 a.errno_at a.bytes)
 
+-- The same from before words that changed neither X0 nor what is described.
+pub gives-from : {image : Image} {table function to : ℕ} {a b c : Process} (kind : Answer)
+    → Kept a b → HearsErrno image table function a → b.registers.x 0 ≡ a.registers.x 0
+    → Gives kind to b c → Gives kind to a c
+gives-from {a = a} {b = b} kind kept hears same given = record {
+  is_at = given.is_at;
+  kept = kept-then kept given.kept;
+  result =
+      given.result
+      ∙ ap (λ x. result_of kind x (load 4 b.errno_at b.bytes)) same
+      ∙ ap (result_of kind (a.registers.x 0)) (errno-kept kept hears);
+}
+
 error-runs : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table function at : ℕ) (c : Process)
     → Agrees image (plain readable writable) c → Steady Along c → ReadsImage image (plain readable writable)
     → HearsErrno image table function c → ErrorWords image (plain readable writable) table at
-    → c.registers.pc ≡ at + 8 → at % 4 ≡ 0 → at + 44 < 2 ^ 47
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × (b.registers.pc ≡ at + 44) × Kept c b
+    → c.registers.pc ≡ at + 8 → at % 4 ≡ 0 → at + long_size < 2 ^ 47
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × (b.registers.pc ≡ at + long_size) × Kept c b
         × (value b.registers 0 ≡ minus_errno (load 4 c.errno_at c.bytes))) c
 error-runs {image} {readable} {writable} {Along} table function at c agrees along reads hears words pc aligned low =
     let there : at + 8 + 20 ≡ at + 28 = omega in
     then-runs
       (calls-slot table 0 function (at + 8) c agrees along reads hears.slot slot_zero-decodes words.finds
-        (subst⁻¹ (λ a. HasWords image a [ slot_word 0, 0xD63F_0200 ]) there words.calls) pc (omega aligned) (omega low))
+        (subst⁻¹ (λ a. HasWords image a (slot_words 0)) there words.calls) pc (omega aligned) (omega low))
       (λ e arrived.
         let (agrees_e, called) = arrived in
         let hears_e = hears-kept called.kept hears in
@@ -288,26 +312,35 @@ error-runs {image} {readable} {writable} {Along} table function at c agrees alon
         then-runs (error-call e agrees_e along_e (ap e.bound called.is_at ∙ hears_e.bound) hears_e.room) (λ g returned.
           let (agrees_g, pc_g, word, kept_g) = returned in
           let kept = kept-then called.kept kept_g in
-          let errno_g : g.errno_at ≡ e.errno_at = ap (λ p. p.errno_at) kept_g.same in
-          weaken-runs (λ b finished.
-              let (agrees_b, pc_b, kept_b, x0) = finished in
-              (agrees_b, omega pc_b, kept-then kept kept_b, x0 ∙ ap minus_errno (errno-kept kept hears)))
-            (errno-words (at + 36) g agrees_g (steady-same {Along = Along} {a = e} {b = g} kept_g.same along_e) words.reads (omega (pc_g, called.returns, low)) (omega aligned) (omega low)
-              (word ∙ sym errno_g))))
+          let along_g : Steady Along g = steady-same {Along = Along} {a = e} {b = g} kept_g.same along_e in
+          let pc_back : g.registers.pc ≡ at + 28 + return_size = omega (pc_g, called.returns, low) in
+          then-runs
+            (waits-run (at + 28 + return_size) g agrees_g along_g (wait-words 0 words.calls) pc_back (omega aligned) (omega low))
+            (λ h waited.
+            let (agrees_h, pc_h, same_x, kept_h) = waited in
+            let errno_h : h.errno_at ≡ e.errno_at =
+                ap (λ p. p.errno_at) kept_h.same ∙ ap (λ p. p.errno_at) kept_g.same in
+            let before = kept-then kept kept_h in
+            weaken-runs (λ b finished.
+                let (agrees_b, pc_b, kept_b, x0) = finished in
+                (agrees_b, omega pc_b, kept-then before kept_b, x0 ∙ ap minus_errno (errno-kept before hears)))
+              (errno-words (at + 28 + call_size) h agrees_h (steady-same {Along = Along} {a = g} {b = h} kept_h.same along_g)
+                words.reads (omega pc_h) (omega aligned) (omega low)
+                (ap (λ x. x 0 % 2 ^ 64) same_x ∙ word ∙ sym errno_h)))))
 
 pub long-answer : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table function at : ℕ)
     (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
     → HearsErrno image table function a → ErrorWords image (plain readable writable) table at
-    → a.registers.pc ≡ at → at % 4 ≡ 0 → at + 44 < 2 ^ 47
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives Answer.long (at + 44) a b) a
+    → a.registers.pc ≡ at → at % 4 ≡ 0 → at + long_size < 2 ^ 47
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives Answer.long (at + long_size) a b) a
 long-answer {image} {readable} {writable} {Along} table function at a agrees along reads hears words pc aligned low =
     let R = plain readable writable in
     let (first, others) = split words.tests in
     let (second, _) = split others in
     let next : (left compares (view a)).registers.pc ≡ at + 4 = omega (pc, low) in
-    let runs : Runs arm64_chip image R (λ c. c ≡ checked (view a)) (view a) =
-        on (first_step (word_at pc first) (omega (pc, aligned)) compares-decodes refl tt
-          (on (first_step (word_at next second) (omega (next, aligned)) skips-decodes refl tt (Runs.arrives refl)))) in
+    let runs : Runs ordered_chip image R (λ c. c ≡ checked (view a)) (view a) =
+        own-step (word_at pc first) (omega (pc, aligned)) compares-decodes refl tt tt
+          (own-step (word_at next second) (omega (next, aligned)) skips-decodes refl tt tt (Runs.arrives refl)) in
     let errno = load 4 a.errno_at a.bytes in
     then-runs (words-run a (checked (view a)) agrees along runs refl refl) (λ c arrived.
       let (agrees_c, is, kept) = arrived in
@@ -346,12 +379,12 @@ pub int-answer : {image : Image} {readable writable : ℕ → Bool} {Along : Pro
     (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
     → HearsErrno image table function a
     → HasWords image at [ 0x9340_7C00 ] → ErrorWords image (plain readable writable) table (at + 4)
-    → a.registers.pc ≡ at → at % 4 ≡ 0 → at + 48 < 2 ^ 47
-    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives Answer.int (at + 48) a b) a
+    → a.registers.pc ≡ at → at % 4 ≡ 0 → at + int_size < 2 ^ 47
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives Answer.int (at + int_size) a b) a
 int-answer {image} {readable} {writable} {Along} table function at a agrees along reads hears word words pc aligned low =
     let (first, _) = split word in
-    let runs : Runs arm64_chip image (plain readable writable) (λ c. c ≡ left widens (view a)) (view a) =
-        on (first_step (word_at pc first) (omega (pc, aligned)) widens-decodes refl tt (Runs.arrives refl)) in
+    let runs : Runs ordered_chip image (plain readable writable) (λ c. c ≡ left widens (view a)) (view a) =
+        own-step (word_at pc first) (omega (pc, aligned)) widens-decodes refl tt tt (Runs.arrives refl) in
     then-runs (words-run a (left widens (view a)) agrees along runs refl refl) (λ c arrived.
       let (agrees_c, is, kept) = arrived in
       let x0_c : c.registers.x 0 ≡ widened (a.registers.x 0) = ap (λ d. d.registers.x 0) is in
@@ -385,8 +418,8 @@ pub unsigned-answer : {image : Image} {readable writable : ℕ → Bool} {Along 
     → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives Answer.unsigned (at + 4) a b) a
 unsigned-answer {image} {readable} {writable} at a agrees along word pc aligned low =
     let (first, _) = split word in
-    let runs : Runs arm64_chip image (plain readable writable) (λ c. c ≡ left cuts (view a)) (view a) =
-        on (first_step (word_at pc first) (omega (pc, aligned)) cuts-decodes refl tt (Runs.arrives refl)) in
+    let runs : Runs ordered_chip image (plain readable writable) (λ c. c ≡ left cuts (view a)) (view a) =
+        own-step (word_at pc first) (omega (pc, aligned)) cuts-decodes refl tt tt (Runs.arrives refl) in
     let x0 : (left cuts (view a)).registers.x 0 % 2 ^ 64 ≡ a.registers.x 0 % 2 ^ 32 =
         ap (λ v. v % 2 ^ 64) (zero-bit_or (a.registers.x 0 % 2 ^ 64 % 2 ^ 32 * 2 ^ 0 % 2 ^ 32)) ∙ omega in
     weaken-runs (λ b arrived.

@@ -10,13 +10,14 @@ from MacosProcess.Process use Process, running_with
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Assembler use Placement
-from Rattle.macos_hosted.specs.Kernel use answer_size
+from Rattle.macos_hosted.specs.Kernel use answer_size, call_size, restore_size
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    HasBytes, after_restore, after_save, all-pc, restore-keeps, restore-means, restore-runs, restore_words, restored-0,
-    restored-bytes, restored-sp
+    HasBytes, after_restore, after_save, all-pc, crossed, crosses, restore-keeps, restore-means, restore-runs, restore_words,
+    restored-0, restored-bytes, restored-sp, return_size, wait_size, wait_words
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleFunction.Processor use Cpu, Image, plain
 from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
@@ -44,12 +45,12 @@ pub restores : {image : Image} {readable writable : ℕ → Bool} {Along : Proce
     → HasBytes readable p.registers.sp
     → Agrees image (plain readable writable) b
     → HasWords image start restore_words
-    → b.registers.pc ≡ start → start % 4 ≡ 0 → start + 68 < 2 ^ 47
+    → b.registers.pc ≡ start → start % 4 ≡ 0 → start + restore_size < 2 ^ 47
     → b.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128
     → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
         → b.bytes c ≡ (after_save (view p)).bytes c)
     → ((registers : Registers) (bytes : Bytes) → Along (running_with b registers bytes))
-    → ProcRuns Along (Restored image readable writable p b (start + 68)) b
+    → ProcRuns Along (Restored image readable writable p b (start + restore_size)) b
 restores {image} {readable} {writable} p b start room agrees words is_at aligned low lower kept along =
     let deep = room.is_deep in
     let high = room.is_low in
@@ -65,7 +66,7 @@ restores {image} {readable} {writable} p b start room agrees words is_at aligned
             ∙ restore-keeps (view p) (view b) deep high lower kept n small not0 not11;
         bytes = ap (λ (c : Cpu Registers). c.bytes) is ∙ restored-bytes (view b);
       })
-      (bridge-keeps (view b)
+      (bridge-in-order (view b)
         (restore-runs {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_restore (view b)} start
           (view b) words is_at aligned low (omega (lower, deep, room.is_aligned)) (omega (lower, deep, high))
           (λ a above below. room.each a (omega (lower, above)) (omega (lower, deep, below))) refl)
@@ -83,6 +84,27 @@ pub record GoesFrom (image : Image) (readable writable : ℕ → Bool) (a : Proc
   pub bytes : (c : ℕ) → c < 2 ^ 64 → Stays (plain readable writable) a.errno_at c
       → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
       → b.bytes c ≡ a.bytes c
+
+-- The barrier behind the call, if the compiler writes one there. It changes nothing but PC.
+pub crosses-from : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (from : ℕ) (a : Process)
+    → Agrees image (plain readable writable) a
+    → HasWords image from wait_words
+    → a.registers.pc ≡ from → from % 4 ≡ 0 → from + 4 < 2 ^ 47
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
+    → ProcRuns Along (λ b. GoesFrom image readable writable a (from + wait_size) b × (view b ≡ crossed (view a))) a
+crosses-from {image} {readable} {writable} from a agrees words is_at aligned low along =
+    weaken-runs
+      (λ b (agrees_b, is, same).
+        (record {
+           agrees = agrees_b;
+           same = same;
+           is_at = ap (λ (c : Cpu Registers). c.registers.pc) is ∙ omega (is_at, low);
+           sp = ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) is;
+           bytes = λ c _ _ _. ap (λ (it : Cpu Registers). it.bytes c) is;
+         },
+         is))
+      (bridge-in-order (view a) (crosses {image = image} {readable = readable} {writable = writable} from (view a) words is_at aligned)
+        a refl agrees along)
 
 -- The block is done. `b` is the process at the restore, and `expected` the memory that the function leaves.
 pub record Served (image : Image) (readable writable : ℕ → Bool) (p a b : Process) (expected : Bytes) (to : ℕ) (f : Process)
@@ -109,7 +131,7 @@ not-in-frame sp room c (inl below) = rw ((ltb-eq-true_iff _ _).1 below) (and-not
 not-in-frame sp room c (inr above) = rw ((ltb-eq-false_iff _ _).1 above) refl
 
 starts-aligned : (answer : Answer) (from count : ℕ) → from % 4 ≡ 0
-    → (from + 116 + 4 * count + answer_size (some answer)) % 4 ≡ 0
+    → (from + 108 + call_size + 4 * count + answer_size (some answer)) % 4 ≡ 0
 starts-aligned Any from count aligned = omega aligned
 starts-aligned Int from count aligned = omega aligned
 starts-aligned Long from count aligned = omega aligned
@@ -127,17 +149,17 @@ pub replies : {image : Image} {readable writable : ℕ → Bool} {Along : Proces
     → BlockLayout image at slot changes answer from to
     → from % 4 ≡ 0 → to < 2 ^ 47
     → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
-    → AtCall p q (from + 116 + 4 * length changes)
+    → AtCall p q (from + 108 + 4 * length changes + return_size)
     → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
         → expected c ≡ (after_save (view p)).bytes c)
     → Came image gone (plain readable writable) q expected a
-    → GoesFrom image readable writable a (from + 116 + 4 * length changes + answer_size (some answer)) b
+    → GoesFrom image readable writable a (from + 108 + call_size + 4 * length changes + answer_size (some answer)) b
     → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
     → ProcRuns Along (Served image readable writable p a b expected to) b
 replies {image} {readable} {writable} {Along} {expected = expected} {from = from} {to = to} {changes = changes} {answer = answer}
     p q a b laid aligned low reads writes there saved came goes along =
-    let start = from + 116 + 4 * length changes + answer_size (some answer) in
-    let ends : to ≡ start + 68 = omega laid.ends in
+    let start = from + 108 + call_size + 4 * length changes + answer_size (some answer) in
+    let ends : to ≡ start + restore_size = omega laid.ends in
     let errno_a : a.errno_at ≡ p.errno_at = came.same.errno_at ∙ there.errno_at in
     let frame_a : a.frame_room ≡ p.frame_room = came.same.frame_room ∙ there.frame_room in
     let sp_a : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 128 = came.keeps.stack ∙ there.sp in

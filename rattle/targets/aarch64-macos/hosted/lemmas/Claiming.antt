@@ -15,10 +15,12 @@ from MacosProcess.Process use
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Lemmas.Steps use word_at
 from Rattle.assembler.specs.Assembler use
     Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
 from Rattle.assembler.specs.Encoding use number
-from Rattle.assembler.specs.Follows use HasCode, ReadsImage, core_of
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage, Runs, core_of
 from Rattle.assembler.specs.Lemmas.Runs use
     Performs, RunsFrom, Task, adds, branches_to, finds, goes_on, plainly, stops, ◌◀◌
 from Rattle.assembler.specs.Machine use Core, compute
@@ -28,7 +30,8 @@ from Rattle.assembler.types use
 from Rattle.macos_hosted.specs.Kernel use Claim, Resumes, claim, is_granted, is_refused
 from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, own-if, still-writes
 from Rattle.macos_hosted.specs.Lemmas.Calling use
-    HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, no_more, save-outside, stack-aligned
+    HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, left, no_more, save-outside, split,
+    stack-aligned
 from Rattle.macos_hosted.specs.Lemmas.Carry use
     HasStack, Reaches, carry-along, carry-slot, carry-stack, carry-stays, onward, words-low
 from Rattle.macos_hosted.specs.Lemmas.Ending use ends-call
@@ -36,6 +39,7 @@ from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
 from Rattle.macos_hosted.specs.Lemmas.Finding use moves
 from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, block-layout, words-words
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays, calls-protect
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Own use protected
 from Rattle.macos_hosted.specs.Lemmas.Paging use minus-small
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
@@ -56,6 +60,7 @@ from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-fa
 from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Numbers
@@ -88,16 +93,27 @@ is-zero n same = cond-split (eqb n 0) (λ is. (eqb-eq-true_iff _ _).0 is) (λ ot
 -- ## The claim's first two words
 
 -- `str x16, [sp, #-16]!`, and `ldr x16, [sp], #16` after it. They change nothing but the bytes there, and a program can't
--- run the first, since it moves SP.
+-- run the first, since it moves SP. No barrier follows the load in any compiler: the start is alone, and the thread has just
+-- stored what it loads. So these two run on `arm64_chip`.
 abbrev settle_words : List ℕ
 settle_words = [ 0xF81F_0FF0, 0xF841_07F0 ]
 
-abbrev settles : List Instr
-settles = [ Instr.str Size.bits64 Index.pre 16 31 496, Instr.ldr Size.bits64 Index.post 16 31 16 ]
+abbrev settle_store : Instr
+settle_store = Instr.str Size.bits64 Index.pre 16 31 496
 
-settle-means : Means settle_words settles
+abbrev settle_load : Instr
+settle_load = Instr.ldr Size.bits64 Index.post 16 31 16
+
+abbrev settles : List Instr
+settles = [ settle_store, settle_load ]
+
+settle_store-decodes : decode 0xF81F_0FF0 ≡ some settle_store
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-settle-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+settle_store-decodes = refl
+
+settle_load-decodes : decode 0xF841_07F0 ≡ some settle_load
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+settle_load-decodes = refl
 
 settle-keeps : (now : Cpu Registers) (n : ℕ) → n < 16
     → (after_all settles now).registers.x n % 2 ^ 64 ≡ now.registers.x n % 2 ^ 64
@@ -208,7 +224,7 @@ below_words = [ 0x9100_03E6, 0xD140_20C6 ]
 
 below-means : Means below_words looks_below
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-below-means = and_then refl refl (λ s. refl) (and_then refl refl (λ s. refl) no_more)
+below-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
 slot-9 : IsSlotLoad 9
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
@@ -450,7 +466,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let aligned1 : q1.registers.pc % 4 ≡ 0 = omega only (words_end, after_looks.first.first.is_aligned) in
       let kept = after_all looks_below (view q1) in
       then-runs
-        (bridge-keeps (view q1)
+        (bridge-in-order (view q1)
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ kept} below-means
             q1.registers.pc (view q1) words refl aligned1 (omega only (words_end, words_low)) (tt, (tt, tt)) refl)
           q1 refl one.agrees (carry-along {Along = Along} {p = p} {q = q1} one.same along))
@@ -703,35 +719,37 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let top = claimed_top sp in
       let low = depth.is_low in
       let now = view p in
-      let first = after_all [ Instr.str Size.bits64 Index.pre 16 31 496 ] now in
+      let first = left settle_store now in
       let settled = after_all settles now in
       let (words, words_end) = words-words {image = image} {at = at} has_code (are-words settle_words refl) code.first in
       let words_low = words-low {at = at} code.first in
       let aligned : from % 4 ≡ 0 = omega only (words_end, code.rest.first.is_aligned) in
+      let (word1, others) = split words in
+      let (word2, _) = split others in
+      let second : first.registers.pc ≡ from + 4 = omega only (is_at, words_end, words_low) in
       then-runs
-        (bridge-keeps now
-          (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ settled} settle-means from now
-            words is_at aligned (omega only (words_end, words_low))
-            ((record {
+        (bridge-keeps {Then = λ c. c ≡ settled} now
+          (on (first_step (word_at is_at word1) (omega only (is_at, aligned)) settle_store-decodes refl
+            (record {
                 each = λ a above below. depth.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
                 is_low = omega only (low, deep);
               },
               stack-aligned now.registers depth.is_aligned,
-              tt),
-             ((record {
+              tt)
+            (on (first_step (word_at second word2) (omega only (second, aligned)) settle_load-decodes refl
+              (record {
                  each = λ a above below. depth.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
                  is_low = omega only (low, deep);
                },
                stack-aligned first.registers (omega only (depth.is_aligned, low, deep)),
-               tt),
-              tt))
-            refl)
+               tt)
+              (Runs.arrives refl)))))
           p refl agrees along)
         λ q (agrees_q, is_q, same_q).
       let sp_q : q.registers.sp ≡ sp = ap (λ (c : Cpu Registers). c.registers.sp) is_q ∙ omega only (low, deep) in
       let pc_q : q.registers.pc ≡ code.middle =
           ap (λ (c : Cpu Registers). c.registers.pc) is_q
-          ∙ all-pc settle-means from now is_at (omega only (words_end, words_low)) ∙ sym words_end in
+          ∙ omega only (is_at, words_end, words_low) in
       let kept_q : (n : ℕ) → n < 16 → q.registers.x n % 2 ^ 64 ≡ p.registers.x n % 2 ^ 64 =
           λ n small. ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is_q ∙ settle-keeps now n small in
       let probe_q : value q R14 ≡ value p R14 = kept_q 14 (omega only) in
