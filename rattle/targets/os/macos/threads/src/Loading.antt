@@ -23,8 +23,8 @@ use MacosProcess.Loading as One
 from MacosThreads.Process use Doing, Process, doing_of, stores_waiting, view
 from Prim.Native.Nat use ℕ
 from RattleMemory.Memory use ThreadId
-from std.Bool use false
 from std.List use []
+from std.Option use none
 from std.Path use ◌≡◌
 
 -- The process as dyld calls the entry.
@@ -36,5 +36,5 @@ pub record Starts (file : File) (launch : Launch) (frame_room : ℕ) (p : Proces
   pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → doing_of p id ≡ Doing.absent
   pub none_waits : (id : ThreadId) → stores_waiting p id ≡ []
   pub none_read : (id : ThreadId) → (p.threads id).kernel_read ≡ []
-  pub none_to_detach : (id : ThreadId) → (p.threads id).is_joinable ≡ false
+  pub none_to_detach : (id : ThreadId) → (p.threads id).detacher ≡ none
   pub none_asked : (p.starts ≡ 0) × (p.refused_starts ≡ 0)

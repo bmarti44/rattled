@@ -113,7 +113,7 @@ pub record Thread : Type 0 where
   pub kernel_read : List Range  -- what was read for its calls since its last barrier
   pub errno_at : ℕ  -- what `__error` gives this thread
   pub handle : ℕ  -- what `pthread_self` gives it, and `pthread_create` its parent
-  pub is_joinable : Bool  -- another thread started it, and nobody has detached it
+  pub detacher : Option ThreadId  -- the thread that started it, until that one has detached it
   pub own_pages : Range  -- the numbers of those that libSystem mapped for it. The first thread has none
 
 -- The fields that `os/macos/process` has too mean the same there. `stack_top` and `stack_bytes` are the first thread's.
@@ -460,7 +460,7 @@ pub record IsBorn (p : Process) (id : ThreadId) (child : Thread) (first count st
   pub is_not_system : (page : ℕ) → in_pages first count page ≡ true → p.system page ≡ false
   pub is_in_place : (0 < first) × ((first + count) * page_bytes < 2 ^ 47)
   pub has_stack : (first ≤ stack_first) × (stack_first + stack_count ≤ first + count)
-  pub is_new : (child.doing ≡ Doing.running) × (child.kernel_read ≡ []) × (child.is_joinable ≡ true)
+  pub is_new : (child.doing ≡ Doing.running) × (child.kernel_read ≡ []) × (child.detacher ≡ some id)
       × (child.own_pages ≡ range first count) × (child.handle < 2 ^ 64)
   pub at_code : child.registers.pc ≡ argument p id 2
   pub has_argument : child.registers.x 0 ≡ argument p id 3
@@ -474,14 +474,21 @@ pub record IsBorn (p : Process) (id : ThreadId) (child : Thread) (first count st
   pub keeps_others : (address : ℕ) → in_pages first count (address / page_bytes) ≡ false → ram address ≡ p.memory.ram address
   pub are_bytes : (address : ℕ) → ram address < 256
 
--- `pthread_detach(handle)`, of a thread that some thread started and nobody detached. It may have ended.
+-- `pthread_detach(handle)`, of a thread that this one started and hasn't detached yet. It may have ended. Not described are a
+-- second detach, and one of a thread that another has started. The runtime does neither, as it detaches right after the start.
+--
+-- **That leaves out nothing that macOS does with such a handle.** The handle is the address of the thread's record, on pages that
+-- are mapped for this thread (`_pthread_allocate` in `src/pthread.c`). The record stays there until somebody joins or detaches
+-- the thread, also after its end: `_pthread_terminate` then frees only the stack below it (`keep_thread_struct`), and
+-- `pthread_detach` the rest, by `pthread_join`. So no two that nobody has detached have the same handle. `IsBorn` doesn't say
+-- that. So where two have the same here, the call means one that the caller started.
 pub record AsksToDetach (p : Process) (id other : ThreadId) : Type 0 where
   pub is_named : argument p id 0 ≡ (p.threads other).handle
-  pub is_joinable : (p.threads other).is_joinable ≡ true
+  pub is_its : (p.threads other).detacher ≡ some id
 
 abbrev pub with_detached : Process → ThreadId → Process
 with_detached p other =
-    record p { threads = assigned p.threads other (record (p.threads other) { is_joinable = false }) }
+    record p { threads = assigned p.threads other (record (p.threads other) { detacher = none }) }
 
 -- By their numbers.
 abbrev pub own_pages : Process → ThreadId → Range
