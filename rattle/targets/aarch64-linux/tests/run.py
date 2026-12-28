@@ -17,8 +17,8 @@ refuse those that start a thread too. It changes the rules in this checkout for 
 
 ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
 less often, as FEWER says. They run as often again as build/whole.ordered builds them, whose programs load in order.
-barriers.py then looks for each barrier in those programs. They have no verdict either, so no program with threads is run
-here in the build that the theorem is for.
+barriers.py then looks for each barrier in those programs. They have no verdict either, so of those programs only `counter`
+runs here in the build that the theorem is for, once, in `//tests/verdict:command_test`.
 
 What can't pass is in missing.txt, with the reason, and an error if it passes now. Where the reason begins with `error: `,
 some test of this part that can't pass has to say that. Any failure will do for the others. Whatever else fails is an error.

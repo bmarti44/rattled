@@ -48,6 +48,8 @@ mod thread;
 mod vdso;
 mod wanted;
 
+/// Whether the program's loads are ones that acquire, so that they are in order where another thread can see them.
+pub use assembler::ACQUIRES_LOADS;
 use assembler::{Address, Assembler, Instruction, Register};
 use base::{ItemId, Name};
 pub use checks::check_processor;
