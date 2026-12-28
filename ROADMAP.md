@@ -167,6 +167,8 @@ Two studies looked at our code and measurements, at [Blood](https://github.com/a
 | | Today | Goal |
 |---|---|---|
 | An edit of one line without proofs, in a session that keeps running | 1.1 ms in a program of 69 lines, 17.5 ms in one of 11,284 | under 5 ms in both |
+| An edit in a program of a million lines without proofs, in a new process | 2.9 s, from nothing | under 1 s |
+| Memory of a session without proofs, in a program of 3.6 million lines | 7.6 GiB | under 2 GiB |
 | Proof of one edited function, on a machine that keeps its state | 2.7 s, in a trial with one package | 0.2 s for a small function, under 0.5 s for most |
 | A small proved program, built again after an edit | 5.3 s, always from nothing | about 1 s |
 | An edit of the compiler or the library, tested on GitHub | about 13 min | under 5 min |
@@ -174,7 +176,7 @@ Two studies looked at our code and measurements, at [Blood](https://github.com/a
 | The same, if it reaches few proofs | 93 min | set by step 1 |
 | The compiler from source | 107 min | under 35 min from a pinned seed, and under 80 without it |
 
-"Today" is measured, and the goals are estimates. The two times without proofs are those of release 0.1.0. The 93 minutes are with one large machine of our own beside GitHub's. Nobody has confirmed Blood's 0.2 seconds, which are for an edit without proofs.
+"Today" is measured, and the goals are estimates. The times of the first two rows and the session's memory are those of release 0.1.0. The 93 minutes are with one large machine of our own beside GitHub's. Nobody has confirmed Blood's 0.2 seconds, which are for an edit without proofs.
 
 1. **Measure first.** What does a small proof cost before it proves anything? Does AnTT accept the files of an earlier proof after an edit of the compiler? Tests count the work that an edit causes, as Blood's do, and fail if functions that it doesn't reach are proved again.
 2. **Nothing twice in one run.** The variants of a test program, one for each code generator, share one proof. After that, one process proves a program and writes all its variants.
@@ -185,6 +187,7 @@ Two studies looked at our code and measurements, at [Blood](https://github.com/a
 7. **The compiler from source.** The result of the first stage is published with its hash, and a build may start from it. CI makes that stage from nothing for each release, and compares. The stage itself loads its environment once and not for each step, and one of its two long link steps goes.
 8. **The same for other people's projects.** After an edit, `bazel build` takes the proofs that still hold, where today it proves the whole crate again. `rattle-run` does so for those who work without Bazel. A project's own CI can keep proofs from run to run, with an example for GitHub that our CI tests. The guide shows an edit in all three.
 9. **Smaller proofs.** This is what makes a first proof and a verdict faster, which nothing kept can. One family of generated proofs is tried first, such as one lemma for all number types. If it isn't clearly cheaper to check, this stops there.
+10. **A cache on the disk for large programs,** which anyone can switch on or off. An edit is fastest in a process that keeps running, so that comes first. When the process reaches its limit of memory, the packages that weren't edited for longest go to the disk, and are read back when they are needed. That is the default. Switched on, the cache is also written when the process ends, so the next start finds everything there. Switched off, nothing is written, and what the process drops for lack of memory is made again. The switch covers kept proofs too. The cache belongs to one user on one machine. Of a cache from another run or machine, a build takes only the proofs and never finished code, since nothing could check that again. The cache changes how long a build takes, and never what the program does.
 
 What holds for all of it:
 
@@ -200,7 +203,7 @@ What holds for all of it:
 - **In other people's projects, what comes from another run or machine is only a suggestion,** also where no input has changed: statements, definitions and axioms are made anew, and AnTT's kernel checks each kept proof again. What the same machine made from the same inputs may be taken, as Bazel does today. A step reads a copy of its inputs, so a file that is saved during a check can't get into what is kept. The example for GitHub stores only what a run on the project's main branch made. None of this is a verdict: only `verdict.sh` gives one.
 - An incremental result has to be the same as a clean one. A test compares them over many edits, among them those that are easy to get wrong: a new impl that competes with another, a changed layout, a lemma that others look into.
 
-**Exit test:** the table's goals are measured on named commits, with the same machines as before, and the 0.2 seconds also with a release's own files. Five projects from the list of the comparison, each with proofs of its own and named before the first run, come out the same with kept proofs and without after each of three edits: another body, another contract that a caller uses, and a mistake that the proof has to refuse. "The same" means what it means for a release. Each of the three ways of step 8 is used in at least one of them, and both times are published. So is the benchmark against Blood, whatever it shows. Each step is done, or was tried and dropped with its numbers. A planted stale proof and a forged one are both refused, also one that a run stored which full runs may not take from.
+**Exit test:** the table's goals are measured on named commits, with the same machines as before, and the 0.2 seconds also with a release's own files. Five projects from the list of the comparison, each with proofs of its own and named before the first run, come out the same with kept proofs and without after each of three edits: another body, another contract that a caller uses, and a mistake that the proof has to refuse. "The same" means what it means for a release. Each of the three ways of step 8 is used in at least one of them, and both times are published. So is the benchmark against Blood, whatever it shows. After each of a series of edits, a large program comes out as it does from nothing, with the cache on the disk switched on, switched off, and with a very small limit of memory: byte for byte in a new process, and with the same answers and the same errors in a session, which patches its file. Among the edits are a mistake that has to be refused, one that is made while no process runs, and a change of the compiler and of an option over the same cache. The same holds after a file in the cache was damaged or deleted. Each step is done, or was tried and dropped with its numbers. A planted stale proof and a forged one are both refused, also one that a run stored which full runs may not take from.
 
 ### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
