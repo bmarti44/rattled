@@ -1,0 +1,246 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Symbolic code that touches no memory, as a tree.** What a thread among others does there needs a reason for each load.
+-- An assembler's instruction may be several words, and its proof doesn't say what each of them loads. But such code runs with
+-- no rights to anything but the image's code, whose bytes never change. So whatever it loads needs no order.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, execute, wrap
+from Arm64.State use Registers, with_pc
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.arm64_theory.specs.Chip use
+    HasWord, IsNext, IsNextStep, MayAccess, MayAccessInOrder, arm64_program, behind, cpu_of, has_barrier, machine_of, past
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Decoding use is_full_barrier
+from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads
+from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
+from Rattle.arm64_theory.specs.Lemmas.Steps use at_barrier, at_itself, behind_none, past_barrier
+from Rattle.assembler.specs.Assembler use Fragment, Placement
+from Rattle.assembler.specs.Follows use HasCode, HasImage, ReadsImage, Runs, Shows, advances, arrives, core_of
+from Rattle.assembler.specs.Lemmas.Runs use Performs, Runs as RunsCode, goes_on, stops
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept, ordered_chip, own-step
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, view
+from Rattle.macos_hosted.specs.Lemmas.Symbolic use Stands, after, task_to
+from Rattle.macos_hosted.specs.Lemmas.Trees use
+    AllowsMore, Tree, more-tree, nothing, then-tree, tree-in-order, weaken-tree
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use in_range
+from RattleLanguage.Options use is_some
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.Logic use inr
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The image's code alone
+
+abbrev pub code_alone : Image → Image
+code_alone image = record image {
+  bytes = λ address. cond {A = Option ℕ} (in_range image.code address) (image.bytes address) none;
+}
+
+abbrev pub in_code : Image → (address : ℕ) → Bool
+in_code image address = in_range image.code address && is_some (image.bytes address)
+
+holds-there : (image : Image) (address n : ℕ) → (code_alone image).bytes address ≡ some n
+    → (in_range image.code address ≡ true) × (image.bytes address ≡ some n)
+holds-there image address n there = cond-split (in_range image.code address)
+    (λ inside. (inside, sym (ap (λ b. cond {A = Option ℕ} b (image.bytes address) none) inside) ∙ there))
+    (λ outside. absurd
+      (none-ne-some n (sym (ap (λ b. cond {A = Option ℕ} b (image.bytes address) none) outside) ∙ there)))
+
+pub has-code-alone : {image : Image} {linked : Linked} → HasCode image linked → HasCode (code_alone image) linked
+has-code-alone {image} has address n text =
+    let (holds, inside) = has address n text in
+    (ap (λ b. cond {A = Option ℕ} b (image.bytes address) none) inside ∙ holds, inside)
+
+pub reads-alone : {image : Image} → ReadsImage (code_alone image) (plain (in_code image) nothing)
+reads-alone {image} address n there =
+    let (inside, holds) = holds-there image address n there in
+    (and-eq-true_iff _ _).1 (inside, ap (λ (it : Option ℕ). is_some it) holds)
+
+word-there : {image : Image} {address word : ℕ} → HasWord (code_alone image) address word → HasWord image address word
+word-there {image} {address} {word} it = record {
+  is_word = it.is_word;
+  byte = λ i early. (holds-there image (address + i) _ (it.byte i early)).1;
+  is_code = it.is_code;
+}
+
+next-there : {image : Image} {registers : Registers} {i : Instr} → IsNext (code_alone image) registers i
+    → IsNext image registers i
+next-there it = record {
+  word = it.word;
+  is_aligned = it.is_aligned;
+  has_word = word-there it.has_word;
+  means = it.means;
+  is_predictable = it.is_predictable;
+  leaves_x18 = it.leaves_x18;
+  is_in_build = it.is_in_build;
+}
+
+-- ## Its loads need no order
+
+mod _ {image : Image} where
+  is-kept : (i : Instr) (s : Registers) (made : Option Access) → MayAccess (plain (in_code image) nothing) i s made
+      → IsKept image s made
+  is-kept _ _ none _ = tt
+  is-kept _ _ (some (Access.writes _ _)) _ = tt
+  is-kept _ _ (some (Access.updates _ _)) _ = tt
+  is-kept _ _ (some (Access.reads start size)) may = inr (inr (λ address inside.
+      let (above, below) = in-reads start size address inside in
+      (and-eq-true_iff _ _).0 (may.0.each address above below)))
+
+  without-order : (i : Instr) (s : Registers) (made : Option Access)
+      → MayAccessInOrder (code_alone image) (plain (in_code image) nothing) i s made
+      → MayAccess (plain (in_code image) nothing) i s made
+  without-order _ _ none allowed = allowed
+  without-order _ _ (some _) allowed = (allowed.0, allowed.1, tt)
+
+  -- As a program's step is one or two of the processor's.
+  steps-in-order : {Last : Cpu Registers → Type 0} {now : Cpu Registers} {i : Instr}
+      → (has : Bool) → has_barrier i ≡ has
+      → IsNextStep (code_alone image) now.registers i
+      → MayAccess (plain (in_code image) nothing) i (past i now.registers) (access_of i (past i now.registers))
+      → ((after : Cpu Registers)
+          → after ≡ cpu_of (execute i (machine_of (behind i now)))
+          → Runs ordered_chip image (plain (in_code image) nothing) Last after)
+      → Runs ordered_chip image (plain (in_code image) nothing) Last now
+  steps-in-order {now = now} {i} false none_there next may goes =
+      let here = behind_none i now none_there in
+      let itself : IsNext image now.registers i = next-there (at_itself next none_there) in
+      let mine : MayAccess (plain (in_code image) nothing) i now.registers (access_of i now.registers) =
+            subst
+              (λ (cpu : Cpu Registers). MayAccess (plain (in_code image) nothing) i cpu.registers (access_of i cpu.registers))
+              here may in
+      advances (i, itself, mine, is-kept i now.registers (access_of i now.registers) mine)
+        λ last went.
+          goes last (next_one {rights = plain (in_code image) nothing} {now = now} itself went
+            ∙ sym (ap (λ (cpu : Cpu Registers). cpu_of (execute i (machine_of cpu))) here))
+  steps-in-order {now = now} {i} true has_one next may goes =
+      let itself : IsNext image (with_pc (wrap (now.registers.pc + 4)) now.registers) i =
+            next-there (at_barrier next has_one) in
+      let moved : Cpu Registers =
+            record { registers = with_pc (wrap (now.registers.pc + 4)) now.registers; bytes = now.bytes } in
+      let here = past_barrier i now.registers has_one in
+      let is_aligned : now.registers.pc % 4 ≡ 0 = omega only itself.is_aligned in
+      let mine : MayAccess (plain (in_code image) nothing) i moved.registers (access_of i moved.registers) =
+            subst (λ registers. MayAccess (plain (in_code image) nothing) i registers (access_of i registers)) here may in
+      own-step {image = image} {rights = plain (in_code image) nothing} {now = now} (word-there (next.barrier has_one))
+        is_aligned is_full_barrier refl tt tt
+        (advances (i, itself, mine, is-kept i moved.registers (access_of i moved.registers) mine)
+          λ last went.
+            goes last (next_one {rights = plain (in_code image) nothing} {now = moved} itself went
+              ∙ sym (ap (λ registers. cpu_of (execute i (record { registers = registers; bytes = now.bytes }))) here)))
+
+  in-order : {Then : Cpu Registers → Type 0} {now : Cpu Registers} (sp : ℕ)
+      → Runs arm64_program (code_alone image) (plain (in_code image) nothing) Then now
+      → now.registers.sp ≡ sp
+      → Runs ordered_chip image (plain (in_code image) nothing) (λ last. Then last × (last.registers.sp ≡ sp)) now
+  in-order sp (arrives there) same = arrives (there, same)
+  in-order {now = now} sp (advances (i, next, keeps, allowed) rest) same =
+      steps-in-order {now = now} (has_barrier i) refl next (without-order i (past i now.registers) _ allowed)
+        λ last is_last.
+          in-order sp (rest last (i, next, is_last))
+            (ap (λ (cpu : Cpu Registers). cpu.registers.sp) is_last ∙ keeps ∙ same)
+
+-- ## The code's rights are fewer than the thread's
+
+has-byte : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
+has-byte none never = absurd (false≢true never)
+has-byte (some byte) _ = (byte, refl)
+
+code-more : {image : Image} {readable writable : ℕ → Bool}
+    → ((address n : ℕ) → image.bytes address ≡ some n → readable address ≡ true)
+    → AllowsMore (plain (in_code image) nothing) (plain readable writable)
+code-more {image} {readable} {writable} reads_image = record { accesses = accesses; reads = mine }
+  where
+    mine : (address : ℕ) → in_code image address ≡ true → readable address ≡ true
+    mine address within =
+        let (byte, holds) = has-byte (image.bytes address) ((and-eq-true_iff _ _).0 within).1 in
+        reads_image address byte holds
+
+    accesses : (i : Instr) (s : Registers) (made : Option Access) → MayAccess (plain (in_code image) nothing) i s made
+        → MayAccess (plain readable writable) i s made
+    accesses _ _ none may = may
+    accesses _ _ (some (Access.reads _ _)) may =
+        (record { each = λ a above below. mine a (may.0.each a above below); is_low = may.0.is_low }, may.1, may.2)
+    accesses _ _ (some (Access.writes _ _)) may =
+        (record { each = λ a above below. absurd (false≢true (may.0.each a above below)); is_low = may.0.is_low },
+         may.1, may.2)
+    accesses _ _ (some (Access.updates _ _)) may = absurd may.0
+
+-- ## A tree of the code
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} where
+  -- As `runs_code`.
+  tree-code : {Then : (pc : ℕ) → Core → Type 0} {pc : ℕ} {s : Core}
+      → ((address n : ℕ) → image.bytes address ≡ some n → readable address ≡ true)
+      → RunsCode (code_alone image) (in_code image) nothing Then pc s
+      → (p : Process)
+      → Agrees image (plain readable writable) p
+      → Shows arm64_program p.registers pc s
+      → p.bytes ≡ s.bytes
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → Tree image (plain readable nothing) Along
+          (Stands {image = image} {readable = readable} {writable = writable} {Along = Along} Then p) p
+  tree-code {pc = pc} {s = s} _ (stops there) p agrees shows same _ = Tree.arrives (record {
+    pc = pc;
+    core = s;
+    there = there;
+    shows = shows;
+    bytes = same;
+    sp = refl;
+    agrees = agrees;
+    same = ap (λ a. record p { activity = a }) agrees.is_running;
+  })
+  tree-code {Then} {pc} {s} reads_image (goes_on {at} {i} {to = to} has_code is can allowed rest) p agrees shows same along =
+      let are_bytes : (address : ℕ) → s.bytes address < 256 =
+            λ address. subst (λ (bytes : ℕ → ℕ). bytes address < 256) same (agrees.holds_bytes address) in
+      let has_image : HasImage (code_alone image) s.bytes = λ address n found.
+            ap (λ (bytes : ℕ → ℕ). bytes address) (sym same)
+            ∙ omega only (agrees.holds_bytes address, agrees.code address n (holds-there image address n found).1) in
+      let (may_run, goes) =
+            arm64_follows.executes (code_alone image) at (in_code image) nothing i pc to p.registers s has_code is shows
+              are_bytes has_image (reads-alone {image = image}) can allowed in
+      let now : Cpu Registers = record { registers = p.registers; bytes = s.bytes } in
+      let viewed : view p ≡ now =
+            ap (λ bytes. record { registers = p.registers; bytes = bytes }) same in
+      then-tree
+        (more-tree (code-more {image = image} {readable = readable} {writable = nothing} reads_image)
+          (tree-in-order (code-more {image = image} {readable = readable} {writable = writable} reads_image) now
+            (in-order p.registers.sp (Runs.advances may_run goes) refl) p viewed agrees along))
+        λ q (agrees_there, (executed, sp), same_but).
+          weaken-tree
+            (λ last it. after {image = image} {readable = readable} {writable = writable} {Along = Along} same_but sp it)
+            (tree-code reads_image (rest executed.0) q agrees_there executed.2 executed.3
+              λ registers bytes.
+                subst Along (sym (ap (λ (r : Process). running_with r registers bytes) same_but)) (along registers bytes))
+
+  -- As `performs_code`.
+  pub performs-tree : (at : Placement) (has_code : HasCode image at.image)
+      → ((address n : ℕ) → image.bytes address ≡ some n → readable address ≡ true)
+      → {Code : Fragment} {Then : (pc : ℕ) → Core → Type 0} {from to : ℕ} (p : Process)
+      → Agrees image (plain readable writable) p
+      → Code at from to
+      → p.registers.pc ≡ from
+      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → Performs
+          (task_to {image = code_alone image} {readable = in_code image} {writable = nothing} {Along = Along} at
+            (has-code-alone {image = image} {linked = at.image} has_code) (reads-alone {image = image}) Then)
+          Code (core_of arm64_program (view p))
+      → Tree image (plain readable nothing) Along
+          (Stands {image = image} {readable = readable} {writable = writable} {Along = Along} Then p) p
+  performs-tree at has_code reads_image p agrees code is_at along does =
+      tree-code reads_image (does.from code) p agrees
+        (record {
+          is_at = is_at;
+          register = refl;
+          xmm = refl;
+          wide = refl;
+          flags = arm64_follows.has_unknown_flags p.registers;
+        })
+        refl along
