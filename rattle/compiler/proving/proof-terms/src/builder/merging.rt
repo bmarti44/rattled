@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a definition with places is not merged.
 
 //! Writes the parts of a certificate inside the function's lemma, while they are small. A definition costs
 //! antt more than most of them do.
@@ -181,7 +182,7 @@ impl<'a> Builder<'a> {
             };
 
             // Its name may end in any word, since an author names loops.
-            if it.role == Role::Given {
+            if matches!(it.role, Role::Given | Role::Placed) {
                 candidates.push(None);
                 continue;
             }

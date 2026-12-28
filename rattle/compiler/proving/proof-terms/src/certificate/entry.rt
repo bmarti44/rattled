@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a proof can be about any places of the panics.
 
 //! A function's start, and the certificate that makes its goal.
 
@@ -305,6 +306,7 @@ impl<'a> Builder<'a> {
             return self.prove_constant();
         }
 
+        self.declare_places();
         self.asked.reading = self.start_reading();
         if self.shortens_lone {
             self.shorten_parameters();
@@ -435,6 +437,7 @@ impl<'a> Builder<'a> {
             by_entry,
             &[x.value(&[("it", x.function(&["entry"], checked))])],
         );
+        let (goal, proof) = self.at_own_places(goal, proof);
         let (goal, proof) = self.over_hand_proofs(goal, proof, true);
         let ty = self.in_any_setting(x.pi(needs, self.for_any_generics(self.needs_type()), goal));
         self.declare_as(
@@ -466,7 +469,7 @@ impl<'a> Builder<'a> {
         };
         let mir = match self.own.shared_default() {
             Some(_) => x.library("no_mir"),
-            None => self.import(&planned.cite(Library::Src, ""), &[]),
+            None => self.proved_mir(),
         };
         let subject = x.value(&[
             (

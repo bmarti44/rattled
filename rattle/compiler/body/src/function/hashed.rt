@@ -22,8 +22,10 @@ fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
 pub struct Positions {
     pub spans: Vec<Span>,
     /// The line and column of each panic, as the body passes them on. They may include other numbers that
-    /// follow a static's borrow in a list of operands.
+    /// follow a static's borrow in a list of operands. Each stands here once, in the order of the body.
     pub panics: Vec<u64>,
+    /// Whether one is also a number of another kind in the body.
+    pub are_mixed: bool,
 }
 
 impl Positions {
@@ -31,11 +33,35 @@ impl Positions {
         Positions {
             spans: Vec::new(),
             panics: Vec::new(),
+            are_mixed: false,
         }
+    }
+
+    /// The number of this one among the panics' places.
+    fn panic_at(&mut self, place: u64) -> usize {
+        for (index, it) in self.panics.iter().enumerate() {
+            if *it == place {
+                return index;
+            }
+        }
+        let index = self.panics.len();
+        self.panics.push(place);
+        index
     }
 }
 
 impl Function {
+    /// The places that its panics name, each once. It is `None` if one is also another number of the body, so
+    /// that nobody could tell the two apart.
+    pub fn panic_places(&self) -> Option<Vec<u64>> {
+        let mut positions = Positions::new();
+        self.tables.add_operands_to(&mut DefaultHasher::new(), &mut positions);
+        if positions.are_mixed {
+            return None;
+        }
+        Some(positions.panics)
+    }
+
     pub fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
         let Function {
             table,
@@ -72,6 +98,37 @@ impl Site {
 }
 
 impl Tables {
+    /// Of a panic's place, the hash has only which of them it is, since a proof may be about any.
+    fn add_operands_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        let mut files = Vec::new();
+        for node in &self.nodes {
+            if let Statement::Assign(variable, Rvalue::BorrowStatic(_)) = node.statement {
+                files.push(variable);
+            }
+        }
+        hasher.write_usize(self.operands.len());
+        let (mut others, mut follows_file) = (Vec::new(), false);
+        for operand in &self.operands {
+            match operand {
+                Operand::Constant(ty, number) if follows_file => {
+                    ty.hash(hasher);
+                    hasher.write_usize(positions.panic_at(*number));
+                }
+                _ => {
+                    if let Operand::Constant(_, number) = operand {
+                        others.push(*number);
+                    }
+                    operand.hash(hasher);
+                }
+            }
+            follows_file = matches!(operand, Operand::Copy(it) if files.contains(it));
+        }
+        for it in &positions.panics {
+            positions.are_mixed |= others.contains(it);
+        }
+        positions.are_mixed.hash(hasher);
+    }
+
     fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
         let Tables {
             nodes,
@@ -80,7 +137,7 @@ impl Tables {
             places,
             arms,
             keys,
-            operands,
+            operands: _,
             variables,
             types,
             lifetimes,
@@ -114,24 +171,7 @@ impl Tables {
         places.hash(hasher);
         arms.hash(hasher);
         keys.hash(hasher);
-        let mut files = Vec::new();
-        for node in nodes {
-            if let Statement::Assign(variable, Rvalue::BorrowStatic(_)) = node.statement {
-                files.push(variable);
-            }
-        }
-        hasher.write_usize(operands.len());
-        let mut follows_file = false;
-        for operand in operands {
-            match operand {
-                Operand::Constant(ty, number) if follows_file => {
-                    ty.hash(hasher);
-                    positions.panics.push(*number);
-                }
-                _ => operand.hash(hasher),
-            }
-            follows_file = matches!(operand, Operand::Copy(it) if files.contains(it));
-        }
+        self.add_operands_to(hasher, positions);
         variables.hash(hasher);
         types.hash(hasher);
         lifetimes.hash(hasher);
