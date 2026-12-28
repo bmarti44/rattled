@@ -1,4 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. A rehearsal of the race between Blood and Rattled (trial/race.py). It takes one machine for about 10 minutes, and
+# builds no compiler: it installs the latest release of each.
+#
+# Blood's compiler is outside code. So this job has no secrets, a token that can only read, and a checkout without that
+# token. Blood is held to two hashes, and runs as a user of its own, who has no network, no way to sudo, an empty
+# environment and no right to look into the runner's home. Nothing that this user can write is run or uploaded afterwards.
 
 name: Diff
 
@@ -6,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: Lines, rounds, and edits of each kind in a round
+        default: "1000 3 5"
 
 permissions:
   contents: read
@@ -17,36 +22,75 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  race:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
+    env:
+      BLOOD_COMMIT: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+      BLOOD_VERSION: 0.0.25
+      BLOOD_INSTALLER: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+      BLOOD_ARCHIVE: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Install Rattled's latest release with the README's command, word for word
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          awk '/^## Install/ {part = 1} part && /^```sh/ {on = 1; next} /^```/ {if (on) exit} on' README.md > "$RUNNER_TEMP/install"
+          grep -q 'gh attestation verify' "$RUNNER_TEMP/install"
+          cd "$(mktemp -d)"
+          bash -euo pipefail "$RUNNER_TEMP/install"
+          ~/.local/bin/rattle --version
 
-      - name: Compare
+      - name: Get Blood's release, and hold it to its hashes
+        run: |
+          sudo install -d -o "$USER" /opt/race /opt/race/blood
+          cd /opt/race/blood
+          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          get() { curl -fsSL --proto '=https' --retry 3 --max-time 300 -o "$1" "$2"; }
+          get install.sh "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.sh"
+          get "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_ARCHIVE  $archive" > SHA256SUMS.txt
+          echo "$BLOOD_INSTALLER  install.sh" | sha256sum --check --strict - SHA256SUMS.txt
+
+      - name: Make the user who runs both, and give each side its files
+        run: |
+          sudo useradd --create-home --shell /bin/bash racer
+          sudo chmod 750 "$HOME"
+          mv "$(realpath ~/.local/share/rattled/current)" /opt/race/rattled
+          # The released rattle-run may not know --only yet. The compiler beside it does.
+          mkdir /opt/race/rattled/newer
+          cp rattle/rattle-run /opt/race/rattled/newer/
+          ln -s ../rattle/build /opt/race/rattled/newer/build
+          cp trial/race.py /opt/race/
+          sudo chown -R root:root /opt/race
+          sudo chmod -R a+rX,go-w /opt/race
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          free -m
+          df -h /
+          clang --version | head -1
+
+      - name: Race
         env:
           TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: |
+          cd /opt/race
+          racer() {
+            sudo unshare --net -- setpriv --reuid racer --regid racer --clear-groups --no-new-privs -- \
+              env -i HOME=/home/racer PATH=/usr/bin:/bin LANG=C.UTF-8 PAUSES=2 "$@"
+          }
+          # What the two programs say can't be a command for GitHub.
+          echo "::stop-commands::$(uuidgen)"
+          racer sh -ec 'id
+            if sudo -n true 2> /dev/null; then echo "it has sudo"; exit 1; fi
+            if ls /home/runner 2> /dev/null; then echo "it can look into the home of the runner"; exit 1; fi
+            if curl -s --max-time 5 https://github.com > /dev/null; then echo "it has a network"; exit 1; fi
+            echo "no sudo, no way into the home of the runner, no network"'
+          racer sh blood/install.sh --version "$BLOOD_VERSION" \
+            --archive "/opt/race/blood/blood-$BLOOD_VERSION-linux-x86_64.tar.gz" --checksums /opt/race/blood/SHA256SUMS.txt
+          read -ra target <<< "$TARGET"
+          racer python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood /home/racer/race "${target[@]}"
