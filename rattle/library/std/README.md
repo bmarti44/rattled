@@ -170,6 +170,7 @@ An integer in bytes needs no function of its own:
 - `canonicalize` keeps the case of each letter as it was given, even if the file system ignores it.
 - `Command` gives a child only the descriptors 0, 1 and 2. On Linux it also gets those that don't close on exec. A relative program, or a relative folder in `PATH`, gets the child's folder before it, so the whole has to fit in 1024 bytes. If that folder is relative too, the program has to be able to read its own working directory.
 - `Child::wait_timeout` and `wait_reading`, the methods of `ChildExt`, and the start of a `Command` that has a `process_group` give an error of the kind `Unsupported` for now.
+- The heap takes up to twice as much address space as on Linux: 4 MiB for each 2 MiB of small blocks. Pages that nothing has touched take no memory. So this matters only if something limits a program's address space.
 - `Signals` [differs in two things](../../targets/os/macos/std/src/signal.rt): a signal between the drop of one and the next `new` is lost, and two at once each get every signal.
 
 ### Threads and locks
