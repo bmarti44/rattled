@@ -79,6 +79,9 @@ class Pretended:
         arm64 = {f"arm64-aarch64-{job}": {"results-1-of-1.json": results} for job in jobs}
         self.add(TESTS, "tests", "all tests", parts | arm64)
         self.jobs[TESTS] += [{"name": f"antt ({part})", "conclusion": "success", "steps": gate} for part in (1, 2, 3)]
+        self.jobs[TESTS] += [
+            {"name": "compiler", "conclusion": "success", "steps": [{"name": ready.KEEPS, "conclusion": "success"}]}
+        ]
         self.add(RELEASE, "release", proved, {"sums-2": {"SHA256SUMS": SUMS}})
         self.add(PROJECTS, "projects", "compare", {"projects-0": {"0.json": {}}})
         self.add(SPEED, "speed", "measure", {"speed": {"speed.md": "# Speed\n\nas fast as light\n"}})
@@ -262,6 +265,20 @@ class Ready(unittest.TestCase):
             ("a run that goes on", change("runs", PROJECTS, status="in_progress", conclusion=None), {}, {8}, "hasn't finished"),
             ("another commit's run", change("runs", RELEASE, head_sha=OTHER), {}, {4, 6, 9}, "another commit, dddddddddd"),
             ("another commit's night", change("runs", NIGHT, head_sha=OTHER), {}, {2, 7}, "another commit, dddddddddd"),
+            (
+                "a finished compiler",
+                lambda it: it.jobs[TESTS][4]["steps"][0].update(conclusion="skipped"),
+                {},
+                tests,
+                "started with a compiler that an earlier run finished",
+            ),
+            (
+                "no word on the compiler",
+                lambda it: it.jobs[TESTS][4]["steps"][0].update(name="Keep it"),
+                {},
+                tests,
+                "doesn't say which compiler it started with",
+            ),
             ("an outside run", change("runs", MACOS, event="pull_request"), {}, {5}, "isn't one of our own"),
             ("a night started again", change("runs", NIGHT, run_attempt=2), {}, {2, 7}, "was started again"),
             ("an artifact that is gone", lambda it: it.artifacts[TESTS].update({"part-2": None}), {}, tests, "`part-2` any more"),
@@ -271,7 +288,7 @@ class Ready(unittest.TestCase):
             ("no speed", lambda it: it.artifacts[SPEED].pop("speed"), {}, {0}, "`speed` any more"),
             ("a part of ARM64's", lambda it: it.artifacts[ARM].pop("others-1-1"), {}, {2, 5}, "lacks tests"),
             ("a failed test", failed, {}, tests, "1 of 5 targets"),
-            ("a run of some tests", lambda it: it.jobs[TESTS].clear(), {}, tests, "didn't run all tests"),
+            ("a run of some tests", lambda it: it.jobs[TESTS].pop(0), {}, tests, "didn't run all tests"),
             ("a run without AnTT's tests", without_antt, {}, {5}, "left out AnTT's own tests"),
             ("no job with AnTT's tests", lambda it: it.jobs[TESTS].__delitem__(slice(1, 4)), {}, {5}, "left out AnTT's own tests"),
             ("empty results of ARM64's", empty_on_arm, {}, {2, 5}, "an empty result in `others-1-1`"),
@@ -531,7 +548,7 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertNotIn("[51]", text)
 
     def test_the_steps_that_it_looks_for_have_their_names(self):
-        for file, name in (("tests.yml", ready.GATE), ("compiler.yml", ready.SOURCE)):
+        for file, name in (("tests.yml", ready.GATE), ("tests.yml", ready.KEEPS), ("compiler.yml", ready.SOURCE)):
             text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
             self.assertEqual(text.count(f"      - name: {name}\n"), 1)
         text = (ROOT / ".github/workflows/faults.yml").read_text(encoding="utf-8")
