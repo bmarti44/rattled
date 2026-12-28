@@ -6,7 +6,7 @@
 --
 -- The machine's kernel holds what it sends and fills from then on, so nobody has changed what decides the call.
 
-from Arm64.Execute use wrap
+from Arm64.Execute use wrap, Bytes
 from Arm64.State use Registers
 from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Stores use inside, is-inside
@@ -52,6 +52,12 @@ from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- With this memory the model finds the call that the machine has found.
+pub record IsCall (start : Registers) (symbol : String) (form : ℕ) (asked : Transfer) (bytes : Bytes) (r : Row) (own : Reading)
+    : Type 0 where
+  pub found : call_for symbol (called_registers start) bytes ≡ some (r, own)
+  pub same : transfer_with r own ≡ asked
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p)
@@ -111,18 +117,15 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- ## The call
 
-  mod _ (small : (a : ℕ) → seen a < 256) {symbol : String} {form : ℕ} where
-    -- Both find this one.
-    pub record IsCall (r : Row) (own : Reading) : Type 0 where
-      pub found : call_for symbol called seen ≡ some (r, own)
-      pub same : transfer_with r own ≡ asked
-
-    pub is-call : IsRowOf symbol form
+  mod _ {symbol : String} {form : ℕ} where
+    -- **Both find this one.**
+    pub is-call : ((a : ℕ) → seen a < 256)
+        → IsRowOf symbol form
         -- Saved again, nothing changes.
         → seen ≡ called_bytes form start seen
         → IsFound (transfer_asked symbol form start) (seen_by now.memory id) asked
-        → (r : Row) × (own : Reading) × IsCall r own
-    is-call of_row saved_again found =
+        → (r : Row) × (own : Reading) × IsCall start symbol form asked seen r own
+    is-call small of_row saved_again found =
         let (n, listed) = number-of of_row.is_in in
         let Finds = λ (symbol : String) (form : ℕ).
           transfer_asked symbol form start seen ≡ some asked
@@ -142,15 +145,16 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           same = same;
         })
 
-    mod _ {r : Row} {own : Reading} (call : IsCall r own) where
-      pub is-listed : IsFoundIn rows symbol called seen r own
-      is-listed = found-in rows symbol called seen r own call.found
+    -- `bytes` is what the thread saw when it asked. By the time of the reply others may have changed what the call doesn't use.
+    mod _ {bytes : Bytes} {r : Row} {own : Reading} (call : IsCall start symbol form asked bytes r own) where
+      pub is-listed : IsFoundIn rows symbol called bytes r own
+      is-listed = found-in rows symbol called bytes r own call.found
 
-      sends : Sends seen (on_stack r called) own
-      sends = reading-sends r called seen own is-listed.reading
+      sends : Sends bytes (on_stack r called) own
+      sends = reading-sends r called bytes own is-listed.reading
 
       starts : Starts own.reads × Starts own.fills
-      starts = reading-starts r called seen own is-listed.reading
+      starts = reading-starts r called bytes own is-listed.reading
 
       -- What it reads of the program's memory.
       abbrev ranges : List Range
@@ -177,14 +181,17 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       low-fills = are-low own.fills starts.1 λ a is. low-known a (known-filled a (filled-there a is))
 
       -- **The machine sends the same.**
-      pub request-is : request_for asked (sent_from (seen_by now.memory id) asked) ≡ request_of r own
-      request-is =
+      pub request-is : bytes ≡ seen
+          → ((a : ℕ) → seen a < 256)
+          → request_for asked (sent_from (seen_by now.memory id) asked) ≡ request_of r own
+      request-is unchanged small =
           let sent_is : (transfer_with r own).sent ≡ ranges = transfer-ranges r called own ranges sends.1 in
           subst (λ (one : Transfer). request_for one (sent_from (seen_by now.memory id) one) ≡ request_of r own) call.same
-            (request-same r called own (seen_by now.memory id) seen sends
-              (λ a is. seen-known it id a
-                (known-sent a (ap (λ (one : Transfer). in_ranges one.sent a) (sym call.same) ∙ is)))
-              small (subst AreLow (sym sent_is) low-ranges))
+            (request-same r called own (seen_by now.memory id) bytes sends
+              (λ a is.
+                seen-known it id a (known-sent a (ap (λ (one : Transfer). in_ranges one.sent a) (sym call.same) ∙ is))
+                ∙ ap (λ (b : Bytes). b a) (sym unchanged))
+              (λ a. subst (λ (b : Bytes). b a < 256) (sym unchanged) (small a)) (subst AreLow (sym sent_is) low-ranges))
 
       -- ### What the thread lends for it
 

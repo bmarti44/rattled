@@ -79,6 +79,19 @@ isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
 isn't-so true never = absurd (never refl)
 isn't-so false _ = refl
 
+-- A thread stands beside what itself sees.
+pub follows-itself : {readable : ℕ → Bool} (p : Process) (id : ThreadId) → ((a : ℕ) → seen_by p.memory id a < 256)
+    → p.killed ≡ false → Follows readable (view p id) p id
+follows-itself _ _ are_bytes is_alive = record {
+  registers = refl;
+  shows = λ _ _. refl;
+  are_bytes = are_bytes;
+  errno_at = refl;
+  frame_room = refl;
+  bound = refl;
+  is_alive = is_alive;
+}
+
 -- No report's list.
 abbrev pub no_list : ℕ → Bool
 no_list _ = false
@@ -309,16 +322,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let stands = stands-there listed it.binds can alone here is_ready in
           let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
                 or-first (is_some (host.image.bytes a)) {b = is_saved its a || listed a} (ap is_some holds) in
-          let itself : Follows may_load (view p id) p id = record {
-                registers = refl;
-                shows = λ _ _. refl;
-                are_bytes = alone.agrees.holds_bytes;
-                errno_at = refl;
-                frame_room = refl;
-                bound = refl;
-                is_alive = it.is_alive;
-              } in
-          let path = block-reaches here.at block ordered here.has_code reads_image stands itself running in
+          let path =
+                block-reaches here.at block ordered here.has_code reads_image stands
+                  (follows-itself p id alone.agrees.holds_bytes it.is_alive) running in
           let not_yet : IsThere Doing.running p → ⊥ = λ there.
                 omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
           let (settles, goes_on) =

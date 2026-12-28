@@ -13,7 +13,7 @@ from Arm64.State use Registers
 from Arm64Threads.Order use each_byte, with_stores
 from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Alongside use Alongside, empty-too, seen-alike
-from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own, assigned-twice
 from Arm64Threads.Proofs.Holding use each-is-byte
 from Arm64Threads.Proofs.Memories use adds-beside
 from Arm64Threads.Proofs.Stores use inside
@@ -64,7 +64,7 @@ from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&�
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌, subst
 
 mod _ {abi : Abi arm64_program} where
   -- Where the machine's kernel is with it.
@@ -95,13 +95,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} w
       → m.tasks id ≡ at_phase before asked (copying wanted result)
       → Holds id (in_ranges asked.filled) wanted m
       → host.kernel.Resumes before result after
-      → ProcessSteps host m [ other_step, other_step ]
-          (record m { tasks = assigned (assigned m.tasks id (at_phase before asked (answered result))) id (ready after) })
-  ends-copying {m} {id} {before} {asked = asked} {result = result} goes_on at holds resumes =
-      ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at (KernelStep.has_copied holds))
-        (ProcessSteps.then_steps id goes_on
-          (ProcessStep.by_user (assigned-own m.tasks id (at_phase before asked (answered result))) (UserStep.resumes resumes))
-          ProcessSteps.stays)
+      → ProcessSteps host m [ other_step, other_step ] (record m { tasks = assigned m.tasks id (ready after) })
+  ends-copying {m} {id} {before} {after} {asked} {result = result} goes_on at holds resumes =
+      let middle : Task (processor_of arm64_program abi) = at_phase before asked (answered result) in
+      subst (λ tasks. ProcessSteps host m [ other_step, other_step ] (record m { tasks = tasks }))
+        (assigned-twice m.tasks id middle (ready after))
+        (ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at (KernelStep.has_copied holds))
+          (ProcessSteps.then_steps id goes_on
+            (ProcessStep.by_user (assigned-own m.tasks id middle) (UserStep.resumes resumes)) ProcessSteps.stays))
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId) {start : Registers}
