@@ -99,15 +99,22 @@ def may_have_threads(rule):
 
 
 def change(file, old, new):
+    """Changes the one place where `file` has this text."""
     text = (RATTLE / file).read_text(encoding="utf-8")
-    if old not in text:
-        sys.exit(f"error: {file} has no `{old}` any more\n  Correct without_verdicts in {Path(__file__).name}")
+    if (times := text.count(old)) != 1:
+        sys.exit(f"error: {file} has `{old}` {times} times, not once\n  Correct without_verdicts in {Path(__file__).name}")
     (RATTLE / file).write_text(text.replace(old, new), encoding="utf-8")
 
 
 def without_verdicts():
     """Changes the rules in this checkout: what would get a verdict is only linked, and takes the baseline generator."""
-    change("bazel/rules.bzl", "    if ctx.attr.proved:\n        checks = ", "    if False:\n        checks = ")
+    # The checks of its tests, its proof, and the verdict. tools/dev/test_without_verdicts.py says which lines these are.
+    for asks in (
+        "[ProofInfo].checks if ctx.attr.proved and ctx.attr.with_tests else []",
+        "_prove(ctx, is_program = True) if ctx.attr.proved else None",
+        "    if ctx.attr.proved:\n        # An IO harness",
+    ):
+        change("bazel/rules.bzl", asks, asks.replace("ctx.attr.proved", "False"))
     change("bazel/rules.bzl", 'words.append("--no-fallback")', "pass")
     # A program without a verdict says why it ends, in words that differ. One with axioms still gets a proof, and says nothing.
     silent = '"//tests:silent.txt" if kwargs.get("proved", True)'
