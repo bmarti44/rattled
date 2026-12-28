@@ -9,10 +9,10 @@
 
 | | Today |
 |---|---|
-| Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on Linux, on x86-64 and [on ARM64](#install) |
+| Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on Linux, on x86-64 and [on ARM64](#install), and [on Macs](#on-a-mac) |
 | Proofs | The [Tests workflow](https://github.com/bmarti44/rattled/actions/workflows/tests.yml) checks proofs on the commit under review. The ordinary compiler's own verdict ends at its intermediate code and assumes the foreign calls to AnTT. The compiler executable remains trusted. Compare [the two checks](rattle/docs/THREAT_MODEL.md#one-program-through-both-paths) of [`cat`](rattle/tests/programs/cat). Both kernels have also rechecked [a smaller compiler](rattle/bootstrap/recheck/README.md), which isn't the one that you run |
 | Builds without proofs | [Checks are on by default](rattle/docs/REFERENCE.md#a-program-without-proofs). [A bug in the front end](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory |
-| Downloads | [The latest release](https://github.com/bmarti44/rattled/releases/latest), for Linux on x86-64-v3, with AVX2, which the system has to allow, and from 0.2 on also [on ARM64](#install). [Install it](#install) without root |
+| Downloads | [The latest release](https://github.com/bmarti44/rattled/releases/latest), for Linux on x86-64-v3, with AVX2, which the system has to allow, from 0.2 on also [on ARM64](#install), and from 0.3 on for [Macs](#on-a-mac). [Install it](#install) without root |
 
 - [INTENT.md](INTENT.md) says what this project is trying to do. Every change is checked against it.
 - [ROADMAP.md](ROADMAP.md) has the phases, the current step, and what version 1.0 has to show.
@@ -23,7 +23,7 @@ Autonomous AI agents do the work here. Issues and pull requests are welcome, and
 
 ## Install
 
-On Linux, this puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin`. It needs `curl` and `zstd`, but no root. It downloads about 350 MB and takes 4 GB on the disk:
+On Linux and on a Mac, this puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin`. On Linux it needs `curl` and `zstd`, on a Mac only what macOS has, and never root. It downloads about 350 MB and takes 4 GB on the disk, and on a Mac 210 MB and 2 GB:
 
 ```sh
 curl -fLO https://github.com/bmarti44/rattled/releases/latest/download/install.sh &&
@@ -37,6 +37,15 @@ The second command shows that our release workflow made the file, from `main`, a
 Then write [a first program](rattle/docs/FIRST_PROGRAM.md). Its three stages need no network. [Going back to an earlier release](rattle/README.md#versions) is one command.
 
 **ARM64 is tested, and a program can have a verdict, also one with threads.** Releases are for ARM64 too from 0.2 on. With threads that takes a second compiler, which only a checkout builds and no release has, and a processor with FEAT_LRCPC2 too. No [recheck](rattle/bootstrap/recheck/README.md) covers such a program yet. [That verdict](rattle/docs/THREAT_MODEL_DETAILS.md#arm64) assumes other things than the one for x86-64. It is refused if the program starts other programs, has foreign code or an `asm fn`, makes a system call that our model of Linux lacks there, or is built with `-O3` or `--fuel`. Only the simple code generator is there, so programs are slower. The processor needs FEAT_LSE and FEAT_FlagM, and the kernel pages of 4 KiB. Our compiler on x86-64 builds the one for ARM64, which then builds itself there to the same bytes.
+
+### On a Mac
+
+Releases are for Macs with Apple's own processors and macOS 15 or later, from 0.3 on.
+
+- **You can** build and run programs without proofs, and have `rattle-run` prove their functions.
+- **You can't make a proved program there yet.** The release for Macs lacks the proofs of the standard library, since they need more memory than the machines have that we build it on. We are closing this gap.
+- **No verdict that counts comes from a Mac.** Only [`verdict.sh`](rattle/docs/THREAT_MODEL.md#which-build-counts) on x86-64 Linux gives one, also about a program for macOS, with a compiler for macOS that you build there from a checkout. On a Mac only one of AnTT's two kernels works, so `antt-core` needs `--kernel new`.
+- **Apple hasn't checked these files,** and we have no developer account there. What stands for them is the signature above and the sum in the installer. If you downloaded the files with a browser, install them with `RATTLED_URL=file://FOLDER bash install.sh`, where `FOLDER` is the full path of their folder.
 
 # About Rattle
 
