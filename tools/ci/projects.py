@@ -125,11 +125,11 @@ def build_group(group, groups, work, upstream, ours):
             try:
                 fetch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
-                for file, old, new in project["replace"]:
-                    text = (folder / file).read_text(encoding="utf-8")
-                    if text.count(old) != 1:
-                        raise OSError(f"{file} has {text.count(old)} times: {old}")
-                    (folder / file).write_text(text.replace(old, new), encoding="utf-8")
+                for file, script in project["sed"]:
+                    before_it = (folder / file).read_bytes()
+                    subprocess.run(["sed", "-i", "-E", script, folder / file], check=True)
+                    if (folder / file).read_bytes() == before_it:
+                        raise OSError(f"nothing changed in {file}")
                 changed = subprocess.run(["git", "-C", folder, "diff"], check=True, capture_output=True, text=True).stdout
                 (work / f"results/{number}-changed.log").write_text(changed, encoding="utf-8")
                 result[side] = build(folder, checkout, work, f"{number}-{side}")

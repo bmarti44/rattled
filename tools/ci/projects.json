@@ -1,63 +1,105 @@
 [
  {
-  "repository": "sujayakar/popcorn",
-  "commit": "ac889a30738235dfb58854298b851f310afbd40d",
-  "unread": "one package gives an attribute that no Rattle rule has",
-  "differs": "it copies two of the compiler's own crates, which need `unchecked = True` and have changed; 17 of these fail with upstream's too, if that ends",
+  "repository": "scott-jeffers/Inundate",
+  "commit": "cdf099ded78dca95c5f0f9f05cc7815be0fd32c7",
+  "folder": "spikes/rattle-limiter/rattle",
+  "differs": "without a proof, a call of a function with a `requires` needs `unsafe`",
   "lost": [
-   "//:image",
-   "//:unverified_image",
-   "//:unverified_mir",
-   "//calls:logic",
-   "//copies:bytes_test",
-   "//kernel:kernel",
-   "//klink/boots:boots",
-   "//klink/building:building",
-   "//klink/building:logic",
-   "//klink/errors:errors",
-   "//klink/image:boot_image",
-   "//klink/image:logic",
-   "//klink/joining:joining",
-   "//klink/linked:linked",
-   "//klink/loaded:loaded",
-   "//klink/loaded:logic",
-   "//klink/quick:quick",
-   "//klink/stubs:stubs",
-   "//klink/world:logic",
-   "//klink/world:world",
-   "//klink:klink",
-   "//ledger:ledger",
-   "//os:os",
-   "//os:os_files",
-   "//system:system",
-   "//verdict:checker",
-   "//verdict:verdict"
+   "//bench:bench"
   ],
-  "replace": [
+  "sed": [
    [
-    "klink/quick/BUILD.bazel",
-    "    proved = False,\n",
-    "    proved = False,\n    unchecked = True,\n"
+    "bench/src/main.rs",
+    "s/= (limiter::(outflows|factors|scale)\\(.*\\));/= unsafe { \\1 };/"
    ],
    [
-    "verdict/checker.bzl",
-    "    proved = False,\n",
-    "    proved = False,\n    unchecked = True,\n"
+    "bench/src/main.rs",
+    "1a #![allow(unproved_code)]"
+   ]
+  ]
+ },
+ {
+  "repository": "Daiius/rattle-tests",
+  "commit": "eb56db649ca6cc39c35a0f65b84aa7692c239279",
+  "differs": "a contract's variable can't hide a name; a proof about each kind of system call needs a clause for `starts_process`",
+  "lost": [
+   "//httpd/parts/connection:connection",
+   "//httpd/parts/talk:talk",
+   "//httpd/servers/epoll:epoll",
+   "//httpd/servers/listener:listener",
+   "//runtime/parts/driver:driver",
+   "//runtime/parts/server:server",
+   "//runtime/servers/echo:echo",
+   "//runtime/servers/web:web"
+  ],
+  "sed": [
+   [
+    "runtime/parts/driver/src/lib.rt",
+    "506s/λ now\\./λ seen./;506s/≡ now\\)/≡ seen)/"
+   ]
+  ]
+ },
+ {
+  "repository": "cokeandrice/rattle-mir2c",
+  "commit": "45cba7b22bab61d8eecbead501dd64b9a9ad16c5",
+  "differs": "Rattle's own crates need `unchecked = True`",
+  "lost": [
+   "//:mir2c",
+   "//mir2c:mir2c"
+  ],
+  "sed": [
+   [
+    "mir2c/BUILD.bazel",
+    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
+   ]
+  ]
+ },
+ {
+  "repository": "Envy-Life/barchan",
+  "commit": "8a446f8d61c97947072df13ad615f65b435baa32",
+  "folder": "rattle",
+  "differs": "Rattle's own crates need `unchecked = True`; a library's `CrateInfo` is about its checked files",
+  "lost": [
+   "//examples/add_two:evm",
+   "//examples/balance_math:evm",
+   "//examples/balance_math_alt:evm",
+   "//examples/batch:evm",
+   "//examples/batch_alt:evm",
+   "//examples/caller_a:evm",
+   "//examples/caller_b:evm",
+   "//examples/counter:evm",
+   "//examples/ledger:evm",
+   "//examples/ledger_alt:evm",
+   "//examples/managed_token:evm",
+   "//examples/managed_token_alt:evm",
+   "//examples/pool:evm",
+   "//examples/pool_alt:evm",
+   "//examples/quote:evm",
+   "//examples/quote_alt:evm",
+   "//examples/steps:evm",
+   "//examples/stored_add_two:evm",
+   "//examples/stored_counter:evm",
+   "//examples/token:evm",
+   "//examples/token_alt:evm",
+   "//examples/vault:evm",
+   "//examples/vault_alt:evm",
+   "//examples/word_div:evm",
+   "//examples/word_div_alt:evm",
+   "//examples/word_math:evm",
+   "//examples/word_math_alt:evm",
+   "//export:barchan_export",
+   "//export:barchan_export.crate",
+   "//export:barchan_export.imports",
+   "//export:barchan_export.shims"
+  ],
+  "sed": [
+   [
+    "export/BUILD.bazel",
+    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
    ],
    [
-    "verdict/checker.bzl",
-    "_COMMAND = \"compiler/cli/rattle\"\n",
-    "_COMMAND = \"compiler/cli/rattle\"\n_PLAIN = \"compiler/cli/plain\"\n"
-   ],
-   [
-    "verdict/checker.bzl",
-    ".replace(\"OWN\", '\"//prover\"')\n",
-    ".replace(\"OWN\", '\"//prover\"')\n    deps = deps.replace('\"@rattle//%s:plain_executable\"' % _PLAIN, '\"//plain_executable\"')\n"
-   ],
-   [
-    "verdict/checker.bzl",
-    "    _copy(ctx, rattle, _PROVER, \"rattle_library\", \"prover\")\n",
-    "    _copy(ctx, rattle, _PROVER, \"rattle_library\", \"prover\")\n    _copy(ctx, rattle, _PLAIN, \"rattle_library\", \"plain_executable\")\n"
+    "defs.bzl",
+    "43s/crate\\[CrateInfo\\]\\.mir/(crate[CrateInfo].unchecked or crate[CrateInfo]).mir/"
    ]
   ]
  }

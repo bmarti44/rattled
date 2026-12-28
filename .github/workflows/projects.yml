@@ -7,7 +7,7 @@ name: Other projects
 
 on:
   push:
-    branches: [trial/popcorn]
+    branches: [trial/adapted-four]
 
 permissions:
   contents: read
