@@ -1,0 +1,53 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Throwaway: compiles the crate `rattle` as each kind of compiler, and proves `runtime` for x86-64.
+
+name: Trial four-kinds
+
+on:
+  push:
+    branches: [trial/four-kinds]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Compile each kind
+        working-directory: rattle
+        run: |
+          failed=
+          for kind in "" "--define=target=aarch64-linux" "--define=target=aarch64-linux --define=loads=ordered" "--define=target=aarch64-macos"; do
+            # shellcheck disable=SC2086
+            if bazelisk build --noshow_progress --norun_validations $kind //compiler/cli/rattle:rattle.crate; then
+              echo "COMPILES: ${kind:-x86-64}"
+            else
+              echo "FAILS: ${kind:-x86-64}"; failed=yes
+            fi
+          done
+          [ -z "$failed" ]
+      - name: Prove
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: bazelisk test --noshow_progress --test_output=errors --keep_going //compiler/backend/runtime:runtime_test
