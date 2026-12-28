@@ -26,7 +26,9 @@ pub record Rooms (is_known : ℕ → Bool) (room : ThreadId → ℕ → Bool) : 
   pub unknown : (id : ThreadId) (a : ℕ) → room id a ≡ true → is_known a ≡ false
   pub apart : (id other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → room id a ≡ true → room other a ≡ false
 
--- The machine's list, then the process's. `Hides` is whether this system has such stores at all: `⊥` for Linux.
+-- The machine's list, then the process's. `Hides` is whether the thread may have such stores now: never on Linux, and on macOS
+-- only inside a call. Behind `only_own` the program can add no store of its own, since the machine has nothing in that place. It
+-- never has to: a barrier follows each call, and by then all have landed.
 pub data Alongside (Hides : Type 0) (room : ℕ → Bool) : List Store → List Store → Type 0 where
   both_empty : Alongside Hides room [] []
   same : (it : Store) {now own : List Store} → Alongside Hides room now own → Alongside Hides room (it ∷ now) (it ∷ own)
@@ -41,17 +43,30 @@ pub data Alongside (Hides : Type 0) (room : ℕ → Bool) : List Store → List 
       → Alongside Hides room [] own
       → Alongside Hides room [] (it ∷ own)
 
--- ## Linux has the equality
+-- ## Who has no such store has the equality
 
-pub are-same : {room : ℕ → Bool} {now own : List Store} → Alongside ⊥ room now own → now ≡ own
-are-same Alongside.both_empty = refl
-are-same (Alongside.same it rest) = ap (λ (more : List Store). it ∷ more) (are-same rest)
-are-same (Alongside.hidden never _ _ _ _) = absurd never
-are-same (Alongside.only_own never _ _ _) = absurd never
+pub are-same : {Hides : Type 0} {room : ℕ → Bool} {now own : List Store} → (Hides → ⊥) → Alongside Hides room now own → now ≡ own
+are-same _ Alongside.both_empty = refl
+are-same never (Alongside.same it rest) = ap (λ (more : List Store). it ∷ more) (are-same never rest)
+are-same never (Alongside.hidden may _ _ _ _) = absurd (never may)
+are-same never (Alongside.only_own may _ _ _) = absurd (never may)
 
 pub is-same : {Hides : Type 0} {room : ℕ → Bool} (stores : List Store) → Alongside Hides room stores stores
 is-same [] = Alongside.both_empty
 is-same (it ∷ rest) = Alongside.same it (is-same rest)
+
+-- What a thread may have in a smaller room, or fewer threads may have, it may have in this one.
+pub widened : {Hides Hides_too : Type 0} {room room_too : ℕ → Bool} {now own : List Store}
+    → (Hides → Hides_too)
+    → ((a : ℕ) → room a ≡ true → room_too a ≡ true)
+    → Alongside Hides room now own
+    → Alongside Hides_too room_too now own
+widened _ _ Alongside.both_empty = Alongside.both_empty
+widened may wider (Alongside.same it rest) = Alongside.same it (widened may wider rest)
+widened may wider (Alongside.hidden hides patch loose inside rest) =
+    Alongside.hidden (may hides) patch loose (λ a writes. wider a (inside a writes)) (widened may wider rest)
+widened may wider (Alongside.only_own hides it inside rest) =
+    Alongside.only_own (may hides) it (λ a writes. wider a (inside a writes)) (widened may wider rest)
 
 -- ## What any system has
 

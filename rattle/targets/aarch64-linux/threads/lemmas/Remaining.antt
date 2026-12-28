@@ -4,6 +4,9 @@
 -- What the two still agree on after a step that changed only where threads are and what's in memory: no pages, no trace and no
 -- count. Each instruction of the program's is such a step, and each store that lands.
 
+from Arm64Threads.Order use waits_at
+from Arm64Threads.Proofs.Alongside use Alongside, are-same, is-same
+from Arm64Threads.Proofs.Memories use Layout, May, Memories, seen-bytes
 from LinuxThreads.Process use Doing, Process, Thread
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
@@ -15,10 +18,10 @@ from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, seen_by, through
 from RattleThreads.Machine use Host, Process as Middle, Task
-from RattleThreads.Runs use MayWrite
-from std.Bool use Bool, false≢true, true
+from RattleThreads.Runs use IsSound, MayWrite, is_pinned
+from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use []
-from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
     {p : Process} (it : Agrees host now p) where
@@ -116,3 +119,60 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   pub ram-bytes : (a : ℕ) → p.memory.ram a < 256
   ram-bytes a =
       subst (λ stores. through stores p.memory.ram a < 256) (it.unused p.count omega).1 ((it.holds p.count).are_bytes a)
+
+  -- ## The two memories
+
+  -- What `Arm64Threads.Proofs.Memories` asks for. Here a thread has no room: Linux writes only what the machine writes too.
+  abbrev pub no_room : ThreadId → ℕ → Bool
+  no_room _ _ = false
+
+  abbrev pub in_image : ℕ → Bool
+  in_image a = is_some (host.image.bytes a)
+
+  abbrev pub pinned_by : ThreadId → ℕ → Bool
+  pinned_by who = is_pinned (now.tasks who)
+
+  pub layout : Layout (is_known host now) in_image no_room
+  layout = record {
+    rooms = record { unknown = λ _ _ never. absurd (false≢true never); apart = λ _ _ _ _ never. absurd (false≢true never) };
+    image_is_known = λ a there. ap (λ b. b || now.mapped a) (it.image_is_loaded a there).0;
+  }
+
+  pub memories : Memories (λ _. ⊥) (is_known host now) no_room now.memory p.memory
+  memories = record {
+    stores = λ id. subst (λ stores. Alongside ⊥ (no_room id) (now.memory.buffers id) stores) (it.stores id) (is-same _);
+    are_bytes = it.are_bytes;
+    ram_is_bytes = ram-bytes;
+    bytes = it.bytes;
+  }
+
+  -- Each store that waits may be there.
+  pub may-wait : (id : ThreadId) → IsSound host now id → (a : ℕ) → waits_at (now.memory.buffers id) a ≡ true
+      → May layout pinned_by memories id a
+  may-wait id sound a waits =
+      let may = sound.buffer a waits in
+      record {
+        is_known = by_kind (host.is_loaded_writable a) refl may.is_mapped;
+        not_image = not-image may;
+        not_pinned = λ who differs pins. differs (may.no_race who pins);
+      }
+    where
+      by_kind : (b : Bool) → host.is_loaded_writable a ≡ b → b || now.mapped a ≡ true → is_known host now a ≡ true
+      by_kind true writable _ = ap (λ b. b || now.mapped a) (it.writable_loaded a writable)
+      by_kind false _ mapped = or_last (host.is_loaded a) mapped
+        where
+          or_last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+          or_last true _ = refl
+          or_last false is = is
+
+  pub agrees-with : (tasks : ThreadId → Task (processor_of arm64_program abi)) (stable : ThreadId → ℕ → Bool)
+      (threads : ThreadId → Thread) {after fresh : Buffered}
+      → ((id : ThreadId) → Faces (tasks id) (process_with threads fresh) id)
+      → ((id : ThreadId) → p.count ≤ id → ((threads id).doing ≡ Doing.absent) × (fresh.buffers id ≡ []))
+      → ((id : ThreadId) → is_calling (threads id).doing ≡ true → now.is_set_up ≡ true)
+      → Memories (λ _. ⊥) (is_known host now) no_room after fresh
+      → ((id : ThreadId) (a : ℕ) → in_image a ≡ true → seen_by fresh id a ≡ seen_by p.memory id a)
+      → Agrees host (machine_with tasks after stable) (process_with threads fresh)
+  agrees-with tasks stable threads {after} {fresh} faces unused calls both image =
+      agrees-after tasks after stable threads fresh faces unused calls (λ id. are-same (λ never. never) (both.stores id))
+        both.are_bytes both.bytes (seen-bytes both) image

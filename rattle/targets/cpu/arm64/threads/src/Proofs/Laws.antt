@@ -17,7 +17,7 @@ from std.Bool use false
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
-pub record AreLawful : Type 0 where
+pub record AreLawful : Type 1 where
   -- A step is only taken while the process goes on.
   pub was_going : {p q : Process} {mover : Mover} → Step p mover q → fate_of p ≡ Fate.goes_on
   -- Only the world kills it, and nobody sees that.

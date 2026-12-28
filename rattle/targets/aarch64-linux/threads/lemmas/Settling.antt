@@ -6,32 +6,29 @@
 -- of them that the two still agree, and that every other thread finds what it needs.
 
 from Arm64Threads.Order use waits_at, with_stores
-from LinuxThreads.Process use Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at, stores_waiting
+from Arm64Threads.Proofs.Memories use Effect as BothEffect, Others, adds-both, leaves-both, updates-both
+from LinuxThreads.Process use Doing, Process, Thread, doing_of, is_among, lent_to_fill, lent_to_read, sleeps_at
 from LinuxThreads.Runs use MayStay
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Pages use isn't-so
-from Rattle.linux_join.specs.Relation use is_known
 from Rattle.linux_thread_calls.specs.Lemmas.Moving use IsBusy
 from Rattle.linux_threads.specs.Beside use IsBorn, IsKept, Leaves, Onward, Place, Turn
-from Arm64Threads.Proofs.Buffers use
-    IsBytes, assigned-all, assigned-other, assigned-own, patched-bytes, patched-none, through-append, through-at,
-    through-bytes, through-skips
-from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-after, ram-bytes
+from Arm64Threads.Proofs.Buffers use IsBytes, assigned-all, assigned-other, assigned-own
+from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-with, layout, memories, pinned_by
 from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, is_calling
 from RattleBehavior.Behavior use HangingCalls
 from RattleFunction.Processor use Processor
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Log, Patch, Store, assigned, patched, seen_by, through
+from RattleThreads.Buffers use Buffered, Log, Patch, Store, assigned, patched
 from RattleThreads.Machine use Host, Process as Middle, Task, absent, executing, ready, sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use Bool, cond, false, false≢true, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub same-or-not : (one other : ThreadId) → (one ≡ other) ⊎ (one ≡ other → ⊥)
@@ -151,33 +148,22 @@ other-face {task = task} {p = p} id threads memory same face =
 
 -- ## What it does to memory
 
-bytes-append : (one other : List Store) → AreBytes one → AreBytes other → AreBytes (one ++ other)
-bytes-append [] _ _ more = more
-bytes-append (it ∷ rest) other (first, others) more = (first, bytes-append rest other others more)
-
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
     {p : Process} (it : Agrees host now p) (id : ThreadId) where
   -- Memory of either after the step, and all that anyone asks of the two.
-  pub record Effect (after fresh : Buffered) : Type 0 where
-    pub stores : (who : ThreadId) → after.buffers who ≡ fresh.buffers who
-    pub are_bytes : (who : ThreadId) → AreBytes (fresh.buffers who)
-    pub bytes : (a : ℕ) → is_known host now a ≡ true → after.ram a ≡ fresh.ram a
-    pub seen : (who : ThreadId) (a : ℕ) → seen_by fresh who a < 256
-    pub image : (who : ThreadId) (a : ℕ) → is_some (host.image.bytes a) ≡ true → seen_by fresh who a ≡ seen_by p.memory who a
-    pub pinned : (who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_pinned (now.tasks who) a ≡ true
-        → seen_by after who a ≡ seen_by now.memory who a
-    pub empties : (who : ThreadId) → (who ≡ id → ⊥) → stores_waiting p who ≡ [] → fresh.buffers who ≡ []
+  abbrev pub Effect : (after fresh : Buffered) → Type 0
+  Effect = BothEffect (layout it) (pinned_by it) (memories it) id (Others id)
 
   pub leaves-memory : Effect now.memory p.memory
-  leaves-memory = record {
-    stores = it.stores;
-    are_bytes = it.are_bytes;
-    bytes = it.bytes;
-    seen = λ who a. (it.holds who).are_bytes a;
-    image = λ _ _ _. refl;
-    pinned = λ _ _ _ _. refl;
-    empties = λ _ _ empty. empty;
-  }
+  leaves-memory =
+      let both = leaves-both (layout it) (pinned_by it) (memories it) id in
+      record {
+        memories = both.memories;
+        image_stays = both.image_stays;
+        pins_stay = λ who a _. both.pins_stay who a tt;
+        rooms_stay = λ who a _. both.rooms_stay who a tt;
+        empties = λ who _. both.empties who tt;
+      }
 
   pub adds-stores : (new : List Store) (after : Buffered)
       → after.ram ≡ now.memory.ram
@@ -185,35 +171,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → AreBytes new
       → ((a : ℕ) → waits_at new a ≡ true → is_some (host.image.bytes a) ≡ true → ⊥)
       → Effect after (with_stores p.memory id new)
-  adds-stores new after same_ram adds are apart =
-      let own = p.memory.buffers id in
-      let ram = p.memory.ram in
-      record {
-        stores = λ who.
-            adds who
-            ∙ ap (λ (stores : List Store). cond (eqb who id) (stores ++ new) (now.memory.buffers who)) (it.stores id)
-            ∙ ap (λ (stores : List Store). cond (eqb who id) (own ++ new) stores) (it.stores who);
-        are_bytes = assigned-all (λ _ stores. AreBytes stores) p.memory.buffers id (own ++ new)
-            (bytes-append own new (it.are_bytes id) are) (λ who _. it.are_bytes who);
-        bytes = λ a known. ap (λ (bytes : ℕ → ℕ). bytes a) same_ram ∙ it.bytes a known;
-        seen = λ who a.
-            assigned-all (λ _ stores. through stores ram a < 256) p.memory.buffers id (own ++ new)
-              (subst (λ (bytes : ℕ → ℕ). bytes a < 256) (sym (through-append own new ram))
-                (through-bytes new (through own ram) a are ((it.holds id).are_bytes a)))
-              (λ who _. (it.holds who).are_bytes a)
-              who;
-        image = λ who a there.
-            assigned-all (λ who stores. through stores ram a ≡ seen_by p.memory who a) p.memory.buffers id (own ++ new)
-              (ap (λ (bytes : ℕ → ℕ). bytes a) (through-append own new ram)
-                ∙ through-skips new (through own ram) a (isn't-so _ λ waits. apart a waits there))
-              (λ _ _. refl)
-              who;
-        pinned = λ who a differs _.
-            ap (λ (stores : List Store). through stores after.ram a)
-                (adds who ∙ assigned-other now.memory.buffers id (now.memory.buffers id ++ new) who differs)
-              ∙ ap (λ (bytes : ℕ → ℕ). through (now.memory.buffers who) bytes a) same_ram;
-        empties = λ who differs empty. assigned-other p.memory.buffers id (own ++ new) who differs ∙ empty;
-      }
+  adds-stores = adds-both (layout it) (pinned_by it) (memories it) id (λ never. never)
 
   -- All see it at once, so nothing that the kernel is using for another thread may change.
   pub updates-memory : (new : Patch)
@@ -222,25 +180,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → ((who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_some (new a) ≡ true → is_pinned (now.tasks who) a ≡ true
           → patched new now.memory.ram a ≡ now.memory.ram a)
       → Effect (record now.memory { ram = patched new now.memory.ram }) (record p.memory { ram = patched new p.memory.ram })
-  updates-memory new are apart keeps = record {
-    stores = it.stores;
-    are_bytes = it.are_bytes;
-    bytes = λ a known. ap (λ old. elim (new a) [ some n ↦ n | none ↦ old ]) (it.bytes a known);
-    seen = λ who a.
-        through-bytes (p.memory.buffers who) (patched new p.memory.ram) a (it.are_bytes who)
-          (patched-bytes new p.memory.ram a are (ram-bytes it a));
-    image = λ who a there.
-        through-at (p.memory.buffers who) (patched new p.memory.ram) p.memory.ram a
-          (patched-none new p.memory.ram a (isn't-so _ λ writes. apart a writes there));
-    pinned = λ who a differs pins.
-        through-at (now.memory.buffers who) (patched new now.memory.ram) now.memory.ram a
-          (by_test (is_some (new a)) refl (λ writes. keeps who a differs writes pins) (patched-none new now.memory.ram a));
-    empties = λ _ _ empty. empty;
-  }
-    where
-      by_test : {P : Type 0} (b : Bool) {c : Bool} → c ≡ b → (c ≡ true → P) → (c ≡ false → P) → P
-      by_test true is yes_so _ = yes_so is
-      by_test false is _ not_so = not_so is
+  updates-memory new are apart =
+      updates-both (layout it) (pinned_by it) (memories it) id new are apart (λ _ _ _ _ never. false≢true never)
 
   -- ## The two after it
 
@@ -268,7 +209,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     used who above same = was_there (subst (λ who. doing_of p who ≡ Doing.absent) same (it.unused who above).0)
 
     still-agrees : Faces (tasks id) left id → is_calling thread.doing ≡ false → Agrees host next left
-    still-agrees own no_call = agrees-after it tasks after stable (assigned p.threads id thread) fresh
+    still-agrees own no_call = agrees-with it tasks stable (assigned p.threads id thread)
         (λ who. elim (same-or-not who id) [
           | inl same ↦ subst (λ who. Faces (tasks who) left who) (sym same) own
           | inr differs ↦
@@ -284,11 +225,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (assigned-all (λ _ (thread : Thread). is_calling thread.doing ≡ true → now.is_set_up ≡ true) p.threads id thread
           (λ calls. absurd (false≢true (sym no_call ∙ calls)))
           (λ who _. it.calls who))
-        effect.stores effect.are_bytes effect.bytes effect.seen effect.image
+        effect.memories effect.image_stays
 
     others-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next left
     others-kept who differs = IsKept.same (assigned-other p.threads id thread who differs) (others who differs)
-        (λ a pins. effect.pinned who a differs pins) (effect.empties who differs) (λ is. is) (λ has. has) tt
+        (λ a pins. effect.pins_stay who a differs pins) (effect.empties who differs) (λ is. is) (λ has. has) tt
 
     pub settled : {first : Middle (processor_of arm64_program abi)} → Faces (tasks id) left id → is_calling thread.doing ≡ false
         → Leaves host first (Agrees host) id now p next left

@@ -54,6 +54,10 @@ mod _ {abi : Abi arm64_program} where
   registers_in (in_kernel registers _ _) = some registers
   registers_in absent = none
 
+  abbrev pub is_in_call : Task (processor_of arm64_program abi) → Bool
+  is_in_call (in_kernel _ _ _) = true
+  is_in_call _ = false
+
   -- Below SP.
   abbrev pub is_below : (frame_room : ℕ) → Registers → ℕ → Bool
   is_below frame_room s = in_range (range (s.sp % 2 ^ 64 - room_size frame_room) (room_size frame_room))
@@ -106,7 +110,9 @@ mod _ {abi : Abi arm64_program} where
       pub unused : (id : ThreadId) → p.count ≤ id
           → (doing_of p id ≡ Doing.absent) × (stores_waiting p id ≡ []) × ((p.threads id).detacher ≡ none)
       pub faces : (id : ThreadId) → Faces now p id
-      pub stores : (id : ThreadId) → Alongside Unit (room_of now p id) (now.memory.buffers id) (stores_waiting p id)
+      -- Only a call writes to the room, and the barrier behind it has all that land before the program goes on.
+      pub stores : (id : ThreadId)
+          → Alongside (is_in_call (now.tasks id) ≡ true) (room_of now p id) (now.memory.buffers id) (stores_waiting p id)
       pub are_bytes : (id : ThreadId) → AreBytes (stores_waiting p id)
 
       -- ## Their rooms
