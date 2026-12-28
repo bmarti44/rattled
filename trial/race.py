@@ -9,12 +9,13 @@ This script works that number out by itself, for each edit anew, and a wrong one
 What is timed starts when the edited file is closed. "Checked" ends when the tool says that the text is right, and "runs"
 when the new executable has ended and has printed the new number. Both sides take turns on one machine.
 
-- Blood: `blood check` and `blood build --dev`, each a process of its own over Blood's store, as its guide says.
+- Blood: `blood check`, `blood build --dev` and `blood run`, each a process of its own over Blood's store, as its documents
+  say, and `blood build --dev` once more with the backend that it has for this processor, which a variable switches on.
 - Rattled: `rattle build --unproved`, once with --watch, which has to notice the edit by itself, once with --incremental,
   which is told by a line, and once as a new process, which keeps nothing.
 
-Both leave their usual checks in the program. The last parts show those, and one function with a contract on both sides.
-A row that can't run says why, and the others go on.
+Both leave their usual checks in the program. With ONCE=1, the last parts show those, and one function with a contract on
+both sides. A row that can't run says why, and the others go on. The status is 3 if a side can't build the program at all.
 """
 
 import collections
@@ -39,7 +40,8 @@ LINES, ROUNDS, EDITS = (int(it) for it in sys.argv[4:7])
 PER_FILE, PER_PACKAGE = (500, 20_000) if LINES > 2000 else (250, 500)  # a rehearsal also needs several of each
 READERS = 100  # how many functions read the constant
 PLACES = 5
-PAUSES = int(os.environ.get("PAUSES", "0"))
+ONCE = os.environ.get("ONCE") == "1"
+REBUILDS = 5 if LINES <= 100_000 else 3  # from nothing
 LIMIT = int(os.environ.get("LIMIT", "300"))  # seconds for one command
 SAID = Path("/dev/shm/race")
 ENVIRONMENT = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "BLOOD_OFFLINE": "1"}
@@ -91,6 +93,7 @@ pub fn work$k(n: u64) -> u64 {
 }
 """
 ENUM = """\
+#[derive(Clone, Copy)]
 pub enum E$k {
     Round(u64),
     Flat { w: u64, h: u64 },
@@ -414,9 +417,23 @@ class Blood:
     def build(self):
         return run([BLOOD, "build", "--dev", "app.main", "-o", self.executable], self.copy.folder)
 
+    def runs(self, how="build"):
+        """Builds the program and has it print the right number. Gives the time at which it had, and what the build took."""
+        if how == "run":
+            ended = run([BLOOD, "run", "app.main"], self.copy.folder)
+            if ended.said.split()[-1:] != [str(self.copy.number)]:
+                raise Problem(f"blood run printed {shown(ended.said + ended.errors)} and not {self.copy.number}")
+            return time.perf_counter(), ended
+        # With STRICT it fails where it would otherwise take LLVM without a word.
+        own = how == "its own backend"
+        executable = self.executable.with_name("blood-app-own") if own else self.executable
+        more = {"BLOOD_DEV_BACKEND": "x64", "BLOOD_DEV_STRICT": "1"} if own else None
+        ended = run([BLOOD, "build", "--dev", "app.main", "-o", executable], self.copy.folder, more=more)
+        return has_to_print(executable, self.copy.number), ended
+
     @staticmethod
     def helpers():
-        """Its processes that outlive a command, for up to 30 seconds."""
+        """Its processes that outlive a command. Their time would be missing here."""
         found = {}
         for it in Path("/proc").glob("[0-9]*"):
             try:
@@ -521,7 +538,8 @@ def attempt(what, function, *arguments):
 
 
 BODY, CONSTANT, NOTHING = "one line of a function's body", "a constant that other functions read", "nothing edited"
-MISTAKE, SCRATCH, PAUSE = "a mistake in one line, until it's reported", "from nothing", "one line of a body, 35 s after the last"
+MISTAKE, SCRATCH = "a mistake in one line, until it's reported", "from nothing"
+WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": "Blood, its own backend, runs"}
 
 
 def places(program, turns):
@@ -531,24 +549,34 @@ def places(program, turns):
 def blood_block(blood, turns):
     copy = blood.copy
     for row, chosen in ((BODY, places(copy.program, turns)), (CONSTANT, ["rate"] * turns)):
+        blood.check()
         for place in chosen:
             began = copy.edit(place)
             ended = blood.check()
             note(row, "Blood, checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for place in chosen:
+        for place in chosen if row == BODY else []:
             began = copy.edit(place)
             ended = blood.check(copy.offsets[place][0].relative_to(copy.folder))
             note(row, "Blood, that file checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for place in chosen:
-            began = copy.edit(place)
-            ended = blood.build()
-            note(row, "Blood, runs", has_to_print(blood.executable, copy.number) - began, ended.processor, ended.mib)
+        for how, column in list(WAYS.items()):
+            try:
+                blood.runs(how)  # so that the first sample has only its own edit to build
+                for place in chosen:
+                    began = copy.edit(place)
+                    done, ended = blood.runs(how)
+                    note(row, column, done - began, ended.processor, ended.mib)
+            except Problem as problem:
+                if how == "build":
+                    raise
+                del WAYS[how]
+                reasons[column] = str(problem)
+                print(f"!! {column}: {problem}", flush=True)
     for _ in range(turns):
         ended = blood.check()
         note(NOTHING, "Blood, checked", ended.seconds, ended.processor, ended.mib)
         began = time.perf_counter()
-        ended = blood.build()
-        note(NOTHING, "Blood, runs", has_to_print(blood.executable, copy.number) - began, ended.processor, ended.mib)
+        done, ended = blood.runs()
+        note(NOTHING, "Blood, runs", done - began, ended.processor, ended.mib)
     for place in places(copy.program, turns):
         path, line = copy.where(place)
         right = copy.current(place)
@@ -561,6 +589,8 @@ def blood_block(blood, turns):
             raise Problem(f"the mistake in {path.name}:{line} wasn't reported: status {ended.status}\n{shown(said)}")
         note(MISTAKE, "Blood, checked", took, ended.processor, ended.mib)
         blood.check()
+    if blood.helpers():
+        print("its processes that are left:", blood.helpers(), flush=True)
 
 
 def session_block(rattled, option, turns):
@@ -616,28 +646,13 @@ def from_nothing(blood, rattled):
     note(SCRATCH, "Blood, checked", ended.seconds, ended.processor, ended.mib)
     blood.forget()
     began = time.perf_counter()
-    ended = blood.build()
-    note(SCRATCH, "Blood, runs", has_to_print(blood.executable, blood.copy.number) - began, ended.processor, ended.mib)
+    done, ended = blood.runs()
+    note(SCRATCH, "Blood, runs", done - began, ended.processor, ended.mib)
     rattled.executable.unlink(missing_ok=True)
     began = time.perf_counter()
     ended = rattled.build()
     note(SCRATCH, "Rattled, new process, checked", time.perf_counter() - began, ended.processor, ended.mib)
     note(SCRATCH, "Rattled, new process, runs", has_to_print(rattled.executable, rattled.copy.number) - began)
-
-
-def after_a_pause(blood, rattled):
-    session = Session(rattled, "--watch")
-    try:
-        for place in places(blood.copy.program, PAUSES):
-            time.sleep(35)
-            began = blood.copy.edit(place)
-            blood.build()
-            note(PAUSE, "Blood, runs", has_to_print(blood.executable, blood.copy.number) - began)
-            began = rattled.copy.edit(place)
-            session.answer("ok")
-            note(PAUSE, "Rattled, watching, runs", has_to_print(rattled.executable, rattled.copy.number) - began)
-    finally:
-        session.end()
 
 
 # ------------------------------------------------------------------------------ what the programs check while they run
@@ -734,16 +749,15 @@ def contract(turns):
         return time.perf_counter()
 
     def blood_built():
-        run([BLOOD, "build", "--dev", "guide.main", "-o", executable], theirs)
-        return run([executable], check=False)
+        return run([BLOOD, "build", "--dev", "guide.main", "-o", executable], theirs)
 
-    def right(ended):
+    def right(built, ended):
         if ended.said.split() != ["4", "150"]:
             raise Problem(f"printed {shown(ended.said + ended.errors)}")
-        return time.perf_counter()
+        return built
 
     put(RIGHT)
-    if not attempt("Blood, the contract", lambda: right(blood_built())) or not attempt("Rattled, the contract", run, [only, "--only", "midpoint", ours]):
+    if not attempt("Blood, the contract", lambda: right(blood_built(), run([executable]))) or not attempt("Rattled, the contract", run, [only, "--only", "midpoint", ours]):
         return
     # Each of these is a new text with the same answers, since (high - low) / 2 is at most 127.
     bodies = [f"{RIGHT} % {200 + it}" for it in range(turns)]
@@ -759,23 +773,16 @@ def contract(turns):
         attempt("Blood, checked", timed, "Blood, checked", lambda: run([BLOOD, "check"], theirs))
         put(RIGHT)
         blood_built()
-
-        def runs():
-            ended = blood_built()
-            right(ended)
-            return ended
-
-        attempt("Blood, runs", timed, "Blood, runs", runs)
+        attempt("Blood, runs", timed, "Blood, runs", lambda: right(blood_built(), run([executable])))
         attempt("Rattled, that function is proved", timed, "Rattled, that function proved", lambda: run([only, "--only", "midpoint", ours]))
 
         def proved():
             ended = run([whole, ours])
-            right(ended)
-            return ended
+            return right(ended, ended)
 
         attempt("Rattled, all is proved and runs", timed, "Rattled, all proved, runs", proved)
     put(WRONG)
-    for what, function in (("Blood", blood_built), ("Rattled", lambda: run([only, "--only", "midpoint", ours], check=False))):
+    for what, function in (("Blood", lambda: (blood_built(), run([executable], check=False))[1]), ("Rattled", lambda: run([only, "--only", "midpoint", ours], check=False))):
         ended = attempt(f"{what}, a wrong body", function)
         if ended:
             print(f"{what}, `{WRONG}` under the same contract: status {ended.status}\n{shown(ended.said + ended.errors, 900)}")
@@ -836,12 +843,15 @@ def main():
     ready = attempt("Blood, the first check after its installation", blood.check)
     if ready:
         print(f"Blood's first check after its installation: {ready.seconds:.2f} s, {shown(ready.said + ready.errors, 400)!r}")
-        ready = attempt("Blood, its first build", lambda: (blood.build(), has_to_print(blood.executable, blood.copy.number)))
+        ready = attempt("Blood, its first build", blood.runs)
         lint = run([BLOOD, "lint"], blood.copy.folder, check=False)
         print(f"blood lint: status {lint.status}\n{shown(lint.said + lint.errors, 2500)}")
         print("its processes that are left:", blood.helpers())
-        profile = run([BLOOD, "--self-profile", "check"], blood.copy.folder, check=False)
-        print(f"blood --self-profile check, nothing edited:\n{shown(profile.said + profile.errors, 3000)}")
+        place = blood.copy.program.places[0]["k"]
+        for words in (["check"], ["build", "--dev", "app.main", "-o", blood.executable]) if ready else ():
+            blood.copy.edit(place)
+            profile = run([BLOOD, "--self-profile", *words], blood.copy.folder, check=False)
+            print(f"blood --self-profile {words[0]}, one line edited:\n{shown(profile.said + profile.errors, 3000)}")
         for it in sorted((Path(ENVIRONMENT["HOME"]) / ".cache/blood").glob("*/*")):
             size = sum(file.stat().st_size for file in it.rglob("*") if file.is_file() and not file.is_symlink())
             print(f"  its cache: {it.parent.name}/{it.name} {size / 2**20:.1f} MiB")
@@ -851,7 +861,7 @@ def main():
     sys.stdout.flush()
 
     if ready and ours:
-        for _ in range(3):
+        for _ in range(REBUILDS):
             attempt(SCRATCH, from_nothing, blood, rattled)
     blocks = []
     if ready:
@@ -864,11 +874,11 @@ def main():
         for number in range(len(blocks)):
             name, block, side = blocks[(turn + number) % len(blocks)]
             attempt(f"{name}, round {turn + 1}", block, side, EDITS)
-    if ready and ours and PAUSES:
-        attempt(PAUSE, after_a_pause, blood, rattled)
-    attempt("the contract", contract, EDITS)
-    attempt("the checks", checks, blood, rattled)
+    if ONCE:
+        attempt("the contract", contract, ROUNDS * EDITS)
+        attempt("the checks", checks, blood, rattled)
     report()
+    sys.exit(0 if ready and ours else 3)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 # builds no compiler: it installs the latest release of each.
 #
 # Blood's compiler is outside code. So this job has no secrets, a token that can only read, and a checkout without that
-# token. Blood is held to two hashes, and runs as a user of its own, who has no network, no way to sudo, an empty
-# environment and no right to look into the runner's home. Nothing that this user can write is run or uploaded afterwards.
+# token. Blood is held to two hashes, and both sides run as a user of their own, who has no network, no way to sudo, an
+# empty environment and no right to look into the runner's home. Nothing that this user can write is run or uploaded
+# afterwards.
 
 name: Diff
 
@@ -11,8 +12,8 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Lines, rounds, and edits of each kind in a round
-        default: "1000 3 5"
+        description: Rounds, edits of each kind in a round, and the sizes in lines. One with a plus is halved until it fits.
+        default: "3 5 1000"
 
 permissions:
   contents: read
@@ -78,10 +79,15 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
         run: |
-          cd /opt/race
+          # As in projects.yml: a service of its own user, who can write only to its home. The limit on memory leaves enough
+          # for GitHub's agent, and ends only the process that reaches it. Nothing swaps, since that would be another race.
           racer() {
-            sudo unshare --net -- setpriv --reuid racer --regid racer --clear-groups --no-new-privs -- \
-              env -i HOME=/home/racer PATH=/usr/bin:/bin LANG=C.UTF-8 PAUSES=2 "$@"
+            sudo systemd-run --quiet --wait --pipe --collect --unit=racer --uid=racer --working-directory=/opt/race \
+              --property=MemoryMax=14G --property=MemorySwapMax=0 --property=OOMPolicy=continue \
+              --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectProc=invisible \
+              --property=ProtectSystem=strict --property=ReadWritePaths=/home/racer --property=PrivateTmp=yes \
+              --property=TemporaryFileSystem=/dev/shm:mode=1777 --property=ReadOnlyPaths=/run --property=KillSignal=SIGKILL \
+              /usr/bin/env -i HOME=/home/racer PATH=/usr/bin:/bin LANG=C.UTF-8 "$@"
           }
           # What the two programs say can't be a command for GitHub.
           echo "::stop-commands::$(uuidgen)"
@@ -89,8 +95,25 @@ jobs:
             if sudo -n true 2> /dev/null; then echo "it has sudo"; exit 1; fi
             if ls /home/runner 2> /dev/null; then echo "it can look into the home of the runner"; exit 1; fi
             if curl -s --max-time 5 https://github.com > /dev/null; then echo "it has a network"; exit 1; fi
-            echo "no sudo, no way into the home of the runner, no network"'
+            if touch /opt/race/it 2> /dev/null; then echo "it can write beside its home"; exit 1; fi
+            echo "no sudo, no way into the home of the runner, no network, and only its own home to write to"'
           racer sh blood/install.sh --version "$BLOOD_VERSION" \
             --archive "/opt/race/blood/blood-$BLOOD_VERSION-linux-x86_64.tar.gz" --checksums /opt/race/blood/SHA256SUMS.txt
+
           read -ra target <<< "$TARGET"
-          racer python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood /home/racer/race "${target[@]}"
+          once=1 failed=
+          for lines in "${target[@]:2}"; do
+            while true; do
+              echo "==================== $lines lines"
+              status=0
+              racer ONCE=$once LIMIT=1200 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
+                /home/racer/race "${lines%+}" "${target[@]:0:2}" || status=$?
+              once=0
+              # A size with a plus is the largest. It's halved until both sides can build it.
+              [[ $status = 3 && $lines = *+ && ${lines%+} -gt 200000 ]] || break
+              lines=$((${lines%+} / 2))+
+            done
+            [ $status = 0 ] || failed=1
+          done
+          sudo dmesg | grep -i 'out of memory' || true
+          exit ${failed:-0}
