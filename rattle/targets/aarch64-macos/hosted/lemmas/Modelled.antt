@@ -7,13 +7,15 @@ from Arm64.Execute use Bytes, load, stored, wrap
 from Arm64.State use Registers
 from MacosProcess.Calls use Reading, argument, nothing_read, on_stack, reading_of, typed
 from MacosProcess.Process use call_in, keeps_rules
+from MacosProcess.Proofs.Listed use only-rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_operands.specs.Lemmas.Giving use by_bool
+from Rattle.arm64_operands.specs.Lemmas.Lists use length-each
 from Rattle.arm64_operands.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
 from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
-from Rattle.macos_hosted.specs.Lemmas.Asked use IsModels, IsPlain
+from Rattle.macos_hosted.specs.Lemmas.Asked use IsModels, IsPlain, asks_by_rows, rows_alone
 from Rattle.macos_hosted.specs.Lemmas.Memory use load-outside, load-stored8
 from Rattle.macos_hosted.specs.Services use
     called_bytes, called_registers, saved_by_row, transfer_with, value
@@ -50,7 +52,7 @@ mod _ (s : Registers) (bytes : Bytes) (deep : 96 ≤ s.sp % 2 ^ 64) where
   abbrev floor : ℕ
   floor = (called_registers s).sp
 
-  same_outside : (form address : ℕ) → (address < (called_registers s).sp) ⊎ ((called_registers s).sp + 96 ≤ address)
+  pub same_outside : (form address : ℕ) → (address < (called_registers s).sp) ⊎ ((called_registers s).sp + 96 ≤ address)
       → called_bytes form s bytes address ≡ bytes address
   same_outside form address outside =
       let old0 : Bytes = stored 8 floor (value s 16) bytes in
@@ -275,17 +277,28 @@ mod _ (s : Registers) (bytes : Bytes) (deep : 96 ≤ s.sp % 2 ^ 64) where
         by_test true is = (refl, some-injective _ _ is)
         by_test false never = absurd (none-ne-some it never)
 
+        abbrev bytes_of : Range → List ℕ
+        bytes_of part = bytes_in bytes part.start part.size
+
+        all_shown : length shown.sent - length (map bytes_of shown.sent) ≡ 0
+        all_shown = omega (length-each bytes_of shown.sent)
+
+        abbrev own_ranges : (fixed : Option ℕ) → List Range
+        own_ranges fixed =
+            drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ])
+              (elim fixed [
+                | some count ↦ [ range (wrap (called_registers s).sp) (8 * (length r.kinds - count)) ]
+                | none ↦ []
+              ] ++ shown.sent)
+
         same_transfer : (fixed : Option ℕ)
             → record (as_transfer r.name shown) {
-                sent = drop (elim fixed [ some _ ↦ 1 | none ↦ 0 ])
-                  (elim fixed [
-                    | some count ↦ [ range (wrap (called_registers s).sp) (8 * (length r.kinds - count)) ]
-                    | none ↦ []
-                  ] ++ shown.sent);
+                sent = own_ranges fixed;
+                unshown = length (own_ranges fixed) - length (map bytes_of shown.sent);
               }
               ≡ as_transfer r.name shown
-        same_transfer (some _) = refl
-        same_transfer none = refl
+        same_transfer (some _) = λ i. record (as_transfer r.name shown) { unshown = all_shown i }
+        same_transfer none = λ i. record (as_transfer r.name shown) { unshown = all_shown i }
 
     one_row : (r : Row) → passes_by form r ≡ true
         → (later : Option Transfer) (others : Option (Row × Reading)) (it : Transfer)
@@ -351,4 +364,8 @@ picked (_ ∷ rest) test (suc n) r found every = picked rest test n r found ((an
 
 pub models : (n : ℕ) (asked : Row) → get_elem? rows n ≡ some asked → IsModels asked
 models n asked listed s bytes it deep found plain =
-    is_modelled s bytes deep asked.symbol (form_of asked) rows (picked rows passes_for n asked listed rows-pass) it found plain
+    let no_list = rows_alone n asked listed in
+    let (r, read, is_found, same) =
+      is_modelled s bytes deep asked.symbol (form_of asked) rows (picked rows passes_for n asked listed rows-pass) it
+        (sym (asks_by_rows no_list (form_of asked) s bytes) ∙ found) plain in
+    (r, read, only-rows no_list (called_registers s) (called_bytes (form_of asked) s bytes) ∙ is_found, same)
