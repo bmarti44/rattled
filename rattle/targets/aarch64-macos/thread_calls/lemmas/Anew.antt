@@ -53,7 +53,7 @@ abbrev is_row : (low : ℕ) → List (ℕ × ℕ) → Bool
 is_row low [] = true
 is_row low ((offset, _) ∷ slots) = eqb offset low && is_row (low + 8) slots
 
-below-or : (a end : ℕ) → (a < end) ⊎ (end ≤ a)
+pub below-or : (a end : ℕ) → (a < end) ⊎ (end ≤ a)
 below-or a end = go (ltb a end) refl
   where
     go : (is : Bool) → ltb a end ≡ is → (a < end) ⊎ (end ≤ a)

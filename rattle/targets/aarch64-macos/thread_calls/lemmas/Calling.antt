@@ -180,7 +180,7 @@ abbrev pub is_running : Doing → Bool
 is_running Doing.running = true
 is_running _ = false
 
-asleep-isn't : (doing : Doing) → sleeps doing ≡ true → is_running doing ≡ false
+pub asleep-isn't : (doing : Doing) → sleeps doing ≡ true → is_running doing ≡ false
 asleep-isn't Doing.running never = absurd (false≢true never)
 asleep-isn't (Doing.loading _) _ = refl
 asleep-isn't (Doing.serving _) _ = refl
