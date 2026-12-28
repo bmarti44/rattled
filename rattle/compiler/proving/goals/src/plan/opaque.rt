@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! Which opaque types each goal mentions.
 //!
@@ -11,6 +12,7 @@ use antt::Term;
 use base::{ItemId, Name};
 use statements::opaque_types_under;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use types::{Item, Level};
 
 /// A future's type.
@@ -27,6 +29,12 @@ impl Opaque {
             item: ty.get().clone(),
             levels: Vec::new(),
         }
+    }
+
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Opaque { item, levels } = self;
+        hasher.write(&encoding::to_payload(item));
+        levels.hash(hasher);
     }
 
     pub fn at(mut self, levels: Vec<Level>) -> Self {
@@ -60,6 +68,17 @@ impl Opaque {
 pub struct OwnOpaque {
     ty: Opaque,
     below: Vec<Opaque>,
+}
+
+impl OwnOpaque {
+    pub(super) fn add_to(&self, hasher: &mut DefaultHasher) {
+        let OwnOpaque { ty, below } = self;
+        ty.add_to(hasher);
+        hasher.write_usize(below.len());
+        for it in below {
+            it.add_to(hasher);
+        }
+    }
 }
 
 impl<'a> Plan<'a> {
