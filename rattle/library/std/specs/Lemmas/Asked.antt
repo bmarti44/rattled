@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- That a write hands over the start of the bytes, and how much. Each system has a file of its own here.
+-- That a write hands over the start of the bytes, how much, and all of them if they are few. Each system has its own file.
 
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.std.specs.System.OwnNumbers use asked, asked_bytes
@@ -16,3 +16,7 @@ pub asked_start : (count : ℕ) (bytes : List ℕ)
     → count ≤ length (asked_bytes bytes)
     → take count (asked_bytes bytes) ≡ take count bytes
 asked_start _ _ _ = refl
+
+-- Every system takes so many at once.
+pub asked_whole : (bytes : List ℕ) → length bytes ≤ 0x7fff_ffff → asked_bytes bytes ≡ bytes
+asked_whole _ _ = refl
