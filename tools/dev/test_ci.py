@@ -412,7 +412,8 @@ esac
                 (checkout / "rattle/a.rt").write_text("fn main() {}")
                 for command in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
                     subprocess.run([*git, *command], cwd=checkout, check=True)
-                with warnings.catch_warnings(action="ignore"), zipfile.ZipFile(zipped, "w") as file:
+                with warnings.catch_warnings(), zipfile.ZipFile(zipped, "w") as file:
+                    warnings.simplefilter("ignore")
                     for name, text in members.items() if isinstance(members, dict) else members:
                         file.writestr(name, text)
                 run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
