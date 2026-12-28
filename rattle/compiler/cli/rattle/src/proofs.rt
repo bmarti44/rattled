@@ -350,17 +350,12 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 }
 
-/// Names the functions whose proofs the check made, those for which the generator would get the same as before,
-/// and those that are only on other lines.
+/// Names the functions whose proofs the check made, and those that are only on other lines.
 #[never_panics]
 #[unconfined]
 fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
     let mut said = String::new();
-    for (what, names) in [
-        ("made", records.made()),
-        ("unchanged", records.unchanged()),
-        ("moved", records.moved()),
-    ] {
+    for (what, names) in [("made", records.made()), ("moved", records.moved())] {
         said.push_str(what);
         said.push(':');
         for name in names {
@@ -382,6 +377,7 @@ fn check_once(
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    records.begin_check();
     let (prover, known) = start(arguments)?;
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
     let batches = session.check(pool).map_err(
@@ -842,6 +838,9 @@ fn start(arguments: &Arguments<'_>) -> Result<(Prover, KnownLogic), String>
     panics_only_if { AnttMayPanic }
 {
     base::start_claims();
+    if arguments.is_incremental {
+        base::start_notes();
+    }
     if arguments.contracts.len() < arguments.interfaces.len() {
         return Err(String::from("error: this step needs `--contracts` for each `--interface`"));
     }
