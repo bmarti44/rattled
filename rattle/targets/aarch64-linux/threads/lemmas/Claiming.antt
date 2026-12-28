@@ -32,7 +32,7 @@ from RattleIntegers.Integer use negsuc, ℤ
 from RattleLanguage.Bytes use Range, in_range, is_inside, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned
-from RattleThreads.Kernel use changes_pages, claims_stack, discards
+from RattleThreads.Kernel use changes_pages, claims_stack, discards, prepares_process
 from RattleThreads.Machine use
     Host, KernelStep, Process as Middle, ProcessStep, answered, entered, in_kernel, stack_above, with_bytes, working
 from RattleThreads.Runs use IsSound, ProcessSteps, is_leaving, is_pinned, service_of
@@ -154,7 +154,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       (read : own.kernel_read ≡ []) where
     -- Only the first thread claims, since it never ends and all others are absent.
     is-main : 0 ≡ id
-    is-main = elim ((now-sound id).claims_alone probe 0 (ap service_of at)) [
+    is-main = elim ((now-sound id).starts_alone 0 (ap (λ task. prepares_process (service_of task)) at)) [
       | inl is ↦ is
       | inr away ↦ absurd (false≢true (sym ((now-sound 0).main_stays refl) ∙ ap is_leaving away))
     ]
@@ -188,7 +188,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- Nothing is pinned for a thread that isn't there.
     none-pinned : (other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → is_pinned (now.tasks other) a ≡ true → ⊥
-    none-pinned other a is_other uses = elim ((now-sound id).claims_alone probe other (ap service_of at)) [
+    none-pinned other a is_other uses = elim ((now-sound id).starts_alone other (ap (λ task. prepares_process (service_of task)) at)) [
       | inl is ↦ is_other is
       | inr away ↦ false≢true (sym (ap (λ task. is_pinned task a) away) ∙ uses)
     ]

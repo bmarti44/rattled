@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no running thread asks for what only the start asks for.
 
 -- What the kernel's services have in common.
 
@@ -19,7 +20,8 @@ from RattleMachine.Thread use Caller, Computation, Thread
 from RattleMachine.World use World
 from RattleMemory.Memory use Memory, ThreadId
 from RattleThreads.Build use setting_of, source_in
-from RattleThreads.Kernel use Service, claims_stack, ends_thread, maps, remaps
+from RattleThreads.Kernel use
+    Service, claims_stack, ends_thread, maps, prepares_process, reads_size, remaps, sets_up
 from RattleThreads.Machine use
     Phase, Process, Task, answered, charged, entered, in_kernel, pages_from, with_task
 from RattleThreads.Proofs.Foresight use Retags, Tags, adds_tag, drops_tag, keeps_tags
@@ -86,11 +88,13 @@ no_new_calls old new has_none =
 pub gives_no_pages : (service : Service) (result : ℤ)
     → is_plain_answer service result ≡ true
     → ((address : ℕ) → ¬ (pages_from service result address ≡ true))
-      × ((probe : ℕ) → ¬ (service ≡ claims_stack probe))
+      × ¬ (prepares_process service ≡ true)
 gives_no_pages (maps _) (pos _) never = absurd (false≢true never)
 gives_no_pages (remaps _ _) (pos _) never = absurd (false≢true never)
 gives_no_pages (claims_stack _) _ never = absurd (false≢true never)
-gives_no_pages _ _ _ = (λ _. false≢true, λ _ never. cc only never)
+gives_no_pages (sets_up _) _ never = absurd (false≢true never)
+gives_no_pages (reads_size _ _) _ never = absurd (false≢true never)
+gives_no_pages _ _ _ = (λ _. false≢true, false≢true)
 
 pub plainly_answered :
     {processor : Processor} (given : Premises processor) (id : ThreadId)
@@ -109,7 +113,7 @@ plainly_answered _ _ service result is_plain it = record {
   goes_on = it.goes_on result refl;
   lets_go = inl refl;
   has_got = λ address never. absurd ((gives_no_pages service result is_plain).0 address never);
-  is_no_claim = (gives_no_pages service result is_plain).1;
+  is_past_start = (gives_no_pages service result is_plain).1;
 }
 
 abbrev pub IsAnswered : Service → Type 0
@@ -313,7 +317,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
             new_spare
             (λ memory next. (block_is is_real memory block ≡ true) × (next ≡ thread))
         → (pages_from service (pos part.start) ≡ in_range (pages_for part))
-          × ((probe : ℕ) → ¬ (service ≡ claims_stack probe))
+          × ¬ (prepares_process service ≡ true)
         → Answers after service (pos part.start)
     answers_with_mapping after service new_spare block part {thread} {world} is_at does same owed
           same_trace same_sleepers counted (picture, released, is_there, held, kept) continues
@@ -347,6 +351,6 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {now 
             lets_go = inr (refl, picture.agree);
             has_got = λ address inside.
                 as_mapping block part kept.1 ((λ i. sym gives.0 i address) ∙ inside);
-            is_no_claim = gives.1;
+            is_past_start = gives.1;
           }))
           (inl refl)
