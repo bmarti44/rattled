@@ -1,0 +1,57 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: the lasting list of programs without a verdict, against the answers.
+name: Trial verdicts-linux
+on:
+  push:
+    branches: [trial/verdicts-linux]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  ask:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux]
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build the compiler for the target
+        working-directory: rattle
+        run: |
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=${{ matrix.target }})
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          build/rattle --version
+      - name: Ask for all, and compare with the list
+        working-directory: rattle
+        run: |
+          date -u +%H:%M
+          targets/verdicts.py ../answers.tsv 2>&1 | tee ../said.txt | grep -v '^INFO\|^WARNING\|^  \|^Target ' | cut -c 1-500 | tail -n 200
+      - if: ${{ !cancelled() }}
+        run: date -u +%H:%M; df -h . | tail -1; wc -l answers.tsv said.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: answers-${{ matrix.target }}
+          path: |
+            answers.tsv
+            said.txt
