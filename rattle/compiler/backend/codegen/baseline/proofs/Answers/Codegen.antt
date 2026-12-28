@@ -7,7 +7,7 @@ mod Codegen {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.assembler.specs.Assembler use Is
 from Rattle.assembler.specs.Lemmas.Appends use appending
-from Rattle.assembler.specs.TheConstants use ORDERS_LOADS
+from Rattle.assembler.specs.TheConstants use ACQUIRES_LOADS
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 from Rattle.mir.specs.Items use written_function_of
 use Rattle.x64_backend.crate.needs {𝓁} as goal
@@ -34,7 +34,7 @@ codegen-impl-Codegen-a-expect_kept-returns known = λ plan agrees.
 
 -- Whichever load the build takes for a word of the frame, the code has it.
 loads-home : (orders : Bool) (to : Register) (from : Address) {load : Instruction} {old new : Codegen}
-    → ORDERS_LOADS ≡ orders
+    → ACQUIRES_LOADS ≡ orders
     → load ≡ cond orders (LoadAcquire to Bits64 from) (Mov to (Mem from))
     → Adds old new (Is load)
     → Adds old new (LoadHome to from)

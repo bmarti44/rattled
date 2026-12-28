@@ -87,6 +87,10 @@ pub encode-ordered_load-returns : goal.encode-ordered_load-returns-goal
 unfolding code_bytes
 encode-ordered_load-returns known = grind (usual, encoding, code_bytes-append)
 
+pub encode-tested_load-returns : goal.encode-tested_load-returns-goal
+unfolding code_bytes
+encode-tested_load-returns known = grind (usual, encoding, code_bytes-append)
+
 pub encode-acquiring-returns : goal.encode-acquiring-returns-goal
 unfolding code_bytes
 encode-acquiring-returns known = grind (usual, encoding, code_bytes-append)

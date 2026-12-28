@@ -19,7 +19,7 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, of-reads, reads_at
 from Rattle.arm64_theory.specs.Lemmas.Retire use
     action_of, allows-of, may-retire, read-of, read_patch, write_patch, written-of
-from Rattle.arm64_theory.specs.Lemmas.Steps use at_itself, no_barrier, past_none
+from Rattle.arm64_theory.specs.Lemmas.Steps use at_itself, no_barrier, no_ldapur, past_none
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -90,7 +90,7 @@ writes-allowed (atomic _) (some (Access.reads _ _)) _ _ never = absurd (false≢
 
 -- Without ordered loads, no instruction needs more than Linux promises of the processor.
 no-more : (i : Instr) → is_in_build i ≡ true → ORDERS_LOADS ≡ false → needs_more i ≡ false
-no-more (Instr.ldapur _ _ _ _) ordered unordered = absurd (false≢true (sym unordered ∙ ordered))
+no-more (Instr.ldapur _ _ _ _) ordered unordered = absurd (false≢true (sym (no_ldapur unordered) ∙ ordered))
 no-more _ _ _ = refl
 
 mod _ {abi : Abi arm64_program} where

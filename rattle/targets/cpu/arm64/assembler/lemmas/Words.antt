@@ -6,8 +6,9 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Encoding use
-    ORDERS_LOADS, access_words, acquiring_words, address_words, after_loads, alu_words, barrier, code_bytes, is_even_base, is_near_base,
-    load_words, low_bits, ordered_load_words, is_near_wide, memory_word, place_word, wide_access,
+    ACQUIRES_LOADS, ORDERS_LOADS, access_words, acquiring_words, address_words, after_loads, alu_words, barrier,
+    code_bytes, is_even_base, is_near_base, load_words, low_bits, offset_word, ordered_load_words, tested_load_words,
+    is_near_wide, memory_word, place_word, wide_access,
     wide_place, wide_word, after_all, atomic_word, double_bit, jump_word, last_bit, pop_words, float_words,
     xmm_number, encode, number, relative_opcode, relative_words, source_words,
     three_registers, words_of
@@ -41,8 +42,15 @@ few_access opcode w t a = by_near (is_near_base a)
 
 few_ordered : (w : Width) (t n offset : ℕ)
     → (0 < length (ordered_load_words w t n offset)) × (length (ordered_load_words w t n offset) ≤ 6)
-few_ordered Bits8 _ _ _ = (omega, omega)
-few_ordered _ _ _ _ = (omega, omega)
+few_ordered w t n offset = by_kind ACQUIRES_LOADS w
+  where
+    by_kind : (acquires : Bool) (w : Width)
+        → let words =
+            cond acquires (tested_load_words w t n offset) [ offset_word 0x38400000 w t n offset, after_loads ] in
+          (0 < length words) × (length words ≤ 6)
+    by_kind true Bits8 = (omega, omega)
+    by_kind true _ = (omega, omega)
+    by_kind false _ = (omega, omega)
 
 pub few_load : (orders : Bool) (w : Width) (t : ℕ) (a : Address)
     → (0 < length (load_words orders w t a)) × (length (load_words orders w t a) ≤ 11)
@@ -57,8 +65,8 @@ few_load true w t a = by_even (is_even_base w a)
     by_even true = omega only (few_ordered w t (number a.base) (low_bits a.offset % 2 ^ 9))
     by_even false = omega only (few_ordered w t 16 0, length-append (address_words a) (ordered_load_words w t 16 0))
 
-few_acquiring : (orders is_near : Bool) (w : Width) (t : ℕ) (a : Address)
-    → let words = acquiring_words orders is_near w t a in (0 < length words) × (length words ≤ 15)
+few_acquiring : (acquires is_near : Bool) (w : Width) (t : ℕ) (a : Address)
+    → let words = acquiring_words acquires is_near w t a in (0 < length words) × (length words ≤ 15)
 few_acquiring true true _ _ _ = (omega, omega)
 few_acquiring true false _ _ _ = (omega, omega)
 few_acquiring false _ _ _ _ = (omega, omega)
@@ -113,7 +121,9 @@ few_exchange false _ _ _ = (omega, omega)
 few_return : (orders : Bool)
     → let words = pop_words orders ++ [ jump_word ] in
       (0 < length words) × (length words ≤ 15)
-few_return true = (omega, omega)
+few_return true =
+    omega only (few_ordered Bits64 16 4 0, length-append (pop_words true) [ jump_word ],
+      length-append (ordered_load_words Bits64 16 4 0) [ 0xD2800111, 0x8B110084 ])
 few_return false = (omega, omega)
 
 few_call : (orders : Bool)
@@ -127,7 +137,7 @@ few_words (Mov _ (Reg _)) = (omega, omega)
 few_words (Mov r (Mem a)) = omega only (few_load ORDERS_LOADS Bits64 (number r) a)
 few_words (Load r w a) = omega only (few_load ORDERS_LOADS w (number r) a)
 few_words (Store w a r) = omega only (few_access 0x38000000 w (number r) a)
-few_words (LoadAcquire r w a) = few_acquiring ORDERS_LOADS (is_near_base a) w (number r) a
+few_words (LoadAcquire r w a) = few_acquiring ACQUIRES_LOADS (is_near_base a) w (number r) a
 few_words (StoreRelease _ _ _) = (omega, omega)
 few_words (LoadWide a) = omega only (few_wide 0x3CC00000 ORDERS_LOADS 16 17 a)
 few_words (StoreWide a) = omega only (few_wide 0x3C800000 false 16 17 a)

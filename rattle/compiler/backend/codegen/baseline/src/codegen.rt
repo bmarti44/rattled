@@ -36,7 +36,7 @@ use assembler::Instruction::*;
 use assembler::Register::*;
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{
-    Address, AluOp, Assembler, Condition, Instruction, Label, ORDERS_LOADS, Register, RelativeOp, Source,
+    ACQUIRES_LOADS, Address, AluOp, Assembler, Condition, Instruction, Label, Register, RelativeOp, Source,
     Unbound, Width,
 };
 use base::ItemId;
@@ -196,7 +196,7 @@ impl<'a> Codegen<'a> {
     pub fn load_home(&mut self, to: Register, from: Address)
         ensures { Adds self.old self.new (spec.LoadHome to from) }
     {
-        let load = if ORDERS_LOADS { LoadAcquire(to, Width::Bits64, from) } else { Mov(to, Mem(from)) };
+        let load = if ACQUIRES_LOADS { LoadAcquire(to, Width::Bits64, from) } else { Mov(to, Mem(from)) };
         self.emit(load);
     }
 

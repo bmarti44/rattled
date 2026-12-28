@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- Ordered loads and stores under any rights, at an aligned address: `STLR`, and `LDAR` or, where loads are ordered, `LDAPUR`.
+-- Ordered loads and stores under any rights, at an aligned address: `STLR`, and `LDAR` or, where the build takes it, `LDAPUR`.
 -- `LDAPUR` may have an offset. The others' address is in X16.
 
 from Arm64.Decode use Instr, decode, decode_more, ldapur, richer, unscaled
@@ -21,7 +21,7 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use
     Goes, HasWords, Stands, fills, is_below_x18, is_divided_at, is_no_hole, is_no_stack, isn't_x18, no_hole, on, ordered_by,
     reads_register, then, word_at
 from Rattle.assembler.specs.Encoding use
-    IsI32, ORDERS_LOADS, acquiring_words, is_near_base, low_bits, number, offset_word, place_word, size_code
+    ACQUIRES_LOADS, IsI32, acquiring_words, is_near_base, low_bits, number, offset_word, place_word, size_code
 from Rattle.assembler.specs.Follows use Allows, HasExecuted, Runs
 from Rattle.assembler.specs.Instructions use
     Address, Bits16, Bits32, Bits64, Bits8, Instruction, LoadAcquire, Register, StoreRelease, Width
@@ -209,7 +209,7 @@ loads_ordered {image = image} {rights} r w a {to = to} {s} {now} has_word sizes 
 -- The same by `LDAPUR`, from wherever its address is.
 pub acquires_at : {image : Image} {rights : Rights} (r : Register) (w : Width) (a : Address) (n imm9 : ℕ) {pc to : ℕ}
     {s : Core} {now : Cpu Registers}
-    → ORDERS_LOADS ≡ true
+    → ACQUIRES_LOADS ≡ true
     → imm9 < 512
     → effective a s % Small.byte_count w ≡ 0
     → Reached image rights (LoadAcquire r w a) a n imm9 (offset_word 0x19400000 w (number r) n imm9) pc to s now
@@ -284,10 +284,10 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Site image readable writable (LoadAcquire r w a) pc to s now
       → DoesIn image readable writable (LoadAcquire r w a) to s now
   does_load_acquire r w a pc to s now fits site =
-      by_order ORDERS_LOADS (is_near_base a) refl refl site.words site.ends
+      by_kind ACQUIRES_LOADS (is_near_base a) refl refl site.words site.ends
     where
       acquires : (n imm9 at : ℕ) {after : Cpu Registers}
-          → ORDERS_LOADS ≡ true
+          → ACQUIRES_LOADS ≡ true
           → imm9 < 512
           → Reached image (plain readable writable) (LoadAcquire r w a) a n imm9
               (offset_word 0x19400000 w (number r) n imm9) at to s after
@@ -308,7 +308,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             (loads_ordered {image = image} {rights = plain readable writable} r w a word
               (omega only (is_last, is_end, site.sizes)) site.can_execute site.allowed stands address))
 
-      lands_ordered : ORDERS_LOADS ≡ true → to ≡ pc + 24 → (after : Cpu Registers) (last : ℕ)
+      lands_ordered : ACQUIRES_LOADS ≡ true → to ≡ pc + 24 → (after : Cpu Registers) (last : ℕ)
           → last ≡ pc + 20
           → Stands no_hole s last after
           → after.registers.x 16 % 2 ^ 64 ≡ effective a s
@@ -324,13 +324,13 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             stands = stands;
           }))
 
-      by_order : (orders is_near : Bool)
-          → ORDERS_LOADS ≡ orders
+      by_kind : (acquires is_near : Bool)
+          → ACQUIRES_LOADS ≡ acquires
           → is_near_base a ≡ is_near
-          → HasWords image pc (acquiring_words orders is_near w (number r) a)
-          → to ≡ pc + 4 * length (acquiring_words orders is_near w (number r) a)
+          → HasWords image pc (acquiring_words acquires is_near w (number r) a)
+          → to ≡ pc + 4 * length (acquiring_words acquires is_near w (number r) a)
           → DoesIn image readable writable (LoadAcquire r w a) to s now
-      by_order true true is_built is_near (then word _) is_end =
+      by_kind true true is_built is_near (then word _) is_end =
           acquires (number a.base) (low_bits a.offset % 2 ^ 9) pc is_built (omega only) (record {
             word = word;
             sizes = omega only (is_end, site.sizes);
@@ -339,9 +339,9 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             allowed = site.allowed;
             stands = site.stands;
           })
-      by_order true false is_built _ words is_end =
+      by_kind true false is_built _ words is_end =
           run_address a pc fits (omega only (is_end, site.sizes)) words site.stands (lands_ordered is_built is_end)
-      by_order false _ _ _ words is_end =
+      by_kind false _ _ _ words is_end =
           run_address a pc fits (omega only (is_end, site.sizes)) words site.stands (lands is_end)
 
   pub does_store_release : (w : Width) (a : Address) (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)

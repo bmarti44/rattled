@@ -8,7 +8,7 @@ ghost { use Rattle.assembler.specs.Encoding as spec };
 
 mod order;
 
-pub use order::ORDERS_LOADS;
+pub use order::{ACQUIRES_LOADS, ORDERS_LOADS};
 
 use crate::instruction::{Address, Condition, Precision, Register, ShiftOp, Width, Xmm};
 

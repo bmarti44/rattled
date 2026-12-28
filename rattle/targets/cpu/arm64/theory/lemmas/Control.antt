@@ -21,7 +21,7 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use
     reads_register, register-lt, then, word_at, writes_aside
 from Rattle.assembler.specs.Encoding use
     ORDERS_LOADS, condition_code, distance_words, inverted_code, jump_word, next_word, number,
-    pop_words, push_word, relative_words,
+    ordered_load_words, pop_words, push_word, relative_words,
     three_registers, words_of
 from Rattle.assembler.specs.Follows use AllPass, Allows, HasExecuted, HasImage, ReadsImage, Runs
 from Rattle.assembler.specs.Instructions use
@@ -37,7 +37,7 @@ from RattleLanguage.Options use is_some
 from RattleTarget.Target use address_end
 from native.Bits use zero-bit_or
 from native.Bool use eqb, leb-eq-true_iff, ltb-eq-true_iff
-from native.List use length
+from native.List use length, length-append
 from std.Bool use Bool, and-eq-true_iff, cond, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -383,13 +383,17 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
               inl is_alone)
             (on (jumps_back (pc + 4) (omega only (is_end, site.sizes)) rest (loaded (omega only (is_end, site.sizes)))
               is_target))
-      by_order true is_built words is_end =
-          ordered {more = [ 0xD2800111, 0x8B110084, jump_word ]} Bits64 16 4 0 pc (s.register Rsp) is_built (omega only) refl
+      by_order true _ words is_end =
+          ordered {more = [ 0xD2800111, 0x8B110084, jump_word ]} Bits64 16 4 0 pc (s.register Rsp) (omega only) refl
             (omega only (is_end, site.sizes)) site.allowed words site.stands (omega only stack)
-            λ last is_last after got more. moves_up last (omega only is_last) after got more
+            λ last is_last after got more.
+            moves_up last
+              (omega only (is_last, is_end, length-append (pop_words true) [ jump_word ],
+                length-append (ordered_load_words Bits64 16 4 0) [ 0xD2800111, 0x8B110084 ], site.sizes))
+              after got more
         where
           moves_up : (last : ℕ)
-              → last ≡ pc + 24
+              → (last % 4 ≡ 0) × (last + 12 ≡ to)
               → (after : Cpu Registers)
               → HasLoaded s Bits64 16 (s.register Rsp) last after
               → HasWords image last [ 0xD2800111, 0x8B110084, jump_word ]
@@ -397,14 +401,14 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           moves_up last is_last after got (then eight (then sum rest)) =
               let old : Stands no_hole s last after = closes (omega only) got.stands in
               let ready = moves_on 17 (8 * 2 ^ (16 * 0)) (scratch_isn't_ours (omega only))
-                (omega only (is_last, is_end, site.sizes)) old in
+                (omega only (is_last, site.sizes)) old in
               let up = wrap (total (after.registers.x 4 % 2 ^ 64) (8 * 2 ^ (16 * 0) % 2 ^ 64) 0) in
-              let moved = sets Rsp (s.register Rsp + 8) up refl (omega only (is_last, is_end, site.sizes))
+              let moved = sets Rsp (s.register Rsp + 8) up refl (omega only (is_last, site.sizes))
                 (rw (old.register Rsp refl) (grind_qf only site.allowed.is_low)) ready in
               on (first_step (word_at old.is_at eight) (omega only (old.is_at, is_last, site.sizes)) is_eight refl refl tt
                 (on (first_step (word_at ready.is_at sum) (omega only (ready.is_at, is_last, site.sizes))
                   (is_add 4 4 17 (omega only)) refl refl tt
-                  (on (jumps_back (last + 4 + 4) (omega only (is_last, is_end, site.sizes)) rest moved got.has_word)))))
+                  (on (jumps_back (last + 4 + 4) (omega only (is_last, site.sizes)) rest moved got.has_word)))))
 
   pub does_call : (distance pc to : ℕ) (s : Core) (now : Cpu Registers)
       → HasImage image s.bytes × ReadsImage image (plain readable writable)

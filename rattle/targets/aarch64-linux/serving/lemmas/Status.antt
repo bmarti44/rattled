@@ -17,6 +17,7 @@ from Rattle.arm64_operands.specs.Shown use Shown, number as shown_number, show_a
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess as ChipMayAccess, arm64_chip, is_in_build
 from Rattle.arm64_theory.specs.Lemmas.Bridge use
     access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Steps use no_ldapur
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use Runs
 from Rattle.linux_kernel.specs.Services use argument
@@ -273,7 +274,7 @@ with_cpu p cpu = record p { registers = cpu.registers; bytes = cpu.bytes }
 
 -- In a build whose loads are plain, no instruction needs more than the model says of a processor.
 has-no-need : (i : Instr) → ORDERS_LOADS ≡ false → is_in_build i ≡ true → needs_more i ≡ false
-has-no-need (Instr.ldapur _ _ _ _) plainly is = absurd (false≢true (sym plainly ∙ is))
+has-no-need (Instr.ldapur _ _ _ _) plainly is = absurd (false≢true (sym (no_ldapur plainly) ∙ is))
 has-no-need _ _ _ = refl
 
 -- What the pages allow in the buffer.

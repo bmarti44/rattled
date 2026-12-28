@@ -3,5 +3,5 @@
 -- Changed by the Rattled project: it has the sizes of code.
 
 pub from Rattle.assembler.types use
-    fields-JUMP_SIZE as JUMP_SIZE, fields-NO_REX, fields-ORDERS_LOADS as ORDERS_LOADS, fields-REX, fields-REX_W,
+    fields-ACQUIRES_LOADS as ACQUIRES_LOADS, fields-JUMP_SIZE as JUMP_SIZE, fields-NO_REX, fields-REX, fields-REX_W,
     fields-SIZE_FACTOR as SIZE_FACTOR

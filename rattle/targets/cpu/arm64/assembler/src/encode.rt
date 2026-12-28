@@ -257,11 +257,23 @@ fn load(out: &mut Vec<u8>, width: Width, t: u8, from: Address)
     }
 }
 
-/// A load that nothing after it comes before. `LDAPUR` is one, and traps at an address that isn't aligned, where a
-/// plain load and a barrier do.
+/// A load that nothing after it comes before.
 fn ordered_load(out: &mut Vec<u8>, width: Width, t: u8, n: u8, offset: u32)
     requires { (t < 32) × (n < 32) × (offset < 512) }
     ensures { out.new ≡ out.old ++ spec.code_bytes (spec.ordered_load_words width t n offset) }
+{
+    if ACQUIRES_LOADS {
+        tested_load(out, width, t, n, offset);
+    } else {
+        word(out, offset_word(0x3840_0000, width, t, n, offset));
+        word(out, AFTER_LOADS);
+    }
+}
+
+/// `LDAPUR` traps at an address that isn't aligned, where a plain load and a barrier do.
+fn tested_load(out: &mut Vec<u8>, width: Width, t: u8, n: u8, offset: u32)
+    requires { (t < 32) × (n < 32) × (offset < 512) }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.tested_load_words width t n offset) }
 {
     match width {
         Width::Bits8 => word(out, offset_word(0x1940_0000, width, t, n, offset)),
@@ -279,9 +291,9 @@ fn ordered_load(out: &mut Vec<u8>, width: Width, t: u8, n: u8, offset: u32)
 /// A load that acquires, from an aligned address.
 fn acquiring(out: &mut Vec<u8>, width: Width, t: u8, from: Address)
     requires { t < 32 }
-    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.acquiring_words spec.ORDERS_LOADS (spec.is_near_base from) width t from) }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.acquiring_words spec.ACQUIRES_LOADS (spec.is_near_base from) width t from) }
 {
-    if ORDERS_LOADS {
+    if ACQUIRES_LOADS {
         if is_near_base(from) {
             word(out, offset_word(0x1940_0000, width, t, number(from.base), low_bits(from.offset) % 512));
         } else {

@@ -1,7 +1,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# What the assembler takes with `--define=loads=ordered`.
+# What the assembler for Linux takes with `--define=loads=ordered`.
 filegroup(
     name = "ordered",
     srcs = ["src/fields/order.rt"],

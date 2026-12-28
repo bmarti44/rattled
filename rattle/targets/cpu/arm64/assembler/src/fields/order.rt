@@ -6,3 +6,7 @@
 /// ARM64 lets a load, and what follows it, change places, and x86-64 doesn't. A program with threads needs code that
 /// keeps them in order. One without gets nothing for the time that this takes.
 pub const ORDERS_LOADS: bool = false;
+
+/// How it keeps them in order: aligned loads by `LDAPUR`, or each by `DMB ISHLD` behind it. A target names the one that
+/// its processors do faster, so nobody has to choose.
+pub const ACQUIRES_LOADS: bool = false;

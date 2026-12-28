@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
 -- it is atomic or other threads may see it, no instruction uses X18, `LDAPUR` runs only in a build that orders its
--- loads, and `arm64_program` is new, for which such a build's `DMB ISH` and `CASAL` are one step.
+-- loads by it, and `arm64_program` is new, for which such a build's `DMB ISH` and `CASAL` are one step.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
@@ -13,7 +13,8 @@ from Arm64.Richer use load_acquire, store_release
 from Arm64.State use Registers, with_pc
 from Arm64.Traps use aligns, names
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads, condition_code, number, xmm_number
+from Rattle.assembler.specs.Encoding use
+    ACQUIRES_LOADS, ORDERS_LOADS, after_all, after_loads, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, Chip
 from Rattle.assembler.specs.Machine use Flags, is_known, test
 from Rattle.assembler.types use instruction-Condition as Condition
@@ -34,10 +35,10 @@ pub record HasWord (image : Image) (address word : ℕ) : Type 0 where
   pub is_code : (i : ℕ) → i < 4 → in_range image.code (address + i) ≡ true
 
 -- Whether a compiler of this build may use it. `LDAPUR` needs a processor with `FEAT_LRCPC2`, which only a build with
--- ordered loads asks for. macOS's model of a process describes it, since each of Apple's processors for the Mac has the
--- feature. One for ARM64 Linux can't assume that.
+-- ordered loads for ARM64 Linux asks for. Its model of a process can't assume the feature. Apple's processors have it, and
+-- macOS's model of a process describes it, but such a build for macOS puts a barrier behind each load instead.
 abbrev pub is_in_build : Instr → Bool
-is_in_build (ldapur _ _ _ _) = ORDERS_LOADS
+is_in_build (ldapur _ _ _ _) = ACQUIRES_LOADS
 is_in_build _ = true
 
 -- What the processor does next.
@@ -94,7 +95,7 @@ abbrev pub is_ordered : Processor.Access → Instr → Bool
 is_ordered (Processor.reads _) (richer (load_acquire log t _)) = leb log 3 && not (eqb t 31)
 -- It never passes `SWPAL`, `LDADDAL` or `CASAL`, which a sequentially consistent store is, but an earlier `STLR` to another
 -- address, as on x86-64. A plain build has `LDAR`, which passes neither.
-is_ordered (Processor.reads _) (ldapur _ t _ _) = ORDERS_LOADS && not (eqb t 31)
+is_ordered (Processor.reads _) (ldapur _ t _ _) = ACQUIRES_LOADS && not (eqb t 31)
 is_ordered (Processor.writes _) (richer (store_release log _ _)) = leb log 3
 is_ordered (Processor.updates _) (swpal _ _ t _) = not (eqb t 31)
 is_ordered (Processor.updates _) (ldaddal _ _ t _) = not (eqb t 31)

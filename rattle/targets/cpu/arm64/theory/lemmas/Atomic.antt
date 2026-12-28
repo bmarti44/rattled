@@ -27,7 +27,7 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use
     isn't_x18, may_run, no_access, no_hole, one_step, ordered_by, past_barrier, past_none, reads_register, register-lt, shows,
     sp_of, stands, word_at
 from Rattle.assembler.specs.Encoding use
-    FitsTypes, InRange, IsI32, ORDERS_LOADS, acquiring_words, address_words, after_all, atomic_word, barrier, condition_code,
+    ACQUIRES_LOADS, FitsTypes, InRange, IsI32, ORDERS_LOADS, acquiring_words, address_words, after_all, atomic_word, barrier, condition_code,
     is_near_base, last_bit, low_bits, number, sign_extended, three_registers, words_of
 from Rattle.assembler.specs.Follows use Allows, HasExecuted, HasImage, MakesAccess, Quietly, Shows, Suits, settles, waits
 from Rattle.assembler.specs.Instructions use Address, Condition, Equal, NotEqual, Rax, Bits16, Bits32, Bits64, Bits8, Instruction, LoadAcquire, Locked, LockedOp, Register, StoreRelease, Width
@@ -449,10 +449,10 @@ makes_one image access i a word pc to s registers fits words is_end sizes shown 
 makes_load : (image : Image) (access : Access) (r : Register) (w : Width) (a : Address) (pc to : ℕ) (s : Core)
     (registers : Registers)
     → IsI32 a.offset
-    → (orders is_near : Bool)
-    → (ORDERS_LOADS ≡ orders) × (is_near_base a ≡ is_near)
-    → HasWords image pc (acquiring_words orders is_near w (number r) a)
-    → to ≡ pc + 4 * length (acquiring_words orders is_near w (number r) a)
+    → (acquires is_near : Bool)
+    → (ACQUIRES_LOADS ≡ acquires) × (is_near_base a ≡ is_near)
+    → HasWords image pc (acquiring_words acquires is_near w (number r) a)
+    → to ≡ pc + 4 * length (acquiring_words acquires is_near w (number r) a)
     → (pc % 4 ≡ 0) × (to < address_end)
     → Shows arm64_program registers pc s
     → Quietly arm64_program image (MakesAccess arm64_program image access (LoadAcquire r w a) to s) registers
@@ -494,7 +494,7 @@ pub makes_access : (image : Image) (access : Access) (i : Instruction) (pc to : 
     → Suits (atomic access) i
     → Quietly arm64_program image (MakesAccess arm64_program image access i to s) registers
 makes_access image access (LoadAcquire r w a) pc to s registers fits words is_end sizes shown _ =
-    makes_load image access r w a pc to s registers fits.0 ORDERS_LOADS (is_near_base a) (refl, refl) words is_end
+    makes_load image access r w a pc to s registers fits.0 ACQUIRES_LOADS (is_near_base a) (refl, refl) words is_end
       sizes shown
 makes_access image access (StoreRelease w a r) pc to s registers fits words is_end sizes shown _ =
     makes_one image access (StoreRelease w a r) a _ pc to s registers fits.0 words (omega only is_end) sizes shown
