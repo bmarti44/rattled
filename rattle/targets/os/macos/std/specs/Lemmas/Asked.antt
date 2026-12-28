@@ -1,11 +1,11 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- That a write hands over the start of the bytes, and how much. Each system has a file of its own here.
+-- That a write hands over the start of the bytes, how much, and all of them if they are few. Each system has its own file.
 
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.std.specs.System.OwnNumbers use asked, asked_bytes
-from native.List use length, length-take, take, take-take
+from native.List use length, length-take, take, take-take, take_of_length-le
 from std.List use List
 from std.Path use ◌≡◌
 
@@ -18,3 +18,9 @@ pub asked_start : (count : ℕ) (bytes : List ℕ)
 asked_start count bytes few =
     let within : count ≤ asked (length bytes) = omega only (few, asked_length bytes) in
     grind only (take-take count (asked (length bytes)) bytes, within)
+
+-- Every system takes so many at once.
+pub asked_whole : (bytes : List ℕ) → length bytes ≤ 0x7fff_ffff → asked_bytes bytes ≡ bytes
+asked_whole bytes few =
+    let all : length bytes ≤ asked (length bytes) = omega only few in
+    take_of_length-le bytes {i = asked (length bytes)} all

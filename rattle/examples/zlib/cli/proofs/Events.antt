@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 -- What one more call does to the calls so far.
 
@@ -7,10 +8,13 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Prim.Native.String use String
 from Rattle.cli.specs use Moved
 from Rattle.cli.specs.Filter use AreBytes, NoneFailed, OnlyTransfers, ReadAll
+from Rattle.std.specs.Lemmas.Asked use asked_start
 from Rattle.std.specs.Lemmas.Io use
     count_is, is_a_read, is_a_write, read_adds_input, read_adds_no_output, write_adds_no_input,
     write_adds_output
-from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, is_transfer
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Writes, bytes_out, count_of, is_transfer
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
 from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Options use all
 from native.List use get_elem?, length, take
@@ -18,7 +22,7 @@ from native.Nat use suc-add, zero-add
 from std.Bool use Bool, false, ◌&&◌
 from std.List use List, [], append-nil, foldl-append, ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use ap, refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 pub take_more : (front back : List ℕ) (count : ℕ)
     → take (length front + count) (front ++ back) ≡ front ++ take count back
@@ -43,6 +47,14 @@ pub failed : {before after : List Exchange} (call : Exchange)
     → (code : ℕ) × (call.result ≡ negsuc code)
     → ¬ (NoneFailed after)
 failed _ is_next is well = grind_qf (rw (← is_next, all_more, is.1) at well)
+
+-- The bytes that a write was asked for start with those that it took.
+pub adds_start : {before after : List Exchange} (waiting : List ℕ)
+    → (it : Writes 1 (asked_bytes waiting) before after)
+    → bytes_out 1 after ≡ bytes_out 1 before ++ take (count_of it.call) waiting
+adds_start {before} waiting it =
+    write_adds_output it
+    ∙ ap (λ (more : List ℕ). bytes_out 1 before ++ more) (asked_start (count_of it.call) waiting it.at_most)
 
 mod _ {before after : List Exchange} {input output : List ℕ} (was : Moved before input output) where
   mod _ {size : ℕ} (it : Reads 0 size before after) where
@@ -75,14 +87,15 @@ mod _ {before after : List Exchange} {input output : List ℕ} (was : Moved befo
     pub any_write : OnlyTransfers after
     any_write = rw (← it.is_next, all_more, was.only, not_a_read, is_a_write it) refl
 
-    pub wrote_more :
-        (count : ℕ) → it.call.result ≡ pos count → Moved after input (output ++ take count waiting)
-    wrote_more count is = record {
-      only = any_write;
-      well = rw (← it.is_next, all_more, was.well, is) refl;
-      read = cc (write_adds_no_input it 0, append-nil input, was.read);
-      wrote = cc (write_adds_output it, count_is it.call count is, was.wrote);
-    }
-
     pub still_ended : ReadAll before → ReadAll after
     still_ended ended = rw (← it.is_next, foldl-append, not_a_read) ended
+
+  pub wrote_more : (waiting : List ℕ) (it : Writes 1 (asked_bytes waiting) before after) (count : ℕ)
+      → it.call.result ≡ pos count
+      → Moved after input (output ++ take count waiting)
+  wrote_more waiting it count is = record {
+    only = any_write it;
+    well = rw (← it.is_next, all_more, was.well, is) refl;
+    read = cc (write_adds_no_input it 0, append-nil input, was.read);
+    wrote = cc (adds_start waiting it, count_is it.call count is, was.wrote);
+  }

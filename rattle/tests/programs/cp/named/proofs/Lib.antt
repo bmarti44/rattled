@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -13,6 +14,8 @@ from Rattle.named.specs use
 from Rattle.std.contracts use string-String-read-Hidden
 from Rattle.std.specs.System.Fs.Clauses use IsCreate, IsOpen, MayDo, MayStart, next, progress
 from Rattle.std.specs.System.Io use count_of, decode
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
+from Rattle.std.specs.Lemmas.Asked use asked_length
 from Rattle.std.specs.Lemmas.Fs use ghost_for, may_do, may_start, means_it, was_ok, within_claim
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Known use Session
@@ -105,7 +108,9 @@ copy ghosts =
         allowed = expected paths known.loop-bytes.to.session _ λ _. writes _ _;
       };
       split_at-bytes-2-requires = λ known.
-          let it = known.write-written.ensures.value in at_most it.0 it.3 known.in_ok-written.is it.1.at_most;
+          let it = known.write-written.ensures.value in
+          let fits = at_most it.0 it.3 known.in_ok-written.is it.1.at_most in
+          omega only (fits, asked_length known.loop-bytes.bytes.now);
       loop-count-init = λ _. tt;
       loop-count-preserved = λ _. tt;
       loop-bytes-init = λ _. tt;
