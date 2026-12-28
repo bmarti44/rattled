@@ -8,7 +8,7 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Bytes, load, wrap
 from Arm64.Richer use Richer
-from Arm64.State use Registers, reg
+from Arm64.State use Registers, reg, with_pc
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use
     Callee, Own, Pages, Process, Returns, Writable, can_write, int_from, is_own, page_bytes, running, running_with,
@@ -37,6 +37,7 @@ from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout, are-words, block-layout, words-words
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-protect
 from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
+from Rattle.macos_hosted.specs.Lemmas.Landing use lands
 from Rattle.macos_hosted.specs.Lemmas.Ordered use code_alone, has-code-alone, in_code, performs-tree, reads-alone
 from Rattle.macos_hosted.specs.Lemmas.Own use AsksProtect, after_protect, protected
 from Rattle.macos_hosted.specs.Lemmas.Paging use minus-small
@@ -95,7 +96,7 @@ is-zero n same = cond-split (eqb n 0) (λ is. (eqb-eq-true_iff _ _).0 is) (λ ot
 -- ## The claim's first two words
 
 -- `sub sp, sp, #16`, and `add sp, sp, #16` after it. Together they change nothing, and touch no memory. A program can't run the
--- first, since it moves SP: so the machine knows a claim by it.
+-- first, since it moves SP: so the machine knows a claim by it. With ordered loads a full barrier follows them.
 abbrev pub settle_words : List ℕ
 settle_words = [ 0xD100_43FF, 0x9100_43FF ]
 
@@ -106,7 +107,7 @@ pub settles-means : Means settle_words settles
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 settles-means = and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more)
 
--- The claim after them.
+-- The claim behind the barrier.
 abbrev pub Claims : (reserve : ℤ) (failed : Label) → Fragment
 Claims reserve failed = Is (Lea R13 (offset_from R14 (pos 16384))) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
@@ -494,6 +495,19 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     sp = ap (λ (c : Cpu Registers). c.registers.sp) is ∙ omega only (can.is_low, can.deep);
     registers = λ n _. ap (λ (c : Cpu Registers). c.registers.x n % 2 ^ 64) is;
     bytes = λ c. ap (λ (it : Cpu Registers). it.bytes c) is;
+  }
+
+  -- The barrier after them only moves PC.
+  pub settled-past : {p q r : Process} → HasSettled p q
+      → r ≡ running_with q r.registers r.bytes
+      → r.registers ≡ with_pc r.registers.pc q.registers
+      → r.bytes ≡ q.bytes
+      → HasSettled p r
+  settled-past {p} {q} {r} settled same registers bytes = record {
+    same = onward {p = p} {q = q} {last = r} settled.same same;
+    sp = ap (λ (s : Registers). s.sp) registers ∙ settled.sp;
+    registers = λ n small. ap (λ (s : Registers). s.x n % 2 ^ 64) registers ∙ settled.registers n small;
+    bytes = λ c. ap (λ (g : ℕ → ℕ). g c) bytes ∙ settled.bytes c;
   }
 
   -- So the claim after them is one of the process before.
@@ -1004,27 +1018,30 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let settled = after_all settles now in
       let (words, words_end) = words-words {image = image} {at = at} has_code (are-words settle_words refl) code.first in
       let words_low = words-low {at = at} code.first in
-      let aligned : from % 4 ≡ 0 = omega only (words_end, code.rest.first.is_aligned) in
       then-runs
         (bridge-in-order now
           (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ settled} settles-means
-            from now words is_at aligned (omega only (words_end, words_low)) (tt, (tt, tt)) refl)
+            from now words is_at code.first.0.is_aligned.0 (omega only (words_end, words_low)) (tt, (tt, tt)) refl)
           p refl agrees along)
-        λ q (agrees_q, is_q, same_q).
-      let has : HasSettled p q = has-settled can same_q is_q in
-      let pc_q : q.registers.pc ≡ code.middle =
-          ap (λ (c : Cpu Registers). c.registers.pc) is_q
+        λ s (agrees_s, is_s, same_s).
+      let pc_s : s.registers.pc ≡ code.middle =
+          ap (λ (c : Cpu Registers). c.registers.pc) is_s
           ∙ omega only (is_at, words_end, words_low) in
+      then-runs
+        (lands {readable = readable} {writable = writable} {Along = Along} at has_code s agrees_s code.rest.first pc_s
+          (carry-along {Along = Along} {p = p} {q = s} same_s along))
+        λ q landed.
+      let has : HasSettled p q = settled-past (has-settled can same_s is_s) landed.same landed.registers landed.bytes in
       weaken-runs
         (λ f done. elim done [
           | inl claimed ↦ inl (claimed-before has claimed)
           | inr without ↦ inr (without-before has without)
         ])
-        (claims-page failed {amount = amount} {to = to} q (still-claims has agrees_q can) few code.rest pc_q
-          (carry-along {Along = Along} {p = p} {q = q} same_q along)
+        (claims-page failed {amount = amount} {to = to} q (still-claims has landed.agrees can) few code.rest.rest landed.is_at
+          (carry-along {Along = Along} {p = p} {q = q} has.same along)
           (λ registers bytes.
             subst Along
               (sym
                 (ap (λ s. protected_by q (claimed_top s) registers bytes) has.sp
-                  ∙ ap (λ (r : Process). protected_by r (claimed_top p.registers.sp) registers bytes) same_q))
+                  ∙ ap (λ (r : Process). protected_by r (claimed_top p.registers.sp) registers bytes) has.same))
               (along_after registers bytes)))
