@@ -267,7 +267,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                             | inl inside ↦ inside
                             | inr never ↦ absurd (false≢true never)
                           ])));
-                    pins = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+                    uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
                   })) in
           let (agrees, kept) =
                 task-agrees shared id last (ap registers_in served_there.has_task) refl refl face (inl (λ _. refl)) in

@@ -17,12 +17,14 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees as AgreesAlone, may_read,
 from Rattle.macos_join.specs.Lemmas.Agree use off-its-page
 from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
 from Rattle.macos_threads.specs.Lemmas.Landing use memories
-from Rattle.macos_threads.specs.Relation use Agrees, CanWork, State, is_below, registers_in, room_at, room_of, room_size
+from Rattle.macos_threads.specs.Relation use
+    Agrees, CanWork, State, is_below, registers_in, room_at, room_of, room_size, is_in_call, is_in_use
 from RattleFunction.Processor use Rights
 from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Machine use Host
-from std.Bool use Bool, false, false≢true, true, ◌||◌
+from RattleThreads.Runs use is_pinned
+from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
@@ -55,6 +57,16 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- The program doesn't know a thread's room.
   pub room-unknown : (who : ThreadId) (a : ℕ) → room_of now p who a ≡ true → is_known host now a ≡ true → ⊥
   room-unknown who a inside known = false≢true (sym (it.rooms.unknown who a inside) ∙ known)
+
+  -- So what a function reads there for a thread, the machine's kernel uses for it.
+  pub use-pinned : (who : ThreadId) (a : ℕ) → is_in_use now p who a ≡ true → is_known host now a ≡ true
+      → is_pinned (now.tasks who) a ≡ true
+  use-pinned who a used known = by_pin (is_pinned (now.tasks who) a) (is_in_call (now.tasks who)) used
+    where
+      by_pin : (pinned calls : Bool) → pinned || calls && room_of now p who a ≡ true → pinned ≡ true
+      by_pin true _ _ = refl
+      by_pin false true inside = absurd (room-unknown who a inside known)
+      by_pin false false never = never
 
   mod _ (id : ThreadId) {s : Registers} (there : registers_in (now.tasks id) ≡ some s) where
     can-work : CanWork p id s

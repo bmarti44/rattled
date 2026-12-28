@@ -58,7 +58,7 @@ from Rattle.macos_threads.specs.Lemmas.Rounds use frame-inside, into-block, lend
 from Rattle.macos_threads.specs.Lemmas.Shifts use
     IsSame, IsShift, Shift, in_machine, in_process, isn't-so, known-off-rooms, one-of, or-second, working-face
 from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
-from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, is_saved, room-unknown, saved-below
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, is_saved, room-unknown, saved-below, use-pinned
 from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, is_in_call, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos
 from RattleBehavior.Budget use Resource
@@ -326,7 +326,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             | inl by_kernel ↦ pinned-there (filled-pinned (m.tasks other) by_kernel)
             | inr in_room ↦ room-unknown it other a in_room (gone-known a gone)
           ]
-        | inr read ↦ pinned-there ((it.faces other).reads a read)
+        | inr read ↦ pinned-there (use-pinned it other a ((it.faces other).reads a read) (gone-known a gone))
       ]
     where
       filled-pinned : (task : Task (processor_of arm64_program abi)) → is_being_filled task a ≡ true → is_pinned task a ≡ true

@@ -29,7 +29,7 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use
     Agrees as AgreesAlone, agrees-anywhere, can_fetch, fetches, is-free, may_read, may_write, takes
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
 from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by
-from Rattle.macos_threads.specs.Lemmas.Viewing use known-writable, room-unknown, view-agrees
+from Rattle.macos_threads.specs.Lemmas.Viewing use known-writable, room-unknown, view-agrees, use-pinned
 from Rattle.macos_threads.specs.Relation use Agrees, State, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos_shape
 use RattleFunction.Processor as Processor
@@ -212,11 +212,15 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     is-apart (some (Access.writes start size)) fits = λ a inside.
         let (known, no_race) = fits.writes a inside in
         (none-fills a (known-writable it a known) no_race,
-          λ (who, differs, among). false≢true (fits.leaves a inside who differs ((it.faces who).reads a among)).0)
+          λ (who, differs, among).
+            let pinned = use-pinned it who a ((it.faces who).reads a among) (known-writable it a known) in
+            false≢true (fits.leaves a inside who differs pinned).0)
     is-apart (some (Access.updates start size)) fits = λ a inside.
         let (known, no_race) = fits.writes a inside in
         (none-fills a (known-writable it a known) no_race,
-          λ (who, differs, among). (fits.leaves a inside who differs ((it.faces who).reads a among)).1)
+          λ (who, differs, among).
+            (fits.leaves a inside who differs
+              (use-pinned it who a ((it.faces who).reads a among) (known-writable it a known))).1)
 
     pub can-run : CanRun p id i
     can-run =

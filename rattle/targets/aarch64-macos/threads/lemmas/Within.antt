@@ -20,8 +20,8 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsInWords, IsLeftAlone
 from Rattle.macos_threads.specs.Lemmas.Viewing use
-    below-in-room, errno-in-room, is_saved, known-writable, low-use, room-unknown, saved-below, view-agrees
-from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_of, room_size
+    below-in-room, errno-in-room, is_saved, known-writable, low-use, room-unknown, saved-below, view-agrees, use-pinned
+from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_of, room_size, is_in_call
 from RattleFunction.Processor use plain
 from RattleLanguage.Bytes use in_range, Range
 from RattleLanguage.Options use is_some
@@ -30,7 +30,7 @@ from RattleThreads.Kernel use kernel_reads, kernel_writes
 from RattleThreads.Machine use Host
 from RattleThreads.Runs use IsSound, is_being_filled, is_pinned, is_answered, service_of
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌, not
+from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌, not, and-eq-true_iff
 from std.List use [], ◌∷◌, List
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -88,8 +88,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   ]
 
   pub room-unread : (id : ThreadId) (a : ℕ) → room_of now p id a ≡ true → IsRead p id a → ⊥
-  room-unread id a inside (other, _, among) =
-      room-unknown it id a inside ((sound other).pins a ((it.faces other).reads a among)).is_mapped
+  room-unread id a inside (other, differs, among) = elim (one-of _ _ ((it.faces other).reads a among)) [
+    | inl pinned ↦ room-unknown it id a inside ((sound other).pins a pinned).is_mapped
+    | inr theirs ↦ false≢true (sym (it.rooms.apart id other a differs inside)
+        ∙ ((and-eq-true_iff (is_in_call (now.tasks other)) (room_of now p other a)).0 theirs).1)
+  ]
 
   -- Nor does the machine have a store that waits there.
   pub room-landed : (id other : ThreadId) (a : ℕ) → (other ≡ id → ⊥) → room_of now p id a ≡ true
@@ -124,7 +127,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     reads_apart = λ a is. pinned-unfilled id a idle (pins a is);
     fills_apart = λ a is.
         (pinned-unfilled id a idle (filled-pinned a is),
-         λ read. read.1 (((sound id).fills a (filled a is)).no_race read.0 ((it.faces read.0).reads a read.2)));
+         λ read.
+          let fills_it = (sound id).fills a (filled a is) in
+          read.1 (fills_it.no_race read.0
+            (use-pinned it read.0 a ((it.faces read.0).reads a read.2) (known-writable it a fills_it.is_mapped))));
     none_waits = λ other a differs is. isn't-so _ λ waits.
         let pinned = elim (one-of (is_among reads a) (is_among fills a) is) [
               | inl reads_it ↦ pins a reads_it

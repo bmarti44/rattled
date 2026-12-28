@@ -300,7 +300,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               subst (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true) (sym same)
                 (framed a (only-one (frame_of q id) a
                   (sym (ap (λ parts. is_among parts a) (only-frame shown id refl fills)) ∙ is)));
-          pins = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+          uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
         }))
 
 -- ## A room's kinds of places

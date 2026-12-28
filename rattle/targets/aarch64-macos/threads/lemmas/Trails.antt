@@ -36,7 +36,7 @@ from RattleThreads.Machine use
     Host, Label, ProcessStep, Task, UserStep, advancing, entered, in_kernel, ready, sleeps_at as machine_sleeps_at, woken_up
 from RattleThreads.Kernel use Service, found_in
 from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
-from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -391,7 +391,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let task : Task (processor_of arm64_program abi) = asked now p id service in
       let own : assigned now.tasks id task id ≡ task = assigned-own now.tasks id task in
       let nothing : (a : ℕ) → is_among (p.threads id).kernel_read a ≡ true → ⊥ = λ a is.
-            false≢true (ap (λ task. is_pinned task a) (sym at)
+            false≢true (ap (λ task. is_pinned task a || is_in_call task && room_of now p id a) (sym at)
               ∙ (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)) in
       let face : Faces (with_its now id task) p id =
             running-face {now = with_its now id task} {p = p} id (ap is_in_call own)

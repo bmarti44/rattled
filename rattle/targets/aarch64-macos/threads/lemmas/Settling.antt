@@ -20,7 +20,7 @@ from Rattle.macos_threads.specs.Beside use IsBorn, Leaves
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, in_process, leaves-on, on_machine, only_own
 from Rattle.macos_threads.specs.Lemmas.Fitting use busy-fills, user-registers
 from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_calling, is_in_call, registers_in
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_calling, is_in_call, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos_shape
 from RattleBehavior.Behavior use HangingCalls
 from RattleFunction.Processor use Processor
@@ -29,7 +29,7 @@ from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered
 from RattleThreads.Machine use Host, Task, absent, sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use is_pinned
-from std.Bool use Bool, cond, false, false≢true, true
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌
 from std.Logic use inl
 from std.Option use Option, some, some-injective
@@ -74,10 +74,6 @@ mod _ {processor : Processor} where
   user-awake _ IsUser.at_rest = refl
   user-awake _ IsUser.at_work = refl
 
-  user-unpinned : {task : Task processor} (address : ℕ) → IsUser task → is_pinned task address ≡ false
-  user-unpinned _ IsUser.at_rest = refl
-  user-unpinned _ IsUser.at_work = refl
-
 busy-reads : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing
     → lent_to_read p id ≡ (p.threads id).kernel_read ++ []
 busy-reads p id busy is = reads-by p id is ∙ ap (λ (parts : List Range). (p.threads id).kernel_read ++ parts) (so busy)
@@ -98,6 +94,12 @@ mod _ {abi : Abi arm64_program} where
   user-out : {task : Task (processor_of arm64_program abi)} → IsUser task → is_in_call task ≡ true → ⊥
   user-out IsUser.at_rest never = false≢true never
   user-out IsUser.at_work never = false≢true never
+
+  -- No call of its uses anything.
+  user-unused : {task : Task (processor_of arm64_program abi)} (address : ℕ) (in_room : Bool) → IsUser task
+      → is_pinned task address || is_in_call task && in_room ≡ false
+  user-unused _ _ IsUser.at_rest = refl
+  user-unused _ _ IsUser.at_work = refl
 
   pub user-sp : {task : Task (processor_of arm64_program abi)} {s : Registers} → IsUser task → registers_in task ≡ some s
       → s.sp ≡ sp_of task
@@ -171,7 +173,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       quiet : IsQuiet (p.threads id).kernel_read
       quiet a = isn't-so _ λ among.
           false≢true (
-            sym (user-unpinned a user)
+            sym (user-unused a (room_of now p id a) user)
             ∙ (it.faces id).reads a (ap (λ parts. is_among parts a) (busy-reads p id busy refl) ∙ among))
 
   pub step-leaves : {first : State {abi = abi}}
