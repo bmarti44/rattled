@@ -1,16 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the plan's lists share one walk over all items.
 
 //! The types that hold themselves, directly or through others.
 
 use base::ItemId;
 use statements::Summaries;
 use std::collections::BTreeSet;
-use types::{ClosedItems, KindRef};
+use types::{ItemRef, KindRef};
 
-pub fn find_all(items: ClosedItems<'_>, summaries: &Summaries) -> BTreeSet<ItemId> {
+pub fn find_all(items: &[ItemRef<'_>], summaries: &Summaries) -> BTreeSet<ItemId> {
     let mut all = BTreeSet::new();
-    for item in items.all() {
+    for item in items {
         if let KindRef::Type(ty) = item.kind()
             && (statements::has_recursive_reader(summaries, ty) || summaries.is_unseen(ty.id()))
         {

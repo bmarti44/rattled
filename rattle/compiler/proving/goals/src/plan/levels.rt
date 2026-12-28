@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the plan's lists share one walk over all items.
 
 //! Which lists of levels each function's uses have.
 
@@ -10,7 +11,7 @@ use base::{ItemId, checked};
 use quote::quote_id;
 use statements::list;
 use std::collections::{BTreeMap, BTreeSet};
-use types::{ClosedItems, HeadRef, ItemRef, KindRef, Level, Origin, Owner};
+use types::{HeadRef, ItemRef, KindRef, Level, Origin, Owner};
 
 /// Lists of levels for one callee, each with its number.
 pub(crate) type Numbered = Vec<(u64, Vec<Level>)>;
@@ -306,9 +307,9 @@ fn push_if_new(all: &mut Vec<Asked>, asked: Asked) -> bool {
 }
 
 /// For each type whose fields have any.
-pub(crate) fn find_fields_with_levels(items: ClosedItems<'_>) -> BTreeMap<ItemId, Vec<Asked>> {
+pub(crate) fn find_fields_with_levels(items: &[ItemRef<'_>]) -> BTreeMap<ItemId, Vec<Asked>> {
     let mut all = BTreeMap::new();
-    for item in items.all() {
+    for &item in items {
         if let KindRef::Type(_) = item.kind() {
             let fields = with_levels_in(item);
             if !fields.is_empty() {
