@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
-// however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`,
+// however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
+// code that no theorem covers, `--explain`,
 // `--proved`, `--version`, no edition before 2021, and no `--processor` where the target isn't x86-64.
 
 //! The command line.
@@ -31,6 +32,8 @@ steps:
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   explain MIR...          write the MIR of these crates' functions, for a reader
+  refused MIR...          write why a verdict would refuse the program for what it calls, or nothing;
+                          this proves nothing, and asks before the proofs do
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
@@ -187,6 +190,7 @@ pub enum Step {
     Interpret,
     Expand,
     Explain,
+    Refused,
     Logic,
     Contracts,
     Theorem,
@@ -776,6 +780,7 @@ fn writes_unproved(step: Step) -> bool {
         | Step::Interpret
         | Step::Expand
         | Step::Explain
+        | Step::Refused
         | Step::Logic
         | Step::Contracts
         | Step::Theorem
@@ -811,6 +816,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
         "explain" => Ok(Step::Explain),
+        "refused" => Ok(Step::Refused),
         "logic" => Ok(Step::Logic),
         "contracts" => Ok(Step::Contracts),
         "theorem" => Ok(Step::Theorem),
