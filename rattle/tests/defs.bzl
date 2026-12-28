@@ -31,33 +31,42 @@ kill -{} $!
 wait $!"""
 
 # macOS counts about 400 GB for each process before it does anything, and refuses a limit below that. So the shell looks for
-# the largest one that is refused, to 1 MiB, and a test's limit comes on top. In Bazel's sandbox `ps` can't tell.
+# the largest one that is refused, to 1 MiB, and a test's limit comes on top. In Bazel's sandbox `ps` can't tell. A shell with
+# a limit just above what it uses can crash. So a subshell sets each, and any status but 3 says that it could.
 _FIND_USED = """
 used=0 step=$((1 << 40))
 while [ $step -gt 512 ]; do
-  ulimit -S -v $((used + step)) 2> /dev/null || used=$((used + step))
+  (ulimit -S -v $((used + step)) || exit 3)
+  [ $? != 3 ] || used=$((used + step))
   step=$((step / 2))
-done
+done 2> /dev/null
 """
 
+# A program may end with any status, so one that a refused limit gave could pass for the program's. This ends the whole script.
+_LIMIT = "ulimit %s || { kill -9 $$; exit; }\n"
+
 def _limits(ctx):
+    """What finds out how much address space a shell uses, if a limit needs that, and what sets the limits."""
     limits = ctx.attr.ulimits
     if not ctx.attr.finds_used or not [it for it in limits if it.startswith("-v ")]:
-        return "".join(["ulimit %s || exit\n" % limit for limit in limits])
+        return "", "".join([_LIMIT % limit for limit in limits])
     limits = ["-v $((used + %s))" % it.removeprefix("-v ") if it.startswith("-v ") else it for it in limits]
-    return _FIND_USED + "".join(["ulimit %s || exit\n" % limit for limit in limits])
+    return _FIND_USED, "".join([_LIMIT % limit for limit in limits])
 
 def _run_test_impl(ctx):
     program = ctx.executable.program
+    find_used, limits = _limits(ctx)
 
-    # In a subshell, since a shell's own report of a signal may follow the redirections of the command that it ran.
-    text = """
-{limits}({variables}exec {program} {arguments} < {input} > $TEST_TMPDIR/output{errors}){signal}
+    # In a subshell, since a shell's own report of a signal may follow the redirections of the command that it ran. The limits
+    # hold only there, so the script's own tools don't run under them.
+    text = """{find_used}
+({limits}{variables}exec {program} {arguments} < {input} > $TEST_TMPDIR/output{errors}){signal}
 status=$?
 echo "exited with $status"
 [ $status = {status} ] && cmp {output} $TEST_TMPDIR/output{same_errors}
 """.format(
-        limits = _limits(ctx),
+        find_used = find_used,
+        limits = limits,
         variables = "".join(["%s='%s' " % it for it in ctx.attr.variables.items()]),
         program = program.short_path,
         arguments = " ".join(["'%s'" % word for word in ctx.attr.arguments]) or "$TEST_TMPDIR",
