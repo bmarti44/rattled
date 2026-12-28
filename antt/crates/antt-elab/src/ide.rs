@@ -98,6 +98,7 @@ impl Surface {
             shows_goals: |_, _| false,
             lists_tactics: |_| false,
             progress: None,
+            tells_what_came: false,
             places: None,
             computed_types: false,
             normal_form_of: None,

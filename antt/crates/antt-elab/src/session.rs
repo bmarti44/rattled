@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a session is refused if old parts can't be removed.
+// Changed by the Rattled project: a session is refused if old parts can't be removed, and one can load before it knows its job.
 
 //! The session (spec §1.2): drives one surface file through the phases in declaration order —
 //! lexing, layout, parsing, then scope checking group by group with each group's names entering
@@ -87,6 +87,7 @@ mod texts;
 
 use admit::*;
 pub use checked::*;
+pub use checking::parked::{Job, Served, ToLoad, check_after_loading};
 pub use checks::*;
 pub(crate) use files::*;
 pub(crate) use functions::*;
@@ -504,6 +505,8 @@ struct Elaborated {
     left_behind: Option<String>,
     /// [`FirstAttempt::came_upon`]
     came_upon: Option<String>,
+    /// [`LibraryChecked::came`]
+    came: Option<ToLoad>,
     /// the dotted names that were read as paths in the entry file's text when it was read with nothing elaborated, by which its edges stand
     /// ([`EntryText`]); `None`: there is no such text, or that reading was cut short
     entry_paths: Option<Vec<crate::scope::PathRead>>,
@@ -588,6 +591,8 @@ enum Road<'c> {
         /// whether `prints` keeps no places or types ([`print_texts`])
         texts_alone: bool,
     },
+    /// Without roots, for [`check_after_loading`]: at the end of the order it asks what it is to check, and goes on `Alone`.
+    Parked(&'c checking::parked::Parked),
 }
 
 /// What a check on [`Road::Named`] tells beside its reports.
