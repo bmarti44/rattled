@@ -16,7 +16,9 @@ ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Launch as spec };
 ghost { use Rattle.runtime.specs.Routines as routines };
 
-use crate::kernel::{Answer, MPROTECT, PTHREAD_SELF, STACK_ADDRESS, STACK_SIZE, call_host, raw};
+use crate::kernel::{
+    Answer, MPROTECT, PTHREAD_SELF, STACK_ADDRESS, STACK_SIZE, call_host, land_stores, raw,
+};
 use crate::linux::{self, SYS_GETRLIMIT};
 use crate::{Fills, at, inputs, pages, thread};
 use assembler::AluOp::{Add, Cmp, Sub};
@@ -48,10 +50,10 @@ const FIND_COPY: &[u32] = &[0x9100_03E0];
 /// `str xzr, [sp, #-16]!`, `str xzr, [sp, #8]`. The first moves SP by two words and fills only the lower one.
 const PUSH_ZEROS: &[u32] = &[0xF81F_0FFF, 0xF900_07FF];
 
-/// `str x16, [sp, #-16]!`, `ldr x16, [sp], #16`: the claim's first words, which change nothing. To the proofs, the claim
-/// is one request to the kernel, and it starts at an instruction that the program can't run. The first word is one,
-/// since it moves SP, which no instruction of the program's does.
-const START_CLAIM: &[u32] = &[0xF81F_0FF0, 0xF841_07F0];
+/// `sub sp, sp, #16`, `add sp, sp, #16`: the claim's first words, which change nothing. To the proofs, the claim is one
+/// request to the kernel, and it starts at an instruction that the program can't run. The first word is one, since it
+/// moves SP, which no instruction of the program's does. Neither touches memory.
+const START_CLAIM: &[u32] = &[0xD100_43FF, 0x9100_43FF];
 
 /// Nothing calls it here, since macOS's loader starts a program with foreign code as it does any other.
 pub const GETAUXVAL: &str = "getauxval";
@@ -67,6 +69,8 @@ pub fn ask_for_top(_asm: &mut Assembler)
 ///
 /// `rbx` has the word before the list of arguments, and `r13` the list of variables. This leaves the stack's lowest
 /// address in `r14`. If the stack has too little room, the program says so and ends, before anything is copied.
+///
+/// The proofs' machine with threads starts behind this, and there no store may wait.
 pub fn find_top(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.FindsTop }
     ensures settles { SettlesWithin asm.old asm.new (3072 * SIZE_FACTOR) }
@@ -75,6 +79,7 @@ pub fn find_top(asm: &mut Assembler)
     measure_strings(asm);
     make_room(asm);
     inputs::fill_copy(asm);
+    land_stores(asm);
 }
 
 /// Puts the lowest address of the thread's stack in `r14`.
@@ -107,7 +112,7 @@ fn measure_strings(asm: &mut Assembler)
 }
 
 /// Moves SP down by `rsi` bytes, rounded up to a multiple of 16, and leaves it in `rax` too. All that it passes is
-/// zero then, as the nulls that end the lists have to be. The proofs' model moves SP only with a store or a load.
+/// zero then, as the nulls that end the lists have to be.
 fn make_room(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.MakesRoom }
     ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
@@ -186,6 +191,8 @@ fn claim_stack(asm: &mut Assembler, reserve: i32, failed: Label)
     ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
     raw(asm, START_CLAIM);
+    // The call has barriers too, but the claim may fail before it.
+    land_stores(asm);
     asm.emit(Lea(R13, at(R14, PAGE_BYTES)));
 
     // `mov x6, sp`, `sub x6, x6, #8, lsl #12`: 32 KiB for libSystem's functions and the runtime's saves.

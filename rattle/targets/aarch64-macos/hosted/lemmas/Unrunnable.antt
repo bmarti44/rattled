@@ -42,7 +42,7 @@ pub data StartsWith : Piece → (word : ℕ) → Type 0 where
   block : (it : Block) → StartsWith (Piece.block it) 0xF818_0FE2  -- `str x2, [sp, #-128]!`
   row : {symbol : String} {form : ℕ} → StartsWith (Piece.row symbol form) 0xF81A_0FF0  -- `str x16, [sp, #-96]!`
   exits : StartsWith Piece.exits 0xF81A_0FF0
-  claim : (it : Claim) → StartsWith (Piece.claim it) 0xF81F_0FF0  -- `str x16, [sp, #-16]!`
+  claim : (it : Claim) → StartsWith (Piece.claim it) 0xD100_43FF  -- `sub sp, sp, #16`
   panics : StartsWith (Piece.trap Status.panicked) panic_word
   overflows : StartsWith (Piece.trap Status.overflowed) overflow_word
 
@@ -66,7 +66,7 @@ row-word : decode 0xF81A_0FF0 ≡ some (Instr.str Size.bits64 Index.pre 16 31 41
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 row-word = refl
 
-claim-word : decode 0xF81F_0FF0 ≡ some (Instr.str Size.bits64 Index.pre 16 31 496)
+claim-word : decode 0xD100_43FF ≡ some (Instr.sub_sp 16)
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 claim-word = refl
 
@@ -108,7 +108,7 @@ mod _ {image : Image} {rights : Rights} {cpu : Cpu Registers} where
   may-not-run StartsWith.exits =
       moves-sp (Instr.str Size.bits64 Index.pre 16 31 416) row-word (λ never. cc only never) (λ same. omega same)
   may-not-run (StartsWith.claim _) =
-      moves-sp (Instr.str Size.bits64 Index.pre 16 31 496) claim-word (λ never. cc only never) (λ same. omega same)
+      moves-sp (Instr.sub_sp 16) claim-word (λ never. cc only never) (λ same. omega same)
   may-not-run StartsWith.panics = is-none panic-unknown
   may-not-run StartsWith.overflows = is-none overflow-unknown
 
@@ -145,6 +145,6 @@ mod _ {image : Image} {at : Placement} (code : HasCode image at.image) {from to 
 
   pub claim-starts : {reserve : ℤ} {failed : Label}
       → ClaimsStack reserve failed at from to
-      → HasWord image from 0xF81F_0FF0
+      → HasWord image from 0xD100_43FF
   claim-starts fragment =
-      first-of (words-words {at = at} code (are-words [ 0xF81F_0FF0, 0xF841_07F0 ] refl) fragment.first).0
+      first-of (words-words {at = at} code (are-words [ 0xD100_43FF, 0x9100_43FF ] refl) fragment.first).0

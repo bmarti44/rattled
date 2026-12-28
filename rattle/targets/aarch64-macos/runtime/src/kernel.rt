@@ -103,8 +103,8 @@ pub enum Answer {
 }
 
 /// Stores X1 to X10, X12 to X15, X30 and the flags below SP. The runtime keeps those, and a C function may not. It
-/// is one register a word, since the proofs' model of ARM64 has no pairs, and no `add` or `sub` of SP: the first
-/// store moves SP, and the last load moves it back.
+/// is one register a word, since the proofs' model of ARM64 has no pairs. The first store moves SP, and the last load
+/// moves it back.
 const SAVE: &[u32] = &[
     0xF818_0FE2, // str x2, [sp, #-128]!
     0xF900_07E3, // str x3, [sp, #8]
@@ -288,6 +288,18 @@ fn load_and_call(asm: &mut Assembler, load: u32)
         raw(asm, &[load, AFTER_ALL, CALL, AFTER_ALL]);
     } else {
         raw(asm, &[load, CALL]);
+    }
+}
+
+/// With ordered loads, whatever the thread has stored is there for all others from here on.
+pub fn land_stores(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new (spec.Words spec.until_landed) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * SIZE_FACTOR) }
+{
+    if ORDERS_LOADS {
+        raw(asm, &[AFTER_ALL]);
+    } else {
+        raw(asm, &[]);
     }
 }
 
