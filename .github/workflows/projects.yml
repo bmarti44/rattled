@@ -1,12 +1,18 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds other people's Rattle projects with upstream's compiler and with this commit's, and compares.
+# Builds other people's Rattle projects with this commit's compiler, and compares with what upstream's gets. What passed with
+# upstream's in an earlier run is in tools/ci/projects-upstream.json, so only the other projects are built with that one too.
 
 name: Other projects
 
 on:
   workflow_dispatch:
+    inputs:
+      fresh:
+        description: Build each project with upstream's compiler too, whatever is kept of it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,10 +80,12 @@ jobs:
             --property=NoNewPrivileges=yes --property=PrivateDevices=yes --property=ProtectProc=invisible \
             --property=ReadOnlyPaths=/run --property=TemporaryFileSystem=/dev/shm --property=PrivateIPC=yes \
             /usr/bin/env -i HOME=/outside PATH="$PATH" USE_BAZEL_VERSION="$(cat ours/rattle/.bazelversion)" \
-            "$PWD/ours/tools/ci/projects.py" build "$GROUP" "$GROUPS_IN_ALL" /outside "$PWD/upstream" "$PWD/ours"
+            "$PWD/ours/tools/ci/projects.py" build "$GROUP" "$GROUPS_IN_ALL" /outside "$PWD/upstream" "$PWD/ours" \
+            ${FRESH:+fresh}
         env:
           GROUP: ${{ strategy.job-index }}
           GROUPS_IN_ALL: ${{ strategy.job-total }}
+          FRESH: ${{ inputs.fresh && 'fresh' || '' }}
 
       - name: Take the results from that user
         id: taken
