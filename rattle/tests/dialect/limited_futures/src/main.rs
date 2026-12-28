@@ -19,7 +19,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// Gives up after so many polls.
+/// Gives up after so many polls. It follows `Timeout` in `src/runtime.rs` of chalfel/coil at b17639719b (Apache-2.0).
 struct Limited<F> {
     inner: Pin<Box<F>>,
     left: u32,

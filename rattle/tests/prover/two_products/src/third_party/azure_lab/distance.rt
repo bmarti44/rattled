@@ -1,0 +1,28 @@
+// Copyright (c) 2026 lucebert
+// SPDX-License-Identifier: MIT
+// Changed by the Rattled project: `clamp` is from `cookbook/02-akari/core/src/num.rt`. `far` is `in_diamond` of `iso.rt`
+// beside it with other names, `clamp` in place of `zoom`, and the sum itself as the result, without the comparison.
+
+//! rattle-azure-lab's sum of two products, by which it finds whether a pixel is in a diamond.
+
+pub fn clamp(v: i32, lo: i32, hi: i32) -> i32
+    requires { lo ≤ℤ hi }
+    ensures low { lo ≤ℤ result }
+    ensures high { result ≤ℤ hi }
+    ensures same { ((lo ≤ℤ v) × (v ≤ℤ hi)) → result ≡ v }
+{
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+pub fn far(w: i32, x: i32, y: i32) -> i32 {
+    let w = clamp(w, 4, 32);
+    let a = (2 * clamp(x, -64, 64) + 1 - w).abs();
+    let b = (2 * clamp(y, -64, 64) + 1 - w / 2).abs();
+    a * (w / 2) + b * w
+}

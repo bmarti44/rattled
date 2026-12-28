@@ -1,5 +1,6 @@
-// By the Rattled project.
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: only the table in `signal_names` is from Open Rattle's `process/status.rt`.
 
 //! Linux's numbers on x86-64 that another system has other ones for. `specs/System/OwnNumbers.antt` has those
 //! that a contract names.

@@ -2,7 +2,8 @@ This notice credits the outside work that this folder adapts or follows. RELATED
 papers. AnTT and the model of x86 have their own notices. Our license is in LICENSE. Each project's license
 and notices are in the folder that its entry names.
 
-Changed by the Rattled project: one file's new name, the port to ARM64, and the version and the source of the Unicode tables.
+Changed by the Rattled project: one file's new name, the port to ARM64, what is from rattle-azure-lab
+and coil, and the version and the source of the Unicode tables.
 
 "The earlier Rattle" is a toolchain of ours that isn't released.
 
@@ -85,6 +86,11 @@ Apache-2.0. It is a changed version of this product, and its files keep the head
 - In logic/macos, most of calls is, and parts of host and signatures.
 Each of its files that we changed says so, and some files of ours have parts of it. Git has its author as the
 author of the commits that brought them.
+
+rattle-azure-lab (https://github.com/lucebert/rattle-azure-lab), commit de8f86369f2b
+MIT. Copyright (c) 2026 lucebert. See tests/prover/two_products/src/third_party/azure_lab.
+- distance.rt there has `clamp` of its cookbook/02-akari/core/src/num.rt, and `in_diamond` of iso.rt beside it
+  with other names and without its comparison.
 
 
 Followed
@@ -337,6 +343,8 @@ third_party, in the folder of its name. EXAMPLES stands for compiler/proving/pro
 - cipher 0.5.2 (MIT or Apache-2.0; Copyright (c) 2016-2025 RustCrypto Developers):
   tests/dialect/shared_witness.
 - clap_builder 4.6.7 (MIT or Apache-2.0): EXAMPLES/generic_defaults and tests/library/forms/two_views.rs.
+- coil (https://github.com/chalfel/coil), commit b17639719b34 (Apache-2.0, whose text is in LICENSE):
+  `Limited` in tests/dialect/limited_futures follows `Timeout` in its src/runtime.rs.
 - crypto-common 0.2.2 (MIT or Apache-2.0; Copyright (c) 2021-2026 RustCrypto Developers) and hybrid-array
   0.4.14 (MIT or Apache-2.0; Copyright (c) 2022-2026 The RustCrypto Project Developers):
   tests/dialect/shared_witness.
