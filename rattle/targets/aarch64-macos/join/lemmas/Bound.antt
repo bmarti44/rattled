@@ -20,7 +20,7 @@ from Rattle.runtime.specs.Calls use imports
 from Rattle.x64_refinement.specs.Lemmas.Values use word_bytes-load
 from RattleFunction.Processor use Image
 from RattleLemmas.Text use codes
-from RattleMacos.Calls use rows
+from RattleMacos.Calls use described_rows
 from native.Bool use leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_or, length
 from std.Bool use true
@@ -64,12 +64,12 @@ many-names : 21 < length names
 many-names = (ltb-eq-true_iff _ _).0 refl
 
 names-rows :
-    map (λ row. callee_named (95 ∷ get_or names (slot_for row) [])) rows
-    ≡ map (λ row. some (Callee.system row.symbol)) rows
+    map (λ row. callee_named (95 ∷ get_or names (slot_for row) [])) described_rows
+    ≡ map (λ row. some (Callee.system row.symbol)) described_rows
 unfolding own_in same_bytes symbol_in
 names-rows = refl
 
-rows-fit : all rows (λ row. ltb (slot_for row) (length names)) ≡ true
+rows-fit : all described_rows (λ row. ltb (slot_for row) (length names)) ≡ true
 unfolding all
 rows-fit = refl
 
