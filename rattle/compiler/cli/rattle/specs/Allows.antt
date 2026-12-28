@@ -147,6 +147,7 @@ allowances = [
   ("proofs::beside::read", calls_named [ "close", "fstat", "openat", "read" ]),
   ("proofs::beside::write", calls_named [ "close", "openat", "write" ]),
   ("proofs::bodies_of", unrestricted),
+  ("proofs::check", unrestricted),
   ("proofs::check_once", unrestricted),
   ("proofs::conditional_verdict", unrestricted),
   ("proofs::contracts", unrestricted),

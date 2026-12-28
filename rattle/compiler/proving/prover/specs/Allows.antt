@@ -84,6 +84,7 @@ allowances = [
   ("generated::records::impl-Fresh::add_item", unrestricted),
   ("generated::records::impl-Fresh::add_shared", unrestricted),
   ("generated::records::impl-Records::begin_check", unrestricted),
+  ("generated::records::impl-Records::blame", unrestricted),
   ("generated::records::impl-Records::end_check", unrestricted),
   ("generated::records::impl-Records::find_keys", unrestricted),
   ("generated::records::impl-Records::set_fresh", unrestricted),

@@ -326,10 +326,10 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 
     let mut records = Records::new(arguments.is_incremental);
     if !arguments.is_incremental {
-        return check_once(arguments, &mut records, pool);
+        return check(arguments, &mut records, pool);
     }
     loop {
-        let outcome = check_once(arguments, &mut records, pool);
+        let outcome = check(arguments, &mut records, pool);
         if !answer_and_wait(&outcome, &records)
             .map_err(
                 |error|
@@ -346,13 +346,41 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 }
 
-/// Names the functions whose proofs the check made, and those that are only on other lines. Gives `false` once
-/// the input has ended.
+/// Runs again if antt has refused a proof that may pass in another form. As with antt's own second attempts, that
+/// begins in an empty folder: files of two attempts must not mix, and what a caller keeps must be of one.
+#[unconfined]
+fn check(arguments: &Arguments<'_>, records: &mut Records, pool: &Pool) -> Result<(), String>
+    panics_only_if { AnttMayPanic }
+{
+    loop {
+        let outcome = check_once(arguments, records, pool);
+        if !records.has_to_repeat() {
+            return outcome;
+        }
+        let cache = cache_of(arguments);
+        if !antt::empty_cache(&cache) {
+            return Err(format!("error: can't empty {cache} to check again; remove it"));
+        }
+    }
+}
+
+#[never_panics]
+fn cache_of(arguments: &Arguments<'_>) -> String {
+    format!("{}.cache", arguments.output)
+}
+
+/// Names the functions whose proofs the check made, those that are only on other lines, those whose proofs are
+/// about their lines, and those that it had to run again for. Gives `false` once the input has ended.
 #[never_panics]
 #[unconfined]
 fn answer_and_wait(outcome: &Result<(), String>, records: &Records) -> io::Result<bool> {
     let mut said = String::new();
-    for (what, names) in [("made", records.made()), ("moved", records.moved())] {
+    for (what, names) in [
+        ("made", records.made()),
+        ("moved", records.moved()),
+        ("fixed", records.fixed()),
+        ("again", records.again()),
+    ] {
         said.push_str(what);
         said.push(':');
         for name in names {
@@ -465,7 +493,7 @@ fn check_once(
 
     // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
-    if arguments.is_incremental {
+    if arguments.is_incremental || records.has_to_repeat() {
         drop(sources);
         drop((bodies, mir, batches, session));
     } else {
@@ -852,10 +880,9 @@ fn start(arguments: &Arguments<'_>) -> Result<(Prover, KnownLogic), String>
         known.accept_axiom(accepted);
     }
 
-    let cache = format!("{}.cache", arguments.output);
     let mut prover = Prover::new(
         logic_of(arguments, files)?,
-        &cache,
+        &cache_of(arguments),
         arguments.threads.unwrap_or(1),
     );
     for name in &arguments.library_crates {
