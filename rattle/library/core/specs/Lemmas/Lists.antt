@@ -38,8 +38,8 @@ mod _ {A : Type 0} where
   unfolding replicate
   fill_next count done x more = ap (λ n. replicate n x) {y = suc (count - (done + 1))} (omega only more)
 
-  -- The same where a `push` stands before it. `auto` has only this one, since few places fit it. `fill_next` fits each
-  -- `replicate` of a difference, also in its own result, and so cost other code its proofs.
+  -- The same where a `push` stands before it. In `auto`, each of the two cost other code its proofs, this one even where there
+  -- is no list, and we don't know why. So build the projects in `tools/ci/projects.json` before `auto` gets either.
   pub fill_pushed : (list : List A) (count done : ℕ) (x : A)
       → done < count → (list ++ [ x ]) ++ replicate (count - (done + 1)) x ≡ list ++ replicate (count - done) x
   fill_pushed list count done x more =

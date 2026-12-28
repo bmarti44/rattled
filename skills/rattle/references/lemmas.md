@@ -118,15 +118,10 @@ at_replicate : (count i : ℕ) (x : A) → i < count → get_elem? (replicate co
 before_pushed : (list more : List A) (count : ℕ) → count ≡ length list → take count (list ++ more) ≡ list
 at_pushed : (list : List A) (x : A) (i : ℕ) → i ≡ length list → get_elem? (list ++ [ x ]) i ≡ some x
 fill_next : (count done : ℕ) (x : A) → done < count → replicate (count - done) x ≡ [ x ] ++ replicate (count - (done + 1)) x
+fill_pushed : (list : List A) (count done : ℕ) (x : A) → done < count → (list ++ [ x ]) ++ replicate (count - (done + 1)) x ≡ list ++ replicate (count - done) x
 front_and_rest : (len : ℕ) (whole front : List A) → take len whole ≡ front → whole ≡ front ++ drop len whole
 take_least : (count : ℕ) (list : List A) → take (min (length list) count) list ≡ take count list
 drop_least : (count : ℕ) (list : List A) → drop (min (length list) count) list ≡ drop count list
-```
-
-`auto` has this one too:
-
-```antt
-fill_pushed : (list : List A) (count done : ℕ) (x : A) → done < count → (list ++ [ x ]) ++ replicate (count - (done + 1)) x ≡ list ++ replicate (count - done) x
 ```
 
 ## `std.List`

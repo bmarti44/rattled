@@ -6,7 +6,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Joining
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Lists use drop_least, front_and_rest, take_least
+from Rattle.core.specs.Lemmas.Lists use drop_least, fill_pushed, front_and_rest, take_least
 from Rattle.core.specs.Lemmas.Text.Pattern use front_is, has_front
 from Rattle.found.crate.proofs.Joining use parts-append, reads, reads_back
 from RattleSpecs.SystemCalls use next_entry, no_entries
@@ -14,7 +14,7 @@ from native.List use take_left
 from std.List use append-nil, append_assoc
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-pub ruleset lists-default_tactic = (auto, append-nil, append_assoc)
+pub ruleset lists-default_tactic = (auto, append-nil, append_assoc, fill_pushed)
 pub ruleset cuts-default_tactic = (auto, take_least, drop_least)
 pub ruleset polls-default_tactic = (auto, next_entry, no_entries)
 pub ruleset prefixes-default_tactic = (auto, front_is, has_front)
