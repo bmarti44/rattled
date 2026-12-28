@@ -5,7 +5,8 @@ Tests of proved programs. The workflow macos.yml builds each for macOS, on Linux
 starts it on Macs. Each program has to give the output and the status that its test expects on Linux too.
 
 Below a line with `==` stand programs that can't be built with their proofs for macOS, and that line is a part of what
-the compiler says. It is an error if one can be built, or if the compiler says something else.
+the compiler says. It is an error if one can be built, or if the compiler says something else. no_verdict.txt has all such
+programs, and ../../verdicts.py builds all others, without starting them.
 
 //tests/programs/hello:hello_test
 //tests/programs/ended:ended_test
