@@ -8,6 +8,7 @@ differ has a package for them, laid out as the crate is, with `files_instead`. T
 which crate, and `rattle_library` takes its files when the compiler is built for that.
 """
 
+load(":visibility.bzl", "visible_by_default")
 load("//targets:all.bzl", "CRATES", "NEVER_SHARED", "TARGETS")
 
 def _path(file):
@@ -69,6 +70,8 @@ def files_instead(crate, over = None, without = [], only = None, choice = [], ge
       generated: rules that make more of this package's files, each at its path below `generated/`.
     """
     label = native.package_relative_label(over or crate)
+    # The crate's own rule names them (with_files_instead).
+    visibility = visible_by_default() + [native.package_relative_label(crate).same_package_label("__pkg__")]
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
         _laid_out(
             name = name,
@@ -78,16 +81,16 @@ def files_instead(crate, over = None, without = [], only = None, choice = [], ge
             only = only or [],
             own = native.glob([folder + "**" for folder in folders], allow_empty = True) + generated,
             shared = label.same_package_label(name if over else label.name + "_files"),
-            visibility = ["//visibility:public"],
+            visibility = visibility,
             without = without,
         )
-    _root(name = "root", srcs = ":src", visibility = ["//visibility:public"])
+    _root(name = "root", srcs = ":src", visibility = visibility)
 
     # This package's own files alone, as `NAME_files` has a crate's.
     native.filegroup(
         name = "files",
         srcs = native.glob(["BUILD.bazel", "src/**", "specs/**", "lemmas/**", "proofs/**"], allow_empty = True),
-        visibility = ["//visibility:public"],
+        visibility = visible_by_default(),
     )
 
 def with_files_instead(name, attributes):

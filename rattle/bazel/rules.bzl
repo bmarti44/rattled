@@ -34,6 +34,7 @@ load(":instead.bzl", "with_files_instead")
 load(":limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load(":malloc.bzl", "MALLOC_TUNING")
 load(":proofs.bzl", "PROOF_ATTRIBUTES", "ProofInfo", "crate_name", "crate_words", "if_io_tests", "is_io_harness", "is_library", "prove_and_compile", "prove_crate")
+load(":visibility.bzl", "visible_by_default")
 load("//targets:all.bzl", "where_it_runs")
 
 CrateInfo = provider(
@@ -489,7 +490,7 @@ def _defaults(root, deps, uses_core):
         "root": root,
         "specs": native.glob(["specs/**/*.antt", "lemmas/**/*.antt"], allow_empty = True),
         "srcs": native.glob(["src/**"], allow_empty = True),
-        "visibility": ["//visibility:public"],
+        "visibility": visible_by_default(),
     }
 
 def _export_files(name):
@@ -497,7 +498,7 @@ def _export_files(name):
     native.filegroup(
         name = name + "_files",
         srcs = native.glob(["BUILD.bazel", "src/**", "specs/**", "lemmas/**", "proofs/**"], allow_empty = True),
-        visibility = ["//visibility:public"],
+        visibility = visible_by_default(),
     )
 
 def _add_dev(name, attributes):

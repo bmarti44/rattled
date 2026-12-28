@@ -7,6 +7,10 @@ load("//bazel:antt.bzl", "antt_library")
 # the names without the model of a process, `../process`.
 antt_library(
     name = "calls",
+    visibility = [
+        "//compiler:__pkg__",
+        "//targets:__subpackages__",
+    ],
 )
 
 # A proved program may name these calls (../../../aarch64-linux/plain-build).

@@ -23,6 +23,10 @@ rattle_library(
     const_eval = True,
     logic = ":logic",
     threads = 8,
+    visibility = [
+        "//compiler/backend/codegen/common/interface:__pkg__",
+        "//targets:__subpackages__",
+    ],
     deps = [
         "//compiler/backend/object",
         "//compiler/backend/x86/assembler",

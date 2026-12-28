@@ -5,6 +5,10 @@ load("//bazel:antt.bzl", "antt_library")
 
 antt_library(
     name = "model",
+    visibility = [
+        "//compiler:__pkg__",
+        "//targets:__subpackages__",
+    ],
     deps = [
         "//logic/semantics/ieee",
         "//logic/semantics/integers",
