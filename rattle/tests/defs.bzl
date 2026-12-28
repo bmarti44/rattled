@@ -3,7 +3,7 @@
 # Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
 # its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves, and can run the step for the MIR,
-# and a theorem_test can prove all crates below its own.
+# and a theorem_test can prove all crates below its own, and a limit on address space works on macOS too.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -29,6 +29,23 @@ while [ ! -s $TEST_TMPDIR/output ] && kill -0 $!; do sleep 0.01; done
 kill -{} $!
 wait $!"""
 
+# macOS counts about 400 GB for each process before it does anything, and refuses a limit below that. So the shell looks for
+# the largest one that is refused, to 1 MiB, and a test's limit comes on top. In Bazel's sandbox `ps` can't tell.
+_FIND_USED = """
+used=0 step=$((1 << 40))
+while [ $step -gt 512 ]; do
+  ulimit -S -v $((used + step)) 2> /dev/null || used=$((used + step))
+  step=$((step / 2))
+done
+"""
+
+def _limits(ctx):
+    limits = ctx.attr.ulimits
+    if not ctx.attr.finds_used or not [it for it in limits if it.startswith("-v ")]:
+        return "".join(["ulimit %s || exit\n" % limit for limit in limits])
+    limits = ["-v $((used + %s))" % it.removeprefix("-v ") if it.startswith("-v ") else it for it in limits]
+    return _FIND_USED + "".join(["ulimit %s || exit\n" % limit for limit in limits])
+
 def _run_test_impl(ctx):
     program = ctx.executable.program
 
@@ -39,7 +56,7 @@ status=$?
 echo "exited with $status"
 [ $status = {status} ] && cmp {output} $TEST_TMPDIR/output{same_errors}
 """.format(
-        limits = "".join(["ulimit %s || exit\n" % limit for limit in ctx.attr.ulimits]),
+        limits = _limits(ctx),
         variables = "".join(["%s='%s' " % it for it in ctx.attr.variables.items()]),
         program = program.short_path,
         arguments = " ".join(["'%s'" % word for word in ctx.attr.arguments]) or "$TEST_TMPDIR",
@@ -58,6 +75,7 @@ _run_test = rule(
     attrs = {
         "arguments": attr.string_list(),
         "errors": attr.label(allow_single_file = True),
+        "finds_used": attr.bool(doc = "Whether a limit on address space comes on top of what the shell uses."),
         "input": attr.label(allow_single_file = True),
         "output": attr.label(allow_single_file = True),
         "program": attr.label(executable = True, cfg = "target"),
@@ -186,6 +204,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             input = input,
             output = output,
             errors = errors,
+            finds_used = select({Label("//targets:macos"): True, "//conditions:default": False}),
             ulimits = ulimits,
             arguments = arguments,
             variables = variables,

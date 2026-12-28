@@ -3,9 +3,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Tests of programs that start threads, for threads.py. All of them pass on macOS, and none of their programs has foreign code.
 
-Nine tests with threads aren't here:
-- left_stacks, released, heap_in_thread_rt, thread_rt, and reclaimed and unclaimed in //tests/library/pointers/heap limit a
-  program's address space, and tests/defs.bzl can't do that on macOS yet.
+Three tests with threads aren't here:
 - commands_many and failed_writes use std::os::linux, which std for macOS doesn't have.
 - rebuild in //tests/library/pointers/heap expects that a new mapping ends where the last one starts, and on macOS it doesn't.
 
@@ -14,6 +12,8 @@ Nine tests with threads aren't here:
 //library/std/tests/system/dns:server_test
 //library/std/tests/system/shared_files:shared_files_test
 //library/std/tests/threads/atomic_pointer:atomic_pointer_test
+//library/std/tests/threads/left_stacks:left_stacks_test
+//library/std/tests/threads/released:released_test
 //tests/dialect/generic_threads:generic_threads_test
 //tests/dialect/locals:locals_test
 //tests/dialect/shared_statics:shared_statics_test
@@ -31,7 +31,9 @@ Nine tests with threads aren't here:
 //tests/library/net:threads_test
 //tests/library/paths:shared_test
 //tests/library/pointers/heap:adoption_test
+//tests/library/pointers/heap:reclaimed_test
 //tests/library/pointers/heap:reuse_test
+//tests/library/pointers/heap:unclaimed_test
 //tests/library/readers:readers_test
 //tests/library/sync:sync_test
 //tests/library/threads:atomics_test
@@ -51,3 +53,5 @@ Nine tests with threads aren't here:
 //tests/programs/keyed/in_order:in_order_test
 //tests/programs/keyed/oneshot:oneshot_test
 //tests/programs/migrating:migrating_test
+//tests/running_out:heap_in_thread_rt_test
+//tests/running_out:thread_rt_test

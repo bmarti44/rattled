@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: two tests have a limit of their own on macOS.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -8,6 +9,13 @@ _LIMITS = {
     "reclaimed": ["-v 604000"],
     "refused": ["-v 500000"],
     "unclaimed": ["-v 604000"],
+}
+
+# On macOS the heap leaves up to as much address space empty as it fills, so filling it took 560 to 840 MB there. These still
+# have no room for the large stack unless the blocks were given back.
+_LIMITS_ON_MACOS = _LIMITS | {
+    "reclaimed": ["-v 860000"],
+    "unclaimed": ["-v 860000"],
 }
 
 # Don't regenerate the output with the compiler that it tests. The interpreter has no such limit, and the others
@@ -19,7 +27,10 @@ _LIMITS = {
         interpret = False,
         output = src.removesuffix(".rt") + ".stdout",
         root = src,
-        ulimits = ["-s 8192"] + _LIMITS.get(src.removesuffix(".rt"), []),
+        ulimits = ["-s 8192"] + select({
+            "//targets:macos": _LIMITS_ON_MACOS.get(src.removesuffix(".rt"), []),
+            "//conditions:default": _LIMITS.get(src.removesuffix(".rt"), []),
+        }),
         deps = ["//library/std"],
     )
     for src in glob(["*.rt"])
