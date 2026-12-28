@@ -42,7 +42,7 @@ refuses() {
 }
 
 # proved NAME: what it says of a program that it proved. On ARM64, macOS too, the compiler notes one thing first.
-all="note: this target has no optimizing generator yet, so \`-O3\` optimizes only the intermediate code"
+all="note: on this target optimized code is tested, not proved"
 proved() {
   if [ "$(uname -m)" != x86_64 ]; then
     echo "note: the baseline generator compiled this program, and no optimization ran"

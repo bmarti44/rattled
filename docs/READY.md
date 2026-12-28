@@ -11,7 +11,7 @@ The claim is about programs that a release's own compiler built, on the systems 
 | | What the claim covers | What it leaves out |
 |---|---|---|
 | **Language** | What [the guide](../rattle/docs/GUIDE.md) and [the reference](../rattle/docs/REFERENCE.md) describe, in plain Rattle and in the Rust dialect, with `core`, `alloc` and `std` of the same release | Foreign code, whose contracts are assumptions, and each limit in the list |
-| **Builds** | With proofs. Without them (`--unproved`), with or without `-O3`, but with the checks | `--unchecked` without proofs, which promises nothing about memory |
+| **Builds** | With proofs. Without them (`--unproved`), with or without `-O3`, but with the checks. On ARM64 no proof covers the code of `-O3` | `--unchecked` without proofs, which promises nothing about memory |
 | **Processors** | x86-64-v3, and ARM64 with [what each target needs](../rattle/docs/THREAT_MODEL_DETAILS.md#the-machine) | Any other. A proved program doesn't look which one it runs on |
 | **Systems** | Linux, which has to act as 6.18 does. The release is tried on Ubuntu 22.04 and 24.04, Debian 13 and Fedora 43. macOS 15 and later on Apple's own processors | Any other system, and Linux in a setting that [the operating conditions](../rattle/docs/THREAT_MODEL_DETAILS.md#the-machine) exclude |
 

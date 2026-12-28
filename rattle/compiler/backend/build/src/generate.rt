@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target's optimizing generator may take only programs with one thread.
 
 //! The baseline and optimizing generators, and the link.
 
@@ -40,7 +41,11 @@ where
     }
 
     let generator = config.generator();
-    let mut backends = take(generator, workers);
+    let mut backends = if o3_worker::TAKES_THREADS || has_one_thread(config) {
+        take(generator, workers)
+    } else {
+        Vec::new()
+    };
     let code = lanes::whole_program(
         &parts,
         &crate::exposed::ids(copies),
@@ -82,6 +87,15 @@ where
         fallbacks: notes,
         retries: Vec::new(),
     })
+}
+
+/// Whether the program surely starts no thread. Only then does it have no atomic access left (`optimize`), and no
+/// foreign code that could start one.
+fn has_one_thread(config: Config) -> bool {
+    match config.optimizer() {
+        Some(optimizer) => optimizer.removes_atomics,
+        None => false,
+    }
 }
 
 fn count_offered(generator: Generator, crates: &[Unit]) -> usize {

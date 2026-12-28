@@ -8,12 +8,20 @@ use backend::{Built, GivenUp, Retry};
 use cli::{disk, messages};
 use fallback::{Fallback, describe_all};
 
+/// Why a build optimized no function, on a target where the generator takes no threads.
+pub const ONLY_ONE_THREAD: &str = "on this target the optimizing generator takes only programs that surely have one thread \
+     so far, so `-O3` optimized only this one's intermediate code";
+
 #[never_panics]
 #[unconfined]
 pub fn of_build(built: &Built, wants_notes: bool) -> Result<(), String> {
     of_retries(&built.retries)?;
     // Without such a generator that is each function, and `config::workers` has said so.
-    if o3_worker::COMPILES && built.optimized < built.offered {
+    if !o3_worker::COMPILES || built.optimized == built.offered {
+        // There is nothing to tell.
+    } else if !o3_worker::TAKES_THREADS && built.optimized == 0 {
+        disk::note(ONLY_ONE_THREAD)?;
+    } else {
         disk::note(&format!(
             "O3 declined {} of {} functions, which aren't optimized",
             built.offered - built.optimized,

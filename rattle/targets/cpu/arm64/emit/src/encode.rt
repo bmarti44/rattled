@@ -1,0 +1,97 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is for ARM64, and is from roscopeco's port. No proof is about it.
+
+//! Assembles lines, and says where each ends.
+
+use crate::flags;
+use crate::line::Line;
+use crate::{Declined, is_ok};
+use ids::FnId;
+use image::Image;
+use x64_asm::{Code, ITEMS, Item, LABELS};
+use x64_assemble::places::{self, Places};
+
+#[derive(Drop)]
+pub struct Encoded {
+    pub bytes: Vec<u8>,
+    /// Where each line ends.
+    pub ends: Vec<u32>,
+}
+
+pub fn encode(
+    lines: &[Line],
+    laid_out: &Code,
+    code: &mut Code,
+    places: &mut Places,
+    image: &mut Image,
+) -> Result<Encoded, Declined> {
+    if !load(code, places, laid_out, lines) {
+        return Err(Declined::Assemble);
+    }
+
+    places::search(code, places);
+    let mut bytes: Vec<u8> = vec![0; places.len as usize + x64_encode::MAX_LENGTH];
+    image.len = 0;
+    let id = FnId { id: 0 };
+    if !is_ok(x64_assemble::assemble(code, id, places, &mut bytes, image)) {
+        return Err(Declined::Assemble);
+    }
+
+    Ok(Encoded {
+        bytes: bytes[image.placed[0].at as usize..image.len].to_vec(),
+        ends: ends(places, lines.len()),
+    })
+}
+
+/// Returns whether the items fit, have words for the flags that are read, and name only labels that exist.
+fn load(code: &mut Code, places: &mut Places, laid_out: &Code, lines: &[Line]) -> bool {
+    if lines.len() > ITEMS || laid_out.nlabels > LABELS {
+        return false;
+    }
+
+    let needs = flags::needs(lines, laid_out.nlabels);
+    for position in 0..lines.len() {
+        let line = lines[position];
+        let item = line.item();
+        let Some(mark) = flags::mark_of(line, needs[position]) else {
+            return false;
+        };
+        if !names_exist(&item, laid_out.nlabels) {
+            return false;
+        }
+        code.items[position] = item;
+        places.marks[position] = mark;
+    }
+    code.nitems = lines.len();
+    code.nlabels = laid_out.nlabels;
+    code.frame = laid_out.frame;
+    true
+}
+
+fn names_exist(item: &Item, labels: usize) -> bool {
+    match item {
+        Item::Inst { .. } => true,
+        Item::Here { label } => (label.id as usize) < labels,
+        Item::AddrOf { label, .. } => (label.id as usize) < labels,
+        Item::Jmp { to } => (to.id as usize) < labels,
+        Item::Jcc { to, .. } => (to.id as usize) < labels,
+        Item::Entry { table, to } => (table.id as usize) < labels && (to.id as usize) < labels,
+        // Rewriting leaves none of these.
+        Item::Address { .. } | Item::Call { .. } | Item::CallVia { .. } | Item::Tail { .. } => {
+            false
+        }
+    }
+}
+
+/// Of the first `count` items.
+fn ends(places: &Places, count: usize) -> Vec<u32> {
+    let mut ends = Vec::with_capacity(count);
+    let mut next: u32 = 0;
+
+    for position in 0..count {
+        next += places.sizes[position].len as u32;
+        ends.push(next);
+    }
+    ends
+}

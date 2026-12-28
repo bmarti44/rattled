@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# In place of x86-64's encoder: each instruction of the optimizing generator as ARM64's words. No proof is about it.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/x86/encode:x64_encode",
+    only = [],
+)

@@ -1,0 +1,146 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is for ARM64, where each way to a symbol is a literal after the code. No proof is about it.
+
+//! Puts after the code what it needs there, and fills in or lists each reference.
+//!
+//! First come the jumps to symbols that are taken only on a condition, which `b.cond` can't reach. Then comes the pool,
+//! and last a literal for each reference to a symbol: the distance from its own end, as our simple generator has it.
+
+use crate::Declined;
+use crate::encode::Encoded;
+use crate::line::{Line, Referent};
+use object::{Code, Field, Relocation, Symbol};
+use x64::{Inst, Rel};
+use x64_encode::Mark;
+
+/// The code takes the pool's address to be this far before its first constant.
+const POOL_HEADER: u32 = 16;
+
+/// The words of a jump to a symbol.
+const JUMP_LENGTH: usize = 16;
+
+/// Two words at `at` that wait for the way to a symbol's literal.
+#[derive(Clone, Copy)]
+struct Waiting {
+    at: u32,
+    symbol: Symbol,
+}
+
+pub fn relocate(lines: &[Line], encoded: Encoded, pool: &[u64]) -> Result<Code, Declined> {
+    let Encoded { mut bytes, ends } = encoded;
+    let mut waiting: Vec<Waiting> = Vec::new();
+    let mut of_pool: Vec<u32> = Vec::new();
+    let mut stubs: Vec<Waiting> = Vec::new();
+
+    let mut start: u32 = 0;
+    for position in 0..lines.len() {
+        let at = start;
+        start = ends[position];
+        match lines[position] {
+            Line::Item(_) | Line::Release(_) => {}
+            Line::CallTo(Referent::Symbol(symbol))
+            | Line::JumpTo(Referent::Symbol(symbol))
+            | Line::AddressOf(_, Referent::Symbol(symbol)) => waiting.push(Waiting { at, symbol }),
+            Line::BranchTo(_, Referent::Symbol(symbol)) => {
+                let stub = stub_for(&mut bytes, &mut stubs, symbol).ok_or(Declined::Assemble)?;
+                branch(&mut bytes, at, stub).ok_or(Declined::Assemble)?;
+            }
+            Line::AddressOf(_, Referent::Pool) => of_pool.push(at),
+            Line::CallTo(Referent::Pool)
+            | Line::JumpTo(Referent::Pool)
+            | Line::BranchTo(_, Referent::Pool) => return Err(Declined::Assemble),
+        }
+    }
+    waiting.extend_from_slice(&stubs);
+
+    if pool.is_empty() && !of_pool.is_empty() {
+        return Err(Declined::Assemble);
+    }
+    let pool_start = append_pool(&mut bytes, pool);
+    for at in of_pool {
+        address(&mut bytes, at, pool_start - POOL_HEADER).ok_or(Declined::Assemble)?;
+    }
+
+    let mut relocations = Vec::with_capacity(waiting.len());
+    for Waiting { at, symbol } in waiting {
+        let literal = bytes.len() as u32;
+        bytes.extend_from_slice(&[0; 4]);
+        relocations.push(Relocation::new(literal, Field::Near, symbol));
+        let words = x64_encode::with_literal(literal - at).ok_or(Declined::Assemble)?;
+        // The third word has the address's register, and neither of these does.
+        put(&mut bytes, at, words[0]);
+        put(&mut bytes, at + 4, words[1]);
+    }
+    Ok(Code::new(bytes, relocations))
+}
+
+fn word_at(bytes: &[u8], at: u32) -> u32 {
+    let at = at as usize;
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn put(bytes: &mut [u8], at: u32, word: u32) {
+    let at = at as usize;
+    bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
+}
+
+/// Where the jump to the symbol starts. There is one for all branches to it.
+fn stub_for(bytes: &mut Vec<u8>, stubs: &mut Vec<Waiting>, symbol: Symbol) -> Option<u32> {
+    for stub in stubs.iter() {
+        if stub.symbol == symbol {
+            return Some(stub.at);
+        }
+    }
+    let at = bytes.len();
+    bytes.resize(at + JUMP_LENGTH, 0);
+    let jump = Inst::Jmp {
+        to: Rel::Near { by: 0 },
+    };
+    let end = x64_encode::try_encode_as(&jump, Mark::Quiet, bytes, at)?;
+    if end != at + JUMP_LENGTH {
+        return None;
+    }
+    stubs.push(Waiting {
+        at: at as u32,
+        symbol,
+    });
+    Some(at as u32)
+}
+
+/// Gives the `b.cond` at `at` its way to `to`, which is after it.
+fn branch(bytes: &mut [u8], at: u32, to: u32) -> Option<()> {
+    let by = to - at;
+    if by >= 1 << 20 {
+        return None;
+    }
+    let word = word_at(bytes, at) | (by / 4) << 5;
+    put(bytes, at, word);
+    Some(())
+}
+
+/// Lets the `adr` at `at` keep its register and take the address `to`. That may lie before it by at most `POOL_HEADER`.
+fn address(bytes: &mut [u8], at: u32, to: u32) -> Option<()> {
+    let by = to as i64 - at as i64;
+    if by < -(POOL_HEADER as i64) || by >= 1 << 20 {
+        return None;
+    }
+    let field = (by + (1 << 21)) as u32 % (1 << 21);
+    let word = 0x1000_0000 | (field % 4) << 29 | (field >> 2) << 5 | word_at(bytes, at) % 32;
+    put(bytes, at, word);
+    Some(())
+}
+
+/// Gives where it starts.
+fn append_pool(bytes: &mut Vec<u8>, pool: &[u64]) -> u32 {
+    if pool.is_empty() {
+        return bytes.len() as u32;
+    }
+
+    let start = (bytes.len() + 15) / 16 * 16;
+    bytes.resize(start, 0);
+    for constant in pool {
+        bytes.extend_from_slice(&constant.to_le_bytes());
+    }
+    start as u32
+}

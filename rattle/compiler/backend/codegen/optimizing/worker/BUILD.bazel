@@ -1,8 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: what only x86-64 needs is marked.
 
-load("//bazel:instead.bzl", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
@@ -17,13 +15,6 @@ rattle_library(
         "//compiler/backend/codegen/baseline:x64_backend",
         "//compiler/backend/codegen/common/graph:o3_graph",
         "//compiler/backend/codegen/common/interface:o3_interface",
-        "//compiler/backend/fallback",
-        "//compiler/backend/profile",
-        "//compiler/base",
-        "//compiler/lemmas/goals:goal_lemmas",
-        "//compiler/mir",
-        "//library/std",
-    ] + on_x86([
         "//compiler/backend/codegen/optimizing/emit:o3_emit",
         "//compiler/backend/codegen/optimizing/ir/equation_func",
         "//compiler/backend/codegen/optimizing/ir/ids",
@@ -40,8 +31,14 @@ rattle_library(
         "//compiler/backend/codegen/optimizing/x86/low:wide_x64_low",
         "//compiler/backend/codegen/optimizing/x86/select:x64_select",
         "//compiler/backend/codegen/optimizing:o3",
+        "//compiler/backend/fallback",
+        "//compiler/backend/profile",
         "//compiler/backend/x86/inst:x64",
-    ]),
+        "//compiler/base",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/mir",
+        "//library/std",
+    ],
 )
 
 theorem_test(

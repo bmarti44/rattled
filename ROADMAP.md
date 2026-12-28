@@ -247,7 +247,7 @@ ARM may reorder memory accesses that x86 keeps in order, and upstream's thread p
 
 ### Phase 10: Fast proved ARM64 code. Release 0.7
 
-Until here, proved ARM64 code comes from the simple generator. In the port's own tests that is about 4 to 27 times slower than its unproved optimizing one, so both stay available and clearly labelled. Phase 11 doesn't depend on this phase. If it gets stuck, the report says how much slower proved ARM64 code is.
+Until here, proved ARM64 code comes from the simple generator. In the port's own tests that is about 4 to 27 times slower than its unproved optimizing one, so both stay available and clearly labelled. Development builds keep the simple generator for a program's own code, and a faster one for them on ARM64 is a step of its own after 1.0. Phase 11 doesn't depend on this phase. If it gets stuck, the report says how much slower proved ARM64 code is.
 
 1. Prove the optimizing generator's ARM instructions one by one (two are done so far). They are small independent proofs, so this is where sub-agents help most.
 2. Connect them to upstream's optimizer proof.

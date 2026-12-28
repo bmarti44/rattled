@@ -10,10 +10,14 @@ ARM64 = processor(
     files = {
         "//compiler/backend/codegen": "//targets/cpu/arm64/codegen",
         "//compiler/backend/codegen/common/interface:o3_interface": "//targets/cpu/arm64/interface",
-        "//compiler/backend/codegen/optimizing/worker:o3_worker": "//targets/cpu/arm64/optimizing",
+        "//compiler/backend/codegen/optimizing/emit:o3_emit": "//targets/cpu/arm64/emit",
+        "//compiler/backend/codegen/optimizing/passes:o3_passes": "//targets/cpu/arm64/passes",
+        "//compiler/backend/codegen/optimizing/x86/assemble:x64_assemble": "//targets/cpu/arm64/assemble",
+        "//compiler/backend/codegen/optimizing/x86/select:x64_select": "//targets/cpu/arm64/select",
         "//compiler/backend/codegen/quick:flat": "//targets/cpu/arm64/quick",
         "//compiler/backend/link": "//targets/cpu/arm64/link",
         "//compiler/backend/x86/assembler": "//targets/cpu/arm64/assembler",
+        "//compiler/backend/x86/encode:x64_encode": "//targets/cpu/arm64/encode",
         "//library/std": "//targets/cpu/arm64/std",
     },
     deps = {
@@ -22,6 +26,7 @@ ARM64 = processor(
             "//targets/cpu/arm64/loading:arm64_loading",
         ],
         "//compiler/backend/codegen/common/interface:o3_interface": ["//targets/cpu/arm64/theory:arm64_theory"],
+        "//compiler/backend/codegen/optimizing/passes:o3_passes": ["//compiler/backend/x86/assembler"],
     },
     logic = {"//targets/cpu/arm64/model": "Arm64"},
     crates = [

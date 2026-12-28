@@ -1,0 +1,51 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is for ARM64, with a line for a store that is a release. No proof is about it.
+
+//! What is assembled.
+
+use machine::{Reg, Width};
+use object::Symbol;
+use x64::{Coding, Cond, Inst, Mem, Op, RDI, RSI, Rel};
+use x64_asm::Item;
+
+/// What a line has the way to.
+#[derive(Clone, Copy)]
+pub enum Referent {
+    Symbol(Symbol),
+    Pool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Line {
+    Item(Item),
+    CallTo(Referent),
+    JumpTo(Referent),
+    BranchTo(Cond, Referent),
+    AddressOf(Reg, Referent),
+    /// Stores `rsi` at `rdi`, after all that is before it. On x86-64 each store does that.
+    Release(Width),
+}
+
+impl Line {
+    /// What x86-64 has for it. `flags::mark_of` says what ARM64 has to know besides.
+    pub fn item(self) -> Item {
+        let near = Rel::Near { by: 0 };
+        let inst = match self {
+            Line::Item(item) => return item,
+            Line::CallTo(_) => Inst::Call { by: 0 },
+            Line::JumpTo(_) => Inst::Jmp { to: near },
+            Line::BranchTo(cond, _) => Inst::Jcc { cond, to: near },
+            Line::AddressOf(dst, _) => Inst::LeaRip { dst, disp: 0 },
+            Line::Release(w) => Inst::Op {
+                coding: Coding::Plain,
+                op: Op::Store {
+                    w,
+                    dst: Mem::Base { base: RDI, disp: 0 },
+                    src: RSI,
+                },
+            },
+        };
+        Item::Inst { inst }
+    }
+}

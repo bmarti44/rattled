@@ -117,7 +117,7 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 #[unconfined]
 fn compile(arguments: &Arguments<'_>, crates: Vec<Bodies>, pool: &Pool) -> Result<Object, String> {
     let config = config::of(arguments);
-    let mut workers = config::workers(arguments, config, pool)?;
+    let mut workers = config::workers_for_object(arguments, config, pool)?;
     let (name, limits) = (arguments.crate_name, arguments.limits);
     let outcome = objects::compile(name, &crates, config, limits, &mut workers, pool);
     accepted(arguments, outcome)
