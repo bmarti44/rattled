@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! An `FnMut` with a written `ensures` also keeps each capture that it only reads, if its next call needs that.
 //!
@@ -23,7 +24,7 @@ use types::{ItemRef, KindRef};
 pub const BESIDE_KEPT: &str = "ensures-beside_kept";
 
 /// The shape of such a `post`, for the proof generator.
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq, Hash)]
 pub struct Kept {
     pub captures: Vec<String>,
     /// The written clauses' fields. With none, the `post` is a product.

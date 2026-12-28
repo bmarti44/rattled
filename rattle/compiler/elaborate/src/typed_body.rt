@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! A finished body, with what is proved of it.
 
@@ -8,7 +9,8 @@ ghost { from Rattle.elaborate.specs.Bodies use Body, function_in };
 ghost { from Rattle.elaborate.specs.Internal.Bodies use body_of, function_of };
 ghost { from RattleLemmas.Options use IfSome };
 
-use body::{Coroutine, Function, Ranged};
+use body::{Coroutine, Function, Positions, Ranged};
+use std::hash::{DefaultHasher, Hasher};
 use std::marker::Model;
 
 #[derive(Drop)]
@@ -73,6 +75,20 @@ impl TypedBody {
 
     pub(crate) fn into_form(self) -> Form {
         Box::into_inner(self.form)
+    }
+
+    /// See [`Function::add_to`].
+    pub fn add_to(&self, hasher: &mut DefaultHasher, positions: &mut Positions) {
+        match &*self.form {
+            Form::Function(function) => {
+                hasher.write_u8(0);
+                function.add_to(hasher, positions);
+            }
+            Form::Coroutine(coroutine) => {
+                hasher.write_u8(1);
+                coroutine.add_to(hasher, positions);
+            }
+        }
     }
 
     pub fn ranged(&self) -> Ranged<'_>
