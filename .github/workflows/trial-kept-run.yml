@@ -45,6 +45,12 @@ jobs:
       - name: Numbers
         if: matrix.part == 'numbers'
         run: |
+          cd /mnt/r/rattle/build
+          for it in "rattle" "release/library/*.rti" "release/library/*.rtc" "release/library/*.contracts" "release/library/*.theorem" "release/library/*.rtb"; do
+            echo "$it: $(cat $it | wc -c | numfmt --to=iec)"
+            time cat $it | sha256sum > /dev/null
+          done
+          cd - > /dev/null
           for size in small medium large; do python3 -u trial/kept_run.py /mnt/r/rattle rattle/rattle-run $size; done
   mac:
     runs-on: macos-15

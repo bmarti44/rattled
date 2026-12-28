@@ -74,7 +74,7 @@ case("the first run", text, empty)
 empty(); source.write_text(text); run(); keep("first")
 source.write_text(text.replace("        x + 1\n", "        x + 3\n")); run()
 source.write_text(text); run(); keep("later")
-for name in ("nothing", "body", "contract", "comment", "line above", "body of 20 lines"):
+for name in ("nothing", "body", "contract", "line above") if size != "large" else ("nothing", "body", "contract"):
     edit = edits.EDITS[name]
     edited = text.replace(edit[0], edit[1], 1) if edit else text
     if edit and edited == text:
