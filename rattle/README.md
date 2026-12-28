@@ -23,7 +23,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-Rattle supports Linux on x86-64 and ARM64. [ARM64 is tested](docs/THREAT_MODEL_DETAILS.md#arm64), and a program with one thread can have a verdict there. Threads run unproved. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+Rattle supports Linux on x86-64 and ARM64, and [works on Macs](../README.md#on-a-mac), where it can't make a proved program yet. [ARM64 is tested](docs/THREAT_MODEL_DETAILS.md#arm64), and a program with one thread can have a verdict there. Threads run unproved. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model and review guide](docs/THREAT_MODEL.md) explains the guarantees, assumptions and known holes.
 
