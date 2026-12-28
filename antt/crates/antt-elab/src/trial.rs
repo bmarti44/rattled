@@ -52,3 +52,19 @@ pub(crate) fn stands_in_for() -> Option<String> {
     let build = std::fs::read_to_string("/tmp/antt-trial/build").ok()?;
     Some(build.trim().to_string()).filter(|it| !it.is_empty())
 }
+
+/// Whether this process ends when its check has reported, so that nothing needs to be given back.
+pub static ENDS_SOON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn ends_soon() -> bool {
+    ENDS_SOON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Drops it, unless the process is about to end.
+#[expect(clippy::mem_forget, reason = "the process ends with it")]
+pub fn lets_go<T>(it: T) {
+    match ends_soon() {
+        true => std::mem::forget(it),
+        false => drop(it),
+    }
+}

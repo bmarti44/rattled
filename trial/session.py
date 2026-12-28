@@ -116,7 +116,7 @@ def adopt(words):
     print("stands in for", (PLACE / "build").read_text(), flush=True)
 
 
-def session(name, words, loaded, threads, jobs, start=None, memory="new", perf=None):
+def session(name, words, loaded, threads, jobs, start=None, memory="forget", perf=None):
     plan = [("park", loaded), ("threads", str(threads)), ("memory", memory), *(("job", *it) for it in jobs)]
     seconds, mib, said, _ = step(NEW, words, 1, plan, start=start, perf=perf)
     print(f" {name}, held by the list {Path(loaded).stem}, {threads} threads for each job, {memory} memory; the process took {seconds:.2f} s, {mib} MiB")
@@ -131,7 +131,7 @@ def profiles(name, words, threads, start):
     out = PLACE / "perf"
     out.mkdir(exist_ok=True)
     for kind, events in (("time", ["-F", "4000"]), ("faults", ["-e", "minor-faults", "-c", "4"])):
-        for memory in ("old", "new"):
+        for memory in ("old", "forget", "new"):
             data = WORK / "perf.data"
             perf = ["perf", "record", "-q", "-m", "16M", *events, "--call-graph", "fp", "-o", data, "--"]
             session(name, words, str(PLACE / f"{name}.loaded"), threads, [(f"{name}-perf", "keep")], start=start, memory=memory, perf=perf)
@@ -174,7 +174,7 @@ def edited(name, source, words):
     step(NEW, words, 1, [("report", str(PLACE / fresh))], start=warm)
     for threads in (1, 4):
         for nth in range(1 if name == "large" else 5):
-            for memory in ("old", "new"):
+            for memory in ("old", "forget", "new"):
                 job = f"{name}-edited-{memory}-{threads}-{nth}"
                 session(name, words, str(PLACE / f"{name}.loaded"), threads, [(job, "keep")], start=warm, memory=memory)
                 same &= compare(job, job, fresh)

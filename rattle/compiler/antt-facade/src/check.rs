@@ -411,6 +411,9 @@ struct FreedAside<T: Send + 'static>(Option<T>);
 impl<T: Send + 'static> Drop for FreedAside<T> {
     fn drop(&mut self) {
         let held = self.0.take();
+        if antt_elab::trial::ends_soon() {
+            return antt_elab::trial::lets_go(held);
+        }
         let free = move || antt_terms::try_with_large_stack(move |_| drop(held));
         _ = std::thread::Builder::new().spawn(free);
     }
@@ -569,6 +572,7 @@ impl Attempt {
             _ => {
                 let (libraries, mut resolver) = resolver(project)?;
                 let checked = check_modules(&roots, &mut resolver, options);
+                antt_elab::trial::mark("AnTT has returned");
                 (checked.map_err(|it| it.to_string())?, libraries)
             }
         };
@@ -665,6 +669,8 @@ fn parked(
     let park = antt_elab::trial::Park { loaded, next: Box::new(next) };
     *antt_elab::trial::PARK.lock().expect("no panic under it") = Some(park);
     let checked = check_modules(roots, &mut first, options);
+    antt_elab::trial::mark("AnTT has returned");
+    antt_elab::trial::lets_go(first);
     let (own, libraries) = std::mem::take(&mut *held.lock().expect("no panic under it"));
     *project = own;
     let libraries = libraries.ok_or("the check didn't come to its end before it parked")?;

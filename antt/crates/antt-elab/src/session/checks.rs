@@ -1909,7 +1909,7 @@ fn check_modules_once(
     let globals = crate::second_reading::modules_are_checked(globals, &table, &modules);
     // (nothing more is loaded, and the record's lines need the room)
     #[cfg(not(test))]
-    graph.loader.take();
+    crate::trial::lets_go(graph.loader.take());
     let idle = graph.here_for_nothing(rooted);
     let is_idle = |m: &mut ModuleReport| graph.index.get(&m.name).is_some_and(|&k| idle[k]);
     let opened_for_nothing = Vec::from_iter(modules.extract_if(.., is_idle));
@@ -1967,10 +1967,13 @@ fn check_modules_once(
     })?;
     // (Nothing reads these now, and the `imports` below need the room. Threads are worth starting only for a large graph.)
     let done = std::mem::take(&mut graph.done);
-    side_by_side(if done.len() < 4096 { 0 } else { helpers() }, done, drop);
-    graph.nodes = Default::default();
-    drop(scope_globals);
-    Ok(Ok(LibraryChecked {
+    match crate::trial::ends_soon() {
+        true => crate::trial::lets_go(done),
+        false => _ = side_by_side(if done.len() < 4096 { 0 } else { helpers() }, done, drop),
+    }
+    crate::trial::lets_go(std::mem::take(&mut graph.nodes));
+    crate::trial::lets_go(scope_globals);
+    let checked = LibraryChecked {
         #[cfg(test)]
         loader: graph.loader.take(),
         #[cfg(test)]
@@ -1996,7 +1999,11 @@ fn check_modules_once(
         sources_parsed: graph.mods.iter().filter(|m| m.was_parsed).count(),
         packs_unwritten,
         imports: graph.with_its_imports(stood.imports),
-    }))
+    };
+    crate::trial::mark("AnTT's result");
+    crate::trial::lets_go(graph);
+    crate::trial::mark("the graph is let go");
+    Ok(Ok(checked))
 }
 
 /// Every `.antt` file below `dir`, recursively, directories in sorted order: THE listing of a

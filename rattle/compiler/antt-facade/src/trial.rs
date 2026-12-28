@@ -9,6 +9,7 @@
 //! - `park FILE`: loads that, and forks for each `job`
 //! - `threads N`: for each child
 //! - `memory new`: each child leaves its parent's blocks alone, and takes its own from new pages
+//! - `memory forget`: each child ends without tidying up
 //! - `job NAME KEEPS FROM TO...`: a child whose authors' files have FROM replaced by TO. KEEPS is `keep` if it is to
 //!   find the checked files of the job before it, and else `new`
 
@@ -41,6 +42,7 @@ pub(crate) struct Plan {
     pub(crate) park: Option<String>,
     threads: usize,
     new_memory: bool,
+    forgets: bool,
     jobs: Vec<Job>,
 }
 
@@ -76,7 +78,7 @@ pub(crate) fn plan() -> Plan {
             ("report", [name]) => plan.report = Some(name.clone()),
             ("record", [file]) => plan.record = Some(file.clone()),
             ("park", [file]) => plan.park = Some(file.clone()),
-            ("memory", [kind]) => plan.new_memory = kind == "new",
+            ("memory", [kind]) => (plan.new_memory, plan.forgets) = (kind == "new", kind == "forget"),
             ("threads", [count]) => plan.threads = count.parse().expect("a number"),
             ("job", [name, keeps, swaps @ ..]) => plan.jobs.push(Job {
                 name: name.clone(),
@@ -183,6 +185,7 @@ pub(crate) fn serve(plan: &Plan, cache: &Path) -> Job {
         }
         let began = Instant::now();
         let Some(child) = antt_process_sys::fork() else {
+            antt_elab::trial::ENDS_SOON.store(plan.forgets, std::sync::atomic::Ordering::Relaxed);
             if plan.new_memory {
                 // SAFETY: this thread is the only one.
                 unsafe { trial_leaves_the_parents_memory_alone() };
