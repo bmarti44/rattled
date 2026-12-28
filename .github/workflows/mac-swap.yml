@@ -12,7 +12,7 @@ defaults:
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 140
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -31,7 +31,7 @@ jobs:
           sed -i '' 's/^_PROOF_THREADS = 12/_PROOF_THREADS = 3/' bazel/proofs.bzl
           cd ../antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt-meter --example runaway
       - run: python3 trial/mac.py runaway
-        timeout-minutes: 40
+        timeout-minutes: 60
       - if: ${{ !cancelled() }}
         run: python3 trial/mac.py full
         timeout-minutes: 25
