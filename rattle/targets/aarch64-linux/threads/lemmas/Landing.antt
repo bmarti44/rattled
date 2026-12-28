@@ -24,6 +24,7 @@ from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patch
 from RattleThreads.Machine use Host, Label, Process as Middle, ProcessStep, landing
 from RattleThreads.Runs use FollowsSource, IsSound, MayWrite, ProcessSteps, is_landing_of, is_pinned
 from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
 from std.Bool use cond, false, false≢true, not, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -79,7 +80,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             (λ who differs is.
               others-see now.memory who a (isn't-so _ λ there. differs ((mine a there).no_race who is)))
             other pinned)
-        (still-empty other) (λ is. is) (λ has. has)
+        (still-empty other) (λ is. is) (λ has. has) tt
 
     lands-agrees : Agrees host (record now { memory = after now.memory }) (record p { memory = after p.memory })
     lands-agrees = agrees-after it now.tasks (after now.memory) now.stable p.threads (after p.memory)
@@ -134,7 +135,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       }
 
   pub from-lands : {memory : Buffered} → Lands p.memory id memory
-      → Beneath host first (Agrees host) now p (record p { memory = memory }) (λ labels. any (is_landing_of id) labels ≡ true)
+      → Beneath host first (Agrees host) now p (record p { memory = memory })
+        (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
   from-lands (Lands.lands oldest rest are) =
       let goes = oldest-goes oldest rest are in
       record {
@@ -142,7 +144,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         labels = [ landing id ];
         steps = ProcessSteps.then_steps id it.goes_on.0
             (ProcessStep.flushes oldest rest (it.stores id ∙ are)) ProcessSteps.stays;
-        says = ap (λ b. b || false) ((eqb-eq-true_iff id id).1 refl);
+        says = ap (λ b. b || false || eqb (length (now.memory.buffers id)) 0) ((eqb-eq-true_iff id id).1 refl);
         shared = lands-agrees goes;
         kept = lands-kept goes;
       }
@@ -170,7 +172,8 @@ pub store-lands : {abi : Abi arm64_program} {host : Host (processor_of arm64_pro
     → Reached host first (Agrees host) now
     → Agrees host now p
     → Step p (Mover.by_store id) q
-    → Beneath host first (Agrees host) now p q (λ labels. any (is_landing_of id) labels ≡ true)
+    → Beneath host first (Agrees host) now p q
+      (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
 store-lands follows id (labels, before) it (Step.lands _ _ landed) =
     from-lands id it (follows.is_sound labels _ before it.goes_on.0 id) landed
 

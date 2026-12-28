@@ -7,9 +7,11 @@ from Arm64Threads.Proofs.Threads use Threads
 mod Laws (its : Threads) where
 
 from Arm64Threads.Process use Fate, Mover
-from Arm64Threads.Proofs.Names its use MayStay, Process, Step, Thread, doing_of, fate_of, is_killed, sleeps_at, snapshot
+from Arm64Threads.Proofs.Names its use
+    MayStay, Process, Step, Thread, doing_of, fate_of, is_killed, sleeps_at, snapshot, thread_at
 from RattleBehavior.Behavior use HangingCalls, Status
 from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Process as Middle, woken_up
 from Prim.Native.Nat use ℕ
 from std.Bool use false
 from std.Logic use ◌⊎◌
@@ -31,3 +33,11 @@ pub record AreLawful : Type 0 where
   pub running_is_awake : (address : ℕ) → sleeps_at its.running address ≡ false
   pub absent_is_awake : (address : ℕ) → sleeps_at its.absent address ≡ false
   pub woken_is_awake : (it : Thread) (address : ℕ) → sleeps_at (its.doing (its.wake it)) address ≡ false
+  pub keeps_same : (abi : its.Abi) (id : ThreadId) (now : Middle (its.processor abi)) (p : Process) → its.KeepsToo abi id now p p
+  -- Two steps of others in a row. By the first the thread is as it was, or somebody woke it.
+  pub keeps_then : (abi : its.Abi) (id : ThreadId) {now middle : Middle (its.processor abi)} {p q r : Process}
+      → ((thread_at q id ≡ thread_at p id) × (middle.tasks id ≡ now.tasks id))
+        ⊎ ((thread_at q id ≡ its.wake (thread_at p id)) × (middle.tasks id ≡ woken_up (now.tasks id)))
+      → its.KeepsToo abi id now p q
+      → its.KeepsToo abi id middle q r
+      → its.KeepsToo abi id now p r

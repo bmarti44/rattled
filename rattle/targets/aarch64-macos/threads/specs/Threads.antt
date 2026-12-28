@@ -8,6 +8,7 @@ from MacosThreads.Process use Doing, Process, Thread, sleeps_at, snapshot
 from MacosThreads.Runs use macos as system
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_threads.specs.Relation use KeepsToo
 
 abbrev pub macos : Threads
 macos = record {
@@ -24,4 +25,5 @@ macos = record {
   Abi = Abi arm64_program;
   processor = processor_of arm64_program;
   registers = λ _ (it : Thread). it.registers;
+  KeepsToo = λ abi. KeepsToo {abi = abi};
 }

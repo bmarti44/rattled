@@ -177,14 +177,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               registers = with_answer (registers_of q id) answer left; doing = Doing.running;
             } in
         elim turn.kept [
-          | IsKept.same threads tasks _ _ _ _ ↦
+          | IsKept.same threads tasks _ _ _ _ _ ↦
               let has_own = threads ∙ at.has_own in
               let done = after-sleep {q = q} {id = id} (ap (λ (own : Thread). own.doing) has_own) turn.step in
               has-answer {q = q} own between done.is_word done.is_after
                 (stops-waiting it its {before = before} landed (after done.answer done.left) refl
                   (ap (λ (own : Thread). own.kernel_read) has_own) (from_bits i64 done.answer) (tasks ∙ at.has_task))
                 has_own it.goes_on.1 (is-active {m = m} {q = q} (record { has_task = tasks; has_own = has_own }) refl)
-          | IsKept.is_woken _ _ threads tasks _ _ _ ↦
+          | IsKept.is_woken _ _ threads tasks _ _ _ _ ↦
               let has_own = threads ∙ ap (λ (own : Thread). record own { doing = Doing.woken }) at.has_own in
               let (left, is_after) = after-wake {q = q} {id = id} (ap (λ (own : Thread). own.doing) has_own) turn.step in
               has-answer {q = q} own between omega is_after

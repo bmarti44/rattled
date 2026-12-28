@@ -288,7 +288,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     others-kept : (who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next left
     others-kept who differs = IsKept.same (assigned-other p.threads id thread who differs) (others who differs)
-        (λ a pins. effect.pinned who a differs pins) (effect.empties who differs) (λ is. is) (λ has. has)
+        (λ a pins. effect.pinned who a differs pins) (effect.empties who differs) (λ is. is) (λ has. has) tt
 
     pub settled : {first : Middle (processor_of arm64_program abi)} → Faces (tasks id) left id → is_calling thread.doing ≡ false
         → Leaves host first (Agrees host) id now p next left

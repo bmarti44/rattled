@@ -24,7 +24,7 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, is_known, is_known_writable
 from RattleBehavior.Behavior use HangingCalls
 from RattleBehavior.Budget use Resource
-from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Bytes use Range, in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Machine use
@@ -58,14 +58,15 @@ mod _ {abi : Abi arm64_program} where
   abbrev pub is_below : (frame_room : ℕ) → Registers → ℕ → Bool
   is_below frame_room s = in_range (range (s.sp % 2 ^ 64 - room_size frame_room) (room_size frame_room))
 
+  abbrev pub room_at : Option Registers → (frame_room errno_at : ℕ) → (own_pages : Range) → ℕ → Bool
+  room_at none _ _ _ _ = false
+  room_at (some s) frame_room errno_at own_pages address =
+      is_below frame_room s address || in_range (range errno_at 4) address || in_range own_pages (address / page_bytes)
+
   -- **A thread's room.** One that isn't there has none, so its pages may be somebody else's again.
   abbrev pub room_of : State → Process → ThreadId → ℕ → Bool
-  room_of now p id address = elim (registers_in (now.tasks id)) [
-    | some s ↦
-        is_below p.frame_room s address || in_range (range (p.threads id).errno_at 4) address
-        || in_range (p.threads id).own_pages (address / page_bytes)
-    | none ↦ false
-  ]
+  room_of now p id =
+      room_at (registers_in (now.tasks id)) p.frame_room (p.threads id).errno_at (p.threads id).own_pages
 
   -- What the others may know of a thread.
   pub record Faces (now : State) (p : Process) (id : ThreadId) : Type 0 where

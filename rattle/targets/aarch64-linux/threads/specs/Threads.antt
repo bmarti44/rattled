@@ -24,4 +24,5 @@ linux = record {
   Abi = Abi arm64_program;
   processor = processor_of arm64_program;
   registers = λ _ (it : Thread). it.registers;
+  KeepsToo = λ _ _ _ _ _. Unit;
 }

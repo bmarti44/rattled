@@ -56,6 +56,11 @@ or-around true _ _ _ = refl
 or-around false true _ _ = refl
 or-around false false _ is = is
 
+-- The tests nest to the left.
+or-behind : (a b c : Bool) → b || c ≡ true → a || b || c ≡ true
+or-behind true _ _ _ = refl
+or-behind false _ _ is = is
+
 either-true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
 either-true true _ _ = inl refl
 either-true false _ is = inr is
@@ -89,31 +94,35 @@ is-by Mover.by_other id = no λ same. none-ne-some id (ap thread_of same)
 
 -- ## What the others leave, one after the other
 
-mod _ {processor : Processor} {id : ThreadId} where
-  kept-same : {now : Middle processor} {p : Process} → IsKept id now p now p
-  kept-same = IsKept.same refl refl (λ _ _. refl) (λ empty. empty) (λ is. is) λ is. is
+mod _ {abi : its.Abi} {id : ThreadId} where
+  kept-same : {now : Middle (its.processor abi)} {p : Process} → IsKept id now p now p
+  kept-same {now} {p} =
+      IsKept.same refl refl (λ _ _. refl) (λ empty. empty) (λ is. is) (λ is. is) (laws.keeps_same abi id now p)
 
-  kept-then : {now middle next : Middle processor} {p q r : Process}
+  kept-then : {now middle next : Middle (its.processor abi)} {p q r : Process}
       → IsKept id now p middle q
       → IsKept id middle q next r
       → IsKept id now p next r
-  kept-then (IsKept.same thread task sees empties up stack)
-      (IsKept.same thread_too task_too sees_too empties_too up_too stack_too) =
+  kept-then (IsKept.same thread task sees empties up stack more)
+      (IsKept.same thread_too task_too sees_too empties_too up_too stack_too more_too) =
       IsKept.same (thread_too ∙ thread) (task_too ∙ task)
         (λ address pinned.
-          sees_too address (subst⁻¹ (λ (it : Task processor). is_pinned it address ≡ true) task pinned)
+          sees_too address (subst⁻¹ (λ (it : Task (its.processor abi)). is_pinned it address ≡ true) task pinned)
           ∙ sees address pinned)
-        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
-  kept-then (IsKept.same thread task _ empties up stack)
-      (IsKept.is_woken address sleeps wakes woke empties_too up_too stack_too) =
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) (λ is. stack_too (stack is))
+        (laws.keeps_then abi id (inl (thread, task)) more more_too)
+  kept-then (IsKept.same thread task _ empties up stack more)
+      (IsKept.is_woken address sleeps wakes woke empties_too up_too stack_too more_too) =
       IsKept.is_woken address (subst (λ (it : Thread). sleeps_at (its.doing it) address ≡ true) thread sleeps)
         (wakes ∙ ap its.wake thread) (woke ∙ ap woken_up task)
-        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
-  kept-then (IsKept.is_woken address sleeps wakes woke empties up stack)
-      (IsKept.same thread task _ empties_too up_too stack_too) =
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) (λ is. stack_too (stack is))
+        (laws.keeps_then abi id (inl (thread, task)) more more_too)
+  kept-then (IsKept.is_woken address sleeps wakes woke empties up stack more)
+      (IsKept.same thread task _ empties_too up_too stack_too more_too) =
       IsKept.is_woken address sleeps (thread ∙ wakes) (task ∙ woke)
-        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
-  kept-then {p = p} (IsKept.is_woken _ _ wakes _ _ _ _) (IsKept.is_woken address sleeps _ _ _ _ _) =
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) (λ is. stack_too (stack is))
+        (laws.keeps_then abi id (inr (wakes, woke)) more more_too)
+  kept-then {p = p} (IsKept.is_woken _ _ wakes _ _ _ _ _) (IsKept.is_woken address sleeps _ _ _ _ _ _) =
       absurd (false≢true (sym (laws.woken_is_awake (thread_at p id) address)
         ∙ subst (λ (it : Thread). sleeps_at (its.doing it) address ≡ true) wakes sleeps))
 
@@ -214,7 +223,8 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi))
 
   abbrev Says : Mover → {now next : State} {p q : Process} → Beside now p → List Label → Beside next q → Type 0
   Says (Mover.by_thread id) old labels new = Moved id (where-is old id) labels (where-is new id)
-  Says (Mover.by_store id) _ labels _ = any (is_landing_of id) labels ≡ true
+  Says (Mover.by_store id) {now = now} _ labels _ =
+      any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true
   Says Mover.by_other _ _ _ = Unit
 
   -- What the machine does while the process gets to `q`.
@@ -236,9 +246,9 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi))
       → from.tasks id ≡ Task.ready (registers_of before id)
       → doing_of before id ≡ its.running
       → (now.tasks id ≡ Task.ready (registers_of p id)) × (doing_of p id ≡ its.running)
-  still-ready (IsKept.same thread task _ _ _ _) is runs =
+  still-ready (IsKept.same thread task _ _ _ _ _) is runs =
       (task ∙ is ∙ ap (λ (it : Thread). Task.ready (its.registers abi it)) (sym thread), ap its.doing thread ∙ runs)
-  still-ready (IsKept.is_woken address sleeps _ _ _ _ _) _ runs =
+  still-ready (IsKept.is_woken address sleeps _ _ _ _ _ _) _ runs =
       absurd (false≢true (sym (laws.running_is_awake address)
         ∙ subst (λ (it : Doing). sleeps_at it address ≡ true) runs sleeps))
 
@@ -593,7 +603,7 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi))
           | inl ended ↦ or-first _ _ _ ((stands-at later).has_ended ended)
           | inr (inl lands) ↦
               let step = after-time later in
-              or-middle (is_some (at-time later).now.ended) _ _
+              or-behind (is_some (at-time later).now.ended) _ _
                 (subst (λ mover. Says mover (at-time later).beside step.labels step.beside) lands step.says)
           | inr (inr empty) ↦ or-around (is_some (at-time later).now.ended) _ _ ((stands-at later).has_landed id empty)
         ])
