@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a write may hand over less than all.
 
 -- What each call does to the claim.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
@@ -13,6 +14,8 @@ from Rattle.std.specs.System.Files use AllowsClosing, AreFiles, Kept, WithFiles,
 from Rattle.std.specs.System.Fs.Clauses use
     IsOpen, IsOpenWith, IsRead, IsWrite, Made, OpenFile, Progress, WasClosed, next, progress
 from Rattle.std.specs.System.Io use StartsWith, bytes_read, bytes_written, count_of
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
+from Rattle.std.specs.Lemmas.Asked use asked_start
 from Rattle.std.specs.Lemmas.Claims use at_the_last, kept_throughout
 from Rattle.std.specs.Lemmas.Files use is_whole, no_files
 from Rattle.std.specs.Lemmas.Fs use AllClosed, Fails, IsSame, one_more
@@ -154,12 +157,12 @@ may_read _ id sized call is now _ (_, (earlier, waiting, behind)) _ =
           ∙ sym (moved_after "read" bytes_read call (history 1 now) is_read))
 
 wrote_more : {descriptor : ℕ} {bytes : List ℕ} (calls : List Exchange) (call : Exchange)
-    → IsWrite descriptor bytes call
+    → IsWrite descriptor (asked_bytes bytes) call
     → all_written (calls ++ [ call ]) ++ drop (count_of call) bytes ≡ all_written calls ++ bytes
 wrote_more {bytes} calls call is =
     let count = count_of call in
     let sent : bytes_written call ≡ take count bytes =
-      λ i. take count (get_or (sym is.request i).sent 0 []) in
+      (λ i. take count (get_or (sym is.request i).sent 0 [])) ∙ asked_start count bytes is.at_most in
     ap (λ (all : List ℕ). all ++ drop count bytes)
       (moved_after "write" bytes_written call calls (named "write" call is.request))
     ∙ regroup (all_written calls) (bytes_written call) (drop count bytes)
@@ -169,7 +172,7 @@ wrote_more {bytes} calls call is =
 pub may_write : {descriptor : ℕ} (old : Session) (all : List ℕ) (file : Session) (bytes : List ℕ)
     → ComesNext old all
     → IsSame old file × Wrote old all file bytes
-    → (call : Exchange) → IsWrite descriptor bytes call
+    → (call : Exchange) → IsWrite descriptor (asked_bytes bytes) call
     → MayMake Copying file call
 may_write _ _ _ bytes comes (same, wrote) call is now is_now kept so_far =
     let id = same.1 ∙ comes.0 in
@@ -182,7 +185,7 @@ may_write _ _ _ bytes comes (same, wrote) call is now is_now kept so_far =
         rest ++ more,
         sym (regroup _ rest more)
           ∙ ap (λ (start : List ℕ). start ++ more)
-              (wrote_more (history 2 now) call is
+              (wrote_more {bytes = bytes} (history 2 now) call is
                 ∙ ap (λ calls. all_written calls ++ bytes) before
                 ∙ wrote.0)
           ∙ was_read)
@@ -207,7 +210,7 @@ pub after_write :
     {file new : OpenFile} {bytes : List ℕ} {count : ℕ} (old : Session) (all : List ℕ)
     (call : Exchange)
     → Wrote old all file.session bytes
-    → IsWrite file.descriptor bytes call
+    → IsWrite file.descriptor (asked_bytes bytes) call
     → Made file call new
     → call.result ≡ pos count
     → Wrote old all new.session (drop count bytes)
@@ -215,7 +218,7 @@ after_write {file} {bytes} _ _ call wrote is made answer =
     (sym (λ i.
           all_written (after_one made i).calls
           ++ drop (count_of (record call { result = answer i })) bytes)
-        ∙ wrote_more file.session.calls call is
+        ∙ wrote_more {bytes = bytes} file.session.calls call is
         ∙ wrote.0,
       sym (λ i. errors "write" (after_one made i).calls)
         ∙ no_new_error "write" call file.session.calls (named "write" call is.request) answer

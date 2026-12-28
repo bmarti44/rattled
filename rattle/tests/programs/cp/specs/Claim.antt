@@ -1,14 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an open's flags are the numbers of the system that the program runs on.
 
 -- File 1 is the source, and file 2 the target.
 
-from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.std.specs.System.Files use over, stage_of
 from Rattle.std.specs.System.Fs.Clauses use IsOpen, IsOpenWith
 from Rattle.std.specs.System.Fs.Status use Status, is_directory, status_in
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
+from Rattle.std.specs.System.OwnNumbers use OPENING, O_CREAT
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, history, no_calls, then_call
 from RattleGuarantees.Calls use is_named
@@ -50,9 +52,9 @@ HasOpened [] = ⊥
 HasOpened (first ∷ _) =
     (descriptor : ℕ) × (first.result ≡ pos descriptor) × (is_a "openat" first ≡ true)
 
--- This creates it if need be, but doesn't empty it.
+-- To write. This creates it if need be, but doesn't empty it.
 abbrev pub OpensTarget : Exchange → Type 0
-OpensTarget = IsOpenWith 0x80141 0x1b6 target
+OpensTarget = IsOpenWith (OPENING + 1 + O_CREAT) 0x1b6 target
 
 abbrev pub Succeeds : (name : String) → Exchange → Type 0
 Succeeds name call = (is_a name call ≡ true) × (code : ℕ) × (call.result ≡ pos code)
