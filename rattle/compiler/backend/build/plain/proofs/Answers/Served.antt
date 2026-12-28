@@ -9,7 +9,8 @@ from Rattle.codegen.specs.Lemmas.Lists use seen_next
 from Rattle.codegen.specs.Lemmas.Parts.SystemCalls use suits_all
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
-from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.linked.specs.Calls use is_served
+from Rattle.linked.specs.Threads use may_spawn
 from Rattle.mir.specs.Bodies use body_of
 use Rattle.plain_build.crate.needs {𝓁} as goal
 from native.List use take_of_length-le

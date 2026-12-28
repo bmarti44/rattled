@@ -5,7 +5,8 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.codegen.specs.Program use IsBuiltFrom, program_of
-from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.linked.specs.Calls use is_served
+from Rattle.linked.specs.Threads use may_spawn
 from Rattle.pruned.specs.Standing use StandsIn
 from RattleBehavior.Budget use RuntimeConfig
 from RattleGuarantees.Crates use CrateCode

@@ -4,7 +4,8 @@
 //! Which system calls a proved program may name on macOS, and whether it may start a thread. The model of a macOS process
 //! has no threads yet, and none of the calls whose buffers are in a list.
 
-ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
+ghost { from Rattle.linked.specs.Calls use is_served as serves };
+ghost { from Rattle.linked.specs.Threads use may_spawn as starts_threads };
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from RattleLemmas.Tests use IsTrue };
 

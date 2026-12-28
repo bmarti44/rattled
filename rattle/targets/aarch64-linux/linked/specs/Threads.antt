@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether the proof of a build takes a program that starts threads. With plain loads, ARM64 lets one thread see another's
+-- stores in another order than MIR allows.
+--
+-- It isn't in `Calls`, since what the small compiler claims (`../../verified/specs/Compiling.antt`) cites that file, and a
+-- recheck reads the claim without the assembler.
+
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from std.Bool use Bool
+
+abbrev pub may_spawn : Bool
+may_spawn = ORDERS_LOADS

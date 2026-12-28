@@ -1,8 +1,8 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- The system that programs are compiled for, which is Linux on x86-64: what its calls do, and which programs the proof of a
--- build takes. ARM64 Linux and macOS have files of their own.
+-- The system that programs are compiled for, which is Linux on x86-64: what its calls do, and which of them the proof
+-- of a build takes. ARM64 Linux and macOS have files of their own. `Threads` says whether a program may start one.
 
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall
@@ -16,7 +16,3 @@ the_calls = linux_calls
 -- Whether a program may name this call. `backend/build/plain` refuses one that names another.
 abbrev pub is_served : (name : String) → Bool
 is_served _ = true
-
--- Whether a program may start a thread.
-abbrev pub may_spawn : Bool
-may_spawn = true

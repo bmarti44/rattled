@@ -7,5 +7,6 @@ pub mod Foreign
 pub mod Program
 pub mod Statics
 pub mod Calls
+pub mod Threads
 pub mod Fills
 pub mod Lemmas

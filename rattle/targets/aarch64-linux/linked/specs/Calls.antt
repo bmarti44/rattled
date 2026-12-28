@@ -1,12 +1,11 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- The system that programs are compiled for, which is Linux on ARM64: what its calls do, and which programs the proof of a
--- build takes. The model of a process there has not every call.
+-- The system that programs are compiled for, which is Linux on ARM64: what its calls do, and which of them the proof
+-- of a build takes. The model of a process there has not every call.
 
 from LinuxCalls.Table use Row, rows
 from Prim.Native.String use String
-from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from RattleDenotation.Platform use SystemCall
 from RattleLanguage.Options use any
 from RattleLinux.SystemCalls use linux_calls, same_name
@@ -20,8 +19,3 @@ the_calls = linux_calls
 abbrev pub is_served : (name : String) → Bool
 is_served name =
     same_name name "report" || same_name name "exit_group" || any (λ (row : Row). same_name row.name name) rows
-
--- Whether a program may start a thread. With plain loads, ARM64 lets one thread see another's stores in another order than MIR
--- allows.
-abbrev pub may_spawn : Bool
-may_spawn = ORDERS_LOADS
