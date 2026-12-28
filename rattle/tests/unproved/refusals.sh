@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: more outputs that would overwrite an input, and no edition before 2021 is
-# taken, nothing proves the `core` that it builds, `--version`, and values after an equals sign.
+# taken, nothing proves the `core` that it builds, `--version`, values after an equals sign, and `--disk-cache`.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -67,6 +67,9 @@ refuses 'takes `--unproved`' verdict --unproved
 # No verdict rests on what an earlier build left in memory.
 refuses 'needs `--unproved`' build --incremental
 refuses 'takes `--incremental`' verdict --incremental
+refuses 'takes `--disk-cache`' verdict --disk-cache=on
+refuses 'takes `--disk-cache`' object --baseline --disk-cache=auto app.rt
+refuses 'takes `auto`, `on` or `off`' build --unproved --disk-cache=yes "core=$core" app=app.rt,core
 
 # The usage is no error, if it is asked for.
 "$rattle" --help 2> errors | grep -q '^usage'

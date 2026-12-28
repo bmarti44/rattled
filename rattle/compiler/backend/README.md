@@ -1,5 +1,7 @@
 # The backend
 
+<!-- Changed by the Rattled project: a dev build in one process can compile each crate by itself. -->
+
 The backend takes MIR to an executable. A preset chooses its passes and its code generator.
 
 | Preset | MIR to MIR | MIR to x86-64 |
@@ -49,7 +51,7 @@ There is one ABI, so `rattle link` takes baseline objects above specialized ones
 rattle build --unproved --crate-name app --output app core=core.rti lib=lib/lib.rt,core app=main.rt,core,lib
 ```
 
-This is the fastest clean build. It checks no proof, so no theorem covers it. The crates that it has the source of are specialized together. With `--baseline` it gives the executable that `object` and `link` would. At O3 it compiles every crate, as a verdict does.
+This is the fastest clean build. It checks no proof, so no theorem covers it. The crates that it has the source of are specialized together. With `--disk-cache=on`, each of them gets the object that `object` would give it, so its code is the same whatever is above it, unless one names less of `core` and `std` than another below it. With `--baseline` it gives the executable that `object` and `link` would. At O3 it compiles every crate, as a verdict does.
 
 In a dev build and at O3, a `dyn` or a function pointer may also lead to a specialized copy, which is put behind its descriptor before `main`. That holds for one that a static holds, too. A generic method that is called through a `dyn` stays shared.
 
