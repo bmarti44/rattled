@@ -1,0 +1,74 @@
+# TRIAL. rattle-run with the files that it keeps, over the published release 0.2.0. It builds nothing.
+name: Trial of kept proofs in rattle-run
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: short, machine: ubuntu-24.04, target: x86_64}
+          - {what: all, machine: ubuntu-24.04-arm, target: aarch64}
+          - {what: faults, machine: ubuntu-24.04, target: x86_64}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 90
+    env:
+      WHAT: ${{ matrix.what }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/make-room 16
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --dir release --pattern install.sh --pattern "rattled-0.2.0-$TARGET-linux.tar.zst"
+          lscpu | grep 'Model name'; nproc
+      - name: Test
+        if: matrix.what != 'faults'
+        run: |
+          mkdir r && zstd -dc --long=27 release/rattled-*.zst | tar -x --strip-components=1 -C r
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cd rattle
+          ln -s "$PWD/../r/rattle/build/release" bazel/release
+          time RATTLE=$PWD/../r/rattle/build/rattle bash tests/release/kept.sh "$RUNNER_TEMP/kept" "$WHAT"
+      - name: Faults, with the new rattle-run in the old release
+        if: matrix.what == 'faults'
+        run: |
+          line='in_use "$version"'
+          grep -qxF "$line" tools/ci/faults.sh
+          awk -v new="$PWD/rattle/rattle-run" -v line="$line" '{ print } $0 == line { print "cp " new " \"$store/$version/rattle/rattle-run\"" }' tools/ci/faults.sh > with.sh
+          diff tools/ci/faults.sh with.sh || true
+          grep -v '^export XDG_CACHE_HOME=none' with.sh > without.sh
+          time bash with.sh 0.2.0 release build
+          echo "== without the variable it has to fail"
+          if bash without.sh 0.2.0 release build > said.txt 2>&1; then echo "WRONG: it passed"; exit 1; fi
+          grep WRONG said.txt | sort | uniq -c
+          grep -q 'WRONG: a build took kept proofs' said.txt && grep -q 'WRONG: rattle-run kept proofs' said.txt
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the release for Macs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p r/rattle && cd r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18029135401/zip" > packed.zip
+          unzip -q packed.zip for-macos.tar && rm packed.zip
+          shasum -a 256 for-macos.tar
+          tar -xf for-macos.tar && rm for-macos.tar && mv for-macos rattle/build
+          sysctl -n machdep.cpu.brand_string
+      - run: bash trial/mac.sh "$PWD/r/rattle" "$PWD/rattle/rattle-run"
