@@ -2,7 +2,7 @@
 import re, shutil, subprocess, sys
 from pathlib import Path
 
-OLD, NEW = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+RATTLE = Path(sys.argv[1]).resolve()
 WORK = Path("/tmp/why")
 
 FUNCTIONS = '''
@@ -98,6 +98,70 @@ fn two_loops(len: usize, out: &mut [u8]) {
     }
 }
 
+fn nested_reads(len: usize, out: &mut [u8]) -> u8 {
+    let mut last = 0;
+    for i in 0..len {
+        for j in 0..len {
+            last = out[i * len + j];
+        }
+    }
+    last
+}
+
+fn nested_simple(len: usize, out: &mut [u8]) {
+    for i in 0..len {
+        for _ in 0..len {
+            out[i] = 1;
+        }
+    }
+}
+
+fn nested_operators(len: usize) -> usize {
+    let mut sum = 0;
+    for i in 0..len {
+        for j in 0..len {
+            sum = i * len + j;
+        }
+    }
+    sum
+}
+
+fn two_operators_in_index(len: usize, out: &mut [u8]) {
+    for i in 0..len {
+        out[i * len + 1] = 1;
+    }
+}
+
+fn index_of_two(len: usize, i: usize, j: usize, out: &mut [u8]) {
+    out[i * len + j] = 1;
+}
+
+fn push_in_loop(len: usize, out: &mut Vec<u8>) {
+    for _ in 0..len {
+        out.push(1);
+    }
+}
+
+fn push_first_in_loop(len: usize, out: &mut Vec<u8>) {
+    for _ in 0..len {
+        out.push(out[0]);
+    }
+}
+
+fn push_apart(len: usize, distance: usize, out: &mut Vec<u8>) {
+    for _ in 0..len {
+        let it = out[out.len() - distance];
+        out.push(it);
+    }
+}
+
+fn write_apart(len: usize, distance: usize, out: &mut Vec<u8>) {
+    for _ in 0..len {
+        let at = out.len() - distance;
+        out[at] = 1;
+    }
+}
+
 fn main() {
     let count = std::env::args().count();
     let mut out = vec![0u8; 100];
@@ -113,6 +177,14 @@ fn main() {
     array_with_sum(&mut wide);
     through_a_reference(&out, &mut at);
     two_loops(count, &mut out);
+    println!("{} {}", nested_reads(count, &mut out), nested_operators(count));
+    nested_simple(count, &mut out);
+    two_operators_in_index(count, &mut out);
+    index_of_two(count, 1, 1, &mut out);
+    push_in_loop(count, &mut out);
+    push_first_in_loop(count, &mut out);
+    push_apart(count, 1, &mut out);
+    write_apart(count, 1, &mut out);
 }
 '''
 
@@ -131,5 +203,4 @@ def run(rattle, name):
     return told
 
 
-print(run(OLD, "as it was")[:6000])
-print(run(NEW, "with the whole message")[:60000])
+print(run(RATTLE, "all")[:80000])

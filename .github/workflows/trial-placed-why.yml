@@ -15,30 +15,40 @@ defaults:
     shell: bash
 
 jobs:
-  why:
+  names:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: tools/ci/make-room 8
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packed-placed
           path: packed
           run-id: 52341144855
           github-token: ${{ github.token }}
+      - run: |
+          sudo install -d -o "$USER" /mnt/r/rattle
+          zstd -dc --long=27 packed/packed.tar.zst | tar -x -C /mnt/r/rattle
+      - run: python3 -I -u trial/why.py /mnt/r/rattle
+  whole:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 8
       - name: Build the compiler
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/get-compiler . trial
-      - run: |
-          for it in old new; do
-            sudo install -d -o "$USER" "/mnt/r/$it"
-            zstd -dc --long=27 packed/packed.tar.zst | tar -x -C "/mnt/r/$it"
-          done
-          rm packed/packed.tar.zst
-          rm -r /mnt/r/new/build/rattle
-          cp -RL rattle/build/rattle /mnt/r/new/build/rattle
-      - run: python3 -I -u trial/why.py /mnt/r/old /mnt/r/new
+      - name: Prove the library
+        run: |
+          cd rattle
+          bazelisk build --noshow_progress --//bazel:rattle=//:bootstrapped //bazel:release
+          cp -RL bazel-bin/bazel/release build/release
+          chmod -R u+w build/release
+          bazelisk shutdown
+      - run: python3 -I -u trial/why.py rattle
