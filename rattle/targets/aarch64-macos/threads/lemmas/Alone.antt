@@ -54,6 +54,7 @@ mod _ {p now : Process} (is : IsSame p now) where
 
 -- ## One step that isn't its own
 
+-- Who asks the world is there.
 abbrev calls : Doing → Bool
 calls (Doing.calling _ _) = true
 calls _ = false
@@ -83,13 +84,13 @@ mod _ {p now : Process} (by_itself : IsByItself p) (is : IsSame p now) where
         ∙ assigned-other now.memory.buffers 0 rest id other ∙ is.others id other;
   }
 
-  after-lands : (id : ThreadId) {memory : Buffered} → Lands now.memory id memory → IsSame p (record now { memory = memory })
+  pub after-lands : (id : ThreadId) {memory : Buffered} → Lands now.memory id memory → IsSame p (record now { memory = memory })
   after-lands zero {memory} (Lands.lands oldest rest has) =
       after-memory memory rest refl
         (λ a. sym (ap (λ (stores : List Store). through stores now.memory.ram a) has)) (no-more has)
   after-lands (suc n) (Lands.lands _ _ has) = no-more has (is.others (suc n) (λ never. omega only never))
 
-  after-passes : (id : ThreadId) {memory : Buffered} → Passes now.memory id memory → IsSame p (record now { memory = memory })
+  pub after-passes : (id : ThreadId) {memory : Buffered} → Passes now.memory id memory → IsSame p (record now { memory = memory })
   after-passes zero {memory} (Passes.passes older patch newer has apart) =
       after-memory memory _ refl
         (λ a.

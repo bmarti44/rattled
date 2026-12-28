@@ -338,7 +338,7 @@ mod _ {q : Process} {id : ThreadId} {word signal : ℕ} {status : Status} (trap 
   step-traps (Step.races _ _ is _ _) = busy-elsewhere is refl
   step-traps (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = busy-elsewhere is refl
 
-  trap-ends : {r : Process} → q.killed ≡ false → Step q (Mover.by_thread id) r → HasEnded q status r
+  pub trap-ends : {r : Process} → q.killed ≡ false → Step q (Mover.by_thread id) r → HasEnded q status r
   trap-ends alive step = subst⁻¹ (HasEnded q status) (step-traps step) (record {
     has_stopped = λ never. false≢true (ap lives never);
     shows = ap (λ status. record (snapshot q) { status = status }) (trap-shows q trap alive);
