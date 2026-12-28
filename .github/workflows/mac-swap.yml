@@ -18,6 +18,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: library, run-id: "52219919538", github-token: "${{ github.token }}", path: rattle/build }
+      - name: Compile the harsh program
+        run: cd antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt-meter --example runaway
       - name: Link the compiler with the change
         run: |
           sw_vers; sysctl hw.memsize hw.ncpu vm.swapusage; df -h /System/Volumes/Data
@@ -29,18 +31,10 @@ jobs:
           cp build/rattle build/rattle.dylib build/after
           shasum -a 256 build/{before,after}/*
           sed -i '' 's/^_PROOF_THREADS = 12/_PROOF_THREADS = 3/' bazel/proofs.bzl
-          cd ../antt && env -i PATH="$PATH" HOME="$HOME" cargo build --release -p antt-meter --example runaway
       - run: python3 trial/mac.py runaway
         timeout-minutes: 60
-      - if: ${{ !cancelled() }}
-        run: python3 trial/mac.py full
+      - run: python3 trial/mac.py full
         timeout-minutes: 25
-      - if: ${{ !cancelled() }}
-        run: python3 trial/mac.py time
-        timeout-minutes: 60
-      - if: ${{ !cancelled() }}
-        run: cd rattle && time bazelisk build --noshow_progress //library/std:std
-        timeout-minutes: 45
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && hashFiles('antt/target/release/examples/runaway') }}
         run: python3 trial/mac.py filling
         timeout-minutes: 10

@@ -24,7 +24,7 @@ fn main() {
                 kept.push((0..8 << 17).map(next).collect::<Vec<u64>>());
             }
         };
-        std::thread::scope(|all| (1..4).for_each(|seed| _ = all.spawn(move || -> () { grow(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)) })));
+        std::thread::scope(|all| (1..4).for_each(|seed: u64| _ = all.spawn(move || -> () { grow(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)) })));
     };
     _ = antt_meter::run(std::thread::Builder::new(), antt_meter::resident_or_swapped, limit, over, work);
 }
