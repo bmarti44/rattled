@@ -19,7 +19,7 @@
   {"repository": "EricIkeda1/NeuroCore_ML-", "commit": "f9da4aa7d9530d8a1fd952b3b54ddf2903db6a5f"},
   {"repository": "Hardt-LLC/hum", "commit": "6ba20b3da9198af529c3087fe406fe5befce38bf"},
   {"repository": "JupitersGhost/Chaos-Quartz", "commit": "00c366b6f847a4633f1fa55547c975fbfb500d04", "folder": "rattle/validator"},
-  {"repository": "Kayyo321/amber", "commit": "fd21f9fd95dc1b8ff2c29ce260f0a9695105aaa1"},
+  {"repository": "Kayyo321/amber", "commit": "fd21f9fd95dc1b8ff2c29ce260f0a9695105aaa1", "by chance": ["//tests:regression_test"]},
   {"repository": "KhairallahA/openchart", "commit": "d560d7dd9841b18400409dd0e4d17b02682b7576"},
   {"repository": "Krshs90/rattle-guard", "commit": "b4fa8ee9ae15e08544b53b127f20b1f1b692fd04", "folder": "proved/score"},
   {"repository": "LJ-XRPL/challenger", "commit": "688e8ef9fc77b939577f63b285fbbb9a5c578cc9", "folder": "experimental/rattle/xrpl-shamap-rattle"},
