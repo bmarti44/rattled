@@ -10,14 +10,16 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.arm64_instructions.specs.Lemmas.Instructions linux_shape use from-instruction
 from Rattle.linux_kernel.specs.Threads use threads_kernel
 from Rattle.linux_threads.specs.Beside use Beneath, IsBorn, Onward, Reached
 from Rattle.linux_threads.specs.Lemmas.Calls use is_away
-from Rattle.linux_threads.specs.Lemmas.Instructions use from-instruction
 from Rattle.linux_threads.specs.Lemmas.Landing use store-lands, store-passes
+from Rattle.linux_threads.specs.Lemmas.Own use linux-own
 from Rattle.linux_threads.specs.Lemmas.Standing use agrees-stands, no-broken-pipe, still-goes
 from Rattle.linux_threads.specs.Lemmas.Whole use from-piece
 from Rattle.linux_threads.specs.Relation use Agrees, Follows
+from Rattle.linux_threads.specs.Threads use linux_shape
 from RattleInstances.Behavior use Source
 from RattleLinux.SystemCalls use linux_calls
 from RattleMemory.Memory use ThreadId
@@ -40,7 +42,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → (found : Option Service) → host.kernel.service_at (registers_of p id) ≡ found
       → Step p (Mover.by_thread id) q
       → Onward host first (Agrees host) id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
-  at-ready id reached it at running none is step = from-instruction follows ordered id reached it at running is step
+  at-ready id reached it at running none is step =
+      from-instruction (linux-own host) follows ordered id reached it at running is step
   at-ready id reached it at running (some _) is step =
       from-piece is_kernel is_linux follows ordered main id it at running reached is step
 

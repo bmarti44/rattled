@@ -4,13 +4,20 @@
 -- ARM64 Linux's process with threads, as the proofs for every system take it.
 
 from Arm64Threads.Proofs.Threads use Threads
-from LinuxThreads.Process use Doing, Process, Thread, sleeps_at, snapshot
+from LinuxThreads.Process use CanRun, Doing, Process, Thread, sleeps_at, snapshot
 from LinuxThreads.Runs use linux as system
-from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.arm64_instructions.specs.Shape use Shape, threads_of
+from RattleThreads.Buffers use Patch, assigned
+from std.Bool use cond
+from std.List use []
+from std.Option use Option, none, some
 
-abbrev pub linux : Threads
-linux = record {
+abbrev pub got_by : Doing → Option Patch
+got_by (Doing.loading got) = some got
+got_by _ = none
+
+abbrev pub linux_shape : Shape
+linux_shape = record {
   system = system;
   Thread = Thread;
   threads = λ (p : Process). p.threads;
@@ -21,8 +28,18 @@ linux = record {
   sleeps_at = sleeps_at;
   wake = λ (it : Thread). record it { doing = Doing.woken };
   snapshot = snapshot;
-  Abi = Abi arm64_program;
-  processor = processor_of arm64_program;
-  registers = λ _ (it : Thread). it.registers;
+  registers = λ (it : Thread). it.registers;
   KeepsToo = λ _ _ _ _ _. Unit;
+  loading = λ got. Doing.loading got;
+  got_by = got_by;
+  memory = λ (p : Process). p.memory;
+  CanRun = CanRun;
+  with_own = λ (p : Process) id clears registers doing memory. record p {
+    threads = assigned p.threads id
+        (record { registers = registers; doing = doing; kernel_read = cond clears [] (p.threads id).kernel_read });
+    memory = memory;
+  };
 }
+
+abbrev pub linux : Threads
+linux = threads_of linux_shape

@@ -33,6 +33,7 @@ rattle_library(
         "//library/std",
         "//targets/aarch64-linux/kernel:linux_kernel",
         "//targets/aarch64-linux/serving:linux_serving",
+        "//targets/cpu/arm64/instructions:arm64_instructions",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )
