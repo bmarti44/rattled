@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 -- The two functions that open a `Stdout`.
 from RattleGenerated.Prelude use ThisTarget
@@ -17,8 +18,10 @@ from Rattle.core.specs.Lemmas.Written use
     asked_possible, from_asked, impossible, io_asked_possible, to_asked, to_clause, vacuous
 use Rattle.std.contracts {𝓁} as of_std
 from Rattle.std.specs.System.Io use Writes, count_of, decode, is_transfer
+from Rattle.std.specs.Lemmas.Asked use asked_length, asked_start
 from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.Lemmas.Io use all_and_one_more, is_a_write, write_adds_output
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
 use Rattle.writers.contracts {𝓁} as contracts
 use Rattle.writers.crate.contracts {𝓁} as private
 use Rattle.writers.crate.goals {𝓁} as goals
@@ -105,10 +108,12 @@ decoded : {E : Type 0} (error : ℕ → E) (old : Taken) (bytes : List ℕ) (ans
 decoded _ _ _ (pos _) = (refl, refl)
 decoded _ _ _ (negsuc _) = (refl, refl)
 
-mod _ {bytes : List ℕ} {before after : List Exchange} (it : Writes 1 bytes before after)
+mod _ {bytes : List ℕ} {before after : List Exchange} (it : Writes 1 (asked_bytes bytes) before after)
     (old : Taken) (is_old : output before ≡ old) where
   grew : (output after).bytes ≡ old.bytes ++ take (count_of it.call) bytes
-  grew = write_adds_output it ∙ λ i. (is_old i).bytes ++ take (count_of it.call) bytes
+  grew =
+      write_adds_output it
+      ∙ λ i. (is_old i).bytes ++ asked_start (count_of it.call) bytes it.at_most i
 
   still_greets : Greets before → IsStartOf (old.bytes ++ bytes) greetings → Greets after
   still_greets earlier allowed =
@@ -122,8 +127,9 @@ mod _ {bytes : List ℕ} {before after : List Exchange} (it : Writes 1 bytes bef
       → (count_in result ≤ length bytes) × (output after ≡ after_write old bytes result)
   was_taken error is_result =
       let (is_count, is_after) = decoded error old bytes it.call.result in
+      let few : count_of it.call ≤ length bytes = omega only (it.at_most, asked_length bytes) in
       let is_last = ap (last_failed false) (sym it.is_next) ∙ last_counts false before it.call in
-      (subst (λ count. count ≤ length bytes) (is_count ∙ ap count_in (sym is_result)) it.at_most,
+      (subst (λ count. count ≤ length bytes) (is_count ∙ ap count_in (sym is_result)) few,
         (λ i. record { bytes = grew i; failed = is_last i })
           ∙ is_after
           ∙ ap (after_write old bytes) (sym is_result))
