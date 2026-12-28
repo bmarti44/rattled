@@ -61,15 +61,19 @@ require_same_crates() {
 build_antt() {
   local folder
   folder=$(cd ../antt && pwd -P)
-  install -D -m 644 ../antt/Cargo.lock build/cargo/antt/Cargo.lock
-  mkdir -p "$folder/target"
+  mkdir -p build/cargo/{antt,release} "$folder/target"
+  install -m 644 ../antt/Cargo.lock build/cargo/antt/Cargo.lock
   ln -sfn "$PWD/bootstrap/image/for-antt" "$folder/target/for-antt"
-  env -C "$folder" cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl "$@" \
-    -Z trim-paths --config 'profile.release.trim-paths="all"' \
-    --config "resolver.lockfile-path='$PWD/build/cargo/antt/Cargo.lock'" \
-    --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
+  local lock=$PWD/build/cargo/antt/Cargo.lock
+  (
+    cd "$folder"
+    cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl "$@" \
+      -Z trim-paths --config 'profile.release.trim-paths="all"' \
+      --config "resolver.lockfile-path='$lock'" \
+      --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
+  )
   require_same_crates build/cargo/antt/Cargo.lock
-  install -D build/cargo/$musl/release/antt build/cargo/release/antt
+  install build/cargo/$musl/release/antt build/cargo/release/antt
 }
 
 # Writes the three crates that are computed from other sources. Their build files do the same.

@@ -409,7 +409,7 @@ class Ready(unittest.TestCase):
             with self.subTest(version=version, title=title, unsigned=unsigned), tempfile.TemporaryDirectory() as folder:
                 files = Path(folder, "files")
                 files.mkdir()
-                names = ["antt", "antt-core", "checked.tar.gz", "install.sh", "x86_64.tar.zst", "aarch64.tar.zst"]
+                names = ["antt", "antt-core", "checked.tar.gz", "install.sh", "x86_64.tar.zst", "aarch64.tar.zst", "macos.tar.xz"]
                 for name in {*names, *there, *unsigned}:
                     (files / name).write_text("x", encoding="utf-8")
                 sums = "".join(f"{hashlib.sha256(b'x').hexdigest()}  ./{name}\n" for name in names)
