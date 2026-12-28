@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a definition can be kept for a later check, and sent again.
 
 //! Copies libraries into the facade, and errors out of it. This is trusted.
 
@@ -191,6 +192,95 @@ fn send_part(parts: &facade::Parts, position: usize, definitions: &[Definition])
 
     let Locations { all, .. } = locations;
     all
+}
+
+/// A definition that the facade keeps for a later check of this process. Its terms can't be read back.
+pub struct Kept {
+    raw: facade::Kept,
+}
+
+impl Drop for Kept {
+    fn drop(&mut self)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+}
+
+/// What a caller sends of a large module.
+#[derive(Drop)]
+pub enum Sending<'k> {
+    New(Definition),
+    /// This one is to be kept, if it can be.
+    ToKeep(Definition),
+    /// One that an earlier check kept, with its location in this one.
+    Kept(&'k Kept, Option<Location>),
+}
+
+impl Sent {
+    /// The same as [`Sent::new`], with what is now kept of each.
+    #[partial]
+    pub fn and_kept(
+        raw: &facade::Module,
+        all: &[Sending<'_>],
+        pool: &Pool,
+    ) -> (Self, Vec<Option<Kept>>)
+        panics_only_if { AnttMayPanic }
+    {
+        let parts = facade::parts_of(raw, all.len());
+        let sent = pool.map_aside(
+            &cuts(all.len(), DEFINITIONS_PER_TASK),
+            |cut|
+                requires { cut.now.end ≤ length all.now }
+                panics_only_if { AnttMayPanic }
+            { send_some(&parts, cut.start(), cut.within(all)) },
+        );
+        let (mut locations, mut kept) = (Vec::new(), Vec::new());
+        for (more, mut some) in sent {
+            locations.push(more);
+            kept.append(&mut some);
+        }
+        let sent = Sent {
+            parts,
+            locations: concat(locations),
+        };
+        (sent, kept)
+    }
+}
+
+fn send_some(
+    parts: &facade::Parts,
+    position: usize,
+    all: &[Sending<'_>],
+) -> (Vec<Location>, Vec<Option<Kept>>)
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    let (mut part, mut locations) = (facade::begin_part(parts), Locations::new(0));
+    let (mut terms, mut each) = (facade::packer_of(&part), Vec::new());
+    for sending in all {
+        let mut kept = None;
+        match sending {
+            Sending::New(it) => add_definition(&mut part, &mut terms, &mut locations, it),
+            Sending::ToKeep(it) => {
+                add_definition(&mut part, &mut terms, &mut locations, it);
+                let raw = facade::keep_last(&part);
+                if !facade::is_kept_empty(&raw) {
+                    kept = Some(Kept { raw });
+                }
+            }
+            Sending::Kept(it, location) => {
+                let id = match location {
+                    Some(location) => add_location(&mut locations, *location),
+                    None => NO_LOCATION,
+                };
+                facade::define_kept(&it.raw, &mut part, id);
+            }
+        }
+        each.push(kept);
+    }
+    facade::finish_part(parts, position, part, checked::to_u32(locations.count()));
+
+    let Locations { all, .. } = locations;
+    (all, each)
 }
 
 /// The names to withhold within each location, by its file.

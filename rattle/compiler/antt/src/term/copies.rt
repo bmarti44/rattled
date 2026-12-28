@@ -1,0 +1,95 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Copies terms, by loops, so that a deep term needs no more stack.
+
+use crate::{Fields, Subterms, Term};
+use base::Name;
+
+impl Term {
+    /// A copy, or `None` if a snippet is in it, whose place belongs to one check.
+    #[partial]
+    #[never_panics]
+    pub fn copy(&self) -> Option<Term> {
+        // From the end, a term comes after all that is in it. Its first child is then the last one made.
+        let (mut left, mut made) = (Vec::new(), Vec::new());
+        for it in Subterms::of(self) {
+            left.push(it);
+        }
+        while let Some(it) = left.pop() {
+            let copy = it.over(&mut made)?;
+            made.push(copy);
+        }
+        made.pop()
+    }
+
+    /// This node with the last terms of `made` as its children.
+    #[partial]
+    #[never_panics]
+    fn over(&self, made: &mut Vec<Term>) -> Option<Term> {
+        Some(match self {
+            Term::Global(path, name) => Term::Global(path.clone(), name.clone()),
+            Term::GlobalAt(path, name, levels) => {
+                Term::GlobalAt(path.clone(), name.clone(), levels.clone())
+            }
+            Term::Local(number) => Term::Local(*number),
+            Term::Innermost(number) => Term::Innermost(*number),
+            Term::Variable(name) => Term::Variable(name.clone()),
+            Term::Number(number) => Term::Number(*number),
+            Term::WideNumber(number) => Term::WideNumber(*number),
+            Term::Apply(..) => Term::Apply(Box::new(made.pop()?), Box::new(made.pop()?)),
+            Term::Lambda(name, _) => Term::Lambda(name.clone(), Box::new(made.pop()?)),
+            Term::Pi(name, ..) => {
+                Term::Pi(name.clone(), Box::new(made.pop()?), Box::new(made.pop()?))
+            }
+            Term::Let(name, ..) => {
+                Term::Let(name.clone(), Box::new(made.pop()?), Box::new(made.pop()?))
+            }
+            Term::LetInstance(..) => {
+                Term::LetInstance(Box::new(made.pop()?), Box::new(made.pop()?))
+            }
+            Term::Snippet(_) => return None,
+            Term::Tactic(name, fields) => {
+                Term::Tactic(name.clone(), Box::new(fields.over(made)?))
+            }
+            Term::Cases(path, fields) => Term::Cases(path.clone(), Box::new(fields.over(made)?)),
+            Term::RecordType(fields) => Term::RecordType(Box::new(fields.over(made)?)),
+            Term::Telescope(fields) => Term::Telescope(Box::new(fields.over(made)?)),
+            Term::Record(fields) => Term::Record(Box::new(fields.over(made)?)),
+            Term::Project(_, name) => Term::Project(Box::new(made.pop()?), name.clone()),
+            Term::Pair(..) => Term::Pair(Box::new(made.pop()?), Box::new(made.pop()?)),
+            Term::OrElse(..) => Term::OrElse(Box::new(made.pop()?), Box::new(made.pop()?)),
+            Term::Universe(number) => Term::Universe(*number),
+            Term::UniverseAboveLevel(number) => Term::UniverseAboveLevel(*number),
+            Term::UniverseAt(level) => Term::UniverseAt(level.clone()),
+            Term::LevelNumber(level) => Term::LevelNumber(level.clone()),
+            Term::UniverseOfBody => Term::UniverseOfBody,
+            Term::OwnUniverse => Term::OwnUniverse,
+            Term::UniverseAboveBothLevels => Term::UniverseAboveBothLevels,
+            Term::InstancePi(name, ..) => {
+                Term::InstancePi(name.clone(), Box::new(made.pop()?), Box::new(made.pop()?))
+            }
+            Term::Opened(_) => Term::Opened(Box::new(made.pop()?)),
+            Term::Data(fields) => Term::Data(Box::new(fields.over(made)?)),
+            Term::Declared(fields) => Term::Declared(Box::new(fields.over(made)?)),
+        })
+    }
+}
+
+impl Fields {
+    /// These names, each with the next of the last terms of `made`.
+    #[partial]
+    #[never_panics]
+    fn over(&self, made: &mut Vec<Term>) -> Option<Fields> {
+        let (mut left, mut each) = (self, Vec::<(Name, Term)>::new());
+        while let Fields::Field(name, _, rest) = left {
+            each.push((name.clone(), made.pop()?));
+            left = &**rest;
+        }
+        let mut all = Fields::Empty;
+        while let Some((name, term)) = each.pop() {
+            all = Fields::Field(name, Box::new(term), Box::new(all));
+        }
+        Some(all)
+    }
+}
