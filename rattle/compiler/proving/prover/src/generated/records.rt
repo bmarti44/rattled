@@ -23,7 +23,7 @@ use base::{IdVec, ItemId, Name, Span};
 use codegen::Unit;
 use elaborate::Elaborated;
 use goals::Plan;
-use keys::{Common, Key, key_of};
+use keys::{Common, Key, Statics, key_of};
 use pool::Pool;
 use proof_terms::Proof;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +48,8 @@ pub struct Records {
     fixed_bodies: BTreeSet<ItemId>,
     /// For a test: the functions whose places are to be wrong in a new proof, and in a kept one.
     misplaced: (BTreeSet<String>, BTreeSet<String>),
+    /// The functions whose keys leave out the statics, for a test.
+    missed: BTreeSet<String>,
     /// The bodies of the first that the check at hand has.
     misplaced_bodies: BTreeSet<ItemId>,
     /// Which of these words the last check has met, and all functions so far that such a word can be about.
@@ -353,6 +355,7 @@ impl Records {
             refused: BTreeMap::new(),
             fixed_bodies: BTreeSet::new(),
             misplaced: (BTreeSet::new(), BTreeSet::new()),
+            missed: BTreeSet::new(),
             misplaced_bodies: BTreeSet::new(),
             met: BTreeSet::new(),
             placed: BTreeSet::new(),
@@ -405,17 +408,23 @@ impl Records {
 
     /// Has the proofs of a function say wrong places, by `new:NAME` or `kept:NAME`. No such proof can pass, so
     /// a test sees what antt refuses, and what becomes of it. Once the records lie in files, a test can change
-    /// one there, and `kept:NAME` goes.
+    /// one there, and `kept:NAME` goes. With `missed:NAME`, that function's key says nothing of the statics that it
+    /// reads, so a kept proof may no longer be true of them.
     #[never_panics]
     pub fn misplace(&mut self, word: &str) -> Result<(), String> {
-        if word.starts_with("kept:") && !self.are_kept {
+        if (word.starts_with("kept:") || word.starts_with("missed:")) && !self.are_kept {
             return Err(format!("error: `--misplace {word}` needs `--incremental`: one check alone keeps no proof"));
         }
         let (new, kept) = &mut self.misplaced;
         match word.split_once(":") {
             Some(("new", name)) => new.insert(String::from(name)),
             Some(("kept", name)) => kept.insert(String::from(name)),
-            _ => return Err(format!("error: `--misplace` takes `new:NAME` or `kept:NAME`, and not `{word}`")),
+            Some(("missed", name)) => self.missed.insert(String::from(name)),
+            _ => {
+                return Err(format!(
+                    "error: `--misplace` takes `new:NAME`, `kept:NAME` or `missed:NAME`, and not `{word}`"
+                ));
+            }
         };
         Ok(())
     }
@@ -424,7 +433,7 @@ impl Records {
     /// It is `None` without any.
     #[never_panics]
     pub fn told_misplaced(&self) -> Option<String> {
-        if self.misplaced.0.is_empty() && self.misplaced.1.is_empty() {
+        if self.misplaced.0.is_empty() && self.misplaced.1.is_empty() && self.missed.is_empty() {
             return None;
         }
         let mut said = String::from("--misplace changed");
@@ -447,6 +456,13 @@ impl Records {
                 return Err(format!(
                     "error: `--misplace` names `{name}`, and no function of that name has a proof that leaves the \
                      places of its panics open"
+                ));
+            }
+        }
+        for name in &self.missed {
+            if !self.met.contains(&format!("missed:{name}")) {
+                return Err(format!(
+                    "error: `--misplace` names `{name}`, and no function of that name has a static of its own"
                 ));
             }
         }
@@ -612,11 +628,25 @@ impl Records {
         pool: &Pool,
     ) {
         if self.are_kept {
-            let common = Common::new(source, plan, whole, declared, mentioned);
-            self.keys = pool.map(
-                solved,
-                |it| Some((name_of(wanted, it)?, key_of(source, common, plan, wanted, it))),
-            );
+            let (statics, mut numbered) = (Statics::among(whole, solved), Vec::new());
+            for it in solved.iter().enumerate() {
+                numbered.push(it);
+            }
+            let common = Common::new(source, plan, whole, &statics, declared, mentioned);
+            let missed = &self.missed;
+            self.keys = pool.map(&numbered, |(position, it)| {
+                let name = name_of(wanted, it)?;
+                let read = if missed.contains(&name) { None } else { Some(&statics) };
+                Some((name, key_of(source, common, plan, wanted, read, *position, it)))
+            });
+            for (position, _) in &numbered {
+                if let Some(Some((name, _))) = self.keys.get(*position)
+                    && self.missed.contains(name)
+                    && statics.has_own(*position)
+                {
+                    self.met.insert(format!("missed:{name}"));
+                }
+            }
             for (name, key) in self.keys.iter().flatten() {
                 if let Some(before) = self.items.get(name)
                     && before.key.meaning == key.meaning
