@@ -4,6 +4,8 @@
 
 A release has the compiler, the library and the command `rattle-run`. With these you can write a program, prove it and run it, without Bazel and without a network. Other pages often say `bazel run` or `bazel build`. This one says what to do instead. If you are new here, read [a first program](FIRST_PROGRAM.md) before it.
 
+A release for a Mac [lacks the library's proofs, for now](../../README.md#on-a-mac). There `rattle-run --only` and `rattle-run --unproved` work, and the commands that make a proved program end with an error that says so.
+
 ## Where the files go
 
 ```
@@ -50,4 +52,4 @@ Make these edits in a copy of the folder, which has the same name in another pla
 
 ## What only `verdict.sh` can say
 
-`rattle-run` makes a development build. It checks each proof of your program, but it takes the library's proofs as given, and checks with one of AnTT's two kernels. **Only `verdict.sh` gives a verdict that counts.** It proves the library too, checks everything with both kernels, and prints what the verdict promises. It needs Git, Bazel and a network. [The first guide](FIRST_PROGRAM.md#before-you-rely-on-it) says how to run it for a folder like this one, and [the threat model](THREAT_MODEL.md#which-build-counts) which build counts.
+`rattle-run` makes a development build. It checks each proof of your program, but it takes the library's proofs as given, and checks with one of AnTT's two kernels. **Only `verdict.sh` gives a verdict that counts.** It proves the library too, checks everything with both kernels, and prints what the verdict promises. It needs x86-64 or ARM64 Linux, Git, Bazel and a network. For a program for macOS it has to be x86-64. [The first guide](FIRST_PROGRAM.md#before-you-rely-on-it) says how to run it for a folder like this one, and [the threat model](THREAT_MODEL.md#which-build-counts) which build counts.
