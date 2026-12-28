@@ -11,7 +11,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ
 from Prim.Native.String use String
-from Rattle.std.specs.System.Chosen use AT_FDCWD, by_descriptor_calls, by_path_calls, no_file_calls
+from Rattle.std.specs.System.Chosen use AT_FDCWD, by_descriptor_calls, by_path_calls, no_file_calls, numbers_by_path
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Known use MayBe, Session
 from RattleDescriptions.Io.Sessions use Log, OfLastStep, Preserves, history, is_start, then_call
@@ -80,22 +80,23 @@ abbrev pub as_a_stream : (is_start : Bool) (arguments : List ℕ) → Stage
 as_a_stream true [] = standard
 as_a_stream _ _ = misused
 
--- A call by path takes its directories and then its flags or its mode. Only the working directory is allowed.
-abbrev pub are_here : (arguments : List ℕ) → Bool
+-- This gets a call's directories, and then its flags, its mode, or 0 if it has neither (`numbers_by_path`). Only the
+-- working directory is allowed.
+abbrev pub are_here : (numbers : List ℕ) → Bool
 are_here [] = true
 are_here [ _ ] = true
 are_here (directory ∷ next ∷ rest) = eqb directory AT_FDCWD && are_here (next ∷ rest)
 
-abbrev pub without_opening : Naming → (is_start : Bool) (arguments : List ℕ) → Stage
-without_opening by_path _ arguments = cond (are_here arguments) over misused
-without_opening _ starts arguments = as_a_stream starts arguments
+abbrev pub without_opening : Naming → (is_start : Bool) (arguments by_path_numbers : List ℕ) → Stage
+without_opening by_path _ _ numbers = cond (are_here numbers) over misused
+without_opening _ starts arguments _ = as_a_stream starts arguments
 
 abbrev pub next_stage : Stage → Exchange → Stage
 next_stage standard call = cond (is_standard call) standard misused
 next_stage unopened call =
     cond (is_named "openat" call.request.name)
       (elim call.result [ pos descriptor ↦ open_as descriptor | _ ↦ over ])
-      (without_opening (naming call) (is_start call) call.request.arguments)
+      (without_opening (naming call) (is_start call) call.request.arguments (numbers_by_path call.request))
 next_stage (open_as descriptor) call =
     cond (is_on descriptor call)
       (cond (is_named "close" call.request.name) over (open_as descriptor)) misused

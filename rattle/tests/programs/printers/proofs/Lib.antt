@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call by path has numbers of its own.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,7 @@ mod Refutations
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌≤◌
 use Rattle.printers.crate.needs as needs
 from Rattle.printers.specs use Interleaved, IsToSay, Said, letters, starts, writes
+from Rattle.std.specs.System.Chosen use numbers_by_path
 from Rattle.std.specs.System.Files use
     Stage, first_stage, is_standard, misused, naming, next_stage, open_as, over, stage_in, standard,
     unopened, without_opening
@@ -47,8 +49,11 @@ still_none unopened call no_open _ =
     subst
       (λ b. IsNoFile (
         cond b (elim call.result as (λ _. Stage) [ pos own ↦ open_as own | _ ↦ over ])
-          (without_opening (naming call) (is_start call) call.request.arguments)))
-      no_open (with_no_file IsNoFile tt tt tt (naming call) (is_start call) call.request.arguments)
+          (without_opening (naming call) (is_start call) call.request.arguments
+            (numbers_by_path call.request))))
+      no_open
+      (with_no_file IsNoFile tt tt tt (naming call) (is_start call) call.request.arguments
+        (numbers_by_path call.request))
 still_none (open_as _) _ _ never = absurd never
 still_none _ _ _ _ = tt
 
