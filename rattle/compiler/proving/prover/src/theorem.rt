@@ -206,6 +206,7 @@ impl Prover {
             specs,
             pool,
         )?;
+        antt::trial_mark("goals: solve_all, state_crate");
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
             source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, pool,
@@ -272,6 +273,7 @@ impl Prover {
             ..
         } = validation;
         let refused = first_refusals(selection.statement_errors(&headers, &errors), undescribed);
+        antt::trial_mark("plan");
         let mut selected = select_usable(
             &plan,
             &headers,
@@ -323,6 +325,7 @@ impl Prover {
         } else {
             Step::Theorem(krate)
         };
+        antt::trial_mark("select, read_all");
         let (mut project, mut hiding) = begin_project(
             self.project_over(contracts, interfaces, step),
             &headers,
@@ -333,6 +336,7 @@ impl Prover {
             selection,
             pool,
         );
+        antt::trial_mark("begin_project: the library handed over");
         hiding.offer_to_tactics(&authored.names_ending_in("-agrees-Hidden"));
         declared.withhold_in(&mut project);
         add_stated(
@@ -378,6 +382,7 @@ impl Prover {
             pool,
         );
 
+        antt::trial_mark("generate");
         let dangling = dangling::check(source, solved, &plan, &headers);
         let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
         let mut theorems = cite_proofs(
@@ -451,6 +456,7 @@ impl Prover {
         if let Some(mentions) = mentions {
             project.drop_unmentioned(mentions, pool);
         }
+        antt::trial_mark("cite, layers");
         let outcome = check_and_assemble(
             self,
             project,
@@ -471,6 +477,7 @@ impl Prover {
         );
 
         // As in `check_theorem`. Each goes before what it borrows from.
+        antt::trial_mark("checked and assembled");
         std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
         std::mem::forget((plan, hiding, debts, answers, words, owed, laws));
         std::mem::forget((headers, known, inferred));

@@ -1,4 +1,4 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. A process that holds the library and forks for each theorem step (trial/session.py).
 
 name: Diff
 
@@ -6,47 +6,82 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: The programs, with blanks between them
+        default: "small proofs large"
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  diff:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
+      - name: Let rustc look at it
+        run: |
+          mkdir /tmp/image
+          cp rattle/bootstrap/image/{Cargo.toml,*.rs} antt/Cargo.lock /tmp/image
+          ln -s "$PWD/antt" /tmp/image/antt
+          ln -s "$PWD/rattle/compiler/antt-facade" /tmp/image/facade
+          cd antt
+          rustup toolchain install > /dev/null
+          cargo check --lib --manifest-path /tmp/image/Cargo.toml
+
+  session:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
 
-      - name: Get their compilers
+      - run: tools/ci/make-room 8
+
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+
+      - name: Get the compiler without the trial, and the library that it proved
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          mkdir old
+          cd old
+          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames
+          zstd -dc --long=27 packed.tar.zst | tar -x
+          rm packed.tar.zst
 
-      - name: Compare
+      - name: Measure
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          PROGRAMS: ${{ inputs.target }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_mlock_kb=65536
+          lscpu | grep 'Model name'
+          python3 -I trial/loop.py old rattle 2>&1 | tee said
 
-      - name: Keep the difference
+      - name: Keep what it said
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: session
+          path: |
+            said
+            /tmp/antt-trial/perf
+            /tmp/antt-trial/*.loaded
+            /tmp/antt-trial/*.result
+          if-no-files-found: ignore

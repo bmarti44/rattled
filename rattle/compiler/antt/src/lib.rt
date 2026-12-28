@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
-// its build, and how antt may end.
+// its build, how antt may end, and a process that holds what it loaded.
 
 //! The proof checker antt, as a library.
 //!
@@ -61,12 +61,29 @@ pub fn build() -> Vec<String>
     positions::strings(&facade::build())
 }
 
+/// From now on this process keeps what a crate's check loads of the crates below, for the next check. Whether it
+/// can. Each such check runs in a copy of the process, so none meets what another one made.
+pub fn hold() -> bool
+    total_if { ⊤ }
+    panics_only_if { AnttMayPanic }
+{
+    facade::hold()
+}
+
 /// Each name that antt has in every file, with the tactics. Nothing can withhold one.
 pub fn built_in_names() -> Vec<String>
     total_if { bounds-end }
     panics_only_if { AnttMayPanic }
 {
     positions::strings(&facade::built_in_names())
+}
+
+/// TRIAL.
+pub fn trial_mark(what: &str)
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::trial_mark(what)
 }
 
 /// Whether `hash` is the SHA-256, in hexadecimal, of the length as 8 little-endian bytes and then

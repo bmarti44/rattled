@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and a check can go on over another project.
 
 //! Cached files: their keys and markers, what they are judged by, and loading them.
 
@@ -995,6 +995,16 @@ impl UnfoldRanks {
             height: vec![0; graph.mods.len()],
             rank: vec![0; graph.mods.len()],
         }
+    }
+
+    /// The project is another one from here on. `false`: a module that the loop has come to has another number in it.
+    pub(super) fn go_on_over(&mut self, graph: &DepGraph, resolve: &Resolve<'_>) -> bool {
+        let mut new = UnfoldRanks::new(graph, resolve);
+        let met = |k: &&usize| self.height[**k] > 0;
+        let all_stay =
+            (graph.order.iter().filter(met)).all(|&k| new.come_to(graph, k) == self.rank[k]);
+        *self = new;
+        all_stay
     }
 
     /// The loop has come to the module `k`, after all that it imports, and its edges are settled: its number.
