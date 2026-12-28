@@ -138,7 +138,7 @@ Then put `midpoint(3, 5)` back.
 
 ## Before you rely on it
 
-`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, which has to know your name and address, [Bazelisk](https://bazel.build/install/bazelisk), and a network for what Bazel downloads. Make `midpoint` such a module:
+`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, which has to know your name and address, [Bazelisk](https://bazel.build/install/bazelisk), a network for what Bazel downloads, about 10 GB for temporary files, and a C compiler with GNU's linker, since it builds the proof checker. On Debian and Ubuntu, the package `build-essential` has both. Make `midpoint` such a module:
 
 ```sh
 rattle=$(realpath "${XDG_DATA_HOME:-$HOME/.local/share}/rattled/current/rattle") # or this folder of a checkout
@@ -160,7 +160,7 @@ git commit -m "A first program"
 "$rattle/verdict.sh" //:midpoint
 ```
 
-The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library's crates again and has both kernels check it all, though the verdict speaks only for what the program reaches of them. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why. On an ARM64 machine with 4 processors, all of these lines [took 23 minutes](https://github.com/bmarti44/rattled/actions/runs/52214434024).
+The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library's crates again and has both kernels check it all, though the verdict speaks only for what the program reaches of them. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why. Rely on it only if the command ended with status 0, and only for the executable whose SHA-256 it names. On an ARM64 machine with 4 processors, all of these lines [took 23 minutes](https://github.com/bmarti44/rattled/actions/runs/52214434024).
 
 ## Where to go next
 
