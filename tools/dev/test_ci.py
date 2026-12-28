@@ -87,6 +87,7 @@ class Scripts(unittest.TestCase):
         may_differ = {"differs": "our rule", "lost": ["//a:b"]}
         not_there = {projects.NOT_THERE: {"status": "NOT BUILT"}}
         half_read = {**good, "bazelisk query": {"status": "EXIT CODE 3"}}
+        by_chance, failed = {"//a:b": {"status": "FLAKY"}}, {"//a:b": {"status": "FAILED"}}
         for listed, upstream, ours, expected in [
             ({}, good, good, True),
             ({}, good, bad, False),
@@ -118,6 +119,14 @@ class Scripts(unittest.TestCase):
             ({"unread": "our rule"}, good, half_read, True),
             ({"unread": "its own fault"}, good, good, False),
             ({"unread": "its own fault"}, {**good, "bazelisk query": {"status": "EXIT CODE 124"}}, half_read, False),
+            ({}, by_chance, good, True),
+            ({}, good, by_chance, False),
+            ({"by chance": ["//a:b"]}, good, by_chance, True),
+            ({"by chance": ["//a:b"]}, good, failed, False),
+            ({}, by_chance, by_chance, True),
+            ({}, failed, good, False),
+            ({}, failed, by_chance, False),
+            ({}, by_chance, failed, False),
             ({"skipped": "too large"}, {}, {}, True),
         ]:
             project = {"repository": "x/y", **listed}
@@ -127,6 +136,9 @@ class Scripts(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()) as said:
                     self.assertIs(projects.compare(folder), expected, (listed, upstream, ours))
                 self.assertEqual("1 built twice" in said.getvalue(), projects.TWICE in ours)
+                chances = [side for side, found in (("upstream", upstream), ("ours", ours)) if found == by_chance]
+                self.assertIn(f"{len(chances)} passed only when they ran again", said.getvalue())
+                self.assertTrue(all(f"x/y: {side}: //a:b" in said.getvalue() for side in chances))
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
     def test_what_was_killed_has_a_second_build(self):
@@ -153,6 +165,7 @@ class Scripts(unittest.TestCase):
                     found = projects.build(work, Path(work), Path(work), "x")
             self.assertEqual((ended, found["bazelisk test"]["status"]), ([], status))
             self.assertEqual("--jobs=1" in called.call_args.args, len(builds) == 2)
+            self.assertIn(f"--flaky_test_attempts={projects.TRIES}", called.call_args.args)
             self.assertEqual(projects.TWICE in found, len(builds) == 2)
             self.assertEqual(found.get("bazelisk query"), {"status": "EXIT CODE 3"} if query else None)
 

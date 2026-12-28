@@ -9,7 +9,8 @@
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
 and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, "differs" why it may differ, and
 "unread" why Bazel can't read each of its packages. Beside "differs", "lost" names the targets that only upstream's compiler
-gets right, or didn't get to before its build broke off. Another one is a fault.
+gets right, or didn't get to before its build broke off. Another one is a fault. A test that fails runs again. If it passes
+then with ours, and passed at once with upstream's, that is a fault too, unless "by chance" names it.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -36,6 +37,9 @@ NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")
 BROKE_OFF = 37  # Bazel's exit code if its own server was killed
 TWICE = "a second build"  # beside the targets, if a proof or that server was killed in the first
+# Some projects' tests fail by chance. So Bazel runs one that fails again, and calls it FLAKY if it passes then. A proof is
+# no test but part of a build, so it has one try.
+TRIES = 5
 MINUTES = 90  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -60,6 +64,7 @@ def build(folder, checkout, work, name):
         names.write_text("\n".join(hoped), encoding="utf-8")
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
+        options += [f"--flaky_test_attempts={TRIES}"] if verb == "test" else []
         before = time.monotonic()
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
         for alone in [], ["--jobs=1"]:
@@ -135,9 +140,13 @@ def files(folder):
     return (file for file in folder.rglob("*") if file.is_file())
 
 
+def is_right(result):
+    return is_good(result) or result["status"] == "FLAKY"
+
+
 def count(found):
     targets = [result for label, result in found.items() if label.startswith("//")]
-    return f"{sum(map(is_good, targets))} of {len(targets)} good"
+    return f"{sum(map(is_right, targets))} of {len(targets)} good"
 
 
 def errors(found):
@@ -156,12 +165,12 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
-    twice, broke_off = [], []
+    twice, broke_off, by_chance = [], [], []
     for project in listed():
         name = project["repository"]
         old, new = (found.get(name, {}).get(side, {}) for side in SIDES)
         targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
-        good = [{label for label in labels if is_good(side[label])} for labels, side in zip(targets, (old, new))]
+        good = [{label for label in labels if is_right(side[label])} for labels, side in zip(targets, (old, new))]
         # What upstream's compiler had no time or memory for may be right with it, so ours has to answer for that too.
         if old.get("bazelisk test", {"status": ENDED[0]})["status"] not in ENDED:
             broke_off.append(name)
@@ -177,15 +186,21 @@ def compare(folder):
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
         lost = sorted(good[0] - good[1] - {*project.get("lost", [])})
-        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost:
+        # Code of ours that is wrong only now and then looks like this.
+        chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (old, new)]
+        shaky = sorted(chances[1] - chances[0] - {*project.get("by chance", [])})
+        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or shaky:
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
+            wrong += [f"    failed at first with ours alone, and not in the list: {label}" for label in shaky]
         ours.update(errors(new) - errors(old))
         twice += [f"{name}: {side}" for side, result in zip(SIDES, (old, new)) if TWICE in result]
+        by_chance += [f"{name}: {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)]
     kinds["errors that only our compiler gives, with the number of projects"] = [
         f"{number} {error}" for error, number in ours.most_common()
     ]
     kinds["built twice, since a proof or Bazel itself was killed"] = twice
+    kinds["passed only when they ran again"] = by_chance
     kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
