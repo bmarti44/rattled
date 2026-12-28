@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a step loads only the newest crate's indexes, and does more at once. The MIR of a crate
-# begins as soon as it has its names.
+# begins as soon as it has its names. Without a list it skips nothing.
 
 # stage0.sh --unproved CRATES OUTPUT: compiles crates to an executable, with nothing but antt.
 #
@@ -22,7 +22,10 @@ shift
 
 here=$(dirname "$(realpath "$0")") manifest=$(realpath "$1") output=$(realpath "$2")
 rm -f "$output"
-for list in ${SKIPPED:-} ${UNCOMPILED:-}; do [ -f "$list" ] || { echo "error: there is no file $list" >&2; exit 2; }; done
+SKIPPED=$(realpath -m "${SKIPPED:-/dev/null}") UNCOMPILED=$(realpath -m "${UNCOMPILED:-/dev/null}")
+for list in "$SKIPPED" "$UNCOMPILED"; do
+  [ -f "$list" ] || [ "$list" = /dev/null ] || { echo "error: there is no file $list" >&2; exit 2; }
+done
 "$here/../mounts/generate.sh" --check
 "$here/../../bootstrap/mounts/generate.sh"
 mkdir -p "${WORK:=$(mktemp -d)}/src" && cd "$WORK"
@@ -170,6 +173,17 @@ while read -r name root dependencies || [ "$name" ]; do
 done < "$manifest" | tee batches | each translate
 cuts=($(cut -d' ' -f1 batches))
 
+# require_listed VARIABLE LIST FILE: stops if FILE has a line that LIST lacks, or has less often.
+require_listed() {
+  local unlisted
+  unlisted=$(comm -13 <(sort "$2") <(sort "$3"))
+  [ "$unlisted" ] || return 0
+  sed "s|^|error: $1 doesn't list |" <<< "$unlisted" >&2
+  echo "$here/README.md says what can go wrong with these. To allow them, name a file in $1 that has what follows \"list \" on each" \
+    "of these lines. $(realpath "$here/../../bootstrap")/${1,,} has the library's own." >&2
+  exit 1
+}
+
 # Each line has a skipped item's id, its path and the reason.
 { grep -ho 'skipped = [^[][^;]*' src/Mir*.antt || [ $? = 1 ]; } | sed -E 's/\(([0-9]+),/\n\1/g' | awk '
   $1 ~ /^[0-9]+$/ {
@@ -177,6 +191,10 @@ cuts=($(cut -d' ' -f1 batches))
     for (i = 2; $i != "[]," && i < NF; i += 2) path = path sprintf("%c", $i + 0)
     print "skipped", $1, path ":", (split($0, quoted, "\"") > 1 ? quoted[2] : "out of fuel")
   }' | tee skipped >&2
+
+# A function whose body is refused changes no look-up, and one that is needed is missing or uncompiled.
+cut -d' ' -f3- skipped | awk '/: its header is refused$/ || !/::_*[a-z][A-Za-z0-9_]*: /' > skipped.paths
+require_listed SKIPPED "$SKIPPED" skipped.paths
 
 # search LOW HIGH: a binary search for the batch that has the item `id`.
 search() {
@@ -202,11 +220,5 @@ echo "paths_of Every ($(list $(sed -En 's/^function_item \(callee ([0-9]+) .*/\1
 tr -d '\n' < Uncompiled | awk -v RS='[]]' '{ path = ""; for (i = 1; i <= NF; i++) if (sub(/^\(*/, "", $i) && $i ~ /^[0-9]+$/) path = path sprintf("%c", $i + 0) }
   path != "" { print path }' | sort -u > uncompiled
 sed 's/^/not compiled: /' uncompiled >&2
-
-# unlisted LIST FILE: the lines of FILE that LIST lacks, or has less often.
-unlisted() { [ -z "$1" ] || comm -13 <(sort "$1") <(sort "$2") | sed "s|^|error: ${1##*/} lacks |"; }
-# A function whose body is refused changes no look-up, and one that is needed is missing or uncompiled.
-cut -d' ' -f3- skipped | awk '/: its header is refused$/ || !/::_*[a-z][A-Za-z0-9_]*: /' > skipped.paths
-missing=$(unlisted "${SKIPPED:-}" skipped.paths; unlisted "${UNCOMPILED:-}" uncompiled)
-[ -z "$missing" ] || { echo "$missing" >&2; exit 1; }
+require_listed UNCOMPILED "$UNCOMPILED" uncompiled
 mv made "$output"

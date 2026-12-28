@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: when an item that no list has stops the build. -->
 # Bootstrapping
 
 The compiler is written in Rattle, so something else has to compile it first. AnTT does that from source. [The reference](../reference/stage0/README.md) makes MIR, and a small backend here turns it into an x86-64 Linux executable. That page has the command.
@@ -11,7 +12,7 @@ The backend is proved. Plain AnTT checks the proof, so it rests on no Rattle bin
 | `mounts/` | Lets plain AnTT load the compiler's theory of x86-64, Linux and the runtime. |
 | `assemble.sh`, `modules.sh` | Run the backend in many AnTT processes. |
 | `steps.sh`, `image/` | The steps of `../bootstrap.sh`, and the foreign code that it links into the compiler. |
-| `skipped`, `uncompiled` | The headers, impls, constants and statics that the reference may leave out of stage 1, and the functions that the backend may. Anything else of these kinds stops the build at the end of that stage, which prints the lines to read and add. |
+| `skipped`, `uncompiled` | The headers, impls, constants and statics that the reference may leave out of stage 1, and the functions that the backend may. Anything else of these kinds stops that stage, which prints the lines to read and add. |
 | `check-steps.sh` | Checks that a stage's files stay in its folder. |
 
 `assemble.sh` checks the proof, for the program at hand as `Compiled.antt` states it. To check it by hand, run `mounts/generate.sh` and then `antt check proof`.

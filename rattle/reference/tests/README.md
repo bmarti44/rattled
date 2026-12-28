@@ -11,5 +11,5 @@ The programs are unproved, so each runs under that command, such as a sandbox or
 
 | Folder | What its cases expect, on their `//=` lines |
 |---|---|
-| `programs/` | What they print and return, once stage 0 has built them. They share the modules in `helpers/`, and the default allocator. |
+| `programs/` | What they print and return, once stage 0 has built them. They share the modules in `helpers/`, and the default allocator. One has an impl that stage 0 has to refuse until a list allows it. |
 | `verdicts/` | The reference's verdict and its reason, without its checks of `main` and of sizes. |
