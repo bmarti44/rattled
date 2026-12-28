@@ -270,6 +270,10 @@ pub trait Modules {
     fn plugins(&self) -> crate::plugin::Plugins {
         crate::plugin::Plugins::default()
     }
+    /// TRIAL. A child goes on with a resolver of its own.
+    fn is_replaced_by(&mut self, _: crate::plugin::WithPlugins<'static>) {
+        unreachable!("only a host with plug-ins parks a check")
+    }
 }
 
 /// The resolver type the session's entry points take.

@@ -18,6 +18,22 @@ pub fn exit_now(code: u8) -> ! {
     unsafe { libc::_exit(i32::from(code)) }
 }
 
+/// TRIAL. Forks. `None` in the child, which has this thread alone.
+pub fn fork() -> Option<u32> {
+    // SAFETY: the caller has made sure that no other thread holds a lock or is in the allocator.
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "no fork: {}", std::io::Error::last_os_error());
+    u32::try_from(pid).ok().filter(|&it| it > 0)
+}
+
+/// TRIAL. Waits for a child, and gives its status as `waitpid` does.
+pub fn wait_for(pid: u32) -> i32 {
+    let mut status = 0;
+    // SAFETY: `status` has room for the answer.
+    unsafe { libc::waitpid(pid.cast_signed(), &raw mut status, 0) };
+    status
+}
+
 /// Install `handler` for `sig` (SIG_IGN, SIG_DFL or a function), asserting in debug builds that the
 /// kernel accepted it.
 fn set_signal(sig: libc::c_int, handler: libc::sighandler_t) {

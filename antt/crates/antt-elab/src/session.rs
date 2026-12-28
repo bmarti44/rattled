@@ -899,6 +899,8 @@ struct DepGraph {
     for_turns: Option<fetched::ForTurns>,
     /// [`CheckOptions::cache_below`]
     below: Lower,
+    /// TRIAL: where the loop is to park
+    park: Option<crate::trial::Park>,
 }
 
 /// The places of the graph's modules: hashed for a look-up, which it derefs to, and in the order of the names.

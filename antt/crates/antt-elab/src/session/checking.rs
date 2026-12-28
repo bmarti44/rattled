@@ -1011,6 +1011,121 @@ impl<'a> Checking<'a, '_> {
         Ok(())
     }
 
+    /// TRIAL. All that the parent is to load comes in. Then the check goes on in a child, for the roots of its job.
+    fn parks(&mut self, graph: &mut DepGraph, mut park: crate::trial::Park) -> Goes<()> {
+        use crate::trial::mark;
+        mark("the library's modules have had their turns");
+        if let Some(&last) = graph.order.last() {
+            let place = |it: &String| graph.index.get(it).copied();
+            let opened = Vec::from_iter(park.loaded.opened.iter().filter_map(place));
+            self.enter_by_need(graph, last, Vec::new(), opened.into_iter())?;
+            let items = park.loaded.items.iter();
+            let items = Vec::from_iter({
+                let by_need = self.table.by_need();
+                Vec::from_iter(items.filter_map(|(module, name)| by_need.item(module, name)))
+            });
+            let found = items.len();
+            self.enter_by_need(graph, last, items, std::iter::empty())?;
+            if let Some(loader) = &mut self.loader {
+                let named = park.loaded.bodies.iter().filter_map(|it| self.globals.lookup(it));
+                let bodies = Vec::from_iter(named.filter(|d| loader.withholds(*d)));
+                let index = self.row_index.get_mut();
+                let rows = Some((&mut *self.scope_globals, index, &mut self.opened_late));
+                let its = (&[][..], &bodies[..]);
+                let came = loader.open_under(&mut self.globals, &mut self.table, its, rows);
+                crate::report::say(format_args!(
+                    "parent: {} modules, {found} of {} items, {} bodies",
+                    graph.order.len(),
+                    park.loaded.items.len(),
+                    bodies.len()
+                ));
+                self.take_what_was_opened_late(graph);
+                if let Err((module, why)) = came {
+                    return Err(self.refused_by_need(graph, module, why));
+                }
+            }
+        }
+        graph.for_visits = None;
+        mark("parked");
+
+        let job = (park.next)();
+
+        // ---- from here on this is a child, with this thread alone
+        self.resolve.is_replaced_by(job.resolver);
+        if let Some(kept) = self.resolve.kept() {
+            kept.keeps_texts(true);
+        }
+        graph.tree.lines_above_the_mounted(self.resolve);
+        graph.not_at_hand = self.resolve.plugins().absent().iter().cloned().collect();
+        graph.asks_anew_what_is_passed_on(self.resolve, self.opts);
+        let differ = self.ranks.goes_on_over(graph, self.resolve);
+        if differ > 0 {
+            crate::report::say(format_args!("child: {differ} modules would have another rank"));
+        }
+        self.home = own_library(self.resolve).map(str::to_string);
+        self.room_for_files = 128 << 20;
+        self.threads = self.road.places(self.opts);
+        self.walks = self.threads.is_some();
+        let workers = walks::Employed::at(self.threads.clone(), self.opts.limits.stack);
+        let pool = walks::Pool::new(workers, self.resolve.plugins());
+        if self.walks {
+            graph.for_turns = Some(fetched::ForTurns::begin(graph, pool.workers()));
+            if let Some(loader) = &mut self.loader {
+                loader.ahead = Some(fetched::for_loads(pool.workers()));
+                loader.has_hands = !(graph.session_wanted || self.opts.session_wanted);
+            }
+        }
+        drop(self.pool.exchange(pool));
+        mark("the child's resolver");
+
+        let resolve = &mut *self.resolve;
+        let whole = |it: &String| resolve.resolve(None, it).unwrap_or_else(|_| it.clone());
+        let roots = Vec::from_iter(job.roots.iter().map(whole));
+        let late = [roots.clone(), Vec::new(), Vec::new()];
+        graph.take_in_late(&late, self.resolve, self.artifacts);
+        if let Some(own) = &self.opts.carry {
+            let places = roots.iter().filter_map(|it| graph.index.get(it).copied()).collect();
+            graph.take_what_is_shown((own, places), self.resolve, self.artifacts);
+        }
+        graph.asked_for = roots.into_iter().collect();
+        graph.is_laid_out();
+        self.make_room_for_late_modules(graph, None)?;
+        if self.walks {
+            self.lay_out_what_is_to_come(graph);
+        }
+        mark("the job's modules visited");
+        Err(Stop::TheTurn)
+    }
+
+    /// TRIAL. Of the lower modules: what a later parent is to load.
+    #[expect(clippy::disallowed_methods, reason = "a trial's look")]
+    fn what_came(&self, graph: &DepGraph) -> crate::trial::Loaded {
+        let plugins = self.resolve.plugins();
+        let is_lower = |k: &usize| {
+            let name = &*graph.mods[*k].text.name;
+            plugins.of_module(name).is_none() || plugins.lack(name)
+        };
+        let name = |k: usize| graph.mods[k].text.name.clone();
+        let by_need = self.table.by_need();
+        let (opened, items) = by_need.all_that_came();
+        let items = items.into_iter().filter(|it| is_lower(&it.0));
+        let g = &*self.globals;
+        let bodies = g.item_refs().filter_map(|it| match it {
+            antt_terms::globals::ItemRef::Def(d) => Some((it, d)),
+            _ => None,
+        });
+        let bodies = bodies.filter(|(it, d)| {
+            let is_given = self.loader.as_ref().is_some_and(|loader| !loader.withholds(*d));
+            is_given && self.table.whose(*it).flatten().is_some_and(|k| is_lower(&k))
+        });
+        crate::trial::Loaded {
+            modules: graph.order.iter().filter(|k| is_lower(k)).map(|k| name(*k)).collect(),
+            opened: opened.into_iter().filter(is_lower).map(name).collect(),
+            items: items.map(|it| (name(it.0), by_need.name(it))).collect(),
+            bodies: bodies.map(|(it, _)| crate::artifact::item_name(g, it).to_string()).collect(),
+        }
+    }
+
     /// The roots that wait are settled, and the entry file's text is read. Either may bring more modules.
     fn at_the_end_of_the_order(&mut self, graph: &mut DepGraph) -> Goes<()> {
         _ = self.nothing_else_can_be_done(graph)?;
@@ -1019,6 +1134,9 @@ impl<'a> Checking<'a, '_> {
         if let Some(k) = graph.a_cycle_beside_roots_that_waited() {
             let why = A_CYCLE_MET_LATE.into();
             return Err(self.give_up(graph, k, crate::artifact::Refused::NothingAdmitted(why)));
+        }
+        if let Some(park) = graph.park.take() {
+            return self.parks(graph, park);
         }
         if let Some((mut front, unread)) = graph.front.take_if(|_| self.start_over.is_none()) {
             self.note_what_rests_on_a_hole();
@@ -4483,6 +4601,10 @@ impl<'a> Checking<'a, '_> {
             std::mem::take(&mut self.tasks),
             std::mem::take(&mut self.hands),
         ));
+        crate::trial::mark("the loop has ended");
+        if let (true, it) = &mut *crate::trial::RECORD.lock().expect("no panic under it") {
+            *it = Some(self.what_came(graph));
+        }
         self.completes_the_reports(graph);
         let left_behind = self.takes_back_what_it_made(graph).err();
         graph.kept_whole = Default::default();

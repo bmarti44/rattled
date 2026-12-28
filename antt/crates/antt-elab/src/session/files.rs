@@ -997,6 +997,15 @@ impl UnfoldRanks {
         }
     }
 
+    /// TRIAL. The project is another one, with the same libraries below. Says how many modules would now have another number.
+    pub(super) fn goes_on_over(&mut self, graph: &DepGraph, resolve: &Resolve<'_>) -> usize {
+        let mut new = UnfoldRanks::new(graph, resolve);
+        let passed = Vec::from_iter(graph.order.iter().copied().filter(|&k| self.height[k] > 0));
+        let differ = passed.iter().filter(|&&k| new.come_to(graph, k) != self.rank[k]).count();
+        (self.layers, self.library_named, self.root) = (new.layers, new.library_named, new.root);
+        differ
+    }
+
     /// The loop has come to the module `k`, after all that it imports, and its edges are settled: its number.
     pub(super) fn come_to(&mut self, graph: &DepGraph, k: usize) -> u64 {
         let m = &graph.mods[k];

@@ -1695,8 +1695,13 @@ fn check_modules_once(
     // (a row that was missed says nothing against the record)
     let afresh = (first_attempt.as_ref()).is_none_or(|it| it.why == a_row_was_missed());
     // The roots that stand as judged, or wait, are not asked for (`crate::judged`).
+    // (TRIAL: the parent has no root, and only the lower modules that it is to load)
+    let parked = crate::trial::PARK.lock().expect("no panic under it").take();
     let mut load = |roots_wait: bool| {
         let (front, asked, also) = match (&opts.cache, &road) {
+            _ if let Some(it) = &parked => {
+                (None, Vec::new(), [it.loaded.modules.clone(), Vec::new()])
+            }
             (Some(cache), Road::Alone | Road::Printing { .. })
                 if leave_unopened
                     && !opts.record_info
@@ -1749,10 +1754,11 @@ fn check_modules_once(
     let stand: Vec<String> = (graph.front.iter())
         .flat_map(|(front, _)| front.roots_not_asked())
         .collect();
-    if let Some(own) = &opts.carry {
+    if let Some(own) = opts.carry.as_ref().filter(|_| parked.is_none()) {
         let roots = loaded.iter().flatten().copied().collect();
         graph.take_what_is_shown((own, roots), resolve, opts.cache.as_ref());
     }
+    graph.park = parked;
     graph.goes_by_the_record = goes_by_the_record;
     graph.passed_over = passed_over.unwrap_or_default();
     // (this attempt passes over what an earlier one could not read, so it too is to carry and keep nothing)

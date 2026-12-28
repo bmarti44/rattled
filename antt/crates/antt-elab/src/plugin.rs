@@ -2373,6 +2373,9 @@ fn not_listed(source: Option<&crate::project::Source>, plugin: &dyn Plugin) -> O
 }
 
 impl crate::session::Modules for WithPlugins<'_> {
+    fn is_replaced_by(&mut self, it: WithPlugins<'static>) {
+        *self = it;
+    }
     fn resolve(&mut self, from: Option<&str>, import: &str) -> Result<String, String> {
         self.inner.resolve(from, import)
     }

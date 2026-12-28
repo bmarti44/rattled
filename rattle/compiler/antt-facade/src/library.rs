@@ -118,6 +118,19 @@ impl Library {
         }
     }
 
+    /// TRIAL. An edit of the authors' files.
+    pub(crate) fn swap(&mut self, from: &str, to: &str) -> usize {
+        let Source::Files(files) = &mut self.source else {
+            return 0;
+        };
+        let mut met = 0;
+        for file in files.0.values_mut().flatten() {
+            met += file.text.matches(from).count();
+            file.text = file.text.replace(from, to);
+        }
+        met
+    }
+
     pub(crate) fn has_no_text(&self) -> bool {
         let has_none = |it: &Module| it.snippets().is_empty();
         !matches!(self.source, Source::Files(_)) && self.generated().into_values().all(has_none)

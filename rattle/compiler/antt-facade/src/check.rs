@@ -77,7 +77,7 @@ use crate::report::errors_in;
 pub(crate) const BUILT_IN: &str = "Prim";
 
 /// What a check leaves for later ones.
-enum Leaves {
+pub(crate) enum Leaves {
     /// Of its exports. Its record is named after this library.
     Interface(String),
     /// Of whole folders.
@@ -104,7 +104,18 @@ impl Leaves {
 /// build. Any other makes sure of that, so only its result stands alone.
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
     let cache = PathBuf::from(cache);
-    report_of(move |stack| run(project, cache, threads, stack))
+    report_of(move |stack| {
+        let plan = crate::trial::plan();
+        let is_crates = matches!(Leaves::of(&project), Leaves::Interface(_));
+        if is_crates {
+            antt_elab::trial::mark("the facade begins");
+        }
+        let result = run(project, cache.clone(), threads, stack);
+        if is_crates {
+            crate::trial::finish(&plan, &result, &cache);
+        }
+        result
+    })
 }
 
 pub(crate) fn report_of(
@@ -549,8 +560,18 @@ impl Attempt {
             project.libraries.push(last);
         }
 
-        let (libraries, mut resolver) = resolver(project)?;
-        let checked = check_modules(&roots, &mut resolver, options).map_err(|it| it.to_string())?;
+        let plan = crate::trial::plan();
+        plan.begins(&leaves);
+        let (checked, libraries) = match (&leaves, &plan.park) {
+            (Leaves::Interface(_), Some(file)) if !PARKED.swap(true, Relaxed) => {
+                parked(project, options, &roots, &plan, crate::trial::loaded(file))?
+            }
+            _ => {
+                let (libraries, mut resolver) = resolver(project)?;
+                let checked = check_modules(&roots, &mut resolver, options);
+                (checked.map_err(|it| it.to_string())?, libraries)
+            }
+        };
         Ok(Attempt {
             leaves,
             modules,
@@ -602,6 +623,53 @@ impl Attempt {
 }
 
 type Libraries = FreedAside<Vec<Arc<Library>>>;
+
+/// TRIAL. Whether an attempt has parked. Each later one, in a child, checks as ever.
+static PARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+use std::sync::atomic::Ordering::Relaxed;
+
+/// TRIAL. Loads the library, and returns in a child, whose job is the project.
+fn parked(
+    project: &mut Project,
+    options: CheckOptions,
+    roots: &[String],
+    plan: &crate::trial::Plan,
+    loaded: antt_elab::trial::Loaded,
+) -> Result<(LibraryChecked, Libraries), String> {
+    use std::sync::Mutex;
+    let options = CheckOptions {
+        places: Some(Arc::new(crate::trial::Growing(Threads::new(1, || antt_meter::left(u64::MAX))))),
+        ..options
+    };
+    let mut shape = project.folders_alone();
+    let below = project.libraries.iter().filter(|it| !it.at_hand());
+    shape.libraries.extend(below.map(|it| Library::new(&it.name, Source::Interface)));
+    let empty = Source::Pieces(Pieces::passing_on(Vec::new()));
+    shape.libraries.push(Library::new(ABOVE_ALL, empty));
+    let (_libraries, mut first) = resolver(&mut shape)?;
+
+    let held = Arc::new(Mutex::new((std::mem::take(project), None::<Libraries>)));
+    let (theirs, own_plan, own_roots) = (held.clone(), plan.clone(), roots.to_vec());
+    let cache = options.cache.as_ref().map(|it| it.dir.clone()).unwrap_or_default();
+    let next = move || {
+        let job = crate::trial::serve(&own_plan, &cache);
+        let (project, libraries) = &mut *theirs.lock().expect("no panic under it");
+        for (from, to) in &job.swaps {
+            let met: usize = project.libraries.iter_mut().map(|it| it.swap(from, to)).sum();
+            assert!(met > 0, "no file has {from}");
+        }
+        let (own, resolver) = resolver(project).expect("the job's resolver");
+        *libraries = Some(own);
+        antt_elab::trial::Job { roots: own_roots.clone(), resolver }
+    };
+    let park = antt_elab::trial::Park { loaded, next: Box::new(next) };
+    *antt_elab::trial::PARK.lock().expect("no panic under it") = Some(park);
+    let checked = check_modules(roots, &mut first, options);
+    let (own, libraries) = std::mem::take(&mut *held.lock().expect("no panic under it"));
+    *project = own;
+    let libraries = libraries.ok_or("the check didn't come to its end before it parked")?;
+    Ok((checked.map_err(|it| it.to_string())?, libraries))
+}
 
 /// Takes the project's libraries. They outlive the resolver, which can't be freed on another thread.
 fn resolver(project: &mut Project) -> Result<(Libraries, WithPlugins<'static>), String> {

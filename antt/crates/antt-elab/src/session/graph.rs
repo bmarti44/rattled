@@ -2514,6 +2514,7 @@ impl DepGraph {
             workers: None,
             for_turns: None,
             below: Lower::default(),
+            park: None,
         }
     }
 

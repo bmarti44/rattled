@@ -595,6 +595,18 @@ impl Entered {
         (whole.rmatch_indices('.')).find_map(|(dot, _)| self.definition(&whole[..dot], whole))
     }
 
+    /// TRIAL. The modules that are open, and what of them has entered.
+    pub(crate) fn all_that_came(&self) -> (Vec<usize>, Vec<(usize, u32)>) {
+        let open = self.modules.iter().enumerate().filter_map(|(k, m)| Some((k, m.as_ref()?)));
+        let (mut modules, mut items) = (Vec::new(), Vec::new());
+        for (k, m) in open {
+            modules.push(k);
+            let came = m.entered.iter().zip(0u32..).filter(|(load, _)| load.is_some());
+            items.extend(came.map(|(_, item)| (k, item)));
+        }
+        (modules, items)
+    }
+
     /// Every item of the modules `of` that has not entered.
     pub(crate) fn all_that_is_left(&self, of: impl Fn(usize) -> bool) -> Vec<(usize, u32)> {
         let modules = self.modules.iter().enumerate().filter(|(k, _)| of(*k));
@@ -1339,6 +1351,11 @@ impl Loader {
     ) -> Result<(), NotEntered> {
         let wanted = (wanted, &[][..], Vec::new());
         self.bring(globals, table, wanted, self.by_statement, rows)
+    }
+
+    /// TRIAL. Whether the body of `d` is still to come.
+    pub(crate) fn withholds(&self, d: DefId) -> bool {
+        self.withheld.get(&d).is_some()
     }
 
     /// [`Loader::enter`], with nothing by its statement, and every body comes that is withheld in the modules `of`.
