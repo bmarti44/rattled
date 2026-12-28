@@ -1,0 +1,6 @@
+genrule(
+    name = "crash",
+    srcs = ["crash.sh", "trap_inside", "trap_child_inside"],
+    outs = ["said"],
+    cmd = "$(location crash.sh) $$(dirname $(location trap_inside)) inside > $@ 2>&1",
+)

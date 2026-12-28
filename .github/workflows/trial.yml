@@ -1,0 +1,34 @@
+name: Crash reports
+on:
+  push:
+    branches: [trial/crash-report]
+permissions:
+  contents: read
+jobs:
+  crash:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Crash
+        run: |
+          ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -60
+          mkdir small
+          for name in trap_outside trap_child_outside trap_inside trap_child_inside; do cc -o small/$name trial/trap.c; done
+          cp trial/crash.sh small/crash.sh
+          cp trial/small.bzl.txt small/BUILD.bazel
+          cp rattle/.bazelversion small/.bazelversion
+          touch small/MODULE.bazel
+          cd small
+          ./crash.sh . outside
+          bazelisk build --noshow_progress --spawn_strategy=darwin-sandbox //:crash
+          cat bazel-bin/said
+          exit 1
+      - if: failure()
+        run: rattle/targets/aarch64-macos/tests/crashes.py
