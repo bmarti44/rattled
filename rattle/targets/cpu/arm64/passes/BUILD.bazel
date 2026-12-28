@@ -1,0 +1,10 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Which passes of the optimizing generator run for ARM64.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/codegen/optimizing/passes:o3_passes",
+)

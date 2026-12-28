@@ -177,6 +177,9 @@ where
     )?;
     if arguments.refuses_fallback {
         check_optimized(&built.retries)?;
+        if o3_worker::COMPILES && !o3_worker::TAKES_THREADS && built.offered > 0 && built.optimized == 0 {
+            return Err(format!("error: `--no-fallback` allows no less than `-O3`, and {}", notes::ONLY_ONE_THREAD));
+        }
     }
 
     notes::of_build(&built, arguments.wants_notes())?;

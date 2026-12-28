@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits, and a target may have no optimizing generator.
+// Changed by the Rattled project: it works on every target with 64 bits, and a target says what its optimizing generator is good for.
 
 //! What one thread needs in order to run O3.
 
@@ -20,15 +20,13 @@ use fallback::{Cause, Loss};
 use layout::Layouts;
 use mir::Function;
 use o3::{Declined, Options, Tables, causes};
+pub use o3_passes::{COMPILES, IS_PROVED, TAKES_THREADS};
 use profile::Profile;
 use std::marker::Model;
 use std::sync::Arc;
 use x64_backend::{Compiled, Signatures};
 
 const GIB: usize = 1 << 30;
-
-/// Whether this target has an optimizing generator.
-pub const COMPILES: bool = true;
 
 #[derive(Drop)]
 pub struct Worker {
@@ -71,10 +69,11 @@ impl Worker {
         }
     }
 
-    /// As many workers as are wanted, or as the limits on addresses leave room for beside the heap.
+    /// As many workers as are wanted, or as the limits on addresses leave room for beside the heap. There are none for a
+    /// target without this generator.
     pub fn several(wanted: usize) -> Vec<Worker> {
         let mut workers = Vec::new();
-        while workers.len() < wanted && has_room() {
+        while COMPILES && workers.len() < wanted && has_room() {
             let Some(worker) = Worker::fresh() else {
                 break;
             };

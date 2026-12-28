@@ -1,7 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says what the generator is good for on this target.
 
 //! Which passes run.
+
+/// Whether this compiler has the optimizing generator for its target.
+pub const COMPILES: bool = true;
+
+/// Whether a theorem covers its code there.
+pub const IS_PROVED: bool = true;
+
+/// Whether its code may run on several threads.
+pub const TAKES_THREADS: bool = true;
 
 #[derive(Clone, Copy)]
 pub struct Options {

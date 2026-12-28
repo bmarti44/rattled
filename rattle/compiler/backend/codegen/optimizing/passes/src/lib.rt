@@ -31,7 +31,7 @@ mod tables;
 use ids::Signatures;
 use mid::Func;
 use o3_graph::Graph;
-pub use options::Options;
+pub use options::{COMPILES, IS_PROVED, Options, TAKES_THREADS};
 pub use pass::Pass;
 use refusal::{Outcome, Refusal};
 use simplify::skipped;

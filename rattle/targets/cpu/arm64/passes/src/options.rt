@@ -1,0 +1,44 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is for ARM64, and is from roscopeco's port.
+
+//! Which passes run.
+
+use assembler::ORDERS_LOADS;
+
+/// Whether this compiler has the optimizing generator for its target. It writes plain loads without an order, so a
+/// compiler with ordered ones mustn't use it.
+pub const COMPILES: bool = !ORDERS_LOADS;
+
+/// Whether a theorem covers its code there.
+pub const IS_PROVED: bool = false;
+
+/// Whether its code may run on several threads. Nobody has checked yet that each atomic access gets its word, and that
+/// no pass moves another access past one. A test may not notice.
+pub const TAKES_THREADS: bool = false;
+
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub simplifies: bool,
+    pub unrolls: bool,
+    pub vectorizes: bool,
+    /// Joins pairs of 128-bit instructions.
+    pub doubles: bool,
+    pub splits_live_ranges: bool,
+    /// Writes the common last lines of blocks once.
+    pub shares_tails: bool,
+}
+
+impl Options {
+    pub fn usual() -> Options {
+        Options {
+            simplifies: true,
+            unrolls: true,
+            vectorizes: true,
+            // V0 to V15 have 128 bits.
+            doubles: false,
+            splits_live_ranges: true,
+            shares_tails: true,
+        }
+    }
+}

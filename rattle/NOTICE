@@ -88,6 +88,8 @@ roscopeco's port of this project to ARM64 (https://github.com/roscopeco/rattle),
 Apache-2.0. It is a changed version of this product, and its files keep the headers that they had there.
 - In targets/cpu/arm64, the model of the instructions is from it, and so are most of assembler, codegen,
   interface, link, theory, linking, loading and witness.
+- There, encode is from it, and so are most of assemble and of emit/src/flags and encode, part of emit/src/relocate,
+  and the changes in passes and select.
 - In targets/os/macos, most of macho and process is from it, and much of macho/reads.
 - In targets/aarch64-macos, most of the words in the runtime's code are, with much of launch.rt and part of
   their specifications and proofs. In hosted/lemmas, most of Far, Memory and Steps is, much of Answer, Calling,

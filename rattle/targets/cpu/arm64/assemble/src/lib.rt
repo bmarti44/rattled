@@ -1,0 +1,157 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is for ARM64, and is from roscopeco's port. No proof is about it.
+
+//! Asm to bytes.
+
+#![targets("64-bit")]
+
+pub mod places;
+
+use ids::{FnId, Label};
+use image::{Image, Placed, put32};
+use places::Places;
+use refusal::{Outcome, Refusal, Table};
+use support::word;
+use x64::Inst;
+use x64_asm::{Code, Item};
+use x64_encode::Mark;
+
+/// A distance within the code or a frame has 31 bits.
+const MAX_CODE: usize = i32::MAX as usize;
+
+const FRAME_LIMIT: u32 = 0x8000_0000;
+
+/// `udf`, between functions, where nothing runs.
+const FILL: u8 = 0;
+
+fn instruction(inst: &Inst, mark: Mark, bytes: &mut [u8], at: usize) -> Option<usize> {
+    x64_encode::try_encode_as(inst, mark, bytes, at)
+}
+
+/// From `end` to the label, both counted from the function's start.
+fn distance(p: &Places, end: u32, to: Label) -> i64 {
+    p.labels[to.id as usize] as i64 - end as i64
+}
+
+/// Writes the item at `at`, and says where it ends. The places say that this is at `end`, from the function's
+/// start.
+fn item(
+    p: &Places,
+    item: &Item,
+    mark: Mark,
+    end: u32,
+    bytes: &mut [u8],
+    at: usize,
+) -> Option<usize> {
+    match item {
+        Item::Inst { inst } => instruction(inst, mark, bytes, at),
+        Item::Here { label } => {
+            if distance(p, end, *label) != 0 {
+                return None;
+            }
+            Some(at)
+        }
+        Item::Jmp { to } => branch(p, *to, 0x1400_0000, 26, 0, end, bytes, at),
+        Item::Jcc { cond, to } => {
+            let word = 0x5400_0000 | x64_encode::condition(*cond);
+            branch(p, *to, word, 19, 5, end, bytes, at)
+        }
+        Item::AddrOf { dst, label } => {
+            if !p.is_placed(*label) {
+                return None;
+            }
+            let disp = distance(p, end, *label) as i32;
+            instruction(&Inst::LeaRip { dst: *dst, disp }, Mark::Quiet, bytes, at)
+        }
+        Item::Entry { table, to } => {
+            if !p.is_placed(*table) || !p.is_placed(*to) {
+                return None;
+            }
+            let by = distance(p, p.labels[table.id as usize], *to);
+            put32(bytes, at, (word::unsigned(by) & 0xFFFF_FFFF) as u32);
+            Some(at + 4)
+        }
+        Item::Call { .. } | Item::CallVia { .. } | Item::Tail { .. } | Item::Address { .. } => None,
+    }
+}
+
+/// A branch whose distance has `count` bits, from bit `start` up.
+fn branch(
+    p: &Places,
+    to: Label,
+    word: u32,
+    count: u32,
+    start: u32,
+    end: u32,
+    bytes: &mut [u8],
+    at: usize,
+) -> Option<usize> {
+    let by = distance(p, end, to) + 4;
+    if !p.is_placed(to) || by < -(2i64 << count) || by >= 2i64 << count {
+        return None;
+    }
+    let field = ((by + (4i64 << count)) >> 2) as u64 % (1 << count);
+    put32(bytes, at, word | (field as u32) << start);
+    Some(at + 4)
+}
+
+const CODE_IS_FULL: Outcome = Outcome::Refused {
+    why: Refusal::Full { table: Table::Code },
+    detail: 0,
+};
+
+fn wrong_item(k: usize) -> Outcome {
+    Outcome::Refused {
+        why: Refusal::Internal,
+        detail: k as u64,
+    }
+}
+
+/// Writes the items from `start` on. Each must end where the places say. A refusal names the item.
+fn write(code: &Code, p: &Places, start: usize, bytes: &mut [u8]) -> Outcome {
+    let last = start + p.len as usize;
+    let mut at = start;
+    for k in 0..code.nitems {
+        let end = at + p.sizes[k].len as usize;
+        if end > last {
+            return wrong_item(k);
+        }
+        let offset = (end - start) as u32;
+        if item(p, &code.items[k], p.marks[k], offset, bytes, at) != Some(end) {
+            return wrong_item(k);
+        }
+        at = end;
+    }
+    if at == last {
+        Outcome::Ok
+    } else {
+        wrong_item(code.nitems)
+    }
+}
+
+/// Adds one function's bytes after those written so far, at a multiple of 16. `places::search` has just found where
+/// its items stand. Every label that an item names is below `code.nlabels`.
+pub fn assemble(
+    code: &Code,
+    id: FnId,
+    p: &Places,
+    bytes: &mut [u8],
+    image: &mut Image,
+) -> Outcome {
+    let start = image.next_start();
+    let end = start + p.len as usize;
+    if end == start {
+        return wrong_item(0);
+    }
+    if end > MAX_CODE || code.frame >= FRAME_LIMIT || end + x64_encode::MAX_LENGTH > bytes.len() {
+        return CODE_IS_FULL;
+    }
+    let row = Placed {
+        at: start as u32,
+        len: p.len,
+        frame: code.frame,
+    };
+    image.place(id, row, FILL, bytes);
+    write(code, p, start, bytes)
+}

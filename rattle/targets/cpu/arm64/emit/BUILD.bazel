@@ -1,0 +1,27 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The optimizing generator's last step for ARM64: it finds which flags are read, and has a literal for each way to a
+# symbol. No proof is about it.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/codegen/optimizing/emit:o3_emit",
+    only = [
+        "specs/Allows.antt",
+        "specs/Based.antt",
+        "specs/Pieces.antt",
+        "specs/Planned.antt",
+        "specs/Ready.antt",
+        "specs/Shifted.antt",
+        "src/base.rt",
+        "src/convention.rt",
+        "src/delay.rt",
+        "src/pieces.rt",
+        "src/plan.rt",
+        "src/scan.rt",
+        "src/shift.rt",
+        "src/stack.rt",
+    ],
+)

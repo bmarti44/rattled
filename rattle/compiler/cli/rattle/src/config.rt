@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a target may have no optimizing generator.
+// Changed by the Rattled project: a target may have no optimizing generator, or one that no theorem covers.
 
 //! What the command line asks of the backend.
 
@@ -41,10 +41,12 @@ pub fn workers(
     pool: &Pool,
 ) -> Result<Vec<Worker>, String> {
     if config.optimizes_library() {
-        if !o3_worker::COMPILES {
+        // The library's code may run in a program with threads.
+        if !(o3_worker::COMPILES && o3_worker::TAKES_THREADS) {
             disk::note(
-                "this target has no optimizing generator yet, so only the library's intermediate code is optimized",
+                "on this target only the library's intermediate code is optimized so far",
             )?;
+            return Ok(Vec::new());
         }
         return workers_for_library(pool);
     }
@@ -54,14 +56,17 @@ pub fn workers(
     if !o3_worker::COMPILES {
         if arguments.refuses_fallback || arguments.profile.is_some() {
             return Err(String::from(
-                "error: this target has no optimizing generator yet, so `-O3` takes no `--no-fallback` \
+                "error: this compiler has no optimizing generator, so `-O3` takes no `--no-fallback` \
                  and no `--profile`",
             ));
         }
         disk::note(
-            "this target has no optimizing generator yet, so `-O3` optimizes only the intermediate code",
+            "this compiler has no optimizing generator, so `-O3` optimizes only the intermediate code",
         )?;
         return Ok(Vec::new());
+    }
+    if !o3_worker::IS_PROVED {
+        disk::note("on this target optimized code is tested, not proved")?;
     }
 
     let count = pool.threads();
@@ -86,6 +91,29 @@ pub fn workers(
         }
     }
     Ok(workers)
+}
+
+/// For an object, whose code may run in a program with threads.
+#[never_panics]
+#[unconfined]
+pub fn workers_for_object(
+    arguments: &Arguments<'_>,
+    config: Config,
+    pool: &Pool,
+) -> Result<Vec<Worker>, String> {
+    if let Generator::Optimizing = config.generator()
+        && !o3_worker::TAKES_THREADS
+    {
+        if arguments.refuses_fallback || arguments.profile.is_some() {
+            return Err(String::from(
+                "error: on this target the optimizing generator takes only whole programs so far, so an object gets \
+                 no `--no-fallback` and no `--profile`",
+            ));
+        }
+        disk::note("on this target `-O3` optimizes only the intermediate code of an object so far")?;
+        return Ok(Vec::new());
+    }
+    workers(arguments, config, pool)
 }
 
 /// The build can do without them.
