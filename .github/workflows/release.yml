@@ -11,97 +11,26 @@
 name: Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Such as 0.1.0
-        required: true
-      machine:
-        description: The label of a new machine of our own (tools/ci/own-machine) with 16 processors and 64 GB, for the recheck
-        required: true
+  push:
+    branches: [trial/mac-rel-pack]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: release-${{ inputs.version }}
+  group: trial/mac-rel-pack
 
 defaults:
   run:
     shell: bash
 
 env:
-  VERSION: ${{ inputs.version }}
+  VERSION: 0.0.9
+
 
 jobs:
-  pack:
-    strategy:
-      matrix:
-        machine: [1, 2]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - run: tools/ci/make-room 32
-
-      - name: Build the compiler
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler . release
-
-      - name: Pack the release
-        run: |
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]
-          tools/ci/measure.py pack tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: packed-${{ matrix.machine }}
-          path: ${{ runner.temp }}/release
-          compression-level: 0
-          retention-days: 3
-
-  macos:
-    uses: ./.github/workflows/macos.yml
-
-  # What only a Mac can make: AnTT's programs, and the library that the compiler there writes.
-  pack-macos:
-    needs: macos
-    strategy:
-      matrix:
-        machine: [1, 2]
-    runs-on: macos-15
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: library
-          path: rattle/build
-
-      # `tested` is the compiler that built itself there. Its library was made once, so each of these two makes it again.
-      - name: Make the Mac's part of the release
-        run: |
-          export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
-          mkdir "$RUNNER_TEMP/tested" && mv rattle/build/rattle{,.dylib} "$RUNNER_TEMP/tested"
-          rattle/targets/aarch64-macos/tests/whole.sh library
-          for file in rattle rattle.dylib; do cmp "$RUNNER_TEMP/tested/$file" "rattle/build/$file"; done
-          tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: for-macos-${{ matrix.machine }}
-          path: ${{ runner.temp }}/release
-          retention-days: 3
-
   pack-arm64:
-    needs: [pack, pack-macos]
     strategy:
       matrix:
         machine: [1, 2]
@@ -116,8 +45,16 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{packed,for-macos}-${{ matrix.machine }}"
-          merge-multiple: true
+          name: packed-${{ matrix.machine }}
+          run-id: 52217324395
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: for-macos-${{ matrix.machine }}
+          run-id: 52234151255
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/release
 
       - name: Pack the release for ARM64 and for Macs too
@@ -136,249 +73,3 @@ jobs:
           path: ${{ runner.temp }}/release
           compression-level: 0
 
-  try:
-    needs: pack-arm64
-    strategy:
-      matrix:
-        system: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-26]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "{release,sums-2}" # and not the proofs, which take 7 GB
-          path: made
-
-      - name: Compare what the two machines made
-        run: |
-          diff made/release/SHA256SUMS made/sums-2/SHA256SUMS
-          cd made/release && shasum -a 256 --check SHA256SUMS
-
-      # A Mac without Apple's command line tools has only stand-ins for `git`, `python3`, `make` and others, which ask the
-      # user to install something. So none of these may start here, nor anything of Homebrew's. PATH stays as short as a user's
-      # can be: with only this one, the installer once didn't find `sysctl`.
-      - name: Have a way to run commands with no network, and on a Mac with no more than macOS has
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            echo '(version 1) (allow default) (deny network*)' > alone.sb
-            for it in /opt/homebrew /usr/local /Library/Developer /Applications; do
-              echo "(deny process-exec file-read* (subpath \"$it\"))" >> alone.sb
-            done
-            # `sudo` can't be read, so grep ends with 2 though it finds them all.
-            { LC_ALL=C grep -l xcselect /usr/bin/* 2> /dev/null || true; } |
-              sed 's/.*/(deny process-exec (literal "&"))/' >> alone.sb
-            way=(sandbox-exec -f "$PWD/alone.sb")
-          else
-            way=(sudo unshare --net sudo -u "$USER")
-          fi
-          printf '#!/bin/bash\nexec %s env -i HOME=%q PATH=%q "$@"\n' "${way[*]}" "$HOME" "$HOME/.local/bin:/usr/bin:/bin" > alone
-          chmod +x alone
-          if ./alone curl -s --max-time 5 https://github.com; then exit 1; fi
-          ./alone true
-          if [ "$RUNNER_OS" = macOS ]; then
-            apples=$(xcrun -f git)
-            ls /opt/homebrew/bin/brew "$apples"
-            for it in git python3 make cc "$apples" /opt/homebrew/bin/brew; do
-              if ./alone "$it" --version; then exit 1; fi
-            done
-            if ./alone ls /opt/homebrew/bin; then exit 1; fi
-          fi
-
-      # On a Mac as from a browser, which marks what it downloads. The installer's own copy has no mark. That a Mac would stop a
-      # marked file isn't shown here: GitHub's have System Integrity Protection off and start it.
-      - name: Install it
-        run: |
-          [ "$RUNNER_OS" != macOS ] || xattr -w com.apple.quarantine "0081;00000000;Safari;" made/release/*
-          ./alone RATTLED_URL="file://$PWD/made/release" /bin/bash made/release/install.sh
-          if xattr -lr ~/.local/share/rattled 2> /dev/null | grep quarantine; then exit 1; fi
-          rm -r made
-
-      - name: Go to another release and back
-        run: |
-          cd ~/.local/share/rattled
-          cp -Rl "$VERSION" 0.0.0 # a second one
-          if current/tools/ci/install.sh --use 0.0.0; then exit 1; fi # it says that it is the first
-          rm 0.0.0/rattle/build/{VERSION,sums}
-          sed "s/ $VERSION / 0.0.0 /" "$VERSION/rattle/build/VERSION" > 0.0.0/rattle/build/VERSION
-          (cd 0.0.0 && {
-            grep -v ' \./rattle/build/VERSION$' "../$VERSION/rattle/build/sums"
-            shasum -a 256 ./rattle/build/VERSION
-          } > rattle/build/sums)
-          current/tools/ci/install.sh --use 0.0.0
-          [ "$(readlink current)" = 0.0.0 ]
-          current/tools/ci/install.sh --use "$VERSION"
-          [ "$(readlink current)" = "$VERSION" ]
-          if current/tools/ci/install.sh --use 9.9.9; then exit 1; fi # it isn't there
-          if current/tools/ci/install.sh --use .; then exit 1; fi # it is no version
-          if current/tools/ci/install.sh; then exit 1; fi # it says how to call it
-          [ "$(readlink current)" = "$VERSION" ]
-          rm -r 0.0.0
-
-      - name: Prove and run programs, with no network
-        run: |
-          cat > "$RUNNER_TEMP/try.sh" << 'END'
-          set -euxo pipefail
-          case $(uname -s) in Darwin) machine=aarch64-macos ;; *) machine=$(uname -m)-linux ;; esac
-          said=$(rattle --version)
-          [ "${said%%$'\n'*}" = "rattled $1 for $machine, commit $2" ]
-          cd "$(mktemp -d)"
-          printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
-          cat=$HOME/.local/share/rattled/current/rattle/tests/programs/cat
-          if [ $machine = aarch64-macos ]; then # it lacks the library's theorems, for now
-            for it in hello.rt "$cat"; do
-              if rattle-run --output made "$it" 2> errors; then exit 1; fi
-              grep -F "is safe and keeps its contract, if the library does" errors
-              [ ! -e made ]
-            done
-          else
-            said=$(rattle-run hello.rt)
-            [ "$said" = hello ]
-            said=$(echo copied | rattle-run "$cat")
-            [ "$said" = copied ]
-          fi
-          rattle-run --only main hello.rt
-          said=$(rattle-run --unproved hello.rt)
-          [ "$said" = hello ]
-          printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt
-          if rattle-run --output double double.rt 2> errors; then exit 1; fi # its proof needs what isn't true
-          grep -F "goal overflow_add-n, line 4" errors
-          [ ! -e double ]
-          export ANTT_CACHE_DIR=$PWD/cache
-          antt check ~/.local/share/rattled/current/antt/lib
-          kernel=both
-          [ "$machine" != aarch64-macos ] || kernel=new # the proved one runs on Linux alone
-          antt-core --kernel $kernel --show std.Nat.add_comm cache
-          END
-          ./alone /bin/bash "$RUNNER_TEMP/try.sh" "$VERSION" "$GITHUB_SHA"
-
-  arm64:
-    uses: ./.github/workflows/arm64-linux.yml
-
-  same-compiler:
-    needs: [pack-arm64, arm64]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "{release,compiler-for-arm64}"
-          path: made
-
-      - name: See that the release has the compiler for ARM64 that built itself there and ran the tests
-        run: |
-          name=rattled-$VERSION-aarch64-linux
-          zstd -qdc --long=27 "made/release/$name.tar.zst" | tar -xO "$name/rattle/build/rattle" |
-            cmp - made/compiler-for-arm64/whole
-
-  read-twice:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build AnTT so that it can read in another order
-        run: |
-          cd antt
-          rustup toolchain install
-          env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS \
-            cargo build --release --locked -p antt --config tools/cfg/second-reading.toml
-
-      - name: Read each library twice
-        run: tools/ci/measure.py second-reading tools/ci/second_reading.py antt/target/release/antt "$RUNNER_TEMP/read"
-
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: second-reading
-          path: |
-            ${{ runner.temp }}/read/**/*.tsv
-            ${{ runner.temp }}/read/**/*.log
-
-  prove:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - run: tools/ci/make-room 16
-
-      - name: Get the compiler
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/get-compiler .
-
-      - name: Prove the smaller compiler
-        run: tools/ci/measure.py prove tools/ci/recheck prove "$RUNNER_TEMP/proofs.tar.zst"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: proofs
-          path: ${{ runner.temp }}/proofs.tar.zst
-          compression-level: 0
-          retention-days: 3
-
-  recheck:
-    needs: prove
-    runs-on: ${{ inputs.machine }}
-    timeout-minutes: 235
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: proofs
-          path: ${{ runner.temp }}/made
-
-      - name: Recheck it with both kernels, and make the executable that the proofs cover
-        run: |
-          (cd antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
-          tools/ci/measure.py recheck tools/ci/recheck check "$RUNNER_TEMP/made/proofs.tar.zst"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: recheck
-          path: rattle/build/verified
-
-  draft:
-    needs: [try, same-compiler, read-twice, recheck]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      id-token: write # these two are for the signature
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: release
-
-      - name: Look at the files before they are signed, since a signature can't be taken back
-        run: cd release && sha256sum --check SHA256SUMS
-
-      - name: Sign the files
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: release/*
-
-      - name: Verify each file as its users do
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for file in release/*; do
-            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
-              --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
-          done
-
-      - name: Leave a draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "Rattled $VERSION" --notes "A draft of the workflow Release, for the last review."
