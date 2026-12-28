@@ -7,7 +7,7 @@ from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.arm64_linux_routines.specs.Built use IsBuilt
 from Rattle.linux_kernel.specs.Answers use ServesThreads
-from Rattle.arm64_linux_routines.specs.Lemmas.Leaving use passes-by
+from Rattle.arm64_backed.specs.Lemmas.Leaving use passes-by
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
     AreNamed, at-word, gets-to-own, kernel_by, means-there, stack-means
 from Rattle.arm64_theory.specs.Chip use arm64_program

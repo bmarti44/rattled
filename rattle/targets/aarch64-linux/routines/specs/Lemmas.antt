@@ -2,7 +2,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Serving
-pub mod Leaving
 pub mod Spawning
 pub mod Routines
 pub mod Answering
