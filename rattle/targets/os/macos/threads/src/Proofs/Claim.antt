@@ -1,0 +1,103 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is `refinement/linux/specs/Lemmas/Claim.antt`, for a process with threads on arm64 macOS.
+
+-- The executable of a verified program with threads for macOS keeps `main`'s contract. It is
+-- `os/macos/process/src/Proofs/Claim.antt` for threads. What the compiler proves of a file (`IsCompiledFrom`) is only a step on
+-- the way to `MeetsClaim`, so it isn't trusted.
+
+from MacosProcess.Loading use Executable, Launch, all_named, executable_of
+from MacosProcess.Proofs.Inputs use inputs_are_possible
+from MacosProcess.Theorem use MayShow, config_at, frame_room_bound, inputs_of, launched
+from MacosThreads.Claim use MeetsClaim, RunsWell
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Process, snapshot
+from MacosThreads.Proofs.Ended use is_never_killed, is_unfinished
+from MacosThreads.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleBehavior.Behavior use Allows, HangingCalls, IsSafe, Source, StartsIn, as_loaded
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Claim use KeepsClaim, source_of
+from RattleBehavior.Locals use LocalsNeed
+from RattleBehavior.Proofs.Behavior use keeps_termination, never_crashes
+from RattleBehavior.Proofs.Claim use is_safe, keeps_claim, must_halt
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim, IsCorrect
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLanguage.Syntax use FunctionId
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMachine.Machine use State
+from RattleMacos.SystemCalls use macos_calls
+from std.Bool use false, true
+from std.HLevel use ⊥_prop
+from std.List use List
+from std.Logic use ∥∥₁_elim
+from std.Option use some
+from std.Path use subst, ◌≡◌
+
+pub record RunsAs (source : Source) (may_hang : HangingCalls) (start : Process) : Type 0 where
+  pub is_defined : Defined start
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)
+
+pub record IsCompiledFrom (defaults : RuntimeConfig) (program : Program) (main : FunctionId) (file : List ℕ) : Type 0 where
+  pub on_macos : program.system_calls ≡ macos_calls
+  pub loads : (it : Executable) × (executable_of file ≡ some it) × (all_named it.binds ≡ true)
+  pub locals_size : ℕ
+  pub locals_need_it : LocalsNeed program.declarations locals_size
+  pub runs : (launch : Launch) (frame_room : ℕ) (may_hang : HangingCalls) (start : Process)
+      → IsSafe (launched launch locals_size (source_of defaults program main))
+      → frame_room ≤ frame_room_bound
+      → Starts file launch frame_room start
+      → RunsAs (launched launch locals_size (source_of defaults program main)) may_hang start
+
+mod _ {κ μ} (config : RuntimeConfig) (program : Program) (main : FunctionId) {claim : Claim {κ, μ}}
+    (correct : (first : State)
+      → StartsIn (source_of config program main) first
+      → IsCorrect (as_loaded config program) main claim) where
+  runs_well : {may_hang : HangingCalls} {start : Process}
+      → program.system_calls ≡ macos_calls
+      → start.killed ≡ false
+      → RunsAs (source_of config program main) may_hang start
+      → RunsWell (source_of config program main) claim may_hang start
+  runs_well {may_hang} on_macos fresh runs = record {
+    is_defined = runs.is_defined;
+    keeps = λ now reached.
+        subst (λ table. KeepsClaim table claim (snapshot now)) on_macos
+          (keeps_claim config program main correct (snapshot now) (runs.is_explained now reached));
+    is_explained = runs.is_explained;
+    has_cause = runs.is_allowed;
+    ends = λ assumed is_total grants run is_fair since settled endless.
+        ∥∥₁_elim (runs.is_allowed run is_fair (is_never_killed run fresh endless)) ⊥_prop λ why.
+          must_halt config program main correct assumed is_total may_hang grants why since settled (
+            keeps_termination why
+              λ time. is_unfinished (run.state time) (endless time) (never_crashes why time));
+  }
+
+when_launched {κ μ} : {program : Program} {main : FunctionId} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader program main claim
+    → {file : List ℕ} {launch : Launch} {frame_room : ℕ} {start : Process}
+    → Starts file launch frame_room start
+    → (locals_size : ℕ) (config : RuntimeConfig) (first : State)
+    → StartsIn (launched launch locals_size (source_of config program main)) first
+    → IsCorrect (as_loaded (config_at launch locals_size config) program) main (claim (inputs_of launch))
+when_launched is_correct {launch} starts _ _ first begins =
+    is_correct.given (inputs_of launch)
+      (record { is_given = inputs_are_possible starts.first; starts = (first, begins) })
+
+pub correct_meets_claim {κ μ} :
+    {config : RuntimeConfig} {program : Program} {main : FunctionId} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader program main claim
+    → (file : List ℕ) → IsCompiledFrom config program main file
+    → MeetsClaim config program main claim file
+correct_meets_claim {config} {program} {main} is_correct file compiled = record {
+  loads = compiled.loads;
+  locals_size = compiled.locals_size;
+  locals_need_it = compiled.locals_need_it;
+  runs = λ launch frame_room may_hang start fits starts.
+      let given = config_at launch compiled.locals_size config in
+      let correct = when_launched is_correct starts compiled.locals_size config in
+      runs_well given program main correct compiled.on_macos starts.first.is_new.1 (
+        compiled.runs launch frame_room may_hang start (is_safe given program main correct) fits starts);
+}
