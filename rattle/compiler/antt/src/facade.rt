@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
-// a model's binders, antt's own names and its build.
+// a model's binders, antt's own names and its build, and kept definitions.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -355,6 +355,24 @@ unsafe extern "Rust" {
 
     #[rust_name = "Parts::add_to"]
     pub safe fn add_parts(parts: Parts, module: &mut Module, first_location_id: u32)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    /// A definition for a later check of this process. It has no location.
+    pub type Kept: Send + Sync;
+
+    #[rust_name = "Module::keep_last"]
+    pub safe fn keep_last(module: &Module) -> Kept
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Kept::is_empty"]
+    pub safe fn is_kept_empty(kept: &Kept) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Kept::define_in"]
+    pub safe fn define_kept(kept: &Kept, module: &mut Module, location_id: u32)
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
