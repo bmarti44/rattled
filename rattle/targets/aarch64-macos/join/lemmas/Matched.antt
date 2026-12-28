@@ -15,7 +15,7 @@ from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.link.specs.Memory use rights_of
 from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
-from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own
+from Rattle.macos_hosted.specs.Lemmas.Start use none-if, opens, read-own
 from Rattle.macos_hosted.specs.Start use stack_start
 from Rattle.macos_join.specs.Lemmas.Backed use is-later, macos, table_page
 from Rattle.macos_join.specs.Lemmas.First use first-is-new, first_with
@@ -236,7 +236,8 @@ mod _ (own : MacosProgram) where
             is_free = λ a above below.
                 let under : a < list = omega only (below, sp) in
                 let can = stack-reads own.starts a above (omega only (under, list-below)) in
-                (is-free a above under, stack-writes own.starts a above (omega only (under, list-below)), can, read-own own.starts a can);
+                (is-free a above under, stack-writes own.starts a above (omega only (under, list-below)), can,
+                  read-own (opens own.starts) a can);
           }
 
       off-room : (a : ℕ) → loaded_first mapped page a ≡ true → (a < room_start now) ⊎ (now.registers.sp % 2 ^ 64 ≤ a)
@@ -255,7 +256,7 @@ mod _ (own : MacosProgram) where
           → (can_execute p.pages a ≡ true) × (in_system p a ≡ false) × (p.bound a ≡ none) × (a < 2 ^ 47)
       code-runs a inside =
           let loaded = text-loaded a inside in
-          let own_page = read-own own.starts a (loaded-reads a loaded) in
+          let own_page = read-own (opens own.starts) a (loaded-reads a loaded) in
           let unbound : p.bound a ≡ none =
             none-if (p.bound a) λ callee bound. false≢true (sym own_page ∙ own.starts.bound_system a callee bound) in
           ((code-page own.loaded a inside).0, own_page, unbound, omega only (is-low a loaded))
@@ -303,7 +304,7 @@ mod _ (own : MacosProgram) where
             writable = λ a is. written-writes a (known_writable a is);
             writable_loaded = written-loaded;
             low = λ a is. is-low a (known a is);
-            apart = λ a is. read-own own.starts a (loaded-reads a (known a is));
+            apart = λ a is. read-own (opens own.starts) a (loaded-reads a (known a is));
             off_room = λ a is. off-room a (known a is);
             loaded_unmapped = λ _ _. refl;
             can_unmap = λ _ never. absurd (false≢true never);
@@ -316,7 +317,7 @@ mod _ (own : MacosProgram) where
                 let after : stack_start p ≤ a = omega only (above, sp-is, list-above, small) in
                 let before : a < p.stack_top = omega only (below, sp-is, list-below) in
                 let can = stack-reads own.starts a after before in
-                (stack-writes own.starts a after before, can, read-own own.starts a can);
+                (stack-writes own.starts a after before, can, read-own (opens own.starts) a can);
             deep = (omega only (sp-is, list-above, small), omega only (sp-is, list-below, own.starts.dyld_stack));
             sp_aligned = omega only (own.copied.is_list, own.copied.is_aligned);
             errno_word = (own.starts.errno_word.0, own.starts.errno_apart, own.starts.errno_word.1);

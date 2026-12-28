@@ -6,7 +6,7 @@
 
 from Arm64.Execute use Bytes, wrap
 from Arm64.State use Registers
-from MacosProcess.Loading use File, Launch, Starts, first_stack_room
+from MacosProcess.Loading use Launch, first_stack_room
 from MacosProcess.Process use Own, Process, can_read, can_write, in_system, running_with
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
@@ -21,11 +21,11 @@ from Rattle.macos_hosted.specs.Lemmas.Copied use has_strings, same_size, still_s
 from Rattle.macos_hosted.specs.Lemmas.Filling use HasFilled, HasMeasured, fills, lists_size, measures, texts_size
 from Rattle.macos_hosted.specs.Lemmas.Finding use finds-stack
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays
-from Rattle.macos_hosted.specs.Lemmas.Landing use lands
+from Rattle.macos_hosted.specs.Lemmas.Landing use HasLanded, lands
 from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Room use makes-room
 from Rattle.macos_hosted.specs.Lemmas.Start use
-    apart-from-errno, are-strings, fixed-parts, list-place, read-own, start_fixed, start_readable, start_writable,
+    Opens, apart-from-errno, are-strings, fixed-parts, list-place, read-own, start_fixed, start_readable, start_writable,
     strings-take, texts-given
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, then-runs, view, weaken-runs
 from Rattle.macos_hosted.specs.Lemmas.Strings use put_texts, size_of_texts
@@ -40,7 +40,6 @@ from RattleFunction.Processor use Image, plain
 from RattleLinuxInputs.Inputs use terminated
 from native.List use length
 from std.Bool use Bool, and-eq-true_iff, false, true
-from std.List use List
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -50,11 +49,39 @@ unfolding load
 no-word at bytes zeros = load_cong 8 at at (λ _. 0) bytes (λ k inside. ap (λ (n : ℕ). n % 256) (zeros k inside))
 
 -- All that `FindsTop` does before its barrier.
-abbrev CopiesInputs : Fragment
+abbrev pub CopiesInputs : Fragment
 CopiesInputs = FindsStack ▹ MeasuresStrings ▹ MakesRoom ▹ FillsCopy
 
-mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Process → Type 0} (p : Process)
-    (starts : Starts file launch room p) (at : Placement) (has_code : HasCode image at.image) where
+-- The barrier taken for itself.
+pub up-to-barrier : {at : Placement} {Rest : Fragment} {from to : ℕ}
+    → (KeepsFirstStack ▹ FindsTop ▹ Rest) at from to
+    → (KeepsFirstStack ▹ CopiesInputs ▹ Words until_landed ▹ Rest) at from to
+up-to-barrier code =
+    let top = code.rest.first in
+    record {
+      middle = code.middle;
+      first = code.first;
+      rest = record {
+        middle = top.rest.rest.rest.middle;
+        first = record {
+          middle = top.middle;
+          first = top.first;
+          rest = record {
+            middle = top.rest.middle;
+            first = top.rest.first;
+            rest = record {
+              middle = top.rest.rest.middle;
+              first = top.rest.rest.first;
+              rest = top.rest.rest.rest.first;
+            };
+          };
+        };
+        rest = record { middle = code.rest.middle; first = top.rest.rest.rest.rest; rest = code.rest.rest };
+      };
+    }
+
+mod _ {launch : Launch} {image : Image} {Along : Process → Type 0} (p : Process)
+    (starts : Opens launch p) (at : Placement) (has_code : HasCode image at.image) where
   abbrev may_read : ℕ → Bool
   may_read = start_readable p
 
@@ -86,7 +113,8 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Proc
       GoesOn at Rest
         (HasFilled launch.arguments launch.environment g.registers.sp p.registers.sp (core_of arm64_program (view g)))
 
-  copies-inputs : {Rest : Fragment} {from to : ℕ}
+  -- **The arguments and the environment are copied,** and what the copy stored may still wait.
+  pub copies-inputs : {Rest : Fragment} {from to : ℕ}
       → Agrees image (plain (start_readable p) (start_writable image p)) p
       → ReadsImage image (plain (start_readable p) (start_writable image p))
       → ((a : ℕ) → stack_start p ≤ a → a < p.stack_top → image.bytes a ≡ none)
@@ -119,7 +147,7 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Proc
       let seen : (a : ℕ) → bottom ≤ a → a < sp → can_read p.pages (wrap a) ≡ true =
           λ a above below.
             subst (λ (b : ℕ). can_read p.pages (wrap b) ≡ true) {x = bottom + (a - bottom)} (omega only above)
-              (starts.stack_readable_all (a - bottom) (omega only (above, below, region))) in
+              (starts.stack_readable (a - bottom) (omega only (above, below, region))) in
       let reads : (a : ℕ) → bottom ≤ a → a < sp → may_read a ≡ true =
           λ a above below.
             let can = seen a above below in
@@ -349,6 +377,48 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Proc
                     λ last filled. record { from = λ code. stops (record { to = _; code = code; holds = filled }) }))
         ]
 
+  -- **Behind the barrier all is as it was before it.**
+  pub behind-barrier : {Rest : Fragment} {q r : Process} (started : HasStarted (Words until_landed ▹ Rest) q)
+      → HasLanded image (start_readable p) (start_writable image p) q started.code.middle r
+      → HasStarted Rest r
+  behind-barrier {Rest} {q} {r} started landed =
+      let copied = started.copied in
+      let x : (n : ℕ) → r.registers.x n % 2 ^ 64 ≡ q.registers.x n % 2 ^ 64 =
+          λ n. ap (λ (s : Registers). s.x n % 2 ^ 64) landed.registers in
+      record {
+        to = started.to;
+        code = subst (λ pc. Rest at pc started.to) (sym landed.is_at) started.code.rest;
+        agrees = landed.agrees;
+        copied = record {
+          same = onward {p = unblocked p} {q = q} {last = r} copied.same landed.same;
+          holds_bytes = landed.agrees.holds_bytes;
+          list = copied.list;
+          texts = copied.texts;
+          is_list = ap (λ (s : Registers). s.sp) landed.registers ∙ copied.is_list;
+          is_aligned = copied.is_aligned;
+          are_texts = copied.are_texts;
+          ends = copied.ends;
+          has_room = copied.has_room;
+          has_arguments =
+              subst (λ bytes. HasStrings bytes copied.list copied.texts launch.arguments) (sym landed.bytes)
+                copied.has_arguments;
+          has_environment =
+              subst
+                (λ bytes.
+                  HasStrings bytes (copied.list + 8 * (length launch.arguments + 1))
+                    (copied.texts + length (terminated launch.arguments)) launch.environment)
+                (sym landed.bytes) copied.has_environment;
+          keeps = λ c small can apart. ap (λ (g : ℕ → ℕ). g c) landed.bytes ∙ copied.keeps c small can apart;
+          has_start = x 2 ∙ copied.has_start;
+          has_middle = x 1 ∙ copied.has_middle;
+          has_end = x 8 ∙ copied.has_end;
+          has_argv = x 9 ∙ copied.has_argv;
+          has_envp = x 10 ∙ copied.has_envp;
+          has_after_envp = x 7 ∙ copied.has_after_envp;
+          has_stack = x 14 ∙ copied.has_stack;
+        };
+      }
+
   -- **The start, from its first word to where the machine with threads takes over.** There no store of the copy's waits any more.
   pub starts-up : {Rest : Fragment} {from to : ℕ}
       → Agrees image (plain (start_readable p) (start_writable image p)) p
@@ -367,74 +437,15 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {image : Image} {Along : Proc
       → ProcRuns Along (λ q. HasStarted Rest q ⊎ IsTooLong q) p
   starts-up {Rest} {from} {to} agrees reads_image image_apart small_frame unblocks self address size code is_at aligned along
       along_after =
-      let top = code.rest.first in
       then-runs
         (copies-inputs {Rest = Words until_landed ▹ Rest} agrees reads_image image_apart small_frame unblocks self address size
-          (record {
-            middle = code.middle;
-            first = code.first;
-            rest = record {
-              middle = top.rest.rest.rest.middle;
-              first = record {
-                middle = top.middle;
-                first = top.first;
-                rest = record {
-                  middle = top.rest.middle;
-                  first = top.rest.first;
-                  rest = record {
-                    middle = top.rest.rest.middle;
-                    first = top.rest.rest.first;
-                    rest = top.rest.rest.rest.first;
-                  };
-                };
-              };
-              rest = record { middle = code.rest.middle; first = top.rest.rest.rest.rest; rest = code.rest.rest };
-            };
-          })
-          is_at aligned along along_after)
+          (up-to-barrier {at = at} {Rest = Rest} code) is_at aligned along along_after)
         λ q ended. elim ended [
           | inr long ↦ ProcRuns.arrives (inr long)
           | inl started ↦
-              let copied = started.copied in
-              weaken-runs
-                (λ r landed.
-                  let x : (n : ℕ) → r.registers.x n % 2 ^ 64 ≡ q.registers.x n % 2 ^ 64 =
-                      λ n. ap (λ (s : Registers). s.x n % 2 ^ 64) landed.registers in
-                  inl (record {
-                    to = started.to;
-                    code = subst (λ pc. Rest at pc started.to) (sym landed.is_at) started.code.rest;
-                    agrees = landed.agrees;
-                    copied = record {
-                      same = onward {p = unblocked p} {q = q} {last = r} copied.same landed.same;
-                      holds_bytes = landed.agrees.holds_bytes;
-                      list = copied.list;
-                      texts = copied.texts;
-                      is_list = ap (λ (s : Registers). s.sp) landed.registers ∙ copied.is_list;
-                      is_aligned = copied.is_aligned;
-                      are_texts = copied.are_texts;
-                      ends = copied.ends;
-                      has_room = copied.has_room;
-                      has_arguments =
-                          subst (λ bytes. HasStrings bytes copied.list copied.texts launch.arguments) (sym landed.bytes)
-                            copied.has_arguments;
-                      has_environment =
-                          subst
-                            (λ bytes.
-                              HasStrings bytes (copied.list + 8 * (length launch.arguments + 1))
-                                (copied.texts + length (terminated launch.arguments)) launch.environment)
-                            (sym landed.bytes) copied.has_environment;
-                      keeps = λ c small can apart. ap (λ (g : ℕ → ℕ). g c) landed.bytes ∙ copied.keeps c small can apart;
-                      has_start = x 2 ∙ copied.has_start;
-                      has_middle = x 1 ∙ copied.has_middle;
-                      has_end = x 8 ∙ copied.has_end;
-                      has_argv = x 9 ∙ copied.has_argv;
-                      has_envp = x 10 ∙ copied.has_envp;
-                      has_after_envp = x 7 ∙ copied.has_after_envp;
-                      has_stack = x 14 ∙ copied.has_stack;
-                    };
-                  }))
+              weaken-runs (λ r landed. inl (behind-barrier {Rest = Rest} started landed))
                 (lands at has_code q started.agrees started.code.first refl
                   (λ registers bytes.
-                    subst Along (sym (ap (λ (r : Process). running_with r registers bytes) copied.same))
+                    subst Along (sym (ap (λ (r : Process). running_with r registers bytes) started.copied.same))
                       (along_after registers bytes)))
         ]

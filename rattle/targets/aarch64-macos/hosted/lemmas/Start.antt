@@ -4,11 +4,13 @@
 
 -- Where the program starts, the process agrees with the chip's rights that its own pages give: the thread may read
 -- what its pages let it read and write what they let it write, but neither in the system's pages, and it doesn't
--- write the image. All of `Agrees` but what the image's own segments give follows from `Starts`.
+-- write the image. All of `Agrees` but what the image's own segments give follows from `Opens`.
 
 from Arm64.Execute use wrap
-from MacosProcess.Loading use File, HoldsString, HoldsStrings, IsAbove, Launch, Starts, ends, next, strings_size
-from MacosProcess.Process use Pages, Process, can_execute, can_read, can_write, in_system, page_bytes
+from MacosProcess.Loading use
+    File, HoldsString, HoldsStrings, IsAbove, Launch, Starts, ends, first_stack_room, most_strings, next, strings_size
+from MacosProcess.Process use
+    Callee, Pages, Process, Readable, Writable, can_execute, can_read, can_write, in_system, page_bytes, running
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
@@ -68,7 +70,47 @@ mapped-execute : (pages : Pages) (address : ℕ) → can_execute pages address �
 mapped-execute pages address can none_there =
     false≢true (subst (λ o. elim o as (λ _. Bool) [ some it ↦ it.execute | none ↦ false ] ≡ true) none_there can)
 
-mod _ {file : File} {launch : Launch} {room : ℕ} {p : Process} (starts : Starts file launch room p) where
+-- **What the start's first part needs of how dyld calls the entry.** A process of which not all of `Starts` holds may still have
+-- it: one whose first thread is taken for itself has only some of the bound functions.
+pub record Opens (launch : Launch) (p : Process) : Type 0 where
+  pub is_running : p.activity ≡ running
+  pub holds_bytes : (address : ℕ) → p.bytes address < 256
+  pub bound_system : (address : ℕ) (callee : Callee) → p.bound address ≡ some callee → p.system (address / page_bytes) ≡ true
+  pub system_apart : (page : ℕ) → p.system page ≡ true → p.pages page ≡ none
+  pub errno_apart : p.system (p.errno_at / page_bytes) ≡ true
+  pub errno_word : (p.errno_at % 4 ≡ 0) × (p.errno_at + 4 ≤ 2 ^ 47)
+  pub self_word : p.thread_self < 2 ^ 64
+  pub stack_aligned : p.registers.sp % 16 ≡ 0
+  pub dyld_stack : (p.stack_top % page_bytes ≡ 0) × (p.stack_bytes % page_bytes ≡ 0)
+      × (p.stack_bytes ≤ p.stack_top) × (p.registers.sp < p.stack_top) × (p.stack_top - p.stack_bytes < p.registers.sp)
+      × (p.stack_top < 2 ^ 47)
+  pub stack_deep : p.stack_top - p.stack_bytes + first_stack_room ≤ p.registers.sp
+  pub stack_writable : Writable p.pages (range (p.stack_top - p.stack_bytes) p.stack_bytes)
+  pub stack_readable : Readable p.pages (range (p.stack_top - p.stack_bytes) p.stack_bytes)
+  pub arguments : HoldsStrings p.bytes p.pages p.registers.sp (p.registers.x 1 % 2 ^ 64) launch.arguments
+  pub environment : HoldsStrings p.bytes p.pages p.registers.sp (p.registers.x 2 % 2 ^ 64) launch.environment
+  pub strings_fit : strings_size launch.arguments + strings_size launch.environment ≤ most_strings
+
+pub opens : {file : File} {launch : Launch} {room : ℕ} {p : Process} → Starts file launch room p → Opens launch p
+opens starts = record {
+  is_running = starts.is_new.0;
+  holds_bytes = starts.holds_bytes;
+  bound_system = starts.bound_system;
+  system_apart = starts.system_apart;
+  errno_apart = starts.errno_apart;
+  errno_word = starts.errno_word;
+  self_word = starts.self_word;
+  stack_aligned = starts.stack_aligned;
+  dyld_stack = starts.dyld_stack;
+  stack_deep = starts.stack_deep;
+  stack_writable = starts.stack_writable;
+  stack_readable = starts.stack_readable_all;
+  arguments = starts.arguments;
+  environment = starts.environment;
+  strings_fit = starts.strings_fit;
+}
+
+mod _ {launch : Launch} {p : Process} (starts : Opens launch p) where
   -- A system page is none of the thread's, so what its pages allow isn't the system's.
   pub read-own : (a : ℕ) → can_read p.pages a ≡ true → in_system p a ≡ false
   read-own a can = cond-split (in_system p a) (λ system. absurd (mapped-read p.pages a can (starts.system_apart _ system))) (λ own. own)
@@ -101,7 +143,7 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {p : Process} (starts : Start
       → ((a x : ℕ) → image.bytes a ≡ some x → (can_write p.pages a ≡ false) × (can_read p.pages a ≡ true) × (a < 2 ^ 64))
       → Agrees image (plain (start_readable p) (start_writable image p)) p
   start-agrees image has codes bytes = record {
-    is_running = starts.is_new.0;
+    is_running = starts.is_running;
     holds_bytes = starts.holds_bytes;
     code = λ a x holds. omega (has a x holds, starts.holds_bytes a);
     fetch = λ a inside.
