@@ -1,0 +1,82 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a thread sees after its own instruction is what the instruction does to what the thread saw before, whether others
+-- see it yet or not. Nothing here names a system.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, set_bytes
+from Arm64.State use Registers
+from LinuxThreads.Order use Acts, bytes_of, each_byte, releases, waits_for_stores
+from LinuxThreads.Proofs.Stores use bytes-land, through-append, update-lands
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches, set_bytes-outside
+from RattleLanguage.Bytes use Range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned, seen_by, through
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Entries of a table
+
+pub its-own : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) → assigned table id new id ≡ new
+its-own table id new = ap (λ b. cond b new (table id)) ((eqb-eq-true_iff id id).1 refl)
+
+pub another's : {A : Type 0} (table : ThreadId → A) (id : ThreadId) (new : A) (other : ThreadId) → (other ≡ id → ⊥)
+    → assigned table id new other ≡ table other
+another's table id new other differs = ap (λ b. cond b new (table other)) ((eqb-eq-false_iff other id).1 differs)
+
+-- ## An instruction
+
+abbrev pub is_updating : Option Access → Bool
+is_updating (some (Access.updates _ _)) = true
+is_updating _ = false
+
+-- What the thread sees once these are its stores too.
+pub seen-behind : (memory : Buffered) (id : ThreadId) (more : List Store) (address : ℕ)
+    → through (assigned memory.buffers id (memory.buffers id ++ more) id) memory.ram address
+      ≡ through more (seen_by memory id) address
+seen-behind memory id more address =
+    ap (λ (stores : List Store). through stores memory.ram address) (its-own memory.buffers id (memory.buffers id ++ more))
+    ∙ ap (λ (bytes : Bytes). bytes address) (through-append (memory.buffers id) more memory.ram)
+
+pub acts-seen : (i : Instr) (s : Registers) (memory : Buffered) (id : ThreadId) {after : Buffered}
+    → is_updating (access_of i s) ≡ false
+    → Acts i s memory id after
+    → (address : ℕ) → seen_by after id address ≡ set_bytes i s (seen_by memory id) address
+acts-seen i s memory id _ (Acts.computes made _) address =
+    sym (set_bytes-outside i s (seen_by memory id) address (ap (λ made. reaches made address) made))
+acts-seen i s memory id _ (Acts.loads _ _ made _) address =
+    sym (set_bytes-outside i s (seen_by memory id) address (ap (λ made. reaches made address) made))
+acts-seen i s memory id _ (Acts.stores start size made _) address =
+    let part : Range = range start size in
+    let old : Bytes = seen_by memory id in
+    let new : Bytes = set_bytes i s old in
+    let store : Store = record { patch = bytes_of part new; is_unordered = not (releases i) } in
+    seen-behind memory id [ store ] address
+    ∙ ap (λ (bytes : Bytes). bytes address)
+        (update-lands part new old (λ a outside. set_bytes-outside i s old a (ap (λ made. reaches made a) made ∙ outside)))
+acts-seen i s memory id _ (Acts.stores_bytes start size writes made _ are) address =
+    let part : Range = range start size in
+    let old : Bytes = seen_by memory id in
+    let new : Bytes = set_bytes i s old in
+    seen-behind memory id (each_byte writes) address
+    ∙ ap (λ (bytes : Bytes). bytes address)
+        (bytes-land part new old writes
+          (λ a outside. set_bytes-outside i s old a (ap (λ made. reaches made a) made ∙ outside)) are)
+acts-seen _ _ _ _ none_updated (Acts.updates _ _ made _) _ =
+    absurd (false≢true (sym none_updated ∙ ap is_updating made))
+
+-- One that touches no memory leaves it, and a full barrier only passes once the thread's stores have landed.
+pub acts-quietly : (i : Instr) (s : Registers) (memory : Buffered) (id : ThreadId) {after : Buffered}
+    → access_of i s ≡ none
+    → Acts i s memory id after
+    → (after ≡ memory) × (waits_for_stores i ≡ true → memory.buffers id ≡ [])
+acts-quietly _ _ _ _ _ (Acts.computes _ landed) = (refl, landed)
+acts-quietly _ _ _ _ is (Acts.loads _ _ made _) = absurd (none-ne-some _ (sym is ∙ made))
+acts-quietly _ _ _ _ is (Acts.stores _ _ made _) = absurd (none-ne-some _ (sym is ∙ made))
+acts-quietly _ _ _ _ is (Acts.stores_bytes _ _ _ made _ _) = absurd (none-ne-some _ (sym is ∙ made))
+acts-quietly _ _ _ _ is (Acts.updates _ _ made _) = absurd (none-ne-some _ (sym is ∙ made))

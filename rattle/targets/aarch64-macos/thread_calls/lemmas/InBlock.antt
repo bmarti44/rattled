@@ -1,0 +1,183 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A block of the runtime's, for a thread among others:** up to its function, and from the function's return to its end. In
+-- between is what macOS does, and that isn't here.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own, Writable, can_write
+from MacosThreads.Process use Doing, Process, doing_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Blocks use Resumed, StandsAt, comes_back, finishes, is-called, loads-function
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, after_save, call_x16, crossed, left, save-outside, wait-words
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Host use Came
+from Rattle.macos_hosted.specs.Lemmas.Memory use load8-same
+from Rattle.macos_hosted.specs.Lemmas.Request use Arrived, Ready, given, moved
+from Rattle.macos_hosted.specs.Lemmas.Steps use agrees-anywhere
+use Rattle.macos_hosted.specs.Lemmas.Steps as Steps
+from Rattle.macos_hosted.specs.Lemmas.Table use after-call
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing
+from Rattle.macos_hosted.specs.Services use Block, rsi, slot_of
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, arrives-anew
+from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, reaches-function, then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use range
+from RattleMemory.Memory use ThreadId
+from native.Bool use eqb
+from std.Bool use Bool, cond, true
+from std.List use []
+from std.Logic use inl, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Up to the function
+
+-- The thread is at the function's first instruction, with what the function wants, and none of its stores waits. `p` is the
+-- process that the block's tree began with.
+pub record IsCalled (image : Image) (readable writable : ℕ → Bool) (it : Block) (own : Own) (p : One.Process) (id : ThreadId)
+    (q : Process) : Type 0 where
+  pub copy : One.Process
+  pub arrived : Arrived image readable writable it p.registers.pc (Callee.own own) p copy
+  pub follows : Follows readable copy q id
+  pub is_running : doing_of q id ≡ Doing.running
+  pub landed : stores_waiting q id ≡ []
+
+-- With ordered loads the call has its barrier.
+at-function : ORDERS_LOADS ≡ true → (p : One.Process) → Steps.view (at_function p) ≡ left call_x16 (crossed (Steps.view p))
+at-function ordered p =
+    ap (λ orders. left call_x16 (cond orders (left Instr.dmb_ish (Steps.view p)) (Steps.view p))) (sym ordered)
+
+pub block-reaches : {image : Image} {readable writable : ℕ → Bool} (at : Placement) (it : Block) {own : Own} {p : One.Process}
+    {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → StandsAt image at readable writable it own p
+    → Follows readable p q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable writable id (IsCalled image readable writable it own p id) q
+block-reaches {image} {readable} {writable} at it {p = p} ordered has_code reads_image stands follows running =
+    then-path
+      (reaches-function {writable = writable} ordered stands.reaches.is_bound (wait-words (slot_of it) stands.laid.calling)
+        (loads-function {Along = λ _. Unit} at has_code reads_image it p stands (λ _ _. tt)) follows running)
+      λ r there. Path.arrives (record {
+        copy = at_function there.copy;
+        arrived =
+            is-called {Along = λ _. Unit} at has_code reads_image it stands
+              (agrees-anywhere there.agrees (at_function there.copy).registers)
+              (after-call there.before (at-function ordered there.copy) refl);
+        follows = there.follows;
+        is_running = there.is_running;
+        landed = there.landed;
+      })
+
+-- ## At the function, as if the block had only just begun
+
+-- What a report finds in its list is still there: the thread may read it, and the save is elsewhere.
+given-same : {readable : ℕ → Bool} (it : Block) (s : Registers) (old now : Bytes)
+    → Ready it readable s
+    → ((c : ℕ) → readable c ≡ true → (c < s.sp % 2 ^ 64 - 128) ⊎ (s.sp % 2 ^ 64 ≤ c) → now c ≡ old c)
+    → (n : ℕ) → given it s old n ≡ given it s now n
+given-same Block.report s old now ready kept n =
+    ap (λ first. cond (eqb n 1) first (cond (eqb n 2) (load 8 (rsi s + 8) old) (moved s n))) (word (rsi s) omega omega)
+    ∙ ap (λ second. cond (eqb n 1) (load 8 (rsi s) now) (cond (eqb n 2) second (moved s n))) (word (rsi s + 8) omega omega)
+  where
+    word : (start : ℕ) → rsi s ≤ start → start + 8 ≤ rsi s + 16 → load 8 start old ≡ load 8 start now
+    word start from to = load8-same start old now λ c above below.
+        sym (kept c (ready.each c (omega only (from, above)) (omega only (to, below)))
+          (omega (ready.is_apart, from, to, above, below)))
+given-same Block.map _ _ _ _ _ _ = refl
+given-same Block.unmap _ _ _ _ _ _ = refl
+given-same Block.wait _ _ _ _ _ _ = refl
+given-same Block.wait_at_most _ _ _ _ _ _ = refl
+given-same Block.wake_one _ _ _ _ _ _ = refl
+given-same Block.wake_all _ _ _ _ _ _ = refl
+given-same (Block.yield _) _ _ _ _ _ _ = refl
+given-same Block.limit _ _ _ _ _ _ = refl
+given-same Block.ignore _ _ _ _ _ _ = refl
+given-same Block.exit _ _ _ _ _ _ = refl
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : Block} {own : Own} {p : One.Process} {q : Process}
+    {id : ThreadId} (stands : StandsAt image at readable writable it own p)
+    (here : IsCalled image readable writable it own p id q) (alone : IsLeftAlone image readable writable q id) where
+  pub called-anew : Arrived image readable writable it p.registers.pc (Callee.own own) (anew p.registers q id) (view q id)
+  called-anew =
+      let arrived = arrives-anew alone stands.reads here.arrived here.follows in
+      record {
+        agrees = arrived.agrees;
+        same = arrived.same;
+        is_bound = arrived.is_bound;
+        arguments = λ n small. arrived.arguments n small ∙ given-same it p.registers p.bytes (view q id).bytes stands.is_ready
+            (λ c may apart. here.follows.shows c (inl may) ∙ ap (λ (b : Bytes). b c) here.arrived.bytes
+              ∙ save-outside (Steps.view p) c stands.writes.is_deep stands.writes.is_low apart) n;
+        sp = arrived.sp;
+        sp_aligned = arrived.sp_aligned;
+        back = arrived.back;
+        bytes = arrived.bytes;
+      }
+
+  pub stands-anew : StandsAt image at readable writable it own (anew p.registers q id)
+  stands-anew =
+      let bottom : ℕ = p.registers.sp % 2 ^ 64 - 128 in
+      let room : q.frame_room ≡ p.frame_room =
+            here.follows.frame_room ∙ ap (λ (r : One.Process). r.frame_room) here.arrived.same in
+      let errno : (view q id).errno_at ≡ p.errno_at =
+            here.follows.errno_at ∙ ap (λ (r : One.Process). r.errno_at) here.arrived.same in
+      let bound : p.bound ≡ q.bound =
+            sym (here.follows.bound ∙ ap (λ (r : One.Process). r.bound) here.arrived.same) in
+      let sp : (view q id).registers.sp % 2 ^ 64 ≡ bottom =
+            ap (λ (s : Registers). s.sp % 2 ^ 64) here.follows.registers ∙ here.arrived.sp in
+      let saved : readable bottom ≡ true = stands.reads.each bottom omega (omega only stands.reads.is_deep) in
+      let writes : can_write q.pages bottom ≡ true =
+            subst (λ (a : ℕ). can_write q.pages a ≡ true) {x = wrap bottom} (omega only stands.writes.is_low)
+              (alone.agrees.writes bottom (stands.writes.each bottom omega (omega only stands.writes.is_deep))).0 in
+      let frame = (alone.has_frame (ap readable sp ∙ saved) (ap (can_write q.pages) sp ∙ writes)).0 in
+      record {
+        agrees = agrees-anywhere alone.agrees p.registers;
+        to = stands.to;
+        laid = stands.laid;
+        decodes = stands.decodes;
+        is_aligned = stands.is_aligned;
+        is_low = stands.is_low;
+        reads = stands.reads;
+        writes = stands.writes;
+        has_room = omega (room, stands.has_room);
+        frame = subst (λ (low : ℕ). Writable q.pages (range (low - q.frame_room) q.frame_room)) sp frame;
+        errno_outside = λ k early. rw (room, errno) (stands.errno_outside k early);
+        is_ready = stands.is_ready;
+        reaches = subst (λ bound. Reaches image at bound (slot_of it) own) bound stands.reaches;
+        reaches_error = subst (λ bound. Reaches image at bound 0 Own.error_address) bound stands.reaches_error;
+      }
+
+-- ## From the function's return
+
+-- `a` is the process as one thread's function would leave it, and the thread stands beside it.
+pub block-ends : {image : Image} {at : Placement} {before_reads before_writes readable writable : ℕ → Bool}
+    {gone : ℕ → Bool} {expected : Bytes} (it : Block) (comes : comes_back it ≡ true) {own : Own} (p c a : One.Process)
+    {r : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → StandsAt image at before_reads before_writes it own p
+    → HasBytes readable p.registers.sp → HasBytes writable p.registers.sp
+    → Arrived image before_reads before_writes it p.registers.pc (Callee.own own) p c
+    → Came image gone (plain readable writable) c expected a
+    → Writable a.pages (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)
+    → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
+        → expected c ≡ (after_save (Steps.view p)).bytes c)
+    → Follows readable a r id
+    → doing_of r id ≡ Doing.running
+    → Path image readable nothing id (Ends readable id (Resumed image readable writable it p a expected)) r
+block-ends it comes p c a ordered has_code reads_image stands reads writes arrived came frame saved follows running =
+    goes-behind ordered
+      (finishes {Along = λ _. Unit} it comes p c a has_code reads_image stands reads writes arrived came frame saved
+        (λ _ _. tt))
+      follows running
