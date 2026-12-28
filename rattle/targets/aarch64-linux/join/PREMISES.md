@@ -34,7 +34,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `are_linked` | see below | | same |
 | `is_start` | see below | | same |
 | `StandsFor new old` | shared | macOS's `program/lemmas/Theorem.antt`: `stands`, for a pruned program | same |
-| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build, and a premise of `verified_meets_claim`. A build with `--define=loads=ordered` gets the theorem for threads, `verified_with_threads_meets_claim`, which takes `ORDERS_LOADS ≡ true` and covers programs with one thread too. A verdict on a program that can start a thread is that one's. Both are only about the plain build. So every build with a verdict takes the plain build and refuses `-O3` and `--fuel`, by the same `check_level` as for macOS | no |
+| `ORDERS_LOADS ≡ false` | the build | `refl` in a plain build, and a premise of `verified_meets_claim`. A build with `--define=loads=ordered` gets the theorem for threads, `verified_with_threads_meets_claim`, which takes `ORDERS_LOADS ≡ true` and covers programs with one thread too. A verdict on a program that can start a thread is that one's. Both are only about the plain build. So every build with a verdict takes the plain build and refuses `-O3` and `--fuel`, by the same `check_level` as for macOS | same, but no verdict there comes from the theorem for threads yet |
 
 `are_linked`, for each place of the stack:
 

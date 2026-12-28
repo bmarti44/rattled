@@ -12,8 +12,8 @@ with one would refuse any that starts a thread. The first part changes the rules
 
 `in_order` counts what a thread sees in a wrong order. With ordered loads that has to be nothing. With plain ones it has to
 see something, or that nothing would be worth nothing. On GitHub's Macs, all virtual M1s, only plain messages ever come in a
-wrong order. So this says nothing about atomic loads, stores and exchanges, and the proof about threads on macOS, which would,
-isn't finished. No test looks for the barriers in these files, as barriers.py does on Linux: they name no functions, and the
+wrong order. So this says nothing about atomic loads, stores and exchanges, which the proof about threads on
+macOS does. No test looks for the barriers in these files, as barriers.py does on Linux: they name no functions, and the
 compiler's own proofs say which words it writes.
 """
 

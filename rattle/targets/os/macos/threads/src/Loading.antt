@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- How macOS starts an executable that may have threads, and what is assumed of libSystem's functions for them. **This file is
--- trusted.** No program's proof uses it yet.
+-- trusted.**
 --
 -- macOS starts every program with one thread. So thread 0 has what `Starts` in `os/macos/process/src/Loading.antt` says, and
 -- nobody else is there. What that file assumes holds here too, but that the process may have more threads, which it starts itself.

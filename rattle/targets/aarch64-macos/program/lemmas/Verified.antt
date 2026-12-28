@@ -10,6 +10,7 @@ from MacosProcess.Claim use MeetsClaim
 from MacosProcess.Proofs.Claim use executable_meets_claim
 from MacosProcess.Theorem use IsCompiledFrom
 from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Lemmas.Closed use correct_is_closed
 from Rattle.codegen.specs.Program use program_of
@@ -26,6 +27,7 @@ from RattleLanguage.Syntax use Function
 from RattleLinuxInputs.Inputs use Inputs, linux_loader
 from RattleMacos.SystemCalls use macos_calls
 from RattleTarget.Target use the_target
+from std.Bool use false
 from std.List use List
 from std.Option use some
 from std.Path use refl, ◌≡◌
@@ -42,19 +44,21 @@ mod _ {κ μ} {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ
   -- **What is built of a program with a verdict is compiled from it.** Only the contracts of the build and of the file
   -- are left as premises.
   pub verified_is_compiled : {config : RuntimeConfig} {linked file : List ℕ}
+      → ORDERS_LOADS ≡ false
       → Builds limits config crates main linked
       → IsFileFor linked file
       → IsCompiledFrom config (program_of limits crates) main file
-  verified_is_compiled built is_file = is-compiled built verified_is_closed is_file verified_has_main
+  verified_is_compiled plainly built is_file = is-compiled built verified_is_closed is_file plainly verified_has_main
 
 -- **And its process keeps `main`'s contract,** which is the claim that the verdict is about. Here the loader is the one
 -- that gives a process its arguments and its environment.
 pub verified_meets_claim {κ μ} :
     {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {claim : Inputs → Claim {κ, μ}}
     {config : RuntimeConfig} {linked file : List ℕ}
+    → ORDERS_LOADS ≡ false
     → IsVerified the_target limits macos_calls linux_loader crates main claim
     → Builds limits config crates main linked
     → IsFileFor linked file
     → MeetsClaim config (program_of limits crates) main claim file
-verified_meets_claim {file = file} verified built is_file =
-    executable_meets_claim verified file (verified_is_compiled verified built is_file)
+verified_meets_claim {file = file} plainly verified built is_file =
+    executable_meets_claim verified file (verified_is_compiled verified plainly built is_file)

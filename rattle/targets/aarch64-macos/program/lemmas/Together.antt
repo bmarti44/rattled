@@ -1,0 +1,164 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process with threads that macOS started of a built file goes beside threads' machine from the copied arguments on.** It has
+-- one thread then, so nearly all of it is what `../../join` has for one. What is new is that the kernel starts threads, and that
+-- the routine which asks it for one does what MIR asks of that.
+
+from Arm64Threads.Proofs.Early threads_of lawful use HasMachine
+from MacosProcess.Loading use File, Launch, end_of as segments_end
+use MacosProcess.Process as One
+from MacosThreads.Loading use Starts
+from MacosThreads.Process use Process, registers_of, view
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_backed.specs.Lemmas.AtPlace use has-bytes, interface_at
+use Rattle.arm64_backed.specs.Lemmas.AtPlace as Shared
+from Rattle.arm64_backed.specs.Lemmas.Backed use IsBacked, Place, build_at, code-image-has, code_image
+from Rattle.arm64_backed.specs.Lemmas.Given use can_start, input_bounds, is_runtime, main, needed, reserve
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.arm64_macho_reads.specs.Program use IsLoaded
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.macos_hosted.specs.Start use HasCopied
+from Rattle.macos_hosted.specs.Threads use AnswersThreads, ThreadPieces, threads-answer
+from Rattle.macos_join.specs.Lemmas.AtPlace use ServesPieces, knows-here
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor, macos, macos_by, no_pieces, table_page
+from Rattle.macos_join.specs.Lemmas.FirstMemory use has-memory
+from Rattle.macos_join.specs.Lemmas.Following use
+    HasMemory, RuntimeDoes, backs_by, first_abi, follows-there, functions, host_there, pieces, row-functions
+from Rattle.macos_join.specs.Lemmas.Matched use first-matches, room_first
+from Rattle.macos_join.specs.Lemmas.Naming use is_served
+from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines, are-pieces
+from Rattle.macos_join.specs.Lemmas.Supplied use
+    Fills, backed_there, copied_program, fits-there, has_clock, is-prepared, routines_there, source_at
+from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, mapped_of
+from Rattle.macos_program.specs.Lemmas.Spawned use
+    knows-pieces, knows-threads, spawns-there, thread_pieces, threads-serve, with_threads
+from Rattle.macos_program.specs.Lemmas.Stubbed use MaySpawn, stubbed
+from Rattle.macos_routines.specs.Lemmas.Starting use has-threads, threads_have_kernel
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Programs use starts-there
+from Rattle.macos_threads.specs.Lemmas.Relation use room_size
+from Rattle.macos_threads.specs.Lemmas.Started use IsAtRest
+from Rattle.macos_threads.specs.Lemmas.Threads use macos as threads_of
+from Rattle.runtime_routines.specs.Lemmas.Memory.Items use linked_of
+from Rattle.x64_refinement.specs.Interface use abi_for, symbol_in
+use RattleBehavior.Behavior
+from RattleDenotation.Program use no_foreign_code
+from RattleFunction.Processor use Image
+from RattleInstances.Behavior use IsSafe
+from RattleInstances.Calls use CallOnly
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use Range
+from RattleThreads.Stubs use Stubs
+from native.List use get_or
+from std.Bool use Bool, true
+from std.List use List
+from std.Path use ap, refl, ◌≡◌
+
+mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
+    (are_bytes : (i : ℕ) → get_or bytes i 0 < 256)
+    {spawning : Bool} (asks : CallOnly is_served spawning given.program.functions)
+    (has_no_foreign : given.program.foreign ≡ no_foreign_code)
+    {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts : Starts file launch frame_room p)
+    (loaded : IsLoaded it.objects (view p 0) (2 ^ 32 + starts.first.slide)
+      (segments_end starts.first.executable.segments + starts.first.slide))
+    {q : Process} (copied : HasCopied launch.arguments launch.environment (view p 0) (view q 0)) where
+  abbrev own : MacosProgram
+  own = copied_program it starts.first loaded (view q 0) copied
+
+  abbrev source : Behavior.Source
+  source = source_at it launch
+
+  abbrev backed : IsBacked (macos no_pieces) source (mapped_of own)
+  backed = backed_there it starts.first loaded (view q 0) copied
+
+  abbrev routines : HasRoutines (linked_of (mapped_of own)) it.program.wanted (has_clock it) (main it) given.config.stack_size
+      (is_runtime it).tables (reserve it) (Fills it)
+  routines = routines_there it starts.first loaded (view q 0) copied
+
+  abbrev page : Range
+  page = table_page (mapped_of own)
+
+  abbrev limit : ℕ
+  limit = own.first.stack_limit.0
+
+  abbrev room : Range
+  room = room_first own
+
+  abbrev image : Image
+  image = code_image (mapped_of own) page (symbol_in backed.interface)
+
+  abbrev has_code : HasCode image (linked_of (mapped_of own))
+  has_code = code-image-has (mapped_of own) page (symbol_in backed.interface)
+
+  abbrev threads : ThreadPieces
+  threads = thread_pieces routines has_code (functions own backed) (row-functions own backed) room
+
+  abbrev kernel_for : KernelFor
+  kernel_for = with_threads routines has_code (functions own backed) (row-functions own backed) room
+
+  serves : ServesPieces (linked_of (mapped_of own)) (pieces own backed routines) kernel_for
+  serves = threads-serve routines has_code (functions own backed) (row-functions own backed) room
+
+  abbrev backs : IsBacked (macos_by kernel_for) source (mapped_of own)
+  backs = backs_by own backed routines kernel_for
+
+  -- ## Its routines
+
+  -- The kernel is the same one after the claim, and the image has the same code.
+  stubs-there : (place : Place backs page limit room) → Stubs (build_at backs page limit room place)
+  unfolding has-threads
+  stubs-there place =
+      let build = build_at backs page limit room place in
+      let interface = interface_at backs page limit room place in
+      let has = Shared.has-code backs page limit room place in
+      let known = are-pieces routines has_code (functions own backed) (row-functions own backed) room in
+      let here = knows-here serves backs limit room place known.knows in
+      let more = knows-threads routines has_code (functions own backed) (row-functions own backed) room
+            {other = build.host.image} has in
+      let answers : AnswersThreads {abi = abi_for arm64_program interface} (pieces own backed routines) threads
+              build.host.kernel =
+            threads-answer {abi = abi_for arm64_program interface} (pieces own backed routines) threads more.apart in
+      stubbed backed limit room routines (functions own backed) (row-functions own backed) asks has_no_foreign
+        it.program.names_calls serves place
+        (MaySpawn.by_threads (record {
+          kernel = threads_have_kernel {abi = abi_for arm64_program interface} here more answers;
+          threads = has-threads {interface = interface} {build = build} here more answers (has-bytes backs page limit room place);
+          code = spawns-there routines has_code (functions own backed) (row-functions own backed) room;
+        }))
+
+  -- ## The machine
+
+  mod _ (is_safe : IsSafe (declaring source instances))
+      (is_at : (registers_of q 0).pc ≡ routines.start.meets.rest.middle) where
+    memory : HasMemory source
+    memory = has-memory it.program (can_start it) it.is_laid_out are_bytes (input_bounds it) instances launch
+        starts.first.strings_fit (needed it).0 is_safe
+
+    does : RuntimeDoes own backed routines kernel_for
+    does = record {
+      stubs = stubs-there;
+      prepares = is-prepared it starts.first loaded are_bytes is_safe (view q 0) copied serves is_at;
+    }
+
+    -- **Behind the copy, with nothing that waits, the machine starts.**
+    pub begins-there : ORDERS_LOADS ≡ true → room_size frame_room ≤ 32768 → IsAtRest q
+        → HasMachine (declaring source instances) q
+    begins-there ordered small at_rest =
+        let has_room : (view p 0).frame_room ≡ frame_room = starts.first.has_room in
+        let same_room : q.frame_room ≡ (view p 0).frame_room =
+              ap (λ (one : One.Process). one.frame_room) copied.same in
+        starts-there {host = host_there own backed routines kernel_for}
+          (knows-pieces routines has_code (functions own backed) (row-functions own backed) room) refl refl
+          (follows-there own backed routines kernel_for serves does memory (fits-there it starts.first loaded (view q 0) copied)
+            is_safe)
+          ordered
+          (record {
+            at_rest = at_rest;
+            one = first-matches own {abi = first_abi own backed routines kernel_for} (symbol_in backed.interface) kernel_for
+                (omega only (has_room, small));
+            frames_fit = omega only (same_room, has_room, small);
+          })
