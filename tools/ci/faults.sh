@@ -15,7 +15,8 @@ parts=("${@:3}")
 [ ${#parts[@]} != 0 ] || parts=(install build disk damage cache memory)
 work=$(realpath "$(mktemp -d)")
 export HOME=$work/home RATTLED_URL=file://$files
-unset XDG_DATA_HOME XDG_CACHE_HOME
+unset XDG_DATA_HOME
+export XDG_CACHE_HOME=none # so rattle-run keeps no proofs, or each build but the first would take some. 0.2 has no option
 store=$HOME/.local/share/rattled bin=$HOME/.local/bin
 archive=$files/rattled-$version-$(uname -m)-linux.tar.zst
 failed=0
@@ -28,10 +29,14 @@ wrong() {
   failed=1
 }
 
+# from_nothing: the last build took no proofs of an earlier one.
+from_nothing() { ! grep -q 'takes the proofs of an earlier run' said || wrong "a build took kept proofs"; }
+
 # try COMMAND...: runs it, keeps what it says in `said` and its status in $status.
 try() {
   status=0
   "$@" > said 2>&1 || status=$?
+  from_nothing
 }
 
 # killed SECONDS COMMAND...: kills it, and all that it started, after this time.
@@ -42,6 +47,7 @@ killed() {
   sleep "$1"
   kill -KILL -- "-$job" 2> /dev/null || true
   wait "$job" 2> /dev/null || true
+  from_nothing
 }
 
 # moments COUNT SECONDS: so many moments, spread over this time.
@@ -310,5 +316,10 @@ printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
 rattle-run --output right hello.rt
 [ "$(./right)" = hello ]
 for it in "${parts[@]}"; do [ "$it" = install ] || "part_$it"; done
+if [ -e "$HOME/.cache/rattled" ] || [ -e none ]; then
+  wrong "rattle-run kept proofs"
+else
+  echo "rattle-run took and kept no proofs"
+fi
 [ $failed = 0 ] || { echo "Something is wrong, see WRONG above"; exit 1; }
 echo passed
