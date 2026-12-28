@@ -1,4 +1,5 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. Where one edit's time goes in a session without proofs (trial/stages.py). It takes one machine for about 15 minutes
+# and builds nothing: it installs the latest release, whose compiler it measures. The program is the race's (trial/race.py).
 
 name: Diff
 
@@ -6,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: Edits for each series, and the sizes in lines
+        default: "100 10000 10000=whole 100000 100000=whole 3600000 3600000=whole 10000=whole+ 100000=whole+"
 
 permissions:
   contents: read
@@ -17,36 +18,47 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  stages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Install the latest release with the README's command, word for word
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          awk '/^## Install/ {part = 1} part && /^```sh/ {on = 1; next} /^```/ {if (on) exit} on' README.md > "$RUNNER_TEMP/install"
+          grep -q 'gh attestation verify' "$RUNNER_TEMP/install"
+          cd "$(mktemp -d)"
+          bash -euo pipefail "$RUNNER_TEMP/install"
+          ~/.local/bin/rattle --version
 
-      - name: Compare
+      - name: Get perf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_max_sample_rate=20000
+          sudo sysctl -q kernel.perf_cpu_time_max_percent=0 # after the rate, which can't be set without this limit
+          perf --version
+          sudo ls /sys/kernel/tracing/uprobe_events
+
+      - name: Measure
         env:
           TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+        run: |
+          read -ra target <<< "$TARGET"
+          for lines in "${target[@]:1}"; do
+            edits=${target[0]}
+            package='' # 100000/5000 has packages of 5000 lines
+            [[ $lines != */* ]] || package=${lines#*/} lines=${lines%/*}
+            word=total # 100000=whole gives each file's last function another name
+            [[ $lines != *=* ]] || word=${lines#*=} lines=${lines%=*}
+            plain=1 # 100000=whole+ has the stages too
+            [[ $word != *+ ]] || plain='' word=${word%+}
+            sudo env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 PACKAGE="$package" WORD="$word" PLAIN="$plain" \
+              python3 -I -u trial/stages.py "$(realpath ~/.local/share/rattled/current)/rattle" "$RUNNER_TEMP/stages" "$lines" "$edits"
+          done
