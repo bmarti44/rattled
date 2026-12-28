@@ -73,23 +73,43 @@ def without_comparing(ours, rust):
     """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust asked for no elements there.
 
     That is each `eq` and each call of a closure, and each clone, or new value that Rust hasn't, with its drop. The other
-    drops may come in another order.
+    drops may come in another order. Values that are made later have lower numbers in Rust, by one for each that it hasn't.
     """
-    others = re.findall("^new .*", rust, re.MULTILINE)
-    before = r"^(?:(?:clone|eq|drop|call|new) .*\n)+(?=false: bool\n(?:true|false): bool\n)"
+    # Each line that isn't about a value, with the lines before it that are.
+    ours, rust = texts = [re.findall(r"((?:(?:clone|eq|drop|call|new) .*\n)*)(.*\n?)", text) for text in (ours, rust)]
+    if len(ours) == len(rust):
+        gone = []  # the numbers of the values that only ours made, each as it is without those before it here
+        for at, (_, line) in enumerate(ours):
+            ours[at] = tuple(re.sub(r"#(\d+)", lambda found: numbered(int(found[1]), gone), text) for text in ours[at])
+            has_result = line == "false: bool\n" and ours[at + 1] in (("", "true: bool\n"), ("", "false: bool\n"))
+            if has_result and not re.search("^(eq|call) ", rust[at][0], re.MULTILINE):
+                others = re.findall("^new .*", rust[at][0], re.MULTILINE)
+                for text in texts:
+                    text[at] = without_elements(text[at][0], others, gone), text[at][1]
+    return ["".join(events + line for events, line in text) for text in texts]
 
-    def rest(events):
-        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call "))]
-        for made in [line for line in lines if not line.startswith("drop ") and line not in others]:
-            drop = drop_of(made) or re.sub("^new .*#", "drop #", made)
-            if drop in lines:
-                lines.remove(made)
-                lines.remove(drop)
-        return "".join(f"{line}\n" for line in sorted(lines))
 
-    if any(re.search("^(eq|call) ", events[0], re.MULTILINE) for events in re.finditer(before, rust, re.MULTILINE)):
-        return ours, rust
-    return [re.sub(before, rest, text, flags=re.MULTILINE) for text in (ours, rust)]
+def numbered(number, gone):
+    """The number of a value, or of its clone, without the values that are gone. One of those has none that Rust could show."""
+    for value in gone:
+        if number % 1000 == value:
+            return f"#{number} is gone"
+        number -= number % 1000 > value
+    return f"#{number}"
+
+
+def without_elements(events, others, gone):
+    """The events, sorted, without those of the elements that a comparison asked for. Adds the numbers of new ones to `gone`."""
+    lines, numbers = [line for line in events.splitlines() if not line.startswith(("eq ", "call "))], []
+    for made in [line for line in lines if re.fullmatch(r"(new .*|clone )#\d+", line) and line not in others]:
+        drop = drop_of(made) or re.sub("^new .*#", "drop #", made)
+        if drop in lines:
+            lines.remove(made)
+            lines.remove(drop)
+            if made.startswith("new "):
+                numbers.append(int(made.rpartition("#")[2]))
+    gone += sorted(numbers, reverse=True)
+    return "".join(f"{line}\n" for line in sorted(lines))
 
 
 def without_unused_clones(ours, rust):
