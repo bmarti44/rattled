@@ -11,6 +11,8 @@ pub mod Writing
 pub mod Acting
 pub mod Holding
 pub mod Turns
+pub mod Alongside
+pub mod Memories
 pub mod Threads
 pub mod Names
 pub mod Laws

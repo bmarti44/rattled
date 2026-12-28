@@ -20,8 +20,8 @@ mod _ {abi : its.Abi} {host : Host (its.processor abi)} {first now : Middle (its
   -- No other thread's step brings it back.
   stays-gone : {next : Middle (its.processor abi)} {q : Process} → IsKept id now p next q
       → doing_of q id ≡ its.absent
-  stays-gone (IsKept.same alike _ _ _ _ _) = ap its.doing alike ∙ gone
-  stays-gone (IsKept.is_woken address asleep _ _ _ _ _) =
+  stays-gone (IsKept.same alike _ _ _ _ _ _) = ap its.doing alike ∙ gone
+  stays-gone (IsKept.is_woken address asleep _ _ _ _ _ _) =
       absurd (false≢true (sym (laws.absent_is_awake address) ∙ sym (ap (λ doing. sleeps_at doing address) gone) ∙ asleep))
 
   has-no-turn : Turn host first Shared id now p → ⊥
