@@ -320,12 +320,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           has_room = claim.has_room;
           is_free = λ a above under.
               let (unloaded, writes, reads, off_system) = claim.is_free a above under in
-              let off = off-own a (it.stack_apart s before there id later a above under) in
+              let off = off-own a (it.stack_apart s before there id a (inl later) above under) in
               (unloaded, same-writes a off ∙ writes, same-reads a off ∙ reads, still-ours (a / page_bytes) off_system);
         };
-    stack_apart = λ s before is who not_the_first a above under. isn't-so _ λ inside.
+    stack_apart = λ s before is who a either above under. isn't-so _ λ inside.
         false≢true
-          (sym (it.stack_apart s before (sym (ap registers_in (same-task 0 not_first)) ∙ is) who not_the_first a above under)
+          (sym (it.stack_apart s before (sym (ap registers_in (same-task 0 not_first)) ∙ is) who a either above under)
             ∙ (room-before who a inside).1);
     frames_fit = it.frames_fit;
     binds = it.binds;

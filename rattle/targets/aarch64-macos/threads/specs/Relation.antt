@@ -32,6 +32,7 @@ from RattleThreads.Machine use
 from RattleThreads.Runs use is_being_filled, is_pinned, may_stay
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
 from std.List use []
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -165,11 +166,13 @@ mod _ {abi : Abi arm64_program} where
       -- ## What the start does, while there is one thread
       pub unclaimed : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
           → CanClaim host p.frame_room p.pages p.system s.sp
-      -- A thread that ends before the claim takes none of dyld's stack away.
+      -- A thread that ends before the claim takes none of dyld's stack away, and the first thread's own room is only its upper end.
       pub stack_apart : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
-          → (id : ThreadId) → 0 < id → (a : ℕ) → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
-      -- A new thread has room for them behind its first words, which move SP far down.
-      pub frames_fit : p.frame_room + 128 ≤ 32768
+          → (id : ThreadId) → (a : ℕ) → (0 < id) ⊎ (a + room_size p.frame_room ≤ s.sp)
+          → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
+      -- A new thread has room for them behind its first words, which move SP far down. And the page that the claim protects is
+      -- below the first thread's room.
+      pub frames_fit : room_size p.frame_room ≤ 32768
       pub binds : p.bound ≡ bound
       pub takes_traps : p.blocks_traps ≡ false
       pub ignores_pipes : now.is_set_up ≡ true → p.ignores_broken_pipes ≡ true

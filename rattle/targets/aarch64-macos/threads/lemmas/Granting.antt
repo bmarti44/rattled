@@ -1,0 +1,326 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The step in which dyld's stack becomes the program's** (`grants-there`). In the process it is `mprotect`, which takes the
+-- rights off one page. In the machine it is `KernelStep.grants_stack`: what lay on the stack is known to the program from then
+-- on, and nothing else is mapped.
+--
+-- Only the first thread claims, and it is alone then. Its room is above that page, and the stack below it.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Buffers use assigned-own, assigned-other
+from Arm64Threads.Proofs.Trees macos lawful use Carries
+from MacosProcess.Process use Callee, Own, can_execute, can_read, can_write, page_bytes, without_rights
+from MacosThreads.Process use Doing, IsAlone, Process, doing_of, frame_of, lent_to_read, registers_of
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use is_granted
+from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim
+from Rattle.macos_threads.specs.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Entry use other-face
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, showing
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use task-agrees, with_its
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, CanWork, Faces, State, is_below, is_in_call, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from RattleLanguage.Bytes use in_range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use claims_stack
+from RattleThreads.Machine use
+    Host, KernelStep, ProcessStep, Task, absent, answered, entered, in_kernel, other_step, sleeps_at as machine_sleeps_at,
+    stack_above, with_bytes
+from RattleThreads.Runs use ProcessSteps, is_being_filled, is_pinned
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- The machine with the stack, and the process without that page.
+abbrev pub granted : {abi : Abi arm64_program} → Host (processor_of arm64_program abi) → (probe : ℕ) → (bytes : ℕ → ℕ)
+    → State {abi = abi} → State {abi = abi}
+granted host probe bytes m = record m {
+  mapped = in_range (stack_above host probe);
+  stable = λ who a. in_range (stack_above host probe) a && m.stable who a;
+  memory = record m.memory { ram = with_bytes (stack_above host probe) bytes m.memory.ram };
+  has_stack = true;
+  main_stack = stack_above host probe;
+}
+
+abbrev pub protected : Process → (sp : ℕ) → Process
+protected q sp = record q { pages = without_rights q.pages (claimed_top sp / page_bytes) }
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) {start : Registers}
+    (has : registers_in (m.tasks 0) ≡ some start) (is_first : m.has_stack ≡ false) {probe : ℕ}
+    (in_room : host.stack_room.start ≤ probe) where
+  pub own : CanClaim host q.frame_room q.pages q.system start.sp
+  own = it.unclaimed start is_first has
+
+  abbrev top : ℕ
+  top = claimed_top start.sp
+
+  abbrev is_stack : ℕ → Bool
+  is_stack a = in_range (stack_above host probe) a
+
+  -- ## The stack
+
+  in-stack-room : (a : ℕ) → is_stack a ≡ true → (host.stack_room.start ≤ a) × (a < top)
+  in-stack-room a inside =
+      let pages = stack_above host probe in
+      let (above, below) = (and-eq-true_iff _ _).0 inside in
+      let from = (leb-eq-true_iff pages.start a).0 above in
+      let to = (ltb-eq-true_iff a (pages.start + pages.size)).0 below in
+      (omega (from, to, in_room), omega (from, to, own.is_below_page))
+
+  -- All of it was the thread's to use, and it is no thread's room.
+  stack-is-free : (a : ℕ) → is_stack a ≡ true
+      → (host.is_loaded a ≡ false) × (can_write q.pages a ≡ true) × (can_read q.pages a ≡ true)
+        × (q.system (a / page_bytes) ≡ false) × (a + 1 < 2 ^ 47) × ((who : ThreadId) → room_of m q who a ≡ false)
+  stack-is-free a inside =
+      let (above, below) = in-stack-room a inside in
+      let under : a < start.sp = omega (below, own.is_deep) in
+      let free = own.is_free a above under in
+      (free.0, free.1, free.2, free.3, omega (under, own.is_low),
+       λ who. it.stack_apart start is_first has who a (inr (omega only (below, own.is_deep, it.frames_fit))) above under)
+
+  loaded-off-stack : (a : ℕ) → host.is_loaded a ≡ true → is_stack a ≡ false
+  loaded-off-stack a loaded = isn't-so _ λ inside. false≢true (sym (stack-is-free a inside).0 ∙ loaded)
+
+  -- ## The page
+
+  abbrev on_page : (page : ℕ) → Bool
+  on_page page = eqb page (top / page_bytes)
+
+  page-bounds : (a : ℕ) → on_page (a / page_bytes) ≡ true → (top ≤ a) × (a < top + page_bytes)
+  page-bounds a on =
+      let same : a / page_bytes ≡ top / page_bytes = (eqb-eq-true_iff _ _).0 on in
+      (omega only (same, own.is_deep), omega only (same, own.is_deep))
+
+  page-is-free : (a : ℕ) → on_page (a / page_bytes) ≡ true
+      → (host.is_loaded a ≡ false) × (q.system (a / page_bytes) ≡ false) × ((who : ThreadId) → room_of m q who a ≡ false)
+  page-is-free a on =
+      let (from, to) = page-bounds a on in
+      let above : host.stack_room.start ≤ a = omega only (from, own.is_deep) in
+      let under : a < start.sp = omega only (to, own.is_deep) in
+      let free = own.is_free a above under in
+      (free.0, free.3,
+       λ who. it.stack_apart start is_first has who a (inr (omega only (to, own.is_deep, it.frames_fit))) above under)
+
+  stack-off-page : (a : ℕ) → is_stack a ≡ true → on_page (a / page_bytes) ≡ false
+  stack-off-page a inside = isn't-so _ λ on. absurd (omega only ((in-stack-room a inside).1, (page-bounds a on).0))
+
+  loaded-off-page : (a : ℕ) → host.is_loaded a ≡ true → on_page (a / page_bytes) ≡ false
+  loaded-off-page a loaded = isn't-so _ λ on. false≢true (sym (page-is-free a on).0 ∙ loaded)
+
+  pub room-off-page : (who : ThreadId) (a : ℕ) → room_of m q who a ≡ true → on_page (a / page_bytes) ≡ false
+  room-off-page who a inside = isn't-so _ λ on. false≢true (sym ((page-is-free a on).2 who) ∙ inside)
+
+  pub image-off-page : (a x : ℕ) → host.image.bytes a ≡ some x → on_page (a / page_bytes) ≡ false
+  image-off-page a x holds = loaded-off-page a (it.image a x holds).0
+
+  -- The page isn't the system's.
+  system-off-page : (page : ℕ) → q.system page ≡ true → on_page page ≡ false
+  system-off-page page system = isn't-so _ λ on.
+      let same : page ≡ top / page_bytes = (eqb-eq-true_iff _ _).0 on in
+      let there : on_page (top / page_bytes) ≡ true = (eqb-eq-true_iff _ _).1 refl in
+      false≢true (sym (page-is-free top there).1 ∙ ap q.system (sym same) ∙ system)
+
+  -- It is still there, but without rights.
+  still-bare : (page : ℕ) → without_rights q.pages (top / page_bytes) page ≡ none → q.pages page ≡ none
+  still-bare page bare = cond-split (on_page page)
+      (λ on. absurd (none-ne-some _ (sym bare
+        ∙ ap (λ gone. cond gone (some (record { read = false; write = false; execute = false })) (q.pages page)) on)))
+      (λ off.
+        sym (ap (λ gone. cond gone (some (record { read = false; write = false; execute = false })) (q.pages page)) off) ∙ bare)
+
+  keeps-read : (a : ℕ) → on_page (a / page_bytes) ≡ false
+      → can_read (without_rights q.pages (top / page_bytes)) a ≡ can_read q.pages a
+  keeps-read a off = rw off refl
+
+  keeps-write : (a : ℕ) → on_page (a / page_bytes) ≡ false
+      → can_write (without_rights q.pages (top / page_bytes)) a ≡ can_write q.pages a
+  keeps-write a off = rw off refl
+
+  keeps-execute : (a : ℕ) → on_page (a / page_bytes) ≡ false
+      → can_execute (without_rights q.pages (top / page_bytes)) a ≡ can_execute q.pages a
+  keeps-execute a off = rw off refl
+
+  -- ## Both after it
+
+  abbrev next : State {abi = abi}
+  next = granted host probe q.memory.ram m
+
+  abbrev left : Process
+  left = protected q start.sp
+
+  works-there : (who : ThreadId) (s : Registers) → registers_in (m.tasks who) ≡ some s → CanWork left who s
+  works-there who s is =
+      let can = it.can_work who s is in
+      record {
+        has_rights = λ a below.
+            let (writes, reads, off_system) = can.has_rights a below in
+            let inside : room_of m q who a ≡ true =
+                  subst⁻¹ (λ s. room_at s q.frame_room (q.threads who).errno_at (q.threads who).own_pages a ≡ true) is
+                    (or-first (is_below q.frame_room s a) below) in
+            let off = room-off-page who a inside in
+            (keeps-write a off ∙ writes, keeps-read a off ∙ reads, off_system);
+        is_deep = can.is_deep;
+        is_aligned = can.is_aligned;
+        is_low = can.is_low;
+        errno_word = can.errno_word;
+        on_its_own = can.on_its_own;
+        own_stay = λ page mine. let (stays, bare) = can.own_stay page mine in (stays, λ gone. bare (still-bare page gone));
+      }
+
+  pub granted-agrees : Agrees host next bound left
+  granted-agrees = record {
+    count = it.count;
+    unused = it.unused;
+    faces = λ who. other-face {now = m} {next = next} {p = q} {q = left} who refl refl refl (it.faces who);
+    stores = it.stores;
+    are_bytes = it.are_bytes;
+    rooms = record {
+      unknown = λ who a inside. isn't-so _ λ known. elim (one-of (host.is_loaded a) (is_stack a) known) [
+        | inl loaded ↦ false≢true (sym (it.rooms.unknown who a inside) ∙ or-first (host.is_loaded a) loaded)
+        | inr stack ↦ false≢true (sym ((stack-is-free a stack).5 who) ∙ inside)
+      ];
+      apart = it.rooms.apart;
+    };
+    can_work = works-there;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = it.ledger.asked;
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    bytes = λ a known. elim (one-of (host.is_loaded a) (is_stack a) known) [
+      | inl loaded ↦
+          ap (λ test. cond test (q.memory.ram a) (m.memory.ram a)) (loaded-off-stack a loaded)
+          ∙ it.bytes a (or-first (host.is_loaded a) loaded)
+      | inr stack ↦ ap (λ test. cond test (q.memory.ram a) (m.memory.ram a)) stack
+    ];
+    ram_is_bytes = it.ram_is_bytes;
+    readable = λ a known. elim (one-of (host.is_loaded a) (is_stack a) known) [
+      | inl loaded ↦ keeps-read a (loaded-off-page a loaded) ∙ it.readable a (or-first (host.is_loaded a) loaded)
+      | inr stack ↦ keeps-read a (stack-off-page a stack) ∙ (stack-is-free a stack).2
+    ];
+    writable = λ a known. elim (one-of (host.is_loaded_writable a) (is_stack a) known) [
+      | inl loaded ↦
+          keeps-write a (loaded-off-page a (it.writable_loaded a loaded))
+          ∙ it.writable a (or-first (host.is_loaded_writable a) loaded)
+      | inr stack ↦ keeps-write a (stack-off-page a stack) ∙ (stack-is-free a stack).1
+    ];
+    writable_loaded = it.writable_loaded;
+    low = λ a known. elim (one-of (host.is_loaded a) (is_stack a) known) [
+      | inl loaded ↦ it.low a (or-first (host.is_loaded a) loaded)
+      | inr stack ↦ (stack-is-free a stack).4
+    ];
+    apart = λ a known. elim (one-of (host.is_loaded a) (is_stack a) known) [
+      | inl loaded ↦ it.apart a (or-first (host.is_loaded a) loaded)
+      | inr stack ↦ (stack-is-free a stack).3
+    ];
+    loaded_unmapped = loaded-off-stack;
+    none_leaving = it.none_leaving;
+    can_unmap = λ _ mapped off_stack. absurd (false≢true (sym off_stack ∙ mapped));
+    system_bare = λ page system.
+        ap (λ gone. cond gone (some (record { read = false; write = false; execute = false })) (q.pages page))
+          (system-off-page page system)
+        ∙ it.system_bare page system;
+    unmaps_mapped = λ page bare. it.unmaps_mapped page (still-bare page bare);
+    image = λ a x holds.
+        let (loaded, unwritable, no_writes, sees) = it.image a x holds in
+        (loaded,
+         isn't-so _ (λ known. elim (one-of (host.is_loaded_writable a) (is_stack a) known) [
+           | inl writable ↦ false≢true (sym unwritable ∙ or-first (host.is_loaded_writable a) writable)
+           | inr stack ↦ false≢true (sym (loaded-off-stack a loaded) ∙ stack)
+         ]),
+         keeps-write a (loaded-off-page a loaded) ∙ no_writes, sees);
+    image_stays = it.image_stays;
+    code = λ a inside.
+        let (runs, off_system, unbound, small, loaded) = it.code a inside in
+        (keeps-execute a (loaded-off-page a loaded) ∙ runs, off_system, unbound, small, loaded);
+    unclaimed = λ _ never. absurd (false≢true (sym never));
+    stack_apart = λ _ never. absurd (false≢true (sym never));
+    frames_fit = it.frames_fit;
+    binds = it.binds;
+    takes_traps = it.takes_traps;
+    ignores_pipes = it.ignores_pipes;
+    calls = it.calls;
+    limit = it.limit;
+  }
+
+-- ## The step
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process} (it : Agrees host m bound q) {start : Registers} {probe : ℕ}
+    (at : m.tasks 0 ≡ in_kernel start (claims_stack probe) entered) (serving : doing_of q 0 ≡ Doing.serving Own.protect)
+    (framed : (a : ℕ) → in_range (frame_of q 0) a ≡ true → room_of m q 0 a ≡ true)
+    (quiet : (q.threads 0).kernel_read ≡ []) (is_first : m.has_stack ≡ false) (in_room : host.stack_room.start ≤ probe)
+    (nobody : IsAlone q 0) where
+  abbrev has_stack : Task (processor_of arm64_program abi)
+  has_stack = in_kernel start (claims_stack probe) (answered is_granted)
+
+  abbrev answers : State {abi = abi}
+  answers = with_its m 0 has_stack
+
+  its-face : Faces answers q 0
+  its-face =
+      let own : answers.tasks 0 ≡ has_stack = assigned-own m.tasks 0 has_stack in
+      let shown : Process = showing q (entry q 0 (registers_of q 0) (Doing.serving Own.protect) (q.threads 0).kernel_read) in
+      let no_reads : lent_to_read shown 0 ≡ [] = ap (λ parts. parts ++ []) quiet in
+      let same : registers_in (answers.tasks 0) ≡ registers_in (m.tasks 0) = ap registers_in own ∙ sym (ap registers_in at) in
+      other-face {now = answers} {next = answers} {p = shown} {q = q} 0 refl refl
+        (ap (λ doing. record (q.threads 0) { doing = doing }) serving)
+        (call-face {now = answers} {p = q} 0 (ap is_in_call own) (λ a. ap (machine_sleeps_at a) own) (record {
+          works = refl;
+          fills = λ a is. or-second (is_being_filled (answers.tasks 0) a)
+              (subst⁻¹ (λ s. room_at s q.frame_room (q.threads 0).errno_at (q.threads 0).own_pages a ≡ true) same
+                (framed a (elim (one-of (in_range (frame_of q 0) a) false is) [
+                  | inl inside ↦ inside
+                  | inr never ↦ absurd (false≢true never)
+                ])));
+          uses = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+        }))
+
+  -- **Both have taken it.** No other thread is there to notice.
+  pub grants-there : (there : Carries host (Agreeing host bound) 0 m q (protected q start.sp))
+      × (there.next.tasks 0 ≡ in_kernel start (claims_stack probe) (answered is_granted))
+  grants-there =
+      let own : answers.tasks 0 ≡ has_stack = assigned-own m.tasks 0 has_stack in
+      let (halfway, _) = task-agrees it 0 has_stack (ap registers_in at) refl refl its-face (inl (λ _. refl)) in
+      let gone : (who : ThreadId) → (who ≡ 0 → ⊥) → m.tasks who ≡ absent = λ who differs.
+            (it.faces who).is_absent.0 (nobody who differs) in
+      let free : (a : ℕ) → in_range (stack_above host probe) a ≡ true → host.is_loaded a ≡ false = λ a inside.
+            (stack-is-free it (ap registers_in at) is_first in_room a inside).0 in
+      (record {
+         next = granted host probe q.memory.ram answers;
+         labels = [ other_step ];
+         steps =
+             ProcessSteps.then_steps 0 it.goes_on.0
+               (ProcessStep.by_kernel at (KernelStep.grants_stack q.memory.ram λ a inside. (free a inside, it.ram_is_bytes a)))
+               ProcessSteps.stays;
+         shared = granted-agrees halfway (ap registers_in own) is_first in_room;
+         kept = λ who differs.
+             IsKept.same refl (assigned-other m.tasks 0 has_stack who differs)
+               (λ a pinned. absurd (false≢true (ap (λ task. is_pinned task a) (sym (gone who differs)) ∙ pinned)))
+               (λ empty. empty) (λ is. is) (λ _. refl)
+               (record {
+                 room = λ a inside. absurd (false≢true
+                     (ap
+                       (λ task. room_at (registers_in task) q.frame_room (q.threads who).errno_at (q.threads who).own_pages a)
+                       (sym (gone who differs)) ∙ inside));
+                 functions = (refl, refl);
+                 children = λ _ mine. (mine, refl);
+               });
+       },
+       own)

@@ -565,7 +565,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               let off = not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free reads in
               (unloaded, same-writes a off ∙ writes, same-reads a off ∙ reads, same-system (a / page_bytes) off ∙ ours);
         };
-    stack_apart = λ s before here who later a above under. isn't-so _ λ inside.
+    stack_apart = λ s before here who a later above under. isn't-so _ λ inside.
         let was = registers-before 0 first-old here in
         elim (same-or-not who new) [
           | inl same ↦
@@ -574,7 +574,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 (sym (not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free reads)
                   ∙ in-new-room who same a inside)
           | inr old ↦
-              false≢true (sym (it.stack_apart s before was who later a above under) ∙ in-old-room who old a inside)
+              false≢true (sym (it.stack_apart s before was who a later above under) ∙ in-old-room who old a inside)
         ];
     frames_fit = it.frames_fit;
     binds = it.binds;

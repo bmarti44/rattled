@@ -44,3 +44,5 @@ pub mod Returned
 pub mod Starts
 pub mod Whole
 pub mod Joined
+pub mod Fewer
+pub mod Granting

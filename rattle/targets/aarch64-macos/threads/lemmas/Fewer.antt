@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread's way that needs fewer bytes to stay is also one where more of them do** (`fewer-path`). Behind the claim of the
+-- stack the runtime's words may no longer load from the protected page, and what the join knows of a thread doesn't change
+-- there.
+
+from MacosThreads.Process use Process, view
+from Prim.Native.Nat use ℕ
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsInWords, IsLeftAlone, Path, Stays
+from RattleFunction.Processor use Image, plain
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, true
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+mod _ {image : Image} {less more writable : ℕ → Bool} {id : ThreadId}
+    (keeps : (a : ℕ) → less a ≡ true → more a ≡ true) where
+  fewer-stays : {q now : Process} → Stays more id q now → Stays less id q now
+  fewer-stays stays = record {
+    thread = stays.thread;
+    shows = λ a shown. stays.shows a (elim shown [ inl may ↦ inl (keeps a may) | inr errno ↦ inr errno ]);
+    landed = stays.landed;
+    bound = stays.bound;
+    frame_room = stays.frame_room;
+  }
+
+  fewer-agrees : {q : Process} → Agrees image (plain more writable) (view q id) → Agrees image (plain less writable) (view q id)
+  fewer-agrees agrees = record {
+    is_running = agrees.is_running;
+    holds_bytes = agrees.holds_bytes;
+    code = agrees.code;
+    fetch = agrees.fetch;
+    reads = λ a may. agrees.reads a (keeps a may);
+    writes = agrees.writes;
+    fixed = agrees.fixed;
+    errno_apart = agrees.errno_apart;
+    errno_low = agrees.errno_low;
+  }
+
+  fewer-words : {q : Process} → IsInWords image more writable q id → IsInWords image less writable q id
+  fewer-words words = record {
+    errno_alone = words.errno_alone;
+    reads_alone = λ a may. words.reads_alone a (keeps a may);
+    writes_alone = words.writes_alone;
+    has_frame = λ saved. words.has_frame λ k early. let (may, none_there) = saved k early in (keeps _ may, none_there);
+  }
+
+  pub fewer-alone : {q : Process} → IsLeftAlone image more writable q id → IsLeftAlone image less writable q id
+  fewer-alone {q} alone = record {
+    agrees = fewer-agrees {q = q} alone.agrees;
+    stays = alone.stays;
+    errno_stays = alone.errno_stays;
+    reads_low = λ a may. alone.reads_low a (keeps a may);
+    in_words = λ idle. fewer-words (alone.in_words idle);
+  }
+
+  pub fewer-path : {Then : Process → Type 0} {q : Process} → Path image less writable id Then q
+      → Path image more writable id Then q
+  fewer-path (Path.arrives then) = Path.arrives then
+  fewer-path (Path.goes can went later) =
+      Path.goes
+        (λ now stays alone. can now (fewer-stays stays) (fewer-alone alone))
+        (λ now stays alone. went now (fewer-stays stays) (fewer-alone alone))
+        (λ now stays alone after step. fewer-path (later now (fewer-stays stays) (fewer-alone alone) after step))
