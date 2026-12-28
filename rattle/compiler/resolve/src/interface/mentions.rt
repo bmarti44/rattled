@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl for `str` or `[T]` changes with its trait.
 
 //! Which items of an interface mention an id. Only an update asks, and all dependents share the answer.
 
@@ -68,5 +69,7 @@ pub(crate) fn push_needs(item: &Item, ids: &mut Vec<ItemId>) {
         && it.implements().is_none()
     {
         ids.retain(|id| !it.members().contains(id));
+        // An impl for `str` or `[T]` meets no bound, so its table doesn't have its trait.
+        ids.extend(it.unsized_trait());
     }
 }
