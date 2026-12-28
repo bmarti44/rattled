@@ -87,7 +87,7 @@ busy-reads p id {doing} busy is =
     so IsBusy.loads = refl
 
 -- No function has anything of its earlier calls left to read. That's so since its service on the machine is over.
-abbrev IsQuiet : List Range → Type 0
+abbrev pub IsQuiet : List Range → Type 0
 IsQuiet reads = (address : ℕ) → is_among (reads ++ []) address ≡ false
 
 quiet-after : (clears : Bool) (reads : List Range) → IsQuiet reads → IsQuiet (cond clears [] reads)
@@ -104,7 +104,7 @@ mod _ {abi : Abi arm64_program} where
   user-sp IsUser.at_rest is = ap (λ (s : Registers). s.sp) (sym (some-injective _ _ is))
   user-sp IsUser.at_work is = ap (λ (s : Registers). s.sp) (sym (some-injective _ _ is))
 
-  user-face : {now : State {abi = abi}} {p : Process} {id : ThreadId}
+  pub user-face : {now : State {abi = abi}} {p : Process} {id : ThreadId}
       → IsUser (now.tasks id)
       → IsBusy (doing_of p id)
       → IsQuiet (p.threads id).kernel_read

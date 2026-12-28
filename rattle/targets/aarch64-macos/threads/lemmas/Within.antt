@@ -20,10 +20,11 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsInWords, IsLeftAlone
-from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, known-writable, low-use, room-unknown, view-agrees
-from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_at, room_of, room_size
+from Rattle.macos_threads.specs.Lemmas.Viewing use
+    below-in-room, errno-in-room, is_saved, known-writable, low-use, room-unknown, saved-below, view-agrees
+from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_of, room_size
 from RattleFunction.Processor use plain
-from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Bytes use in_range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Machine use Host
@@ -59,10 +60,6 @@ same-or-not : (who id : ThreadId) → (who ≡ id) ⊎ (who ≡ id → ⊥)
 same-or-not who id = cond-split (eqb who id)
     (λ is. inl ((eqb-eq-true_iff who id).0 is))
     (λ isn't. inr ((eqb-eq-false_iff who id).0 isn't))
-
--- The bytes that a block saves the thread's registers in.
-abbrev pub is_saved : Registers → ℕ → Bool
-is_saved before = in_range (range (before.sp % 2 ^ 64 - 128) 128)
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p)
@@ -142,12 +139,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     in-room : (a : ℕ) → may_store a ≡ true → room_of now p id a ≡ true
     in-room = below-in-room it id there
 
-    saved-below : (a : ℕ) → is_saved before a ≡ true → may_store a ≡ true
-    saved-below a saved =
-        let (above, under) = is-inside (before.sp % 2 ^ 64 - 128) 128 a saved in
-        let deep = (it.can_work id before there).is_deep.0 in
-        below a (omega only above) (omega only (under, deep))
-
     listed-known : (a : ℕ) → listed a ≡ true → is_known host now a ≡ true
     listed-known a is = ((sound id).pins a (pinned a is)).is_mapped
 
@@ -173,7 +164,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     may-use : (a : ℕ) → may_load a ≡ true → (is_known host now a ≡ true) ⊎ (may_store a ≡ true)
     may-use a may = elim (kind a may) [
       | Kind.of_image image ↦ inl (image-known a image)
-      | Kind.of_save saved ↦ inr (saved-below a saved)
+      | Kind.of_save saved ↦ inr (saved-below it id there a saved)
       | Kind.of_list last ↦ inl (listed-known a last)
     ]
 
@@ -214,10 +205,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     in-words : lent_to_fill p id ≡ [] → IsInWords host.image may_load may_store p id
     in-words idle = record {
-      errno_alone = λ a is. room-unfilled id a idle (errno-inside a is);
+      errno_alone = λ a is. room-unfilled id a idle (errno-in-room it id there a is);
       reads_alone = λ a may. elim (kind a may) [
         | Kind.of_image image ↦ image-unfilled a image
-        | Kind.of_save saved ↦ room-unfilled id a idle (in-room a (saved-below a saved))
+        | Kind.of_save saved ↦ room-unfilled id a idle (in-room a (saved-below it id there a saved))
         | Kind.of_list last ↦ pinned-unfilled id a idle (pinned a last)
       ];
       writes_alone = λ a may. (room-unfilled id a idle (in-room a may), room-unread id a (in-room a may));
@@ -244,11 +235,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
              none_waits = λ other a differs is. room-landed id other a differs (in-room a (only-frame a is));
            }, framed);
     }
-      where
-        errno-inside : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true
-        errno-inside a is =
-            subst (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true)
-              (sym there) (or-first _ (or-second (may_store a) is))
 
     pub left-alone : IsLeftAlone host.image may_load may_store p id
     left-alone = record {

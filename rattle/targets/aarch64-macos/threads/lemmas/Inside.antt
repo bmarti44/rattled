@@ -13,7 +13,7 @@ from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Alongside use AllIn
 from Arm64Threads.Proofs.Buffers use AreBytes, assigned-own
 from Arm64Threads.Proofs.Holding use each-is-byte
-from Arm64Threads.Proofs.Memories use Effect, Everyone, Others, adds-inside, leaves-both, seen-bytes
+from Arm64Threads.Proofs.Memories use Effect, Others, adds-inside, seen-bytes
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
     Doing, Process, Thread, doing_of, frame_of, lent_to_fill, lent_to_read, registers_of, sleeps_at
@@ -26,10 +26,11 @@ from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
 from Rattle.macos_thread_calls.specs.ThreadCalls use HasFrameIn, Went
 from Rattle.macos_threads.specs.Beside use IsKept
-from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, leaves-memory, only_own, other-face, others-kept, still-agrees
 from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Lemmas.Viewing use errno-in-room
 from Rattle.macos_threads.specs.Relation use
-    Agrees, Faces, State, is_below, is_calling, is_in_call, registers_in, room_at, room_of
+    Agrees, Faces, State, is_calling, is_in_call, registers_in, room_of
 from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all, is_some
@@ -62,7 +63,7 @@ cond-some : (b : Bool) {byte : ℕ} → is_some (cond b (some byte) none) ≡ tr
 cond-some true _ = refl
 cond-some false never = absurd (false≢true never)
 
-among-first : (one other : List Range) (a : ℕ) → is_among one a ≡ true → is_among (one ++ other) a ≡ true
+pub among-first : (one other : List Range) (a : ℕ) → is_among one a ≡ true → is_among (one ++ other) a ≡ true
 among-first [] _ _ never = absurd (false≢true never)
 among-first (part ∷ rest) other a is = elim (one-of (in_range part a) (is_among rest a) is) [
   | inl here ↦ or-first (in_range part a) here
@@ -137,37 +138,29 @@ mod _ {abi : Abi arm64_program} where
   call-there (in_kernel _ _ _) _ = refl
   call-there absent never = absurd (false≢true never)
 
--- ## What the step leaves
+-- ## What a thread shows there
 
-mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
-    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
-    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false)
-    (writable : ℕ → Bool) (in_room : (a : ℕ) → writable a ≡ true → room_of now p id a ≡ true) where
-  -- ### In the process
+-- All threads the same, so only one entry is left in it.
+abbrev pub showing : Process → Thread → Process
+showing p thread = record p { threads = λ _. thread }
 
-  abbrev entry : Registers → Doing → (reads : List Range) → Thread
-  entry registers doing reads = record (p.threads id) { registers = registers; doing = doing; kernel_read = reads }
+abbrev pub entry : Process → ThreadId → Registers → Doing → (reads : List Range) → Thread
+entry p id registers doing reads = record (p.threads id) { registers = registers; doing = doing; kernel_read = reads }
 
-  -- All threads the same, so only one entry is left in it.
-  abbrev showing : Thread → Process
-  showing thread = record p { threads = λ _. thread }
+abbrev pub IsPinned : {abi : Abi arm64_program} → State {abi = abi} → ThreadId → List Range → Type 0
+IsPinned now id reads = (a : ℕ) → is_among reads a ≡ true → is_pinned (now.tasks id) a ≡ true
 
-  abbrev Left : Process → Type 0
-  Left q = Agrees host now bound q × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p now q)
+abbrev pub IsFramed : {abi : Abi arm64_program} → State {abi = abi} → Process → ThreadId → Registers → Type 0
+IsFramed now p id registers =
+    (a : ℕ) → in_range (range (registers.sp % 2 ^ 64 - p.frame_room) p.frame_room) a ≡ true → room_of now p id a ≡ true
 
-  abbrev Adds : Buffered → Type 0
-  Adds fresh = Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) now.memory fresh
-
-  abbrev IsPinned : List Range → Type 0
-  IsPinned reads = (a : ℕ) → is_among reads a ≡ true → is_pinned (now.tasks id) a ≡ true
-
-  abbrev IsFramed : Registers → Type 0
-  IsFramed registers = (a : ℕ) → in_range (range (registers.sp % 2 ^ 64 - p.frame_room) p.frame_room) a ≡ true
-      → room_of now p id a ≡ true
-
-  face : {registers : Registers} {doing : Doing} {reads : List Range} → IsWorking (IsFramed registers) doing → IsPinned reads
-      → Faces now (showing (entry registers doing reads)) id
-  face {registers} {doing} {reads} working pinned = record {
+mod _ {abi : Abi arm64_program} {now : State {abi = abi}} {p : Process} (id : ThreadId)
+    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false) where
+  call-face : {registers : Registers} {doing : Doing} {reads : List Range}
+      → IsWorking (IsFramed now p id registers) doing
+      → IsPinned now id reads
+      → Faces now (showing p (entry p id registers doing reads)) id
+  call-face {registers} {doing} {reads} working pinned = record {
     is_absent =
         (λ gone. absurd (working-there working gone),
           λ gone. absurd (false≢true (sym (call-there (now.tasks id) in_call) ∙ ap is_out gone)));
@@ -178,27 +171,47 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     rests = λ a asleep. absurd (false≢true (sym (working-awake a working) ∙ asleep));
   }
     where
-      fills : {doing : Doing} → IsWorking (IsFramed registers) doing
-          → (a : ℕ) → is_among (lent_to_fill (showing (entry registers doing reads)) id) a ≡ true
+      fills : {doing : Doing} → IsWorking (IsFramed now p id registers) doing
+          → (a : ℕ) → is_among (lent_to_fill (showing p (entry p id registers doing reads)) id) a ≡ true
           → is_being_filled (now.tasks id) a || room_of now p id a ≡ true
       fills IsWorking.runs _ never = absurd (false≢true never)
       fills IsWorking.loads _ never = absurd (false≢true never)
       fills (IsWorking.serves framed) a is = or-second (is_being_filled (now.tasks id) a) (framed a (only-one _ a is))
 
-      by_kind : {doing : Doing} → IsWorking (IsFramed registers) doing
-          → (a : ℕ) → is_among (lent_to_read (showing (entry registers doing reads)) id) a ≡ true
+      by_kind : {doing : Doing} → IsWorking (IsFramed now p id registers) doing
+          → (a : ℕ) → is_among (lent_to_read (showing p (entry p id registers doing reads)) id) a ≡ true
           → is_pinned (now.tasks id) a ≡ true
       by_kind IsWorking.runs a is = pinned a (nothing-more reads a is)
       by_kind IsWorking.loads a is = pinned a (nothing-more reads a is)
       by_kind (IsWorking.serves _) a is = pinned a (nothing-more reads a is)
 
+  pub running-face : doing_of p id ≡ Doing.running → IsPinned now id (p.threads id).kernel_read → Faces now p id
+  running-face running pinned =
+      other-face {now = now} {next = now} {p = showing p (entry p id (registers_of p id) Doing.running (p.threads id).kernel_read)}
+        {q = p} id refl refl (ap (λ doing. record (p.threads id) { doing = doing }) running)
+        (call-face IsWorking.runs pinned)
+
+-- ## What the step leaves
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false)
+    (writable : ℕ → Bool) (in_room : (a : ℕ) → writable a ≡ true → room_of now p id a ≡ true) where
+  -- ### In the process
+
+  abbrev Left : Process → Type 0
+  Left q = Agrees host now bound q × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p now q)
+
+  abbrev Adds : Buffered → Type 0
+  Adds fresh = Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) now.memory fresh
+
   leaves : {registers : Registers} {doing : Doing} {reads : List Range} {fresh : Buffered}
-      → IsWorking (IsFramed registers) doing
-      → IsPinned reads
+      → IsWorking (IsFramed now p id registers) doing
+      → IsPinned now id reads
       → Adds fresh
-      → Left (record p { threads = assigned p.threads id (entry registers doing reads); memory = fresh })
+      → Left (record p { threads = assigned p.threads id (entry p id registers doing reads); memory = fresh })
   leaves {registers} {doing} {reads} {fresh} working pinned effect =
-      let own = entry registers doing reads in
+      let own = entry p id registers doing reads in
       let (before, was) = call-registers (now.tasks id) in_call in
       let to : Change {abi = abi} = only_own now p now.tasks own in
       let fits : Fits it id to now.memory fresh = record {
@@ -212,9 +225,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         own_pages = refl;
         detacher = refl;
         handle = refl;
-        face = other-face {now = now} {next = now} {p = showing own}
+        face = other-face {now = now} {next = now} {p = showing p own}
             {q = record p { threads = assigned p.threads id own; memory = fresh }} id refl refl (assigned-own p.threads id own)
-            (face working pinned);
+            (call-face id in_call awake working pinned);
         calls = λ calls. absurd (false≢true (sym (working-calls working) ∙ calls));
         hides = inl (λ hides. hides);
         traces = it.trace;
@@ -233,16 +246,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   small = seen-bytes (memories it) id
 
   adds-nothing : Adds p.memory
-  adds-nothing =
-      let all : Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id Everyone now.memory p.memory =
-        leaves-both (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id in
-      record {
-        memories = all.memories;
-        image_stays = all.image_stays;
-        pins_stay = λ who a _. all.pins_stay who a tt;
-        rooms_stay = λ who a _. all.rooms_stay who a tt;
-        empties = λ who _. all.empties who tt;
-      }
+  adds-nothing = leaves-memory it id
 
   adds : (new : List Store) → AllIn {Hides = is_in_call (now.tasks id) ≡ true} {room = room_of now p id} new → AreBytes new
       → Adds (with_stores p.memory id new)
@@ -299,30 +303,24 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- ### Each step
 
   -- What was pinned for its calls still is.
-  before-pins : IsPinned (p.threads id).kernel_read
+  before-pins : IsPinned now id (p.threads id).kernel_read
   before-pins a is = (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)
 
-  behind-pins : (i : Instr) → IsPinned (cond (is_barrier i) [] (p.threads id).kernel_read)
+  behind-pins : (i : Instr) → IsPinned now id (cond (is_barrier i) [] (p.threads id).kernel_read)
   behind-pins i a is = before-pins a (less-read (is_barrier i) (p.threads id).kernel_read a is)
-
-  errno-inside : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true
-  errno-inside a is =
-      let (before, was) = call-registers (now.tasks id) in_call in
-      subst⁻¹ (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true) was
-        (or-first _ (or-second (is_below p.frame_room before a) is))
 
   -- What `__error` fills.
   filled-inside : HasFrameIn writable p id → doing_of p id ≡ Doing.serving Own.error_address
       → (a : ℕ) → is_among (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) a ≡ true → room_of now p id a ≡ true
   filled-inside framed serving a is =
       elim (one-of (in_range (range (p.threads id).errno_at 4) a) (is_among (lent_to_fill p id) a) is) [
-        | inl errno ↦ errno-inside a errno
+        | inl errno ↦ errno-in-room it id (call-registers (now.tasks id) in_call).1 a errno
         | inr frame ↦ in_room a (framed a (only-one (frame_of p id) a (sym (ap (λ parts. is_among parts a) one_part) ∙ frame)))
       ]
     where
       one_part : lent_to_fill p id ≡ [ frame_of p id ]
       one_part = subst⁻¹
-          (λ doing. lent_to_fill (showing (record (p.threads id) { doing = doing })) id ≡ [ frame_of p id ]) serving refl
+          (λ doing. lent_to_fill (showing p (record (p.threads id) { doing = doing })) id ≡ [ frame_of p id ]) serving refl
 
   does-leaves : {q : Process} (i : Instr) → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
       → ((a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true)

@@ -8,7 +8,7 @@
 from Arm64.State use Registers
 from Arm64Threads.Proofs.Alongside use Alongside, widened
 from Arm64Threads.Proofs.Buffers use assigned-all, assigned-other, assigned-own
-from Arm64Threads.Proofs.Memories use Effect, Others
+from Arm64Threads.Proofs.Memories use Effect, Everyone, Others, leaves-both
 from MacosProcess.Process use Callee, page_bytes
 from MacosThreads.Process use Doing, Process, Thread, doing_of
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -68,6 +68,21 @@ other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room sa
       fills = after.fills;
       reads = after.reads;
       rests = after.rests;
+    }
+
+-- A step that leaves both memories as they were.
+pub leaves-memory : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
+    {bound : (address : ℕ) → Option Callee} {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    → Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) now.memory p.memory
+leaves-memory {now = now} {p = p} it id =
+    let all : Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id Everyone now.memory p.memory =
+      leaves-both (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id in
+    record {
+      memories = all.memories;
+      image_stays = all.image_stays;
+      pins_stay = λ who a _. all.pins_stay who a tt;
+      rooms_stay = λ who a _. all.rooms_stay who a tt;
+      empties = λ who _. all.empties who tt;
     }
 
 -- ## What changes

@@ -7,7 +7,7 @@
 from Arm64.Execute use wrap
 from Arm64.State use Registers
 from Arm64Threads.Proofs.Memories use seen-bytes
-from Arm64Threads.Proofs.Stores use is-inside
+from Arm64Threads.Proofs.Stores use inside, is-inside
 from MacosProcess.Process use Callee, can_execute, can_read, can_write, page_bytes
 from MacosThreads.Process use Process, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -19,6 +19,7 @@ from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
 from Rattle.macos_threads.specs.Lemmas.Landing use memories
 from Rattle.macos_threads.specs.Relation use Agrees, CanWork, State, is_below, registers_in, room_at, room_of, room_size
 from RattleFunction.Processor use Rights
+from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Machine use Host
 from std.Bool use Bool, false, false≢true, true, ◌||◌
@@ -37,6 +38,10 @@ or-second false is = is
 nothing-there : (it : Option ℕ) → ((x : ℕ) → it ≡ some x → ⊥) → it ≡ none
 nothing-there none _ = refl
 nothing-there (some x) never = absurd (never x refl)
+
+-- The bytes that a block saves the thread's registers in.
+abbrev pub is_saved : Registers → ℕ → Bool
+is_saved before = in_range (range (before.sp % 2 ^ 64 - 128) 128)
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) where
@@ -62,6 +67,18 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     below-in-room a below =
         subst (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true) (sym there)
           (or-first _ (or-first (is_below p.frame_room s a) below))
+
+    pub errno-in-room : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true
+    errno-in-room a is =
+        subst (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true) (sym there)
+          (or-first _ (or-second (is_below p.frame_room s a) is))
+
+    pub saved-below : (a : ℕ) → is_saved s a ≡ true → is_below p.frame_room s a ≡ true
+    saved-below a saved =
+        let (above, under) = is-inside (s.sp % 2 ^ 64 - 128) 128 a saved in
+        let deep = can-work.is_deep.0 in
+        inside (s.sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room) a (omega only above)
+          (omega only (under, deep))
 
     below-low : (a : ℕ) → is_below p.frame_room s a ≡ true → a < 2 ^ 47
     below-low a below =
