@@ -216,7 +216,7 @@ bare-ends {image} {at} {readable = readable} {writable = writable} {slot = slot}
     let low = stands.is_low in
     let start : ℕ = p.registers.pc + 108 + call_size + 4 * length {A = ℕ} [] + answer_size (some Any) in
     let ends : stands.to ≡ start + restore_size = omega only laid.ends in
-    goes-behind ordered
+    goes-behind {Along = λ _. Unit} ordered
       (record {
         agrees = returned.agrees;
         along = λ _ _. tt;

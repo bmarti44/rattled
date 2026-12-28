@@ -22,7 +22,7 @@ from Rattle.macos_thread_calls.specs.ThreadCalls use Path
 from Rattle.runtime.specs.Kernel use leave_record
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleMemory.Memory use ThreadId
-from std.Bool use Bool, true
+from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 

@@ -226,7 +226,7 @@ all-kept _ _ _ _ _ _ ten (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)
 all-kept _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ never =
     absurd (false≢true never)
 all-kept _ _ plain_ones _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) small _ =
-    plain_ones (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) small (late n small)
+    plain_ones (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) small (late n (omega small))
   where
     late : (n : ℕ) → 12 + n < 16 → is_plain (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))) ≡ true
     late zero _ = refl
