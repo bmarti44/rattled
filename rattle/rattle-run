@@ -10,8 +10,9 @@
 # file or the folder gives the crate its name.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
-# doesn't run. With -O3 it is optimized, which takes longer. Like every build, this is a development build: only verdict.sh
-# gives a verdict that counts.
+# doesn't run. An old FILE is deleted before the build starts, whose own files lie beside it meanwhile, in .rattle-run.*,
+# and stay there if it is killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
+# build: only verdict.sh gives a verdict that counts.
 #
 # --only can stand there several times. A PREFIX has - for ::, as in lists-find. It also proves the functions that those
 # call. With --explain, nothing is proved, and it prints each clause of those functions as AnTT holds it.
@@ -81,7 +82,7 @@ name=${name//-/_}
 
 read -ra library < "$build/release/crates"
 of_library=$build/release/library
-# An old program can't pass for a new one after an error, nor can half of one: the last step renames it in its own folder.
+# An old program can't pass for a new one after a build that fails, nor can half of one: the last step renames it in its own folder.
 if [ -n "$output" ]; then
   rm -f -- "${output:?}"
   work=$(mktemp -d -- "$(dirname -- "$output")/.rattle-run.XXXXXX")
