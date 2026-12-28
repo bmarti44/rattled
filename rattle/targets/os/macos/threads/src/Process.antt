@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- A process with threads, on arm64 macOS. **This file is trusted.** It is a draft: nothing is proved about it yet.
+-- A process with threads, on arm64 macOS. **This file is trusted.** No program's proof uses it yet.
 --
 -- `os/macos/process` says what a process with one thread does. This says it of several, and uses that file for all that one
 -- thread does by itself. For this, `view` is the process as one thread sees it: its own registers and `errno`, the pages that
