@@ -1,4 +1,4 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
+# TRIAL. Do the steps of a run take less time with an O3 build of the compiler than with a dev build? It gives no verdict.
 
 name: Diff
 
@@ -6,10 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
+        description: Bazel targets, tested with both builds in turn
+        default: ""
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +18,35 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  steps:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - run: tools/ci/make-room 32
 
-      - name: Get their compilers
+      - name: Get the compiler as a run of all tests makes it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: time tools/ci/get-compiler . complete
 
-      - name: Compare
+      - name: Test with both
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          TARGETS: ${{ inputs.target }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          python3 trial/steps.py "${targets[@]}"
 
-      - name: Keep the difference
+      - name: Keep the profiles
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: steps
+          path: |
+            round-*.gz
+            round-*.json
+          retention-days: 7
