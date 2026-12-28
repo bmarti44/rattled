@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Has Bazel build and run its tests on ARM64, where build/rattle is the whole compiler for ARM64.
+"""Has Bazel build and run its tests on ARM64, with build/whole, the whole compiler for ARM64.
 
 run.py GROUP PART/PARTS    writes results-GROUP-PART.json
 
@@ -16,7 +16,9 @@ All but a few programs are built as if none asked for a verdict, which saves day
 refuse those that start a thread too. It changes the rules in this checkout for that.
 
 ARM64 may order the accesses of threads otherwise each time. So a test that starts one runs 200 times. The slowest run
-less often, as FEWER says.
+less often, as FEWER says. They run as often again as build/whole.ordered builds them, whose programs load in order.
+barriers.py then looks for each barrier in those programs. They have no verdict either, so no program with threads is run
+here in the build that the theorem is for.
 
 What can't pass is in missing.txt, with the reason, and an error if it passes now. Where the reason begins with `error: `,
 some test of this part that can't pass has to say that. Any failure will do for the others. Whatever else fails is an error.
@@ -46,10 +48,12 @@ AS_PROVED = (
     "//tests/programs/head:head.baseline_test",
     "//tests/programs/inputs/variable:variable.baseline_test",
 )
-# The slowest tests with threads are here, so the first part of `programs` has just these.
-SLOWEST = "//compiler/backend/"
+# The slowest tests with threads are here. So the first part of `programs` has just the first folder without the second, and
+# the second part has just that one.
+SLOWEST = ("//compiler/backend/", "//compiler/backend/passes/")
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
+IN_ORDER = "//targets/aarch64-linux/tests/in_order:in_order"
 TIMES = 200
 # These take about 30 seconds or more, up to 12 minutes. Each runs as often as fits into about ten minutes. That is written
 # down here, not measured each time, or it would depend on what else runs on the machine.
@@ -122,6 +126,43 @@ def test(labels, *options):
     return results(events, dict.fromkeys(labels, "PASSED"), ended)
 
 
+def take(compiler, name="rattle"):
+    """Has Bazel build with this one, or gives it another name in `build`."""
+    run(["install", f"build/{compiler}", f"build/{name}"], cwd=RATTLE, check=True)
+
+
+def repeat(counts, options):
+    """The results of tests that each run as often as `counts` says."""
+    # Bazel takes the last pattern that a label matches.
+    fewer = [f"--runs_per_test={re.escape(label)}$@{count}" for label, count in counts.items() if label in FEWER]
+    return test([*counts], *options, f"--runs_per_test={TIMES}", *fewer)
+
+
+def program(label):
+    return RATTLE / "bazel-bin" / label.removeprefix("//").replace(":", "/")
+
+
+def programs_of(rule):
+    """The files that a test runs, or some of them for a script."""
+    names = [value(rule, name) for name in ("program", "harness", "io_harness", "data")]
+    labels = [label for name in names for label in ([name] if isinstance(name, str) else name)]
+    return [file for file in (program(label) for label in labels if label.startswith("//")) if file.is_file()]
+
+
+def in_order(counts, options, rules):
+    """The results of tests that start threads, as the compiler with ordered loads builds them, and of what tests that one."""
+    take("whole.ordered")
+    found = repeat(counts, options)
+    built = run(["bazelisk", "build", "--noshow_progress", "--norun_validations", IN_ORDER], cwd=RATTLE).returncode == 0
+    is_right = built and run(["timeout", "600", program(IN_ORDER)]).returncode == 0  # it takes ten seconds
+    found[IN_ORDER] = {"status": "PASSED" if is_right else "FAILED"}
+    files = {program(IN_ORDER), *(file for label in counts for file in programs_of(rules[label]))}
+    has_all = built and run([HERE / "barriers.py", *sorted(files)]).returncode == 0
+    found["the barriers"] = {"status": "PASSED" if has_all else "FAILED"}
+    take("whole")
+    return {f"{label} with ordered loads": result for label, result in found.items()}
+
+
 def why_not(label, reason, found):
     """What is wrong with a test of the list, or None."""
     if is_good(found[label]):
@@ -136,6 +177,8 @@ def why_not(label, reason, found):
 
 def main(group, which):
     part, parts = map(int, which.split("/"))
+    take("whole")
+    take("whole.ordered", "rattle.ordered")  # whole.sh calls it so too
     rules = [json.loads(line)["rule"] for line in query(f"kind('_test rule$', {ALL})", "--output=streamed_jsonproto")]
     rules = {rule["name"]: rule for rule in rules}
     listed, folders = missing()
@@ -156,7 +199,7 @@ def main(group, which):
         }
         long = rules.pop(LONG)
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    alone = [{label for label in weights if label.startswith(SLOWEST)}] if group == "programs" else []
+    alone = [{label for label in weights if label.startswith(it)} for it in SLOWEST if group == "programs"]
     chosen, options = part_of(weights, alone, part, parts), []
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
@@ -177,11 +220,12 @@ def main(group, which):
     # One that only fails under strace may start one too.
     threaded = [label for label in in_question if not is_good(traced[label])]
     counts = {label: FEWER.get(label, TIMES) for label in threaded}
-    again = [label for label in threaded if counts[label] > 1]
-    print(f"== {len(again)} tests again, {sum(counts[label] for label in again)} runs", flush=True)
-    # Bazel takes the last pattern that a label matches.
-    often = [f"--runs_per_test={re.escape(label)}$@{counts[label]}" for label in again if label in FEWER]
-    found |= test(again, *options, f"--runs_per_test={TIMES}", *often)
+    again = {label: count for label, count in counts.items() if count > 1}
+    print(f"== {len(again)} tests again, {sum(again.values())} runs", flush=True)
+    found |= repeat(again, options)
+    if group == "programs":
+        print("== the same with ordered loads", flush=True)
+        found |= in_order(counts, options, rules)
 
     bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
     print(f"== {len(bad)} tests that can't pass", flush=True)
@@ -193,6 +237,8 @@ def main(group, which):
     Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
     lines.append(f"{len(threaded)} of them start threads. They ran {sum(counts.values())} times, up to {TIMES} times each")
+    if group == "programs":
+        lines.append("They ran as often with ordered loads")
     lines += [f"{label} ran {counts[label]} times, since it is slow" for label in threaded if label in FEWER]
     lines.append(f"{len(bad)} others can't pass, as missing.txt says")
     print("\n".join(lines))
