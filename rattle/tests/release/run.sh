@@ -192,6 +192,8 @@ END
 refuses "call \`try_sleep\` instead, which never panics" rattle-run sleeps.rt
 
 refuses "there is no file none.rt" rattle-run none.rt
+# The compiler has this option for a test of its own, and here it is none.
+refuses "usage: rattle-run" rattle-run --misplace new:main hello.rt
 # It writes over no source, also one that the program doesn't name.
 echo kept | tee other.rt other.rs other.antt > /dev/null
 cp hello.rt linked.rt

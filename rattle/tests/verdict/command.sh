@@ -39,6 +39,10 @@ edited tests/prover/axioms/digits/src/lib.rt 's/^    10$/    9/' refused "a proo
 passes
 edited targets/x86_64-linux/verdict.txt '/^system:/d' refused "has to say once: system" ""
 
+# It takes no option, also none that the compiler has for a test of its own.
+if ./verdict.sh "//$package" --misplace new:main > "$work/output"; then exit 1; fi
+grep -qF "NO VERDICT: usage" "$work/output"
+
 # What isn't in the commit is refused, whatever git's settings say.
 uncommitted="some changes aren't in a commit"
 git config status.showUntrackedFiles no
