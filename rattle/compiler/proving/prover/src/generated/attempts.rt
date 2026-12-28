@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an outcome tells its goal's name.
+// Changed by the Rattled project: an outcome tells its goal's name, and may be an earlier check's.
 
 //! Runs the generator on many items at once. An attempt changes nothing that another reads, so what it
 //! gives doesn't depend on the number of threads.
 
 use super::heaviest::{heaviest_first, in_order};
+use super::records::KeptItem;
 use super::{Gate, SolvedItem, Wanted, goals_of, statement_at, written};
 use crate::Crate;
 use crate::closures::inferring::BodyLevels;
@@ -45,7 +46,11 @@ pub struct Closures<'c> {
 #[derive(Drop)]
 pub struct Attempted<'a> {
     pub item: &'a Elaborated,
+    /// See [`SolvedItem`].
+    pub maker: u32,
     pub outcomes: Vec<Outcome<'a>>,
+    /// Whether these are an earlier check's outcomes. Their proofs then lack all definitions.
+    pub is_kept: bool,
 }
 
 #[derive(Drop)]
@@ -162,10 +167,56 @@ impl<'a> Generator<'a, '_> {
         levels: &'a BodyLevels,
         closures: Closures<'_>,
     ) -> Attempted<'a> {
+        // A generator does all its work on this thread. If it ever hands some on, that has to be noted there too.
+        // A gate doesn't test again what it has tested for an earlier item, so the ids of such a test are noted only
+        // for that one. But the borrow checker tests the same items in each check, for no maker.
+        base::make_ids_for(solved.maker);
+        let outcomes = self.attempt_bodies(gate, solved, levels, closures);
+        base::make_ids_for(0);
         Attempted {
             item: solved.item,
-            outcomes: self.attempt_bodies(gate, solved, levels, closures),
+            maker: solved.maker,
+            outcomes,
+            is_kept: false,
         }
+    }
+
+    /// What an earlier check made of this item. It is `None` if a goal is missing now. The ids that its proof takes
+    /// are made again, since the crate's list of ids has to have them.
+    #[never_panics]
+    pub fn again(&self, solved: &'a SolvedItem<'a>, kept: &KeptItem) -> Option<Attempted<'a>> {
+        let mut outcomes = Vec::new();
+        for it in &kept.goals {
+            let goal = goals_of(self.wanted, it.body)
+                .iter()
+                .find(|goal| goal.goal == it.name)?;
+            outcomes.push(Outcome {
+                body: it.body,
+                goal,
+                proof: Ok(it.proof.without_definitions()?),
+                authored: self.with_no_advice(it.body, goal.location),
+                is_lenient: it.is_lenient,
+                lacks_bound: it.lacks_bound,
+            });
+        }
+        kept.make_ids();
+        Some(Attempted {
+            item: solved.item,
+            maker: solved.maker,
+            outcomes,
+            is_kept: true,
+        })
+    }
+
+    #[never_panics]
+    fn with_no_advice(
+        &self,
+        body: ItemId,
+        location: Option<Location>,
+    ) -> Option<(u32, Vec<(Location, String)>)> {
+        let number = self.source.file_of_body(body, location?);
+        self.source.file(number)?;
+        Some((number, Vec::new()))
     }
 
     #[never_panics]
