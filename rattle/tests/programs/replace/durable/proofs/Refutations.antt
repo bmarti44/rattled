@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: its calls are those of the system that the program runs on.
 
 -- The claim refuses a rename unless the file's sync came first, and succeeded.
 
 from Prim.Native.Nat use ℕ
 from Rattle.durable.specs use
     AllExpected, IsSynced, closes, creates, reads_a_clock, renames, resizes, syncs
+from Rattle.std.specs.System.Names use rename_call, sync_call
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, history, then_call
 from RattleGuarantees.Calls use is_named
@@ -17,11 +19,11 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 abbrev is_rename : Exchange → Bool
-is_rename call = is_named "renameat2" call.request.name
+is_rename call = is_named rename_call call.request.name
 
 abbrev is_good_sync : Exchange → Bool
 is_good_sync call =
-    is_named "fsync" call.request.name && elim call.result as (λ _. Bool) [ pos _ ↦ true | _ ↦ false ]
+    is_named sync_call call.request.name && elim call.result as (λ _. Bool) [ pos _ ↦ true | _ ↦ false ]
 
 has_a_sync : {calls : List Exchange} → IsSynced calls → any is_good_sync calls ≡ true
 has_a_sync it =
