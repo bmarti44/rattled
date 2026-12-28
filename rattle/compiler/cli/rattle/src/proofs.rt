@@ -537,7 +537,7 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
 pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    if plain::IS_ONLY && !arguments.writes_mir {
+    if plain::IS_THERE && !arguments.writes_mir {
         plain::check_level(arguments)?;
     }
     let (prover, known) = start(arguments)?;
@@ -564,6 +564,7 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let config = arguments.runtime();
     if !arguments.writes_mir {
         note_target()?;
+        note_loads()?;
         note_space(runtime::HAS_VERDICT, config)?;
     }
 
@@ -657,6 +658,18 @@ fn note_target() -> Result<(), String> {
     }
     disk::note(
         "this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked",
+    )
+}
+
+/// `verdict.sh` reads this too, since such a verdict is by another theorem and needs more of the processor.
+#[never_panics]
+#[unconfined]
+fn note_loads() -> Result<(), String> {
+    if !runtime::HAS_VERDICT || !runtime::ORDERS_LOADS {
+        return Ok(());
+    }
+    disk::note(
+        "the program loads in order, so that it may start threads, and it needs a processor with FEAT_LRCPC2",
     )
 }
 

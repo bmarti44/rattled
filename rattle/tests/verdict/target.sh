@@ -31,6 +31,34 @@ refused "its executable isn't one for $compiled_for" "" "printf '\\7' | dd conv=
 
 package=tests/programs/cat/vectored refused "a proof of it fails" "makes the system call \`readv\`"
 
+# A program that can start threads has another compiler there, build/rattle.ordered, which whole.sh --ordered makes.
+in_order=" with ordered loads"
+if [ "$(of_target "options$in_order")" ]; then
+  if grep "FEAT_LRCPC2" "$work/page"; then exit 1; fi
+  of_target "page$in_order" > "$work/page"
+  gives_in_order() {
+    gives "//$1" "settings: $(of_target "processor$in_order"), no crate's tests"
+    grep -xFf "$work/page" "$work/output" | cmp "$work/page" -
+    ran=0
+    [ "$(uname -m)" != aarch64 ] || "build/verdicts/$1/${1##*/}.verdict/${1##*/}" > /dev/null || ran=$?
+  }
+  threaded=tests/programs/counter
+  gives_in_order $threaded
+  [ "$(uname -m)" != aarch64 ] || [ $ran = 200 ]
+
+  # The answer before the proofs only picks a compiler. With a wrong one, the last step refuses the program, or the verdict
+  # is by the theorem for threads, which holds of one thread too.
+  sed -i 's/if grep -q " starts a thread, /if ! grep -q " starts a thread, /' verdict.sh
+  git commit -q -m "The answer turned round" verdict.sh
+  package=$threaded refused "a proof of it fails" "starts a thread, which a verdict by this compiler doesn't allow"
+  gives_in_order tests/programs/hello
+  [ $ran = 0 ]
+  git reset -q --hard HEAD~
+
+  mv build/rattle.ordered "$work"
+  package=$threaded refused "it can start a thread, which takes the compiler build/rattle.ordered, and there is none" ""
+fi
+
 git rm -q "$about"
 git commit -qm "No words for this target"
 refused "the compiler is for $compiled_for, where this gives no verdict yet" ""
