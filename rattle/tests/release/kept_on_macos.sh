@@ -1,0 +1,84 @@
+#!/bin/bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# kept_on_macos.sh [RELEASE]: tests what ../../rattle-run does otherwise on a Mac to keep AnTT's files, with macOS's own bash,
+# stat, ls, find and shasum. kept.sh has the rest, on Linux.
+#
+# RELEASE is a folder with rattle-run and with build/, whose build/release may be a link. Without it, it is the checkout, after
+# `bazel build //bazel:release`. The library has no theorems on a Mac yet, so each run ends without a program, once the program's
+# own functions are proved. By then the files are kept.
+set -euo pipefail
+
+release=$(cd "${1:-$(dirname "$0")/../..}" && pwd)
+work=$(mktemp -d)
+trap 'chmod -R u+w "$work"; rm -rf "${work:?}"' EXIT
+cd "$work"
+export XDG_CACHE_HOME=$PWD/cache
+kept=$XDG_CACHE_HOME/rattled/kept
+printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..3 {\n        n = n / 2 + 1;\n    }\n    n\n}\n' > small.rt
+
+# A copy, so that a case can replace a file, but with the disk's own copies. The first link may point elsewhere during a run.
+mkdir -p copy/build one
+cp "$release/rattle-run" copy
+cp -c "$release"/build/rattle{,.dylib} copy/build
+cp -RLc "$release/build/release" one/release
+chmod -R u+w one
+ln -s "$PWD/one/release" copy/build/release
+
+failed=0
+wrong() {
+  echo "WRONG: $1"
+  cat said
+  failed=1
+}
+# run TITLE TOOK [OPTION...]: proves small.rt. TOOK is whether it takes kept files.
+run() {
+  local status=0 took=no began=$SECONDS
+  /bin/bash copy/rattle-run --output out "${@:3}" small.rt > said 2>&1 || status=$?
+  ! grep -q 'takes the proofs of an earlier run that still hold' said || took=yes
+  echo "$1: status $status, took files: $took, $((SECONDS - began)) s"
+  [ $took = "$2" ] || wrong "$1: whether it took files"
+  [ $status = 1 ] && grep -q 'is safe and keeps its contract, if the library does' said || wrong "$1: it should prove its own functions"
+  [ ! -e out ] || wrong "$1: it made a program"
+}
+# refused TITLE: the same, and it says that it neither takes nor keeps any.
+refused() {
+  run "$1" no
+  grep -q 'neither takes nor keeps proofs' said || wrong "$1: it doesn't say so"
+}
+
+run 'the first run' no
+run 'nothing edited' yes
+run 'told to take nothing' no --disk-cache=off
+chmod 755 "$kept"
+refused 'others have a right'
+chmod 700 "$kept"
+chmod +a 'everyone allow list,search' "$kept"
+refused 'an access list gives others a right'
+chmod -N "$kept"
+run 'closed again' yes
+sed -i '' 's,n / 2,n / 4,' small.rt
+run 'an edit' yes
+
+file=$(find "$kept" -name '*.oantt' | head -n 1)
+printf x >> "$file"
+run 'damage' no
+own=$(echo "$kept"/*)
+name=$(printf 'a%.0s' {1..64})
+mkdir "$kept/notes" "$kept/$name"
+touch "$kept/$name/made-by-rattle-run"
+touch -t "$(date -v-15d +%Y%m%d%H%M)" "$kept"/{notes,"$name"} "$own"
+run 'after a pause of more than two weeks' yes
+[ -d "$own/state" ] && [ -d "$kept/notes" ] && [ ! -e "$kept/$name" ] || wrong 'what it deleted after two weeks'
+
+cp one/release/library/core.contracts another
+mv another one/release/library/core.contracts
+run 'with another file of the library' no
+cp copy/build/rattle.dylib another
+mv another copy/build/rattle.dylib
+run 'with another library of the compiler' no
+(ulimit -S -n 500 && run 'with another limit' no && exit $failed) || failed=1
+run 'as it was' yes
+echo "== the end, failed: $failed"
+exit $failed
