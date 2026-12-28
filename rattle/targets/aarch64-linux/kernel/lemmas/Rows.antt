@@ -7,17 +7,19 @@ from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use ℕ
 from Rattle.linux_kernel.specs.Lemmas.Asking use
     EachServed, Served, each-served, gives_status, gives_status_of_path, makes_pipe, opens, own_of
-from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for
+from Rattle.linux_kernel.specs.Lemmas.Lists use which-list
+from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for, is_in_rows, list_for
 from Rattle.runtime.specs.Kernel use same
 from RattleCallTable.Abi.Sysno use number, numbers
-from RattleLanguage.Options use all, any
+from RattleLanguage.Options use all, any, is_some
+from RattleLinux.Proofs use Vectored
 from RattleLinux.SystemCalls use Entry
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use refl, subst, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- `Served` has a proof for it.
 abbrev pub is_listed : (wanted : ℕ) → Bool
@@ -97,8 +99,21 @@ from-list wanted is =
       ]
     ]
 
+serves-list : (wanted : ℕ) (it : Vectored) → list_for wanted ≡ some it → Served wanted
+unfolding same
+serves-list wanted _ is = elim (which-list wanted is) [
+  | inl (reads, _) ↦ subst⁻¹ Served reads (from-list 19 refl)
+  | inr (writes, _) ↦ subst⁻¹ Served writes (from-list 20 refl)
+]
+
 pub serves-row : (wanted : ℕ) → has_row wanted ≡ true → Served wanted
-serves-row wanted is = from-list wanted (is-listed wanted rows each-right is)
+serves-row wanted is = go (list_for wanted) refl
+  where
+    go : (it : Option Vectored) → list_for wanted ≡ it → Served wanted
+    go (some it) here = serves-list wanted it here
+    go none not_here =
+        from-list wanted (is-listed wanted rows each-right (
+          ap (λ (it : Option Vectored). is_some it || is_in_rows wanted) (sym not_here) ∙ is))
 
 -- The runtime asks by the row's number.
 pub same-number : (wanted : ℕ) (r : Row) → is_right r ≡ true → is_for wanted r ≡ true → own_of wanted ≡ r.number

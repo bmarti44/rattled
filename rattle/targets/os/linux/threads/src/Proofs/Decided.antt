@@ -8,9 +8,9 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, access_of, execute, wrap
 from Arm64.State use Registers, reg, with_pc
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use Row
 from LinuxProcess.Process use
-    CanLend, IsAtWord, IsRequest, MayAccess, Own, Readable, call_in, call_word, has_right, overflow_word, page_bytes,
+    CanLend, IsAtWord, IsRequest, MayAccess, Own, Readable, call_of, call_word, has_right, overflow_word, page_bytes,
     panic_word
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Decided use
@@ -473,7 +473,7 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
   goes-runs-on _ (Next.overflows _ at) = inr (inr (inl at))
   goes-runs-on _ (Next.asks _ row it _ asks found lends alone) =
       let there : found_row here ≡ some (row, it) =
-        subst⁻¹ (λ number. call_in rows number registers (seen_by p.memory id) ≡ some (row, it)) asks.0.1 found in
+        subst⁻¹ (λ number. call_of number registers (seen_by p.memory id) ≡ some (row, it)) asks.0.1 found in
       inr (inr (inr (inl (asks-here asks, ((row, it), there, (lends, alone))))))
   goes-runs-on _ (Next.reports text _ asks tells alone) =
       inr (inr (inr (inr (inl
