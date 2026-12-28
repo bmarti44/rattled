@@ -26,5 +26,6 @@ pub mod Preparing
 pub mod Blocks
 pub mod World
 pub mod Found
+pub mod Waiting
 pub mod Own
 pub mod Loading

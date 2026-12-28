@@ -1,0 +1,197 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **While the world works for a thread,** whoever called it: a row's routine or a report's block. `asks-it` is the step at the
+-- function, where both ask, and `waits` has all that comes behind it, until both are back in the program.
+--
+-- What the two pieces need of their own is in `Waits`: what holds at the function while the thread waits, and its path from the
+-- reply on.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Trees macos lawful use
+    Carries, Settles, inside as place-inside, settled, then-carries, then-reached
+from MacosProcess.Calls use Reading, request_of
+from MacosProcess.Process use Callee, MayReply, Writable
+from MacosThreads.Process use Doing, Process, asks_world, doing_of, frame_of, registers_of
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Fills use AreLow
+from Rattle.macos_thread_calls.specs.Lemmas.Requesting use HasReplied, has-replied
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use IsSettled
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Path, Stays
+from Rattle.macos_threads.specs.Beside use Reached
+from Rattle.macos_threads.specs.Lemmas.Found use its-frame
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Shifts use or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use Holds, IsServedAt, along-holding, alone-there, comes-home, finds, loads_in
+from Rattle.macos_threads.specs.Lemmas.World use asks-there, at_phase, ends-copying, replies-there
+from Rattle.macos_threads.specs.Relation use Agreeing, State, is_below, registers_in, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use in_range
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Transfer, filled_with, in_lent, in_ranges, request_for, sent_from
+from RattleThreads.Machine use Host, Label, Phase, Task, asking, copying, entered
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_pinned, service_of
+from std.Bool use Bool, true
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (id : ThreadId) (start : Registers) (asked : Transfer) (frame_room : ℕ) (listed : ℕ → Bool)
+    (listed_sent : (a : ℕ) → listed a ≡ true → in_ranges asked.sent a ≡ true)
+    (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  -- `asked` is what the machine's kernel found when the thread went in.
+  abbrev task_at : Phase → Task (processor_of arm64_program abi)
+  task_at = at_phase start asked
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start listed
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below frame_room start
+
+  abbrev IsServedIn : Phase → State {abi = abi} → Process → Type 0
+  IsServedIn phase = IsServedAt host bound first id (task_at phase) frame_room
+
+  all-sound : {m : State {abi = abi}} {r : Process} → Both m r → Reached host first Both m → (who : ThreadId) → IsSound host m who
+  all-sound shared (labels, steps) = sound labels _ steps shared.goes_on.0
+
+  -- The piece is done.
+  pub record IsBack (result : ℤ) (s : Process) : Type 0 where
+    pub is_running : doing_of s id ≡ Doing.running
+    pub settled : IsSettled s id
+    pub same_sp : (registers_of s id).sp ≡ start.sp % 2 ^ 64
+    pub resumes : host.kernel.Resumes start result (registers_of s id)
+
+  -- **What a piece says of its call.**
+  pub record Waits (row : Row) (own : Reading) (sent : List (List ℕ)) : Type 1 where
+    pub same_request : request_for asked sent ≡ request_of row own
+    pub fills_are : asked.filled ≡ own.fills
+    pub is_low : AreLow own.fills
+    pub call : SystemCall
+    pub is_named : host.system_calls asked.name ≡ some call
+    pub allows : (trace : List Event) (reply : Exchange) → reply.request ≡ request_of row own → MayReply row trace reply
+        → call.allows trace reply ≡ true
+    -- The thread is at the function, and the world works for it.
+    pub At : Process → Type 0
+    pub still : (q now : Process) → Stays may_load id q now → At q → At now
+    pub is_doing : (q : Process) → At q → doing_of q id ≡ Doing.calling row own
+    pub settled : (q : Process) → At q → IsSettled q id
+    pub stands : (q : Process) → At q
+        → (start.sp % 2 ^ 64 - 144 ≤ (registers_of q id).sp % 2 ^ 64) × ((registers_of q id).sp % 2 ^ 64 ≤ start.sp % 2 ^ 64)
+    pub returns : (m : State {abi = abi}) (q r : Process) → Both m q → ((who : ThreadId) → IsSound host m who)
+        → m.tasks id ≡ task_at (asking sent)
+        → IsLeftAlone host.image may_load may_store q id
+        → At q
+        → Writable q.pages (frame_of q id)
+        → (heard : HasReplied q id row own r)
+        → Path host.image may_load may_store id (IsBack heard.reply.result) r
+
+  -- ## The way back
+
+  -- **At the piece's last word the machine's kernel ends its call too,** and gives the program the same result.
+  comes-back : {wanted : ℕ → ℕ} {result : ℤ} {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r)
+      → IsServedIn (copying wanted result) there.next r
+      → Holds id (in_ranges asked.filled) wanted there.next
+      → IsBack result r
+      → Settles host Both first id m q r
+  comes-back {wanted = wanted} {result} {r = r} there served holds back =
+      let its = ap registers_in served.has_task in
+      let is_low = (there.shared.can_work id start its).is_low in
+      let last =
+            comes-home there.shared its (omega only (is_low, back.same_sp)) back.is_running back.settled.quiet back.settled.landed
+              (ends-copying {before = start} {after = registers_of r id} {asked = asked} {wanted = wanted} {result = result}
+                there.shared.goes_on.0 served.has_task holds back.resumes) in
+      record { there = then-carries host Both there last.there; place = last.place }
+
+  -- ## Until the reply
+
+  mod _ {row : Row} {own : Reading} {sent : List (List ℕ)} (it : Waits row own sent) where
+    -- **The world's reply,** and the thread's way from there.
+    waits : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r)
+        → IsServedIn (asking sent) there.next r
+        → it.At r
+        → Settles host Both first id m q r
+    waits there served at_function = record {
+      there = there;
+      place = place-inside host Both first λ turn.
+          let pinned = λ (a : ℕ) (is : listed a ≡ true). or-first (in_ranges asked.sent a) (listed_sent a is) in
+          let found = finds sound id {before = start} {task = task_at (asking sent)} refl refl (λ _. refl) frame_room listed
+                pinned short there.shared served turn in
+          let alone = alone-there sound id {before = start} {task = task_at (asking sent)} refl refl (λ _. refl) frame_room
+                listed pinned short turn.shared found.served in
+          let has = found.served.has_task in
+          let still = it.still r turn.before found.stays at_function in
+          let doing = it.is_doing turn.before still in
+          let sound_there = all-sound turn.shared found.served.reached in
+          let (framed, in_room) =
+                its-frame turn.shared sound_there id {start = start} (ap registers_in has) {asked = asked}
+                  (λ a is. ap (λ task. is_pinned task a) has ∙ or-first (in_ranges asked.sent a) is)
+                  (λ a is. ap (λ task. is_being_filled task a) has ∙ or-second (in_lent asked.lent a) is)
+                  (it.stands turn.before still) in
+          let heard = has-replied doing turn.step in
+          let wanted : ℕ → ℕ = filled_with asked.filled heard.reply.received (seen_by turn.middle.memory id) in
+          let Comes : Process → Type 0 = λ r.
+                (back : Carries host Both id turn.middle turn.before r)
+                × (back.next.tasks id ≡ task_at (copying wanted heard.reply.result))
+                × Holds id (in_ranges asked.filled) wanted back.next in
+          let (back, has_copying, holds) = subst⁻¹ Comes heard.is
+                (replies-there turn.shared id asked row own it.fills_are in_room sound_there has doing
+                  (it.settled turn.before still).landed it.same_request it.is_low it.call it.is_named
+                  (it.allows turn.before.trace heard.reply heard.answers.is_its_reply heard.may) heard.answers
+                  heard.is_written) in
+          let behind : IsServedIn (copying wanted heard.reply.result) back.next turn.after = record {
+                reached = then-reached host Both first found.served.reached back.steps;
+                has_task = has_copying;
+                has_room = ap (λ (r : Process). r.frame_room) heard.is ∙ found.served.has_room;
+              } in
+          settled host Both first turn.step back.shared.goes_on.1
+            (along-holding sound id {before = start} {task = task_at (copying wanted heard.reply.result)} refl refl (λ _. refl)
+              frame_room listed pinned short (in_ranges asked.filled) wanted
+              (λ a is. or-second (in_ranges asked.sent a) (or-second (in_lent asked.lent a) is))
+              (λ _ _ _ there served holds back. comes-back there served holds back)
+              (it.returns turn.middle turn.before turn.after turn.shared sound_there has alone still framed heard)
+              back behind holds);
+    }
+
+  -- ## The request
+
+  -- **The step at the function.** Both ask the world, for the same.
+  pub asks-it : {m : State {abi = abi}} {q r : Process} (shared : Both m q) → IsServedIn entered m q
+      → {row : Row} {own : Reading} (it : Waits row own (sent_from (seen_by m.memory id) asked))
+      → (q.threads id).kernel_read ≡ []
+      → ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+      → ((a : ℕ) → is_among own.reads a ≡ true → (in_ranges asked.sent a ≡ true) ⊎ (room_of m q id a ≡ true))
+      → r ≡ asks_world q id row own
+      → it.At r
+      → Settles host Both first id m q r × (r.fate ≡ q.fate)
+  asks-it {m} {q} {r} shared served {row} {own} it quiet in_room reads_where is at_function =
+      let has = served.has_task in
+      let sent = sent_from (seen_by m.memory id) asked in
+      let Comes : Process → Type 0 = λ r.
+            (next : Carries host Both id m q r) × (next.next.tasks id ≡ task_at (asking sent)) in
+      let (next, has_asking) = subst⁻¹ Comes is
+            (asks-there shared id asked row own it.fills_are in_room has quiet it.same_request
+              ((all-sound shared served.reached id).is_set_up asked (ap service_of has)) reads_where) in
+      (waits it next
+        (record {
+          reached = then-reached host Both first served.reached next.steps;
+          has_task = has_asking;
+          has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
+        })
+        at_function,
+       ap (λ (r : Process). r.fate) is)
