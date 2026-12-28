@@ -44,7 +44,7 @@ impl Point {
 }
 
 /// A sequence of statements, with all that they contain.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Body(pub(crate) Extent);
 
 impl Body {
@@ -75,10 +75,10 @@ impl Body {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Arms(pub(crate) Extent);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Arm {
     pub(crate) keys: Extent,
     pub(crate) body: Body,
@@ -92,23 +92,23 @@ impl Arm {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Operands(pub(crate) Extent);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Variables(pub(crate) Extent);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Types(pub(crate) Extent);
 
 /// An item's lifetimes, and its types, consts and witnesses.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Arguments {
     pub(crate) lifetimes: Extent,
     pub(crate) terms: Extent,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CalleeId(pub(crate) u32);
 
 impl CalleeId {
@@ -126,7 +126,7 @@ impl CalleeId {
 }
 
 /// Where something is written, and its name if it has one. Errors and the names of goals use it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Site {
     pub(crate) span: Span,
     pub(crate) name: Extent,
@@ -177,7 +177,7 @@ impl Site {
 }
 
 /// Adjacent entries of a table.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Extent {
     pub(crate) start: u32,
     pub(crate) end: u32,

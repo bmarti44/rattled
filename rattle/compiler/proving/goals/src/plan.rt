@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! A crate's functions, each with its uses and its rank.
 
+mod hashed;
 mod host;
 mod inherited;
 mod levels;
@@ -28,7 +30,7 @@ use statements::{Summaries, Summarized, Summary};
 use std::collections::{BTreeMap, BTreeSet};
 use types::{ClosedItems, ImplRef, Item, ItemRef, Items, KindRef, Level, Table};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Type,
     Impl,
@@ -115,7 +117,7 @@ struct Added {
 }
 
 /// What decides how a function reaches the ones that it calls.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Caller {
     reach: Reach,
     has_lock: bool,
