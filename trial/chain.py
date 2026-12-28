@@ -50,7 +50,18 @@ def head(file):
     return found
 
 
+# An equal contract in other words, of a function that many others call.
+EDITED = ("library/core/src/cmp.rt", "ensures { result \u2261 min self other }", "ensures { result \u2261 min self other + 0 }")
+
+
 def compiler(commit):
+    if commit.endswith("+min"):
+        # Only the library differs, so the compiler of the state before proves it.
+        file = RATTLE / EDITED[0]
+        text = file.read_text()
+        print(f"{text.count(EDITED[1])} place(s) edited", flush=True)
+        file.write_text(text.replace(*EDITED[1:]))
+        return WORK / f"rattle-{commit.removesuffix('+min')}"
     run("git", "clean", "-ffdxq", cwd=TREE)
     run("git", "checkout", "-q", "-f", commit, cwd=TREE)
     began = time.monotonic()
@@ -186,8 +197,6 @@ def main():
     print(f"{len(clean)} results, of which other than with kept files: {sorted(it for it in clean.keys() | kept.keys() if clean.get(it) != kept.get(it))}", flush=True)
     wrong = WORK / "wrong"
     print(wrong.read_text() if wrong.exists() else "No step refused with kept files.", flush=True)
-    print(f"Stage {len(commits) + 2}: the kernels", flush=True)
-    kernels()
 
 
 main()

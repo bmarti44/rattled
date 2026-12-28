@@ -7,7 +7,7 @@ on:
     inputs:
       commits:
         description: The states of main, oldest first
-        default: 80284f38a2 268c528059 aa73dd4508 cbfeee066e 7e03e6a098 8c53d98bad 32b0cf70e3 866f31381a 7bd48fa934 7d5687fe83
+        default: 7d5687fe83 7d5687fe83+min
 
 permissions:
   actions: read # for the compilers that earlier runs built
