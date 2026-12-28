@@ -1,0 +1,82 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A new thread's first words,** five that move SP down, out of the page where libSystem has the thread's record. They change
+-- nothing but SP and PC. So how the thread leaves the piece is known from how macOS gave it its registers.
+
+from Arm64.Decode use Instr, decode
+from Arm64.State use Registers
+from MacosThreads.Process use Doing, Process, doing_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.macos_hosted.specs.Lemmas.Calling use Means, after_all, all-pc, and_then, no_more
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing, reads-only
+from Rattle.macos_hosted.specs.Services use rdx
+from Rattle.macos_hosted.specs.Threads use Begins, begins_after
+from Rattle.macos_thread_calls.specs.Lemmas.Around use then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Straight use follows-itself, words-path
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use IsSettled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Path
+from Rattle.runtime.specs.Kernel use leave_record
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev moves_down : List Instr
+moves_down = [ Instr.sub_sp 4080, Instr.sub_sp 4080, Instr.sub_sp 4080, Instr.sub_sp 4080, Instr.sub_sp 4080 ]
+
+down-means : Means leave_record moves_down
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+down-means =
+    and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt)
+      (and_then refl refl (λ s. refl) (λ s. tt) (and_then refl refl (λ s. refl) (λ s. tt) no_more))))
+
+-- **The registers at the end, from those at its birth.** No word loads anything, so memory has no part in it.
+pub begun_from : Registers → Registers
+begun_from born = (after_all moves_down (record { registers = born; bytes = λ _. 0 })).registers
+
+begun-with : (born : Registers) (bytes : ℕ → ℕ) → (after_all moves_down (record { registers = born; bytes = bytes })).registers
+    ≡ begun_from born
+unfolding begun_from
+begun-with _ _ = refl
+
+pub begins : {parent born : Registers}
+    → born.pc ≡ parent.pc + begins_after - 20 → 20 ≤ parent.pc + begins_after → parent.pc + begins_after < 2 ^ 47
+    → born.x 0 % 2 ^ 64 ≡ rdx parent
+    → Begins parent (begun_from born)
+unfolding begun_from
+begins {parent} {born} at_code past low has_region = record {
+  goes_on =
+      all-pc down-means born.pc (record { registers = born; bytes = λ _. 0 }) refl (omega only (at_code, past, low))
+      ∙ omega only (at_code, past);
+  has_region = has_region;
+}
+
+pub record HasBegun (id : ThreadId) (born : Registers) (r : Process) : Type 0 where
+  pub registers : registers_of r id ≡ begun_from born
+  pub is_running : doing_of r id ≡ Doing.running
+  pub settled : IsSettled r id
+
+pub begins-path : {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → HasWords image (registers_of q id).pc leave_record
+    → (registers_of q id).pc % 4 ≡ 0 → (registers_of q id).pc + 20 < 2 ^ 47
+    → Agrees image (plain readable writable) (view q id)
+    → q.killed ≡ false
+    → doing_of q id ≡ Doing.running
+    → IsSettled q id
+    → Path image readable writable id (HasBegun id (registers_of q id)) q
+begins-path {q = q} {id = id} ordered words aligned low agrees is_alive running settled =
+    then-path
+      (words-path {given = nothing} true ordered reads-only (λ _ _. refl) agrees (follows-itself agrees.holds_bytes is_alive)
+        running settled down-means words aligned low (tt, (tt, (tt, (tt, (tt, tt))))))
+      λ r (ends, settled_r). Path.arrives (record {
+        registers = ends.follows.registers ∙ ap (λ (c : Cpu Registers). c.registers) ends.there.is
+            ∙ begun-with (registers_of q id) (view q id).bytes;
+        is_running = ends.is_running;
+        settled = settled_r;
+      })

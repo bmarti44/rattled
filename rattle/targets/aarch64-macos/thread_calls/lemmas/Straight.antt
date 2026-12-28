@@ -1,0 +1,72 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A few of the runtime's words, for a thread among others.** The thread runs them beside a copy of itself with one thread, and
+-- `hosted` says what they do there.
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers
+use MacosProcess.Process as One
+from MacosProcess.Process use running_with
+from MacosThreads.Process use Doing, Process, doing_of, view as view_of
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use Runs
+from Rattle.macos_hosted.specs.Lemmas.Calling use MayAll, Means, after_all, all-run
+from Rattle.macos_hosted.specs.Lemmas.InOrder use ordered_chip
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, view
+from Rattle.macos_hosted.specs.Lemmas.Trees use AllowsMore, tree-in-order, weaken-tree
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, Settled, walks
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, Path
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleMemory.Memory use ThreadId
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+-- `c` is `p` after some words, with these registers and bytes.
+pub record IsAfter (image : Image) (readable writable : ℕ → Bool) (p : One.Process) (now : Cpu Registers) (c : One.Process)
+    : Type 0 where
+  pub agrees : Agrees image (plain readable writable) c
+  pub is : view c ≡ now
+  pub same : c ≡ running_with p c.registers c.bytes
+
+-- A thread stands beside its own view.
+pub follows-itself : {readable : ℕ → Bool} {q : Process} {id : ThreadId}
+    → ((a : ℕ) → (view_of q id).bytes a < 256) → q.killed ≡ false → Follows readable (view_of q id) q id
+follows-itself are_bytes is_alive = record {
+  registers = refl;
+  shows = λ _ _. refl;
+  are_bytes = are_bytes;
+  errno_at = refl;
+  frame_room = refl;
+  bound = refl;
+  is_alive = is_alive;
+}
+
+mod _ {image : Image} {readable given writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} (settles : Bool)
+    (ordered : ORDERS_LOADS ≡ true) (allows : AllowsMore (plain readable given) (plain readable writable))
+    (nowhere : settles ≡ true → (a : ℕ) → given a ≡ false) (agrees : Agrees image (plain readable writable) p)
+    (follows : Follows readable p q id) (running : doing_of q id ≡ Doing.running) (settled : Settled settles q id) where
+  -- `given` is where the words may store.
+  pub runs-path : {now : Cpu Registers} → Runs ordered_chip image (plain readable given) (λ c. c ≡ now) (view p)
+      → Path image readable writable id
+          (λ r. Ends readable id (IsAfter image readable writable p now) r × Settled settles r id) q
+  runs-path runs =
+      walks settles ordered allows nowhere
+        (weaken-tree (λ c (agrees, is, same). record { agrees = agrees; is = is; same = same })
+          (tree-in-order {Along = λ _. Unit} allows (view p) runs p refl agrees (λ _ _. tt)))
+        follows running settled
+
+  pub words-path : {words : List ℕ} {them : List Instr}
+      → Means words them
+      → HasWords image p.registers.pc words
+      → p.registers.pc % 4 ≡ 0 → p.registers.pc + 4 * length words < 2 ^ 47
+      → MayAll readable given them (view p)
+      → Path image readable writable id
+          (λ r. Ends readable id (IsAfter image readable writable p (after_all them (view p))) r × Settled settles r id) q
+  words-path {them = them} means words aligned low may =
+      runs-path (all-run {image = image} {readable = readable} {writable = given} {Then = λ c. c ≡ after_all them (view p)}
+        means p.registers.pc (view p) words refl aligned low may refl)
