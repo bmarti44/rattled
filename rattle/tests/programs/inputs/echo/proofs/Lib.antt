@@ -4,6 +4,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
+mod Same
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.echo.crate.needs use lines-needs, main-needs, print-needs

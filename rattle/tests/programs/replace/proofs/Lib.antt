@@ -5,6 +5,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
 mod Refutations
+mod Same
 from Prim.Native.Nat use suc, ℕ
 use Rattle.replace.crate.needs as needs
 from Rattle.replace.specs use

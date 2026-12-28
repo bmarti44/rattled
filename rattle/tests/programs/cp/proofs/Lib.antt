@@ -7,6 +7,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 mod Calls
 mod Emptying
 mod Refutations
+mod Same
 mod Guarantee
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
