@@ -22,7 +22,7 @@ use base::{IdVec, ItemId, Name};
 use codegen::Unit;
 use elaborate::Elaborated;
 use goals::Plan;
-use keys::{Common, Key, key_of};
+use keys::{Common, Key, Statics, key_of};
 use pool::Pool;
 use proof_terms::Proof;
 use std::collections::{BTreeMap, BTreeSet};
@@ -469,11 +469,15 @@ impl Records {
         pool: &Pool,
     ) {
         if self.are_kept {
-            let common = Common::new(source, plan, whole, declared, mentioned);
-            self.keys = pool.map(
-                solved,
-                |it| Some((name_of(wanted, it)?, key_of(source, common, plan, wanted, it))),
-            );
+            let (statics, mut numbered) = (Statics::among(whole, solved), Vec::new());
+            for it in solved.iter().enumerate() {
+                numbered.push(it);
+            }
+            let common = Common::new(source, plan, whole, &statics, declared, mentioned);
+            self.keys = pool.map(&numbered, |(position, it)| {
+                let key = key_of(source, common, plan, wanted, &statics, *position, it);
+                Some((name_of(wanted, it)?, key))
+            });
             for (name, key) in self.keys.iter().flatten() {
                 if let Some(before) = self.items.get(name)
                     && before.key.meaning == key.meaning
