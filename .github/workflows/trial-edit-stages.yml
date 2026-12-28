@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        size: [small, medium, large]
-        form: [dialect, plain]
+        size: [small]
+        form: [places]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:

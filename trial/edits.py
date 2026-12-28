@@ -188,82 +188,65 @@ def made(folder, since):
     return [sum(new.values()), sum(kinds.values()), size]
 
 
+FORMS = {
+    # What each of forty functions passes on when it fails, and an edit that moves it.
+    "number in the body": ("", "u64", "start", "5000 + {n}", None),
+    "static": ("static START: u64 = 5000;\n", "&'static u64", "*start", "&START", "5000"),
+    "static with a cell": ("static START: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(5000);\n",
+                           "&'static std::sync::atomic::AtomicU64", "start.load(std::sync::atomic::Ordering::Relaxed)", "&START", "5000"),
+    "function pointer": ("fn start_of() -> u64 {\n    5000\n}\n", "fn() -> u64", "start()", "start_of", "5000"),
+    "call": ("fn start_of() -> u64 {\n    5000\n}\n", "u64", "start", "start_of()", "5000"),
+}
+
+
+def text_of(form):
+    item, kind, reads, passes, _ = FORMS[form]
+    parts = [item, f"fn fail(start: {kind}, offset: u64) -> u64 {{\n    {reads}.wrapping_add(offset)\n}}\n"]
+    for n in range(40):
+        parts.append(f"fn part_{n}(x: u64) -> u64 {{\n    if x == {n + 7} {{\n        return fail({passes.format(n=n)}, {n});\n    }}\n    x.wrapping_mul({2 * n + 3})\n}}\n")
+    calls = "".join(f"    x = part_{n}(x);\n" for n in range(40))
+    parts.append(f"#[unconfined]\nfn main() {{\n    let mut x = std::env::args().count() as u64;\n{calls}    println!(\"{{x}}\");\n}}\n")
+    return "".join(parts)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    shutil.rmtree(WORK, ignore_errors=True)
-    (WORK / "rattle/build").mkdir(parents=True)
-    shutil.copy(RATTLE / "rattle-run", WORK / "rattle/rattle-run")
-    (WORK / "rattle/build/release").symlink_to(RATTLE / "build/release")
-    wrapper = WORK / "rattle/build/rattle"
-    wrapper.write_text(WRAPPER)
-    wrapper.chmod(0o755)
-    text = program()
-    source = fresh("programs") / f"{SIZE}.rt"
-    source.write_text(text)
-    (OUT / source.name).write_text(text)
-    print(f"{SIZE}: {len(text.splitlines())} lines, {len(re.findall(r'^ *(?:pub )?fn ', text, re.M))} functions", flush=True)
-    folder = fresh("arguments")
-    said(WORK / "rattle/rattle-run", "--output", folder / "made", source, env={**os.environ, "ARGUMENTS": str(folder)})
-    steps = {step: (folder / step).read_text().split("\0")[:-1] for step in ("theorem", "verdict")}
-    results = {}
-
-    def run(case, step, folder, before):
-        """`before` puts the folder into its state before each run."""
-        own = {}
-        for threads in (1, 4):
-            samples = []
-            for _ in range(ROUNDS):
-                before()
-                samples.append(measure(placed(steps[step], folder, threads)))
-            middle = {it: statistics.median(one[it] for one in samples) for it in samples[0]}
-            values = [it["seconds"] for it in samples]
-            own[str(threads)] = samples
-            print(f"{SIZE}, {step}, {case}, {threads} threads: {middle['seconds']:.2f} s ({min(values):.2f} to {max(values):.2f}), "
-                  f"processor {middle['processor']:.2f} s, {middle['mib']:.0f} MiB", flush=True)
-        before()
-        mark = folder / "mark"
-        mark.write_text("")
-        own["stages"] = profile(placed(steps[step], folder, 1), case, step)
-        subprocess.run(["sudo", "chown", "-R", str(os.getuid()), str(folder)], check=True)
-        own["files"] = made(folder, mark.stat().st_mtime)
-        results[f"{step}, {case}"] = own
-        (OUT / f"{SIZE}.json").write_text(json.dumps(results))
-
-    def without_verdict():
-        subprocess.run(["sudo", "rm", "-rf", *map(str, folder.glob("*.verdict*"))], check=True)
-
-    folder = WORK / "steps"
-
-    def restored(kept):
-        subprocess.run(["sudo", "rm", "-rf", str(folder)], check=True)
-        said("cp", "-a", kept, folder)
-
-    fresh("steps")
-    for edited in (text, text.replace("        x + 1\n", "        x + 3\n"), text):
-        source.write_text(edited)
-        measure(placed(steps["theorem"], folder, 4))
-    warm = fresh("warm")
-    said("cp", "-a", f"{folder}/.", warm)
-
-    cases = {
-        "nothing": text,
-        "body": text.replace("        x + 1\n", "        x + 2\n"),
-        "line at the top": "// One more line.\n" + text if FORM == "plain" else text.replace("#![dialect(Rust)]\n", "#![dialect(Rust)]\n// One more line.\n", 1),
-        "line in the first function": re.sub(r"(\n *(?:pub )?fn [^{;]*\{\n)", r"\1// One more line.\n", text, count=1),
-        "line in low": text.replace("        // first\n", "        // first\n        // second\n"),
-        "line at the end": text + "// One more line.\n",
-    }
-    for case, edited in cases.items():
-        if case != "nothing" and edited == text:
-            sys.exit(f"no edit: {case}")
-        source.write_text(edited)
-        run(case, "theorem", folder, lambda: restored(warm))
-    # The same text in another folder: only the static with the file's path differs.
-    source.write_text(text)
-    moved = fresh("elsewhere") / source.name
-    moved.write_text(text)
-    steps["theorem"] = [it.replace(str(source), str(moved)) for it in steps["theorem"]]
-    run("another folder", "theorem", folder, lambda: restored(warm))
+    for form, (_, _, _, _, value) in FORMS.items():
+        shutil.rmtree(WORK, ignore_errors=True)
+        (WORK / "rattle/build").mkdir(parents=True)
+        shutil.copy(RATTLE / "rattle-run", WORK / "rattle/rattle-run")
+        (WORK / "rattle/build/release").symlink_to(RATTLE / "build/release")
+        wrapper = WORK / "rattle/build/rattle"
+        wrapper.write_text(WRAPPER)
+        wrapper.chmod(0o755)
+        text = text_of(form)
+        source = fresh("programs") / "places.rt"
+        source.write_text(text)
+        arguments = fresh("arguments")
+        done = subprocess.run([WORK / "rattle/rattle-run", "--output", arguments / "made", source], capture_output=True, text=True,
+                              env={**os.environ, "ARGUMENTS": str(arguments)}, check=False)
+        print(f"== {form}: status {done.returncode}, {(done.stdout + done.stderr)[-1500:] if done.returncode else done.stdout.strip()}", flush=True)
+        if done.returncode:
+            continue
+        size = (arguments / "made").stat().st_size
+        words = (arguments / "theorem").read_text().split("\0")[:-1]
+        folder = fresh("steps")
+        first = measure(placed(words, folder, 4))
+        for edited in (text.replace("wrapping_mul(3)", "wrapping_mul(1)"), text):
+            source.write_text(edited)
+            measure(placed(words, folder, 4))
+        edits = {"nothing": text, "one body": text.replace("wrapping_mul(3)", "wrapping_mul(5)")}
+        edits["all moved"] = text.replace(value, "5001") if value else re.sub(r"5000 \+", "5001 +", text)
+        print(f"   executable {size} bytes, from nothing {first['seconds']:.2f} s", flush=True)
+        for case, edited in edits.items():
+            source.write_text(edited)
+            mark = WORK / "mark"
+            mark.write_text("")
+            took = measure(placed(words, folder, 4))
+            print(f"   {case}: {took['seconds']:.2f} s", flush=True)
+            made(folder, mark.stat().st_mtime)
+            source.write_text(text)
+            measure(placed(words, folder, 4))
 
 
 if __name__ == "__main__":
