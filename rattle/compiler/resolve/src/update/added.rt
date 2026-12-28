@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: an impl with a name is used only where the name is written,
+// and an item that may set a lint's level isn't added.
 
 //! Resolving the items that an edit adds to a file whose other items keep their text.
 
@@ -37,6 +38,7 @@ impl Definitions {
             || self.depends_on_macros(new)
             || contents.has_macros(added)
             || !contents.crate_wide().is_empty()
+            || !contents.about_lints().is_empty()
             || !self.are_plain_and_new(added)
         {
             return None;
