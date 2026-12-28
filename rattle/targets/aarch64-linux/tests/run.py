@@ -56,8 +56,9 @@ ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
 # them slow, and leaves no test out. `--all` writes it anew. Without this file the time limits divide them.
 SECONDS = MISSING.with_name("seconds.txt")
 BUILD = 8  # about what it takes to build one
-# Programs with foreign code that ask for a verdict all the same. All need the library's proof, so one part has them all.
-WITH_PROOFS = "kind('_test rule$', rdeps(//..., attr(proved, 1, kind('^_conditional_binary rule$', //...)), 1))"
+# Programs with foreign code that ask for a verdict all the same, and the tests of what a release has. All need the library's
+# proof, so one part has them all.
+WITH_PROOFS = "kind('_test rule$', rdeps(//..., attr(proved, 1, kind('^_conditional_binary rule$', //...)) + //bazel:release, 1))"
 LIBRARYS_PROOF = 2400
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
 # What these prove is what they test. For the others Bazel would prove much that they don't.

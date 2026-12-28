@@ -10,7 +10,11 @@ You know Rust, and want to see what Rattle adds. This page takes one small funct
 
 You can stop after any of them. The first two need nothing that is new to you, and only the third needs a contract.
 
-You need `rattle-run` on Linux, on x86-64 or ARM64. [Installing a release](../../README.md#install) brings it, on ARM64 from 0.2 on. There, one note comes before what you see here for a proved program. It says that no optimization ran. [What a verdict assumes there](THREAT_MODEL_DETAILS.md#arm64) is not the same as on x86-64. The compiler for ARM64 comes from ours for x86-64, and builds itself there again to the same bytes. On a Mac, from 0.3 on, the first stage works as it stands here. In the others `rattle-run` proves the functions, but [makes no proved program there yet](../../README.md#on-a-mac), so it ends with an error that says so. In a checkout, [its first lines](../rattle-run) say what it needs. Make a folder `midpoint` with an empty folder `src` in it, and run each command from the folder that holds `midpoint`.
+[Install a release](../../README.md#install) for `rattle-run`. All three stages work on x86-64 Linux, on ARM64 Linux from 0.2 on, and [on a Mac](../../README.md#on-a-mac) from 0.3 on. The Mac release includes the library's proofs. A verdict that counts for macOS still needs x86-64 Linux.
+
+On ARM64, including Macs, the compiler prints an extra note before each proved program runs. It says that no optimization ran. The assumptions for [ARM64 Linux](THREAT_MODEL_DETAILS.md#arm64) and [macOS](THREAT_MODEL_DETAILS.md#macos) differ from those for x86-64. Our compiler on x86-64 builds the one for ARM64 Linux, which then builds itself there to the same bytes. In a checkout, [the first lines of `rattle-run`](../rattle-run) say what it needs.
+
+Make a folder `midpoint` with an empty folder `src` in it, and run each command from the folder that holds `midpoint`.
 
 ## 1. It runs safely
 
@@ -140,6 +144,8 @@ Then put `midpoint(3, 5)` back.
 `--unproved` now refuses the program, since nothing would prove its contract. With `#![allow(unproved_code)]` as the first line it runs, but nothing checks the contract then.
 
 ## Before you rely on it
+
+The commands below run on Linux. For a verdict about a program for macOS, use x86-64 Linux and [a checkout with the compiler for macOS](THREAT_MODEL.md#the-machine).
 
 `rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, which has to know your name and address, [Bazelisk](https://bazel.build/install/bazelisk), a network for what Bazel downloads, about 10 GB for temporary files, and a C compiler with GNU's linker, since it builds the proof checker. On Debian and Ubuntu, the package `build-essential` has both. Make `midpoint` such a module:
 

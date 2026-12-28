@@ -6,8 +6,7 @@
 # stat, ls, find and shasum. kept.sh has the rest, on Linux.
 #
 # RELEASE is a folder with rattle-run and with build/, whose build/release may be a link. Without it, it is the checkout, after
-# `bazel build //bazel:release`. The library has no theorems on a Mac yet, so each run ends without a program, once the program's
-# own functions are proved. By then the files are kept.
+# `bazel build //bazel:release`.
 set -euo pipefail
 
 release=$(cd "${1:-$(dirname "$0")/../..}" && pwd)
@@ -39,8 +38,8 @@ run() {
   ! grep -q 'takes the proofs of an earlier run that still hold' said || took=yes
   echo "$1: status $status, took files: $took, $((SECONDS - began)) s"
   [ $took = "$2" ] || wrong "$1: whether it took files"
-  [ $status = 1 ] && grep -q 'is safe and keeps its contract, if the library does' said || wrong "$1: it should prove its own functions"
-  [ ! -e out ] || wrong "$1: it made a program"
+  [ $status = 0 ] && grep -q '^rattle-run: proved that each function of small is safe and keeps its contract' said &&
+    [ -x out ] || wrong "$1: it should make a proved program"
 }
 # refused TITLE: the same, and it says that it neither takes nor keeps any.
 refused() {

@@ -4,7 +4,7 @@
 
 A release has the compiler, the library and the command `rattle-run`. With these you can write a program, prove it and run it, without Bazel and without a network. Other pages often say `bazel run` or `bazel build`. This one says what to do instead. If you are new here, read [a first program](FIRST_PROGRAM.md) before it.
 
-A release for a Mac [lacks the library's proofs, for now](../../README.md#on-a-mac). There `rattle-run --only` and `rattle-run --unproved` work, and the commands that make a proved program end with an error that says so.
+From 0.3 on, the [Mac release](../../README.md#on-a-mac) includes the library's proofs too. A verdict that counts for macOS comes only from x86-64 Linux.
 
 ## Where the files go
 

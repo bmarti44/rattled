@@ -196,22 +196,19 @@ jobs:
           [ "${said%%$'\n'*}" = "rattled $1 for $machine, commit $2" ]
           cd "$(mktemp -d)"
           printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
-          cat=$HOME/.local/share/rattled/current/rattle/tests/programs/cat
-          if [ $machine = aarch64-macos ]; then # it lacks the library's theorems, for now
-            for it in hello.rt "$cat"; do
-              if rattle-run --output made "$it" 2> errors; then exit 1; fi
-              grep -F "is safe and keeps its contract, if the library does" errors
-              [ ! -e made ]
-            done
-          else
-            said=$(rattle-run hello.rt)
-            [ "$said" = hello ]
-            said=$(echo copied | rattle-run "$cat")
-            [ "$said" = copied ]
-          fi
+          # A program built without proofs could print the right thing too.
+          prove() {
+            local said
+            if ! said=$(rattle-run "$2" 2> proof); then cat proof; exit 1; fi
+            cat proof
+            grep -qF "rattle-run: proved that each function of $1 is safe and keeps its contract, in a development build." proof
+            [ "$said" = "$3" ]
+          }
+          prove hello hello.rt hello
           rattle-run --only main hello.rt
           said=$(rattle-run --unproved hello.rt)
           [ "$said" = hello ]
+          echo copied | prove cat ~/.local/share/rattled/current/rattle/tests/programs/cat copied
           printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt
           if rattle-run --output double double.rt 2> errors; then exit 1; fi # its proof needs what isn't true
           grep -F "goal overflow_add-n, line 4" errors
@@ -224,20 +221,24 @@ jobs:
           END
           ./alone /bin/bash "$RUNNER_TEMP/try.sh" "$VERSION" "$GITHUB_SHA"
 
-      - name: Follow the first guide to its verdict
-        if: startsWith(matrix.system, 'ubuntu-24.04')
+      - name: Prove and run the first guide's program, with no network
         run: |
-          export PATH=$HOME/.local/bin:$PATH
           guide=$HOME/.local/share/rattled/current/rattle/docs/FIRST_PROGRAM.md
           block() { awk -v start="\`\`\`$1" -v n="$2" '/^```/ { on = $0 == start && ++i == n; next } on' "$guide"; }
           mkdir -p "$RUNNER_TEMP/guide/midpoint/src"
           cd "$RUNNER_TEMP/guide"
           { block rattle 1 | sed '/^fn midpoint/,$d'; block rattle 4; } > midpoint/src/main.rt
-          rattle-run --output made midpoint
-          [ "$(./made)" = $'4\n150' ]
+          "$GITHUB_WORKSPACE/alone" rattle-run --output made midpoint
+          [ "$("$GITHUB_WORKSPACE/alone" ./made)" = $'4\n150' ]
+          block sh 1 > steps.sh
+
+      - name: Follow the first guide to its verdict
+        if: startsWith(matrix.system, 'ubuntu-24.04')
+        run: |
+          export PATH=$HOME/.local/bin:$PATH
+          cd "$RUNNER_TEMP/guide"
           git config --global user.name Nobody
           git config --global user.email nobody@example.invalid
-          block sh 1 > steps.sh
           bash -ex steps.sh 2>&1 | tee said
           grep -x 'VERDICT for //:midpoint' said
           # The program that it names has to be the one that `rattle-run` made of the same source.

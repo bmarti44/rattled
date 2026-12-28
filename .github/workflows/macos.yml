@@ -444,18 +444,23 @@ jobs:
         run: |
           time bazelisk test --noshow_progress --norun_validations "//$HELLO:all"
           for file in hello hello.baseline; do cmp "bazel-bin/$HELLO/$file" "build/hello/$file"; done
-      # The theorems of `core` and `std` take half an hour on this machine, and Linux checks them.
       - name: Prove one crate
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: time bazelisk test --noshow_progress --norun_validations //targets/aarch64-macos/tests:heap_theorem_test
-      - name: Have rattle-run keep the proofs of a program for its next run
+      # A release has the library's theorems, which take 20 minutes here.
+      - name: Prove the library, and have rattle-run keep the proofs of a program for its next run
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: |
           time bazelisk build --noshow_progress //bazel:release
           ln -s ../bazel-bin/bazel/release build/release
           time tests/release/kept_on_macos.sh
+      # Unlike the tests in the programs group, this compares a proved program with the one the Bazel rules make.
+      - name: Test rattle-run with the proved library and macOS's own tools
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: time bazelisk test --noshow_progress --norun_validations //tests/release:run_test
       - name: Have it build itself, which has to give the same files
         if: ${{ !cancelled() }}
         working-directory: rattle

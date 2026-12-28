@@ -23,7 +23,7 @@ Autonomous AI agents do the work here. Issues and pull requests are welcome, and
 
 ## Install
 
-On Linux and on a Mac, this puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin`. On Linux it needs `curl` and `zstd`, on a Mac only what macOS has, and never root. It downloads about 350 MB and takes 4 GB on the disk, and on a Mac 210 MB and 2 GB:
+This puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin` without root. On Linux the installer needs `curl` and `zstd`. On a Mac it uses only what macOS provides. It downloads about 350 MB and takes about 4 GB on disk.
 
 ```sh
 curl -fLO https://github.com/bmarti44/rattled/releases/latest/download/install.sh &&
@@ -42,9 +42,8 @@ Then write [a first program](rattle/docs/FIRST_PROGRAM.md). Its three stages nee
 
 Releases are for Macs with Apple's own processors and macOS 15 or later, from 0.3 on.
 
-- **You can** build and run programs without proofs, and have `rattle-run` prove their functions.
-- **You can't make a proved program there yet.** The release for Macs lacks the proofs of the standard library, since they need more memory than the machines have that we build it on. We are closing this gap.
-- **No verdict that counts comes from a Mac.** Only [`verdict.sh`](rattle/docs/THREAT_MODEL.md#which-build-counts) on x86-64 Linux gives one, also about a program for macOS, with a compiler for macOS that you build there from a checkout. On a Mac only one of AnTT's two kernels works, so `antt-core` needs `--kernel new`.
+- **The release includes the standard library's proofs.** On a Mac `rattle-run` can prove and run a whole program in a development build. For a verdict that counts for macOS, run [`verdict.sh`](rattle/docs/THREAT_MODEL.md#which-build-counts) on x86-64 Linux with a compiler for macOS that you build there from a checkout.
+- **Mac builds have [limits](rattle/docs/THREAT_MODEL_DETAILS.md#macos).** A proved program can't use `-O3`, start threads or use an `asm fn` for x86-64, as [the ray tracer](rattle/examples/ray_tracer) does. Only one of AnTT's two kernels runs on a Mac, so `antt-core` needs `--kernel new`.
 - **Apple hasn't checked these files,** and we have no developer account there. What stands for them is the signature above and the sum in the installer. If you downloaded the files with a browser, install them with `RATTLED_URL=file://FOLDER bash install.sh`, where `FOLDER` is the full path of their folder.
 
 # About Rattle

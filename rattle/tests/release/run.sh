@@ -86,13 +86,16 @@ runs 132 "" "$note
 panicked at double.rt:4:9:
 attempt to add with overflow" rattle-run --unproved double.rt
 
-# Without the library's theorems, as a release for Macs is for now, it proves the crate and makes no program.
+# One missing theorem leaves the crate's own proof intact, but no program may be written.
 mkdir -p lacks/build/release/library
 cp release/rattle-run lacks
 ln -s "$RATTLE" lacks/build/rattle
 for it in "$top"/bazel/release/{*,library/*}; do
-  case $it in */library | *.theorem) ;; *) ln -s "$it" "lacks/build/release/${it#"$top/bazel/release/"}" ;; esac
+  case $it in */library | */std.theorem) ;; *) ln -s "$it" "lacks/build/release/${it#"$top/bazel/release/"}" ;; esac
 done
+refuses "each function of hello is safe and keeps its contract, if the library does" lacks/rattle-run --output missing hello.rt
+if [ -e missing ] || ! grep -qF '/library/std.theorem' err; then fails "missing: it should name the missing proof and stop"; fi
+rm lacks/build/release/library/*.theorem
 refuses "each function of hello is safe and keeps its contract, if the library does" lacks/rattle-run hello.rt
 refuses "goal overflow_add-n, line 4" lacks/rattle-run double.rt
 runs 0 hello "$note" lacks/rattle-run --unproved hello.rt
@@ -205,17 +208,24 @@ grep -q println hello.rt || failed=1
 [ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
 rattle-run --output -named hello.rt
 runs 0 hello "" ./-named
-# From another file system, `mv` would copy it, and if that is killed, half of it stays.
+# From another file system, `mv` would copy it, and if that is killed, half of it stays. On Linux put TMPDIR on
+# another file system. A Mac has no /dev/shm, so also check directly where the last move starts.
 mkdir moves
 cat > moves/mv << 'END'
 #!/bin/bash
-[ "$(stat -c %d -- "${@: -2:1}")" = "$(stat -c %d -- "$(dirname -- "${@: -1}")")" ] || { echo "it is copied"; exit 1; }
+from=${@: -2:1} to=${@: -1}
+if [ "$to" = moved ]; then
+  [ "$(dirname "$from")/.." -ef . ] || { echo "it wasn't made beside its destination"; exit 1; }
+fi
+if [ "$(uname -s)" = Linux ]; then
+  [ "$(stat -c %d -- "$from")" = "$(stat -c %d -- "$(dirname -- "$to")")" ] || { echo "it is copied"; exit 1; }
+fi
 exec /bin/mv "$@"
 END
 chmod +x moves/mv
-other=$(mktemp -d -p /dev/shm)
+if [ "$(uname -s)" = Darwin ]; then other=$(mktemp -d); else other=$(mktemp -d -p /dev/shm); fi
 trap 'rm -rf "${other:?}"' EXIT
-if [ "$(stat -c %d "$other")" = "$(stat -c %d .)" ]; then fails "there is only one file system"; fi
+if [ "$(uname -s)" = Linux ] && [ "$(stat -c %d "$other")" = "$(stat -c %d .)" ]; then fails "there is only one file system"; fi
 if ! TMPDIR=$other PATH=$PWD/moves:$PATH rattle-run --output moved hello.rt > out 2> err; then fails "--output, from elsewhere"; fi
 runs 0 hello "" ./moved
 if compgen -G ".rattle-run.*"; then fails "its folder is still there"; fi
