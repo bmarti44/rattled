@@ -59,10 +59,7 @@ LATER = {
         "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have no verdict on macOS, and on ARM64 Linux only from a checkout (Phase 9)",
     ],
-    4: [
-        "A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)",
-        "The release for Macs lacks the library's proofs (Phase 7)",
-    ],
+    4: ["A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)"],
     5: [
         "The tests that run no program, such as those of proofs and errors, don't run on macOS, "
         "and no result of the others is read here (Phase 6)",

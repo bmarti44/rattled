@@ -86,17 +86,6 @@ runs 132 "" "$note
 panicked at double.rt:4:9:
 attempt to add with overflow" rattle-run --unproved double.rt
 
-# Without the library's theorems, as a release for Macs is for now, it proves the crate and makes no program.
-mkdir -p lacks/build/release/library
-cp release/rattle-run lacks
-ln -s "$RATTLE" lacks/build/rattle
-for it in "$top"/bazel/release/{*,library/*}; do
-  case $it in */library | *.theorem) ;; *) ln -s "$it" "lacks/build/release/${it#"$top/bazel/release/"}" ;; esac
-done
-refuses "each function of hello is safe and keeps its contract, if the library does" lacks/rattle-run hello.rt
-refuses "goal overflow_add-n, line 4" lacks/rattle-run double.rt
-runs 0 hello "$note" lacks/rattle-run --unproved hello.rt
-
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'
 fn descend(above: &u8) -> u8 {

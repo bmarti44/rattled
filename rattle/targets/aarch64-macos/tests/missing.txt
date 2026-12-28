@@ -132,9 +132,6 @@ says how it reads such a list. foreign.txt says which tests of tests/ffi Linux l
 //tests/running_out:conditional_type.o3_test
 //tests/running_out:conditional_type_test
 
-== it makes proved programs with `rattle-run`, which refuses that on a Mac as long as the release has no proofs of its library there
-//tests/first_programs/midpoint:midpoint_test
-
 == their C uses functions that only Linux has
 //tests/ffi/environment:cleared.baseline_test
 //tests/ffi/environment:cleared_test

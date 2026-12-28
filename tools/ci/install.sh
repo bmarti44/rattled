@@ -60,8 +60,8 @@ main() {
     echo "What that means is under \"ARM64\" in $home/current/rattle/docs/THREAT_MODEL_DETAILS.md"
   fi
   if [ "$this" = aarch64-macos ]; then
-    echo "On a Mac it builds programs without proofs, and proves their functions. It makes no proved program there yet, and"
-    echo "a verdict that counts comes only from Linux. See \"On a Mac\" in $home/current/README.md"
+    echo "The library's proofs are included, so it makes proved programs. But a verdict that counts comes only from x86-64 Linux."
+    echo "See \"On a Mac\" in $home/current/README.md"
   fi
   [[ :$path: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
 }
@@ -134,7 +134,7 @@ install_it() {
   case $this in
     x86_64-linux) sum=$x86_64 ;;
     aarch64-linux) sum=$aarch64 ;;
-    aarch64-macos) sum=$aarch64_macos kind=xz size='210 MB, and 2 GB' ;; # its tar reads .xz without another program
+    aarch64-macos) sum=$aarch64_macos kind=xz size='360 MB, and 4 GB' ;; # its tar reads .xz without another program
     *) sum='' ;;
   esac
   [ -n "$sum" ] || stop "this release has no files for $this"
