@@ -13,6 +13,7 @@ programs, and ../../verdicts.py builds all others, without starting them.
 //tests/programs/inputs/variable:variable_test
 //tests/programs/inputs/lines:lines_test
 //tests/programs/inputs/exact:exact_test
+//tests/programs/inputs/echo:echo_test
 //tests/programs/cat:cat_test
 //tests/programs/head:head_test
 //tests/programs/vec/app:app_test
@@ -23,6 +24,7 @@ Its test sends it a signal, for which it waits.
 //library/std/tests/system/signals:signals_test
 
 Their tests name no file that is there, so they say that with their status, and copy nothing.
+//tests/programs/cp:cp_test
 //tests/programs/cp/named:named_test
 //tests/programs/cp/whole:whole_test
 
