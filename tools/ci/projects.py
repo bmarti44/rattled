@@ -111,20 +111,24 @@ def build_group(group, groups, work, upstream, ours):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
     (work / "results").mkdir()
     # This proves the library first, so that no project's time goes into it. The others find it in the cache.
-    for side, checkout in checkouts.items():
+    for side, checkout in [("ours", checkouts["ours"])]:
         shutil.copytree(checkout / "rattle/tests/outside", work / f"library-{side}")
         found = build(work / f"library-{side}", checkout, work, f"library-{side}")
         print("library", side, *(result["status"] for result in found.values()), flush=True)
     library = set(files(work / "cache"))
     for number, project in list(enumerate(listed()))[group::groups]:
         result = dict(project)
-        for side, checkout in checkouts.items():
+        for side, checkout in [("ours", checkouts["ours"])]:
             before = time.monotonic()
             if (before - started) / 60 > ALL_MINUTES - MINUTES:
                 break
             try:
                 fetch(project, work / "project")
                 folder = work / "project" / project.get("folder", ".")
+                for file, script in project["sed"]:
+                    subprocess.run(["sed", "-i", "-E", script, folder / file], check=True)
+                changed = subprocess.run(["git", "-C", folder, "diff"], check=True, capture_output=True, text=True).stdout
+                (work / f"results/{number}-changed.log").write_text(changed, encoding="utf-8")
                 result[side] = build(folder, checkout, work, f"{number}-{side}")
             except (OSError, subprocess.SubprocessError) as error:
                 result[side] = {NOT_THERE: {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}

@@ -6,7 +6,8 @@
 name: Other projects
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [trial/popcorn]
 
 permissions:
   contents: read
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        group: [0]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -49,6 +50,8 @@ jobs:
         run: |
           ours/tools/ci/make-room 32
           ours/tools/ci/get-compiler ours
+          # The published compiler of release 0.2's commit, 7bd48fa934.
+          echo "e77c159482faaee3b1b32abda813cdbe6dab5405e693cb720f202c7fdead4ce7  ours/rattle/build/rattle" | sha256sum --check
           gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$UPSTREAM_COMPILER.zst"
           mkdir -p upstream/rattle/build
           zstd -qd "$UPSTREAM_COMPILER.zst" -o upstream/rattle/build/rattle
@@ -97,25 +100,3 @@ jobs:
         with:
           name: projects-${{ matrix.group }}
           path: /outside/results
-
-  compare:
-    needs: build
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: projects-*
-          path: found
-
-      - run: |
-          tools/ci/projects.py compare found > comparison || failed=1
-          cat comparison
-          # Four spaces make it text, whatever a name in it looks like.
-          sed 's/^/    /' comparison >> "$GITHUB_STEP_SUMMARY"
-          exit "${failed:-0}"
