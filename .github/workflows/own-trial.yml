@@ -1,0 +1,74 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: verdict.sh on programs with lists of buffers, on ARM64 Linux.
+
+name: Trial verdict-vectored
+
+on:
+  push:
+    branches: [trial/verdict-vectored]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build it, with the time of each line
+        run: |
+          rattle/targets/aarch64-linux/tests/whole.sh 2>&1 |
+            grep --line-buffered -E '^==|Elapsed|rror|^[0-9a-f]{64} |Finished' |
+            while IFS= read -r line; do echo "$(date -u +%H:%M:%S) $line"; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/whole
+          if-no-files-found: error
+          retention-days: 3
+
+  verdict:
+    needs: compiler
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: tools/ci/make-room 32
+      - name: Run them first
+        working-directory: rattle
+        run: |
+          install build/whole build/rattle
+          bazelisk test --noshow_progress --test_output=errors --keep_going --define=target=aarch64-linux \
+            //tests/programs/cat/vectored:all //tests/buffer_lists:all
+      - name: Ask for verdicts
+        working-directory: rattle
+        run: |
+          code=0
+          for it in //tests/programs/cat/vectored //tests/buffer_lists; do
+            ./verdict.sh $it 2>&1 | while IFS= read -r line; do echo "$(date -u +%H:%M:%S) $line"; done || code=1
+          done
+          exit $code
