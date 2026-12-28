@@ -63,7 +63,7 @@ abbrev Hides : {abi : Abi arm64_program} → State {abi = abi} → ThreadId → 
 Hides now id = is_in_call (now.tasks id) ≡ true
 
 user-hides : {abi : Abi arm64_program} {now : State {abi = abi}} (id : ThreadId) → IsUser (now.tasks id) → Hides now id → ⊥
-user-hides {now = now} id user hides = by_kind (now.tasks id) user hides
+user-hides {abi = abi} {now = now} id user hides = by_kind (now.tasks id) user hides
   where
     by_kind : (task : Task (processor_of arm64_program abi)) → IsUser task → is_in_call task ≡ true → ⊥
     by_kind _ IsUser.at_rest never = false≢true never

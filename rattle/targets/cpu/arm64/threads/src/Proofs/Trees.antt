@@ -45,11 +45,12 @@ steps-both (ProcessSteps.then_steps own goes_on step rest) more =
 
 any-more : {A : Type 0} (test : A → Bool) (some_of more : List A) → any test some_of ≡ true → any test (some_of ++ more) ≡ true
 any-more _ [] _ never = absurd (false≢true never)
-any-more test (it ∷ rest) more is = by_first (test it) is
+any-more test (it ∷ rest) more is = by_first (test it) (any-more test rest more) is
   where
-    by_first : (here : Bool) → here || any test rest ≡ true → here || any test (rest ++ more) ≡ true
-    by_first true _ = refl
-    by_first false later = any-more test rest more later
+    by_first : (here : Bool) → (any test rest ≡ true → any test (rest ++ more) ≡ true)
+        → here || any test rest ≡ true → here || any test (rest ++ more) ≡ true
+    by_first true _ _ = refl
+    by_first false later is = later is
 
 or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
 or-first true _ = refl
