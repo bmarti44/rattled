@@ -1,0 +1,53 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+Tests of programs that start threads, for threads.py. All of them pass on macOS, and none of their programs has foreign code.
+
+Nine tests with threads aren't here:
+- left_stacks, released, heap_in_thread_rt, thread_rt, and reclaimed and unclaimed in //tests/library/pointers/heap limit a
+  program's address space, and tests/defs.bzl can't do that on macOS yet.
+- commands_many and failed_writes use std::os::linux, which std for macOS doesn't have.
+- rebuild in //tests/library/pointers/heap expects that a new mapping ends where the last one starts, and on macOS it doesn't.
+
+//library/std/tests/alloc:reuse_test
+//library/std/tests/collections/kept:kept_test
+//library/std/tests/system/dns:server_test
+//library/std/tests/system/shared_files:shared_files_test
+//library/std/tests/threads/atomic_pointer:atomic_pointer_test
+//tests/dialect/generic_threads:generic_threads_test
+//tests/dialect/locals:locals_test
+//tests/dialect/shared_statics:shared_statics_test
+//tests/dialect/threads:threads_test
+//tests/language/aligned:addresses_test
+//tests/language/futures/sent:sent_test
+//tests/library/deferred:deferred_test
+//tests/library/formatting:printing_test
+//tests/library/io:pipes_test
+//tests/library/io:standard_test
+//tests/library/io:threads_test
+//tests/library/listening:listening_test
+//tests/library/locals:locals_test
+//tests/library/locals:plain_test
+//tests/library/net:threads_test
+//tests/library/paths:shared_test
+//tests/library/pointers/heap:adoption_test
+//tests/library/pointers/heap:reuse_test
+//tests/library/readers:readers_test
+//tests/library/sync:sync_test
+//tests/library/threads:atomics_test
+//tests/library/threads:deferred_test
+//tests/library/threads:handles_test
+//tests/library/threads:locks_test
+//tests/library/threads:notices_test
+//tests/library/threads:orphans_test
+//tests/library/threads:parking_test
+//tests/library/threads:pointers_test
+//tests/library/threads/dialect:ending_test
+//tests/programs/counter:counter_test
+//tests/programs/destructors/chain:chain_test
+//tests/programs/destructors/detached:detached_test
+//tests/programs/endless:endless_test
+//tests/programs/keyed/counting:counting_test
+//tests/programs/keyed/in_order:in_order_test
+//tests/programs/keyed/oneshot:oneshot_test
+//tests/programs/migrating:migrating_test

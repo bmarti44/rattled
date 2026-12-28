@@ -4,7 +4,8 @@
 # Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. It starts a few of
 # tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
 # it tries what the model of a macOS process says. The whole compiler, linked on Linux, works on a Mac too: it has to build
-# itself there to the same files, all but its library, which has the prover. Last, it has AnTT tell its own builds apart.
+# itself there to the same files, all but its library, which has the prover. It has AnTT tell its own builds apart. And it
+# runs programs with threads many times, with plain and with ordered loads.
 
 name: macOS
 
@@ -122,11 +123,19 @@ jobs:
           "${build[@]}" //compiler/cli/rattle:rattle_image
           install bazel-bin/compiler/cli/rattle/rattle_image build/image
           "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
-          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle.plain
+          "${build[@]}" --define=loads=ordered //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle.ordered
+          mv build/rattle.plain build/rattle # last, since it is what built the other one
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: compiler
           path: rattle/build/rattle
+      # Not in the other one, since verdict.sh would take it for some programs.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler-ordered
+          path: rattle/build/rattle.ordered
 
   # The whole compiler as a program for macOS, all but its library.
   whole:
@@ -260,6 +269,45 @@ jobs:
       - name: Start our own with blocked signals, closed descriptors, long arguments and too many threads
         if: ${{ !cancelled() }}
         run: rattle/targets/aarch64-macos/tests/run.py foreign/start
+
+  # Programs that start threads, by both compilers.
+  threads:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compiler*
+          path: rattle/build
+          merge-multiple: true
+      - run: chmod +x rattle/build/rattle* && rattle/targets/aarch64-macos/tests/threads.py build threads
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: threads
+          path: threads
+
+  run-threads:
+    needs: threads
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: threads
+          path: threads
+      - run: rattle/targets/aarch64-macos/tests/threads.py run threads
 
   # The proved programs have two jobs of their own, so that one which lost its proof doesn't stop the checks above.
   prove:
