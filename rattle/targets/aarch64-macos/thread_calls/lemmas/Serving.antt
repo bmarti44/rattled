@@ -1,0 +1,267 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a thread in one of the runtime's own functions does next.** The process has a rule for each way in which such a
+-- function can end (`Next`), and here they are by the function: `Did` says what a step of it did. No other step fits, since a
+-- thread runs one function at a time.
+
+from Arm64.Execute use Bytes, load, stored
+from Arm64Threads.Process use AreWritten, Fate, Mover
+from MacosProcess.Process use Own, OwnStep, Returns, in_pages, int_from, map_pages, page_bytes, unmap_pages
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AreWoken, AsksForThread, AsksToDetach, AsksToUnmap, AsksToWait, AsksToWake, ComesBack, Doing, IsAlone, IsBorn, IsRace,
+    IsWritten, Next, NoneWaits, Process, Step, Thread, argument, cleared_by, doing_of, frame_of, is_for_start,
+    is_served, lent_to_fill, own_pages, pages_asked, resumed, sleeps, view, wake_up, with_detached, with_doing
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use served
+from RattleLanguage.Bytes use in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ (q : Process) (id : ThreadId) where
+  -- It did what it does with one thread.
+  pub record Served (which : Own) (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub may : (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone q id)
+    pub step : OwnStep (view q id) which one
+    pub is_clear : which ≡ Own.unmap → NoneWaits q id × (IsRace q id (pages_asked q id) → ⊥)
+    pub is_written :
+        AreWritten (range (q.threads id).errno_at 4 ∷ lent_to_fill q id) (cleared_by q id which one) one.bytes writes
+    pub is : r ≡ served q id one (cleared_by q id which one) writes
+
+  pub record RefusedUnmap (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub error : ℕ
+    pub asks : AsksToUnmap q id
+    pub is_error : (0 < error) × (error < 4096)
+    pub returned : Returns (view q id) (seen_by q.memory id) (some error) one
+    pub failed : int_from one ≡ 2 ^ 32 - 1
+    pub is_written : IsWritten q id one.bytes writes
+    pub is : r ≡ record (resumed q id one.registers writes) { unmappings = q.unmappings + 1 }
+
+  -- The new thread is there. Its parent is still in the function.
+  pub record Started (r : Process) : Type 0 where
+    pub child : Thread
+    pub first : ℕ
+    pub count : ℕ
+    pub stack_first : ℕ
+    pub stack_count : ℕ
+    pub ram : Bytes
+    pub asks : AsksForThread q id
+    pub is_born : IsBorn q id child first count stack_first stack_count ram
+    pub is : r ≡ record q {
+      threads = assigned (with_doing q id (Doing.started q.count)).threads q.count child;
+      count = suc q.count;
+      memory = record { ram = ram; buffers = assigned q.memory.buffers q.count [] };
+      pages = map_pages q.pages stack_first stack_count;
+      system = λ page.
+          in_pages first count page && not (in_pages stack_first stack_count page) || q.system page;
+      starts = suc q.starts;
+    }
+
+  pub record RefusedThread (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub error : ℕ
+    pub word : ℕ
+    pub asks : AsksForThread q id
+    pub is_error : (0 < error) × (error < 4096)
+    pub back : ComesBack q id (stored 8 (argument q id 0) word (seen_by q.memory id)) one writes
+    pub answer : int_from one ≡ error
+    pub is : r ≡ record (resumed q id one.registers writes) {
+      starts = suc q.starts;
+      refused_starts = suc q.refused_starts;
+    }
+
+  pub record Detached (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub other : ThreadId
+    pub asks : AsksToDetach q id other
+    pub back : ComesBack q id (seen_by q.memory id) one writes
+    pub answer : int_from one ≡ 0
+    pub is : r ≡ with_detached (resumed q id one.registers writes) other
+
+  pub record Ended (r : Process) : Type 0 where
+    pub other : ThreadId
+    pub isn't_first : 0 < id
+    pub differs : other ≡ id → ⊥
+    pub is_there : doing_of q other ≡ Doing.absent → ⊥
+    pub runs_there : (address : ℕ) → in_range (frame_of q id) address ≡ true
+        → in_range (own_pages q id) (address / page_bytes) ≡ true
+    pub none_uses : IsRace q id (range ((own_pages q id).start * page_bytes) ((own_pages q id).size * page_bytes)) → ⊥
+    pub is : r ≡ record (with_doing q id Doing.absent) {
+      pages = unmap_pages q.pages (own_pages q id).start (own_pages q id).size;
+      system = λ page. q.system page && not (in_range (own_pages q id) page);
+    }
+
+  pub record FellAsleep (has_timeout : Bool) (r : Process) : Type 0 where
+    pub asks : AsksToWait q id has_timeout
+    pub is_aligned : argument q id 0 % 4 ≡ 0
+    pub holds : load 4 (argument q id 0) q.memory.ram ≡ argument q id 1 % 2 ^ 32
+    pub is : r ≡ with_doing q id (Doing.sleeping (argument q id 0) has_timeout)
+
+  pub record Returned (has_timeout : Bool) (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub asks : AsksToWait q id has_timeout
+    pub back : ComesBack q id (seen_by q.memory id) one writes
+    pub is : r ≡ resumed q id one.registers writes
+
+  pub record Woke (wakes_all : Bool) (r : Process) : Type 0 where
+    pub one : One.Process
+    pub writes : List (ℕ × ℕ)
+    pub are : ThreadId → Bool
+    pub asks : AsksToWake q id wakes_all
+    pub are_woken : AreWoken q (argument q id 0) wakes_all are
+    pub back : ComesBack q id (seen_by q.memory id) one writes
+    pub is : r ≡ resumed (wake_up q are) id one.registers writes
+
+  abbrev pub Did : Own → Process → Type 0
+  Did which r = elim which [
+    | Own.unmap ↦ Served Own.unmap r ⊎ RefusedUnmap r
+    | Own.spawn ↦ Started r ⊎ RefusedThread r
+    | Own.detach ↦ Detached r
+    | Own.end_thread ↦ Ended r
+    | Own.wait ↦ FellAsleep false r ⊎ Returned false r
+    | Own.wait_at_most ↦ FellAsleep true r ⊎ Returned true r
+    | Own.wake_one ↦ Woke false r
+    | Own.wake_all ↦ Woke true r
+    | which ↦ Served which r
+  ]
+
+  -- ## By the rules
+
+  not-served : {A : Type 0} {which : Own} → is_served which ≡ false → is_for_start which ≡ false
+      → (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone q id)
+      → A
+  not-served isn't _ (inl is) = absurd (false≢true (sym isn't ∙ is))
+  not-served _ isn't (inr (is, _, _)) = absurd (false≢true (sym isn't ∙ is))
+
+  by-serving : (which : Own) {r : Process} → Served which r → Did which r
+  by-serving Own.error_address it = it
+  by-serving Own.map it = it
+  by-serving Own.unmap it = inl it
+  by-serving Own.protect it = it
+  by-serving Own.wait it = not-served refl refl it.may
+  by-serving Own.wait_at_most it = not-served refl refl it.may
+  by-serving Own.wake_one it = not-served refl refl it.may
+  by-serving Own.wake_all it = not-served refl refl it.may
+  by-serving Own.yield it = it
+  by-serving Own.exit it = it
+  by-serving Own.spawn it = not-served refl refl it.may
+  by-serving Own.detach it = not-served refl refl it.may
+  by-serving Own.end_thread it = not-served refl refl it.may
+  by-serving Own.handle it = it
+  by-serving Own.unblock it = it
+  by-serving Own.write it = it
+  by-serving Own.stack_limit it = it
+  by-serving Own.self it = it
+  by-serving Own.stack_address it = it
+  by-serving Own.stack_size it = it
+  by-serving Own.undescribed it = it
+
+  by-waiting : (has_timeout : Bool) {r : Process} → FellAsleep has_timeout r ⊎ Returned has_timeout r
+      → Did (cond has_timeout Own.wait_at_most Own.wait) r
+  by-waiting true it = it
+  by-waiting false it = it
+
+  by-waking : (wakes_all : Bool) {r : Process} → Woke wakes_all r → Did (cond wakes_all Own.wake_all Own.wake_one) r
+  by-waking true it = it
+  by-waking false it = it
+
+  -- ## The thread is in this one
+
+  abbrev runs_for : Doing → Option Own
+  runs_for (Doing.serving which) = some which
+  runs_for _ = none
+
+  asleep-runs : (doing : Doing) → sleeps doing ≡ true → runs_for doing ≡ none
+  asleep-runs Doing.running never = absurd (false≢true never)
+  asleep-runs (Doing.loading _) never = absurd (false≢true never)
+  asleep-runs (Doing.serving _) never = absurd (false≢true never)
+  asleep-runs (Doing.started _) never = absurd (false≢true never)
+  asleep-runs (Doing.calling _ _) never = absurd (false≢true never)
+  asleep-runs (Doing.sleeping _ _) _ = refl
+  asleep-runs Doing.woken _ = refl
+  asleep-runs Doing.absent never = absurd (false≢true never)
+
+  mod _ {which : Own} (serving : doing_of q id ≡ Doing.serving which) where
+    elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → runs_for doing ≡ none → A
+    elsewhere is isn't = absurd (none-ne-some _ (sym isn't ∙ ap runs_for (sym is ∙ serving)))
+
+    here : {other : Own} {r : Process} → doing_of q id ≡ Doing.serving other → Did other r → Did which r
+    here {r = r} is did = subst (λ it. Did it r) (some-injective _ _ (ap runs_for (sym is ∙ serving))) did
+
+    pub next-did : {r : Process} → Next q id r → Did which r
+    next-did (Next.runs _ is _ _) = elsewhere is refl
+    next-did (Next.loads_byte _ _ _ _ _ doing _ _ _ _ _) = elim doing [
+      | inl is ↦ elsewhere is refl
+      | inr (is, _) ↦ elsewhere is refl
+    ]
+    next-did (Next.has_loaded _ _ _ _ is _ _ _) = elsewhere is refl
+    next-did (Next.panics is _ _) = elsewhere is refl
+    next-did (Next.overflows is _ _) = elsewhere is refl
+    next-did (Next.asks _ _ _ is _ _ _ _) = elsewhere is refl
+    next-did (Next.reports _ is _ _ _ _ _) = elsewhere is refl
+    next-did (Next.enters _ is _ _ _) = elsewhere is refl
+    next-did (Next.serves other writes {one} is may step is_clear written) =
+        here is (by-serving other (record {
+          one = one; writes = writes; may = may; step = step; is_clear = is_clear; is_written = written; is = refl;
+        }))
+    next-did (Next.refuses_unmap error writes {one} is asks some_error small returned failed written) =
+        here is (inr (record {
+          one = one; writes = writes; error = error; asks = asks; is_error = (some_error, small); returned = returned;
+          failed = failed; is_written = written; is = refl;
+        }))
+    next-did (Next.starts_thread child first count stack_first stack_count ram is asks is_born) =
+        here is (inl (record {
+          child = child; first = first; count = count; stack_first = stack_first; stack_count = stack_count; ram = ram;
+          asks = asks; is_born = is_born; is = refl;
+        }))
+    next-did (Next.start_returns _ _ is _ _) = elsewhere is refl
+    next-did (Next.refuses_thread error word writes {one} is asks some_error small back answer) =
+        here is (inr (record {
+          one = one; writes = writes; error = error; word = word; asks = asks; is_error = (some_error, small); back = back;
+          answer = answer; is = refl;
+        }))
+    next-did (Next.detaches other writes {one} is asks back answer) =
+        here is (record { one = one; writes = writes; other = other; asks = asks; back = back; answer = answer; is = refl })
+    next-did (Next.ends other is isn't_first differs is_there runs_there none_uses) =
+        here is (record {
+          other = other; isn't_first = isn't_first; differs = differs; is_there = is_there; runs_there = runs_there;
+          none_uses = none_uses; is = refl;
+        })
+    next-did (Next.falls_asleep has_timeout asks aligned holds) =
+        here asks.is_there
+          (by-waiting has_timeout (inl (record { asks = asks; is_aligned = aligned; holds = holds; is = refl })))
+    next-did (Next.returns_from_wait has_timeout writes {one} asks back) =
+        here asks.is_there
+          (by-waiting has_timeout (inr (record { one = one; writes = writes; asks = asks; back = back; is = refl })))
+    next-did (Next.stops_sleeping _ asleep _) = elsewhere {doing = doing_of q id} refl (asleep-runs (doing_of q id) asleep)
+    next-did (Next.wakes wakes_all are writes {one} asks are_woken back) =
+        here asks.0
+          (by-waking wakes_all (record {
+            one = one; writes = writes; are = are; asks = asks; are_woken = are_woken; back = back; is = refl;
+          }))
+
+    -- **A step of the thread's is that of its function.** It has one, so it isn't lost, and no other thread's call may be using
+    -- pages that it takes away.
+    pub step-did : {r : Process} → ((after : Process) × Next q id after)
+        → (which ≡ Own.unmap → IsRace q id (pages_asked q id) → ⊥)
+        → Step q (Mover.by_thread id) r
+        → (q.fate ≡ Fate.goes_on) × Did which r
+    step-did _ _ (Step.moves _ goes_on next) = (goes_on, next-did next)
+    step-did can _ (Step.is_lost _ _ _ no_next _) = absurd (no_next can.0 can.1)
+    step-did _ alone (Step.races _ _ is _ race) =
+        absurd (alone (sym (some-injective _ _ (ap runs_for (sym is ∙ serving)))) race)
+    step-did _ _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
