@@ -19,7 +19,7 @@ from Arm64.State use Registers
 from Arm64Threads.Order use is_whole
 from Arm64Threads.Process use AreWritten, Fate, Mover
 use MacosProcess.Process as One
-from MacosProcess.Process use Callee, Own, Pages, page_bytes, running, running_with, without_rights
+from MacosProcess.Process use Callee, Own, Pages, is_own, page_bytes, running, running_with, without_rights
 from MacosThreads.Process use
     AreApart, Doing, IsAlone, IsHeld, Next, Process, Step, argument, doing_of, registers_of, resumed, view, with_doing
 from MacosThreads.Proofs.Returning use Fills, serves-next
@@ -180,7 +180,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
           × ((r : Process) → Step q (Mover.by_thread id) r → Went writable id q r × IsBehindLoad p id r)
     claims-load {q} here alone nobody =
         let c = here.copy in
-        let low = can.depth.is_low in
+        let low = can.is_low in
         let deep = can.deep in
         let (_, (may_load, _)) = settle-may {Along = λ _. Unit} at has_code reads_image can in
         let may : MayAccess (plain readable writable) settle_load c.registers (access_of settle_load c.registers) =
@@ -192,7 +192,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
               ap (λ (now : Cpu Registers). now.registers.pc) here.there.is ∙ omega only is_low in
         let sp : c.registers.sp % 16 ≡ 0 =
               ap (λ (now : Cpu Registers). now.registers.sp % 16) here.there.is
-              ∙ omega only (can.depth.is_aligned, low, deep) in
+              ∙ omega only (can.is_aligned, low, deep) in
         let whole : whole_in (access_of settle_load c.registers) ≡ true = (eqb-eq-true_iff _ _).1 (omega only sp) in
         let next = is_next {registers = c.registers} (word_at is_at (split (split words).1).0) (omega only (is_at, is_aligned))
               settle_load-decodes refl in
@@ -329,11 +329,10 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
 
     -- ## Out of it
 
-    -- The thread's copies, but in the process as it is now.
-    mod _ (here : IsClaiming failed amount to p id (Doing.serving Own.protect) q) where
-      now_at : One.Process → One.Process
-      now_at it = anew it.registers q id
-
+    -- The thread's copies, but in the process as it is now. Others may have changed the pages, so the claimed one's owner is
+    -- a premise again.
+    mod _ (here : IsClaiming failed amount to p id (Doing.serving Own.protect) q)
+        (is_ours : is_own (view q id) (claimed_top p.registers.sp / page_bytes) ≡ true) where
       arrived-now : ArrivedWith image readable writable 0 (λ n. moved here.at_call.registers n) here.at_call.registers.pc
           (Callee.own Own.protect) (anew here.at_call.registers q id) (view q id)
       arrived-now =
@@ -365,7 +364,13 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
             agrees = agrees-anywhere alone.agrees here.third.registers;
             protect = subst (λ bound. Reaches image at bound 9 Own.protect) bound can.protect;
             error_address = subst (λ bound. Reaches image at bound 0 Own.error_address) bound can.error_address;
-            depth = can.depth;
+            is_low = can.is_low;
+            is_aligned = can.is_aligned;
+            reads = can.reads;
+            writes = λ a above below. can.writes a (omega only (room, above)) below;
+            image_apart = can.image_apart;
+            is_ours =
+                subst (λ s. is_own (view q id) (claimed_top s / page_bytes) ≡ true) (sym here.settled.sp) is_ours;
             deep = can.deep;
             room = omega only (room, can.room);
             code_apart = can.code_apart;
