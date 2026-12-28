@@ -369,7 +369,7 @@ statement=$(cat "$work/kept/$program.verdict.statement")
 {
   mkdir -p "$(dirname "$kept")" &&
     echo '*' > "$module/build/verdicts/.gitignore" &&
-    beside=$(mktemp -d "$(dirname "$kept")/.new.XXXXXX") &&
+    beside=$(mktemp -d "$module/build/verdicts/.new.XXXXXX") &&
     cp -R "$work/kept" "$beside/kept"
 } || refuse "it can't be written to $module/build/verdicts"
 mv -T "$beside/kept" "$kept" || refuse "another run for it ended meanwhile"
