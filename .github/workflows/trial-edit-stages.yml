@@ -1,0 +1,65 @@
+# TRIAL. What an edit costs in a build with proofs, stage by stage (trial/edits.py). It builds nothing: it takes the
+# compiler and the library that the run of release 0.2.0 packed.
+
+name: Trial of edits by stage
+
+on:
+  push:
+    branches: [trial/edit-stages]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  edits:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, medium, large]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the packed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo install -d -o "$USER" /mnt/r
+          cd /mnt/r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18047079244/zip" > packed.zip
+          unzip -q packed.zip rattled-0.2.0-x86_64-linux.tar.zst
+          rm packed.zip
+          echo "504733315ea7999ec4366656d3dfe56b14916fb565373e19c604303405e0390a  rattled-0.2.0-x86_64-linux.tar.zst" | sha256sum --check
+          zstd -dc --long=27 rattled-0.2.0-x86_64-linux.tar.zst | tar -x --strip-components=1
+          rm rattled-0.2.0-x86_64-linux.tar.zst
+          cat rattle/build/VERSION
+
+      - name: Get perf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+          lscpu | grep 'Model name'
+
+      - name: Measure
+        run: python3 -I -u trial/edits.py /mnt/r/rattle out ${{ matrix.size }} | tee said
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: edits-${{ matrix.size }}
+          path: |
+            out
+            said
+          if-no-files-found: ignore
