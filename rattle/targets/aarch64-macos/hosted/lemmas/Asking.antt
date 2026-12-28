@@ -22,6 +22,7 @@ from Rattle.macos_hosted.specs.Lemmas.Reply use GoesFrom, crosses-from, replies
 from Rattle.macos_hosted.specs.Lemmas.Request use
     ArrivedWith, arrived-room, moved, plain-arrives
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Trees use forget
 from Rattle.runtime.specs.Kernel use CallsHost
 from Rattle.runtime.types use Any
 from RattleFunction.Processor use Cpu, Image, plain
@@ -112,7 +113,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                       ∙ ap (λ (g : ℕ → ℕ). g c) arrived.bytes
                       ∙ save-outside (view p) c deep stack.writes.is_low (omega only (apart, stack.is_low));
                 })
-                (replies p q a b laid aligned low stack.reads stack.writes
+                (forget (replies p q a b laid aligned low stack.reads stack.writes
                   (record {
                     sp = arrived.sp;
                     frame_room = ap (λ (r : Process). r.frame_room) arrived.same;
@@ -121,4 +122,4 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                   })
                   (λ c _ _. ap (λ (g : ℕ → ℕ). g c) arrived.bytes) came
                   (subst (λ there. GoesFrom image readable writable a there b) (omega only) goes)
-                  along_a)
+                  along_a))

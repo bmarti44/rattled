@@ -27,12 +27,12 @@ from Rattle.macos_hosted.specs.Lemmas.Fragments use answer-layout
 from Rattle.macos_hosted.specs.Lemmas.Lists use models-list
 from Rattle.macos_hosted.specs.Lemmas.Modelled use models
 from Rattle.macos_hosted.specs.Lemmas.Placed use exit-words, row-ends, row-words
-from Rattle.macos_hosted.specs.Lemmas.Request use table_at
 from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
 from Rattle.macos_hosted.specs.Lemmas.Rows use
     Beside as InPiece, Called, MayAsk, MayResume, Resumed, lending, row-asks, row-resumes
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, answered, answers-cases, asked, not-running
 from Rattle.macos_hosted.specs.Lemmas.Telling use result-fits
+from Rattle.macos_hosted.specs.Lemmas.Table use from-return, table_at
 from Rattle.macos_hosted.specs.Services use
     called_bytes, called_registers, passed_on_stack, rdi, saved_by_row, transfer_with, value
 from Rattle.macos_hosted.specs.Transfers use transfer_asked
@@ -585,9 +585,9 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
                               (AtEnd q reply (answered q r own reply registers bytes)))
                             same
                             (along-runs (still-stands agrees at_function may answers)
-                              (row-resumes {image = host.image} {readable = piece_readable host now p}
+                              (from-return (row-resumes {image = host.image} {readable = piece_readable host now p}
                                 {writable = piece_writable host now p} (table_at row.at) row.slot form row.function error symbol r
-                                own p q reply registers bytes may-ask may-resume agrees at_function answers)))
+                                own p q reply registers bytes may-ask may-resume agrees at_function answers))))
                           alive_a))
                     (subst⁻¹ (ProcRuns (Stands (waiting it service transfer)) (AtAnswer q)) is
                       (waits-for (it.ignores_pipes set_up) agrees at_function))

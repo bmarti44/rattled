@@ -10,7 +10,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^�
 from Rattle.arm64_macho_reads.specs.Table use FindsFunction
 from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
 from Rattle.assembler.specs.Machine use load
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds
+from Rattle.macos_hosted.specs.Lemmas.Table use SlotHolds
 from Rattle.macos_hosted.specs.Services use Block, slot_of
 from Rattle.macos_join.specs.Lemmas.Asks use in-all
 from Rattle.macos_join.specs.Lemmas.Laid use own_of
