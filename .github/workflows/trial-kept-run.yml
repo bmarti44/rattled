@@ -57,12 +57,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir r && cd r
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18052428659/zip" > release.zip
-          unzip -l release.zip
-          name=$(unzip -Z1 release.zip | grep -E 'macos|darwin' | head -n 1)
-          unzip -q release.zip "$name" SHA256SUMS && rm release.zip
-          grep "$name" SHA256SUMS | shasum -a 256 --check
-          tar -xf "$name" --strip-components=1
-          ls . rattle/build
+          mkdir -p r/rattle && cd r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18029135401/zip" > packed.zip
+          unzip -q packed.zip for-macos.tar && rm packed.zip
+          shasum -a 256 for-macos.tar
+          tar -xf for-macos.tar && rm for-macos.tar && mv for-macos rattle/build
+          ls -l rattle/build
+          sysctl -n machdep.cpu.brand_string
       - run: bash trial/mac.sh "$PWD/r/rattle" "$PWD/rattle/rattle-run"
