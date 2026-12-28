@@ -262,6 +262,7 @@ def named(where):
 
 # The pages that differ from upstream's, each with what we changed.
 CHANGED = {
+    "NoModule.md": "a file that is spelled otherwise",
     "Scope-d-l.md": "`imports-clash` is also for one operator with two fixities, and codes are new",
     "Scope-m-n.md": "a code is new, and one speaks of more",
     "Scope-o-s.md": "codes are new",
