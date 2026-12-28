@@ -19,13 +19,15 @@
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
+#
+# macOS runs it with bash 3.2 and BSD's tools. That bash calls an empty array unbound, so each one that may be empty
+# stands as ${it[@]+"${it[@]}"}.
 
 set -euo pipefail
-shopt -s inherit_errexit globstar nullglob
 
 # If one of these were closed, the program's first file would get its number. A program without proofs looks for itself,
 # but the theorem of a proved one covers its start, so that can't. Both need the processor that the compiler asks for.
-for it in 0 1 2; do [ -e "/proc/self/fd/$it" ] || eval "exec $it<> /dev/null"; done
+for it in 0 1 2; do [ -e "/dev/fd/$it" ] || eval "exec $it<> /dev/null"; done
 
 build=$(dirname "$(realpath "$0")")/build
 usage() {
@@ -72,7 +74,7 @@ if [ -d "$program" ]; then
   for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
-if [[ $output == *.@(rt|rs|antt) || -e $output && ! -f $output || $output -ef $root ]]; then
+if [[ $output =~ \.(rt|rs|antt)$ || -e $output && ! -f $output || $output -ef $root ]]; then
   echo "error: $output isn't an ordinary file, or has the name of a source" >&2
   exit 2
 fi
@@ -94,20 +96,27 @@ trap 'rm -rf -- "${work:?}"' EXIT
 if [ -z "$proved" ]; then
   crates=()
   for it in "${library[@]}"; do crates+=("$it=$of_library/$it.rti"); done
-  "$build/rattle" build --unproved "${level[@]}" --crate-name "$name" --output "$work/$name" \
+  "$build/rattle" build --unproved ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" \
     --library-crates "$(IFS=,; echo "${library[*]}")" "${crates[@]}" "$name=$root,core,std"
 else
+  # sources PATH...: the .antt files at and below these, but no hidden ones, such as an editor's.
+  sources() {
+    local it
+    for it in "$@"; do
+      [ ! -e "$it" ] || find -H "$it" -name '.?*' -prune -o -name '*.antt' ! -type d -print0 | LC_ALL=C sort -z
+    done
+  }
+
   # The Bazel rules give the steps the same names (antt_name in bazel/proofs.bzl).
   files=()
   if [ -d "$program" ]; then
-    for file in "$program"/specs/**/*.antt; do files+=(--spec "${file#"$program/specs/"}=$file"); done
-    for file in "$program"/{lemmas/**/*.antt,proofs/Impls.antt,proofs/Impls/**/*.antt}; do
-      [ ! -f "$file" ] || files+=(--spec "../${file#"$program/"}=$file")
-    done
-    for file in "$program"/proofs/**/*.antt; do files+=(--antt "${file#"$program/proofs/"}=$file"); done
+    while IFS= read -rd '' file; do files+=(--spec "${file#"$program/specs/"}=$file"); done < <(sources "$program/specs")
+    while IFS= read -rd '' file; do files+=(--spec "../${file#"$program/"}=$file"); done \
+      < <(sources "$program/lemmas" "$program/proofs/Impls.antt" "$program/proofs/Impls")
+    while IFS= read -rd '' file; do files+=(--antt "${file#"$program/proofs/"}=$file"); done < <(sources "$program/proofs")
   fi
 
-  steps=(--threads "$(nproc)" --logic-hashes "$build/release/logic.hashes" --checked-logic "$build/release/logic.checked")
+  steps=(--threads "$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN)" --logic-hashes "$build/release/logic.hashes" --checked-logic "$build/release/logic.checked")
   while read -r it _; do steps+=(--logic "$it=$build/release/logic/$it"); done < "$build/release/logic.hashes"
   below=() theorems=() bodies=()
   for it in core std; do below+=(--interface "$of_library/$it.rti" --codegen-interface "$of_library/$it.rtc"); done
@@ -121,16 +130,16 @@ else
   prove() {
     local others
     "$build/rattle" theorem "$@" --crate-name "$name" --output "$work/$name.theorem" "${steps[@]}" "${below[@]}" \
-      "${files[@]}" "$root" && return
+      ${files[@]+"${files[@]}"} "$root" && return
     [ ${#files[@]} = 0 ] || others=$(printf '%s\n' "${files[@]}" | sed -n 's/^[^=]*=//p' | tr '\n' '\0' |
       xargs -0 grep -hoE '\bRattle\.[A-Za-z0-9_]+' | sort -u |
-      grep -vxF "$(printf 'Rattle.%s\n' "$name" "${library[@]}")" | paste -sd' ' || true)
+      grep -vxF "$(printf 'Rattle.%s\n' "$name" "${library[@]}")" | paste -sd' ' - || true)
     [ -z "${others:-}" ] ||
       echo "rattle-run: this crate's name is $name, after its folder, but its files name $others" >&2
     return 1
   }
   if [ ${#only[@]} != 0 ]; then
-    prove --trial "${only[@]}" "${explain[@]}"
+    prove --trial "${only[@]}" ${explain[@]+"${explain[@]}"}
     if [ ${#explain[@]} != 0 ]; then
       cat "$work/$name.theorem"
     else
@@ -139,12 +148,12 @@ else
     exit
   fi
   prove
-  "$build/rattle" verdict "${level[@]}" --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
+  "$build/rattle" verdict ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
     "${theorems[@]}" "$work/$name.theorem"
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
 if [ -n "$output" ]; then
-  mv -T -- "$work/$name" "$output"
+  mv -- "$work/$name" "$output"
   exit
 fi
 
