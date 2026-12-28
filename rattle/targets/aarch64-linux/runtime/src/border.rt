@@ -22,6 +22,11 @@
 //! | 80 to 144 | D0 to D7, for arguments and a result |
 //! | 144 to 240 | X19 to X30, if C is the caller |
 //! | from 240 | C's arguments on the stack |
+//!
+//! A compiler with ordered loads puts no barrier here. These loads only take back what the same thread has just stored on
+//! its own stack. And what C shares with other threads, it shares through its own atomics, whose `ldar` and `stlr` also
+//! order our accesses after and before them. No proof covers this, as a program with foreign code gets no verdict here.
+//! `tests/ffi/library` calls our code from eight of C's threads at once, but wouldn't notice a wrong order.
 
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };

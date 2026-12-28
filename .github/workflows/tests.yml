@@ -337,10 +337,9 @@ jobs:
 
       # A compiler with ordered loads (rattle/targets/BUILD.bazel) encodes them in another way, and nothing else builds one.
       - name: Prove what differs with ordered loads
-        if: matrix.target == 'aarch64-linux'
         run: |
-          tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=aarch64-linux --define=loads=ordered \
-            //targets/aarch64-linux:ordered_proofs
+          tools/ci/measure.py arm64-ordered tools/ci/tests.py 3 3 --define=target=${{ matrix.target }} --define=loads=ordered \
+            //targets/${{ matrix.target }}:ordered_proofs
 
       - name: Keep the results
         if: always()
