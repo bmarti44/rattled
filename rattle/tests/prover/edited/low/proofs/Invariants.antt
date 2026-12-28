@@ -1,0 +1,11 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.low.crate.given use count-given
+
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record { loop-i = λ now. now.i ≤ now.limit }

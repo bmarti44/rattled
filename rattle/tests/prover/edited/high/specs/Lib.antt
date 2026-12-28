@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.mid.specs use kth, scaled, usual, ◌⊕◌
+
+abbrev pub folded : ℕ
+folded = 1 ⊕ 2 ⊕ 3
+
+abbrev pub six : ℕ
+six = scaled 3
+
+abbrev pub one : ℕ
+one = kth

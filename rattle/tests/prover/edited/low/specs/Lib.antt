@@ -1,0 +1,36 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from std.Path use refl, ◌≡◌
+pub mod Extra
+pub mod Folded
+pub mod Taken
+from Taken 2 use kth as second
+pub from Taken 1 use kth
+pub from Folded use ◌⊕◌
+
+abbrev pub grown : ℕ → ℕ
+grown n = n + 1
+
+pub code : ℕ → ℕ
+code n = n + 3
+
+pub code_is : (n : ℕ) → code n ≡ n + 3
+unfolding code
+code_is n = refl
+
+pub grown_is : (n : ℕ) → grown n ≡ n + 1
+grown_is n = refl
+
+-- For the tactics of the crates above.
+pub ruleset about_code = (code_is, grown_is)
+
+pub record Scale : Type 0 where
+  pub by : ℕ
+
+instance abbrev pub usual : Scale
+usual = record { by = 2 }
+
+abbrev pub scaled : ⦃scale : Scale⦄ → ℕ → ℕ
+scaled ⦃scale⦄ n = scale.by * n
