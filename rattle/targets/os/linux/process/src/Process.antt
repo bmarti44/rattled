@@ -20,8 +20,8 @@
 --
 -- It was written from the sources of Linux 6.18. What macOS's process says in the same way is as in `os/macos/process`.
 
-from LinuxCalls.Table use Form, Row, flags_of, rows, status_of, status_size
-from MacosProcess.Calls use Reading, filled_in, nothing_read, read_all, received_fit, typed, written
+from LinuxCalls.Table use Form, ListRow, Row, flags_of, list_rows, rows, status_of, status_size
+from MacosProcess.Calls use Reading, filled_in, list_reading, nothing_read, read_all, received_fit, typed, written
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, Machine, access_of, execute, is_predictable, load, stored, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
@@ -254,6 +254,18 @@ call_in (row ∷ rest) number s bytes =
         | some it ↦ cond (keeps_rules row it) (some (row, it)) others
         | none ↦ others
       ])
+
+-- The row in `list_rows` with this number.
+abbrev pub list_row : (number : ℕ) → Option ListRow
+list_row number = find (λ (it : ListRow). eqb it.0.number number) list_rows
+
+-- What the thread asks, if it makes the call with this number now. A number is in one of the two tables.
+abbrev pub call_of : (number : ℕ) → Registers → Bytes → Option (Row × Reading)
+call_of number s bytes =
+    elim (list_row number) [
+      | some it ↦ elim (list_reading it.1 it.2 s bytes) [ some own ↦ some (it.0, own) | none ↦ none ]
+      | none ↦ call_in rows number s bytes
+    ]
 
 -- The thread may read or write each of these buffers itself.
 abbrev pub CanLend : Process → Reading → Type 0
@@ -548,7 +560,7 @@ pub data Next (p : Process) : Process → Type 0 where
   overflows : IsAtWord p overflow_word → Next p (with_activity p (Activity.signalled SIGTRAP))
   asks : (number : ℕ) (row : Row) (it : Reading)
       → IsRequest p number
-      → call_in rows number p.registers p.bytes ≡ some (row, it)
+      → call_of number p.registers p.bytes ≡ some (row, it)
       → CanLend p it
       → Next p (asks_world p (asked_by row it))
   asks_for_itself : (number left : ℕ) {after : Process}

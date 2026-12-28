@@ -11,6 +11,7 @@ antt_library(
         "//compiler:__pkg__",
         "//targets:__subpackages__",
     ],
+    deps = ["//logic/linux/calls"],
 )
 
 # A proved program may name these calls (../../../aarch64-linux/plain-build).
