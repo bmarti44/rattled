@@ -12,11 +12,19 @@ the compiler says. It is an error if one can be built, or if the compiler says s
 //tests/programs/inputs/variable:variable_test
 //tests/programs/inputs/lines:lines_test
 //tests/programs/inputs/exact:exact_test
+//tests/programs/inputs/echo:echo_test
 //tests/programs/cat:cat_test
 //tests/programs/head:head_test
 //tests/programs/vec/app:app_test
+//tests/programs/showing:showing_test
+//tests/programs/writers:writers_test
 
-Its test names only one file, so it says that with its status, and copies nothing.
+Its test sends it a signal, for which it waits.
+//library/std/tests/system/signals:signals_test
+
+Their tests name no file that is there, so they say that with their status, and copy nothing.
+//tests/programs/cp:cp_test
+//tests/programs/cp/named:named_test
 //tests/programs/cp/whole:whole_test
 
 The model of a macOS process has neither of these yet.
@@ -36,6 +44,11 @@ The model of a macOS process has neither of these yet.
 //targets/aarch64-macos/tests/refused:start_process
 == starts a thread, which a verdict for this target doesn't allow
 //tests/programs/counter:counter_test
+
+It says which system calls each of its modules makes, as Linux's library makes them. On macOS `TcpStream::connect` makes three
+more: `fcntl_setfd`, `poll` and `getsockopt_error`. So what it says is false there, and the refusal is right.
+== `greeting-greet` has goals that its tactic doesn't prove
+//tests/programs/allowing/system:system_test
 
 An `asm fn` has machine code only for x86-64.
 == is x86-64's, and this verdict is for `aarch64-macos`
