@@ -21,4 +21,9 @@ calls-code-returns known =
         ▸ known.change_arguments.ensures.appends
         ▸ known.call_slot.ensures.appends
         ▸ known.give_result.ensures.appends
-        ▸ known.raw-2.ensures.appends))
+        ▸ known.raw_in_order.ensures.appends
+        ▸ known.emit.ensures.appends))
+
+pub calls-give_sizes-returns-clause-appends : goal.calls-give_sizes-returns-clause-appends-goal
+calls-give_sizes-returns-clause-appends known =
+    rw known.size_words.ensures.value at known.raw_in_order.ensures.appends

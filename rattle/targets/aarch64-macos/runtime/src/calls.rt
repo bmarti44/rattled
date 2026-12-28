@@ -7,10 +7,12 @@
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { from Rattle.runtime.specs.Kernel use Words, in_order };
 ghost { use Rattle.runtime.specs.Vdso as spec };
 
-use crate::kernel::{Answer, ONLY_STATUS, call_slot, give_answer, raw};
-use assembler::Assembler;
+use crate::kernel::{Answer, ONLY_STATUS, call_slot, give_answer, raw, raw_in_order};
+use assembler::Instruction::Ret;
+use assembler::{Assembler, ORDERS_LOADS};
 use object::Code;
 
 /// The functions that a program's file asks macOS for, without C's leading `_`, in the order of their slots. The
@@ -295,10 +297,25 @@ const GIVE_SIZES: &[u32] = &[
     0xB900_08A3, // str w3, [x5, #8]
 ];
 
+/// The same for a compiler with ordered loads, whose first jump goes past two barriers more. `raw_in_order` adds them.
+const GIVE_SIZES_IN_ORDER: &[u32] = &[
+    0xF940_07E3, // ldr x3, [sp, #8]
+    0xF940_17E4, // ldr x4, [sp, #40]
+    0xF843_07F0, // ldr x16, [sp], #48
+    0xB100_041F, // cmn x0, #1
+    0x5400_0120, // b.eq past the rest
+    0xF940_2FE5, // ldr x5, [sp, #88]
+    0xF900_14A4, // str x4, [x5, #40]
+    0xF940_0FE4, // ldr x4, [sp, #24]
+    0xF100_009F, // cmp x4, #0
+    0x5400_0040, // b.eq past the last
+    0xB900_08A3, // str w3, [x5, #8]
+];
+
 /// `mov w0, w0`
 const ZERO_EXTEND: &[u32] = &[0x2A00_03E0];
 
-/// Restores, and returns to the address on the program's stack with the two words that the assembler has for `Ret`.
+/// Restores what `ENTER` saved. `Ret` follows, which takes the address to return to from the program's stack.
 const LEAVE: &[u32] = &[
     0xF940_13E3, // ldr x3, [sp, #32]
     0xF940_17E4, // ldr x4, [sp, #40]
@@ -308,8 +325,6 @@ const LEAVE: &[u32] = &[
     0xF940_27EE, // ldr x14, [sp, #72]
     0xF940_2BEF, // ldr x15, [sp, #80]
     0xF846_07F0, // ldr x16, [sp], #96
-    0xF840_8490, // ldr x16, [x4], #8
-    0xD61F_0200, // br x16
 ];
 
 /// The routine for one of [`CALLS`].
@@ -321,19 +336,20 @@ pub fn code(_name: &str, slot: u16, form: u8) -> Code
     change_arguments(&mut asm, form);
     call_slot(&mut asm, slot);
     give_result(&mut asm, form);
-    raw(&mut asm, LEAVE);
+    raw_in_order(&mut asm, LEAVE);
+    asm.emit(Ret);
     asm.finish_short()
 }
 
 /// What C passes in another way than the registers have it.
 fn change_arguments(asm: &mut Assembler, form: u8)
     ensures appends { Appends asm.old asm.new (spec.ChangesArguments form) }
-    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (21 * SIZE_FACTOR) }
 {
     match form {
         INT_AFTER_TWO => raw(asm, THIRD_ON_STACK),
         INT_AFTER_THREE => raw(asm, FOURTH_ON_STACK),
-        LONG_WITH_HEADER => raw(asm, COPY_HEADER),
+        LONG_WITH_HEADER => raw_in_order(asm, COPY_HEADER),
         STATUS => raw(asm, ONLY_STATUS),
         _ => {}
     }
@@ -341,15 +357,28 @@ fn change_arguments(asm: &mut Assembler, form: u8)
 
 fn give_result(asm: &mut Assembler, form: u8)
     ensures appends { Appends asm.old asm.new (spec.Returns form) }
-    ensures settles { SettlesWithin asm.old asm.new (37 * SIZE_FACTOR) }
+    ensures settles { SettlesWithin asm.old asm.new (42 * SIZE_FACTOR) }
 {
     match form {
         LONG => give_answer(asm, Answer::Long),
         UNSIGNED => raw(asm, ZERO_EXTEND),
         LONG_WITH_HEADER => {
-            raw(asm, GIVE_SIZES);
+            give_sizes(asm);
             give_answer(asm, Answer::Long);
         }
         _ => give_answer(asm, Answer::Int),
     }
+}
+
+fn give_sizes(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new (Words (in_order spec.give_sizes)) }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    raw_in_order(asm, size_words());
+}
+
+fn size_words() -> &'static [u32]
+    ensures { result.now ≡ spec.give_sizes }
+{
+    if ORDERS_LOADS { GIVE_SIZES_IN_ORDER } else { GIVE_SIZES }
 }

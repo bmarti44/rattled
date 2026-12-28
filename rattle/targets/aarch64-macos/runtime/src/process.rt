@@ -16,7 +16,7 @@ ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Process as spec };
 
 use crate::at;
-use crate::kernel::{Answer, call_host, raw};
+use crate::kernel::{Answer, call_host, raw, raw_in_order};
 use crate::linux::{self, SYS_FCNTL};
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{Alu, Lea, Load, Mov, Ret, Store};
@@ -145,7 +145,7 @@ pub fn start() -> Code
     call_host(&mut asm, ATTRIBUTES_DESTROY, &[], Answer::Any);
     asm.emit(Mov(Rax, Reg(R12)));
     asm.bind(no_attributes);
-    raw(&mut asm, LEAVE);
+    raw_in_order(&mut asm, LEAVE);
     asm.emit(Ret);
     asm.finish_short()
 }

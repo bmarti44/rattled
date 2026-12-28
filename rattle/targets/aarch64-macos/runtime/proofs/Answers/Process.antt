@@ -129,5 +129,5 @@ process-start-returns known = known.finish_short.ensures.meets StartProcessCode 
               ▸ known.call_host-2.ensures.appends
               ▸ known.emit-9.ensures.appends)
             ▸ (rw (← known.label-to_no_attributes.ensures.value) at known.bind-3.ensures.appends)
-            ▸ known.raw-2.ensures.appends
+            ▸ known.raw_in_order.ensures.appends
             ▸ known.emit-10.ensures.appends)))))
