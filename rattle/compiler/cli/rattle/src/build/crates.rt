@@ -1,16 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: each crate says whether its code has checks, and has no proofs.
+// Changed by the Rattled project: each crate says whether its code has checks and whether it is compiled
+// by itself, and has no proofs.
 
 //! The crates that the command line lists.
 
-use cli::arguments::{Arguments, has_name, name_and_path, parse_name};
+use cli::arguments::{Arguments, DiskCache, Level, has_name, name_and_path, parse_name};
 use cli::disk;
 use driver::Proofs;
 use link_versions::Versions;
 use mir_library::Layouts;
 use resolve::Interface;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Drop)]
@@ -32,6 +33,10 @@ pub struct Crate<'a> {
     pub is_library: bool,
     /// Whether some source depends on it.
     pub is_wanted: bool,
+    /// Whether it is compiled as by the single steps, so that its outputs follow from itself and what is
+    /// below it. Without that, the sources of a build share an object, and `given` and `partners` say what
+    /// each may leave to the others.
+    pub is_alone: bool,
     /// The dependencies that all of those sources have too.
     pub given: Vec<&'a str>,
     /// The sources among its dependencies whose items no built crate has a copy of.
@@ -130,7 +135,82 @@ pub fn parse<'a>(
         crates.push(it);
     }
     measure_chains(&mut crates);
+    if arguments.disk_cache() == DiskCache::On
+        && !arguments.is_incremental
+        && matches!(arguments.level(), Level::Dev)
+        && may_be_alone(&crates)
+    {
+        separate(&mut crates);
+    }
     Ok(crates)
+}
+
+/// None of the sources leaves anything to the others, and the order of what each depends on follows from that alone:
+/// what is built comes first, since crates share the load of that.
+#[never_panics]
+fn separate(crates: &mut [Crate<'_>]) {
+    let built = crates.iter().filter(|it| it.built().is_some()).count();
+    for it in crates.iter_mut().skip(built) {
+        it.is_alone = true;
+        it.given = Vec::new();
+        it.partners = Vec::new();
+
+        let mut named = Vec::new();
+        for (&name, &position) in it.dependencies.iter().zip(it.below.iter()) {
+            named.push((position >= built, name, position));
+        }
+        named.sort_unstable();
+        it.dependencies = named.iter().map(|it| it.1).collect();
+        it.below = named.iter().map(|it| it.2).collect();
+    }
+}
+
+/// Whether there are several sources, and each can be compiled by itself. Its interface then leaves out what
+/// `core` and `std` have, so the crates above it have to name those too.
+#[never_panics]
+fn may_be_alone(crates: &[Crate<'_>]) -> bool {
+    let mut sources = 0usize;
+    for it in crates {
+        if it.built().is_some() {
+            continue;
+        }
+        sources = sources.saturating_add(1);
+        for &at in &it.below {
+            if let Some(below) = crates.get(at)
+                && !names_library_of(it, below)
+            {
+                return false;
+            }
+        }
+    }
+    sources > 1
+}
+
+#[never_panics]
+fn names_library_of(listed: &Crate<'_>, below: &Crate<'_>) -> bool {
+    for name in ["core", "std"] {
+        if has_name(&below.dependencies, name) && !has_name(&listed.dependencies, name) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The positions of all that is below a crate, in order. It is listed after its dependencies, so one pass
+/// backward finds them all. A built crate may be listed without its own, so all of those count.
+#[never_panics]
+pub fn all_below(position: usize, listed: &[Crate<'_>]) -> Vec<usize> {
+    let (mut wanted, mut below) = (HashSet::new(), Vec::new());
+    for it in listed.iter().rev() {
+        if it.position == position {
+            wanted.extend(it.below.iter().copied());
+        } else if it.built().is_some() || wanted.contains(&it.position) {
+            wanted.extend(it.below.iter().copied());
+            below.push(it.position);
+        }
+    }
+    below.reverse();
+    below
 }
 
 /// Each crate comes after its dependencies.
@@ -231,6 +311,7 @@ fn parse_one<'a>(
         variables: arguments.variables_of(name),
         is_library: has_name(&arguments.library_crates, name),
         is_wanted: false,
+        is_alone: false,
         given: dependencies.clone(),
         partners: Vec::new(),
         height: 0,
