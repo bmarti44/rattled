@@ -2,6 +2,7 @@
   "name": "Arm64Threads",
   "mounts": {
     "Arm64": "../model",
+    "MacosProcess": "../../../os/macos/process",
     "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
     "RattleFunction": "../../../../compiler/backend/refinement/function",
     "RattleInstances": "../../../../compiler/backend/refinement/instances",
