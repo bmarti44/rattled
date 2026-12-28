@@ -7,6 +7,7 @@
 Each library has its default features and lies in a package of its own, after its dependencies. Every variant has what Cargo would tell
 the compiler: features, variables, the conditions of build scripts, and other names of dependencies. "as it is" has nothing else.
 "two steps" names edition 2021 for older libraries and has `#![allow(unproved_code)]` at each root.
+"without count" also takes the own `count` of each iterator out of utf8_iter.
 For each library that builds, a copy with a wrong constant at the end of each source file shows which files the compiler reads.
 """
 import collections, json, re, shutil, subprocess, sys
@@ -18,7 +19,7 @@ import helped as H
 import projects as P
 from tests import all_events, lines_of
 
-VARIANTS = {"upstream": ["as it is"], "ours": ["as it is", "two steps"]}
+VARIANTS = {"upstream": ["as it is"], "ours": ["as it is", "two steps", "without count"]}
 PLANTED = "\nconst _: u8 = \"planted\";\n"
 JOBS = {}
 
@@ -106,7 +107,12 @@ def build(side, checkout, work):
         module = work / variant.replace(" ", "-")
         module.mkdir()
         shutil.copy(checkout / "rattle/tests/outside/MODULE.bazel", module)
-        for key in JOBS: package(key, module, crates, variant == "two steps")
+        for key in JOBS: package(key, module, crates, variant != "as it is")
+        if variant == "without count":
+            for f in module.glob("j*/src/*.rs"):
+                if f"//{f.parent.parent.name}:utf8_iter" in map(label, JOBS):
+                    text, n = re.subn(r"#\[inline\(always\)\]\s*fn count\(self\) -> usize \{[^{}]*\}", "", f.read_text("utf8"))
+                    f.write_text(text, "utf8"); print("took out", n, "in", f.name)
         runs = programs(roots, module)
         found = bazel(module, checkout, work, [*map(label, JOBS), *runs], f"{side}-{variant}")
         ran = {}
@@ -117,7 +123,7 @@ def build(side, checkout, work):
             ran[f.stem] = dict(built=True, status=p.returncode, out=p.stdout[:20000], as_said=p.stdout.splitlines() == want if want else None)
         good, files = [k for k in JOBS if found[label(k)]["ok"]], {}
         for key in good:
-            to, n = package(key, module, crates, variant == "two steps", "p"), 0
+            to, n = package(key, module, crates, variant != "as it is", "p"), 0
             for f in to.rglob("*.rs"):
                 if f.is_relative_to((to / H.library(JOBS[key]["name"])[1]).parent): f.write_text(f.read_text("utf8") + PLANTED, "utf8"); n += 1
             files[key] = n
