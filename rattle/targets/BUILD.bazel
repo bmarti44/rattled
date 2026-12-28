@@ -7,7 +7,7 @@
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
-load(":all.bzl", "CRATES", "TARGETS")
+load(":all.bzl", "CRATES", "CRATE_FILES", "TARGETS")
 
 # The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
 # machine takes no other, as we have no compiler that runs there and writes for x86-64.
@@ -95,4 +95,11 @@ alias(
         ":x86_64_linux": "//targets/x86_64-linux:target",
     }),
     visibility = ["//visibility:public"],
+)
+
+# For lemmas_test there, which reads every crate.
+filegroup(
+    name = "crate_files",
+    srcs = CRATE_FILES,
+    visibility = ["//compiler:__pkg__"],
 )

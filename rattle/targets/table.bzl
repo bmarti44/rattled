@@ -17,10 +17,15 @@ def _by_crate(table, part, entries):
         found[crate] = [Label(it) for it in its] if type(its) == "list" else Label(its)
     return found
 
+def _sources(files, crates):
+    """What ../compiler/lemmas_test.sh reads: the packages with files for a shared crate, and the crates of the target's own."""
+    crates = [Label(it) for it in crates]
+    return [it.same_package_label("files") for it in files.values()] + [it.same_package_label(it.name + "_files") for it in crates]
+
 def _libraries(entries):
     return {Label(it): name for it, name in entries.items()}
 
-def processor(name, files = {}, deps = {}, logic = {}):
+def processor(name, files = {}, deps = {}, logic = {}, crates = []):
     """What a processor has of its own on every system.
 
     Args:
@@ -28,12 +33,15 @@ def processor(name, files = {}, deps = {}, logic = {}):
       files: as a target's.
       deps: as a target's.
       logic: the libraries that the compiler's own proofs have for it alone, such as its model.
+      crates: as a target's.
     """
+    files = _by_crate(name, "files", files)
     return struct(
         name = name,
         deps = _by_crate(name, "deps", deps),
-        files = _by_crate(name, "files", files),
+        files = files,
         logic = _libraries(logic),
+        sources = _sources(files, crates),
     )
 
 def calls(library, needs, host, read):
@@ -47,7 +55,7 @@ def calls(library, needs, host, read):
     """
     return struct(host = _libraries(host), library = Label(library), needs = _libraries(needs), read = read)
 
-def target(name, setting, system, processor = None, files = {}, files_where_it_runs = {}, deps = {}, logic = {}, calls = None):
+def target(name, setting, system, processor = None, files = {}, files_where_it_runs = {}, deps = {}, logic = {}, calls = None, crates = []):
     """What a target has of its own.
 
     Args:
@@ -61,21 +69,24 @@ def target(name, setting, system, processor = None, files = {}, files_where_it_r
       deps: what a shared crate needs besides, after what its processor adds.
       logic: the libraries that the compiler's own proofs have for this target alone.
       calls: how the logic names its system's calls, if that isn't linux.
+      crates: those that lie in its folders, for ../compiler/lemmas_test.sh, which reads each crate's specs and lemmas.
     """
     if (system == "linux") != (calls == None):
         fail("the table of %s needs `calls` if its system isn't linux, and only then" % name)
-    shared = processor or struct(name = None, deps = {}, files = {}, logic = {})
-    own_deps = _by_crate(name, "deps", deps)
+    shared = processor or struct(name = None, deps = {}, files = {}, logic = {}, sources = [])
+    own_deps, own_files = _by_crate(name, "deps", deps), _by_crate(name, "files", files)
+    files_where_it_runs = _by_crate(name, "files_where_it_runs", files_where_it_runs)
     return struct(
         name = name,
         calls = calls,
         deps = {crate: shared.deps.get(crate, []) + own_deps.get(crate, []) for crate in shared.deps | own_deps},
-        files = shared.files | _by_crate(name, "files", files),
-        files_where_it_runs = _by_crate(name, "files_where_it_runs", files_where_it_runs),
+        files = shared.files | own_files,
+        files_where_it_runs = files_where_it_runs,
         logic = _libraries(logic),
         processor = shared.name,
         processor_logic = shared.logic,
         runs_on = Label("//targets:runs_on_" + system) if calls else None,
         setting = Label("//targets:" + setting),
+        sources = shared.sources + _sources(own_files, crates) + _sources(files_where_it_runs, []),
         system = system,
     )

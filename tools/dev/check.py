@@ -249,7 +249,49 @@ def calls(tree):
     return [f"{table}: std makes the call {name}, which has no entry here" for name in sorted(missing)]
 
 
-RULES = [python, shell, rust, workflows, root, links, problems, notices, merged, owner, short, private, quiet, generated, calls]
+def boundary(tree):
+    """No shared package names a target, so that a new one changes no shared build file. Bazel refuses only what is declared
+    in a target's folder, and the settings of `//targets:` have to be public."""
+    # A target's part of the logic lies in `logic/macos`, beside Linux's. Only `targets/` may name that.
+    inside = ("rattle/targets/", "rattle/logic/macos/")
+    # It shows that the prover refuses the record of another target than its own, so it needs one.
+    needs_another = "rattle/tests/prover/BUILD.bazel"
+    # These are the same whatever the target is. x86-64 Linux's files are the shared ones.
+    neutral = r"(?:all\.bzl|stated\.bzl|chosen|target|crate_files|x86_64_linux|__pkg__|__subpackages__)"
+    start = r"""["'](?:@@?\w*)?//"""
+    folder = re.compile(start + r"""(?:targets/|targets:(?:cpu|os)/|logic/macos\b)[^"']*""")
+    setting = re.compile(start + rf"""targets:(?!{neutral}["'])[^"']*""")
+    found = []
+    for file in tree.files:
+        if file.endswith((".bazel", ".bzl")) and not file.startswith(inside):
+            for number, line in enumerate(tree.read(file).splitlines(), 1):
+                line = re.sub(r"(^|\s)#.*", "", line)
+                named = file != needs_another and folder.search(line)
+                # What a test expects can differ for a target.
+                named = named or (not file.startswith("rattle/tests/") and setting.search(line))
+                if named:
+                    found.append(f"{file}:{number}: {named[0][1:]} names a target. Its table in rattle/targets can do that instead")
+    return found
+
+
+RULES = [
+    python,
+    shell,
+    rust,
+    workflows,
+    root,
+    links,
+    problems,
+    notices,
+    merged,
+    owner,
+    short,
+    private,
+    quiet,
+    generated,
+    calls,
+    boundary,
+]
 
 
 # ---- The tests

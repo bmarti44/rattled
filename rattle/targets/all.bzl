@@ -21,6 +21,9 @@ NEVER_SHARED = [Label("//compiler/proving/prover")] # each target has a record o
 # All shared crates that a table names.
 CRATES = {crate: None for it in TARGETS for crate in it.files | it.files_where_it_runs | it.deps}.keys()
 
+# The files of the crates that lie in the targets' folders.
+CRATE_FILES = {file: None for it in TARGETS for file in it.sources}.keys()
+
 def for_targets(value, other):
     """`value` of the chosen target, and `other` for x86-64 Linux."""
     return select({it.setting: value(it) for it in TARGETS} | {"//conditions:default": other})

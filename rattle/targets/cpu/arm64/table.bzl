@@ -24,4 +24,12 @@ ARM64 = processor(
         "//compiler/backend/codegen/common/interface:o3_interface": ["//targets/cpu/arm64/theory:arm64_theory"],
     },
     logic = {"//targets/cpu/arm64/model": "Arm64"},
+    crates = [
+        "//targets/cpu/arm64/backed:arm64_backed",
+        "//targets/cpu/arm64/linking:arm64_linking",
+        "//targets/cpu/arm64/loading:arm64_loading",
+        "//targets/cpu/arm64/operands:arm64_operands",
+        "//targets/cpu/arm64/theory:arm64_theory",
+        "//targets/cpu/arm64/witness:arm64_witness",
+    ],
 )

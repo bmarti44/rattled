@@ -4,6 +4,8 @@
 
 """Libraries that are written in antt alone."""
 
+load(":visibility.bzl", "visible_by_default")
+
 AnttLibraryInfo = provider(
     doc = "An antt library.",
     fields = {
@@ -86,7 +88,7 @@ def antt_own_library(name, folder, deps = [], tags = []):
 
 _ALWAYS = [Label("//antt:" + it) for it in ["collections", "native", "seplogic", "std", "text"]]
 
-def antt_library(name, deps = [], axioms = [], jobs = 1, folder = None, project = "antt-project.json", tags = [], visibility = ["//visibility:public"]):
+def antt_library(name, deps = [], axioms = [], jobs = 1, folder = None, project = "antt-project.json", tags = [], visibility = None):
     """The package's project file and src/. Building it checks every module, and NAME_test passes if that does.
 
     Args:
@@ -97,7 +99,7 @@ def antt_library(name, deps = [], axioms = [], jobs = 1, folder = None, project 
       folder: where other projects mount it, if it's in another repository.
       project: the project file.
       tags: Bazel's tags.
-      visibility: Bazel's visibility.
+      visibility: Bazel's visibility. By default it is public, but for what lies in ../targets (visibility.bzl).
     """
     _library(
         name = name,
@@ -107,7 +109,7 @@ def antt_library(name, deps = [], axioms = [], jobs = 1, folder = None, project 
         jobs = jobs,
         project = project,
         tags = tags,
-        visibility = visibility,
+        visibility = visible_by_default() if visibility == None else visibility,
         deps = _ALWAYS + deps,
     )
     _checked_test(name = name + "_test", size = "small", library = name, tags = tags)

@@ -49,4 +49,16 @@ AARCH64_MACOS = target(
             "targets/os/macos/calls",
         ],
     ),
+    crates = [
+        "//targets/aarch64-macos/hosted:macos_hosted",
+        "//targets/aarch64-macos/join:macos_join",
+        "//targets/aarch64-macos/loaded:macos_loaded",
+        "//targets/aarch64-macos/program:macos_program",
+        "//targets/aarch64-macos/routines:macos_routines",
+        "//targets/aarch64-macos/tests/start",
+        "//targets/aarch64-macos/verified",
+        "//targets/os/macos/macho/reads:arm64_macho_reads",
+        "//targets/os/macos/macho/tests:writer",
+        "//targets/os/macos/macho:arm64_macho",
+    ],
 )

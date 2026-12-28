@@ -121,6 +121,20 @@ class PlantedFaults(unittest.TestCase):
         table.write_text(re.sub(r'.*"ioctl_fionread".*\n', "", table.read_text(encoding="utf-8")), encoding="utf-8")
         self.assertEqual(self.check(), "FAIL calls")
 
+    def test_shared_package_that_names_a_target(self):
+        self.append(
+            "rattle/logic/system/BUILD.bazel", '# "//targets/cpu/arm64/model"\nalias(name = "x", actual = "//targets:chosen")\n'
+        )
+        self.assertTrue(self.check().startswith("PASS"))
+        self.append("rattle/tests/ffi/threads/BUILD.bazel", '# "x"\nX = "//targets:macos"\n')
+        self.assertNotIn("boundary", self.check())
+        git(self.copy, "checkout", "--", "rattle/tests")
+        labels = ["//targets/cpu/arm64/model", "//targets:cpu/arm64/table.bzl", "@rattle//logic/macos:x", "//targets:macos"]
+        for label in [*labels, "//targets:arm64", "//targets:chosen_by_me"]:
+            self.append("rattle/bazel/visibility.bzl", f'X = "{label}"\n')
+            self.assertEqual(self.check(), "FAIL boundary")
+            git(self.copy, "checkout", "--", "rattle/bazel/visibility.bzl")
+
     def test_calls_under_another_name(self):
         lists = self.copy / "rattle/library/std/specs/Allows.antt"
         lists.write_text(lists.read_text(encoding="utf-8").replace("calls_named", "only_calls"), encoding="utf-8")
