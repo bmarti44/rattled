@@ -519,6 +519,8 @@ def page(report, template, command, general):
     ready = not trouble and not any(row.missing for row in rows)
     title = f"# Rattled {report.version or report.commit[:10]}: {'ready' if ready else 'not ready'} for production"
     kinds = re.findall(r"^- \*\*Evidence:\*\* (.*)$", template, re.MULTILINE)
+    if len(kinds) != len(rows):
+        raise ValueError(f"docs/READY.md has {len(kinds)} lines of evidence for {len(rows)} conditions")
     head = [
         title,
         "",
@@ -532,7 +534,7 @@ def page(report, template, command, general):
         "|---|---|---|--:|",
         *(
             f"| {row.number} | {re.split(r'[.,]', kind)[0]} | {'no' if row.missing else 'yes'} | {len(row.missing)} |"
-            for row, kind in zip(rows, kinds, strict=True)
+            for row, kind in zip(rows, kinds)
         ),
         "",
         "## The runs",
