@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a step that shows MIR, `--version`, and its maps have fixed seeds.
+// Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, `--version`, and its
+// maps have fixed seeds.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -25,6 +26,7 @@ mod notes;
 mod plain;
 mod proofs;
 mod proved;
+mod refused;
 mod sources;
 mod testing;
 
@@ -103,6 +105,7 @@ fn run() -> Result<(), String>
     match arguments.step {
         Step::Expand => expand::run(&arguments, &pool),
         Step::Explain => explain::run(&arguments),
+        Step::Refused => refused::run(&arguments, &pool),
         Step::Logic => proofs::logic(&arguments),
         Step::Contracts => proofs::contracts(&arguments, &pool),
         Step::Theorem => proofs::theorem(&arguments, &pool),

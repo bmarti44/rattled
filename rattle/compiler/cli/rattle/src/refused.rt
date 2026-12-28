@@ -1,0 +1,40 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Says before any proof why a verdict would refuse a program for what it calls: `verdict.sh` then takes another compiler.
+//! The step `verdict` tests the same again, and only that counts.
+
+use crate::plain;
+use base::ItemId;
+use cli::arguments::Arguments;
+use cli::header::Kind;
+use cli::{disk, steps};
+use codegen::Unit;
+use mir_library::Foreign;
+use plain_executable::Refused;
+use pool::Pool;
+
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    let mut crates = Vec::new();
+    for path in &arguments.inputs {
+        let (_, (unit, _)) = disk::read_with_limits::<(Unit, Foreign)>(
+            path,
+            Kind::Mir,
+            arguments.limits,
+        )?;
+        crates.push(unit);
+    }
+    steps::check_ids(&crates, arguments.crate_name)?;
+
+    let main = ItemId::root(arguments.crate_name).child("main");
+    let mut why = String::new();
+    if plain::IS_THERE
+        && let Err(refused) = plain_build::check(&crates, main, pool)
+    {
+        why = plain::explained(arguments, &Refused::Build(refused));
+        why.push_str("\n");
+    }
+    disk::write(arguments.output, why.as_bytes())
+}
