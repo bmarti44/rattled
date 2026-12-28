@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: where the system can't look, a module's file may stand, a name's
-// control characters are written out, and no file is formatted through a link into another project.
+// control characters are written out, no file is formatted through a link into another project, and a
+// name is one only as its folder spells it.
 
 //! The project file (docs/packaging.md §2.2, §3.3): what an out-of-Bazel `antt` — the command
 //! line, the language server — reads to learn which LIBRARIES exist and where their sources
@@ -259,7 +260,7 @@ pub fn unreadable_name(name: &std::ffi::OsStr) -> Option<String> {
         .then(|| format!("the name \"{shown}\" begins or ends with a space"))
 }
 
-/// Says what stands at a path, as [`what_is_at`] does, or did earlier in the run.
+/// Says what stands at a path, as [`Listings::at`] does, or did earlier in the run.
 pub(crate) type Look<'a> = dyn FnMut(&Path) -> Option<std::fs::FileType> + 'a;
 
 /// What stands at `p`; a link there is not followed.
@@ -278,13 +279,85 @@ fn seen_at(p: &Path) -> Seen {
     }
 }
 
-/// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.
+/// The names in each folder that was asked about. A file system may find a file by a name in other capitals, as macOS's does by default, so
+/// only the folder's own list tells how it is spelled. A folder is read once, and again for a name that came since.
+#[derive(Clone, Default)]
+pub(crate) struct Listings(crate::hash::Map<PathBuf, Option<Names>>);
+
+/// The names in a folder.
+type Names = BTreeSet<std::ffi::OsString>;
+
+/// `None`: `folder` can't be read.
+fn names_in(folder: &Path) -> Option<Names> {
+    let folder = match folder.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => folder,
+    };
+    (std::fs::read_dir(folder).ok()?)
+        .map(|it| Some(it.ok()?.file_name()))
+        .collect()
+}
+
+impl Listings {
+    /// What stands at `path` under just that name; the folders above it are not asked about.
+    fn at(&mut self, path: &Path) -> Seen {
+        let it = seen_at(path)?;
+        Ok(it.filter(|_| self.has(path)))
+    }
+
+    /// Whether the folder of `path`, at which something stands, has the last name of `path`. A folder that can't be read is taken to have it.
+    fn has(&mut self, path: &Path) -> bool {
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return true;
+        };
+        let has = |all: &Option<Names>| all.as_ref().is_none_or(|all| all.contains(name));
+        if self.0.get(folder).is_some_and(has) {
+            return true;
+        }
+        let now = names_in(folder);
+        let it = has(&now);
+        self.0.insert(folder.to_path_buf(), now);
+        it
+    }
+}
+
+/// Says of the first name on the way from the folder `from` along `path` that its folder doesn't have it, if the folder has that name in
+/// other capitals, or if the file system finds something by it all the same: some take more names for one than those in other capitals.
+fn spelled_otherwise(from: &Path, path: &Path) -> Option<String> {
+    let mut folder = from.to_path_buf();
+    for part in path.components() {
+        let place = folder.join(part);
+        if let std::path::Component::Normal(name) = part
+            && let Some(all) = names_in(&folder)
+            && !all.contains(name)
+        {
+            let name = name.to_string_lossy();
+            let alike = |it: &&str| it.to_lowercase() == name.to_lowercase();
+            let there = all.iter().filter_map(|it| it.to_str()).find(alike);
+            let shown = match folder.as_os_str().is_empty() {
+                true => Path::new("."),
+                false => &folder,
+            }
+            .display();
+            return match there {
+                Some(there) => Some(format!("{shown} has `{there}`, not `{name}`")),
+                None => what_is_at(&place).map(|_| format!("{shown} has no `{name}`, only a name that its file system takes for the same")),
+            };
+        }
+        folder = place;
+    }
+    None
+}
+
+/// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file, or only
+/// a name in other capitals to a folder.
 type Stood = (Seen, bool);
 
 fn stood(path: &Path, it: Seen) -> Stood {
     let a_link = matches!(it, Ok(Some(it)) if it.is_symlink());
     let counts = a_link || path.extension().is_some();
-    (it.map(|it| it.filter(|_| counts)), a_link && path.is_file())
+    let more = a_link && path.is_file() || matches!(it, Ok(None)) && path.is_dir();
+    (it.map(|it| it.filter(|_| counts)), more)
 }
 
 /// For an editor ([`Looked::noted`]): each path that was looked at for a module's file, with the module and what stood there. `None`: not the same at each look. Copies share it.
@@ -297,13 +370,18 @@ impl Looked {
         Looked(Some(Default::default()))
     }
 
-    /// [`what_is_at`] `path`, looked at for `module`.
-    pub(crate) fn at(&self, module: &str, path: &Path) -> Option<std::fs::FileType> {
-        self.seen(module, path).ok().flatten()
+    /// What stands at `path` by `listings`, looked at for `module`.
+    pub(crate) fn at(
+        &self,
+        module: &str,
+        path: &Path,
+        listings: &mut Listings,
+    ) -> Option<std::fs::FileType> {
+        self.seen(module, path, listings).ok().flatten()
     }
 
-    fn seen(&self, module: &str, path: &Path) -> Seen {
-        let it = seen_at(path);
+    fn seen(&self, module: &str, path: &Path, listings: &mut Listings) -> Seen {
+        let it = listings.at(path);
         if let Some(all) = &self.0 {
             let now = Some(stood(path, it));
             let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
@@ -315,14 +393,16 @@ impl Looked {
 
     /// Whether anything stands at the place of the file of the module `name`, or may stand there because the system can't look. `None`: it has no such place.
     pub(crate) fn a_file_of(&self, name: &str, project: &Project) -> Option<bool> {
-        let mut unseen = false;
+        let (mut unseen, mut listings) = (false, Listings::default());
         let look = &mut |at: &Path| {
-            let it = self.seen(name, at);
+            let it = self.seen(name, at, &mut listings);
             unseen |= it.is_err();
             it.ok().flatten()
         };
-        let path = project.path_by(&project.module_named(name)?, look)?;
-        Some(look(&path).is_some() || unseen)
+        let module = project.module_named(name)?;
+        let path = project.path_by(&module, look)?;
+        let src = project.libraries[module.library].src()?;
+        Some(stands_below(src, &path, look).is_some() || unseen)
     }
 
     /// Notes what `other` has noted.
@@ -340,12 +420,25 @@ impl Looked {
     /// The paths at which something else stands now, each with its module.
     pub(crate) fn changed(&self) -> Vec<(PathBuf, String)> {
         let all = (self.0.iter()).map(|it| it.lock().unwrap_or_else(PoisonError::into_inner));
-        let moved = |(path, (module, was)): (&PathBuf, &(String, _))| {
-            (*was != Some(stood(path, seen_at(path)))).then(|| (path.clone(), module.clone()))
+        let mut listings = Listings::default();
+        let mut moved = |(path, (module, was)): (&PathBuf, &(String, _))| {
+            let now = Some(stood(path, listings.at(path)));
+            (*was != now).then(|| (path.clone(), module.clone()))
         };
-        all.flat_map(|all| Vec::from_iter(all.iter().filter_map(moved)))
+        all.flat_map(|all| Vec::from_iter(all.iter().filter_map(&mut moved)))
             .collect()
     }
+}
+
+/// What stands at `path`, by what `look` says, if each folder between the source root `src` and it is there by its name too.
+pub(crate) fn stands_below(
+    src: &Path,
+    path: &Path,
+    look: &mut Look<'_>,
+) -> Option<std::fs::FileType> {
+    let it = look(path)?;
+    let mut folders = (path.ancestors().skip(1)).take_while(|folder| *folder != src);
+    folders.all(|folder| look(folder).is_some()).then_some(it)
 }
 
 /// `p` as the file system resolves it (symlinks followed) when it exists, else [`normalize`]d —
@@ -484,13 +577,20 @@ fn project_file_above(folder: &Path) -> Option<PathBuf> {
         .map(|above| above.join(PROJECT_FILE))
         .find(|candidate| {
             !(candidate.symlink_metadata()).is_err_and(|e| nothing_is_there(&e) || is_closed(&e))
+                && Listings::default().has(candidate)
         })
 }
 
 /// The text of the project file at `file`. Only a regular file, or a link to one, is opened: to read a pipe of that
-/// name would wait for ever.
+/// name would wait for ever. And only one that its folder spells so.
 fn text_of(file: &Path) -> std::io::Result<String> {
-    match std::fs::metadata(file)?.is_file() {
+    let is_file = std::fs::metadata(file)?.is_file();
+    if let (Some(folder), Some(name)) = (file.parent(), file.file_name())
+        && let Some(why) = spelled_otherwise(folder, Path::new(name))
+    {
+        return Err(std::io::Error::other(why));
+    }
+    match is_file {
         true => std::fs::read_to_string(file),
         false => Err(std::io::Error::other("it is not a regular file")),
     }
@@ -796,7 +896,7 @@ impl Project {
         self.path_by(m, &mut what_is_at)
     }
 
-    /// [`Project::path_of`], by what `look` says.
+    /// [`Project::path_of`], by what `look` says. (`path_of` itself doesn't ask how a folder spells a name. So a file is read only where [`Project::no_module_file`] allows it.)
     pub(crate) fn path_by(&self, m: &ModuleRef, look: &mut Look<'_>) -> Option<PathBuf> {
         let src = self.libraries[m.library].src()?;
         if m.name.is_empty() {
@@ -808,7 +908,8 @@ impl Project {
             );
         }
         let [beside, inside] = Self::places_below(src, &m.name);
-        Some(match look(&beside).is_none() && look(&inside).is_some() {
+        let mut stands = |it: &Path| stands_below(src, it, look).is_some();
+        Some(match !stands(&beside) && stands(&inside) {
             true => inside,
             false => beside,
         })
@@ -834,7 +935,8 @@ impl Project {
             .src()
             .filter(|_| !m.name.is_empty())?;
         let [beside, inside] = Self::places_below(src, &m.name);
-        let both = look(&beside).is_some() && look(&inside).is_some();
+        let mut stands = |it: &Path| stands_below(src, it, look).is_some();
+        let both = stands(&beside) && stands(&inside);
         (both && !look(inside.parent()?).is_some_and(|it| it.is_symlink())).then(|| {
             let (beside, inside) = (beside.display(), inside.display());
             format!(
@@ -874,7 +976,10 @@ impl Project {
         if let Some(why) = self.has_two_files(m, look) {
             return Some(why);
         }
-        match look(&file)? {
+        let Some(it) = stands_below(src, &file, look) else {
+            return self.spelled_otherwise(m, look);
+        };
+        match it {
             it if it.is_file() || it.is_symlink() && file.is_file() => None,
             it if it.is_symlink() => Some(format!(
                 "{} is a symbolic link that leads to no file",
@@ -886,6 +991,21 @@ impl Project {
                 file.display()
             )),
         }
+    }
+
+    /// That `m` has no file, and that something is found at one of its two places by another name than its own, if so.
+    pub(crate) fn spelled_otherwise(&self, m: &ModuleRef, look: &mut Look<'_>) -> Option<String> {
+        let src = self.libraries[m.library].src()?;
+        if stands_below(src, &self.path_by(m, look)?, look).is_some() {
+            return None;
+        }
+        (Self::places_below(src, &m.name).iter()).find_map(|place| {
+            let why = spelled_otherwise(src, place.strip_prefix(src).ok()?)?;
+            let place = place.display();
+            Some(format!(
+                "it has no file {place}: {why}. A module is spelled as its file and folders are, capitals too"
+            ))
+        })
     }
 
     /// The module that the path `import` names for a module of the library `from`: a path from a library's
@@ -1327,6 +1447,23 @@ mod tests {
         let inside = src.join("K").join(format!("{ROOT_FILE}.antt"));
         assert_eq!(looked.changed(), [(inside, "s.K".to_string())]);
         assert_eq!(Looked::default().a_file_of("s.K", &project), Some(true));
+        let _ = std::fs::remove_dir_all(&src);
+    }
+
+    /// (A file system that ignores capitals still finds the folder and its file by the old name.)
+    #[test]
+    fn a_folder_that_got_other_capitals_has_changed() {
+        let src = std::env::temp_dir().join(format!("antt-capitals-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&src);
+        std::fs::create_dir_all(src.join("D")).expect("a folder");
+        std::fs::write(src.join("D").join("K.antt"), "").expect("a file");
+        let project = of(&[("s", &src.display().to_string(), &[])]);
+        let looked = Looked::noted();
+        assert_eq!(looked.a_file_of("s.D.K", &project), Some(true));
+        assert_eq!(looked.changed(), []);
+        std::fs::rename(src.join("D"), src.join("d")).expect("renamed");
+        assert_ne!(looked.changed(), []);
+        assert_eq!(Looked::default().a_file_of("s.D.K", &project), Some(false));
         let _ = std::fs::remove_dir_all(&src);
     }
 
