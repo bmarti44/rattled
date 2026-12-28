@@ -61,6 +61,11 @@ by_path_calls = [ "renameat2", "unlinkat", "newfstatat", "mkdirat" ]
 abbrev pub no_file_calls : List String
 no_file_calls = [ "clock_gettime", "clock_getres", "nanosleep", "clock_nanosleep", "getrandom" ]
 
+-- What a call by path says by numbers: its directories, and then one that is no directory. Each of Linux's calls has flags or
+-- a mode at its end.
+abbrev pub numbers_by_path : SystemRequest → List ℕ
+numbers_by_path it = it.arguments
+
 -- Those that a `File` makes. A proof's log keeps a call as its place here.
 abbrev pub session_calls : List String
 session_calls = [ "openat", "read", "write", "close", "fstat", "fsync", "fdatasync", "ftruncate", "lseek",
