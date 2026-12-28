@@ -69,6 +69,7 @@ launch-pick_size-returns-clause-appends known =
 pub launch-claim_stack-returns-clause-appends : goal.launch-claim_stack-returns-clause-appends-goal
 launch-claim_stack-returns-clause-appends known =
     known.raw.ensures.appends
+    ▸ known.land_stores.ensures.appends
     ▸ (rw known.at.ensures.value at known.emit.ensures.appends)
     ▸ (known.raw-2.ensures.appends
       ▸ known.round_down_to_pages.ensures.appends

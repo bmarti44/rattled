@@ -1,0 +1,102 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A full barrier, which only a build with ordered loads has (`until_landed`). For a process with one thread it changes nothing.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Bytes
+from Arm64.State use Registers, with_pc
+from MacosProcess.Process use Process, running_with
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use AreWords
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all as full_barrier
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.macos_hosted.specs.Lemmas.Calling use MayAll, Means, after_all, all-pc, all-run, and_then, no_more
+from Rattle.macos_hosted.specs.Lemmas.Carry use words-low
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, words-words
+from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
+from Rattle.runtime.specs.Kernel use Words, until_landed
+from RattleFunction.Processor use Cpu, Image, plain
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Its words
+
+landing : List Instr
+landing = cond ORDERS_LOADS [ Instr.dmb_ish ] []
+
+pub lands-words : AreWords until_landed
+lands-words = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → AreWords (cond orders [ full_barrier ] [])
+    by true = are-words [ full_barrier ] refl
+    by false = are-words [] refl
+
+landing-means : Means until_landed landing
+landing-means = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → Means (cond orders [ full_barrier ] []) (cond orders [ Instr.dmb_ish ] [])
+    unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+    by true = and_then refl refl (λ s. refl) (λ s. tt) no_more
+    by false = no_more
+
+landing-may : {readable writable : ℕ → Bool} (now : Cpu Registers) → MayAll readable writable landing now
+landing-may {readable} {writable} now = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → MayAll readable writable (cond orders [ Instr.dmb_ish ] []) now
+    by true = (tt, tt)
+    by false = tt
+
+-- One thread sees nothing of it.
+landing-keeps : (now : Cpu Registers)
+    → ((after_all landing now).bytes ≡ now.bytes)
+      × ((after_all landing now).registers ≡ with_pc (after_all landing now).registers.pc now.registers)
+landing-keeps now = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → let after = after_all (cond orders [ Instr.dmb_ish ] []) now in
+        (after.bytes ≡ now.bytes) × (after.registers ≡ with_pc after.registers.pc now.registers)
+    by true = (refl, refl)
+    by false = (refl, refl)
+
+-- ## The step
+
+-- `r` is `p` behind the barrier, at `to`.
+pub record HasLanded (image : Image) (readable writable : ℕ → Bool) (p : Process) (to : ℕ) (r : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) r
+  pub same : r ≡ running_with p r.registers r.bytes
+  pub registers : r.registers ≡ with_pc r.registers.pc p.registers
+  pub is_at : r.registers.pc ≡ to
+  pub bytes : r.bytes ≡ p.bytes
+
+pub lands : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} {from to : ℕ} (at : Placement)
+    → HasCode image at.image
+    → (p : Process)
+    → Agrees image (plain readable writable) p
+    → Words until_landed at from to
+    → p.registers.pc ≡ from
+    → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+    → ProcRuns Along (HasLanded image readable writable p to) p
+lands {image} {readable} {writable} {from = from} {to = to} at has_code p agrees code is_at along =
+    let now = view p in
+    let last = after_all landing now in
+    let keeps = landing-keeps now in
+    let (words, ends) = words-words {image = image} {at = at} has_code lands-words code in
+    let low : from + 4 * length until_landed < 2 ^ 47 = omega only (ends, words-low {at = at} code) in
+    weaken-runs
+      (λ r (agrees_there, is, same). record {
+        agrees = agrees_there;
+        same = same;
+        registers =
+            ap (λ (c : Cpu Registers). c.registers) is ∙ keeps.1
+            ∙ ap (λ (c : Cpu Registers). with_pc c.registers.pc p.registers) (sym is);
+        is_at = ap (λ (c : Cpu Registers). c.registers.pc) is ∙ all-pc landing-means from now is_at low ∙ sym ends;
+        bytes = ap (λ (c : Cpu Registers). c.bytes) is ∙ keeps.0;
+      })
+      (bridge-in-order now
+        (all-run {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ last} landing-means from now words
+          is_at code.0.is_aligned.0 low (landing-may {readable = readable} {writable = writable} now) refl)
+        p refl agrees along)

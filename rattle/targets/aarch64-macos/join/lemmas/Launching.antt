@@ -137,7 +137,8 @@ mod _ {at : Placement} where
   on-page _ = on-then on-is (on-then on-is (on-then on-is (on-then (on-host 9 []) (on-then on-is on-refers))))
 
   on-claim : (reserve : ℤ) (failed : Label) → GoesOn (ClaimsStack reserve failed) at
-  on-claim reserve failed = on-then on-words (on-then on-is (on-then (on-room reserve failed) (on-page failed)))
+  on-claim reserve failed =
+      on-then on-words (on-then on-words (on-then on-is (on-then (on-room reserve failed) (on-page failed))))
 
 -- ## Where the claim goes if it fails
 

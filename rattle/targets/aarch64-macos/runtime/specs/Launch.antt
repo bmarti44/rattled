@@ -103,10 +103,12 @@ ProtectsPage failed =
     ▹ RefersToLabel (JumpIf NotEqual) failed
 
 -- The first word moves SP, so no instruction of the program's can be taken for the claim, which starts there. The second
--- takes that back. The program's stack starts a page above dyld's.
+-- takes that back. Then nothing that the thread has stored waits, so the claim's end is the same whether or not it calls
+-- macOS. The program's stack starts a page above dyld's.
 abbrev pub ClaimsStack : (reserve : ℤ) (failed : Label) → Fragment
 ClaimsStack reserve failed =
     Words [ 0xD100_43FF, 0x9100_43FF ]
+    ▹ Words until_landed
     ▹ Is (Lea R13 (offset_from R14 (pos 16384))) ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
 
 abbrev pub RecordsSettings : (tables : ℕ) → Fragment
