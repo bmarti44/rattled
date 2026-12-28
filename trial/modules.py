@@ -3,7 +3,7 @@
 With one thread AnTT checks one module after another, and writes each one's file when it is done. So the time between two
 files is about what the later module took. perf says which functions the time goes to.
 """
-import json, os, re, shutil, subprocess, sys
+import bisect, collections, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent / "rattle"
@@ -35,7 +35,7 @@ for crate in sys.argv[1:]:
     own[place], own[at] = str(folder / f"{crate}.theorem"), "1"
     began = folder / "began"
     began.touch()
-    perf = ["sudo", "--preserve-env", "perf", "record", "-q", "-F", "49", "-g", "-o", f"/tmp/{crate}.perf", "--"]
+    perf = ["sudo", "--preserve-env", "perf", "record", "-q", "-F", "99", "-o", f"/tmp/{crate}.perf", "--"]
     timed = ["/usr/bin/time", "-f", "TIMED %e %U %S %M", *own]
     done = subprocess.run([*perf, *timed], cwd=root, capture_output=True, text=True, errors="replace", env={**os.environ, "GLIBC_TUNABLES": MALLOC})
     print(f"== {crate}: status {done.returncode}, same output {(folder / f'{crate}.theorem').read_bytes() == made.read_bytes()}")
@@ -54,7 +54,32 @@ for crate in sys.argv[1:]:
         print(f"the {part} slowest: {sum(it[0] for it in took[:part]):.0f} of {total:.0f} s")
     for seconds, size, name in took[:45]:
         print(f"{seconds:7.1f} s {size >> 10:7} KiB {name}")
-    for name, more in (("flat", ["--no-children", "-g", "none"]), ("below", ["--children", "-g", "none"])):
-        text = subprocess.run(["sudo", "perf", "report", "-i", f"/tmp/{crate}.perf", "--stdio", "--percent-limit", "0.4", *more], capture_output=True, text=True, errors="replace").stdout
-        (OUT / f"{crate}.{name}.txt").write_text(text)
-        print(f"-- {name}", *[line[:170] for line in text.splitlines() if re.match(r"\s+\d+\.\d+%", line)][:45], sep="\n", flush=True)
+    # The first sample is taken as the process starts, so its time is that of `began`, to a tenth of a second.
+    names = [name.split("/", 1)[1] for _, _, name in files]
+    kinds = [next((kind for kind in ("needs", "answers", "gathered", "goals", "checks", "proofs") if f"-{kind}" in name), "other") for name in names]
+    ends = [when for when, _, _ in files]
+    text = subprocess.Popen(["sudo", "perf", "script", "-i", f"/tmp/{crate}.perf", "-F", "comm,time,ip,sym"], stdout=subprocess.PIPE, text=True, errors="replace").stdout
+    zero, seen, slices = None, collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+    for line in text:
+        found = re.match(r"\s*(\S+)\s+(\d+\.\d+):\s+[0-9a-f]+\s+(.*)", line)
+        if not found or found[1] not in ("rattle", "time") and not found[1].startswith(("rattle", "antt")):
+            continue
+        when = float(found[2])
+        zero = when if zero is None else zero
+        at = bisect.bisect_left(ends, when - zero)
+        phase = "before the first file" if at == 0 else "after the last" if at == len(ends) else kinds[at]
+        word = re.search(r"(antt_\w+|image::allocator|[a-z_]\w*)(?=::|$)", found[3])
+        part = word[1] if word else found[3][:20]
+        seen[phase][part] += 1
+        if at == 0:
+            slices[int((when - zero) // 5) * 5][part] += 1
+            seen["first, by function"][found[3][:90]] += 1
+        if phase == "needs":
+            seen["needs, by function"][found[3][:90]] += 1
+    for phase, parts in seen.items():
+        total = sum(parts.values())
+        print(f"-- {phase}: {total / 99:.0f} s of samples")
+        print("   " + "\n   ".join(f"{100 * n / total:5.1f}% {part}" for part, n in parts.most_common(26)), flush=True)
+    for at, parts in sorted(slices.items()):
+        total = sum(parts.values())
+        print(f"-- from {at} s:", ", ".join(f"{part} {100 * n // total}%" for part, n in parts.most_common(6)), flush=True)
