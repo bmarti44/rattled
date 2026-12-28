@@ -307,6 +307,8 @@ A program may start threads, and no theorem covers one that does on macOS. If a 
 
 A compiler for macOS that is built with `--define=loads=ordered` puts a barrier (`DMB ISHLD`) behind each load, and a full one on either side of each call of a function of `libSystem`. An atomic load stays an `LDAR`. This is for the proof about threads and off by default, as there is no such proof yet. It costs more than on Linux. By the baseline generator, on one virtual M1 with macOS 15.8.3, the median of 56 programs took 2.25 times as long as with plain loads, and the worst 3.44 times. `LDAPUR` took 4.74 times as long there. Newer processors of Apple's weren't measured.
 
+**Ordered loads end at foreign code, on ARM64 Linux and on macOS.** The runtime's words around a call of a foreign function, which load its arguments and store its result, are the same in every build: no `LDAPUR` and no barrier. What other threads see of the memory that such a call shares with them is for the foreign code to order. No verdict covers a program with foreign code there, in either build.
+
 What a program asks of the system is counted from its own calls. Memory that macOS's own library maps for itself isn't counted, such as the stack of 512 KiB that it gives each new thread.
 
 ## What isn't claimed
