@@ -6,6 +6,7 @@
 
 from Arm64.Decode use Instr, Sum, decode
 from Arm64.Execute use access_of, load, signed, wrap
+from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsFixed, wanted
 from Rattle.arm64_theory.specs.Lemmas.Control use fixed_word, may_read_word, reads_word

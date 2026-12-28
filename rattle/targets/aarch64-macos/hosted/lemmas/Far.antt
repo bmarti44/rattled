@@ -37,7 +37,7 @@ use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleLanguage.Bytes use range
 from std.Option use some
-from std.Bool use Bool
+from std.Bool use Bool, false
 from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
 
 -- ## A jump: `adr x16`, `ldrsw x17` of the distance, `add x16, x16, x17`, `br x16`
