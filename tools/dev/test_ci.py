@@ -742,6 +742,61 @@ esac
         # Without the second, the ordered rows would prove the plain compilers again.
         self.assertIn("--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }}", jobs["arm64"])
 
+    def test_no_theorem_for_arm64_rests_on_the_optimizing_generator(self):
+        """No proof is about its code there, so each proof that the job above checks has to do without it."""
+        rattle = CI.parents[1] / "rattle"
+
+        def rules(folder):
+            """The labels in each rule of a folder's BUILD file, but for files, who may see it, and what only x86-64 takes."""
+            text = (rattle / folder / "BUILD.bazel").read_text(encoding="utf-8")
+            text = re.sub(r"on_x86\(\[.*?\]\)", "", re.sub(r"^ *#.*", "", text, flags=re.MULTILINE), flags=re.DOTALL)
+            found = {}
+            for rule in re.findall(r"^\w+\(\n.*?^\)", text, re.MULTILINE | re.DOTALL):
+                name = re.search(r'^    name = "(.*)"', rule, re.MULTILINE)
+                labels = {full(it, folder) for it in re.findall(r'"((?://|:)[^"\s]*)"', rule)}
+                labels = {it for it in labels if not re.search(r"^__|\.(antt|c|h|json|md|py|rs|rt|sh|txt)$|_files$", it[1])}
+                found.setdefault(name[1] if name else "", set()).update(labels)
+            return found
+
+        def full(label, folder=""):
+            place, _, name = label.partition(":")
+            place = place.removeprefix("//") if place else folder
+            return place, name or place.rpartition("/")[2]
+
+        starts = {("targets/aarch64-linux", it) for it in ("proofs", "ordered_proofs")}
+        starts |= {("targets/aarch64-macos", it) for it in ("proofs", "ordered_proofs")}
+        for pattern in tests.OTHER_TARGETS:
+            for file in (rattle / pattern.removeprefix("//").removesuffix("/...")).rglob("BUILD.bazel"):
+                folder = file.parent.relative_to(rattle).as_posix()
+                if "/tests" not in folder:
+                    starts |= {(folder, name) for name in rules(folder) if name}
+        added = {}  # by the tables of the targets
+        for table in rattle.glob("targets/**/table.bzl"):
+            text = table.read_text(encoding="utf-8")
+            for crate, more in re.findall(r'^        "(//.*?)": \[(.*?)\]', text, re.MULTILINE | re.DOTALL):
+                added.setdefault(full(crate), set()).update(full(it) for it in re.findall(r'"(//.*?)"', more))
+
+        def reached(starts):
+            seen, waiting = set(), [*starts]
+            while waiting:
+                label = waiting.pop()
+                if label not in seen and (rattle / label[0] / "BUILD.bazel").exists():
+                    seen.add(label)
+                    here = rules(label[0])  # Where a rule makes more names than its own, this takes the whole folder.
+                    waiting += here.get(label[1]) or set().union(*here.values())
+                    waiting += added.get(label, set())
+            return seen
+
+        optimizing = "compiler/backend/codegen/optimizing"
+        unproved = {(f"{optimizing}/worker", "o3_worker"), (f"{optimizing}/emit", "o3_emit")}
+        unproved |= {("compiler/backend/x86/encode", "x64_encode"), (f"{optimizing}/x86/assemble", "x64_assemble")}
+        unproved |= {(f"{optimizing}/passes", "o3_passes"), (f"{optimizing}/x86/select", "x64_select")}
+        proofs = reached(starts)
+        self.assertIn(("compiler/backend/codegen", "codegen"), proofs)
+        self.assertEqual(proofs & unproved, set())
+        # It does see what a test is about.
+        self.assertIn((f"{optimizing}/worker", "o3_worker"), reached({(f"{optimizing}/worker", "o3_worker_test")}))
+
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""
         root = CI.parents[1]

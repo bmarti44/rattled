@@ -11,7 +11,7 @@ load("//bazel:antt.bzl", "antt_library")
 # They are proved only for x86-64, but for `cli` on macOS, since a compiler that runs on ARM64 is built without proofs.
 # `flat` has files of its own too, but its proof needs what an optimizing build ensures of a whole process, and ARM64 has
 # no such statement. The same goes for `specializing`, `objects`, `beside`, `assembled`, `backend` and `rattle`: they rest
-# on `flat` or on that.
+# on `flat` or on that. No proof is about the optimizing generator for ARM64, `o3_worker`, so nothing here may rest on it.
 test_suite(
     name = "proofs",
     tests = [
@@ -26,7 +26,6 @@ test_suite(
         "//compiler/backend/codegen/common/graph:o3_graph_test",
         "//compiler/backend/codegen/common/interface:o3_interface_test",
         "//compiler/backend/codegen/common/linked:linked_test",
-        "//compiler/backend/codegen/optimizing/worker:o3_worker_test",
         "//compiler/backend/codegen/quick/stages:flat_stages_test",
         "//compiler/backend/codegen:codegen_test",
         "//compiler/backend/link:link_test",
