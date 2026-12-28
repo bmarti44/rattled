@@ -274,23 +274,53 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           reads = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) reads_too) ∙ is));
         }
 
+    -- **The first step of the thread at the block, and all that comes behind it.** `arrives` goes on from the function's first
+    -- instruction.
+    pub into-function :
+        (StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
+          → (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServedThere there.next r
+          → IsThere Doing.running r → Settles host Both first id m q r)
+        → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    into-function arrives step =
+        let (start, is_next, is_labels) = goes-in it at running asks in
+        let served : IsServedThere start.next p = record {
+              reached = then-reached host Both first reached start.steps;
+              has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task;
+              has_room = refl;
+            } in
+        let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short start.shared served in
+        let can = start.shared.can_work id its (ap registers_in served.has_task) in
+        let stands = stands-there listed it.binds can alone here is_ready in
+        let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
+              or-first (is_some (host.image.bytes a)) {b = is_saved its a || listed a} (ap is_some holds) in
+        let path =
+              block-reaches here.at block ordered here.has_code reads_image stands
+                (follows-itself p id alone.agrees.holds_bytes it.is_alive) running in
+        let not_yet : IsThere Doing.running p → ⊥ = λ there.
+              omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
+        let (settles, goes_on) =
+              sets-out sound id refl refl task-awake p.frame_room listed pinned short
+                (λ m q r there served called. arrives stands m q r there served called) path not_yet
+                start.shared served step in
+        begins host Both first start
+          (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
+
     mod _ (is_silent : is_report (own_of block) ≡ false)
         (lends : (m : State {abi = abi}) (r : Process) → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)
         (works : StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
           → (m : State {abi = abi}) (q r : Process) (there : Carries host Both id m q r) → IsServedThere there.next r
           → IsThere (Doing.serving (own_of block)) r → Settles host Both first id m q r) where
-      at-function : IsLeftAlone host.image may_load may_store p id → CanWork p id its
+      at-function : StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
           → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
           → IsThere Doing.running r
           → Settles host Both first id m q r
-      at-function alone_first can there served called = record {
+      at-function stands there served called = record {
         there = there;
         place = place-inside host Both first λ turn.
             let found = finds sound id refl refl task-awake p.frame_room listed pinned short there.shared served turn in
             let still = still-called found.stays called in
             let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short turn.shared found.served in
             let lent = lends _ _ turn.shared found.served still in
-            let stands = stands-there listed it.binds can alone_first here is_ready in
             let (is, inside_there) = (enters-function ordered stands still alone is_silent lent.apart).1 turn.after turn.step in
             let (agrees, kept) = subst⁻¹
                   (λ r. Agrees host turn.middle bound r
@@ -308,31 +338,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
                 inside_there);
       }
 
-      -- **The first step of the thread at the block, and all that comes behind it.**
       pub into-block : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
-      into-block step =
-          let (start, is_next, is_labels) = goes-in it at running asks in
-          let served : IsServedThere start.next p = record {
-                reached = then-reached host Both first reached start.steps;
-                has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task;
-                has_room = refl;
-              } in
-          let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short start.shared served in
-          let can = start.shared.can_work id its (ap registers_in served.has_task) in
-          let stands = stands-there listed it.binds can alone here is_ready in
-          let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
-                or-first (is_some (host.image.bytes a)) {b = is_saved its a || listed a} (ap is_some holds) in
-          let path =
-                block-reaches here.at block ordered here.has_code reads_image stands
-                  (follows-itself p id alone.agrees.holds_bytes it.is_alive) running in
-          let not_yet : IsThere Doing.running p → ⊥ = λ there.
-                omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
-          let (settles, goes_on) =
-                sets-out sound id refl refl task-awake p.frame_room listed pinned short
-                  (λ _ _ _ there served called. at-function alone can there served called) path not_yet
-                  start.shared served step in
-          begins host Both first start
-            (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
+      into-block = into-function λ stands _ _ _ there served called. at-function stands there served called
 
   -- ## Back to the program
 

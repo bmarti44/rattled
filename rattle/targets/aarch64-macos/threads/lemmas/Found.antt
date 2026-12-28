@@ -109,7 +109,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   sees-sent a is = let known = known-sent a is in (seen-known it id a known, low-known a known)
 
   -- The program knows nothing of what is right below its SP.
-  off-room : (a : ℕ) → is_known host now a ≡ true → (a < top - 128 - p.frame_room) ⊎ (top ≤ a)
+  pub off-room : (a : ℕ) → is_known host now a ≡ true → (a < top - 128 - p.frame_room) ⊎ (top ≤ a)
   off-room a known = cond-split (ltb a top)
       (λ under. cond-split (ltb a (top - room_size p.frame_room))
         (λ below. inl (omega only ((ltb-eq-true_iff _ _).0 below, is-deep.0)))

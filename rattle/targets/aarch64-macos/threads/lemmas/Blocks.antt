@@ -13,7 +13,7 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
-from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi, service_of_block
+from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi, service_of_block, report_transfer
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
 from Rattle.macos_thread_calls.specs.Lemmas.Asking use wait-wants, wake-wants
 from Rattle.macos_thread_calls.specs.Lemmas.Sleeping use looks, wakes as gets-up
@@ -24,14 +24,16 @@ from Rattle.macos_threads.specs.Lemmas.Finishing use exits-there
 from Rattle.macos_threads.specs.Lemmas.Mapping use maps-there
 from Rattle.macos_threads.specs.Lemmas.Preparing use ignores-there, tells-there
 from Rattle.macos_threads.specs.Lemmas.Quiet use yields-there
+from Rattle.macos_threads.specs.Lemmas.Reports use report-there
 from Rattle.macos_threads.specs.Lemmas.Unmapping use unmaps-there
 from Rattle.macos_threads.specs.Lemmas.Wakes use wakes-there
 from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use range
 from RattleLanguage.Proofs.Options use only_if_found
+from RattleMacos.SystemCalls use macos_calls
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Kernel use Service, maps, unmaps, reads_size, sets_up, stack_limit
+from RattleThreads.Kernel use Service, maps, unmaps, reads_size, sets_up, stack_limit, finds_transfer
 from RattleThreads.Machine use Host, Label, ready
 from RattleThreads.Runs use IsSound, ProcessSteps
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
@@ -60,6 +62,14 @@ limit-wants s asks =
     let first = eqb (rdi s % 2 ^ 32) 3 in
     let second = ltb 0 (rsi s) in
     let (both, is) = only_if_found (first && second) (reads_size stack_limit (rsi s)) asks in
+    ((eqb-eq-true_iff _ _).0 ((and-eq-true_iff first second).0 both).0, is)
+
+pub report-wants : (s : Registers) {service : Service} → service_of_block Block.report s ≡ some service
+    → (rdi s % 2 ^ 32 ≡ 2) × (finds_transfer (λ bytes. report_transfer (rsi s) bytes s) ≡ service)
+report-wants s asks =
+    let first = eqb (rdi s % 2 ^ 32) 2 in
+    let second = eqb (rdx s) 1 in
+    let (both, is) = only_if_found (first && second) (finds_transfer λ bytes. report_transfer (rsi s) bytes s) asks in
     ((eqb-eq-true_iff _ _).0 ((and-eq-true_iff first second).0 both).0, is)
 
 pub ignore-wants : (s : Registers) {service : Service} → service_of_block Block.ignore s ≡ some service
@@ -99,12 +109,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     pub wants : service_of_block block start ≡ some service
     pub asks : host.kernel.service_at start ≡ some service
 
-  -- What goes to the world has its own proof.
-  abbrev pub Reports : Type 0
-  Reports = (service : Service) → IsHere Block.report service → (q : Process) → GoesOn q
-
   -- **`Simulates.from_ready`, at the first word of a block.**
-  pub block-goes : Reports → (block : Block) {service : Service} → IsHere block service → {q : Process} → GoesOn q
+  pub block-goes : host.system_calls ≡ macos_calls → (block : Block)
+      {service : Service} → IsHere block service → {q : Process} → GoesOn q
   block-goes _ Block.map here =
       let (wants, is) = map-wants start here.wants in
       maps-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
@@ -135,5 +142,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   block-goes _ Block.ignore here =
       let (wants, is) = ignore-wants start here.wants in
       ignores-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
-  block-goes reports Block.report here = reports _ here _
+  block-goes calls Block.report here =
+      let (wants, is) = report-wants start here.wants in
+      report-there sound ordered it id reached at running here.laid calls (here.asks ∙ ap some (sym is)) wants here.takes
   block-goes _ Block.exit here = exits-there sound ordered it id reached at running here.laid (here.asks ∙ sym here.wants)
