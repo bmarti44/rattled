@@ -243,7 +243,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
              fills_apart = λ a is.
                  let room = in-room a (only-frame a is) in (room-unfilled id a idle room, room-unread id a room);
              none_waits = λ other a differs is. room-landed id other a differs (in-room a (only-frame a is));
-           });
+           }, framed);
     }
       where
         errno-inside : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true

@@ -20,14 +20,15 @@ from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Own, Writable, can_write, page_bytes, reads_errno
 from MacosThreads.Process use
-    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, frame_of, lent_to_fill,
-    registers_of, resumed, stores_waiting, view, with_doing
+    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, doing_of, frame_of,
+    lent_to_fill, registers_of, resumed, stores_waiting, view, with_doing
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌/◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
 from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
 from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use in_range, range
 from RattleMemory.Memory use ThreadId
@@ -54,6 +55,10 @@ pub record Follows (readable : ℕ → Bool) (p : One.Process) (q : Process) (id
   pub is_alive : p.killed ≡ false
   pub may_write : (address : ℕ) → readable address ≡ true → can_write p.pages address ≡ true → can_write q.pages address ≡ true
 
+-- The frame of a function that it calls now is where it may write.
+abbrev pub HasFrameIn : (writable : ℕ → Bool) → Process → ThreadId → Type 0
+HasFrameIn writable q id = (address : ℕ) → in_range (frame_of q id) address ≡ true → writable address ≡ true
+
 -- **What the thread needs besides, where no function is running for it.** While one is, it fills the thread's own frame.
 pub record IsInWords (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
   pub errno_alone : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true → IsFilled q address → ⊥
@@ -64,7 +69,7 @@ pub record IsInWords (readable writable : ℕ → Bool) (q : Process) (id : Thre
   pub has_frame : ((k : ℕ) → k < 17
         → (readable ((registers_of q id).sp % 2 ^ 64 + k) ≡ true)
           × (can_write q.pages ((registers_of q id).sp % 2 ^ 64 + k) ≡ true))
-      → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ]
+      → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
 
 -- What the others leave alone, as the thread finds it at one of its steps.
 pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
@@ -114,14 +119,20 @@ pub record Stays (readable : ℕ → Bool) (id : ThreadId) (q now : Process) : T
   pub may_write : (address : ℕ) → readable address ≡ true → can_write q.pages address ≡ true
       → can_write now.pages address ≡ true
 
--- What a step of the thread's own did to the process.
+-- What a step of the thread's own did to the process. The only function in here is `__error`, and no word of it updates memory.
 pub data Went (writable : ℕ → Bool) (id : ThreadId) (now after : Process) : Type 0 where
   by_word : (i : Instr)
       → Does now id i after
+      → is_updating (access_of i (registers_of now id)) ≡ false
       → ((address : ℕ) → reaches (access_of i (registers_of now id)) address ≡ true → writable address ≡ true)
       → Went writable id now after
-  enters : (which : Own) → after ≡ with_doing now id (Doing.serving which) → Went writable id now after
+  enters :
+      after ≡ with_doing now id (Doing.serving Own.error_address)
+      → HasFrameIn writable now id
+      → Went writable id now after
   returns : (registers : Registers) (writes : List (ℕ × ℕ))
+      → doing_of now id ≡ Doing.serving Own.error_address
+      → HasFrameIn writable now id
       → after ≡ resumed now id registers writes
       → IsWritten now id (seen_by after.memory id) writes
       → Went writable id now after

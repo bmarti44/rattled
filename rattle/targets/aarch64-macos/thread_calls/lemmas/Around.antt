@@ -82,14 +82,14 @@ reaches-function {image} {readable} {writable} {stores} {function = function} {b
               at-barrier ordered is_before alone (still-doing stays ends.is_running) (follows-still stays ends.follows) in
         (can, λ s step.
           let (passed, landed) = leads s step in
-          (Went.by_word Instr.dmb_ish passed.does (λ _ never. absurd (false≢true never)),
+          (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
            at-each-turn λ now stays alone.
              let (can, leads) =
                    at-branch ordered is_before alone (still-doing stays passed.is_running) (follows-still stays passed.follows)
                      (stays.landed landed) in
              (can, λ t step.
                let (passed, landed) = leads t step in
-               (Went.by_word call_x16 passed.does (λ _ never. absurd (false≢true never)),
+               (Went.by_word call_x16 passed.does refl (λ _ never. absurd (false≢true never)),
                 Path.arrives (record {
                   copy = b;
                   agrees = ends.there.0;
@@ -122,7 +122,7 @@ goes-behind {image} {readable} {writable} {a = a} ordered it follows running = a
     (can, λ r step.
       let passed = leads r step in
       let e : One.Process = after_word a Instr.dmb_ish in
-      (Went.by_word Instr.dmb_ish passed.does (λ _ never. absurd (false≢true never)),
+      (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
        walks ordered
          (it.goes_on e (agrees-anywhere it.agrees e.registers) (record {
            is_at = omega (it.is_at, it.is_low, size);

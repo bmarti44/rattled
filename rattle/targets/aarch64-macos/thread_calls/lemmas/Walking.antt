@@ -13,8 +13,9 @@ from Arm64Threads.Proofs.Stores use is-inside
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own
 from MacosThreads.Process use
-    Doing, IsHeld, Next, Process, Step, Thread, after_instruction, doing_of, registers_of, stores_waiting, with_doing
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌^◌, ◌≤◌
+    Doing, IsHeld, Next, Process, Step, Thread, after_instruction, doing_of, frame_of, registers_of, stores_waiting,
+    with_doing
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
 from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads
@@ -24,13 +25,14 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use errno-writes-nothing
 from Rattle.macos_hosted.specs.Lemmas.Trees use AsksNumber, IsNumbered, Moves, Tree, after_word
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use
     IsBefore, asks-there, at-barrier, at-branch, at_function, can-enter, enters, past_barrier
-from Rattle.macos_thread_calls.specs.Lemmas.Following use word-goes
+from Rattle.macos_thread_calls.specs.Lemmas.Following use updates-nothing, word-goes
 from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, lends-none
 from Rattle.macos_thread_calls.specs.Lemmas.Numbering use numbers
-from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating, its-own
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsLeftAlone, IsSafe, IsShown, Path, Stays, Went
 from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Buffered, Patch, no_patch, patched, seen_by
@@ -179,7 +181,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
         let (can, leads) = word-goes ordered alone here next safe doing_now at in
         (can, λ r step.
           let (does, leaves) = leads r step in
-          (Went.by_word i does (λ a reached.
+          (Went.by_word i does (ap (λ s. is_updating (access_of i s)) here.registers ∙ updates-nothing safe) (λ a reached.
              safe-stores safe a (ap (λ s. reaches (access_of i s) a) (sym here.registers) ∙ reached)),
            elim leaves [
              | inl (after, running) ↦ rest r after running
@@ -241,14 +243,28 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
     is_bound = asks.is_number;
   }
 
+  -- Below SP, as the thread's copy has it.
+  abbrev HasFrame : Type 0
+  HasFrame =
+      (a : ℕ) → in_range (range (p.registers.sp % 2 ^ 64 - p.frame_room) p.frame_room) a ≡ true → writable a ≡ true
+
+  its-frame : {now : Process} → Follows readable (at_function p) now id
+      → frame_of now id ≡ range (p.registers.sp % 2 ^ 64 - p.frame_room) p.frame_room
+  its-frame {now} here =
+      ap (λ s. range (s.sp % 2 ^ 64 - now.frame_room) now.frame_room) here.registers
+      ∙ ap (λ room. range (p.registers.sp % 2 ^ 64 - room) room) here.frame_room
+
   serve-path : {q : Process} → Follows readable (at_function p) q id → doing_of q id ≡ Doing.serving Own.error_address
-      → stores_waiting q id ≡ [] → Path image readable writable id Then q
-  serve-path follows serving landed = at-each-turn λ now stays alone.
+      → stores_waiting q id ≡ [] → HasFrame → Path image readable writable id Then q
+  serve-path follows serving landed framed = at-each-turn λ now stays alone.
+      let same = its-frame (follows-still stays follows) in
+      let serving_now : doing_of now id ≡ Doing.serving Own.error_address = still-doing stays serving in
       let (can, leads) =
-            numbers ordered before alone (follows-still stays follows) (still-doing stays serving) (stays.landed landed) in
+            numbers ordered before alone (follows-still stays follows) serving_now (stays.landed landed) in
       (inl can, λ r step.
         let here = leads r step in
-        (Went.returns here.copy.registers here.writes here.is_after here.is_written,
+        (Went.returns here.copy.registers here.writes serving_now
+           (λ a is. framed a (ap (λ part. in_range part a) (sym same) ∙ is)) here.is_after here.is_written,
          rest here.copy here.is_numbered r here.follows here.is_running))
 
   enter-path : {q : Process} → Follows readable (at_function p) q id → doing_of q id ≡ Doing.running
@@ -260,7 +276,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       let sp : ℕ = p.registers.sp % 2 ^ 64 in
       let same : (registers_of now id).sp % 2 ^ 64 ≡ sp = ap (λ s. s.sp % 2 ^ 64) here.registers in
       let words = alone.in_words (lends-none now id IsBusy.runs running_now) in
-      let (room, apart) = words.has_frame (λ k early.
+      let (room, apart, framed) = words.has_frame (λ k early.
             let (mine, may_write) = asks.on_stack k early in
             (ap (λ sp. readable (sp + k)) same ∙ mine,
              ap (λ sp. One.can_write now.pages (sp + k)) same ∙ here.may_write (sp + k) mine may_write)) in
@@ -268,9 +284,10 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       (inl (_, can-enter Own.error_address there running_now refl apart), λ r step.
         subst⁻¹ (λ r. Went writable id now r × Path image readable writable id Then r)
           (enters Own.error_address there running_now refl apart step)
-          (Went.enters Own.error_address refl,
+          (Went.enters refl framed,
            serve-path (follows-into (Doing.serving Own.error_address) here)
-             (now-doing now id (Doing.serving Own.error_address)) landed_now))
+             (now-doing now id (Doing.serving Own.error_address)) landed_now
+             (λ a is. framed a (ap (λ part. in_range part a) (its-frame here) ∙ is))))
 
   branch-path : {q : Process} → Follows readable (past_barrier p) q id → doing_of q id ≡ Doing.running
       → stores_waiting q id ≡ [] → Path image readable writable id Then q
@@ -279,7 +296,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
             at-branch ordered before alone (still-doing stays running) (follows-still stays follows) (stays.landed landed) in
       (can, λ r step.
         let (passed, landed_r) = leads r step in
-        (Went.by_word call_x16 passed.does (λ _ never. absurd (false≢true never)),
+        (Went.by_word call_x16 passed.does refl (λ _ never. absurd (false≢true never)),
          enter-path passed.follows passed.is_running landed_r))
 
   pub number-path : {q : Process} → Follows readable p q id → doing_of q id ≡ Doing.running
@@ -288,7 +305,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       let (can, leads) = at-barrier ordered before alone (still-doing stays running) (follows-still stays follows) in
       (can, λ r step.
         let (passed, landed_r) = leads r step in
-        (Went.by_word Instr.dmb_ish passed.does (λ _ never. absurd (false≢true never)),
+        (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
          branch-path passed.follows passed.is_running landed_r))
 
 -- ## All of it
