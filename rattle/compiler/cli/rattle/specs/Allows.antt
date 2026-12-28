@@ -151,6 +151,7 @@ allowances = [
   ("proofs::list_axioms", calls_named [ "close", "openat", "write" ]),
   ("proofs::logic", unrestricted),
   ("proofs::note_limits", calls_named [ "write" ]),
+  ("proofs::note_loads", calls_named [ "write" ]),
   ("proofs::note_processor", calls_named [ "write" ]),
   ("proofs::note_space", calls_named [ "write" ]),
   ("proofs::open_for_proofs", unrestricted),

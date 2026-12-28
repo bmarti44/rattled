@@ -37,7 +37,7 @@ pub fn write_executable(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<(), String> {
-    if plain::IS_THERE && plain::is_due(arguments) {
+    if plain::IS_THERE {
         let bytes = plain_executable::executable(arguments.output, verdict, config, pool)
             .map_err(|refused| plain::explained(arguments, &refused))?;
         ids.with_own()?;

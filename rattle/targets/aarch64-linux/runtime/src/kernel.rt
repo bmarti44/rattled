@@ -301,7 +301,7 @@ const FSTAT: u16 = 80;
 /// Also how a thread starts. What a thread does with atomics is ordered here (`LDAR`, `STLR`, and updates that acquire
 /// and release), and that is enough for a program without data races. x86-64 also keeps each thread's plain loads
 /// and stores in order, which this target doesn't. So the theorem for programs with threads is about a compiler with
-/// ordered loads, and no verdict uses it yet.
+/// ordered loads.
 ///
 /// A thread shares so much with its parent that `clone` looks at neither of its last two arguments, which change
 /// places on ARM64.
@@ -512,8 +512,9 @@ pub const HAS_AVX512: bool = false;
 /// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
 pub const HAS_ASM_FN: bool = false;
 
-/// Whether a verdict can cover a whole executable here. No verdict cites the theorem for a compiler that orders loads yet.
-pub const HAS_VERDICT: bool = !ORDERS_LOADS;
+/// Whether a theorem can cover a whole executable here. There are two: with plain loads it is about a program with one thread,
+/// and with ordered ones about any number of them.
+pub const HAS_VERDICT: bool = true;
 
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.
