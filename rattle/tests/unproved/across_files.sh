@@ -1,0 +1,243 @@
+#!/bin/bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Edits a file so that something in another one has to be refused, or no longer has to be: a macro, a trait, a
+# function, the level of a lint, what `main` claims, or a mistake. An incremental build has to say each time what a
+# fresh one says, and their programs have to exit alike. It runs those programs, so it needs a sandbox.
+set -euo pipefail
+
+rattle=$(realpath -s "$RATTLE")
+core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+mkdir -p "$1/edited"
+cd "$1"
+
+status() {
+    [[ -f $1 ]] || { echo none; return; }
+    "./$1" && echo 0 || echo $?
+}
+
+# Waits for the session's build, and compares it with a fresh one. Takes the program's status, or `none` if the
+# build has to fail.
+expect() {
+    read -r answer <&"${COPROC[0]}"
+    "$rattle" build --unproved --output fresh "${options[@]}" 2> fresh.errors && fresh=ok || fresh=failed
+    diff fresh.errors errors
+    found="$answer $(status app) $(status fresh)"
+    [[ $found == "$fresh $1 $1" ]] || { echo "expected $fresh $1 $1, and found $found"; cat errors; exit 1; }
+    : > errors
+}
+
+# start STATUS OPTION..: a session that builds with these.
+start() {
+    options=("${@:2}")
+    coproc "$rattle" build --unproved --incremental --output app "${options[@]}" 2>> errors
+    server=$COPROC_PID
+    expect "$1"
+}
+
+stop() {
+    local input=${COPROC[1]}
+    exec {input}>&-
+    wait "$server"
+}
+
+# change FILE OLD NEW: builds nothing yet.
+change() {
+    text=$(< "$1")
+    [[ $text == *"$2"* ]] || { echo "$1 has no $2"; exit 1; }
+    echo "${text/"$2"/"$3"}" > "$1"
+}
+
+rebuild() {
+    echo >&"${COPROC[1]}"
+    expect "$1"
+}
+
+# edit FILE OLD NEW STATUS
+edit() {
+    change "$1" "$2" "$3"
+    rebuild "$4"
+}
+
+# The same, and then back to `usual`, which is the status without the edit.
+try() {
+    edit "$1" "$2" "$3" "$4"
+    edit "$1" "$3" "$2" "$usual"
+}
+
+cat > low.rt <<'END'
+// crate
+pub trait Below { fn below(&self) -> u8 /* promise */; }
+END
+cat > app.rt <<'END'
+// crate
+// on macros
+mod macros;
+// on edited
+mod edited;
+// on user
+mod user;
+fn main() -> u8 /* clause */ { user::all() }
+END
+cat > macros.rt <<'END'
+// on give
+macro_rules! give { () => { 1u8 } }
+pub(crate) use give;
+END
+cat > edited.rt <<'END'
+// file
+pub mod child;
+// import
+// on Read
+pub trait Read {
+    fn read(&self) -> u8 /* promise */;
+    fn more(&self) -> u8 { 1 }
+}
+// on plain
+pub fn plain(x: u8) -> u8 /* clause */ { x }
+// on inner
+pub mod inner {
+    // in inner
+    pub fn get() -> u8 { 1 }
+}
+// on calls
+pub fn calls() -> u8 { crate::macros::give!() }
+END
+echo 'pub fn get() -> u8 { 1 }' > edited/child.rt
+cat > user.rt <<'END'
+use crate::edited::{Read, calls, child, inner, plain};
+use crate::macros::give;
+
+#[derive(Clone, Copy)]
+struct Bytes(u8);
+impl Read for Bytes { fn read(&self) -> u8 { self.0 } }
+impl low::Below for Bytes { fn below(&self) -> u8 { self.0 } }
+
+// on all
+pub fn all() -> u8 { traits() + functions() + give!() }
+fn traits() -> u8 { Bytes(1).read() + Bytes(1).more() + low::Below::below(&Bytes(1)) }
+fn functions() -> u8 { calls() + plain(1) + child::get() + inner::get() }
+END
+
+usual=8
+start 8 --crate-name app "core=$core.rti" low=low.rt,core app=app.rt,core,low
+
+unsafe='{ let it = 2u8; unsafe { *(&raw const it) } }'
+permit='#![allow(unproved_code)]'
+deny='#[deny(unsafe_code)]'
+clause='requires { 0 < 1 }'
+
+# 1. A macro comes to write unsafe code. Two other files call it.
+try macros.rt '{ 1u8 }' "{ $unsafe }" none
+edit app.rt '// crate' "$permit" 8
+try macros.rt '{ 1u8 }' "{ $unsafe }" 10
+for place in 'app.rt // on user' 'app.rt // on edited' 'user.rt // on all' 'edited.rt // on plain'; do
+    file=${place%% *} mark=${place#* }
+    edit "$file" "$mark" "$deny" 8
+    try macros.rt '{ 1u8 }' "{ $unsafe }" none
+    edit "$file" "$deny" "$mark" 8
+done
+
+# 2. A trait promises something, asks for something, or becomes unsafe. Its impl and its call are in another file, and
+# the last trait is in another crate.
+edit low.rt '// crate' "$permit" 8
+try edited.rt '/* promise */' "$clause" none
+try edited.rt '/* promise */' 'ensures { 0 < 1 }' 8
+try edited.rt 'fn read' 'unsafe fn read' none
+try edited.rt 'pub trait Read' 'pub unsafe trait Read' none
+try edited.rt '(&self) -> u8 { 1 }' "(&self) -> u8 $unsafe" 9
+try low.rt '/* promise */' "$clause" none
+try low.rt '/* promise */' 'ensures { 0 < 1 }' none
+try low.rt 'fn below' 'unsafe fn below' none
+try low.rt 'pub trait' 'pub unsafe trait' none
+
+# 3. A function asks for something, or becomes unsafe. Then its caller is ready for that, and it becomes safe again.
+try edited.rt '/* clause */' "$clause" 8
+try edited.rt '/* clause */ { x }' "$clause $unsafe" none
+try edited.rt 'pub fn plain' 'pub unsafe fn plain' none
+edit user.rt 'plain(1)' 'unsafe { plain(1) }' 8
+try edited.rt 'pub fn plain' 'pub unsafe fn plain' 8
+edit user.rt 'unsafe { plain(1) }' '{ let it: fn(u8) -> u8 = plain; it(1) }' 8
+try edited.rt 'pub fn plain' 'pub unsafe fn plain' none
+edit user.rt '{ let it: fn(u8) -> u8 = plain; it(1) }' 'plain(1)' 8
+
+# 4. A lint's level stands around the unsafe code: in the parent's file, on the item, on its module, and in a body, where
+# it has no effect.
+for file in edited.rt edited/child.rt; do
+    body='{ 1 }'
+    [[ $file != edited.rt ]] || body='{ x }'
+    try "$file" "$body" "$unsafe" 9
+    edit app.rt '// on edited' "$deny" 8
+    try "$file" "$body" "$unsafe" none
+    edit app.rt "$deny" '// on edited' 8
+done
+edit edited.rt '// file' '#![deny(unsafe_code)]' 8
+try edited/child.rt '{ 1 }' "$unsafe" none
+edit edited.rt '#![deny(unsafe_code)]' '// file' 8
+edit edited.rt '// on plain' "$deny" 8
+try edited.rt '{ x }' "$unsafe" none
+try edited.rt '(&self) -> u8 { 1 }' "(&self) -> u8 $unsafe" 9
+edit edited.rt "$deny" '// on plain' 8
+edit edited.rt '// on inner' "$deny" 8
+try edited.rt 'get() -> u8 { 1 }' "get() -> u8 $unsafe" none
+try edited.rt '{ x }' "$unsafe" 9
+edit edited.rt "$deny" '// on inner' 8
+try edited.rt '{ x }' "{ $deny { x } }" none
+try edited.rt '{ x }' '{ #[allow(unsafe_code)] { x } }' 8
+
+# 5. A level goes, or comes, that counts for unsafe code somewhere else. At first the crate has no permission of its own.
+edit app.rt "$permit" '// crate' 8
+edit edited.rt '// file' "$permit" 8
+edit edited/child.rt '{ 1 }' "$unsafe" 9
+edit edited.rt '{ x }' "$unsafe" 10
+edit edited.rt "$permit" '// file' none
+edit edited.rt '// file' "$permit" 10
+change edited.rt "$permit" '// file'
+edit edited.rt '// import' 'use child::get;' none
+edit edited.rt '// file' "$permit" 10
+change edited.rt 'use child::get;' '// import'
+edit edited.rt "$unsafe" '{ x }' 9
+edit edited.rt "$permit" '// file' none
+edit edited.rt 'pub mod child' '#[allow(unproved_code)] pub mod child' 9
+edit edited.rt '#[allow(unproved_code)] pub mod child' 'pub mod child' none
+edit edited/child.rt "$unsafe" '{ 1 }' 8
+edit app.rt '// crate' "$permit" 8
+edit macros.rt '{ 1u8 }' "{ $unsafe }" 10
+usual=10
+try edited.rt '// on plain' "$deny" none
+try edited.rt '// on calls' "$deny" none
+try edited.rt '// on calls' "$deny fn added() {}" none
+try edited.rt '// on calls' "$deny fn added() -> u8 $unsafe" none
+try edited.rt 'pub fn plain(x: u8)' "$deny pub fn plain(y: u8, x: u8)" none
+change edited.rt '// import' 'use child::get;'
+edit edited.rt '// on plain' "$deny" none
+change edited.rt 'use child::get;' '// import'
+edit edited.rt "$deny" '// on plain' 10
+edit macros.rt "{ $unsafe }" '{ 1u8 }' 8
+usual=8
+
+# 6. The crate claims that it's total, which needs a permission. An edit elsewhere leaves the claim alone.
+for claim in '#![total]' '#![never_panics]'; do
+    edit app.rt "$permit" '// crate' 8
+    try app.rt '// crate' "$claim" none
+    edit app.rt '// crate' "$permit $claim" 8
+    try edited.rt '{ x }' '{ x + 1 }' 9
+    try edited.rt '{ x }' "$unsafe" 9
+    edit app.rt "$permit $claim" "$permit" 8
+done
+
+# 7. A mistake, and its mend. Another file changes with the mistake, and must not be forgotten.
+for mistake in '{ x' '{ missing }' '{ true }' "$deny { x }"; do
+    try edited.rt '{ x }' "$mistake" none
+    change edited/child.rt '{ 1 }' '{ 2 }'
+    edit edited.rt '{ x }' "$mistake" none
+    edit edited.rt "$mistake" '{ x }' 9
+    edit edited/child.rt '{ 2 }' '{ 1 }' 8
+done
+edit app.rt "$permit" '// crate' 8
+try edited.rt '{ x }' "$unsafe" none
+try edited.rt '/* clause */' "$clause" none
+edit edited.rt '{ x }' '{ x + 1 }' 9
+
+stop

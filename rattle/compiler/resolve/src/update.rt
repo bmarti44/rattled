@@ -21,6 +21,7 @@ ghost { from Rattle.resolve.specs.Terms use HasItem };
 ghost { from RattleLemmas.Options use IfSome };
 
 use crate::collect::blocks::body_with_items;
+use crate::collect::lints::mentions_lint;
 use crate::collect::{Declared, FileId, Kind, Source, check_attributes, visibility};
 use crate::definitions::Home;
 use crate::inferred::with_implied_lifetimes;
@@ -433,6 +434,24 @@ impl<'s> Contents<'s> {
             }
         }
         Some(())
+    }
+
+    /// Each text that can set a level of a lint: the headers and the bodies that name one. A level is for other
+    /// files too, and for the calls of macros.
+    fn about_lints(&self) -> Vec<(ItemId, &'s str)> {
+        let mut found = Vec::new();
+        for entry in self.functions.iter().chain(self.others.iter()) {
+            let body = match entry.item.kind() {
+                Written::Function(it) => it.body().map_or("", |body| body.as_str()),
+                _ => "",
+            };
+            for text in [entry.header, body] {
+                if mentions_lint(text) {
+                    found.push((entry.module, text));
+                }
+            }
+        }
+        found
     }
 
     /// Each function's name, with its parent and the number of other items before it.

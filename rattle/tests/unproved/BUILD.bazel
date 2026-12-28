@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: explain_test, checks_test, same_bytes_test and permission_test are new.
+# Changed by the Rattled project: explain_test, checks_test, same_bytes_test, permission_test and across_files_test are new.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -170,6 +170,17 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "permission.sh",
+    tags = [
+        "runs_program",
+    ],
+)
+
+logic_test(
+    name = "across_files_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = [":core"],
+    program = "across_files.sh",
     tags = [
         "runs_program",
     ],
