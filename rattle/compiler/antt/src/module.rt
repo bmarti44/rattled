@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: other crates can read its definitions, and what a pattern's
-// variable may be called.
+// Changed by the Rattled project: other crates can read its definitions and copy them, and what a
+// pattern's variable may be called.
 
 //! The modules that the compiler generates.
 
@@ -50,6 +50,20 @@ impl Definition {
     pub fn follow_moves(&mut self, from: &ItemPath, to: &ItemPath, moved: &BTreeSet<Name>) {
         follow_moves(&mut self.ty, from, to, moved);
         follow_moves(&mut self.body, from, to, moved);
+    }
+
+    /// See [`Term::copy`].
+    #[partial]
+    #[never_panics]
+    pub fn copy(&self) -> Option<Definition> {
+        Some(Definition {
+            name: self.name.clone(),
+            ty: self.ty.copy()?,
+            body: self.body.copy()?,
+            is_opaque: self.is_opaque,
+            location: self.location,
+            signature: self.signature.clone(),
+        })
     }
 }
 
