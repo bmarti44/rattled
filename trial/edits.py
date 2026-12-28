@@ -22,10 +22,12 @@ from pathlib import Path
 
 RATTLE, OUT = (Path(it).resolve() for it in sys.argv[1:3])
 SIZE = sys.argv[3]
+# "plain" is the same program without the dialect, as tools/ci/speed.py writes it: a confined crate.
+FORM = sys.argv[4]
 REAL = RATTLE / "build/rattle"
 SPEED = Path(__file__).resolve().parent.parent / "tools/ci/speed"
 WORK = Path("/tmp/edits")
-ROUNDS = {"small": 5, "medium": 3, "large": 1}[SIZE]
+ROUNDS = {"small": 3, "medium": 1, "large": 1}[SIZE]
 RATE = 997
 WRAPPER = f"""#!/bin/bash
 printf '%s\\0' "$@" > "$ARGUMENTS/$1"
@@ -92,6 +94,10 @@ def program():
         text += "fn main() {\n    let chosen = std::env::args().count();\n" + CALL + calls + "}\n"
     # The attribute of a crate comes behind its `//!` lines.
     head = re.match(r"((?://.*\n|\n)*)", text)[1] if SIZE == "small" else ""
+    if FORM == "plain":
+        text = re.sub(r"^( *).*// plain: (.*)$", r"\1\2", text, flags=re.MULTILINE)
+        text = text.replace("fn main() {\n    let chosen", "#[unconfined]\nfn main() {\n    let chosen")
+        return text + ADDED
     return head + "#![dialect(Rust)]\n" + text[len(head):] + ADDED
 
 
@@ -232,36 +238,32 @@ def main():
         subprocess.run(["sudo", "rm", "-rf", str(folder)], check=True)
         said("cp", "-a", kept, folder)
 
-    def keep(name):
-        kept = fresh(name)
-        said("cp", "-a", f"{folder}/.", kept)
-        return kept
-
-    def both(edited):
-        source.write_text(edited)
-        for step in ("theorem", "verdict"):
-            measure(placed(steps[step], folder, 4))
-
-    # The verdict writes into the theorem's cache, so each run starts from a copy.
     fresh("steps")
-    measure(placed(steps["theorem"], folder, 4))
-    made_new = keep("new")
-    run("from nothing", "verdict", folder, lambda: restored(made_new))
-    restored(made_new)
-    both(text)
-    both(text.replace("        x + 1\n", "        x + 3\n"))
-    both(text)
-    warm = keep("warm")
-    for case in ("nothing", "body", "contract", "line above", "body of 20 lines"):
-        edit = EDITS[case]
-        edited = text.replace(edit[0], edit[1], 1) if edit else text
-        if edit and edited == text:
-            sys.exit(f"the program has no {edit[0]}")
+    for edited in (text, text.replace("        x + 1\n", "        x + 3\n"), text):
         source.write_text(edited)
-        restored(warm)
         measure(placed(steps["theorem"], folder, 4))
-        ready = keep("ready")
-        run(case, "verdict", folder, lambda: restored(ready))
+    warm = fresh("warm")
+    said("cp", "-a", f"{folder}/.", warm)
+
+    cases = {
+        "nothing": text,
+        "body": text.replace("        x + 1\n", "        x + 2\n"),
+        "line at the top": "// One more line.\n" + text if FORM == "plain" else text.replace("#![dialect(Rust)]\n", "#![dialect(Rust)]\n// One more line.\n", 1),
+        "line in the first function": re.sub(r"(\n *(?:pub )?fn [^{;]*\{\n)", r"\1// One more line.\n", text, count=1),
+        "line in low": text.replace("        // first\n", "        // first\n        // second\n"),
+        "line at the end": text + "// One more line.\n",
+    }
+    for case, edited in cases.items():
+        if case != "nothing" and edited == text:
+            sys.exit(f"no edit: {case}")
+        source.write_text(edited)
+        run(case, "theorem", folder, lambda: restored(warm))
+    # The same text in another folder: only the static with the file's path differs.
+    source.write_text(text)
+    moved = fresh("elsewhere") / source.name
+    moved.write_text(text)
+    steps["theorem"] = [it.replace(str(source), str(moved)) for it in steps["theorem"]]
+    run("another folder", "theorem", folder, lambda: restored(warm))
 
 
 if __name__ == "__main__":
