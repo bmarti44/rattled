@@ -8,6 +8,7 @@ from Arm64.Decode use decode
 from Arm64.State use Registers
 from LinuxThreads.Process use
     Doing, Next, Process, Thread, doing_of, registers_of, stores_waiting, with_doing
+from Arm64Threads.Proofs.Main use main-there
 from Prim.Native.Nat use ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use arm64_chip, arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
@@ -23,7 +24,6 @@ from Arm64Threads.Proofs.Absent linux lawful use absent-place
 from Rattle.linux_threads.specs.Lemmas.Lawful use lawful
 from Rattle.linux_threads.specs.Threads use linux
 from Rattle.linux_threads.specs.Lemmas.Calls use is_away
-from Rattle.linux_threads.specs.Lemmas.Main use main-there
 from Rattle.linux_threads.specs.Lemmas.Nearing use IsPaused, begins-call, through-piece
 from Rattle.linux_threads.specs.Lemmas.OwnRules use OwnRule, own-step
 from Rattle.linux_threads.specs.Lemmas.Sleeping use paused-before

@@ -96,6 +96,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       image_stays = it.image_stays;
       code = it.code;
       unclaimed = λ s before is. it.unclaimed s before (sym (fits.registers 0) ∙ is);
+      stack_apart = λ s before is who later a above under.
+          same-room who a ∙ it.stack_apart s before (sym (fits.registers 0) ∙ is) who later a above under;
       binds = it.binds;
       takes_traps = it.takes_traps;
       ignores_pipes = it.ignores_pipes;

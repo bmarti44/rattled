@@ -255,6 +255,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           let (runs, off_system, unbound, small, loaded) = it.code a inside in
           (same-runs (fits.stays a (inl loaded)) ∙ runs, off_system, unbound, small, loaded);
       unclaimed = λ _ before _. absurd (false≢true (sym before ∙ fits.has_stack));
+      stack_apart = λ _ before _ _ _ _ _ _. absurd (false≢true (sym before ∙ fits.has_stack));
       binds = it.binds;
       takes_traps = it.takes_traps;
       ignores_pipes = it.ignores_pipes;

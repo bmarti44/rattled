@@ -21,16 +21,15 @@ from Rattle.macos_hosted.specs.Lemmas.Placed use exit-words
 from Rattle.macos_join.specs.Lemmas.Laid use IsExitAt
 from Rattle.macos_thread_calls.specs.Lemmas.ByExit use IsAtExit, exit-enters, exit-gives, exit-reaches, still-at-exit
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
-from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Beside use Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Enters use enters-own
 from Rattle.macos_threads.specs.Lemmas.Finishing use exit_task, exits-now, nowhere, nowhere-long
-from Rattle.macos_threads.specs.Lemmas.Inside use serving-leaves
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Rounds use follows-itself, into-piece, no_list
 from Rattle.macos_threads.specs.Lemmas.Routines use
     routine-enters, routine-moves, routine-reads, routine-restores, routine-sp
-from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in
-from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, frame-within
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, is_in_call, registers_in, CanWork
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, loads_in
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, registers_in, CanWork
 from Rattle.macos_threads.specs.Threads use macos
 from Rattle.runtime.types use Int
 from RattleBehavior.Behavior use exited
@@ -41,7 +40,7 @@ from RattleThreads.Runs use IsSound, ProcessSteps
 from std.Bool use false≢true, true, Bool
 from std.List use List
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst⁻¹, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
@@ -102,47 +101,26 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → IsServedAt host bound first id task p.frame_room there.next r
       → IsThere Doing.running r
       → Settles host Both first id m q r
-  at-function alone_first there served called = record {
-    there = there;
-    place = place-inside host Both first λ turn.
-        let nowhere_there = nowhere sound ordered it id reached at running in
-        let never_long = nowhere-long sound ordered it id reached at running in
-        let found = finds sound id {before = start} {task = task} refl refl (λ _. refl) p.frame_room no_list nowhere_there
-              never_long there.shared served turn in
-        let alone = alone-there sound id {before = start} {task = task} refl refl (λ _. refl) p.frame_room no_list
-              nowhere_there never_long turn.shared found.served in
-        let still = still-at-exit found.stays called in
-        let has = found.served.has_task in
-        let its = ap registers_in has in
-        let stack = ap (λ sp. sp % 2 ^ 64) (stack-there still) in
-        let sp = routine-sp host.image can in
-        let (_, below) =
-              frame-within turn.shared id its (omega only (stack, sp, can.is_deep)) (omega only (stack, sp, can.is_deep)) in
-        let (is, inside_there) =
-              (exit-enters ordered (may-exit alone_first) (routine-restores host.image can) still alone).1 turn.after turn.step in
-        let (agrees, kept) = subst⁻¹
-              (λ (r : Process). Agrees host turn.middle bound r
-                × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who turn.middle turn.before turn.middle r)) is
-              (serving-leaves turn.shared id (ap is_in_call has) (λ a. ap (machine_sleeps_at a) has) Own.exit
-                (λ a is. below-in-room turn.shared id its a (below a is))
-                (λ _ never. absurd (false≢true never))
-                (λ _ never. absurd (false≢true never))) in
-        settled host Both first turn.step agrees.goes_on.1
-          (exits-now sound ordered it id reached at running
+  at-function alone_first there served called =
+      enters-own sound id {start = start} {task = task} refl refl (λ _. refl) p.frame_room Own.exit {At = IsThere}
+        (λ _ _ stays there. still-at-exit stays there)
+        (λ _ there.
+          let stack = ap (λ sp. sp % 2 ^ 64) (stack-there there) in
+          let sp = routine-sp host.image can in
+          (omega only (stack, sp, can.is_deep), omega only (stack, sp, can.is_deep)))
+        (λ _ _ _ _ _. (λ _ never. absurd (false≢true never), λ _ never. absurd (false≢true never)))
+        (λ _ _ r _ _ there alone step.
+          (exit-enters ordered (may-exit alone_first) (routine-restores host.image can) there alone).1 r step)
+        (λ _ _ _ there served inside_there.
+          exits-now sound ordered it id reached at running
             (λ _ _ stays there. still-at-exit stays there)
             (λ _ there. record {
               is_serving = there.is_doing;
               has_landed = there.settled.landed;
               has_status = exit-gives there;
             })
-            (stands-still host Both agrees kept)
-            (record {
-              reached = turn.is_reached;
-              has_task = has;
-              has_room = ap (λ (r : Process). r.frame_room) is ∙ found.served.has_room;
-            })
-            inside_there);
-  }
+            there served inside_there)
+        there served called
 
   -- **From the routine's first word to the end.** This is `Simulates.from_ready` there.
   pub leaves-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q

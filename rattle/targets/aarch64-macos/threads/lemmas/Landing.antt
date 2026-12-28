@@ -150,6 +150,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         image_stays = it.image_stays;
         code = it.code;
         unclaimed = it.unclaimed;
+        stack_apart = it.stack_apart;
         binds = it.binds;
         takes_traps = it.takes_traps;
         ignores_pipes = it.ignores_pipes;

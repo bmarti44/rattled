@@ -160,6 +160,7 @@ sets-both {abi} {host} {id = id} {m} {now} {q} it kept =
       image_stays = it.image_stays;
       code = it.code;
       unclaimed = it.unclaimed;
+      stack_apart = it.stack_apart;
       binds = it.binds;
       takes_traps = it.takes_traps;
       ignores_pipes = λ _. refl;

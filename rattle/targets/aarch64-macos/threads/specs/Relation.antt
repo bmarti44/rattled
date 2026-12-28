@@ -165,6 +165,9 @@ mod _ {abi : Abi arm64_program} where
       -- ## What the start does, while there is one thread
       pub unclaimed : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
           → CanClaim host p.frame_room p.pages p.system s.sp
+      -- A thread that ends before the claim takes none of dyld's stack away.
+      pub stack_apart : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
+          → (id : ThreadId) → 0 < id → (a : ℕ) → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
       pub binds : p.bound ≡ bound
       pub takes_traps : p.blocks_traps ≡ false
       pub ignores_pipes : now.is_set_up ≡ true → p.ignores_broken_pipes ≡ true
