@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: each write hands over as much as the system takes at once.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.std.specs.System.Io use Own, all_calls
 from Rattle.std.specs.System.Io use Exchange, Writes, count_of
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
 from RattleIntegers.Integer use negsuc
 from native.List use drop
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -18,12 +20,13 @@ lines (first ∷ rest) = first ++ (10 ∷ lines rest)
 abbrev pub echoed : List (List ℕ) → List ℕ
 echoed given = lines (drop 1 given)
 
--- Its only calls have written all of the text but these bytes.
+-- Its only calls have written all of the text but these bytes. Each asked for all that was waiting, or for as much of it as
+-- the system takes at once.
 pub data Behind (text : List ℕ) : (calls : List Exchange) (waiting : List ℕ) → Type 0 where
   at_first : Behind text [] text
   wrote : (before after : List Exchange) (waiting : List ℕ)
       → Behind text before waiting
-      → (it : Writes 1 waiting before after) → Behind text after (drop (count_of it.call) waiting)
+      → (it : Writes 1 (asked_bytes waiting) before after) → Behind text after (drop (count_of it.call) waiting)
 
 abbrev pub Printing : (text : List ℕ) → List Exchange → Type 0
 Printing text calls = (waiting : List ℕ) × Behind text calls waiting

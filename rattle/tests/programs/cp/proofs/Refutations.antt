@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: its calls have the numbers of the system that the program runs on.
 
 -- Wrong lists of calls that no choice of sessions fits to `cp`'s claim. Each is a small edit of a right one.
 
@@ -14,6 +15,7 @@ from Rattle.std.specs.System.Files use
     AreFiles, Kept, WithFiles, Stage, first_stage, misused, next_stage, open_as, over, stage_in,
     stage_of, standard, unopened
 from Rattle.std.specs.System.Fs.Status use status_in
+from Rattle.std.specs.System.OwnNumbers use AT_FDCWD, CREATING, OPENING, O_CREAT
 from Rattle.std.specs.Lemmas.Claims use kept_throughout
 from Rattle.std.specs.Lemmas.Files use no_files, stage_after
 from RattleDenotation.Platform use Exchange, SystemRequest
@@ -281,7 +283,7 @@ refuted _ test _ expects passes none (log, kept, has_all) =
 abbrev is_openat : (flags mode : ℕ) (path : List ℕ) → SystemRequest → Bool
 is_openat flags mode path request =
     is_named "openat" request.name
-    && is_prefix [ 0xffffff9c, flags, mode ] request.arguments
+    && is_prefix [ AT_FDCWD, flags, mode ] request.arguments
     && is_prefix path (get_or request.sent 0 [])
 
 abbrev is_error : ℤ → Bool
@@ -304,7 +306,7 @@ is_read call = is_a "read" call && is_buffer_size (get_or call.request.arguments
 
 abbrev is_create : Log → Exchange → Bool
 is_create earlier call =
-    is_openat 0x80141 0x1b6 target call.request && has_opened (history 1 earlier)
+    is_openat (OPENING + 1 + O_CREAT) 0x1b6 target call.request && has_opened (history 1 earlier)
 
 abbrev succeeds : (name : String) → Exchange → Bool
 succeeds name call = is_a name call && not (is_error call.result)
@@ -353,7 +355,7 @@ is_write earlier call = is_a "write" call && has_emptied (history 2 earlier)
 
 abbrev suits : Log → (file : ℕ) → Exchange → Bool
 suits earlier file call =
-    cond (eqb file 1) (is_read call || is_openat 0x80100 0 source call.request)
+    cond (eqb file 1) (is_read call || is_openat OPENING 0 source call.request)
       (is_write earlier call || (is_emptying earlier call || is_create earlier call))
 
 abbrev suits_both : Exchange → Bool
@@ -367,15 +369,15 @@ is_expected : (earlier : Log) (call : Exchange) (file : ℕ)
     → Holds (may_expect earlier file call)
 is_expected _ call _ (opens is) =
     on_right (suits_both call)
-      (on_right (is_read call) (ap (is_openat 0x80100 0 source) (sym is)))
+      (on_right (is_read call) (ap (is_openat OPENING 0 source) (sym is)))
 is_expected _ call _ (reads is (low, high)) =
     let sized : is_buffer_size (get_or call.request.arguments 1 0) ≡ true =
       grind only (low, high) in
-    on_right (suits_both call) (on_left (is_openat 0x80100 0 source call.request) (both is sized))
+    on_right (suits_both call) (on_left (is_openat OPENING 0 source call.request) (both is sized))
 is_expected earlier call _ (creates is opened) = on_right (suits_both call) (
     on_right (is_write earlier call) (
       on_right (is_emptying earlier call) (
-        both (ap (is_openat 0x80141 0x1b6 target) (sym is)) (was_opened (history 1 earlier) opened))))
+        both (ap (is_openat (OPENING + 1 + O_CREAT) 0x1b6 target) (sym is)) (was_opened (history 1 earlier) opened))))
 is_expected earlier call _ (inspects_source is) =
     on_left (suits earlier 1 call) (on_right (is_a "close" call) is)
 is_expected earlier call _ (inspects_target is) =
@@ -512,6 +514,9 @@ breaks_ensures status calls =
 
 -- ---- Calls. The source is descriptor 3 and the target is 4.
 
+abbrev pub TO_CREATE : ℕ
+TO_CREATE = OPENING + 1 + O_CREAT
+
 abbrev pub made : String → (arguments : List ℕ) (sent received : List (List ℕ)) → ℤ → Exchange
 made name arguments sent received result = record {
   request = record { name = name; arguments = arguments; sent = sent };
@@ -520,16 +525,17 @@ made name arguments sent received result = record {
 }
 
 abbrev pub open_ : (path : List ℕ) → ℤ → Exchange
-open_ path = made "openat" [ 0xffffff9c, 0x80100, 0 ] [ path ] []
+open_ path = made "openat" [ AT_FDCWD, OPENING, 0 ] [ path ] []
 
 abbrev pub create : (path : List ℕ) → ℤ → Exchange
-create path = made "openat" [ 0xffffff9c, 0x80141, 0x1b6 ] [ path ] []
+create path = made "openat" [ AT_FDCWD, TO_CREATE, 0x1b6 ] [ path ] []
 
--- Byte 8 starts the inode, and the top of byte 25 is the kind of file.
+-- Byte 8 starts the inode. The top of byte 25 is the kind of file on Linux, and that of byte 5 on macOS. Linux takes byte 5 for
+-- a part of the device, which only has to be the same for files of one kind.
 abbrev pub status : (descriptor inode kind : ℕ) → Exchange
 status descriptor inode kind =
     let word = λ (low high : ℕ). [ low, high, 0, 0, 0, 0, 0, 0 ] in
-    made "fstat" [ descriptor ] [] [ word 1 0 ++ word inode 0 ++ word 1 0 ++ word 0 kind ] (pos 0)
+    made "fstat" [ descriptor ] [] [ [ 1, 0, 0, 0, 0, kind, 0, 0 ] ++ word inode 0 ++ word 1 0 ++ word 0 kind ] (pos 0)
 
 abbrev pub regular : ℕ
 regular = 0x80
@@ -644,12 +650,12 @@ a_wrong_source = breaks_always _ refl
 a_wrong_target : Never [ open_ source (pos 3), create [ 111, 0 ] (pos 4) ]
 a_wrong_target = breaks_always _ refl
 
-a_wrong_directory : Never [ made "openat" [ 9, 0x80100, 0 ] [ source ] [] (pos 3) ]
+a_wrong_directory : Never [ made "openat" [ 9, OPENING, 0 ] [ source ] [] (pos 3) ]
 a_wrong_directory = breaks_always _ refl
 
 empties_as_it_opens :
     Never
-      [ open_ source (pos 3), made "openat" [ 0xffffff9c, 0x80341, 0x1b6 ] [ target ] [] (pos 4) ]
+      [ open_ source (pos 3), made "openat" [ AT_FDCWD, CREATING, 0x1b6 ] [ target ] [] (pos 4) ]
 empties_as_it_opens = breaks_always _ refl
 
 empties_without_looking : Never (opening ++ [ cut 0 (pos 0) ])
