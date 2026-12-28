@@ -1,0 +1,13 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+//kernel/trial:trial_test takes 142 seconds alone on a machine with four processors, and took 774 on an AMD EPYC 7763 where
+Bazel built and tested the rest of the project beside it. Its limit is 300. Each of its functions has 60, of which one takes
+38 alone, and 141 beside eight loops that never wait, with which the whole test takes 515. The project reads this file if
+there is one, and has none. It sets the limits, in seconds, for each of the project's tests.
+
+--- /dev/null
++++ b/user.bazelrc
+@@ -0,0 +1,2 @@
++test --test_timeout=1800
++test --test_arg=600
