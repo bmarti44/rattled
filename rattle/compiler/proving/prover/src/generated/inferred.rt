@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it attempts none of the proofs that are kept.
 
 //! Has the generator read closures' contracts off their bodies, before it proves anything.
 //!
@@ -10,6 +11,7 @@ use super::{AllWanted, Gate, SolvedItem, generators_part, round_size, written};
 use crate::closures::inferring::BodyLevels;
 use crate::generated::attempts::{Attempted, Closures, Gates, Generator};
 use crate::generated::by_hand::Attempt;
+use crate::generated::records::Records;
 use crate::headers::Headers;
 use crate::select::Selected;
 use crate::{Crate, Error};
@@ -71,6 +73,8 @@ struct Task<'a> {
     solved: &'a SolvedItem<'a>,
     levels: &'a BodyLevels,
     owner: Option<Owner<'a>>,
+    /// Whether it is among the first items.
+    is_early: bool,
     is_attempted: bool,
 }
 
@@ -82,7 +86,8 @@ type Proofs = BTreeMap<ItemId, (Proof, bool)>;
 
 /// Adds their definitions to `closures`. One is `⊤` if its body is unsupported, or no proof is near it.
 ///
-/// It also attempts the first round of proofs, so that a closure's is made once and no thread waits.
+/// It also attempts the first round of proofs, so that a closure's is made once and no thread waits. It
+/// leaves out those that `records` have.
 ///
 /// `declared` is what `Invariants.antt` exports, and `mentioned` is what is `pub` in or below it.
 #[never_panics]
@@ -96,6 +101,7 @@ pub fn read_all<'a>(
     headers: &'a Headers,
     declared: &'a [String],
     mentioned: &'a [String],
+    records: &Records,
     closures: &mut Module,
     pool: &Pool,
 ) -> Result<Read<'a>, Vec<Error>> {
@@ -110,7 +116,7 @@ pub fn read_all<'a>(
         mentioned: &*mentioned,
         wanted: &*wanted,
     };
-    let tasks = tasks_for(solved, leveled, &owners, early);
+    let tasks = tasks_for(solved, leveled, &owners, early, records);
     reader.read_each(&tasks, &positions, closures, pool)
 }
 
@@ -124,6 +130,7 @@ fn tasks_for<'a>(
     leveled: &'a [BodyLevels],
     owners: &[Owner<'a>],
     early: usize,
+    records: &Records,
 ) -> Vec<Task<'a>> {
     let (mut tasks, mut next) = (Vec::new(), 0usize);
     for (index, (one, levels)) in solved.iter().zip(leveled.iter()).enumerate() {
@@ -136,7 +143,8 @@ fn tasks_for<'a>(
                 solved: one,
                 levels,
                 owner,
-                is_attempted: index < early,
+                is_early: index < early,
+                is_attempted: index < early && !records.has(index),
             });
         }
     }
@@ -159,7 +167,7 @@ impl<'a> Reader<'a, '_> {
         let mut early = Vec::new();
         for (task, done) in tasks.iter().zip(alone) {
             let (found, attempted) = done.unwrap_or((None, None));
-            if task.is_attempted {
+            if task.is_early {
                 early.push(attempted);
             }
             let Some(owner) = task.owner else {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the libraries may borrow what is kept.
 
 //! Leaves out of a trial what only the theorems of skipped functions would cite.
 //!
@@ -42,7 +43,7 @@ impl<'a> Trimming<'a> {
         mut made: Vec<Definition>,
         proof: Proof,
         is_proved: bool,
-        out: &mut Libraries,
+        out: &mut Libraries<'_>,
         theorems: &mut BTreeMap<String, Term>,
     ) {
         let mut shared = BTreeSet::new();

@@ -12,16 +12,16 @@ use std::collections::BTreeMap;
 
 /// Where the bodies' statements are now.
 #[derive(Drop)]
-pub struct Lines<'a> {
-    source: &'a Crate<'a>,
+pub struct Lines<'a, 's> {
+    source: &'a Crate<'s>,
     wanted: &'a AllWanted<'a>,
     bodies: BTreeMap<ItemId, &'a TypedBody>,
 }
 
-impl<'a> Lines<'a> {
+impl<'a, 's> Lines<'a, 's> {
     #[never_panics]
     pub fn new(
-        source: &'a Crate<'a>,
+        source: &'a Crate<'s>,
         wanted: &'a AllWanted<'a>,
         solved: &[(&'a SolvedItem<'a>, &'a crate::closures::inferring::BodyLevels)],
     ) -> Self {
