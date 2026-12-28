@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- What a rule is, and those for arguments, places and whole variables.
 mod Rules {𝓁} where
@@ -27,8 +28,8 @@ from RattleChecker.Rules.Damage {𝓁} use all_marks, no_marks
 from RattleChecker.Rules.Keyed use in_each_list
 from RattleChecker.Steps {𝓁} use
     Argument, Binding, Case, DropCall, Field, Projection, Release, Seen, State, Variable, Where,
-    WholePart, a_case, behind_shared, binding, copy_of, in_local, literal, loaded, move_of, state,
-    under_loan
+    WholePart, a_case, any_literal, behind_shared, binding, copy_of, in_local, literal, loaded,
+    move_of, state, under_loan
 from RattleChecker.Tables {𝓁} use
     CalleeInfo, Kind, Region, Starring, Tables, all_regions, applied_to, callee, entered_positions,
     entered_region, field_scheme, field_schemes, has_a_local, has_places, holds_address,
@@ -38,6 +39,7 @@ from RattleChecker.Tables {𝓁} use
 from RattleChecker.Tests use Test, always, equal, for_every, is, isn't, nth, passes, ◌&◌
 from RattleDescriptions.Heads use Variance, covariant
 use RattleLanguage.Syntax as Mir
+from RattleOwnership.Model use number
 from RattleSpecs.Proofs.SepAssertion {𝓁} use first, second
 from RattleTyping.Context.Reserves {𝓁} use tally
 from RattleTyping.Loans {𝓁} use
@@ -75,6 +77,7 @@ abbrev pub is_spared : List Projection → Argument → Test
 is_spared path (copy_of x) = isn't (sets_local path x)
 is_spared path (move_of x) = isn't (sets_local path x)
 is_spared _ (literal _ _) = always
+is_spared _ (any_literal _ _) = always
 
 abbrev pub mentions : Key → List Region → Bool
 mentions _ [] = false
@@ -216,11 +219,17 @@ mod _ (P : Tables) where
       & is (is_literal P.has_wide_words ty bits)
       & is (cond (info P type).is_char (is_a_char (model_of_bits ty bits)) true)
 
+  abbrev pub is_any_literal_of : (type : ℕ) → (bits : ℕ) → Test
+  is_any_literal_of type bits =
+      is_erased_to P type (Mir.Ty.int Mir.u64)
+      & is (cond (info P type).is_char (is_a_char (number bits)) true)
+
   abbrev pub argument_rule : Argument → (wanted : Kind) → State → Rule
   argument_rule (copy_of x) wanted s =
       access_rule reading (in_local x [])
         (λ t. is (info P t.kind.type).is_copy & is_subtype P t.kind wanted) s
   argument_rule (literal ty bits) wanted s = rule (is_literal_of wanted.type ty bits) s
+  argument_rule (any_literal bits _) wanted s = rule (is_any_literal_of wanted.type bits) s
   argument_rule (move_of x) wanted s =
       let it =
         access_rule (changing is_free moved_out) (in_local x []) (λ t. is_subtype P t.kind wanted)
@@ -232,6 +241,7 @@ mod _ (P : Tables) where
   is_at_hand (copy_of x) type s = is_in_a_local x type s
   is_at_hand (move_of x) type s = is_in_a_local x type s
   is_at_hand (literal ty bits) type _ = is_literal_of type ty bits
+  is_at_hand (any_literal bits _) type _ = is_any_literal_of type bits
 
   -- The last is evaluated first.
   abbrev pub arguments_rule : List Argument → (wanted : List Kind) → State → Rule
@@ -249,6 +259,7 @@ mod _ (P : Tables) where
   abbrev pub scalar_rule : Argument → Mir.Ty → State → Rule
   scalar_rule (literal own bits) ty s =
       rule (is (same_scalar own ty) & is (is_literal P.has_wide_words own bits)) s
+  scalar_rule (any_literal _ _) ty s = rule (is (same_scalar (Mir.Ty.int Mir.u64) ty)) s
   scalar_rule (copy_of x) ty s = variable_as_scalar (copy_of x) x ty s
   scalar_rule (move_of x) ty s = variable_as_scalar (move_of x) x ty s
 
