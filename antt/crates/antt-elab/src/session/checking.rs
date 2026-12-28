@@ -1556,7 +1556,12 @@ impl<'a> Checking<'a, '_> {
         };
         for (j, rests_on) in owed {
             let stated = graph.stated(j);
-            let (moved, names) = self.what_moved_beneath(graph, j, &stated, &rests_on)?;
+            let m = &graph.mods[j];
+            let trusted = crate::trial::trusts("lists", &m.text.name, m.is_part() || m.lies_below());
+            let (moved, names) = match trusted {
+                true => Default::default(),
+                false => self.what_moved_beneath(graph, j, &stated, &rests_on)?,
+            };
             let there = match graph.mods[j].is_part() {
                 true => graph.mods[j].file().is_some(),
                 false => stated.as_ref().is_some_and(|it| it.fits),
@@ -1791,7 +1796,8 @@ impl<'a> Checking<'a, '_> {
             (m.is_part() || file.head().source() == turn.source_hash)
                 && turn.imports_the_same(file.head())
         };
-        let holds_a_list = apart && self.by_need_over_parts;
+        let trusted = crate::trial::trusts("lists", &m.text.name, m.is_part() || m.lies_below());
+        let holds_a_list = apart && self.by_need_over_parts && !trusted;
         let (moved_beneath, names) = match holds_a_list && m.artifact.iter().all(may_be_taken) {
             true => {
                 let rests_on = (m.artifact.as_ref()).map_or(&[][..], |file| file.head().rests_on());
@@ -2280,7 +2286,10 @@ impl<'a> Checking<'a, '_> {
                     // than its head is gone by: its reads, or its interface line, for the tests above and below)
                     .and_then(|()| match file.whole() {
                         Some((text, header)) if graph.leave_unopened && !m.is_part() => {
-                            (m.fetched(|it| it.intact.take())).unwrap_or_else(|| header.intact(text))
+                            (m.fetched(|it| it.intact.take())).unwrap_or_else(|| match crate::trial::leaves_out("sums") {
+                                true => Ok(()),
+                                false => header.intact(text),
+                            })
                         }
                         _ => Ok(()),
                     })
@@ -2315,6 +2324,13 @@ impl<'a> Checking<'a, '_> {
                         }
                     })
                     .and_then(|()| match file.whole() {
+                        Some((_, header))
+                            if asking.apart
+                                && crate::trial::trusts("reads", &m.text.name, m.is_part() || m.lies_below()) =>
+                        {
+                            (header.valid_but_for_reads(&turn.source_hash, |dep| so_far.has_file(dep), to_be_held, table_of))
+                                .map(|()| 0)
+                        }
                         // (A job has held each read to a list, and each owner's file in this run has the content hash of that list.)
                         Some((_, header))
                             if asking.apart

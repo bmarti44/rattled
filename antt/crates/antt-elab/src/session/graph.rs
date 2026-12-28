@@ -342,6 +342,7 @@ impl CachedFile {
     pub(super) fn intact(&self) -> Option<Result<(), String>> {
         match self {
             _ if self.head().source_only() => None,
+            _ if crate::trial::leaves_out("sums") => Some(Ok(())),
             CachedFile::Head(bytes, alone) => Some(alone.head().head_intact(bytes)),
             CachedFile::Whole(bytes, header) => Some(header.intact(bytes)),
             CachedFile::Part(part) => Some(part.1.intact(&part.0)),

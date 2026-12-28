@@ -301,6 +301,9 @@ impl Interface {
     /// Goes through all its parts on another thread, and keeps nothing. So damage is found even where
     /// no check looks.
     pub(crate) fn look_for_damage(self: &Arc<Self>) -> Option<JoinHandle<()>> {
+        if antt_elab::trial::leaves_out("scan") {
+            return None;
+        }
         let go_through = |it: Arc<Interface>| {
             let (mut all, mut share) = (it.reader(0..it.head.body.len()), vec![0; SHARE]);
             while let Ok(1..) = all.read(&mut share) {}

@@ -52,3 +52,24 @@ pub(crate) fn stands_in_for() -> Option<String> {
     let build = std::fs::read_to_string("/tmp/antt-trial/build").ok()?;
     Some(build.trim().to_string()).filter(|it| !it.is_empty())
 }
+
+/// What this run doesn't ask, to see what the asking costs: words from a file of the machine that measures. `scan`, `sums`,
+/// `lists` and `reads` leave these out for what lies below the cache, and `own=NAME` also for the files in the cache, but for
+/// those of the program NAME.
+pub fn leaves_out(what: &str) -> bool {
+    words().iter().any(|it| it == what)
+}
+
+fn words() -> &'static [String] {
+    static WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        let text = std::fs::read_to_string("/tmp/antt-trial/leave-out").unwrap_or_default();
+        text.split_whitespace().map(str::to_string).collect()
+    })
+}
+
+pub(crate) fn trusts(what: &str, module: &str, below: bool) -> bool {
+    let own = || words().iter().find_map(|it| it.strip_prefix("own="));
+    leaves_out(what)
+        && (below || own().is_some_and(|it| !module.contains(it) && !module.starts_with("Program")))
+}

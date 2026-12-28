@@ -66,18 +66,18 @@ jobs:
 
       - name: Measure
         env:
-          PROGRAMS: ${{ inputs.target }}
+          ARGUMENTS: ${{ inputs.target }}
         run: |
           sudo apt-get install -qq -y time > /dev/null
           lscpu | grep 'Model name'
-          read -ra programs <<< "$PROGRAMS"
-          python3 -I trial/session.py old rattle "${programs[@]}" 2>&1 | tee said
+          read -ra arguments <<< "$ARGUMENTS"
+          python3 -I trial/one_key.py old rattle "${arguments[@]}" 2>&1 | tee said
 
       - name: Keep what it said
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: session
+          name: one-key
           path: |
             said
             /tmp/antt-trial/*.loaded

@@ -447,27 +447,35 @@ impl ForTurns {
             }
             let list = Answers(Default::default());
             known.put(&name, Some(list.0.clone()));
+            let below_the_cache = file.at.lies_below();
             let Ok((bytes, header)) = file.whole() else {
                 return Default::default();
             };
-            let shown = header.shown(&bytes).ok().map(Arc::new);
+            let trusted = crate::trial::trusts("reads", &name, below_the_cache);
+            let shown = (!trusted).then(|| header.shown(&bytes).ok().map(Arc::new)).flatten();
             let content = || header.head().content().into();
             _ = (list.0).set(shown.clone().map(|it| (*k, content(), it)));
             let tie = || Stated::tie(&header.content, header.head().rests_on());
             let with = WithTheFile {
-                intact: Some(header.intact(&bytes)),
+                intact: Some(match crate::trial::leaves_out("sums") {
+                    true => Ok(()),
+                    false => header.intact(&bytes),
+                }),
                 // (what does not fit may be a read that failed: the turn reads again)
                 stated: (hashed.then(|| Stated::of(&below, &name, &tie())))
                     .filter(|it| it.as_ref().is_some_and(Stated::fits)),
-                shown: Some(shown),
-                held: known.hold(&header, &bytes),
+                shown: Some(shown).filter(|_| !trusted),
+                held: (!trusted).then(|| known.hold(&header, &bytes)).flatten(),
             };
             let held = 3 * bytes.len();
             let file = CachedFile::Whole(bytes, Box::new(header));
             (Some((file, with)), held, Vec::new())
         };
         let lists_of_parts = Fetched::new((workers.clone(), MOST, false), |_, (part, large), _| {
-            let list = checking::ListAhead::of(part, large);
+            let list = match crate::trial::leaves_out("lists") {
+                true => None,
+                false => checking::ListAhead::of(part, large),
+            };
             let held = list.as_ref().map_or(0, checking::ListAhead::bytes);
             (list, held, Vec::new())
         });
