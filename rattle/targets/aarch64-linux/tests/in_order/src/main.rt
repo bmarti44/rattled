@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Sees that no thread finds another's accesses in an order that x86-64 rules out. A compiler with ordered loads has to
-//! build it: with plain ones, the first two counts are in the thousands on a Neoverse N2.
+//! build it: with plain ones, the first two counts are in the thousands on a Neoverse N2. On a virtual Apple M1 only the first
+//! one is, between 1,800 and 25,000 of 20 million, so there this says nothing about the other three. No other processor of
+//! Apple's was measured.
 //!
-//! It can't show everything. There the last two counts stay 0 even without the barrier before a compare-exchange. So
-//! `../barriers.py` looks for each barrier in the finished file.
+//! It shows that plain loads aren't enough, and can't show that ordered ones are. On ARM64 Linux a proof says that, if our
+//! model of Arm's rules is right. The one for macOS isn't finished.
+//!
+//! On the N2 the last two counts stay 0 even without the barrier before a compare-exchange. So `../barriers.py` looks for each
+//! barrier in a file for Linux.
 
 #![dialect(Rust)]
 #![allow(unproved_code)]

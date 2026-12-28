@@ -3,7 +3,8 @@
 
 load("//bazel:rules.bzl", "rattle_binary")
 
-# Only for a compiler with ordered loads, with which ../run.py builds and runs it. By another compiler it fails.
+# For a compiler with ordered loads, with which ../run.py builds and runs it, and threads.py in macOS's tests. By another
+# compiler it fails.
 rattle_binary(
     name = "in_order",
     baseline = True,
