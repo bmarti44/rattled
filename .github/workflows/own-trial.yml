@@ -1,0 +1,127 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: which proved programs can have a verdict on each ARM64 target, and what refuses the others.
+name: Trial asked-others
+on:
+  push:
+    branches: [trial/asked-others]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  ask:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux, aarch64-macos]
+        part: [others, bootstrap]
+        include:
+          - target: aarch64-linux
+            options: --define=target=aarch64-linux
+          - target: aarch64-macos
+            options: --define=target=aarch64-macos --define=library=macos
+    name: ${{ matrix.target }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build the compiler for the target
+        working-directory: rattle
+        run: |
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=${{ matrix.target }})
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+          build/rattle --version
+      - name: Take the baseline generator, since a verdict on ARM64 takes no other
+        working-directory: rattle
+        run: |
+          grep -rlE '^ +o3 = True,$' --include=BUILD.bazel examples tools tests | tee ../built-with-o3.txt
+          xargs sed -i -E '/^ +(o3|whole_program) = True,$/d; /^ +fallback = False,$/d' < ../built-with-o3.txt
+          git diff --stat | cat
+      - name: Ask
+        working-directory: rattle
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set +e
+          minutes=260
+          set -- ${{ matrix.options }}
+          here=$PWD
+          query() { bazelisk query --noshow_progress "$1" 2> /dev/null | sort; }
+          twins='filter("[.](baseline|o3|o3_crates)$", //...)'
+          if [ "$PART" = bootstrap ]; then
+            echo //compiler/cli/bootstrap:bootstrap > ../programs.txt
+          else
+            # What `program_test` doesn't make, and no library's own `NAME_verdict`.
+            {
+              query "attr(proved, 1, kind(_binary, //examples/... + //tools/... + //tests/...)) except $twins except attr(generator_function, '^program_test$', //...)" | grep -v '_verdict$'
+              echo //compiler/cli/sparse/tests/whole_file:whole_file.proved
+            } | sort -u > ../programs.txt
+          fi
+          cp ../programs.txt ../tested.txt
+          while read -r label; do bazelisk query --noshow_progress --output=label_kind "$label" 2> /dev/null; done < ../programs.txt > ../hosted.txt
+          wc -l ../programs.txt ../tested.txt ../hosted.txt
+          echo "== MIR"
+          bazelisk build --noshow_progress --norun_validations --keep_going --output_groups=mir "$@" --target_pattern_file=../programs.txt > ../built.txt 2>&1 || true
+          tail -n 3 ../built.txt
+          root=$(bazelisk info "$@" execution_root 2> /dev/null)
+          while read -r label; do
+            name=${label##*:}
+            mapfile -t mir < <(bazelisk cquery "$@" --output=files --output_groups=mir "$label" 2> /dev/null < /dev/null)
+            if [ "${#mir[@]}" = 0 ]; then echo "NO MIR $label"; continue; fi
+            if (cd "$root" && "$here/build/rattle" refused --crate-name "${name%%.*}" --output /tmp/why "${mir[@]}") 2> /tmp/said < /dev/null; then
+              if [ -s /tmp/why ]; then echo "REFUSED $label: $(head -n 1 /tmp/why)"; else echo "FINE $label"; fi
+            else
+              echo "FAILED $label: $(grep -m 1 error /tmp/said | cut -c 1-200)"
+            fi
+          done < ../programs.txt > ../answers.txt
+          cut -d' ' -f1 ../answers.txt | sort | uniq -c
+          grep -v "^FINE\|starts a thread" ../answers.txt | cut -c 1-330
+          sed -n 's/^FINE //p' ../answers.txt | grep -xFf ../tested.txt > ../to-prove.txt
+          wc -l ../to-prove.txt
+          echo "== with proofs, $(date -u +%H:%M)"
+          timeout --signal=INT "${minutes}m" bazelisk build --noshow_progress --norun_validations --keep_going --output_groups=verdict \
+            --build_event_json_file=../events.json "$@" --target_pattern_file=../to-prove.txt > ../proved.txt 2>&1
+          echo "status $?, $(date -u +%H:%M)"
+          python3 - << 'P' > ../results.txt
+          import json, pathlib, re
+          done, bad = {}, {}
+          for line in open("../events.json", encoding="utf-8"):
+              e = json.loads(line); i = e.get("id", {})
+              if "targetCompleted" in i:
+                  c = e.get("completed") or {}
+                  done[i["targetCompleted"]["label"].replace("@@//", "//")] = c.get("success", False)
+              if "actionCompleted" in i and not e.get("action", {}).get("success", False):
+                  a = e["action"]; f = a.get("stderr", {}).get("uri", "").removeprefix("file://")
+                  text = pathlib.Path(f).read_text(errors="replace") if f and pathlib.Path(f).is_file() else ""
+                  first = next((l for l in re.sub(r"\x1b\[[0-9;]*m", "", text).split("\n") if l.startswith("error")), text[:200])
+                  bad[a.get("label") or i["actionCompleted"].get("label")] = (a.get("type"), first[:400], a.get("commandLine", [""])[-1:] and " ".join(a.get("commandLine", []))[:120])
+          for label in open("../to-prove.txt").read().split():
+              print("PROVED" if done.get(label) else "NOT", label, "" if label in done else "(not reached)", bad.get(label, ("", ""))[1] if not done.get(label) else "")
+          for label, (kind, first, command) in bad.items():
+              print("ACTION", label, kind, "|", first, "|", command)
+          P
+          cut -d' ' -f1 ../results.txt | sort | uniq -c
+          grep -v ^PROVED ../results.txt | cut -c 1-420
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: answers-${{ matrix.target }}-${{ matrix.part }}
+          path: |
+            *.txt
