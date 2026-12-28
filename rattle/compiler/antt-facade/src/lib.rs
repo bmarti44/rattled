@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: application.rs and kept.rs are new, and it lists a model's binders and
-// antt's own names, and gives its build.
+// antt's own names, and gives its build. It can empty a cache.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -44,6 +44,7 @@ mod term;
 mod threads;
 
 pub use check::check;
+pub use check::empty_cache;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;
 pub use levels::Level;

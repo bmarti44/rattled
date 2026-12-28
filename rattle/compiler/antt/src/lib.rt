@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names and
-// its build, how antt may end, and kept definitions.
+// its build, how antt may end, kept definitions, and that a cache can be emptied.
 
 //! The proof checker antt, as a library.
 //!
@@ -60,6 +60,15 @@ pub fn build() -> Vec<String>
     panics_only_if { AnttMayPanic }
 {
     positions::strings(&facade::build())
+}
+
+/// Empties the cache of a check that begins again, unless antt had a fault there, which the next check then tells.
+/// Returns `false` if that isn't possible.
+pub fn empty_cache(cache: &str) -> bool
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::empty_cache(cache)
 }
 
 /// Each name that antt has in every file, with the tactics. Nothing can withhold one.
