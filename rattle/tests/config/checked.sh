@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step that takes its outputs or makes them.
 
 # Runs checked.sh on a made-up step, whose output is a folder of two files.
 set -euo pipefail
@@ -13,10 +14,18 @@ echo source > lib.rt
 echo lib.rt > inputs
 echo bin/out > outputs
 
-# run MODE COMMAND ARGUMENT..
+# run MODE COMMAND ARGUMENT..: the step's own command is always the same, and that one runs COMMAND.
+own='bash command' environment={}
 run() {
+  local folders
+  case $1 in
+    record) folders=("" checked) ;;
+    take) folders=(checked "") ;;
+    keep) folders=(checked made) && rm -rf made && mkdir made ;;
+  esac
   rm -rf bin/out
-  bash "$script" "$1" bin "" rattle inputs outputs "$2" checked "${@:3}" 2> errors
+  echo "$2" > command
+  bash "$script" bin "" rattle inputs outputs "$environment" "$own" "${folders[@]}" "${@:3}" 2> errors
 }
 
 # refuses MESSAGE MODE COMMAND ARGUMENT..
@@ -32,13 +41,43 @@ run take false step
 [ "$(cat bin/out/*)" = $'a\nb' ]
 refuses 'has no' take false another
 refuses "another's hash" take false BIN/x
+own='bash ./command' refuses 'has no' take false step
+environment='{"A":"b"}' refuses 'has no' take false step
+{ cat "$script"; echo '# another'; } > another.sh
+script=$PWD/another.sh refuses 'has no' take false step
+
+# With `keep` it takes what is there, and says so.
+run keep false step
+[ "$(cat bin/out/*)" = $'a\nb' ]
+[ "$(ls made)" = "$(basename "$entry" .tar).taken" ]
+# What isn't there it makes, and the next run can take that.
+run keep "$two_files" another
+[ "$(cat bin/out/*)" = $'a\nb' ]
+new=$(basename made/*.tar)
+[ ! -e "checked/$new" ]
+cp "made/$new" checked
+run keep false another
+rm "checked/$new"
+if run keep false another; then exit 1; fi
 
 # planted TAR_OPTION..: the entry has these members too.
 planted() {
   cp whole "$entry"
   tar --absolute-names -rf "$entry" "$@"
   refuses 'a link' take false step
-  [ ! -e escaped ] && [ ! -e bin/out ]
+  [ ! -e escaped ]
+  [ ! -e bin/out ]
+  makes_again 'a link' step
+}
+
+# makes_again MESSAGE ARGUMENT..: with `keep`, a refused entry is as good as none.
+makes_again() {
+  run keep 'mkdir bin/out; echo again > bin/out/a' "${@:2}"
+  grep -qF "$1" errors
+  [ "$(cat bin/out/*)" = again ]
+  [ ! -e escaped ]
+  [ "$(cd made && echo *)" = "$(basename "$entry")" ]
+  ! cmp -s "made/$(basename "$entry")" "$entry"
 }
 
 cp "$entry" whole
@@ -59,6 +98,7 @@ export -f tar
 cp whole "$entry"
 refuses 'hides a link' take false step
 [ ! -e bin/out ]
+makes_again 'hides a link' step
 unset -f tar
 
 # A member that is no result stays in the archive.
@@ -69,9 +109,15 @@ run take false step
 
 head -c 1536 whole > "$entry"
 refuses damaged take false step
+makes_again damaged step
+# A whole entry of another step, under this one's name.
+rm -r checked made
+mkdir checked
 run record "$two_files" another
-cp whole checked/*
+entry=$(echo checked/*)
+cp whole "$entry"
 refuses damaged take false another
+makes_again damaged another
 
 mkdir outside
 run record "$two_files; rm -r checked; ln -s outside checked" step
