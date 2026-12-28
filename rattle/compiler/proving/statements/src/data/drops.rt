@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! Which derived drops go by their fields, and which of those fields matter.
 
@@ -22,7 +23,7 @@ use types::{
 pub type FieldAt = (usize, usize);
 
 /// What a derived drop says of its type's fields.
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct ByFields {
     /// Its `dropped` is the product of these fields'.
     pub shown: Vec<FieldAt>,

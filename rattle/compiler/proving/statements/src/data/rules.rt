@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! When each struct, enum and closure is `Send` and `Sync` in the logic. That is its `rule`.
 //!
@@ -35,7 +36,7 @@ pub type Asks = Vec<(usize, bool)>;
 const NO_MARKER: Error = Error::FieldStaysOnThread;
 
 /// A type has no marker whose entry is `None`.
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct MarkerRule {
     pub for_send: Option<Asks>,
     pub for_sync: Option<Asks>,

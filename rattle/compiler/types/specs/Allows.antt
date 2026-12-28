@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a variance can be hashed.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -38,6 +39,7 @@ allowances = [
   ("definition::ProofView::impl-PartialEq::eq", no_more),
   ("definition::ProofView::impl-PartialOrd::partial_cmp", no_more),
   ("definition::Variance::impl-Clone::clone", no_more),
+  ("definition::Variance::impl-Hash::hash", no_more),
   ("definition::Variance::impl-PartialEq::eq", no_more),
   ("definition::Variant::impl-Drop::drop", fallible_allocations),
   ("definition::Variant::impl-PartialEq::eq", fallible_allocations),

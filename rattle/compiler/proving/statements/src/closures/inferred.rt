@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! A closure's `pre` and `post`, where they are read off its body.
 //!
@@ -19,7 +20,7 @@ use types::{FunctionRef, Head, ImplRef, ItemRef, KindRef, LangItem, OwnerRef};
 
 const UNLIKE: Error = Error::IllFormed(Flaw::ClosureUnlikeBody);
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[total]
 pub enum Inferred {
     Post,

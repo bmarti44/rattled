@@ -3,7 +3,16 @@
 
 //! What a process keeps of a crate's proofs from one check to the next.
 
+mod keys;
+
 use super::attempts::Attempted;
+use super::{AllWanted, SolvedItem};
+use crate::Crate;
+use codegen::Unit;
+use goals::Plan;
+use keys::{Common, Key, key_of};
+use pool::Pool;
+use std::collections::BTreeMap;
 
 /// Of one crate, for the checks that a process makes of it one after the other.
 #[derive(Drop)]
@@ -12,6 +21,12 @@ pub struct Records {
     are_kept: bool,
     /// The functions whose proofs the last check made, by their goals' names.
     made: Vec<String>,
+    /// Those whose keys are as they were in the check before.
+    unchanged: Vec<String>,
+    /// Those of which only the place has changed since then.
+    moved: Vec<String>,
+    /// By the goal's name of an item's own function.
+    keys: BTreeMap<String, Key>,
 }
 
 impl Records {
@@ -21,6 +36,9 @@ impl Records {
         Records {
             are_kept,
             made: Vec::new(),
+            unchanged: Vec::new(),
+            moved: Vec::new(),
+            keys: BTreeMap::new(),
         }
     }
 
@@ -28,6 +46,18 @@ impl Records {
     #[never_panics]
     pub fn made(&self) -> &[String] {
         &self.made
+    }
+
+    /// The functions for which the last check gave the generator the same as the check before.
+    #[never_panics]
+    pub fn unchanged(&self) -> &[String] {
+        &self.unchanged
+    }
+
+    /// The functions that are the same as in the check before, but on other lines.
+    #[never_panics]
+    pub fn moved(&self) -> &[String] {
+        &self.moved
     }
 
     #[never_panics]
@@ -38,6 +68,41 @@ impl Records {
     #[never_panics]
     pub(crate) fn begin_check(&mut self) {
         self.made = Vec::new();
+        self.unchanged = Vec::new();
+        self.moved = Vec::new();
+    }
+
+    /// Compares each item with the check before. `declared` and `mentioned` are as in [`Common::new`].
+    #[never_panics]
+    pub(crate) fn compare(
+        &mut self,
+        source: &Crate<'_>,
+        plan: &Plan<'_>,
+        whole: &Unit,
+        wanted: &AllWanted<'_>,
+        solved: &[SolvedItem<'_>],
+        declared: &[String],
+        mentioned: &[String],
+        pool: &Pool,
+    ) {
+        let common = Common::new(source, plan, whole, declared, mentioned);
+        let found = pool.map(
+            solved,
+            |it| (name_of(wanted, it), key_of(source, common, plan, wanted, it)),
+        );
+        let mut keys = BTreeMap::new();
+        for (name, key) in found {
+            let Some(name) = name else {
+                continue;
+            };
+            match self.keys.get(&name) {
+                Some(before) if *before == key => self.unchanged.push(name.clone()),
+                Some(before) if before.meaning == key.meaning => self.moved.push(name.clone()),
+                _ => {}
+            }
+            keys.insert(name, key);
+        }
+        self.keys = keys;
     }
 
     /// The maker's body is an item's last.
@@ -47,4 +112,11 @@ impl Records {
             self.made.push(last.goal_name());
         }
     }
+}
+
+/// The last goal of an item's last body, which is its own function's. It is `None` if nothing is to be proved.
+#[never_panics]
+fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option<String> {
+    let (body, _) = solved.bodies.last()?;
+    Some(super::goals_of(wanted, body.0).last()?.goal.clone())
 }
