@@ -322,8 +322,10 @@ def _build_whole(ctx, crate):
 
 def _program(ctx):
     """The program's crate and proof, or those of the same crate in another program."""
-    made_from = {name: str(getattr(ctx.attr, name)) for name in _ATTRIBUTES if name not in _NOT_SHARED}
+    made_from = {name: str(getattr(ctx.attr, name)) for name in _ATTRIBUTES if name not in _NOT_SHARED} | {"name": crate_name(ctx)}
     if ctx.attr.same_crate_as:
+        if ctx.attr.fuel != _DEFAULT_FUEL:
+            fail("%s takes its code from %s, so it has no use for `fuel`" % (ctx.label, ctx.attr.same_crate_as.label))
         first = ctx.attr.same_crate_as[_ProgramInfo]
         for name, value in made_from.items():
             if first.made_from[name] != value:
@@ -621,6 +623,8 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     Any program's `axioms` may also have the logic's, like `Prim.Axiom.lem`, which that file lists too.
     """
     _export_files(name)
+    if kwargs.get("same_crate_as") and (test_deps or unproved_tests):
+        fail("%s takes its tests from %s, so it has no use for `test_deps` or `unproved_tests`" % (name, kwargs["same_crate_as"]))
     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
     attributes = _defaults(_root("src/main", kwargs), deps, True) | kwargs | {"axioms": of_logic}
     _add_dev(name, attributes)

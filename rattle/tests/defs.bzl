@@ -192,6 +192,8 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     kwargs.pop("fuel", None)
     if kwargs.get("cc_deps") == None and kwargs.get("rust_deps") == None:
         kwargs["same_crate_as"] = name
+        kwargs.pop("test_deps", None)
+        kwargs.pop("unproved_tests", None)
     programs = [name]
     if not kwargs.get("o3") and not kwargs.get("baseline"):
         rattle_binary(name = name + ".baseline", **(kwargs | {"baseline": True}))

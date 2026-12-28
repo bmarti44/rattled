@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the tests of AnTT's overflow checks and of a proved crate's MIR are new.
+# Changed by the Rattled project: the tests of AnTT's overflow checks and of a proved crate's MIR are new,
+# and that of a proof that two programs share.
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
@@ -81,6 +82,21 @@ proves_test(
     name = "theorem_test",
     proves = BELOW + [":proved_library"],
     target = ":theorem",
+)
+
+# It has no proof of its own, so its build needs the first program's, and that of the first one's tests.
+rattle_binary(
+    name = "proved_binary.baseline",
+    baseline = True,
+    same_crate_as = ":proved_binary",
+    tags = ["manual"],
+    deps = [":below"],
+)
+
+proves_test(
+    name = "shared_proof_test",
+    proves = BELOW + [":proved_binary.tests"],
+    target = ":proved_binary.baseline",
 )
 
 # Only the first has a second set of files, with checks.
