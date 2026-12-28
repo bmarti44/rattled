@@ -1,12 +1,14 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
+pub mod Decimal
 from Prim.Native.Nat use suc, zero
 pub from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
     Err, List, Ok, Result, Some, [], cond, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌
 from native.List use get_elem?
 from Rattle.core.specs.Text.Utf8 use IsUtf8
+pub from Rattle.found.specs.Decimal use added
 from Rattle.found.types use NoSign, TooLong, joined-Fault as Fault
 
 abbrev pub IsText : List ℕ → Type 0
