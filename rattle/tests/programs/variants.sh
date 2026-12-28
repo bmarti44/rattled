@@ -1177,7 +1177,7 @@ check_hello() {
         if grep 'this is no verdict' "$work/errors"; then return 1; fi
 
         edit $source 'let text' 'drop(std::thread::spawn(|| {})); let text'
-        fails hello 'starting a thread there' "starts a thread, which a verdict for this target doesn't allow"
+        fails hello 'starting a thread there' "starts a thread, which a verdict by this compiler doesn't allow"
         verdict_options=(--mir)
     fi
 }

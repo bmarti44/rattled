@@ -130,7 +130,7 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 
 ### Phase 5: What real programs still need. Release 0.2
 
-Phase 6 has begun beside this. But starting a program adds a service that every system has to provide, so step 1 comes before the interface for systems is final. The release also has the files for ARM64 Linux from Phase 6. A program with one thread can have a verdict there.
+Phase 6 has begun beside this. But starting a program adds a service that every system has to provide, so step 1 comes before the interface for systems is final. The release also has the files for ARM64 Linux from Phase 6. A program can have a verdict there. One with threads needs a second compiler for that, which only a checkout builds and no release has, and no recheck covers it yet.
 
 1. **Start other programs,** with pipes, an exit status, a time limit and a way to stop them. On x86-64 Linux `process::Command` does all that. Stopping a program with all that it started needs Linux 6.9 (`L55`). It follows [the proposal](https://github.com/anthropics/rattle/issues/224) of a single operation, while `fork` and `execve` stay refused (`rattle/logic/linux/calls/src/Calls.antt`). The proof covers the parent. The started program stays outside it, which the verdict says, so tests check that the right one ran.
 2. **Contracts for the library.** A count over 237 public projects gives the order: reads that come back short and random bytes, then numbers to and from bytes, which 110 of them wrote themselves, then small gaps beside functions that are exact already, and whole files last. Comparisons in the Rust dialect, which came before those, are a stated limit (`L31`). The functions of iterators and maps that projects call most say what they return already, except for the dialect's maps. Test each new contract by planting small bugs in its function with `rattle-mutate`. Prove what is cheap in the 12 library modules that rule out a verdict today, and state the rest in one place.
@@ -152,7 +152,7 @@ Release 0.2 already has the files for ARM64 Linux. What is left of this phase is
 5. Re-check the imported proofs in our CI, and list every hole and axiom. Run the proof checker's own tests on ARM Linux and macOS too, where upstream has only had trial runs.
 6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes. From then on, `./dev check` runs the tests of an edited compiler on a Mac too.
 
-**Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled: "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved."
+**Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled: "ARM64 is tested, and a program with one thread can have a verdict. Threads run unproved." That label is out of date for ARM64 Linux since Phase 9 gave programs with threads a verdict there.
 
 ### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
