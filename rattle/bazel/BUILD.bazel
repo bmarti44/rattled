@@ -149,6 +149,12 @@ release(
     crates = ["//library/" + name for name in ["core", "os", "access", "heap", "global", "alloc", "std"]],
     logic = ":checked_linux_logic",
     tags = ["manual"],
+    # The theorems of `core` and `std` need more than the 7 GB of GitHub's Macs, and AnTT takes none that another machine's
+    # build made.
+    theorems = select({
+        "@platforms//os:macos": False,
+        "//conditions:default": True,
+    }),
     visibility = [
         "//tests/first_programs/midpoint:__pkg__",
         "//tests/release:__pkg__",
