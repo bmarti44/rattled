@@ -22,7 +22,7 @@ from Rattle.assembler.specs.Lemmas.Bytes use load_cong
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use load
 from Rattle.link.specs.Link use definitions_of
-from Rattle.macos_hosted.specs.Lemmas.Start use none-if, read-own, start-agrees, start_readable, start_writable
+from Rattle.macos_hosted.specs.Lemmas.Start use none-if, opens, read-own, start-agrees, start_readable, start_writable
 from Rattle.macos_hosted.specs.Lemmas.Starting use HasStarted, IsTooLong, starts-up
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns
 from Rattle.macos_hosted.specs.Start use HasCopied, HasStrings, stack_start
@@ -234,13 +234,13 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
     start_rights = plain (start_readable p) (start_writable start_image p)
 
     agrees-first : Agrees start_image start_rights p
-    agrees-first = start-agrees starts start_image holds-image runs-code keeps-image
+    agrees-first = start-agrees (opens starts) start_image holds-image runs-code keeps-image
 
     reads-first : ReadsImage start_image start_rights
     reads-first a x found =
         let held = is-held a x found in
         let same : a ≡ wrap a = omega only (held.3, stack-room) in
-        let own = read-own starts a held.2 in
+        let own = read-own (opens starts) a held.2 in
         rw (subst (λ (b : ℕ). can_read p.pages b ≡ true) same held.2, own,
           subst (λ (b : ℕ). p.system (b / page_bytes) ≡ false) same own) refl
 
@@ -285,15 +285,15 @@ mod _ {file : File} {launch : Launch} {frame_room : ℕ} {p : Process} (starts :
       Rest at from to = (RecordsBounds ▹ RunsProgram has_clock main stack tables (pos reserve) Fills) at from to × (from ≡ goes_on)
 
       abbrev Copied : Process → Type 0
-      Copied = HasStarted {image = start_image} {Along = IsFresh} p starts at start_code Rest
+      Copied = HasStarted {image = start_image} {Along = IsFresh} p (opens starts) at start_code Rest
 
       abbrev TooLong : Process → Type 0
-      TooLong = IsTooLong {image = start_image} {Along = IsFresh} p starts at start_code
+      TooLong = IsTooLong {image = start_image} {Along = IsFresh} p (opens starts) at start_code
 
       runs : ProcRuns IsFresh (λ q. Copied q ⊎ TooLong q) p
       runs =
           let meets = first_routines.start.meets in
-          starts-up {image = start_image} {Along = IsFresh} p starts at start_code {Rest = Rest}
+          starts-up {image = start_image} {Along = IsFresh} p (opens starts) at start_code {Rest = Rest}
             agrees-first reads-first off-stack
             (omega only small) (reaches-it at start-functions.unblock) (reaches-it at start-functions.self)
             (reaches-it at start-functions.address) (reaches-it at start-functions.size)
