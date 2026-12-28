@@ -1,0 +1,119 @@
+#!/bin/bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# A kept proof is a suggestion: antt checks it again, against what the program has now. Here such proofs are wrong, and
+# each has to be refused. If one passed, the answer would be another than the one written here, and this turns red.
+source "$(dirname "$0")/session.sh"
+
+# refuses NAME...: of these functions the last check has said that their goals aren't proved, and of no others.
+refuses() {
+  local names
+  names=$(sed -n 's/^error: `\([^`]*\)` has goals that its tactic.*/\1/p' "$work/errors" | xargs)
+  if [ "$names" != "$*" ]; then
+    echo "$edit: expected that \`$*\` is refused, and not \`$names\`"
+    failed=1
+  fi
+}
+
+# A proof names a constant and doesn't have its value, so another value costs only the constant's own proof. The other
+# functions' kept proofs are checked against the new value, and those that it turns false are refused.
+cat > "$app" <<'END'
+const TABLE: [u8; 3] = [1, 2, 3];
+pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
+pub fn reads() -> u8 ensures { result ≡ 2 } { TABLE[1] }
+pub fn stated() -> u8 ensures { types.TABLE ≡ [ 1, 2, 3 ] } { 0 }
+END
+begins 'TABLE low reads stated'
+edited 'nothing' 'const' 'const' ''
+edited 'a value that a contract speaks of' '= [1, 2, 3]' '= [1, 2, 4]' 'TABLE' '' failed
+refuses stated
+edited 'that one as it was' '= [1, 2, 4]' '= [1, 2, 3]' ''
+edited 'a value that a function reads too' '= [1, 2, 3]' '= [1, 3, 3]' 'TABLE' '' failed
+refuses reads stated
+edited 'that one too' '= [1, 3, 3]' '= [1, 2, 3]' ''
+stops
+
+# In the dialect, a crate's panics say where they are. A new proof that says it wrongly is made again in the form that
+# holds for just one place, and a kept one is made anew. `--misplace` makes the places wrong that a new proof of `sure`
+# and a kept one of `low` say. The line of the result says what it has changed.
+cat > "$app" <<'END'
+#![dialect(Rust)]
+// top
+pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
+pub fn high(x: u8) -> u8 requires { x < 100 } ensures { x < result } { low(x) }
+pub fn alone(x: u8) -> u8 {
+    // first
+    x
+}
+pub fn sure(x: u8) -> u8 { x + 3 }
+// end
+END
+fixed='sure'
+again='sure'
+misplaced=', and --misplace changed new:sure'
+begins 'low high alone sure' --misplace new:sure --misplace kept:low
+
+again='low'
+misplaced=', and --misplace changed kept:low'
+edited 'a kept proof with a wrong place' '// top' '// top' 'low'
+edited 'a line at the top' '// top' $'// top\n// more' 'low sure' 'sure'
+edited 'a line in a function' '// first' $'// first\n    // more' 'low sure' 'sure'
+edited 'a line below' '// end' $'// more\n// end' 'low'
+
+# What a refused attempt has left in the cache may not be there in the next one. An ordinary check empties nothing.
+left=$work/session/app.theorem.cache/left-over
+echo left > "$left"
+again=''
+misplaced=', and --misplace changed nothing'
+edited 'a body, so that no proof of `low` is kept' 'x + 1' 'x + 2' 'low'
+[ -e "$left" ] || { echo "an ordinary check has emptied the cache"; failed=1; }
+again='low'
+misplaced=', and --misplace changed kept:low'
+edited 'the same again, over a file that was left' '// top' '// top' 'low'
+if [ -e "$left" ]; then
+  echo "the second attempt has kept a file from before the first"
+  failed=1
+fi
+files() { (cd "$work/$1/app.theorem.cache" && find . -type f | sort); }
+diff <(files session) <(files clean) || failed=1
+
+edited 'the lines as they were' $'// top\n// more' '// top' 'low sure' 'sure'
+# An error of the author's beside it is the one that is reported.
+edited 'a body that is wrong beside it' 'low(x) }' 'x }' 'low high' '' failed
+refuses high
+again=''
+misplaced=', and --misplace changed nothing'
+edited 'that mended' ' < result } { x }' ' < result } { low(x) }' 'low'
+again='low'
+misplaced=', and --misplace changed kept:low'
+edited 'nothing after that' '// top' '// top' 'low'
+
+echo "of 9 checks with a wrong place, $repeats refused it and ran again"
+[ $repeats = 9 ] || failed=1
+
+# Without a session, notes say it. A word that can change nothing is an error, or a wrong name would leave this green.
+"$RATTLE" "${theorem[@]}" --keeps-proofs --misplace new:sure --output "$work/alone.theorem" 2> "$work/errors" || failed=1
+diff - "$work/errors" <<'END' || failed=1
+note: antt refused the first proofs of these, so the step ran again with others: sure
+note: --misplace changed new:sure
+END
+cmp "$work/alone.theorem" "$work/clean/app.theorem" || failed=1
+rm "$work/alone.theorem"
+# misses WORD ERROR [OPTION]
+misses() {
+  if "$RATTLE" "${theorem[@]}" ${3-"--keeps-proofs"} --misplace "$1" --output "$work/alone.theorem" 2> "$work/errors" ||
+    ! grep -qF -- "$2" "$work/errors" || [ -e "$work/alone.theorem" ]; then
+    echo "--misplace $1: expected \`$2\`"
+    cat "$work/errors"
+    failed=1
+  fi
+}
+misses new:shure 'names `shure`, and no function of that name'
+# Unless something is kept, a proof is about its own places, and there is nothing to change.
+misses new:sure 'names `sure`, and no function of that name has a proof that leaves the places of its panics open' ''
+misses new:alone 'names `alone`, and no function of that name has a proof that leaves the places of its panics open'
+misses kept:low 'needs `--incremental`'
+misses sure 'takes `new:NAME` or `kept:NAME`'
+
+ends

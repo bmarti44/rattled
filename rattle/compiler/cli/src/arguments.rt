@@ -114,6 +114,9 @@ options, whose values may also follow an equals sign, as in --threads=4:
                             argument; it takes the crate's specs, and not its own contracts
   --records FILE            the .contracts.records of each crate below, even indirectly, which make a
                             trial over its cache faster
+  --misplace KIND:NAME      for the tests of `theorem`: say wrongly where that function's panics are, in
+                            each `new` proof or in each `kept` one, which antt has to refuse;
+                            `kept` goes once the proofs that are kept lie in files
   --unproved-module MODULE  prove only as much of it as the other modules use; its name ends in
                             `unproved`
   --bodies FILE             a crate's bodies, which guide a verdict's optimizations
@@ -271,6 +274,7 @@ pub struct Arguments<'a> {
     pub antt_files: Vec<&'a str>,
     pub spec_files: Vec<&'a str>,
     pub records: Vec<&'a str>,
+    pub misplaced: Vec<&'a str>,
     pub only: Vec<&'a str>,
     pub unproved_modules: Vec<&'a str>,
     pub bodies: Vec<&'a str>,
@@ -334,6 +338,7 @@ impl<'a> Arguments<'a> {
             antt_files: Vec::new(),
             spec_files: Vec::new(),
             records: Vec::new(),
+            misplaced: Vec::new(),
             only: Vec::new(),
             unproved_modules: Vec::new(),
             bodies: Vec::new(),
@@ -434,6 +439,11 @@ impl<'a> Arguments<'a> {
         }
         if arguments.explains && (!arguments.is_trial || arguments.only.is_empty()) {
             return Err(String::from("error: `--explain` needs `--trial` and `--only`"));
+        }
+        if !arguments.misplaced.is_empty()
+            && (arguments.is_trial || !matches!(arguments.step, Step::Theorem))
+        {
+            return Err(String::from("error: only the `theorem` step takes `--misplace`, and not with `--trial`"));
         }
         if !arguments.records.is_empty() && !arguments.is_trial {
             return Err(String::from("error: `--records` needs `--trial`"));
@@ -744,6 +754,7 @@ impl<'a> Arguments<'a> {
             "--contracts" => self.contracts.push(value),
             "--antt" => self.antt_files.push(value),
             "--records" => self.records.push(value),
+            "--misplace" => self.misplaced.push(value),
             "--spec" => self.spec_files.push(value),
             "--only" => self.only.push(value),
             "--unproved-module" => self.unproved_modules.push(value),

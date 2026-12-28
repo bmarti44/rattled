@@ -320,16 +320,24 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
     // Every proved build runs this with `--tests` too. With no tests there is no harness to read the output.
-    if arguments.tests == Tests::Kept && !crate::testing::has_test_code(arguments, pool)? {
+    if arguments.misplaced.is_empty()
+        && arguments.tests == Tests::Kept
+        && !crate::testing::has_test_code(arguments, pool)? {
         return disk::write(arguments.output, &[]);
     }
 
     let mut records = Records::new(arguments.is_incremental, arguments.keeps_proofs);
+    for &word in &arguments.misplaced {
+        records.misplace(word)?;
+    }
     if !arguments.is_incremental {
         let outcome = check(arguments, &mut records, pool);
         if !records.again().is_empty() {
             let names = records.again().join(" ");
             disk::note(&format!("antt refused the first proofs of these, so the step ran again with others: {names}"))?;
+        }
+        if let Some(said) = records.told_misplaced() {
+            disk::note(&said)?;
         }
         return outcome;
     }
@@ -399,7 +407,11 @@ fn answer(outcome: &Result<(), String>, records: &Records) -> io::Result<()> {
         said.push('\n');
     }
     io::stdout().write_all(said.as_bytes())?;
-    incremental::answer(outcome)
+    let beside = match records.told_misplaced() {
+        Some(said) => format!(", and {said}"),
+        None => String::new(),
+    };
+    incremental::answer(outcome, &beside)
 }
 
 /// Reads the sources anew.
@@ -509,7 +521,9 @@ fn check_once(
         std::mem::forget(sources);
         std::mem::forget((bodies, mir, batches, session));
     }
-    match proved? {
+    let proved = proved?;
+    records.check_misplaced()?;
+    match proved {
         Some((theorem, interface)) => write_theorem(
             &known,
             arguments.output,
