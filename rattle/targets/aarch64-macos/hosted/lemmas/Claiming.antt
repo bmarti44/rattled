@@ -52,7 +52,7 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, 
 from Rattle.macos_hosted.specs.Lemmas.Symbolic use GoesOn, Stands, task_to
 from Rattle.macos_hosted.specs.Lemmas.Trees use
     Tree, forget, nothing, reads-only, then-tree, tree-in-order, weaken-tree
-from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth, stack-of
+from Rattle.macos_hosted.specs.Lemmas.Unblocking use HasDepth
 from Rattle.runtime.specs.Kernel use CallsHost
 from Rattle.runtime.specs.Launch use ClaimsStack, LeavesRoom, ProtectsPage
 from Rattle.runtime.specs.Routines use RoundsDownToPages, offset_from
@@ -166,31 +166,19 @@ protected_by p top registers bytes = record p {
   activity = running;
 }
 
--- The image is on neither side of the page's start: its bytes can't be written, and its code isn't on dyld's stack.
-leaves-page : {image : Image} {readable writable : ℕ → Bool} {p : Process} (bottom sp top : ℕ)
+-- The page is apart from the image, so whatever the thread keeps isn't on it.
+leaves-page : {image : Image} {readable writable : ℕ → Bool} {p : Process} (top : ℕ)
     → Agrees image (plain readable writable) p
-    → HasDepth readable writable bottom sp
-    → top % 16384 ≡ 0 → (bottom ≤ top) × (top + 16384 ≤ sp)
-    → ((a : ℕ) → in_range image.code a ≡ true → (a < bottom) ⊎ (sp ≤ a))
+    → top % 16384 ≡ 0
+    → ((a : ℕ) → in_range image.code a ≡ true → (a < top) ⊎ (top + 16384 ≤ a))
+    → ((a x : ℕ) → image.bytes a ≡ some x → (a < top) ⊎ (top + 16384 ≤ a))
     → Leaves image (λ page. eqb page (top / page_bytes)) (plain readable writable)
         (plain (without_page readable top) (without_page writable top))
-leaves-page {image} {readable} {writable} {p} bottom sp top agrees depth aligned inside code_apart = record {
+leaves-page {image} {readable} {writable} {p} top agrees aligned code_apart image_apart = record {
   code = λ a in_code.
       let small = (agrees.fetch a in_code).4 in
-      off-page (wrap a) top aligned (omega only (code_apart a in_code, small, inside));
-  holds = λ a x holds.
-      let (unwritable, small, _, _) = agrees.fixed a x holds in
-      let same : wrap a ≡ a = omega only small in
-      cond-split (ltb a top)
-        (λ early. off-page a top aligned (inl ((ltb-eq-true_iff _ _).0 early)))
-        (λ above. cond-split (ltb a (top + 16384))
-          (λ on_it.
-            let may : writable a ≡ true =
-                depth.writes a (omega only ((ltb-eq-false_iff _ _).0 above, inside))
-                  (omega only ((ltb-eq-true_iff _ _).0 on_it, inside)) in
-            absurd (false≢true (sym unwritable
-              ∙ subst (λ b. can_write p.pages b ≡ true) same (agrees.writes a may).0)))
-          (λ past. off-page a top aligned (inr ((ltb-eq-false_iff _ _).0 past))));
+      off-page (wrap a) top aligned (omega only (code_apart a in_code, small));
+  holds = λ a x holds. off-page a top aligned (image_apart a x holds);
   reads = λ a may.
       let parts = (and-eq-true_iff _ _).0 may in
       (parts.0, is-not _ parts.1);
@@ -199,21 +187,48 @@ leaves-page {image} {readable} {writable} {p} bottom sp top agrees depth aligned
       (parts.0, is-not _ parts.1);
 }
 
--- `errno` isn't in a function's frame, since the thread may write there.
-errno-outside : {image : Image} {readable writable : ℕ → Bool} {p : Process} (bottom sp low room : ℕ)
+-- Where the thread may write from `bottom` to `sp`, there is nothing of the image, and each page is its own.
+image-below : {image : Image} {readable writable : ℕ → Bool} {p : Process} (bottom sp top : ℕ)
     → Agrees image (plain readable writable) p
     → HasDepth readable writable bottom sp
-    → bottom + room ≤ low → low ≤ sp
+    → (bottom ≤ top) × (top + 16384 ≤ sp)
+    → (a x : ℕ) → image.bytes a ≡ some x → (a < top) ⊎ (top + 16384 ≤ a)
+image-below {writable = writable} {p = p} bottom sp top agrees depth inside a x holds =
+    let (unwritable, small, _, _) = agrees.fixed a x holds in
+    let same : wrap a ≡ a = omega only small in
+    cond-split (ltb a top)
+      (λ early. inl ((ltb-eq-true_iff _ _).0 early))
+      (λ above. cond-split (ltb a (top + 16384))
+        (λ on_it.
+          let may : writable a ≡ true =
+              depth.writes a (omega only ((ltb-eq-false_iff _ _).0 above, inside))
+                (omega only ((ltb-eq-true_iff _ _).0 on_it, inside)) in
+          absurd (false≢true (sym unwritable
+            ∙ subst (λ b. can_write p.pages b ≡ true) same (agrees.writes a may).0)))
+        (λ past. inr ((ltb-eq-false_iff _ _).0 past)))
+
+own-below : {image : Image} {readable writable : ℕ → Bool} {p : Process} (bottom sp top : ℕ)
+    → Agrees image (plain readable writable) p
+    → HasDepth readable writable bottom sp
+    → (bottom ≤ top) × (top + 16384 ≤ sp)
+    → is_own p (top / page_bytes) ≡ true
+own-below {p = p} bottom sp top agrees depth inside =
+    subst (λ a. is_own p (a / page_bytes) ≡ true) (omega only (depth.is_low, inside))
+      (own-if (λ it. it.write) (p.pages (wrap top / page_bytes))
+        (agrees.writes top (depth.writes top inside.0 (omega only inside))).0)
+
+-- `errno` isn't in a function's frame, since the thread may write there.
+errno-outside : {image : Image} {readable writable : ℕ → Bool} {p : Process} (low room : ℕ)
+    → Agrees image (plain readable writable) p
+    → ((a : ℕ) → low - room ≤ a → a < low → writable a ≡ true)
     → (k : ℕ) → k < 4 → in_frame low room (p.errno_at + k) ≡ false
-errno-outside {p = p} bottom sp low room agrees depth fits inside k early =
+errno-outside {p = p} low room agrees writes k early =
     let c = p.errno_at + k in
     cond-split (ltb c low)
       (λ under. cond-split (ltb c (low - room))
         (λ deeper. not-in-frame low room c (inl ((ltb-eq-true_iff _ _).0 deeper)))
         (λ above.
-          let apart = agrees.errno_apart c
-              (depth.writes c (omega only ((ltb-eq-false_iff _ _).0 above, fits))
-                (omega only ((ltb-eq-true_iff _ _).0 under, inside))) in
+          let apart = agrees.errno_apart c (writes c ((ltb-eq-false_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 under)) in
           absurd (omega only (apart, early))))
       (λ past. not-in-frame low room c (inr ((ltb-eq-false_iff _ _).0 past)))
 
@@ -443,11 +458,42 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     pub agrees : Agrees image (plain readable writable) p
     pub protect : Reaches image at p.bound 9 Own.protect
     pub error_address : Reaches image at p.bound 0 Own.error_address
-    pub depth : HasDepth readable writable (value p R14) p.registers.sp
+    pub is_low : p.registers.sp < 2 ^ 47
+    pub is_aligned : p.registers.sp % 16 ≡ 0
+    -- A call's save, and the function's frame below it. The claim itself touches nothing else of the stack.
+    pub reads : (a : ℕ) → p.registers.sp - 128 ≤ a → a < p.registers.sp → readable a ≡ true
+    pub writes : (a : ℕ) → p.registers.sp - 128 - p.frame_room ≤ a → a < p.registers.sp → writable a ≡ true
+    -- The page is dyld's.
+    pub image_apart : (a x : ℕ) → image.bytes a ≡ some x
+        → (a < claimed_top p.registers.sp) ⊎ (claimed_top p.registers.sp + 16384 ≤ a)
+    pub is_ours : is_own p (claimed_top p.registers.sp / page_bytes) ≡ true
     pub deep : value p R14 + 65536 ≤ p.registers.sp
     -- The function runs above the page.
     pub room : p.frame_room + 128 ≤ 32768
     pub code_apart : (a : ℕ) → in_range image.code a ≡ true → (a < value p R14) ⊎ (p.registers.sp ≤ a)
+
+  claiming-stack : {p : Process} → CanClaim p → HasStack readable writable p.registers.sp p.pages p.frame_room
+  claiming-stack {p} can =
+      let low = can.is_low in
+      let deep = can.deep in
+      record {
+        is_low = low;
+        reads = record {
+          is_deep = omega only (low, deep);
+          is_low = omega only low;
+          is_aligned = can.is_aligned;
+          each = λ a above below. can.reads a (omega only (low, above)) (omega only (low, below));
+        };
+        writes = record {
+          is_deep = omega only (low, deep);
+          is_low = omega only low;
+          is_aligned = can.is_aligned;
+          each = λ a above below. can.writes a (omega only (low, above)) (omega only (low, below));
+        };
+        frame = λ i inside.
+            (can.agrees.writes (p.registers.sp % 2 ^ 64 - 128 - p.frame_room + i)
+              (can.writes _ (omega only low) (omega only (low, deep, can.room, inside)))).0;
+      }
 
   -- ## Its first two words
 
@@ -460,19 +506,19 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
 
   pub settle-may : {p : Process} → CanClaim p → MayAll readable writable settles (view p)
   settle-may {p} can =
-      let low = can.depth.is_low in
+      let low = can.is_low in
       let deep = can.deep in
       ((record {
-          each = λ a above below. can.depth.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
+          each = λ a above below. can.writes a (omega only (low, deep, above)) (omega only (low, deep, below));
           is_low = omega only (low, deep);
         },
-        stack-aligned p.registers can.depth.is_aligned,
+        stack-aligned p.registers can.is_aligned,
         tt),
        ((record {
-           each = λ a above below. can.depth.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
+           each = λ a above below. can.reads a (omega only (low, deep, above)) (omega only (low, deep, below));
            is_low = omega only (low, deep);
          },
-         stack-aligned (left settle_store (view p)).registers (omega only (can.depth.is_aligned, low, deep)),
+         stack-aligned (left settle_store (view p)).registers (omega only (can.is_aligned, low, deep)),
          tt),
         tt))
 
@@ -480,7 +526,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → view q ≡ after_all settles (view p)
       → HasSettled p q
   has-settled {p} can same is =
-      let low = can.depth.is_low in
+      let low = can.is_low in
       let deep = can.deep in
       record {
         same = same;
@@ -504,9 +550,17 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
           agrees = agrees;
           protect = carry-slot {p = p} {q = q} settled.same can.protect;
           error_address = carry-slot {p = p} {q = q} settled.same can.error_address;
-          depth =
-              subst (λ s. HasDepth readable writable (value q R14) s) (sym sp)
-                (subst (λ b. HasDepth readable writable b p.registers.sp) (sym probe) can.depth);
+          is_low = omega only (sp, can.is_low);
+          is_aligned = omega only (sp, can.is_aligned);
+          reads = λ a above below. can.reads a (omega only (sp, above)) (omega only (sp, below));
+          writes = λ a above below. can.writes a (omega only (sp, settled-frame, above)) (omega only (sp, below));
+          image_apart =
+              subst
+                (λ s. (a x : ℕ) → image.bytes a ≡ some x → (a < claimed_top s) ⊎ (claimed_top s + 16384 ≤ a)) (sym sp)
+                can.image_apart;
+          is_ours =
+              subst (λ s. is_own q (claimed_top s / page_bytes) ≡ true) (sym sp)
+                (ap (λ (r : Process). is_own r (claimed_top p.registers.sp / page_bytes)) settled.same ∙ can.is_ours);
           deep = omega only (probe, sp, can.deep);
           room = omega only (settled-frame, can.room);
           code_apart = λ a in_code. subst (λ s. (a < value q R14) ⊎ (s ≤ a)) (sym sp)
@@ -590,7 +644,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       let sp = p.registers.sp in
       let bottom = value p R14 in
       let page = (sp - 32768) / 16384 * 16384 in
-      let low = can.depth.is_low in
+      let low = can.is_low in
       let deep = can.deep in
       then-tree
         {P = Stands {image = image} {readable = readable} {writable = writable} {Along = Along}
@@ -708,19 +762,18 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
 
     pub asking-stack : HasStack readable writable c.registers.sp c.pages c.frame_room
     asking-stack =
-        carry-stack {p = p} {q = c} asking.same asking.sp
-          (stack-of can.agrees can.depth (omega only (can.deep, can.room)))
+        carry-stack {p = p} {q = c} asking.same asking.sp (claiming-stack can)
 
     asking-base : c.registers.sp % 2 ^ 64 ≡ p.registers.sp
-    asking-base = omega only (asking.sp, can.depth.is_low)
+    asking-base = omega only (asking.sp, can.is_low)
 
     asking-frame : c.frame_room ≡ p.frame_room
     asking-frame = ap (λ (r : Process). r.frame_room) asking.same
 
     asking-outside : (k : ℕ) → k < 4 → in_frame (c.registers.sp % 2 ^ 64 - 128) c.frame_room (c.errno_at + k) ≡ false
     asking-outside =
-        errno-outside (value p R14) p.registers.sp (c.registers.sp % 2 ^ 64 - 128) c.frame_room asking.agrees can.depth
-          (omega only (asking-base, asking-frame, can.deep, can.room)) (omega only asking-base)
+        errno-outside (c.registers.sp % 2 ^ 64 - 128) c.frame_room asking.agrees
+          λ a above under. can.writes a (omega only (asking-base, asking-frame, above)) (omega only (asking-base, under))
 
     page-place : (page_top % 16384 ≡ 0) × (page_top + 32768 + 16384 ≤ p.registers.sp) × (p.registers.sp < page_top + 65536)
     page-place = top-is p.registers.sp (omega only can.deep)
@@ -733,7 +786,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
         → eqb (wrap (c.registers.sp % 2 ^ 64 - 128 - c.frame_room + i) / page_bytes) (page_top / page_bytes) ≡ false
     frame-off i inside =
         off-page (wrap (c.registers.sp % 2 ^ 64 - 128 - c.frame_room + i)) page_top page-place.0
-          (inr (omega only (asking-base, asking-frame, page-place.1, can.room, inside, can.depth.is_low)))
+          (inr (omega only (asking-base, asking-frame, page-place.1, can.room, inside, can.is_low)))
 
     -- `q` is at the function's first instruction.
     mod _ {q : Process}
@@ -757,7 +810,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       stack-page : Leaves image (λ page. eqb page (page_top / page_bytes)) (plain readable writable)
           (plain (without_page readable page_top) (without_page writable page_top))
       stack-page =
-          leaves-page {p = q} (value p R14) p.registers.sp page_top arrived.agrees can.depth page-place.0 on-stack can.code_apart
+          leaves-page {p = q} page_top arrived.agrees page-place.0
+            (λ a in_code. omega only (can.code_apart a in_code, on-stack)) can.image_apart
 
       pub page-leaves : Leaves image (protected q) (plain readable writable)
           (plain (without_page readable page_top) (without_page writable page_top))
@@ -782,9 +836,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                   (alone (frame-apart (c.registers.sp % 2 ^ 64 - 128) c.frame_room page_top page_bytes room_c
                     (inl (omega only (asking-base, asking-frame, page-place.1, can.room)))));
             is_ours =
-                subst (λ a. is_own q (a / page_bytes) ≡ true) (omega only (asked-top, can.depth.is_low, page-place.1))
-                  (own-if (λ it. it.write) (q.pages (wrap page_top / page_bytes))
-                    (arrived.agrees.writes page_top (can.depth.writes page_top on-stack.0 (omega only on-stack))).0);
+                subst (λ a. is_own q (a / page_bytes) ≡ true) (sym asked-top)
+                  (ap (λ (r : Process). is_own r (page_top / page_bytes)) asked-same ∙ can.is_ours);
           }
 
       -- ## The way back
@@ -816,7 +869,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 each = λ d above under.
                     both _ _ (has.each d above under)
                       (ap not (off-page (wrap d) page_top page-place.0
-                        (inr (omega only (asking-base, page-place.1, above, under, can.depth.is_low)))));
+                        (inr (omega only (asking-base, page-place.1, above, under, can.is_low)))));
               } in
           then-behind
             (ends-call {image = image} {at = at} {readable = without_page readable page_top}
@@ -971,11 +1024,19 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
       → ProcRuns Along (λ f. HasClaimed amount to p f ⊎ IsWithout failed p f) p
   claims-stack failed {amount} {from} {to} p protect error_address agrees depth deep room few code_apart code is_at along
       along_after =
+      let place = top-is p.registers.sp (omega only deep) in
+      let on_stack : (value p R14 ≤ claimed_top p.registers.sp) × (claimed_top p.registers.sp + 16384 ≤ p.registers.sp) =
+            omega only (deep, place.1) in
       let can : CanClaim p = record {
             agrees = agrees;
             protect = protect;
             error_address = error_address;
-            depth = depth;
+            is_low = depth.is_low;
+            is_aligned = depth.is_aligned;
+            reads = λ a above below. depth.reads a (omega only (deep, above)) below;
+            writes = λ a above below. depth.writes a (omega only (deep, room, above)) below;
+            image_apart = image-below (value p R14) p.registers.sp (claimed_top p.registers.sp) agrees depth on_stack;
+            is_ours = own-below (value p R14) p.registers.sp (claimed_top p.registers.sp) agrees depth on_stack;
             deep = deep;
             room = room;
             code_apart = code_apart;
