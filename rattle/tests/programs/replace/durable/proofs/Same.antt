@@ -1,0 +1,23 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Trial: on Linux the line of the claim that changed says what it said. So does the one of `tests/runner/headers`, and
+-- `write_at_call` is the name that `compiler/cli/sparse` allows.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.durable.specs use draft
+from Rattle.std.specs.System.Fs.Clauses use IsOpenWith
+from Rattle.std.specs.System.Io use Exchange, Writes
+from Rattle.std.specs.System.Names use write_at_call
+from Rattle.std.specs.System.OwnNumbers use OPENING, O_CREAT, O_EXCL, asked_bytes
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+same_open : IsOpenWith (OPENING + 1 + O_CREAT + O_EXCL) 0x1b6 draft ≡ IsOpenWith 0x801c1 0x1b6 draft
+same_open = refl
+
+same_header : (file : ℕ) (header : List ℕ) (before after : List Exchange)
+    → Writes file (asked_bytes header) before after ≡ Writes file header before after
+same_header _ _ _ _ = refl
+
+same_name : write_at_call ≡ "pwrite64"
+same_name = refl
