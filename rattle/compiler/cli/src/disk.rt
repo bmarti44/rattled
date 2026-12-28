@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `is_same_file` and `left_out_beside`, and the target may need another file
-// than the linker's, but not in place of a joined one.
+// Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
+// than the linker's, but not in place of a joined one, and the process may hold a file that it reads in parts.
 
 //! Reading inputs and writing outputs.
 
@@ -55,7 +55,16 @@ pub fn read_with_limits<T: Encode>(
     kind: Kind,
     limits: CompilationConfig,
 ) -> Result<(Versions, T), String> {
-    let mut file = read(path)?;
+    with_limits(path, read(path)?, kind, limits)
+}
+
+/// The same, for what such a file has.
+pub(crate) fn with_limits<T: Encode>(
+    path: &str,
+    mut file: Vec<u8>,
+    kind: Kind,
+    limits: CompilationConfig,
+) -> Result<(Versions, T), String> {
     if let Kind::Bodies = kind
         && let Some(len) = mir_library::without_directory(&file)
     {
@@ -189,25 +198,42 @@ pub(crate) fn check_unchanged(path: &str, first: &Versions, now: Versions) -> Re
     Err(format!("error: {path} changed while it was read; build again"))
 }
 
+/// Where a file is. The process holds one that it made for itself.
+#[derive(Clone, Copy)]
+pub(crate) enum Location<'a> {
+    Path(&'a str),
+    Held(&'a Arc<Vec<u8>>),
+}
+
 /// A file to read in parts.
 #[derive(Drop)]
 #[partial]
 #[never_panics]
-pub(crate) struct Opened {
-    file: File,
+pub(crate) enum Opened {
+    OnDisk(File),
+    Held(Arc<Vec<u8>>),
 }
 
 impl Opened {
     #[unconfined]
     pub(crate) fn new(path: &str) -> io::Result<Self> {
-        Ok(Opened {
-            file: File::open(path)?,
-        })
+        Opened::at(Location::Path(path))
+    }
+
+    #[unconfined]
+    pub(crate) fn at(location: Location<'_>) -> io::Result<Self> {
+        match location {
+            Location::Path(path) => Ok(Opened::OnDisk(File::open(path)?)),
+            Location::Held(file) => Ok(Opened::Held(Arc::clone(file))),
+        }
     }
 
     #[unconfined]
     pub(crate) fn len(&self) -> io::Result<u64> {
-        Ok(self.file.metadata()?.len())
+        match self {
+            Opened::OnDisk(file) => Ok(file.metadata()?.len()),
+            Opened::Held(file) => Ok(file.len() as u64),
+        }
     }
 
     #[unconfined]
@@ -220,29 +246,35 @@ impl Opened {
     /// Fills the buffer, or fails.
     #[unconfined]
     pub(crate) fn read_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<()> {
-        self.file.read_exact_at(buffer, offset)
+        match self {
+            Opened::OnDisk(file) => file.read_exact_at(buffer, offset),
+            Opened::Held(file) => {
+                let mut rest = file.get(offset as usize..).unwrap_or(&[]);
+                rest.read_exact(buffer)
+            }
+        }
     }
 }
 
 /// The files that were read last stay open. There may be more than a process may open.
 pub(crate) type Recent = Vec<(usize, Opened)>;
 
-/// The number stands for the path.
+/// The number stands for the location.
 #[unconfined]
 pub(crate) fn open_again<'a>(
     files: &'a mut Recent,
     number: usize,
-    path: &str,
+    location: Location<'_>,
 ) -> io::Result<&'a Opened> {
     if !files.iter().any(|it| it.0 == number) {
         if files.len() >= FILES_KEPT_OPEN {
             *files = Vec::new();
         }
-        let mut opened = Opened::new(path);
+        let mut opened = Opened::at(location);
         if opened.is_err() && !files.is_empty() {
             // The process may be allowed fewer than those.
             *files = Vec::new();
-            opened = Opened::new(path);
+            opened = Opened::at(location);
         }
         files.push((number, opened?));
     }

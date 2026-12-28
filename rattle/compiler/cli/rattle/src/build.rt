@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build refuses crates that lack the checks of the others.
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others, and a dev build
+// of several sources compiles each by itself.
 
 //! A whole program's build in one process. It checks no proof, so it gives no verdict.
 //!
@@ -26,15 +27,17 @@ use base::ItemId;
 use cli::arguments::Arguments;
 use cli::exports::Export;
 use cli::{disk, messages, steps, stored};
-use crates::Crate;
+use codegen::BuildError;
+use crates::{Crate, all_below};
 use jobs::Compiled;
-use limits::CRATES_PER_OPENING_THREAD;
+use limits::{CRATES_PER_OPENING_THREAD, CompilationConfig};
 use link_versions::Versions;
 use mir_library::Bodies;
 use object::Object;
 use objects::{Afterward, Policy, Shelved};
 use pool::{Pool, Started};
 use schedule::{STEPS_PER_CRATE, Schedule};
+use std::slice;
 
 /// A build that defines this many symbols gives its memory back side by side, however short its source is.
 const DEFINITIONS_OF_A_BRIEF_BUILD: usize = 1024;
@@ -87,9 +90,9 @@ fn build_listed<'a>(
     steps::check_versions(arguments, &build.versions)?;
 
     match config::of(arguments).generator() {
-        Generator::Baseline => link(arguments, joined(&build.own), build, pool)?,
+        Generator::Baseline => link(arguments, vec![joined(&build.own)], build, pool)?,
         Generator::Quick(policy) => {
-            let own = specialize(arguments, &build, policy, pool)?;
+            let own = specialize(arguments, listed, &build, policy, pool)?;
             link(arguments, own, build, pool)?;
         }
         Generator::Optimizing => {
@@ -102,22 +105,79 @@ fn build_listed<'a>(
     note_unproved()
 }
 
-/// The sources share their copies.
+/// Gives an object for each source that is compiled by itself, or one for all of them.
 #[never_panics]
 #[unconfined]
 fn specialize(
     arguments: &Arguments<'_>,
+    listed: &[Crate<'_>],
     build: &Build,
     policy: Policy,
     pool: &Pool,
-) -> Result<Object, String> {
-    let (name, limits) = (arguments.crate_name, arguments.limits);
-    let (own, below) = build.shelve_and_read(pool)?;
-    let (imported, afterward) = (stored::imported_items(&build.objects), Afterward::Exits);
-    match objects::compile_shelved(name, imported, own, &below, policy, limits, afterward, pool) {
-        Ok(compiled) => bodies::noted(compiled, arguments.wants_notes()),
-        Err(error) => Err(format!("error: {}", messages::build_error(&error, "main"))),
+) -> Result<Vec<Object>, String> {
+    let compiled = if listed.iter().any(|it| it.is_alone) {
+        specialize_each(arguments, listed, build, policy, pool)?
+    } else {
+        vec![specialize_together(arguments, listed, build, policy, pool)?]
+    };
+    let mut objects = Vec::new();
+    for it in compiled {
+        objects.push(bodies::noted(it, arguments.wants_notes())?);
     }
+    Ok(objects)
+}
+
+/// Code that can't be compiled is an error here even if the program doesn't use it, since a source's object
+/// doesn't depend on what is above it.
+#[never_panics]
+#[unconfined]
+fn specialize_each(
+    arguments: &Arguments<'_>,
+    listed: &[Crate<'_>],
+    build: &Build,
+    policy: Policy,
+    pool: &Pool,
+) -> Result<Vec<objects::Compiled>, String> {
+    let (mut sources, mut made) = (Vec::new(), build.bodies.iter().zip(&build.wanted));
+    for it in listed {
+        if it.built().is_none()
+            && let Some((own, wanted)) = made.next()
+        {
+            sources.push(Source {
+                name: it.name,
+                own,
+                wanted,
+                below: build.exports_at(&all_below(it.position, listed)),
+            });
+        }
+    }
+
+    let (mut all, limits) = (Vec::new(), arguments.limits);
+    for outcome in pool.map(&sources, |it| it.specialize(policy, limits, pool)) {
+        all.push(outcome?);
+    }
+    Ok(all)
+}
+
+/// The sources share their copies.
+#[never_panics]
+#[unconfined]
+fn specialize_together(
+    arguments: &Arguments<'_>,
+    listed: &[Crate<'_>],
+    build: &Build,
+    policy: Policy,
+    pool: &Pool,
+) -> Result<objects::Compiled, String> {
+    let (name, limits) = (arguments.crate_name, arguments.limits);
+    let (own, below) = build.shelve_and_read(listed, pool)?;
+    let (imported, afterward) = (stored::imported_items(&build.objects), Afterward::Exits);
+    worded(objects::compile_shelved(name, imported, own, &below, policy, limits, afterward, pool))
+}
+
+#[never_panics]
+fn worded(outcome: Result<objects::Compiled, BuildError>) -> Result<objects::Compiled, String> {
+    outcome.map_err(|error| format!("error: {}", messages::build_error(&error, "main")))
 }
 
 /// Links the sources' code with that of the built crates.
@@ -125,7 +185,7 @@ fn specialize(
 #[unconfined]
 fn link(
     arguments: &Arguments<'_>,
-    own: Object,
+    own: Vec<Object>,
     mut build: Build,
     pool: &Pool,
 ) -> Result<(), String> {
@@ -135,7 +195,9 @@ fn link(
     }
 
     let mut objects = std::mem::replace(&mut build.objects, Vec::new());
-    objects.push(stored::Input::Loaded(own));
+    for object in own {
+        objects.push(stored::Input::Loaded(object));
+    }
 
     parallel::leave(pool, std::mem::replace(&mut build.bodies, Vec::new()));
     parallel::leave(pool, std::mem::replace(&mut build.exports, Vec::new()));
@@ -144,10 +206,12 @@ fn link(
 }
 
 #[never_panics]
-fn count_definitions(object: &Object) -> usize {
+fn count_definitions(objects: &[Object]) -> usize {
     let mut count = 0usize;
-    for batch in object.batches() {
-        count = count.saturating_add(batch.definitions().len());
+    'objects: for object in objects {
+        'batches: for batch in object.batches() {
+            count = count.saturating_add(batch.definitions().len());
+        }
     }
     count
 }
@@ -180,8 +244,33 @@ struct Build {
     bodies: Vec<Bodies>,
     /// The ids that each of those has or names.
     wanted: Vec<Vec<ItemId>>,
-    /// In a dev build, what the built crates export.
-    exports: Vec<Export>,
+    /// What each crate of the command line exports, if a dev build needs that.
+    exports: Vec<Option<Export>>,
+}
+
+/// One that is compiled by itself, over what the crates below it export.
+#[derive(Drop)]
+struct Source<'a> {
+    name: &'a str,
+    own: &'a Bodies,
+    wanted: &'a Vec<ItemId>,
+    below: Vec<&'a Export>,
+}
+
+impl Source<'_> {
+    /// Makes what the single step `object` makes.
+    #[never_panics]
+    #[unconfined]
+    fn specialize(
+        &self,
+        policy: Policy,
+        limits: CompilationConfig,
+        pool: &Pool,
+    ) -> Result<objects::Compiled, String> {
+        let (own, wanted) = (slice::from_ref(self.own), slice::from_ref(self.wanted));
+        let below = [bodies::read_wanted(own, wanted, &self.below, pool)?];
+        worded(objects::specialize(self.name, self.own, &below, policy, limits, pool))
+    }
 }
 
 /// What two threads make at once.
@@ -194,24 +283,46 @@ enum Prepared<'a> {
 impl Build {
     #[never_panics]
     #[unconfined]
-    fn prepare(&self, is_own: bool, pool: &Pool) -> Prepared<'_> {
+    fn prepare(&self, is_own: bool, built: &[usize], pool: &Pool) -> Prepared<'_> {
         if is_own {
             return Prepared::Own(Shelved::new(&self.bodies, pool));
         }
-        Prepared::Below(bodies::read_wanted(&self.bodies, &self.wanted, &self.exports, pool))
+        let below = self.exports_at(built);
+        Prepared::Below(bodies::read_wanted(&self.bodies, &self.wanted, &below, pool))
     }
 
     #[never_panics]
     #[unconfined]
-    fn shelve_and_read(&self, pool: &Pool) -> Result<(Shelved<'_>, Vec<Bodies>), String> {
+    fn shelve_and_read(
+        &self,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+    ) -> Result<(Shelved<'_>, Vec<Bodies>), String> {
+        let mut built = Vec::new();
+        for it in listed {
+            if it.built().is_some() {
+                built.push(it.position);
+            }
+        }
         let (mut own, mut below) = (Shelved::new(&[], pool), Vec::new());
-        for prepared in pool.map(&[true, false], |is_own| self.prepare(*is_own, pool)) {
+        for prepared in pool.map(&[true, false], |is_own| self.prepare(*is_own, &built, pool)) {
             match prepared {
                 Prepared::Own(shelved) => own = shelved,
                 Prepared::Below(read) => below.push(read?),
             }
         }
         Ok((own, below))
+    }
+
+    #[never_panics]
+    fn exports_at(&self, positions: &[usize]) -> Vec<&Export> {
+        let mut found = Vec::new();
+        for &at in positions {
+            if let Some(Some(export)) = self.exports.get(at) {
+                found.push(export);
+            }
+        }
+        found
     }
 
     #[never_panics]
@@ -279,21 +390,27 @@ impl Build {
 
     #[never_panics]
     fn keep(&mut self, compiled: Compiled) {
-        match compiled {
-            Compiled::Code(object) => self.own.push(object),
-            Compiled::ToOptimize(bodies, wanted) => {
+        let export = match compiled {
+            Compiled::Code(object) => {
+                self.own.push(object);
+                None
+            }
+            Compiled::ToOptimize(bodies, wanted, export) => {
                 self.bodies.push(bodies);
                 self.wanted.push(wanted);
+                export
             }
             Compiled::Built(versions, object, export) => {
                 self.versions.push(versions);
                 self.objects.push(object);
-                self.exports.extend(export);
+                export
             }
             Compiled::BuiltBodies(versions, bodies) => {
                 self.versions.push(versions);
                 self.bodies.push(bodies);
+                None
             }
-        }
+        };
+        self.exports.push(export);
     }
 }
