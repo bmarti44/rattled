@@ -1,0 +1,175 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Each state that a process with threads reaches on macOS lies on a fair run in which the world never kills it**, unless the
+-- world already has. What is claimed of fair runs says nothing of a state that lies on none. Nothing rests on this. It is
+-- `os/linux/threads/src/Proofs/Fair.antt` for macOS.
+--
+-- `Turns` makes the run. In its turn a thread does one thing here: a step that `Next` has, or it's lost where there is none,
+-- or it gets a reply that receives nothing. A thread that isn't there does nothing. One that sleeps goes on by itself, as macOS
+-- lets each sleep end early.
+--
+-- **This gives one run through each state, and says little of that run.** Every `pthread_create` that it comes to is refused, so
+-- it never has more threads than the state that it leads on from. Every `munmap` is refused too, no wait falls asleep, and most
+-- calls of the world fail. Nor does it say that a thread gets anywhere: one can go around in a loop.
+
+from Arm64Threads.Order use Lands
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Holding use HoldsBytes, sees-bytes
+from Arm64Threads.Proofs.Turns macos use FairlyThrough, IsDrained, TakesTurns, Turn, fairly-through, stays
+from MacosProcess.Calls use Reading, answer_of, request_of
+use MacosProcess.Process as One
+from MacosProcess.Proofs.Bytes use IsBytes
+from MacosProcess.Proofs.Fair use may-answer, reply_to, returning, word_of
+from MacosThreads.Process use
+    Doing, Next, Process, Step, doing_of, is_active, registers_of, sleeps, view
+from MacosThreads.Proofs.Decided use next-or-none, not-held
+from MacosThreads.Proofs.Keeping use step-keeps, was-alive
+from MacosThreads.Proofs.Kept use next-killed
+from MacosThreads.Proofs.Returning use Fills, errno-there, stops-next
+from MacosThreads.Proofs.Started use IsUnused, IsWell, WaitsWell
+from MacosThreads.Proofs.Written use none-written, then-stored
+from MacosThreads.Runs use MayStay, Reachable, macos
+from Prim.Native.Nat use ◌≤◌
+from RattleBehavior.Behavior use HangingCalls
+from RattleLanguage.Bytes use range
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from native.Bool use eqb
+from std.Bool use cond, false, true
+from std.List use []
+from std.Logic use inl
+from std.Option use none
+from std.Path use refl, subst, subst⁻¹, ◌≡◌
+
+mod _ (may_hang : HangingCalls) where
+  mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (going : p.fate ≡ Fate.goes_on) (id : ThreadId) where
+    moves : {after : Process} → Next p id after → Turn may_hang p id
+    moves {after} next =
+        let step = Step.moves id going next in
+        (Mover.by_thread id, after, inl step, inl refl, next-killed next)
+
+    does-its-step : (doing : Doing) → doing_of p id ≡ doing → is_active doing ≡ true → Turn may_hang p id
+    does-its-step _ is active =
+        elim (next-or-none p well drained id) [
+          | yes next ↦ moves next.1
+          | no never ↦
+              let step =
+                Step.is_lost id going (subst⁻¹ (λ it. is_active it ≡ true) is active) (λ after next. never (after, next))
+                  (not-held p well drained id) in
+              (Mover.by_thread id, _, inl step, inl refl, refl)
+        ]
+
+    wakes : (doing : Doing) → doing_of p id ≡ doing → sleeps doing ≡ true → Turn may_hang p id
+    wakes _ is asleep =
+        moves (stops-next p id (sees-bytes well.1 id) (subst⁻¹ (λ it. sleeps it ≡ true) is asleep)).1
+
+    gets-reply : (row : Row) (it : Reading) → doing_of p id ≡ Doing.calling row it → Turn may_hang p id
+    gets-reply row it is =
+        let seen : One.Process = view p id in
+        let are_bytes : IsBytes seen.bytes = sees-bytes well.1 id in
+        let (may, answers) = may-answer seen row it are_bytes (subst WaitsWell is (well.0.waits_well id)) in
+        let (writes, are) =
+          then-stored (Fills p id) 4 seen.errno_at 1 [] (errno-there p id) are_bytes
+            (none-written (Fills p id) seen.bytes) in
+        let step =
+          Step.replies id row it (reply_to row (request_of row it))
+            (returning (registers_of p id) (word_of (answer_of row.result))) _ writes going is may answers are in
+        (Mover.by_thread id, _, inl step, inl refl, refl)
+
+    takes-turn : Turn may_hang p id
+    takes-turn = go (doing_of p id) refl
+      where
+        go : (doing : Doing) → doing_of p id ≡ doing → Turn may_hang p id
+        go Doing.running is = does-its-step Doing.running is refl
+        go (Doing.loading got) is = does-its-step (Doing.loading got) is refl
+        go (Doing.serving which) is = does-its-step (Doing.serving which) is refl
+        go (Doing.started child) is = does-its-step (Doing.started child) is refl
+        go (Doing.calling row it) is = gets-reply row it is
+        go (Doing.sleeping address has_timeout) is = wakes (Doing.sleeping address has_timeout) is refl
+        go Doing.woken is = wakes Doing.woken is refl
+        go Doing.absent is = stays may_hang p id (subst⁻¹ (MayStay may_hang) is tt)
+
+  macos-turns : TakesTurns may_hang
+  macos-turns = record {
+    IsWell = IsWell;
+    step_keeps = step-keeps;
+    was_alive = was-alive;
+    count_of = λ p. p.count;
+    none_beyond = λ p well id beyond. well.1.none_beyond id beyond;
+    lands = λ p going id oldest rest has. (_, Step.lands id going (Lands.lands oldest rest has), refl, refl, refl);
+    takes_turn = takes-turn;
+  }
+
+-- What the start has to have. `start-is-new` in `Begins` shows it of each one that `Loading` describes.
+pub record IsNew (start : Process) : Type 0 where
+  -- Threads that haven't started: absent, with nothing that macOS read for them, and nobody to detach them.
+  pub none_beyond : (id : ThreadId) → start.count ≤ id → IsUnused (start.threads id)
+  pub none_asks : (id : ThreadId) (row : Row) (it : Reading) → doing_of start id ≡ Doing.calling row it → ⊥
+  -- Memory holds bytes, and no store of a thread that hasn't started waits.
+  pub memory : HoldsBytes start.memory start.count
+
+-- `now.killed ≡ false` is needed: once the world has killed a process, no run without a kill passes through that state.
+abbrev pub FairRunExists : Type 0
+FairRunExists =
+    (may_hang : HangingCalls) (start : Process)
+    → IsNew start
+    → (now : Process)
+    → Reachable start now
+    → now.killed ≡ false
+    → FairlyThrough may_hang start now
+
+new-is-well : (start : Process) → IsNew start → IsWell start
+new-is-well start new =
+    (record { none_beyond = new.none_beyond; waits_well = λ id. go id (doing_of start id) refl }, new.memory)
+  where
+    go : (id : ThreadId) (doing : Doing) → doing_of start id ≡ doing → WaitsWell (doing_of start id)
+    go id (Doing.calling row it) is = absurd (new.none_asks id row it is)
+    go _ Doing.running is = subst⁻¹ WaitsWell is tt
+    go _ (Doing.loading _) is = subst⁻¹ WaitsWell is tt
+    go _ (Doing.serving _) is = subst⁻¹ WaitsWell is tt
+    go _ (Doing.started _) is = subst⁻¹ WaitsWell is tt
+    go _ (Doing.sleeping _ _) is = subst⁻¹ WaitsWell is tt
+    go _ Doing.woken is = subst⁻¹ WaitsWell is tt
+    go _ Doing.absent is = subst⁻¹ WaitsWell is tt
+
+pub fair-run-exists : FairRunExists
+unfolding macos-turns
+fair-run-exists may_hang start new now (_, path) alive =
+    fairly-through may_hang (macos-turns may_hang) path (new-is-well start new) alive
+
+-- ## With one thread
+
+-- A process with one thread, as one with threads of which one has started.
+abbrev pub with_one_thread : One.Process → Process
+with_one_thread one = record {
+  threads = λ id. record {
+    registers = one.registers;
+    doing = cond (eqb id 0) Doing.running Doing.absent;
+    kernel_read = [];
+    errno_at = one.errno_at;
+    handle = one.thread_self;
+    detacher = none;
+    own_pages = range 0 0;
+  };
+  count = 1;
+  memory = record { ram = one.bytes; buffers = λ _. [] };
+  pages = one.pages;
+  can_unmap = one.can_unmap;
+  system = one.system;
+  bound = one.bound;
+  frame_room = one.frame_room;
+  stack_limit = one.stack_limit;
+  stack_top = one.stack_top;
+  stack_bytes = one.stack_bytes;
+  ignores_broken_pipes = one.ignores_broken_pipes;
+  blocks_traps = one.blocks_traps;
+  fate = Fate.goes_on;
+  killed = one.killed;
+  trace = one.trace;
+  mapped = one.mapped;
+  unmappings = one.unmappings;
+  refused = one.refused;
+  starts = 0;
+  refused_starts = 0;
+}

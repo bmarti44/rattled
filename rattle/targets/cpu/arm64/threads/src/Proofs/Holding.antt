@@ -1,0 +1,148 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Memory holds bytes and nothing else, whatever threads do to it. Those that haven't started have no store in it that waits.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes, execute
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, Lands, Passes, bytes_of, each_byte, machine_in, releases
+use Arm64Threads.Proofs.Buffers as Buffers
+from Arm64Threads.Proofs.Buffers use
+    AreBytes, assigned-all, assigned-other, bytes-between, patched-bytes, through-bytes
+from MacosProcess.Proofs.Bytes use IsBytes, instruction-keeps
+from MacosProcess.Proofs.Decide use none-is-some, same-some
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, patched, seen_by
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Decide use dec_lt
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The bytes of a store
+
+chosen-byte : (chosen : Bool) (byte n : ℕ) → byte < 256 → cond chosen (some byte) none ≡ some n → n < 256
+chosen-byte true _ _ small is = subst (λ (it : ℕ). it < 256) (same-some is) small
+chosen-byte false _ _ _ never = none-is-some never
+
+part-is-bytes : (part : Range) (bytes : Bytes) → IsBytes bytes → Buffers.IsBytes (bytes_of part bytes)
+part-is-bytes part bytes are address n = chosen-byte (in_range part address) (bytes address) n (are address)
+
+pub each-is-byte : (test : ℕ × ℕ → Bool) → ((it : ℕ × ℕ) → test it ≡ true → it.1 < 256) → (writes : List (ℕ × ℕ))
+    → all test writes ≡ true
+    → AreBytes (each_byte writes)
+each-is-byte _ _ [] _ = tt
+each-is-byte test small ((at, byte) ∷ rest) each =
+    let (first, others) = (and-eq-true_iff (test (at, byte)) (all test rest)).0 each in
+    (λ address n. chosen-byte (eqb address at) byte n (small (at, byte) first), each-is-byte test small rest others)
+
+bytes-append : (one other : List Store) → AreBytes one → AreBytes other → AreBytes (one ++ other)
+bytes-append [] _ _ more = more
+bytes-append (it ∷ rest) other (first, others) more = (first, bytes-append rest other others more)
+
+-- ## Memory
+
+pub record HoldsBytes (memory : Buffered) (count : ℕ) : Type 0 where
+  pub ram_is_bytes : IsBytes memory.ram
+  pub are_bytes : (id : ThreadId) → AreBytes (memory.buffers id)
+  pub none_beyond : (id : ThreadId) → count ≤ id → memory.buffers id ≡ []
+
+abbrev is_empty : List Store → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+has-one : (older newer : List Store) (one : Store) → is_empty (older ++ one ∷ newer) ≡ false
+has-one [] _ _ = refl
+has-one (_ ∷ _) _ _ = refl
+
+mod _ {memory : Buffered} {count : ℕ} (holds : HoldsBytes memory count) where
+  -- So does what a thread sees of it.
+  pub sees-bytes : (id : ThreadId) → IsBytes (seen_by memory id)
+  sees-bytes id address =
+      through-bytes (memory.buffers id) memory.ram address (holds.are_bytes id) (holds.ram_is_bytes address)
+
+  -- Whose store waits has started.
+  stores-started : {id : ThreadId} {stores : List Store} → memory.buffers id ≡ stores → is_empty stores ≡ false → id < count
+  stores-started {id} has some_wait =
+      elim (dec_lt id count) [
+        | yes low ↦ low
+        | no high ↦
+            absurd (false≢true (sym some_wait ∙ ap is_empty (sym has ∙ holds.none_beyond id (omega only high))))
+      ]
+
+  -- A thread that has started gets other stores, and RAM other bytes.
+  changes : {id : ThreadId} (ram : Bytes) (new : List Store) → id < count → IsBytes ram → AreBytes new
+      → HoldsBytes (record { ram = ram; buffers = assigned memory.buffers id new }) count
+  changes {id} ram new low ram_is are = record {
+    ram_is_bytes = ram_is;
+    are_bytes = assigned-all (λ _ stores. AreBytes stores) memory.buffers id new are (λ other _. holds.are_bytes other);
+    none_beyond = λ other beyond.
+        assigned-other memory.buffers id new other (λ is. absurd (omega only (is, beyond, low)))
+        ∙ holds.none_beyond other beyond;
+  }
+
+  -- One more starts.
+  pub starts-one : (ram : Bytes) → IsBytes ram
+      → HoldsBytes (record { ram = ram; buffers = assigned memory.buffers count [] }) (suc count)
+  starts-one ram ram_is = record {
+    ram_is_bytes = ram_is;
+    are_bytes = assigned-all (λ _ stores. AreBytes stores) memory.buffers count [] tt (λ other _. holds.are_bytes other);
+    none_beyond = λ other beyond.
+        assigned-other memory.buffers count [] other (λ is. absurd (omega only (is, beyond)))
+        ∙ holds.none_beyond other (omega only beyond);
+  }
+
+  -- A thread adds stores to its own.
+  pub adds-stores : {id : ThreadId} (ram : Bytes) (more : List Store) → id < count → IsBytes ram → AreBytes more
+      → HoldsBytes (record { ram = ram; buffers = assigned memory.buffers id (memory.buffers id ++ more) }) count
+  adds-stores {id} ram more low ram_is are =
+      changes ram (memory.buffers id ++ more) low ram_is (bytes-append (memory.buffers id) more (holds.are_bytes id) are)
+
+  pub acts-hold : {i : Instr} {s : Registers} {id : ThreadId} {after : Buffered} → Acts i s memory id after → id < count
+      → HoldsBytes after count
+  acts-hold (Acts.computes _ _) _ = holds
+  acts-hold (Acts.loads _ _ _ _) _ = holds
+  acts-hold {i} {s} {id = id} (Acts.stores start size _ _) low =
+      let bytes : Bytes = (execute i (machine_in s memory id)).bytes in
+      let store : Store = record { patch = bytes_of (range start size) bytes; is_unordered = not (releases i) } in
+      adds-stores memory.ram [ store ] low holds.ram_is_bytes
+        (part-is-bytes (range start size) bytes (instruction-keeps i s (seen_by memory id) (sees-bytes id)), tt)
+  acts-hold {i} {s} {id = id} (Acts.stores_bytes start size writes _ _ are) low =
+      let bytes : Bytes = (execute i (machine_in s memory id)).bytes in
+      let are_bytes : IsBytes bytes = instruction-keeps i s (seen_by memory id) (sees-bytes id) in
+      adds-stores memory.ram (each_byte writes) low holds.ram_is_bytes
+        (each-is-byte (λ (it : ℕ × ℕ). in_range (range start size) it.0 && eqb it.1 (bytes it.0))
+          (λ it new.
+            let same : it.1 ≡ bytes it.0 =
+              (eqb-eq-true_iff it.1 (bytes it.0)).0
+                ((and-eq-true_iff (in_range (range start size) it.0) (eqb it.1 (bytes it.0))).0 new).1 in
+            subst⁻¹ (λ (n : ℕ). n < 256) same (are_bytes it.0))
+          writes are.are_new)
+  acts-hold {i} {s} {id = id} (Acts.updates start size _ _) _ =
+      let bytes : Bytes = (execute i (machine_in s memory id)).bytes in
+      let patch : Patch = bytes_of (range start size) bytes in
+      record {
+        ram_is_bytes = λ address.
+            patched-bytes patch memory.ram address
+              (part-is-bytes (range start size) bytes (instruction-keeps i s (seen_by memory id) (sees-bytes id)))
+              (holds.ram_is_bytes address);
+        are_bytes = holds.are_bytes;
+        none_beyond = holds.none_beyond;
+      }
+
+  pub lands-hold : {id : ThreadId} {after : Buffered} → Lands memory id after → HoldsBytes after count
+  lands-hold {id} (Lands.lands oldest rest has) =
+      let (first, others) = subst AreBytes has (holds.are_bytes id) in
+      changes (patched oldest.patch memory.ram) rest (stores-started has refl)
+        (λ address. patched-bytes oldest.patch memory.ram address first (holds.ram_is_bytes address)) others
+
+  pub passes-hold : {id : ThreadId} {after : Buffered} → Passes memory id after → HoldsBytes after count
+  passes-hold {id} (Passes.passes older patch newer has _) =
+      let (first, others) = bytes-between older patch newer (subst AreBytes has (holds.are_bytes id)) in
+      changes (patched patch memory.ram) _ (stores-started has (has-one older newer _))
+        (λ address. patched-bytes patch memory.ram address first (holds.ram_is_bytes address)) others

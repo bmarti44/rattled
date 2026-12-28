@@ -56,7 +56,7 @@ in-rest {part} {address = address} is = go (in_range part address) is
 
 -- ## A store
 
-stored-elsewhere : (count start word : ℕ) (bytes : Bytes) (address : ℕ)
+pub stored-elsewhere : (count start word : ℕ) (bytes : Bytes) (address : ℕ)
     → (start ≤ address → address < start + count → ⊥)
     → stored count start word bytes address ≡ bytes address
 unfolding stored
