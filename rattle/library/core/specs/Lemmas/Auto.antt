@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `auto` has `fill_pushed`.
 
 -- The usual lemmas for a `default_tactic`.
 
-from Rattle.core.specs.Lemmas.Lists use at_pushed, at_replicate, before_pushed
+from Rattle.core.specs.Lemmas.Lists use at_pushed, at_replicate, before_pushed, fill_pushed
 from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
 from Rattle.core.specs.Lemmas.Text.Pattern use strips_shorten
 from Rattle.core.specs.Lemmas.Traits.Clone use
@@ -18,7 +19,7 @@ from native.Bits use
 from native.List use Perm-length-eq, get_elem?-eq-get_or, get_or-eq_default, lengths
 
 pub ruleset auto = (integers, lengths, unlisted_listed, bit_and-le_left, bit_and-le_right,
-    bit_or-lt-two-pow, bit_xor-lt-two-pow, equal_clones, equal_copies, length-clones)
+    bit_or-lt-two-pow, bit_xor-lt-two-pow, equal_clones, equal_copies, length-clones, fill_pushed)
 
 -- For code that requires `IsEquality` of a bound's `is_clone`. In `auto` they cost other generic code its proofs.
 pub ruleset with_exact_clones = (auto, exact_clones, exact_copies)
