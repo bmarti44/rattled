@@ -332,6 +332,13 @@ esac
         run = "\n".join(re.sub(r"(^|\s)#.*", "", jobs[name]) for name in needed)
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, run)  # the whole folder, so that no later test in it is forgotten
+        rows = re.findall(r"^ +- target: (\S+)\n +loads: (\S+)\n +targets: (\S+)", jobs["arm64"], re.MULTILINE)
+        systems = ("aarch64-linux", "aarch64-macos")
+        self.assertEqual(sorted(row[:2] for row in rows), [(it, loads) for it in systems for loads in ("ordered", "plain")])
+        for target, loads, targets in rows:
+            self.assertEqual(targets == f"//targets/{target}:ordered_proofs", loads == "ordered")
+        # Without the second, the ordered rows would prove the plain compilers again.
+        self.assertIn("--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }}", jobs["arm64"])
 
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""
