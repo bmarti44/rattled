@@ -131,11 +131,26 @@ impl Definitions {
         levels_in(names, &[levels], module, krate).unsafe_code != Level::Allowed
     }
 
-    /// An edit to such a crate is checked as a whole.
-    pub(crate) fn has_levels(&self, new: Source<'_>) -> bool {
-        !self.settings.levels.is_empty()
-            || mentions_lint(new.text())
-            || self.settings.configuration.proofs == Proofs::Missing && may_need_proof(new.text())
+    /// Whether a lint may refuse something in the file, by the words in it.
+    pub(crate) fn may_refuse(&self, source: Source<'_>) -> bool {
+        let is_unproved = self.settings.configuration.proofs == Proofs::Missing;
+        (is_unproved || !self.settings.levels.is_empty()) && may_need_proof(source.text())
+    }
+
+    /// Whether a lint refuses something in an item of this module. The collector finds the same when it reads the
+    /// file, if each level is what it is now.
+    pub(crate) fn refuses(&self, source: Source<'_>, module: ItemId, item: Item<'_>) -> bool {
+        let (settings, names) = (&self.settings, self.names());
+        let proofs = settings.configuration.proofs;
+        let outer = levels_in(names, &[&settings.levels], module, Lints::of(proofs));
+        let is_rs = settings
+            .conditions_in(names, source.module())
+            .allows_any;
+        let mut errors = Vec::new();
+        check_item(source.file().input(), item.span(), outer, is_rs, &mut errors);
+        errors
+            .iter()
+            .any(|it| it.1 != Error::UnprovedCode || proofs != Proofs::Checked)
     }
 }
 

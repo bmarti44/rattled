@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate with levels of the lints is resolved again.
+// Changed by the Rattled project: an edit that may change a lint's level, or that a lint refuses, isn't applied.
 
 //! Applying an edit to one file's plain functions, without resolving the crate again.
 //!
@@ -112,10 +112,6 @@ impl<'s> Edit<'s> {
         if before.has_extern_block() || after.has_extern_block() || definitions.changes_claim(new) {
             return None;
         }
-        if definitions.has_levels(new) {
-            return None;
-        }
-
         if definitions.depends_on_macros(old) || definitions.depends_on_macros(new) {
             return None;
         }
@@ -128,6 +124,9 @@ impl<'s> Edit<'s> {
         }
 
         let by_start = before.match_others(&after)?;
+        if before.about_lints() != after.about_lints() || after.is_refused(&before, definitions, new) {
+            return None;
+        }
         let mut edit = Edit {
             removed: Vec::new(),
             defined: Vec::new(),
@@ -353,6 +352,10 @@ impl<'s> Entry<'s> {
         let has_body = matches!(self.item.kind(), Written::Function(it) if it.body().is_some());
         (self.module, self.parent, self.header, has_body)
     }
+
+    fn is_module(&self) -> bool {
+        matches!(self.item.kind(), Written::Module { .. })
+    }
 }
 
 type Key<'s> = (ItemId, Option<usize>, &'s str, bool);
@@ -449,6 +452,38 @@ impl<'s> Contents<'s> {
                 if mentions_lint(text) {
                     found.push((entry.module, text));
                 }
+            }
+        }
+        found
+    }
+
+    /// Whether a lint refuses an item that `before` doesn't have, given that both set the same levels.
+    fn is_refused(
+        &self,
+        before: &Contents<'_>,
+        definitions: &Definitions,
+        source: Source<'_>,
+    ) -> bool {
+        if !definitions.may_refuse(source) {
+            return false;
+        }
+        let mut accepted = HashSet::new();
+        for entry in &before.in_modules() {
+            accepted.insert((entry.module, entry.item.written().as_str()));
+        }
+        self.in_modules().iter().any(|entry| {
+            !accepted.contains(&(entry.module, entry.item.written().as_str()))
+                && definitions.refuses(source, entry.module, entry.item)
+        })
+    }
+
+    /// The items that a module has itself, without the modules.
+    fn in_modules(&self) -> Vec<Entry<'s>> {
+        let mut found = Vec::new();
+        for entry in self.functions.iter().chain(self.others.iter()) {
+            let around = entry.parent.and_then(|it| self.others.get(it));
+            if !entry.is_module() && around.is_none_or(|it| it.is_module()) {
+                found.push(*entry);
             }
         }
         found
