@@ -54,7 +54,7 @@ Programs, threads included, are proved down to machine code on x86-64 Linux, ARM
 Each release is rebuilt from source to the same bytes and signed, and upstream's independent recheck passes with both proof kernels for each target.
 
 - **Evidence:** a measurement of the bytes, a signature, and a proof that is checked again. One run builds the compiler from AnTT's source. Another packs the release on two machines, compares the files, rechecks and signs. The draft's files are compared with that run's.
-- **It doesn't show** that both machines weren't wrong in the same way. The recheck covers [a smaller compiler](../rattle/docs/THREAT_MODEL.md#independent-recheck), and not the one that is released. A signature says which workflow made a file from which commit, and not that the file is right.
+- **It doesn't show** that both machines weren't wrong in the same way. The recheck covers [a smaller compiler](../rattle/docs/THREAT_MODEL.md#independent-recheck), and not the one that is released. For macOS and ARM64 Linux it covers a small compiler that runs on x86-64 Linux and writes for that target, and a recheck of a program there also trusts one run of that compiler. A signature says which workflow made a file from which commit, and not that the file is right.
 - **Check it:** [`rattle/bootstrap.sh`](../rattle/README.md#building-from-source), then `sha256sum rattle/build/rattle`. For each file, `gh attestation verify FILE --repo bmarti44/rattled`
 
 ### 5
