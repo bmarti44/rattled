@@ -263,6 +263,9 @@ jobs:
     env:
       ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
       ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+      ANTT: ${{ github.workspace }}/antt/target/release/antt
+      RUN_UNDER: env # for the reference's tests, since this machine is a sandbox already
+      JOBS: ${{ inputs.machine && 16 || 4 }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -289,24 +292,31 @@ jobs:
         run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
 
       - name: Check the reference, which the build from source compiles the first compiler with
-        env:
-          ANTT: ${{ github.workspace }}/antt/target/release/antt
         run: tools/ci/measure.py reference rattle/reference/check.sh
 
+      # They take half an hour. In a checkout of their own, nothing that the other steps write gets in their way.
+      - name: On a large machine, start the reference's tests beside the other steps
+        if: ${{ inputs.machine }}
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/reference"
+          cd "$RUNNER_TEMP/reference"
+          status=0
+          { tools/ci/measure.py reference-tests rattle/reference/tests/run.sh || status=$?; echo $status > ../status; } > ../log 2>&1 &
+
       - name: Read the claims that a recheck compares with
-        env:
-          ANTT: ${{ github.workspace }}/antt/target/release/antt
         run: tools/ci/measure.py claims rattle/bootstrap/recheck/read-claims.sh
 
       - name: Compare the files that a recheck reads with those that Bazel builds
         run: tools/ci/measure.py layout rattle/bootstrap/recheck/layout.py
 
-      - name: Run the reference's tests, which takes half an hour
+      - name: Run the reference's tests, or wait for those that run
         env:
-          ANTT: ${{ github.workspace }}/antt/target/release/antt
-          RUN_UNDER: env # this machine is a sandbox already
-          JOBS: ${{ inputs.machine && 16 || 4 }}
-        run: tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
+          MACHINE: ${{ inputs.machine }}
+        run: |
+          [ "$MACHINE" ] || exec tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
+          until [ -s "$RUNNER_TEMP/status" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/log"
+          exit "$(< "$RUNNER_TEMP/status")"
 
   # Has a compiler for macOS prove std with macOS's files, and five programs. It takes no other compiler's logic, so
   # that one is built first. It runs here, with this machine's image, and no proof covers it.
