@@ -107,19 +107,25 @@ refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" "" "sed -
 refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
 refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
 
-# The folder for verdicts is on another disk. A copy to there could be cut, so the last step has to be a rename.
+# The folder for this package's verdicts is on another disk. A copy to there could be cut, so the last step has to be a
+# rename.
 other=$(mktemp -d -p /dev/shm)
 trap 'rm -rf "${other:?}"; chmod -R u+w "$work"; rm -rf "${work:?}"' EXIT
-rm -r build/verdicts
-ln -s "$other" build/verdicts
+rm -r "build/verdicts/$package"
+ln -s "$other" "build/verdicts/$package"
 cat > "$work/bin/mv" << 'END'
 #!/bin/bash
 [ "$(stat -c %d -- "${@: -2:1}")" = "$(stat -c %d -- "$(dirname -- "${@: -1}")")" ] || { echo "it is copied"; exit 1; }
 exec /bin/mv "$@"
 END
 chmod +x "$work/bin/mv"
-passes
-rm "$work/bin/mv" build/verdicts
+# In the same run, another program that wrote a part of the source has a verdict's step of its own, with other words.
+# shellcheck disable=SC2016 # the stand-in for Bazel expands it
+FAULT='events=$(dirname "${2#*=}")/events
+echo "note: this is no verdict: planted" > "$events.said"
+echo "{\"id\":{\"actionCompleted\":{\"primaryOutput\":\"writer.verdict\"}},\"action\":{\"stderr\":{\"uri\":\"file://$events.said\"},\"type\":\"RattleVerdict\"}}" >> "$events"' passes
+if grep planted "$work/output"; then exit 1; fi
+rm "$work/bin/mv" "build/verdicts/$package"
 
 gives //tests/prover/axioms/digits "executable: none"
 grep -qF "Only rely on them from a program with its own verdict." "$work/output"
