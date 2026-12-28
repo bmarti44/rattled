@@ -175,7 +175,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     mod _ {start : Registers} (at : now.tasks id ≡ ready start) (quiet : host.kernel.service_at start ≡ none)
         (running : doing_of p id ≡ shape.running) where
-      abbrev pub begun : State
+      abbrev pub begun : State {abi = abi}
       begun = record (with_task now id (executing start [])) { stable = assigned now.stable id now.mapped }
 
       pub begins : ProcessStep host now id other_step begun

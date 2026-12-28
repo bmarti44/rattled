@@ -206,8 +206,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       some-injective _ _ (sym (own.got_loading got) ∙ ap shape.got_by (sym one ∙ two) ∙ own.got_loading other)
 
   pub not-both : {doing : shape.Doing} {got : Patch} → doing ≡ shape.running → doing ≡ shape.loading got → ⊥
-  not-both {got = got} runs loads =
-      none-ne-some got (sym own.got_running ∙ ap shape.got_by (sym runs ∙ loads) ∙ own.got_loading got)
+  not-both {got = got} one two =
+      none-ne-some got (sym own.got_running ∙ ap shape.got_by (sym one ∙ two) ∙ own.got_loading got)
 
   -- It goes on where it was, whatever the others did.
   kept-loading : {id : ThreadId} {now next : State} {p q : Process}
@@ -596,6 +596,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           → MayBeAlone host still start log rights bytes
           → Goes host first Shared id now p (after_own p id i (patched got (seen_by (shape.memory p) id)) (shape.memory p))
       has-bytes all_there {bytes = seen} alone =
+          let b = patched got (seen_by (shape.memory p) id) in
           goes-finished tasks now.memory stable log user busy from_here is_task others steps (leaves-memory own it id) b
             (retires-empty (stable id) log b plain-load (λ bytes replays.
               (as_read bytes replays,
@@ -606,10 +607,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           there none never = absurd (false≢true never)
           there (some byte) _ = (byte, refl)
 
-          abbrev b : ℕ → ℕ
-          b = patched got (seen_by (shape.memory p) id)
-
-          as_read : (bytes : ℕ → ℕ) → Replays log bytes → (a : ℕ) → reads_at (access_of i here) a ≡ true → b a ≡ bytes a
+          as_read : (bytes : ℕ → ℕ) → Replays log bytes → (a : ℕ) → reads_at (access_of i here) a ≡ true
+              → patched got (seen_by (shape.memory p) id) a ≡ bytes a
           as_read bytes replays a inside =
               let (n, is_byte) = there (got a) (all_there a (ap (λ made. reads_at made a) (sym is) ∙ inside)) in
               ap (λ (it : Option ℕ). elim it [ some n ↦ n | none ↦ seen_by (shape.memory p) id a ]) is_byte

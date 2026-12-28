@@ -40,7 +40,7 @@ its_entry p id clears registers doing = record (p.threads id) {
   kernel_read = cond clears [] (p.threads id).kernel_read;
 }
 
-does-too : {p q : Process} {id : ThreadId} {i : Instr} → Does p id i q → BothDoes p id i q
+does-too : {p : Process} {id : ThreadId} {i : Instr} {q : Process} → Does p id i q → BothDoes p id i q
 does-too (Does.whole running _ acts) = BothDoes.whole running acts
 does-too (Does.one_byte start size address got doing is parts inside is_new) =
     BothDoes.one_byte start size address got doing is parts inside is_new

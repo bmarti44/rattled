@@ -47,6 +47,14 @@ from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
+    {p : Process} (it : Agrees host now p) where
+  pub known-writable : (a : ℕ) → is_known_writable host now a ≡ true → is_known host now a ≡ true
+  known-writable a is = elim (either (host.is_loaded_writable a) (now.mapped a) is) [
+    | inl loaded ↦ or-left _ _ (it.writable_loaded a loaded)
+    | inr mapped ↦ or-right (host.is_loaded a) _ mapped
+  ]
+
 -- ## What the kernel is using
 
 -- Pages that a thread is discarding are leaving.
@@ -91,12 +99,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   low-same : (a : ℕ) → is_known host now a ≡ true → a ≡ wrap a
   low-same a known = omega only (it.low a known)
 
-  pub known-writable : (a : ℕ) → is_known_writable host now a ≡ true → is_known host now a ≡ true
-  known-writable a is = elim (either (host.is_loaded_writable a) (now.mapped a) is) [
-    | inl loaded ↦ or-left _ _ (it.writable_loaded a loaded)
-    | inr mapped ↦ or-right (host.is_loaded a) _ mapped
-  ]
-
   readable-range : (part : Range) → ((a : ℕ) → in_range part a ≡ true → is_known host now a ≡ true) → Readable p.pages part
   readable-range part known i inside =
       let a = part.start + i in
@@ -108,7 +110,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   writable-range part known i inside =
       let a = part.start + i in
       let is = known a (in-part part.start part.size a (omega only tt) (omega only inside)) in
-      subst (λ a. has_right (λ it. it.write) p.pages a ≡ true) (low-same a (known-writable a is)) (it.writable a is)
+      subst (λ a. has_right (λ it. it.write) p.pages a ≡ true) (low-same a (known-writable it a is)) (it.writable a is)
 
   -- ## The instruction
 
@@ -148,7 +150,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     no-tag (some (Access.reads start size)) one fits =
         untagged start (fits.reads start (of-reads start size start (omega only tt) (omega one))).0
     no-tag (some (Access.writes start size)) one fits =
-        untagged start (known-writable start (fits.writes start (of-reads start size start (omega only tt) (omega one))).0)
+        untagged start (known-writable it start (fits.writes start (of-reads start size start (omega only tt) (omega one))).0)
     no-tag (some (Access.updates start size)) one fits =
         untagged start (fits.reads start (of-reads start size start (omega only tt) (omega one))).0
 
@@ -211,11 +213,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         let (known, alone) = fits.reads a inside in none-fills a known alone
     is-apart (some (Access.writes start size)) fits = λ a inside.
         let (known, alone) = fits.writes a inside in
-        (none-fills a (known-writable a known) alone,
+        (none-fills a (known-writable it a known) alone,
           λ (who, differs, among). false≢true (fits.leaves a inside who differs ((it.faces who).reads a among)).0)
     is-apart (some (Access.updates start size)) fits = λ a inside.
         let (known, alone) = fits.writes a inside in
-        (none-fills a (known-writable a known) alone,
+        (none-fills a (known-writable it a known) alone,
           λ (who, differs, among). (fits.leaves a inside who differs ((it.faces who).reads a among)).1)
 
     pub can-run : CanRun p id i

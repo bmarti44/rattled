@@ -115,7 +115,7 @@ mod _ {p : Process} {id : ThreadId} {got : Patch} (loads : doing_of p id ≡ Doi
   never : {A : Type 0} {doing : Doing} → doing_of p id ≡ doing → is_loading doing ≡ false → A
   never is isn't = absurd (false≢true (sym isn't ∙ ap is_loading (sym is ∙ loads)))
 
-  does-leaves : {q : Process} {i : Instr} → access_of i (registers_of p id) ≡ some (Access.reads first size) → Does p id i q
+  does-leaves : {i : Instr} {q : Process} → access_of i (registers_of p id) ≡ some (Access.reads first size) → Does p id i q
       → Leaves id (range first size) got p q
   does-leaves _ (Does.whole is _ _) = never is refl
   does-leaves reads (Does.one_byte start count address other doing access _ inside is_none) = elim doing [
