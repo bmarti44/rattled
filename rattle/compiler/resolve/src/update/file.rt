@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate with levels of the lints is resolved again,
+// Changed by the Rattled project: an edit that may change a lint's level isn't applied,
 // and an impl with a name is used only where the name is written.
 
 //! Resolving one file again, against the rest of its crate as it stands.
@@ -34,7 +34,6 @@ impl Definitions {
         let is_leaf = before.is_leaf() && after.is_leaf();
         if self.is_core()
             || self.changes_claim(new)
-            || self.has_levels(new)
             || self.depends_on_reach
             || !self.places.is_empty()
             || self.depends_on_macros(old)
@@ -44,6 +43,7 @@ impl Definitions {
             || before.has_extern_block()
             || after.has_extern_block()
             || before.crate_wide() != after.crate_wide()
+            || before.about_lints() != after.about_lints()
             || !is_subsequence(
                 &before.outlines(old.text(), is_leaf)?,
                 &after.outlines(new.text(), is_leaf)?,
