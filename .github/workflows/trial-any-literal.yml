@@ -1,0 +1,50 @@
+# TRIAL. The logic's checker with any_literal, and its tests.
+
+name: Trial of an argument that may be any u64
+
+on:
+  push:
+    branches: [trial/any-literal]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  logic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 8
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git checkout -q 57e9224c76
+          tools/ci/get-compiler . trial
+          git checkout -q "$GITHUB_SHA"
+      - name: Check the logic's checker
+        working-directory: rattle
+        run: |
+          bazelisk build --noshow_progress //logic/checker //logic/checker/tests
+          # A literal past the end has to be refused, so these two have to turn the library red.
+          at=logic/checker/tests/src/Literals.antt
+          for planted in 'planted : returning word (literal (Mir.Ty.int Mir.u64) 0x10000000000000000) ≡ none' \
+              'planted : returning word (any_literal 0x10000000000000000 refl) ≡ none'; do
+            git checkout -q -- "$at"
+            printf '\n%s\nplanted = refl\n' "$planted" >> "$at"
+            if bazelisk build --noshow_progress //logic/checker/tests 2> refused; then
+              echo "not refused: $planted"
+              exit 1
+            fi
+            echo "refused: $planted"
+            grep -A6 'planted\|error' refused | head -30
+          done
+          git checkout -q -- "$at"
