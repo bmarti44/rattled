@@ -7,7 +7,7 @@
 -- The run takes a step wherever `Next` has one, and is lost where it has none. Each call gets a reply with nothing written,
 -- mostly an error. Where the process has ended, or waits for ever, the run stands still.
 
-from LinuxCalls.Table use Form, Row, plain_rows, rows
+from LinuxCalls.Table use Form, ListRow, Row, plain_rows, rows
 from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Proofs.Listed use by-list-or-row, which-list
 from LinuxProcess.Process use
@@ -169,9 +169,9 @@ pub asks-well : (number : ℕ) (p : Process) {row : Row} {it : Reading}
     → call_of number p.registers p.bytes ≡ some (row, it)
     → OfRow row
 asks-well number p {row} {it} found = elim (by-list-or-row number p.registers p.bytes found) [
-  | inl (_, has, _) ↦ elim (which-list number has) [
-    | inl (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : Row × Bool). own.0) is) tt
-    | inr (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : Row × Bool). own.0) is) tt
+  | inl (_, _, has, _) ↦ elim (which-list number has) [
+    | inl (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
+    | inr (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
   ]
   | inr in_rows ↦ found-in OfRow rows number p (row, it) rows-reply in_rows
 ]

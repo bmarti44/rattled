@@ -27,14 +27,15 @@ from RattleCallTable.Linux.External.Signature use Extent, Result
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleIntegers.Integer use neg_ℤ, negsuc, pos, ℤ
 from RattleLinux.Translation use Kind, may_be_null, may_lend
+from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, with_flags
 from RattleMacos.Calls use Row
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], all, map, ◌++◌, ◌∷◌
 from RattleLanguage.Bytes use Range, end_of, range
-from RattleLanguage.Syntax use i32, i64
-from RattleLanguage.Value use from_bits
+from RattleLanguage.Syntax use i32, i64, u32, u64
+from RattleLanguage.Value use Value, from_bits, int
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -154,6 +155,13 @@ may_be_listed fills list it =
     (ltb 0 it.size || leb it.start 1)
     && (not fills || leb (end_of list) it.start || leb (end_of it) list.start)
 
+-- The operands after the count, as MIR has them: the forms with a place in the file take it from the next registers. Which
+-- values may stand there is MIR's own rule, `options_in`.
+abbrev pub options_of : Position → Registers → List Value
+options_of at_cursor _ = []
+options_of at_offset s = [ int u64 (pos (reg s 3)) ]
+options_of with_flags s = [ int u64 (pos (reg s 3)), int u64 (pos (reg s 4)), int u32 (pos (reg s 5 % 2 ^ 32)) ]
+
 -- What `readv` (which fills its buffers) or `writev` reads of the thread, if it calls one now: a descriptor, where the list is,
 -- and how many buffers it has. MIR sees the descriptor, the count and each buffer's size. The system reads the whole list
 -- before it uses a buffer. An empty list is at no address that counts.
@@ -161,17 +169,21 @@ may_be_listed fills list it =
 -- A call that breaks a rule isn't described, and neither is one with more than 1,024 buffers, which gives an error. Both
 -- systems take only the low half of X2 for the count (`nr_segs` of `import_iovec` in Linux's `lib/iov_iter.c` has 32 bits), so
 -- 2^32 + 1 is one buffer there. Here the count is all of X2, so that such a call isn't described either.
-abbrev pub list_reading : (fills : Bool) → Registers → Bytes → Option Reading
-list_reading fills s bytes =
+abbrev pub list_reading : (fills : Bool) → Position → Registers → Bytes → Option Reading
+list_reading fills position s bytes =
     let count = reg s 2 in
     let list = range (reg s 1) (16 * count) in
     let buffers = listed count (reg s 1) bytes in
-    cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (record {
-      arguments = reg s 0 % 2 ^ 32 ∷ count ∷ map (λ (it : Range). it.size) buffers;
-      sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers);
-      reads = cond (eqb count 0) [] [ list ] ++ cond fills [] buffers;
-      fills = cond fills buffers [];
-    })) none
+    elim (options_in fills position (options_of position s)) [
+      | some options ↦
+          cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (record {
+            arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
+            sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start bytes) buffers);
+            reads = cond (eqb count 0) [] [ list ] ++ cond fills [] buffers;
+            fills = cond fills buffers [];
+          })) none
+      | none ↦ none
+    ]
 
 -- Where the arguments after a `...` are.
 abbrev pub on_stack : Row → Registers → List Range

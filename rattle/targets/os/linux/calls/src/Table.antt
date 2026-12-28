@@ -17,6 +17,7 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Prim.Native.String use String
+from RattleLinux.Vectored use Position, at_cursor
 from native.List use drop, replicate, take
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -80,12 +81,15 @@ rows = map (λ (it : String × ℕ). record { name = it.0; number = it.1; form =
   record { name = "newfstatat"; number = 79; form = Form.gives_status }
 ]
 
--- The calls whose buffers are in a list, and whether they fill them. `logic/linux/calls/src/Vectored.antt` says what they mean.
--- They are apart from `rows`, since such a call has no list of kinds.
-abbrev pub list_rows : List (Row × Bool)
+-- The calls whose buffers are in a list, apart from `rows` since they have no list of kinds: whether each fills its buffers,
+-- and what it says of the place in the file. `logic/linux/calls/src/Vectored.antt` has what they mean.
+abbrev pub ListRow : Type 0
+ListRow = Row × Bool × Position
+
+abbrev pub list_rows : List ListRow
 list_rows = [
-  (record { name = "readv"; number = 65; form = Form.plain }, true),
-  (record { name = "writev"; number = 66; form = Form.plain }, false)
+  (record { name = "readv"; number = 65; form = Form.plain }, true, at_cursor),
+  (record { name = "writev"; number = 66; form = Form.plain }, false, at_cursor)
 ]
 
 -- A file's flags for x86-64, from ARM64's. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY` and
