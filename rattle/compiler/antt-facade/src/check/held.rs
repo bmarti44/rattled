@@ -12,7 +12,6 @@
 
 use std::cell::RefCell;
 use std::io::PipeWriter;
-use std::io::Read;
 use std::io::Write;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -20,8 +19,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread::Builder;
+use std::time::Duration;
 
 use antt_elab::plugin::Plugin;
 use antt_elab::session::Job;
@@ -29,6 +30,7 @@ use antt_elab::session::Served;
 use antt_elab::session::ToLoad;
 use antt_elab::session::check_after_loading;
 use antt_process_sys::desk::Desk;
+use antt_process_sys::desk::read_all;
 use antt_process_sys::desk::wait_for;
 use antt_process_sys::exit_now;
 use antt_terms::STACK_BYTES;
@@ -72,6 +74,7 @@ static HELD: Mutex<Option<Held>> = Mutex::new(None);
 struct Held {
     desk: Option<Arc<OurDesk>>,
     interfaces: Vec<Arc<Interface>>,
+    asleep: usize,
 }
 
 /// Whether this process is a copy, which ends without tidying up.
@@ -81,9 +84,18 @@ pub(crate) fn ends_soon() -> bool {
     ENDS_SOON.load(Ordering::Relaxed)
 }
 
+static ANSWERED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many checks were answered from what this process holds.
+pub fn answered_from_held() -> usize {
+    ANSWERED.load(Ordering::Relaxed)
+}
+
 /// From now on this process holds what its checks load. Whether it can.
-pub fn hold() -> bool {
-    lock(&HELD).get_or_insert_default();
+///
+/// `asleep`: how many threads the caller has beside the one that asks for checks. Each does nothing but wait for that one to end.
+pub fn hold(asleep: usize) -> bool {
+    lock(&HELD).get_or_insert_default().asleep = asleep;
     cfg!(target_os = "linux")
 }
 
@@ -132,7 +144,7 @@ impl Held {
     fn desk(&mut self) -> Option<Arc<OurDesk>> {
         if self.desk.is_none() {
             prepare_process();
-            let desk = Arc::new(Desk::new());
+            let desk = Arc::new(Desk::new(self.asleep));
             let theirs = Closes(desk.clone());
             let run = move || answer_all(&theirs.0, StackBudget::at_thread_entry(STACK_BYTES));
             Builder::new().stack_size(STACK_BYTES).spawn(run).ok()?;
@@ -263,7 +275,8 @@ fn answer_next(desk: &OurDesk, question: Question, stack: StackBudget) -> Option
     let mut earlier = Vec::new();
     loop {
         let said = match copied(desk) {
-            Err(_) => {
+            Err(why) => {
+                no_copy(&why);
                 desk.answer(Err(question));
                 return None;
             }
@@ -275,6 +288,7 @@ fn answer_next(desk: &OurDesk, question: Question, stack: StackBudget) -> Option
         };
         match said {
             Some(Said::Found(found)) => {
+                ANSWERED.fetch_add(1, Ordering::Relaxed);
                 desk.answer(Ok(Report(found)));
                 return None;
             }
@@ -285,13 +299,21 @@ fn answer_next(desk: &OurDesk, question: Question, stack: StackBudget) -> Option
                     Some(Said::OnItsOwn(why)) => why,
                     _ => "its copy of the process that holds the library broke off".to_string(),
                 };
-                // Nobody is left to tell if this fails.
-                _ = writeln!(std::io::stderr(), "note: this check begins again from nothing: {why}");
+                tell(&format!("this check begins again from nothing: {why}"));
                 answer_from_nothing(desk, question);
                 return None;
             }
         }
     }
+}
+
+fn no_copy(why: &std::io::Error) {
+    tell(&format!("this check can't use what the process holds, since that can't copy itself: {why}"));
+}
+
+fn tell(what: &str) {
+    // Nobody is left to tell if this fails.
+    _ = writeln!(std::io::stderr(), "note: {what}");
 }
 
 /// In a copy.
@@ -326,7 +348,13 @@ fn answer_from_nothing(desk: &OurDesk, question: Question) -> Option<ToLoad> {
             desk.answer(Ok(Report(found)));
             return came;
         }
-        Ok(Copied::There(_)) | Err(_) => {
+        Ok(Copied::There(_)) => {
+            tell("a copy of this process broke off, so this check runs in the process itself");
+            desk.answer(Err(question));
+            return None;
+        }
+        Err(why) => {
+            no_copy(&why);
             desk.answer(Err(question));
             return None;
         }
@@ -347,6 +375,9 @@ fn answer_from_nothing(desk: &OurDesk, question: Question) -> Option<ToLoad> {
     Said::FromNothing(report.0, came).send(to)
 }
 
+/// How long a copy may use no processor time.
+const STUCK_AFTER: Duration = Duration::from_secs(30);
+
 enum Copied {
     /// This is the copy, which is to send what it finds.
     Here(PipeWriter),
@@ -363,10 +394,11 @@ fn copied(desk: &OurDesk) -> std::io::Result<Copied> {
         return Ok(Copied::Here(to));
     };
     drop(to);
-    let mut bytes = Vec::new();
-    let was_read = from.read_to_end(&mut bytes).is_ok();
+    let bytes = read_all(&mut from, copy, STUCK_AFTER);
+    crate::trial_mark("the copy's answer is here");
     let ended_well = wait_for(copy);
-    Ok(Copied::There((was_read && ended_well).then(|| Said::read(&bytes)).flatten()))
+    crate::trial_mark("the copy has ended");
+    Ok(Copied::There(bytes.ok().filter(|_| ended_well).and_then(|it| Said::read(&it))))
 }
 
 /// What a copy sends: a hash of the rest, and then that.

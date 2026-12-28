@@ -152,6 +152,9 @@ def edits(name, source, words, threads):
             source.write_text(it)
             taken, result, said = session.ask()
             ours.append(taken)
+            if "copy: begins" not in said:
+                print(f"      NO COPY WAS MADE: {errors_of(said, session.folder)[:600]}")
+                SAME[0] = False
             if nth == len(all_) - 1:
                 print(f"      ms: {phases(said)}")
             seconds, theirs_ = fresh(words, threads)

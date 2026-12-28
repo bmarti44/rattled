@@ -332,11 +332,14 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     if !arguments.is_incremental {
         return check_once(arguments, (&prover, &known), &below, pool);
     }
-    if !antt::hold() {
-        return Err(String::from("error: a theorem step can't take `--incremental` on this system"));
-    }
+    // `main` sleeps until this thread ends. Where a process can't copy itself, each check loads all anew.
+    let _can_copy = antt::hold(1);
+    let threads = pool.threads();
+    pool.dismiss_workers();
     loop {
-        let outcome = check_once(arguments, (&prover, &known), &below, pool);
+        // A check ends its pool's workers.
+        let pool = Pool::new(threads);
+        let outcome = check_once(arguments, (&prover, &known), &below, &pool);
         if !answer_and_wait(&outcome)
             .map_err(|error| format!("error: can't use a standard stream: {error}"))?
         {

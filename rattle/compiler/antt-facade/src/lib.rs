@@ -43,6 +43,7 @@ mod term;
 mod threads;
 
 pub use check::check;
+pub use check::held::answered_from_held;
 pub use check::held::hold;
 pub use import_line::names_in_import;
 pub use import_line::whole_paths;

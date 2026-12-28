@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Two threads, of which one asks and the other answers. While the first one waits, the second may copy the process
-//! ([`Desk::copy`]), if the process has no third thread.
+//! ([`Desk::copy`]), if the process has no other thread but those that its host has named.
 //!
 //! A copy has only the thread that made it. A lock that another thread held stays held there forever, also one of the allocator
 //! or of std. So the thread that asks does its last allocation and gives back its last lock before it says that there is a question.
@@ -23,14 +23,16 @@ pub struct Desk<Q, A> {
     is_asked: AtomicBool,
     is_answered: AtomicBool,
     is_closed: AtomicBool,
+    asleep: usize,
 }
 
 /// How long a copy waits for threads that are about to end.
 const A_WHILE: Duration = Duration::from_secs(2);
 
 impl<Q, A> Desk<Q, A> {
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Desk<Q, A> {
+    /// `asleep`: how many other threads the process always has. The caller promises of each that it only waits for one of the two
+    /// to end, or that it shares no lock with what a copy does, the allocator's among them.
+    pub fn new(asleep: usize) -> Desk<Q, A> {
         Desk {
             question: Mutex::new(None),
             answer: Mutex::new(None),
@@ -39,6 +41,7 @@ impl<Q, A> Desk<Q, A> {
             is_asked: AtomicBool::new(false),
             is_answered: AtomicBool::new(false),
             is_closed: AtomicBool::new(false),
+            asleep,
         }
     }
 
@@ -103,7 +106,7 @@ impl<Q, A> Desk<Q, A> {
     ///
     /// # Errors
     ///
-    /// If this isn't the thread that answers, if nobody waits, if there is a third thread, or if the system makes no copy.
+    /// If this isn't the thread that answers, if nobody waits, if there is a thread that nobody has named, or if the system makes no copy.
     #[cfg(target_os = "linux")]
     pub fn copy(&self) -> std::io::Result<Option<u32>> {
         let is_mine = self.answerer.get().map(Thread::id) == Some(std::thread::current().id());
@@ -113,13 +116,19 @@ impl<Q, A> Desk<Q, A> {
             ));
         }
         let began = Instant::now();
-        while threads()? != 2 {
+        loop {
+            let (now, expected) = (threads()?, self.asleep + 2);
+            if now == expected {
+                break;
+            }
             if began.elapsed() > A_WHILE {
-                return Err(std::io::Error::other("the process has another thread"));
+                let why = format!("the process has {now} threads, and not {expected}");
+                return Err(std::io::Error::other(why));
             }
             std::thread::sleep(Duration::from_micros(200));
         }
-        // SAFETY: the process has two threads, and this one is inside no lock. The other one waits in `ask`, since the flag is set
+        // SAFETY: the process has these two threads and those that `new` was told of, which share no lock with the copy. This one is
+        // inside no lock. The other one waits in `ask`, since the flag is set
         // and only this thread takes it back. There it holds no lock and allocates nothing, and nobody can start a thread meanwhile.
         match unsafe { libc::fork() } {
             -1 => Err(std::io::Error::last_os_error()),
@@ -144,6 +153,71 @@ fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// All that the copy `pid` sends, until it closes its end. A copy that uses no processor time for as long as `at_most` is stuck, and
+/// is ended.
+///
+/// # Errors
+///
+/// If the copy was stuck, or nothing more can be read.
+#[cfg(target_os = "linux")]
+pub fn read_all(
+    from: &mut std::io::PipeReader,
+    pid: u32,
+    at_most: Duration,
+) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+
+    let (mut all, mut some) = (Vec::new(), vec![0; 1 << 16]);
+    let (mut used, mut since) = (None, Instant::now());
+    loop {
+        let mut wanted = libc::pollfd {
+            fd: from.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one entry, which lives as long as the call.
+        let ready = unsafe { libc::poll(&raw mut wanted, 1, 1000) };
+        if ready > 0 {
+            match from.read(&mut some) {
+                Ok(0) => return Ok(all),
+                Ok(count) => all.extend_from_slice(&some[..count]),
+                Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(why) => return Err(why),
+            }
+            since = Instant::now();
+            continue;
+        }
+        let now = processor_time(pid);
+        if now.is_none() || now != used {
+            (used, since) = (now, Instant::now());
+        } else if since.elapsed() >= at_most {
+            // SAFETY: the copy is a child that nobody has waited for yet, so the number is still its own.
+            unsafe { libc::kill(pid.cast_signed(), libc::SIGKILL) };
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+    }
+}
+
+/// There is no copy to read from ([`Desk::copy`]).
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(target_os = "linux"))]
+pub fn read_all(_: &mut std::io::PipeReader, _: u32, _: Duration) -> std::io::Result<Vec<u8>> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Of all its threads together, in the system's ticks.
+#[cfg(target_os = "linux")]
+fn processor_time(pid: u32) -> Option<(u64, u64)> {
+    let line = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // (the name stands in parentheses, and may have blanks and parentheses itself)
+    let mut words = line.rsplit_once(')')?.1.split_whitespace().skip(11);
+    Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+}
+
 /// Waits until the copy `pid` has ended. Whether it ended by itself, with the status 0.
 pub fn wait_for(pid: u32) -> bool {
     let mut status = 0;
@@ -164,7 +238,7 @@ mod tests {
 
     #[test]
     fn each_question_gets_its_answer() {
-        let desk = Arc::new(Desk::<u32, u32>::new());
+        let desk = Arc::new(Desk::<u32, u32>::new(0));
         let theirs = Arc::clone(&desk);
         let answers = std::thread::spawn(move || {
             for _ in 0..1000 {
@@ -182,7 +256,7 @@ mod tests {
 
     #[test]
     fn no_copy_while_nobody_waits_or_with_a_third_thread() {
-        let desk = Arc::new(Desk::<(), bool>::new());
+        let desk = Arc::new(Desk::<(), bool>::new(0));
         let theirs = Arc::clone(&desk);
         let answers = std::thread::spawn(move || {
             theirs.next();
