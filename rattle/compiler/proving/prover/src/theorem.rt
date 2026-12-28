@@ -217,8 +217,12 @@ impl Prover {
             records, pool,
         );
 
-        // The step is about to end, so freeing these would only waste time.
-        std::mem::forget((solved, moved, hidden));
+        // If the step is about to end, freeing these would only waste time.
+        if records.are_kept() {
+            drop((solved, moved, hidden));
+        } else {
+            std::mem::forget((solved, moved, hidden));
+        }
         proved
     }
 
@@ -479,9 +483,15 @@ impl Prover {
         );
 
         // As in `check_theorem`. Each goes before what it borrows from.
-        std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
-        std::mem::forget((plan, hiding, debts, answers, words, owed, laws));
-        std::mem::forget((headers, known, inferred));
+        if records.are_kept() {
+            drop((wanted, trimmed, in_scope, selected, opaque, of_closures));
+            drop((plan, hiding, debts, answers, words, owed, laws));
+            drop((headers, known, inferred));
+        } else {
+            std::mem::forget((wanted, trimmed, in_scope, selected, opaque, of_closures));
+            std::mem::forget((plan, hiding, debts, answers, words, owed, laws));
+            std::mem::forget((headers, known, inferred));
+        }
         let (checked, machine_code) = outcome?;
         dangling?;
         match layers {
