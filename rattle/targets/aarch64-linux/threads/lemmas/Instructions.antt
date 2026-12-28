@@ -31,7 +31,7 @@ from Rattle.linux_threads.specs.Beside use IsKept, Reached, Turn
 from Rattle.linux_threads.specs.Lemmas.Acting use
     action-named, all-sound, alone-may, begins, begun, can-act, goes-computes, goes-loads, goes-stores, goes-updates,
     was-quiet, was-there
-from Rattle.linux_threads.specs.Lemmas.Buffers use assigned-other, assigned-own
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own
 from Rattle.linux_threads.specs.Lemmas.Fitting use
     Fits, can-run, fits-from, reads-allowed, same-seen, writes-allowed
 from Rattle.linux_threads.specs.Lemmas.Pieces use at-loading, gets-byte, goes-bytes, has-read-none, is_loading

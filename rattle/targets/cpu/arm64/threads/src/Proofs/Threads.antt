@@ -1,0 +1,27 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a system says of its process, for the proofs that hold on every system. Nothing here has to be trusted.
+
+from Arm64Threads.Process use System
+from RattleBehavior.Behavior use Snapshot
+from RattleFunction.Processor use Processor
+from RattleMemory.Memory use ThreadId
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+
+pub record Threads : Type 2 where
+  pub system : System
+  pub Thread : Type 0
+  pub threads : system.Process → ThreadId → Thread
+  pub Doing : Type 0
+  pub doing : Thread → Doing
+  pub running : Doing
+  pub absent : Doing
+  pub sleeps_at : Doing → (address : ℕ) → Bool
+  pub wake : Thread → Thread
+  pub snapshot : system.Process → Snapshot
+  -- The machine beside it has one of these processors.
+  pub Abi : Type 1
+  pub processor : Abi → Processor
+  pub registers : (abi : Abi) → Thread → (processor abi).Registers

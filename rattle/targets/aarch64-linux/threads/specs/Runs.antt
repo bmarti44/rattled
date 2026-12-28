@@ -2,45 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Parts are from roscopeco's port to ARM64: the form of `RunsSo`.
 
--- From the relation to a program: what follows for a process with threads if it goes beside the machine from its start. It is
--- `aarch64-linux/join/specs/Runs.antt` for threads, and names nothing of `Relation`.
+-- From the relation to a program. It is `cpu/arm64/threads/src/Proofs/Runs.antt` for Linux's process.
 
-from LinuxThreads.Process use Process, snapshot
-from LinuxThreads.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
-from Rattle.arm64_theory.specs.Chip use arm64_program
-from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.linux_threads.specs.Beside use Matches, Simulates
-from RattleBehavior.Behavior use HangingCalls
-from RattleInstances.Behavior use Allows, Source
-from RattleThreads.Machine use Host, Process as Middle
-from RattleThreads.Runs use FairRun, FollowsSource, IsShown, LooksLike
-from Prim.Native.Nat use ℕ
-from std.Path use ◌≡◌
-
-mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (first : Middle (processor_of arm64_program abi))
-    (Shared : Middle (processor_of arm64_program abi) → Process → Type 0) (start : Process) where
-  -- **A fair run of the process has a fair run of the machine beside it, which shows the same at each time.**
-  abbrev pub HasFairRun : Type 0
-  HasFairRun =
-      Simulates host first Shared
-      → Matches host first Shared first start
-      → (may_hang : HangingCalls) (run : Run start)
-      → IsFair may_hang run
-      → IsNeverKilled run
-      → (beside : FairRun host may_hang) × (beside.state 0 ≡ first)
-        × ((time : ℕ) → LooksLike (beside.state time) (snapshot (run.state time)))
-
-  -- Whatever the process does, the source explains, and it allows each fair run that nobody kills.
-  pub record RunsSo (source : Source) (may_hang : HangingCalls) : Type 0 where
-    pub is_defined : Defined start
-    pub is_explained : (now : Process) → Reachable start now → IsShown source (snapshot now)
-    pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
-        → Allows source may_hang (λ time. snapshot (run.state time))
-
-  abbrev pub FollowersRun : Type 0
-  FollowersRun =
-      (source : Source) (may_hang : HangingCalls)
-      → FollowsSource host source first
-      → Simulates host first Shared
-      → Matches host first Shared first start
-      → RunsSo source may_hang
+pub from Arm64Threads.Proofs.Runs linux use FollowersRun, HasFairRun, RunsSo
+from Rattle.linux_threads.specs.Threads use linux

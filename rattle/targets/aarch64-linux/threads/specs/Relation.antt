@@ -8,6 +8,7 @@
 -- view here. **Buffers are the same on both sides, store by store.** So whatever Linux or the runtime's words write for a call,
 -- the machine's `copies` and `uses_stack` write as the same stores at the same time, and a call's last word changes no memory.
 
+pub from Arm64Threads.Proofs.Buffers use AreBytes
 from LinuxThreads.Process use
     Doing, Fate, Process, doing_of, is_among, ledger_of, lent_to_fill, lent_to_read, sleeps_at, stores_waiting, view
 from LinuxThreads.Runs use MayStay
@@ -25,13 +26,12 @@ from RattleLanguage.Bytes use in_range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleTarget.Target use user_end
-from RattleThreads.Buffers use Store
 from RattleThreads.Kernel use discards, whole_pages
 from RattleThreads.Machine use Host, Process as Middle, Task, in_kernel, sleeps_at as machine_sleeps_at, working
 from RattleThreads.Runs use is_being_filled, is_pinned, may_stay
 from std.Bool use Bool, false, true, ◌||◌
-from std.List use List, [], ◌∷◌
-from std.Option use none, some
+from std.List use []
+from std.Option use none
 from std.Path use ◌≡◌
 
 -- Pages that it is discarding. For the machine they are out of use from the call's start, and the process empties them until
@@ -57,11 +57,6 @@ pub record Faces {processor : Processor} (task : Task processor) (p : Process) (
   -- Where loads are ordered, the barrier before the `svc` had all that done. So a wake, after which the machine pins nothing for
   -- it, frees nothing.
   pub rests : (address : ℕ) → sleeps_at (doing_of p id) address ≡ true → (p.threads id).kernel_read ≡ []
-
--- Each value that waits is a byte, also one that a later store of the same thread hides. Others see it once it lands.
-abbrev pub AreBytes : List Store → Type 0
-AreBytes [] = Unit
-AreBytes (it ∷ rest) = ((address n : ℕ) → it.patch address ≡ some n → n < 256) × AreBytes rest
 
 mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (now : Middle (processor_of arm64_program abi)) where
   -- The process asked for no more than the machine has counted, and was refused no less.

@@ -1,0 +1,74 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Linux's steps keep to what the shared proofs ask of them.**
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Laws use AreLawful
+from LinuxThreads.Process use Doing, Process, Step, all_below, doing_of, is_active, is_stuck, shown_as, snapshot
+from LinuxThreads.Proofs.Decided use can_go, next-can
+from LinuxThreads.Proofs.Kept use next-killed
+from LinuxThreads.Runs use MayStay
+from Prim.Native.Nat use ℕ
+from Rattle.linux_threads.specs.Threads use linux
+from RattleBehavior.Behavior use Status
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+is_there : Doing → Bool
+is_there = elim [ Doing.absent ↦ false | _ ↦ true ]
+
+-- Whoever takes a step is there.
+takes-none : {p : Process} {id : ThreadId} {q : Process} → Step p (Mover.by_thread id) q → doing_of p id ≡ Doing.absent → ⊥
+unfolding is_there
+takes-none (Step.moves _ _ next) gone = false≢true (sym (ap can_go gone) ∙ next-can next)
+takes-none (Step.is_lost _ _ active _ _) gone = false≢true (sym (ap is_active gone) ∙ active)
+takes-none (Step.races _ _ _ serves _ _ _) gone = false≢true (sym (ap is_there gone) ∙ ap is_there serves)
+takes-none (Step.replies _ _ _ _ _ _ calls _ _ _) gone = false≢true (sym (ap is_there gone) ∙ ap is_there calls)
+
+-- A step is only taken while the process goes on.
+was-going : {p : Process} {mover : Mover} {q : Process} → Step p mover q → p.fate ≡ Fate.goes_on
+was-going (Step.moves _ going _) = going
+was-going (Step.is_lost _ going _ _ _) = going
+was-going (Step.races _ _ going _ _ _ _) = going
+was-going (Step.lands _ going _) = going
+was-going (Step.passes _ going _) = going
+was-going (Step.replies _ _ _ _ _ going _ _ _ _) = going
+was-going (Step.breaks_pipe _ _ _ going _ _) = going
+was-going (Step.is_killed _ going) = going
+
+kills : {p : Process} {mover : Mover} {q : Process} → Step p mover q
+    → (q.killed ≡ p.killed)
+      ⊎ ((signal : ℕ) × (q.fate ≡ Fate.signalled signal) × (snapshot q ≡ record (snapshot p) { status = Status.running }))
+kills (Step.moves _ _ next) = inl (next-killed next)
+kills (Step.is_lost _ _ _ _ _) = inl refl
+kills (Step.races _ _ _ _ _ _ _) = inl refl
+kills (Step.lands _ _ _) = inl refl
+kills (Step.passes _ _ _) = inl refl
+kills (Step.replies _ _ _ _ _ _ _ _ _ _) = inl refl
+kills (Step.breaks_pipe _ _ _ _ _ _) = inl refl
+kills (Step.is_killed signal _) = inr (signal, refl, refl)
+
+still-shows : (p : Process) → p.fate ≡ Fate.goes_on
+    → (shown_as p ≡ Status.deadlocked) ⊎ (shown_as p ≡ Status.running)
+still-shows p going = rw going (by_status (all_below p.count λ id. is_stuck (doing_of p id)))
+  where
+    by_status : (stuck : Bool)
+        → (cond stuck Status.deadlocked Status.running ≡ Status.deadlocked)
+          ⊎ (cond stuck Status.deadlocked Status.running ≡ Status.running)
+    by_status true = inl refl
+    by_status false = inr refl
+
+pub lawful : AreLawful linux
+lawful = record {
+  was_going = was-going;
+  kills = kills;
+  still_shows = still-shows;
+  absent_is_still = takes-none;
+  absent_may_stay = λ may_hang _ _ absent. subst⁻¹ (MayStay may_hang) absent tt;
+  running_is_awake = λ _. refl;
+  absent_is_awake = λ _. refl;
+  woken_is_awake = λ _ _. refl;
+}

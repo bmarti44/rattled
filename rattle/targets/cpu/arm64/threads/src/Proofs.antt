@@ -1,6 +1,15 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What follows from the definitions. Nothing here has to be trusted.
+-- What follows from the definitions, and what a proof for one system needs of its threads that isn't the system's own. Nothing here
+-- has to be trusted.
 
 pub mod Stores
+pub mod Buffers
+pub mod Threads
+pub mod Names
+pub mod Laws
+pub mod Beside
+pub mod Runs
+pub mod Absent
+pub mod WholeRuns

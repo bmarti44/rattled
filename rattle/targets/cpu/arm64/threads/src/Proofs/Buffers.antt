@@ -5,7 +5,6 @@
 
 from Arm64Threads.Order use waits_at
 from Prim.Native.Nat use ℕ, ◌<◌
-from Rattle.linux_threads.specs.Relation use AreBytes
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Patch, Store, assigned, no_patch, patched, through
@@ -42,6 +41,11 @@ patched-bytes patch old a are is = by_value (patch a) refl
     by_value (some n) there = are a n there
 
 -- ## A list of stores
+
+-- Each value that waits is a byte, also one that a later store of the same thread hides. Others see it once it lands.
+abbrev pub AreBytes : List Store → Type 0
+AreBytes [] = Unit
+AreBytes (it ∷ rest) = ((address n : ℕ) → it.patch address ≡ some n → n < 256) × AreBytes rest
 
 -- What is seen at an address depends only on what memory has there.
 pub through-at : (stores : List Store) (one other : ℕ → ℕ) (a : ℕ) → one a ≡ other a → through stores one a ≡ through stores other a

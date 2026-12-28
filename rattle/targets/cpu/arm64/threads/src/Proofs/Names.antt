@@ -1,0 +1,54 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Short names for what a system says of its process.
+
+from Arm64Threads.Proofs.Threads use Threads
+mod Names (its : Threads) where
+
+from Arm64Threads.Process use Fate, Mover
+from RattleBehavior.Behavior use HangingCalls, Snapshot
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from std.List use List
+
+abbrev pub Process : Type 0
+Process = its.system.Process
+
+abbrev pub Step : Process → Mover → Process → Type 0
+Step = its.system.Step
+
+abbrev pub fate_of : Process → Fate
+fate_of = its.system.fate_of
+
+abbrev pub is_killed : Process → Bool
+is_killed = its.system.is_killed
+
+abbrev pub stores_waiting : Process → ThreadId → List Store
+stores_waiting = its.system.stores_waiting
+
+abbrev pub MayStay : HangingCalls → Process → ThreadId → Type 0
+MayStay = its.system.MayStay
+
+abbrev pub Thread : Type 0
+Thread = its.Thread
+
+abbrev pub thread_at : Process → ThreadId → Thread
+thread_at = its.threads
+
+abbrev pub Doing : Type 0
+Doing = its.Doing
+
+abbrev pub doing_of : Process → ThreadId → Doing
+doing_of p id = its.doing (thread_at p id)
+
+abbrev pub registers_of : {abi : its.Abi} → Process → ThreadId → (its.processor abi).Registers
+registers_of {abi} p id = its.registers abi (thread_at p id)
+
+abbrev pub sleeps_at : Doing → (address : ℕ) → Bool
+sleeps_at = its.sleeps_at
+
+abbrev pub snapshot : Process → Snapshot
+snapshot = its.snapshot
