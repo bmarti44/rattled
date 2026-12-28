@@ -12,8 +12,7 @@ from Arm64Threads.Process use is_among
 from Arm64Threads.Proofs.Alongside use waits-either
 from Arm64Threads.Proofs.Stores use inside, is-inside
 from MacosProcess.Process use Callee, can_write, page_bytes
-from MacosThreads.Process use
-    IsFilled, IsRead, Process, frame_of, lent_to_fill, registers_of, stores_waiting
+from MacosThreads.Process use IsFilled, IsRead, Process, frame_of, lent_to_fill, registers_of, stores_waiting, AreApart
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
@@ -24,14 +23,15 @@ from Rattle.macos_threads.specs.Lemmas.Viewing use
     below-in-room, errno-in-room, is_saved, known-writable, low-use, room-unknown, saved-below, view-agrees
 from Rattle.macos_threads.specs.Relation use Agrees, State, is_below, registers_in, room_of, room_size
 from RattleFunction.Processor use plain
-from RattleLanguage.Bytes use in_range
+from RattleLanguage.Bytes use in_range, Range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use kernel_reads, kernel_writes
 from RattleThreads.Machine use Host
-from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
+from RattleThreads.Runs use IsSound, is_being_filled, is_pinned, is_answered, service_of
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use [], ◌∷◌
+from std.Bool use Bool, false, false≢true, true, ◌||◌, ◌&&◌, not
+from std.List use [], ◌∷◌, List
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -52,7 +52,7 @@ isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
 isn't-so true never = absurd (never refl)
 isn't-so false _ = refl
 
-has-byte : (it : Option ℕ) → is_some it ≡ true → (x : ℕ) × (it ≡ some x)
+pub has-byte : (it : Option ℕ) → is_some it ≡ true → (x : ℕ) × (it ≡ some x)
 has-byte none never = absurd (false≢true never)
 has-byte (some x) _ = (x, refl)
 
@@ -114,6 +114,36 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     | inl fills ↦ is-another id other a idle among (sym (((sound other).fills a fills).no_race id pins))
     | inr theirs ↦ room-unknown it other a theirs ((sound id).pins a pins).is_mapped
   ]
+
+  -- **What a call or a function is lent for the program,** no other call uses, and nobody's store to it waits.
+  pub lent-apart : (id : ThreadId) {reads fills : List Range} → lent_to_fill p id ≡ []
+      → ((a : ℕ) → is_among reads a ≡ true → is_pinned (now.tasks id) a ≡ true)
+      → ((a : ℕ) → is_among fills a ≡ true → is_being_filled (now.tasks id) a ≡ true)
+      → AreApart p id reads fills
+  lent-apart id {reads} {fills} idle pins filled = record {
+    reads_apart = λ a is. pinned-unfilled id a idle (pins a is);
+    fills_apart = λ a is.
+        (pinned-unfilled id a idle (filled-pinned a is),
+         λ read. read.1 (((sound id).fills a (filled a is)).no_race read.0 ((it.faces read.0).reads a read.2)));
+    none_waits = λ other a differs is. isn't-so _ λ waits.
+        let pinned = elim (one-of (is_among reads a) (is_among fills a) is) [
+              | inl reads_it ↦ pins a reads_it
+              | inr fills_it ↦ filled-pinned a fills_it
+            ] in
+        elim (waits-either (it.stores other) a waits) [
+          | inl there ↦ differs (sym (((sound other).buffer a there).no_race id pinned))
+          | inr theirs ↦ room-unknown it other a theirs ((sound id).pins a pinned).is_mapped
+        ];
+  }
+    where
+      also : (open reads writes : Bool) → open && writes ≡ true → open && (reads || writes) ≡ true
+      also true reads _ is = or-second reads is
+      also false _ _ never = never
+
+      filled-pinned : (a : ℕ) → is_among fills a ≡ true → is_pinned (now.tasks id) a ≡ true
+      filled-pinned a is =
+          also (not (is_answered (now.tasks id))) (kernel_reads (service_of (now.tasks id)) a)
+            (kernel_writes (service_of (now.tasks id)) a) (filled a is)
 
   -- ## One thread's rights
 

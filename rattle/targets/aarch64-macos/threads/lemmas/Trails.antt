@@ -164,16 +164,16 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       (assigned-all (λ who (thread : Thread). thread ≡ p.threads who) p.threads id (p.threads id) refl (λ _ _. refl))
 
   -- **The thread's task changes on the machine, and nothing in the process.** Its SP stays, so its room does.
-  pub task-changes : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
-      (task : Task (processor_of arm64_program abi)) {before behind : Registers} {labels : List Label}
+  pub task-agrees : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (task : Task (processor_of arm64_program abi)) {before behind : Registers}
       → registers_in (now.tasks id) ≡ some before
       → registers_in task ≡ some behind
       → before.sp ≡ behind.sp
       → Faces (with_its now id task) p id
       → (is_in_call (now.tasks id) ≡ true → is_in_call task ≡ true) ⊎ (stores_waiting p id ≡ [])
-      → ProcessSteps host now labels (with_its now id task)
-      → (there : Carries host (Agreeing host bound) id now p p) × (there.next ≡ with_its now id task) × (there.labels ≡ labels)
-  task-changes {now} {p} it id task {before} {behind} {labels} was is same_sp face hides steps =
+      → Agrees host (with_its now id task) bound p
+        × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p (with_its now id task) p)
+  task-agrees {now} {p} it id task {before} {behind} was is same_sp face hides =
       let to : Change {abi = abi} = only_own now p (assigned now.tasks id task) (p.threads id) in
       let last : Process = record p { threads = assigned p.threads id (p.threads id) } in
       let own : assigned now.tasks id task id ≡ task = assigned-own now.tasks id task in
@@ -207,9 +207,21 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       let Both : (ThreadId → Thread) → Type 0 = λ threads.
             Agrees host next bound (record p { threads = threads })
             × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p next (record p { threads = threads })) in
-      let (shared, kept) = subst Both (same-threads p id)
-            (still-agrees it id to now.memory p.memory fits, others-kept it id to now.memory p.memory fits) in
-      (record { next = next; labels = labels; steps = steps; shared = shared; kept = kept }, refl, refl)
+      subst Both (same-threads p id)
+        (still-agrees it id to now.memory p.memory fits, others-kept it id to now.memory p.memory fits)
+
+  pub task-changes : {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (task : Task (processor_of arm64_program abi)) {before behind : Registers} {labels : List Label}
+      → registers_in (now.tasks id) ≡ some before
+      → registers_in task ≡ some behind
+      → before.sp ≡ behind.sp
+      → Faces (with_its now id task) p id
+      → (is_in_call (now.tasks id) ≡ true → is_in_call task ≡ true) ⊎ (stores_waiting p id ≡ [])
+      → ProcessSteps host now labels (with_its now id task)
+      → (there : Carries host (Agreeing host bound) id now p p) × (there.next ≡ with_its now id task) × (there.labels ≡ labels)
+  task-changes {now} it id task {labels = labels} was is same_sp face hides steps =
+      let (shared, kept) = task-agrees it id task was is same_sp face hides in
+      (record { next = with_its now id task; labels = labels; steps = steps; shared = shared; kept = kept }, refl, refl)
 
 -- ## Along a path
 

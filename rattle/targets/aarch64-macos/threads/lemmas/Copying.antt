@@ -1,0 +1,171 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the machine's kernel copies while a function of macOS writes.** The function writes the program's buffer, its own frame
+-- and `errno`, byte by byte and in any order. The machine knows only the buffer. So it copies those bytes, with an empty store in
+-- place of each of the others, and both lists stay beside each other (`Alongside`).
+
+from Arm64Threads.Order use each_byte, waits_at
+from Arm64Threads.Proofs.Alongside use Alongside
+from Arm64Threads.Proofs.Buffers use IsBytes, assigned-all, assigned-other, assigned-own
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Shifts use one-of
+from RattleFunction.Processor use Processor
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Options use all, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Action, CanAct, IsWithin, Store, assigned, no_patch
+from RattleThreads.Kernel use Service, kernel_writes
+from RattleThreads.Machine use Host, KernelStep, Label, Process as Middle, ProcessStep, Task, copying, in_kernel
+from RattleThreads.Runs use ProcessSteps
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Beside a function's writes
+
+abbrev one_store : (address byte : ℕ) → Store
+one_store address byte = record { patch = λ other. cond (eqb other address) (some byte) none; is_unordered = true }
+
+abbrev emptied : (inside : Bool) → Store → Store
+emptied true it = record it { patch = no_patch }
+emptied false it = it
+
+abbrev pub for_machine : (room : ℕ → Bool) → (writes : List (ℕ × ℕ)) → List Store
+for_machine _ [] = []
+for_machine room ((address, byte) ∷ rest) = emptied (room address) (one_store address byte) ∷ for_machine room rest
+
+its-address : (address byte a : ℕ) → is_some ((one_store address byte).patch a) ≡ true → a ≡ address
+its-address address byte a writes = by_test (eqb a address) refl
+  where
+    by_test : (b : Bool) → eqb a address ≡ b → a ≡ address
+    by_test true is = (eqb-eq-true_iff a address).0 is
+    by_test false isn't =
+        absurd (false≢true (sym (ap (λ b. is_some (cond b (some byte) none)) isn't) ∙ writes))
+
+one-beside : {Hides : Type 0} {room : ℕ → Bool} → Hides → (address byte : ℕ) {mine new : List Store}
+    → Alongside Hides room mine new
+    → (inside : Bool) → room address ≡ inside
+    → Alongside Hides room (emptied inside (one_store address byte) ∷ mine) (one_store address byte ∷ new)
+one-beside {room = room} may address byte rest true is =
+    Alongside.hidden may (one_store address byte).patch true
+      (λ a writes. subst (λ a. room a ≡ true) (sym (its-address address byte a writes)) is) rest
+one-beside _ address byte rest false _ = Alongside.same (one_store address byte) rest
+
+pub beside-writes : {Hides : Type 0} {room : ℕ → Bool} → Hides → (writes : List (ℕ × ℕ))
+    → Alongside Hides room (for_machine room writes) (each_byte writes)
+beside-writes _ [] = Alongside.both_empty
+beside-writes {room = room} may ((address, byte) ∷ rest) =
+    one-beside may address byte (beside-writes may rest) (room address) refl
+
+-- Where one of them waits.
+pub written-where : (test : ℕ × ℕ → Bool) {There : ℕ → Type 0} → ((one : ℕ × ℕ) → test one ≡ true → There one.0)
+    → (writes : List (ℕ × ℕ)) → all test writes ≡ true
+    → (a : ℕ) → waits_at (each_byte writes) a ≡ true → There a
+written-where _ _ [] _ _ never = absurd (false≢true never)
+written-where test {There} good ((address, byte) ∷ rest) each a waits =
+    let (first, others) = (and-eq-true_iff (test (address, byte)) (all test rest)).0 each in
+    elim (one-of (is_some ((one_store address byte).patch a)) (waits_at (each_byte rest) a) waits) [
+      | inl here ↦ subst There (sym (its-address address byte a here)) (good (address, byte) first)
+      | inr later ↦ written-where test good rest others a later
+    ]
+
+-- ## What the kernel may copy
+
+abbrev pub MayCopy : Service → List Store → Type 0
+MayCopy _ [] = Unit
+MayCopy service (it ∷ rest) = IsWithin it.patch (kernel_writes service) × IsBytes it.patch × MayCopy service rest
+
+one-may : (service : Service) (address byte : ℕ) → byte < 256 → (inside : Bool)
+    → (inside ≡ false → kernel_writes service address ≡ true)
+    → IsWithin (emptied inside (one_store address byte)).patch (kernel_writes service)
+      × IsBytes (emptied inside (one_store address byte)).patch
+one-may _ _ _ _ true _ = (λ _ never. absurd (false≢true never), λ _ n never. absurd (none-ne-some n never))
+one-may service address byte small false may =
+    (λ a writes. subst (λ a. kernel_writes service a ≡ true) (sym (its-address address byte a writes)) (may refl),
+     λ a n is. its-byte (eqb a address) n is)
+  where
+    its-byte : (b : Bool) (n : ℕ) → cond b (some byte) none ≡ some n → n < 256
+    its-byte true n is = subst (λ n. n < 256) (some-injective _ _ is) small
+    its-byte false n never = absurd (none-ne-some n never)
+
+pub may-copy : (service : Service) (room : ℕ → Bool) (test : ℕ × ℕ → Bool)
+    → ((one : ℕ × ℕ) → test one ≡ true → (room one.0 ≡ false → kernel_writes service one.0 ≡ true) × (one.1 < 256))
+    → (writes : List (ℕ × ℕ)) → all test writes ≡ true
+    → MayCopy service (for_machine room writes)
+may-copy _ _ _ _ [] _ = tt
+may-copy service room test good ((address, byte) ∷ rest) each =
+    let (first, others) = (and-eq-true_iff (test (address, byte)) (all test rest)).0 each in
+    let (may, small) = good (address, byte) first in
+    let (within, are_bytes) = one-may service address byte small (room address) may in
+    (within, are_bytes, may-copy service room test good rest others)
+
+-- ## The copies
+
+mod _ {processor : Processor} (host : Host processor) where
+  pub record Copied (now : Middle processor) (id : ThreadId) (start : processor.Registers) (service : Service) (wanted : ℕ → ℕ)
+      (result : ℤ) (mine : List Store) : Type 0 where
+    pub tasks : ThreadId → Task processor
+    pub buffers : ThreadId → List Store
+    pub labels : List Label
+    pub steps : ProcessSteps host now labels (record now { tasks = tasks; memory = record now.memory { buffers = buffers } })
+    pub is_there : tasks id ≡ in_kernel start service (copying wanted result)
+    pub others : (who : ThreadId) → (who ≡ id → ⊥) → tasks who ≡ now.tasks who
+    pub has : (who : ThreadId) → buffers who ≡ assigned now.memory.buffers id (now.memory.buffers id ++ mine) who
+
+  pub copies-all : (now : Middle processor) (id : ThreadId) (start : processor.Registers) (service : Service) (wanted : ℕ → ℕ)
+      (result : ℤ) (mine : List Store)
+      → now.ended ≡ none
+      → now.tasks id ≡ in_kernel start service (copying wanted result)
+      → MayCopy service mine
+      → Copied now id start service wanted result mine
+  copies-all now id start service wanted result [] _ at _ = record {
+    tasks = now.tasks;
+    buffers = now.memory.buffers;
+    labels = [];
+    steps = ProcessSteps.stays;
+    is_there = at;
+    others = λ _ _. refl;
+    has = λ who. assigned-all (λ who (stores : List Store). now.memory.buffers who ≡ stores) now.memory.buffers id
+        (now.memory.buffers id ++ []) (sym (append-nil (now.memory.buffers id))) (λ _ _. refl) who;
+  }
+  copies-all now id start service wanted result (piece ∷ rest) goes_on at (within, are_bytes, others) =
+      let here : Task processor = in_kernel start service (copying wanted result) in
+      let longer = now.memory.buffers id ++ [ piece ] in
+      let can : CanAct now.memory id (Action.stores piece) = record {
+            finds = λ _ n never. absurd (none-ne-some n never);
+            writes_bytes = are_bytes;
+            is_drained = λ never. absurd never;
+          } in
+      let one : Middle processor = record now {
+            tasks = assigned now.tasks id here;
+            memory = record now.memory { buffers = assigned now.memory.buffers id longer };
+          } in
+      let more = copies-all one id start service wanted result rest goes_on (assigned-own now.tasks id here) others in
+      let own : one.memory.buffers id ++ rest ≡ now.memory.buffers id ++ piece ∷ rest =
+            ap (λ (stores : List Store). stores ++ rest) (assigned-own now.memory.buffers id longer)
+            ∙ append_assoc (now.memory.buffers id) [ piece ] rest in
+      record {
+        tasks = more.tasks;
+        buffers = more.buffers;
+        labels = _;
+        steps = ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at (KernelStep.copies piece can within)) more.steps;
+        is_there = more.is_there;
+        others = λ who differs. more.others who differs ∙ assigned-other now.tasks id here who differs;
+        has = λ who. more.has who ∙ elim (same-or-not who id) [
+          | inl same ↦ subst
+                (λ who. assigned one.memory.buffers id (one.memory.buffers id ++ rest) who
+                  ≡ assigned now.memory.buffers id (now.memory.buffers id ++ piece ∷ rest) who)
+                (sym same)
+                (assigned-own one.memory.buffers id (one.memory.buffers id ++ rest) ∙ own
+                  ∙ sym (assigned-own now.memory.buffers id (now.memory.buffers id ++ piece ∷ rest)))
+          | inr differs ↦
+              assigned-other one.memory.buffers id (one.memory.buffers id ++ rest) who differs
+              ∙ assigned-other now.memory.buffers id longer who differs
+              ∙ sym (assigned-other now.memory.buffers id (now.memory.buffers id ++ piece ∷ rest) who differs)
+        ];
+      }

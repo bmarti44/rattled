@@ -22,6 +22,7 @@ from Rattle.macos_threads.specs.Beside use Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Asleep use waits-there
 from Rattle.macos_threads.specs.Lemmas.Finishing use exits-there
 from Rattle.macos_threads.specs.Lemmas.Mapping use maps-there
+from Rattle.macos_threads.specs.Lemmas.Preparing use ignores-there, tells-there
 from Rattle.macos_threads.specs.Lemmas.Quiet use yields-there
 from Rattle.macos_threads.specs.Lemmas.Unmapping use unmaps-there
 from Rattle.macos_threads.specs.Lemmas.Wakes use wakes-there
@@ -30,7 +31,7 @@ from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use range
 from RattleLanguage.Proofs.Options use only_if_found
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Kernel use Service, maps, unmaps
+from RattleThreads.Kernel use Service, maps, unmaps, reads_size, sets_up, stack_limit
 from RattleThreads.Machine use Host, Label, ready
 from RattleThreads.Runs use IsSound, ProcessSteps
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
@@ -52,6 +53,20 @@ map-wants s asks =
     let (two, no_file) = (and-eq-true_iff (first && second) third).0 three in
     let (_, rights) = (and-eq-true_iff first second).0 two in
     (((eqb-eq-true_iff _ _).0 rights, (eqb-eq-true_iff _ _).0 no_file, (eqb-eq-true_iff _ _).0 nothing), is)
+
+pub limit-wants : (s : Registers) {service : Service} → service_of_block Block.limit s ≡ some service
+    → (rdi s % 2 ^ 32 ≡ 3) × (reads_size stack_limit (rsi s) ≡ service)
+limit-wants s asks =
+    let first = eqb (rdi s % 2 ^ 32) 3 in
+    let second = ltb 0 (rsi s) in
+    let (both, is) = only_if_found (first && second) (reads_size stack_limit (rsi s)) asks in
+    ((eqb-eq-true_iff _ _).0 ((and-eq-true_iff first second).0 both).0, is)
+
+pub ignore-wants : (s : Registers) {service : Service} → service_of_block Block.ignore s ≡ some service
+    → (rdi s % 2 ^ 32 ≡ 13) × (sets_up (range 0 0) ≡ service)
+ignore-wants s asks =
+    let (pipe, is) = only_if_found (eqb (rdi s % 2 ^ 32) 13) (sets_up (range 0 0)) asks in
+    ((eqb-eq-true_iff _ _).0 pipe, is)
 
 pub unmap-wants : (s : Registers) {service : Service} → service_of_block Block.unmap s ≡ some service
     → ((rdi s % page_bytes ≡ 0) × (0 < rsi s)) × (unmaps (range (rdi s) (rsi s)) ≡ service)
@@ -84,14 +99,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     pub wants : service_of_block block start ≡ some service
     pub asks : host.kernel.service_at start ≡ some service
 
-  -- The start's two and a report have their own proofs.
-  pub record HasOthers : Type 0 where
-    pub limit : {service : Service} → IsHere Block.limit service → {q : Process} → GoesOn q
-    pub ignore : {service : Service} → IsHere Block.ignore service → {q : Process} → GoesOn q
-    pub report : {service : Service} → IsHere Block.report service → {q : Process} → GoesOn q
+  -- What goes to the world has its own proof.
+  abbrev pub Reports : Type 0
+  Reports = {service : Service} → IsHere Block.report service → {q : Process} → GoesOn q
 
   -- **`Simulates.from_ready`, at the first word of a block.**
-  pub block-goes : HasOthers → (block : Block) {service : Service} → IsHere block service → {q : Process} → GoesOn q
+  pub block-goes : Reports → (block : Block) {service : Service} → IsHere block service → {q : Process} → GoesOn q
   block-goes _ Block.map here =
       let (wants, is) = map-wants start here.wants in
       maps-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
@@ -116,7 +129,11 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         here.takes refl (λ _. (refl, refl)) (λ q r called alone _ step. wakes-others true wants q r called alone step)
   block-goes _ (Block.yield answer) here =
       yields-there sound ordered it id reached at running answer here.laid (here.asks ∙ sym here.wants) here.takes
-  block-goes others Block.limit here = others.limit here
-  block-goes others Block.ignore here = others.ignore here
-  block-goes others Block.report here = others.report here
+  block-goes _ Block.limit here =
+      let (wants, is) = limit-wants start here.wants in
+      tells-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
+  block-goes _ Block.ignore here =
+      let (wants, is) = ignore-wants start here.wants in
+      ignores-there sound ordered it id reached at running here.laid (here.asks ∙ ap some (sym is)) wants here.takes
+  block-goes reports Block.report here = reports here
   block-goes _ Block.exit here = exits-there sound ordered it id reached at running here.laid (here.asks ∙ sym here.wants)

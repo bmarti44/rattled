@@ -9,7 +9,7 @@
 
 from Arm64Threads.Order use Lands, Passes, waits_at, with_stores
 from Arm64Threads.Proofs.Alongside use
-    Alongside, AllIn, LandsToo, PassesToo, Rooms, adds-own, are-same, is-same, lands-too, passes-too
+    Alongside, AllIn, LandsToo, PassesToo, Rooms, adds-own, are-same, empty-too, is-same, lands-too, passes-too
 from Arm64Threads.Proofs.Buffers use
     AreBytes, IsBytes, assigned-other, assigned-own, bytes-between, loose, passes-unseen, patched-bytes, patched-none,
     patched-same, through-append, through-at, through-bytes, through-skips
@@ -466,6 +466,50 @@ mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadI
         image_stays = added-image new λ a waits there.
             false≢true (sym (layout.rooms.unknown id a (all-inside new inside a waits)) ∙ layout.image_is_known a there);
         pins_stay = λ _ _ _ _. refl;
+        rooms_stay = λ who a differs _. ap (λ stores. through stores own.ram a) (fresh_other who differs);
+        empties = λ who differs empty. fresh_other who differs ∙ empty;
+      }
+
+  -- **What a call or its function writes both for the program and in its room.** The machine stores the first at the same time,
+  -- and nothing in place of the others. No store waited, since a barrier comes before each call.
+  pub adds-beside : own.buffers id ≡ [] → (mine new : List Store) (after : Buffered)
+      → Alongside (Hides id) (room id) mine new
+      → after.ram ≡ now.ram
+      → ((who : ThreadId) → after.buffers who ≡ assigned now.buffers id (now.buffers id ++ mine) who)
+      → AreBytes new
+      → ((a : ℕ) → waits_at new a ≡ true → image a ≡ true → ⊥)
+      → Effect (Others id) after (with_stores own id new)
+  adds-beside landed mine new after beside same_ram adds are apart =
+      let behind = own.buffers id ++ new in
+      let fresh_own : assigned own.buffers id behind id ≡ new =
+        assigned-own own.buffers id behind ∙ ap (λ (stores : List Store). stores ++ new) landed in
+      let fresh_other = λ (who : ThreadId) (differs : who ≡ id → ⊥). assigned-other own.buffers id behind who differs in
+      let after_own : after.buffers id ≡ mine =
+        adds id ∙ assigned-own now.buffers id (now.buffers id ++ mine)
+        ∙ ap (λ (stores : List Store). stores ++ mine) (empty-too (it.stores id) landed) in
+      let after_other = λ (who : ThreadId) (differs : who ≡ id → ⊥).
+        adds who ∙ assigned-other now.buffers id (now.buffers id ++ mine) who differs in
+      record {
+        memories = record {
+          stores = by-thread
+              (λ who. Alongside (Hides who) (room who) (after.buffers who) (assigned own.buffers id behind who)) id
+              (subst (λ stores. Alongside (Hides id) (room id) stores (assigned own.buffers id behind id)) (sym after_own)
+                (subst (λ stores. Alongside (Hides id) (room id) mine stores) (sym fresh_own) beside))
+              (λ who differs.
+                subst (λ stores. Alongside (Hides who) (room who) stores (assigned own.buffers id behind who))
+                  (sym (after_other who differs))
+                  (subst (λ stores. Alongside (Hides who) (room who) (now.buffers who) stores) (sym (fresh_other who differs))
+                    (it.stores who)));
+          are_bytes = by-thread (λ who. AreBytes (assigned own.buffers id behind who)) id
+              (subst AreBytes (sym fresh_own) are)
+              (λ who differs. subst AreBytes (sym (fresh_other who differs)) (it.are_bytes who));
+          ram_is_bytes = it.ram_is_bytes;
+          bytes = λ a knows. ap (λ (bytes : ℕ → ℕ). bytes a) same_ram ∙ it.bytes a knows;
+        };
+        image_stays = λ who a there. added-image new (λ a waits. apart a waits) who a there;
+        pins_stay = λ who a differs _.
+            ap (λ stores. through stores after.ram a) (after_other who differs)
+            ∙ ap (λ (bytes : ℕ → ℕ). through (now.buffers who) bytes a) same_ram;
         rooms_stay = λ who a differs _. ap (λ stores. through stores own.ram a) (fresh_other who differs);
         empties = λ who differs empty. fresh_other who differs ∙ empty;
       }

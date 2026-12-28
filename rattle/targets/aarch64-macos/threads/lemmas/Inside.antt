@@ -189,12 +189,12 @@ only-frame p id serving nothing =
     ]) serving
     ∙ ap (λ more. frame_of p id ∷ more) nothing
 
--- What works for the thread fills only its room, and reads only what is pinned for it.
+-- What works for the thread fills only its room and what the machine's kernel fills, and reads only what is pinned for it.
 pub record IsWorking {abi : Abi arm64_program} (now : State {abi = abi}) (p : Process) (id : ThreadId) (registers : Registers)
     (doing : Doing) (reads : List Range) : Type 0 where
   pub works : is_at_work doing ≡ true
   pub fills : (a : ℕ) → is_among (lent_to_fill (showing p (entry p id registers doing reads)) id) a ≡ true
-      → room_of now p id a ≡ true
+      → is_being_filled (now.tasks id) a || room_of now p id a ≡ true
   pub pins : (a : ℕ) → is_among (lent_to_read (showing p (entry p id registers doing reads)) id) a ≡ true
       → is_pinned (now.tasks id) a ≡ true
 
@@ -224,7 +224,7 @@ mod _ {abi : Abi arm64_program} {now : State {abi = abi}} {p : Process} (id : Th
           λ gone. absurd (false≢true (sym (call-there (now.tasks id) in_call) ∙ ap is_out gone)));
     sleeps = λ a. awake a ∙ sym (work-awake doing a it.works);
     waits = λ may_hang stays. absurd (work-moves doing may_hang it.works stays);
-    fills = λ a is. or-second (is_being_filled (now.tasks id) a) (it.fills a is);
+    fills = it.fills;
     reads = it.pins;
     rests = λ a asleep. absurd (false≢true (sym (work-awake doing a it.works) ∙ asleep));
   }
@@ -323,12 +323,16 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   -- **One of the runtime's own functions begins.** It works in the thread's room, and with what else it was lent for.
   pub serving-leaves : (which : Own)
       → ((a : ℕ) → in_range (frame_of p id) a ≡ true → room_of now p id a ≡ true)
-      → ((a : ℕ) → is_among (fills_for which (serving_with p id which) id) a ≡ true → room_of now p id a ≡ true)
+      → ((a : ℕ) → is_among (fills_for which (serving_with p id which) id) a ≡ true
+          → is_being_filled (now.tasks id) a || room_of now p id a ≡ true)
       → ((a : ℕ) → is_among (reads_for which (serving_with p id which) id) a ≡ true → is_pinned (now.tasks id) a ≡ true)
       → Left (with_doing p id (Doing.serving which))
   serving-leaves which framed fills reads = leaves (record {
     works = refl;
-    fills = λ a is. elim (one-of (in_range (frame_of p id) a) _ is) [ inl frame ↦ framed a frame | inr other ↦ fills a other ];
+    fills = λ a is. elim (one-of (in_range (frame_of p id) a) _ is) [
+      | inl frame ↦ or-second (is_being_filled (now.tasks id) a) (framed a frame)
+      | inr other ↦ fills a other
+    ];
     pins = λ a is. elim (from-both (p.threads id).kernel_read _ a is) [ inl before ↦ before-pins a before | inr new ↦ reads a new ];
   }) adds-nothing
 

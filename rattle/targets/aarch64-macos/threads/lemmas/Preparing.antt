@@ -1,0 +1,766 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the start asks for before the program's `main`:** `signal` for a broken pipe, and `getrlimit` for the size of the stack.
+-- macOS's model has a rule for each only while the thread is the first and alone. The program's soundness says that it is
+-- (`starts_alone`).
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers, reg
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use AreWritten, Fate, Mover, is_among
+from Arm64Threads.Proofs.Alongside use empty-too, seen-alike, Alongside
+from Arm64Threads.Proofs.Buffers use assigned-own, assigned-twice, assigned-other
+from Arm64Threads.Proofs.Holding use each-is-byte
+from Arm64Threads.Proofs.Memories use adds-beside
+from Arm64Threads.Proofs.Stores use inside
+from Arm64Threads.Proofs.Trees macos lawful use
+    Carries, Settles, inside as place-inside, settled, stands-still, then-carries, then-reached, steps-both
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Callee, Own, Writable, can_write
+use MacosProcess.Process as One
+use MacosProcess.Proofs.Fair as Fair
+from MacosThreads.Process use
+    ComesBack, Doing, IsAlone, Process, Step, Thread, doing_of, fills_for, frame_of, lent_to_fill, lent_to_read, reads_for,
+    registers_of, resumed, view, AreApart
+from MacosThreads.Proofs.Returning use Fills, serves-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside, outside
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Answer use leaves-all, returned-byte, writable-described
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
+from Rattle.macos_hosted.specs.Lemmas.Host use came
+from Rattle.macos_hosted.specs.Lemmas.Own use
+    Plain, handle-leaves, own_code, same-of-plain, stack-limit-leaves, with_limits
+from Rattle.macos_hosted.specs.Lemmas.Results use i64-low
+from Rattle.macos_hosted.specs.Lemmas.Steps use HasRoom
+from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt
+from Rattle.macos_join.specs.Lemmas.Lending use shares-none
+from Rattle.macos_join.specs.Lemmas.Limits use long-same, soft-limit
+from Rattle.macos_join.specs.Lemmas.Relation use is_known, is_known_writable
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-served, served
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use reads-by, same-fills, same-reads, fills-by
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Served, step-did
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Follows
+from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Behind use not-false
+from Rattle.macos_threads.specs.Lemmas.Copying use beside-writes, copies-all, for_machine, may-copy, written-where, Copied
+from Rattle.macos_threads.specs.Lemmas.Entry use
+    Change, Fits, in_process, on_machine, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face, entry, frame-filled, resumed-leaves, showing, works-running
+from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Quiet use returns-home
+from Rattle.macos_threads.specs.Lemmas.Rounds use
+    frame-inside, goes-back, into-block, lends-nothing, no_list, returns-only
+from Rattle.macos_threads.specs.Lemmas.Shifts use isn't-so, one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, finds, loads_in, task-agrees, with_its
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, known-writable, room-unknown, saved-below, errno-in-room
+from Rattle.macos_threads.specs.Lemmas.Within use lent-apart, has-byte
+from Rattle.macos_threads.specs.Relation use
+    Agreeing, Agrees, Faces, State, is_below, is_in_call, registers_in, room_at, room_of
+from Rattle.macos_threads.specs.Threads use macos
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Store, assigned, seen_by, through
+from RattleThreads.Kernel use Service, prepares_process, reads_size, sets_up, stack_limit
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, answered, copying, entered, in_kernel, long_at, other_step, ready,
+    sleeps_at as machine_sleeps_at, working
+from RattleThreads.Runs use IsSound, ProcessSteps, is_being_filled, is_leaving, is_pinned, service_of
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The first thread, alone
+
+pub only-one : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q : Process}
+    → Agrees host m bound q
+    → ((who : ThreadId) → IsSound host m who)
+    → (id : ThreadId) → prepares_process (service_of (m.tasks id)) ≡ true
+    → (id ≡ 0) × IsAlone q id
+only-one shared sound id starts =
+    let others = (sound id).starts_alone in
+    (elim (others 0 starts) [
+      | inl is ↦ sym is
+      -- It never ends, so it isn't away.
+      | inr away ↦ absurd (false≢true (sym ((sound 0).main_stays refl) ∙ ap is_leaving away))
+    ],
+     λ other differs. elim (others other starts) [
+       | inl is ↦ absurd (differs is)
+       | inr away ↦ (shared.faces other).is_absent.1 away
+     ])
+
+-- ## A broken pipe
+
+abbrev ignoring : Process → Process
+ignoring q = record q { ignores_broken_pipes = true }
+
+-- **Both have set up,** which no thread sees.
+sets-both : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {id : ThreadId} {m now : State {abi = abi}} {q : Process}
+    → Agrees host now bound q
+    → ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q now q)
+    → Agrees host (record now { is_set_up = true }) bound (ignoring q)
+      × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q (record now { is_set_up = true }) (ignoring q))
+sets-both {abi} {host} {id = id} {m} {now} {q} it kept =
+    (record {
+      count = it.count;
+      unused = it.unused;
+      faces = λ who.
+          other-face {now = now} {next = record now { is_set_up = true }} {p = q} {q = ignoring q} who refl refl refl
+            (it.faces who);
+      stores = it.stores;
+      are_bytes = it.are_bytes;
+      rooms = record { unknown = it.rooms.unknown; apart = it.rooms.apart };
+      can_work = λ who s is.
+          let can = it.can_work who s is in
+          record {
+            has_rights = can.has_rights;
+            is_deep = can.is_deep;
+            is_aligned = can.is_aligned;
+            is_low = can.is_low;
+            errno_word = can.errno_word;
+            on_its_own = can.on_its_own;
+            own_stay = can.own_stay;
+          };
+      goes_on = it.goes_on;
+      is_alive = it.is_alive;
+      trace = it.trace;
+      ledger = record {
+        asked = it.ledger.asked;
+        refused_maps = it.ledger.refused_maps;
+        refused_threads = it.ledger.refused_threads;
+      };
+      bytes = it.bytes;
+      ram_is_bytes = it.ram_is_bytes;
+      readable = it.readable;
+      writable = it.writable;
+      writable_loaded = it.writable_loaded;
+      low = it.low;
+      apart = it.apart;
+      loaded_unmapped = it.loaded_unmapped;
+      none_leaving = it.none_leaving;
+      can_unmap = it.can_unmap;
+      system_bare = it.system_bare;
+      unmaps_mapped = it.unmaps_mapped;
+      image = it.image;
+      image_stays = it.image_stays;
+      code = it.code;
+      unclaimed = it.unclaimed;
+      binds = it.binds;
+      takes_traps = it.takes_traps;
+      ignores_pipes = λ _. refl;
+      calls = λ _ _. refl;
+      limit = it.limit;
+    },
+     λ who differs. elim (kept who differs) [
+       | IsKept.same thread tasks pins empties _ stack more ↦ IsKept.same thread tasks pins empties (λ _. refl) stack (record {
+           room = more.room;
+           functions = more.functions;
+           children = more.children;
+         })
+       | IsKept.is_woken address asleep thread tasks empties _ stack more ↦
+           IsKept.is_woken address asleep thread tasks empties (λ _. refl) stack (record {
+             room = more.room;
+             functions = more.functions;
+             children = more.children;
+           })
+     ])
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  -- A service at the point that the machine's kernel has got to.
+  abbrev with_answer : Service → Task (processor_of arm64_program abi)
+  with_answer service = in_kernel start service (answered (pos 0))
+
+  no-list-pinned : {task : Task (processor_of arm64_program abi)} (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
+  no-list-pinned _ never = absurd (false≢true never)
+
+  no-list-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+  no-list-long _ never _ = false≢true never
+
+  mod _ (here : IsBlockAt host.image bound start.pc Block.ignore)
+      (asks : host.kernel.service_at start ≡ some (sets_up (range 0 0)))
+      (wants : rdi start % 2 ^ 32 ≡ 13)
+      (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block Block.ignore) start result after
+        → host.kernel.Resumes start result after) where
+    abbrev service : Service
+    service = sets_up (range 0 0)
+
+    abbrev task : Task (processor_of arm64_program abi)
+    task = in_kernel start service entered
+
+    abbrev last : Task (processor_of arm64_program abi)
+    last = with_answer service
+
+    lends_none : (r : Process) → (reads_for Own.handle r id ≡ []) × (fills_for Own.handle r id ≡ [])
+    lends_none _ = (refl, refl)
+
+    abbrev Stands : Type 0
+    Stands = StandsAt host.image here.at may_load may_store Block.ignore Own.handle (view p id)
+
+    abbrev IsWorked : Process → Type 0
+    IsWorked = IsCalled host.image may_load may_store Block.ignore Own.handle (view p id) id (Doing.serving Own.handle)
+
+    mod _ (stands : Stands) {m : State {abi = abi}} {q : Process} (shared : Both m q)
+        (served_there : IsServedAt host bound first id task p.frame_room m q) (called : IsWorked q) where
+      -- What `resumed` makes of `q`, but for what was left to read, which has another form there.
+      abbrev resumed_by : (one : One.Process) (writes : List (ℕ × ℕ)) → List Range → Fate → Process
+      resumed_by one writes reads fate = record (ignoring q) {
+        threads = assigned q.threads id (entry q id one.registers Doing.running reads);
+        memory = with_stores q.memory id (each_byte writes);
+        fate = fate;
+      }
+
+      -- **The machine sets up in two steps,** and the process has done so when the function returns.
+      sets : Carries host Both id m q (ignoring q)
+      sets =
+          let framed = frame-inside sound ordered shared (ap registers_in served_there.has_task)
+                (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp) in
+          let own : assigned m.tasks id last id ≡ last = assigned-own m.tasks id last in
+          let next : State {abi = abi} = with_its m id last in
+          let shown : Process =
+                showing q (entry q id (registers_of q id) (Doing.serving Own.handle) (q.threads id).kernel_read) in
+          let same : registers_in (next.tasks id) ≡ registers_in (m.tasks id) =
+                ap registers_in own ∙ sym (ap registers_in served_there.has_task) in
+          let no_reads : lent_to_read shown id ≡ [] = ap (λ (parts : List Range). parts ++ []) called.settled.quiet in
+          let face : Faces next q id =
+                other-face {now = next} {next = next} {p = shown} {q = q} id refl refl
+                  (ap (λ doing. record (q.threads id) { doing = doing }) called.is_doing)
+                  (call-face {now = next} {p = q} id (ap is_in_call own) (λ a. ap (machine_sleeps_at a) own) (record {
+                    works = refl;
+                    fills = λ a is. or-second (is_being_filled (next.tasks id) a)
+                        (subst⁻¹ (λ s. room_at s q.frame_room (q.threads id).errno_at (q.threads id).own_pages a ≡ true) same
+                          (framed.1 a (elim (one-of (in_range (frame_of q id) a) false is) [
+                            | inl inside ↦ inside
+                            | inr never ↦ absurd (false≢true never)
+                          ])));
+                    pins = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no_reads) ∙ is));
+                  })) in
+          let (agrees, kept) =
+                task-agrees shared id last (ap registers_in served_there.has_task) refl refl face (inl (λ _. refl)) in
+          let (agrees_there, kept_there) = sets-both agrees kept in
+          let halfway : Task (processor_of arm64_program abi) = in_kernel start service working in
+          let steps : ProcessSteps host m [ other_step, other_step ]
+                  (record m { tasks = assigned m.tasks id last; is_set_up = true }) =
+                subst (λ tasks. ProcessSteps host m [ other_step, other_step ] (record m { tasks = tasks; is_set_up = true }))
+                  (assigned-twice m.tasks id halfway last)
+                  (ProcessSteps.then_steps id shared.goes_on.0 (ProcessStep.by_kernel served_there.has_task KernelStep.set_up)
+                    (ProcessSteps.then_steps id shared.goes_on.0
+                      (ProcessStep.by_kernel (assigned-own m.tasks id halfway)
+                        (KernelStep.has_set_up (empty-too (shared.stores id) called.settled.landed)))
+                      ProcessSteps.stays)) in
+          record {
+            next = record m { tasks = assigned m.tasks id last; is_set_up = true };
+            labels = [ other_step, other_step ];
+            steps = steps;
+            shared = agrees_there;
+            kept = kept_there;
+          }
+
+      ignores : {r : Process} → Served q id Own.handle r → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+      ignores {r} did =
+          let (returned, same) = handle-leaves did.step in
+          let up = sets in
+          let there : up.next.tasks id ≡ last = assigned-own m.tasks id last in
+          let served_up : IsServedAt host bound first id last p.frame_room up.next (ignoring q) = record {
+                reached = then-reached host Both first served_there.reached up.steps;
+                has_task = there;
+                has_room = served_there.has_room;
+              } in
+          let called_up : IsWorked (ignoring q) = record {
+                copy = called.copy;
+                arrived = called.arrived;
+                follows = record {
+                  registers = called.follows.registers;
+                  shows = called.follows.shows;
+                  are_bytes = called.follows.are_bytes;
+                  errno_at = called.follows.errno_at;
+                  frame_room = called.follows.frame_room;
+                  bound = called.follows.bound;
+                  is_alive = called.follows.is_alive;
+                };
+                is_doing = called.is_doing;
+                settled = record { quiet = called.settled.quiet; landed = called.settled.landed };
+              } in
+          let alone = alone-there sound id {before = start} {task = last} refl refl (λ _. refl) p.frame_room no_list
+                no-list-pinned no-list-long up.shared served_up in
+          let (framed, in_room) = frame-inside sound ordered up.shared (ap registers_in there)
+                (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp) in
+          let back : ComesBack (ignoring q) id (seen_by q.memory id) did.one did.writes = record {
+                returns = returned;
+                changes_only = same;
+                is_written = subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills (ignoring q) id) before did.one.bytes did.writes)
+                    (ap (λ (stores : List Store). through stores q.memory.ram) called.settled.landed)
+                    (subst (λ (parts : List Range).
+                          AreWritten (range (q.threads id).errno_at 4 ∷ parts) q.memory.ram did.one.bytes did.writes)
+                      (sym (same-fills q (ignoring q) id refl refl)) did.is_written);
+              } in
+          let is : r ≡ resumed (ignoring q) id did.one.registers did.writes =
+                did.is
+                ∙ ap (λ (one : One.Process). served q id one q.memory.ram did.writes) same
+                ∙ ap (resumed_by did.one did.writes (lent_to_read q id)) (sym shared.goes_on.1)
+                ∙ ap (λ reads. resumed_by did.one did.writes reads q.fate) (sym (same-reads q (ignoring q) id refl)) in
+          let (agrees, kept) = subst⁻¹
+                (λ (r : Process). Agrees host up.next bound r
+                  × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who up.next (ignoring q) up.next r)) is
+                (resumed-leaves up.shared id (ap is_in_call there) (λ a. ap (machine_sleeps_at a) there) did.one.registers
+                  did.writes
+                  (frame-filled up.shared id (ap is_in_call there) (λ a. ap (machine_sleeps_at a) there) Own.handle
+                    called.is_doing refl in_room)
+                  back.is_written) in
+          (returns-home sound ordered {task = last} refl here stands takes refl refl (λ _. refl) called_up alone framed
+            shared.is_alive did.one did.writes back is (then-carries host Both up (stands-still host Both agrees kept))
+            (record {
+              reached = served_up.reached;
+              has_task = there;
+              has_room = ap (λ (r : Process). r.frame_room) is ∙ served_there.has_room;
+            })
+            (λ m r shared served _ _ resumes. (_, returns-only shared.goes_on.0 served.has_task (resumes (pos 0) tt))),
+           agrees.goes_on.1)
+
+    -- **`signal(SIGPIPE, SIG_IGN)`,** from the block's first word on.
+    pub ignores-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    ignores-there =
+        into-block sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt refl
+          (λ _ _ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt
+            lends_none)
+          (λ stands _ _ _ there served called. record {
+            there = there;
+            place = place-inside host Both first λ turn.
+                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long there.shared
+                      served turn in
+                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long
+                      turn.shared found.served in
+                let still = still-called found.stays called in
+                let its : Registers = registers_of turn.before id in
+                let only = only-one turn.shared (λ who. sound _ _ found.served.reached.1 turn.shared.goes_on.0 who) id
+                      (ap (λ task. prepares_process (service_of task)) found.served.has_task) in
+                let pipe : reg its 0 % 2 ^ 32 ≡ 13 =
+                      ap (λ n. n % 2 ^ 32)
+                        (ap (λ (s : Registers). s.x 0 % 2 ^ 64) still.follows.registers ∙ still.arrived.arguments 0 omega)
+                      ∙ wants in
+                let ignore : reg its 1 ≡ 1 =
+                      ap (λ (s : Registers). s.x 1 % 2 ^ 64) still.follows.registers ∙ still.arrived.arguments 1 omega in
+                let (_, did) =
+                      step-did _ id still.is_doing
+                        (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.handle still.is_doing
+                          (inr (refl, only.0, only.1)) (pipe, ignore) (λ is. absurd (omega (ap own_code is))))
+                        (λ is. absurd (omega (ap own_code is))) turn.step in
+                let (settles, goes_on) = ignores stands turn.shared found.served still did in
+                settled host Both first turn.step goes_on settles;
+          })
+
+  -- ## The stack's size
+
+  mod _ (here : IsBlockAt host.image bound start.pc Block.limit)
+      (asks : host.kernel.service_at start ≡ some (reads_size stack_limit (rsi start)))
+      (wants : rdi start % 2 ^ 32 ≡ 3)
+      (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block Block.limit) start result after
+        → host.kernel.Resumes start result after) where
+    abbrev place : ℕ
+    place = rsi start
+
+    -- Where macOS writes both limits.
+    abbrev in_place : ℕ → Bool
+    in_place = in_range (range place 16)
+
+    abbrev telling : Service
+    telling = reads_size stack_limit place
+
+    abbrev asking_it : Task (processor_of arm64_program abi)
+    asking_it = in_kernel start telling entered
+
+    abbrev told : Task (processor_of arm64_program abi)
+    told = with_answer telling
+
+    abbrev IsAsked : State {abi = abi} → Process → Type 0
+    IsAsked = IsServedAt host bound first id asking_it p.frame_room
+
+    abbrev IsTelling : Doing → Process → Type 0
+    IsTelling = IsCalled host.image may_load may_store Block.limit Own.stack_limit (view p id) id
+
+    -- ### What macOS may fill
+
+    mod _ {m : State {abi = abi}} {q : Process} (shared : Both m q) (served_there : IsAsked m q) {doing : Doing}
+        (called : IsTelling doing q) where
+      all-sound : (who : ThreadId) → IsSound host m who
+      all-sound who = sound _ _ served_there.reached.1 shared.goes_on.0 who
+
+      place-there : reg (registers_of q id) 1 ≡ place
+      place-there = ap (λ (s : Registers). s.x 1 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 1 omega
+
+      sp-there : (registers_of q id).sp % 2 ^ 64 ≡ start.sp % 2 ^ 64 - 128
+      sp-there = ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp
+
+      framed-there : Writable q.pages (frame_of q id) × ((a : ℕ) → in_range (frame_of q id) a ≡ true → room_of m q id a ≡ true)
+      framed-there = frame-inside sound ordered shared (ap registers_in served_there.has_task) sp-there
+
+      its-place : (a : ℕ) → in_range (range (reg (registers_of q id) 1) 16) a ≡ true → in_place a ≡ true
+      its-place a is = subst (λ place. in_range (range place 16) a ≡ true) place-there is
+
+      filled-there : (a : ℕ) → in_place a ≡ true → is_being_filled (m.tasks id) a ≡ true
+      filled-there a is = ap (λ task. is_being_filled task a) served_there.has_task ∙ is
+
+      place-writable : (a : ℕ) → in_place a ≡ true → is_known_writable host m a ≡ true
+      place-writable a is = ((all-sound id).fills a (filled-there a is)).is_mapped
+
+      place-known : (a : ℕ) → in_place a ≡ true → is_known host m a ≡ true
+      place-known a is = known-writable shared a (place-writable a is)
+
+      place-off-room : (a : ℕ) → in_place a ≡ true → room_of m q id a ≡ false
+      place-off-room a is = isn't-so _ λ inside. room-unknown shared id a inside (place-known a is)
+
+      is-low : place + 16 < 2 ^ 47
+      is-low = omega (shared.low (place + 15) (place-known (place + 15) (inside place 16 (place + 15) (omega tt) (omega tt))))
+
+      -- What it is lent, nobody else uses.
+      place-apart : lent_to_fill q id ≡ [] → AreApart q id [] (fills_for Own.stack_limit q id)
+      place-apart idle = lent-apart shared all-sound id idle (λ _ never. absurd (false≢true never))
+          (λ a is. elim (one-of (in_range (range (reg (registers_of q id) 1) 16) a) false is) [
+            | inl within ↦ filled-there a (its-place a within)
+            | inr never ↦ absurd (false≢true never)
+          ])
+
+    -- ### The function returns
+
+    mod _ (stands : StandsAt host.image here.at may_load may_store Block.limit Own.stack_limit (view p id))
+        {m : State {abi = abi}} {q : Process} (shared : Both m q) (served_there : IsAsked m q)
+        (called : IsTelling (Doing.serving Own.stack_limit) q) (alone : IsLeftAlone host.image may_load may_store q id) where
+      its-low : reg (registers_of q id) 1 + 16 < 2 ^ 47
+      its-low = omega (place-there shared served_there called, is-low shared served_there called)
+
+      -- Its bytes may be written, and none is in the function's frame.
+      may-tell : Fair.Asks (view q id) Own.stack_limit
+      may-tell =
+          let at_place = place-there shared served_there called in
+          let place_q = reg (registers_of q id) 1 in
+          let low = its-low in
+          (ap (λ n. n % 2 ^ 32)
+              (ap (λ (s : Registers). s.x 0 % 2 ^ 64) called.follows.registers ∙ called.arrived.arguments 0 omega)
+            ∙ wants,
+           (λ i early.
+              let a = place_q + i in
+              let same : a ≡ wrap a = omega only (low, early) in
+              subst (λ a. can_write q.pages a ≡ true) same
+                (shared.writable a (place-writable shared served_there called a
+                  (its-place shared served_there called a (inside place_q 16 a (omega tt) (omega early))))),
+            ap (λ both. not (both || false)) (shares-none (frame_of q id) (range place_q 16) λ n above under from to.
+              false≢true (
+                sym (place-off-room shared served_there called n
+                  (its-place shared served_there called n (inside place_q 16 n from to)))
+                ∙ (framed-there shared served_there called).1 n (inside _ _ n above under)))))
+
+      abbrev expected : Bytes
+      expected = with_limits (view q id)
+
+      elsewhere : (a : ℕ) → in_place a ≡ false → expected a ≡ seen_by q.memory id a
+      elsewhere a off =
+          let at_place = place-there shared served_there called in
+          let low = its-low in
+          let far : (a < place) ⊎ (place + 16 ≤ a) = outside place 16 a off in
+          stored-outside 8 (wrap (reg (registers_of q id) 1 + 8)) q.stack_limit.1
+            (stored 8 (reg (registers_of q id) 1) q.stack_limit.0 (seen_by q.memory id)) a (omega (far, at_place, low))
+          ∙ stored-outside 8 (reg (registers_of q id) 1) q.stack_limit.0 (seen_by q.memory id) a (omega (far, at_place))
+
+      -- The first 8 bytes say what the machine was told at its start.
+      says-limit : long_at expected place ≡ host.stack_limit
+      says-limit =
+          let low = its-low in
+          let small : q.stack_limit.0 < 2 ^ 64 = shared.limit.1 in
+          let whole : q.stack_limit.0 % 2 ^ 64 ≡ q.stack_limit.0 = omega only small in
+          ap (long_at expected) (sym (place-there shared served_there called))
+          ∙ soft-limit (reg (registers_of q id) 1) q.stack_limit.0 q.stack_limit.1 (seen_by q.memory id) (omega low)
+              alone.agrees.holds_bytes
+          ∙ whole
+          ∙ shared.limit.0
+
+      mod _ {r : Process} (did : Served q id Own.stack_limit r) where
+        abbrev one : One.Process
+        one = did.one
+
+        plain_there : Plain (view q id) expected one
+        plain_there = (stack-limit-leaves did.step).0
+
+        -- What the function may write: `errno`, its frame and the limits.
+        abbrev may_write : ℕ × ℕ → Bool
+        may_write one = is_among (range (q.threads id).errno_at 4 ∷ lent_to_fill q id) one.0 && ltb one.1 256
+
+        writes-where : (a : ℕ) → is_among (range (q.threads id).errno_at 4 ∷ lent_to_fill q id) a ≡ true
+            → (room_of m q id a ≡ true) ⊎ (in_place a ≡ true)
+        writes-where a is =
+            let lent : lent_to_fill q id ≡ [ frame_of q id, range (reg (registers_of q id) 1) 16 ] =
+                  fills-by q id called.is_doing in
+            elim (one-of (in_range (range (q.threads id).errno_at 4) a) (is_among (lent_to_fill q id) a) is) [
+              | inl errno ↦ inl (errno-in-room shared id (ap registers_in served_there.has_task) a errno)
+              | inr more ↦
+                  elim (one-of (in_range (frame_of q id) a) (in_range (range (reg (registers_of q id) 1) 16) a || false)
+                        (sym (ap (λ parts. is_among parts a) lent) ∙ more)) [
+                    | inl framed ↦ inl ((framed-there shared served_there called).1 a framed)
+                    | inr last ↦ elim (one-of (in_range (range (reg (registers_of q id) 1) 16) a) false last) [
+                        | inl within ↦ inr (its-place shared served_there called a within)
+                        | inr never ↦ absurd (false≢true never)
+                      ]
+                  ]
+            ]
+
+        test-says : (it : ℕ × ℕ) → may_write it ≡ true
+            → ((room_of m q id it.0 ≡ true) ⊎ (in_place it.0 ≡ true)) × (it.1 < 256)
+        test-says it is =
+            let (among, small) = (and-eq-true_iff _ (ltb it.1 256)).0 is in
+            (writes-where it.0 among, (ltb-eq-true_iff it.1 256).0 small)
+
+        abbrev new : List Store
+        new = each_byte did.writes
+
+        abbrev mine : List Store
+        mine = for_machine (room_of m q id) did.writes
+
+        beside : Alongside (is_in_call (m.tasks id) ≡ true) (room_of m q id) mine new
+        beside = beside-writes (ap is_in_call served_there.has_task) did.writes
+
+        abbrev copying_it : Task (processor_of arm64_program abi)
+        copying_it = in_kernel start telling (copying expected (pos 0))
+
+        copied : Copied host (with_its m id copying_it) id start telling expected (pos 0) mine
+        copied =
+            copies-all host (with_its m id copying_it) id start telling expected (pos 0) mine shared.goes_on.0
+              (assigned-own m.tasks id copying_it)
+              (may-copy telling (room_of m q id) may_write
+                (λ it is.
+                  let (where_to, small) = test-says it is in
+                  (λ outside_room. elim where_to [
+                    | inl inside_room ↦ absurd (false≢true (sym outside_room ∙ inside_room))
+                    | inr within ↦ within
+                  ], small))
+                did.writes did.is_written.are_inside)
+
+        abbrev after : Buffered
+        after = record m.memory { buffers = copied.buffers }
+
+        -- **The thread sees the limits on the machine too.**
+        sees-limits : (a : ℕ) → in_place a ≡ true → seen_by after id a ≡ expected a
+        sees-limits a is =
+            let its_own : copied.buffers id ≡ mine =
+                  copied.has id
+                  ∙ assigned-own m.memory.buffers id (m.memory.buffers id ++ mine)
+                  ∙ ap (λ (stores : List Store). stores ++ mine) (empty-too (shared.stores id) called.settled.landed) in
+            let known = place-known shared served_there called a is in
+            let off_errno : in_range (range (q.threads id).errno_at 4) a ≡ false = isn't-so _ λ errno.
+                  room-unknown shared id a (errno-in-room shared id (ap registers_in served_there.has_task) a errno) known in
+            let off_frame : in_frame ((registers_of q id).sp % 2 ^ 64) q.frame_room a ≡ false = isn't-so _ λ within.
+                  let sp = (registers_of q id).sp % 2 ^ 64 in
+                  let (below, not_under) = (and-eq-true_iff (ltb a sp) (not (ltb a (sp - q.frame_room)))).0 within in
+                  let under = (ltb-eq-true_iff a sp).0 below in
+                  let above = (ltb-eq-false_iff a (sp - q.frame_room)).0 (not-false _ not_under) in
+                  room-unknown shared id a
+                    ((framed-there shared served_there called).1 a
+                      (inside (sp - q.frame_room) q.frame_room a above (omega (above, under)))) known in
+            let there : can_write one.pages a ≡ true =
+                  ap (λ (one : One.Process). can_write one.pages a) plain_there.1
+                  ∙ shared.writable a (place-writable shared served_there called a is) in
+            ap (λ (stores : List Store). through stores m.memory.ram a) its_own
+            ∙ seen-alike beside m.memory.ram q.memory.ram a (place-off-room shared served_there called a is)
+                (shared.bytes a known)
+            ∙ did.is_written.end_as a
+            ∙ returned-byte {q = view q id} {a = one} a plain_there.0 (writable-described one a there) off_frame
+                (outside (q.threads id).errno_at 4 a off_errno)
+
+        abbrev own : Thread
+        own = entry q id one.registers Doing.running (lent_to_read q id)
+
+        abbrev to : Change {abi = abi}
+        to = only_own m q (assigned copied.tasks id told) own
+
+        abbrev fresh : Buffered
+        fresh = with_stores q.memory id new
+
+        abbrev next : State {abi = abi}
+        next = on_machine m to after
+
+        abbrev left : Process
+        left = in_process q id to fresh
+
+        tells : (labels : List Label) × ProcessSteps host m labels next
+        tells =
+            let answer : long_at (seen_by after id) place ≡ host.stack_limit =
+                  long-same (seen_by after id) expected place
+                    (λ a above below. sees-limits a (inside place 16 a above (omega below)))
+                  ∙ says-limit in
+            (_, ProcessSteps.then_steps id shared.goes_on.0
+              (ProcessStep.by_kernel served_there.has_task (KernelStep.tells_size expected says-limit))
+              (steps-both copied.steps
+                (ProcessSteps.then_steps id shared.goes_on.0
+                  (ProcessStep.by_kernel copied.is_there (KernelStep.has_told answer)) ProcessSteps.stays)))
+
+        there : next.tasks id ≡ told
+        there = assigned-own copied.tasks id told
+
+        no-reads : lent_to_read q id ≡ []
+        no-reads = reads-by q id called.is_doing ∙ ap (λ (parts : List Range). parts ++ []) called.settled.quiet
+
+        fits : Fits shared id to after fresh
+        fits = record {
+          others = λ who differs.
+              assigned-other copied.tasks id told who differs ∙ copied.others who differs
+              ∙ assigned-other m.tasks id copying_it who differs;
+          before = start;
+          behind = start;
+          was = ap registers_in served_there.has_task;
+          is = ap registers_in there;
+          same_sp = refl;
+          errno_at = refl;
+          own_pages = refl;
+          detacher = refl;
+          handle = refl;
+          face = other-face {now = next} {next = next} {p = showing q own} {q = left} id refl refl
+              (assigned-own q.threads id own)
+              (call-face {now = next} {p = q} id (ap is_in_call there) (λ a. ap (machine_sleeps_at a) there)
+                (works-running {now = next} {p = q} {id = id} {registers = one.registers}
+                  (λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) no-reads) ∙ is)))));
+          calls = λ never. absurd (false≢true never);
+          hides = inl (λ _. ap is_in_call there);
+          traces = shared.trace;
+          within = record {
+            asked = shared.ledger.asked;
+            refused_maps = shared.ledger.refused_maps;
+            refused_threads = shared.ledger.refused_threads;
+          };
+          effect = adds-beside (layout shared) (λ who. is_pinned (m.tasks who)) (memories shared) id called.settled.landed mine
+              new after beside refl copied.has
+              (each-is-byte may_write (λ it is. (test-says it is).1) did.writes did.is_written.are_inside)
+              (λ a waits in_image. elim (written-where may_write (λ it is. (test-says it is).0) did.writes
+                    did.is_written.are_inside a waits) [
+                | inl inside_room ↦ room-unknown shared id a inside_room ((layout shared).image_is_known a in_image)
+                | inr within ↦
+                    let (x, holds) = has-byte (host.image.bytes a) in_image in
+                    false≢true (sym (shared.image a x holds).1 ∙ place-writable shared served_there called a within)
+              ]);
+        }
+
+        abbrev is_after : r ≡ left
+        is_after =
+            did.is
+            ∙ ap (λ (one : One.Process). served q id one q.memory.ram did.writes) plain_there.1
+            ∙ ap (λ (fate : Fate). record left { fate = fate }) (sym shared.goes_on.1)
+
+        has-told : Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+        has-told =
+            let up : Carries host Both id m q left = record {
+                  next = next;
+                  labels = _;
+                  steps = tells.1;
+                  shared = still-agrees shared id to after fresh fits;
+                  kept = others-kept shared id to after fresh fits;
+                } in
+            let whole : Carries host Both id m q r = subst⁻¹ (Carries host Both id m q) is_after up in
+            let same_next : whole.next ≡ next = carries-next is_after up in
+            let (framed, _) = framed-there shared served_there called in
+            let sp = sp-there shared served_there called in
+            let has_room : HasRoom (view q id) =
+                  (framed, ap (λ (s : Registers). s.sp % 16) called.follows.registers ∙ called.arrived.sp_aligned) in
+            let (_, _, _, are_bytes) = plain_there.0 in
+            let came_there = came {error = none} alone.agrees has_room leaves-all (same-of-plain plain_there) plain_there.0
+                  (λ a x holds. elsewhere a (isn't-so _ λ within.
+                    false≢true (sym (shared.image a x holds).1 ∙ place-writable shared served_there called a within))) in
+            let (follows, runs) = subst⁻¹
+                  (λ (r : Process). Follows (loads_in host.image start no_list) one r id × (doing_of r id ≡ Doing.running))
+                  (did.is)
+                  (follows-served {q = q} {readable = loads_in host.image start no_list} called.settled.landed
+                    (same-of-plain plain_there)
+                    (ap (λ (one : One.Process). one.killed) plain_there.1 ∙ shared.is_alive) are_bytes did.is_written) in
+            let frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room) =
+                  subst⁻¹
+                    (λ (one : One.Process). Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
+                    plain_there.1
+                    (subst (λ sp. Writable q.pages (range (sp - q.frame_room) q.frame_room)) sp framed) in
+            (goes-back sound ordered refl here stands takes {task = told} refl refl (λ _. refl) called alone framed came_there
+              frame
+              (λ a saved. elsewhere a (isn't-so _ λ within.
+                room-unknown shared id a
+                  (below-in-room shared id (ap registers_in served_there.has_task) a
+                    (saved-below shared id (ap registers_in served_there.has_task) a saved))
+                  (place-known shared served_there called a within)))
+              whole
+              (record {
+                reached = then-reached host Both first served_there.reached whole.steps;
+                has_task = ap (λ (next : State {abi = abi}). next.tasks id) same_next ∙ there;
+                has_room = ap (λ (r : Process). r.frame_room) is_after ∙ served_there.has_room;
+              })
+              follows runs
+              (λ m r shared served _ says resumes.
+                let zero = (stack-limit-leaves did.step).1 in
+                let word : (registers_of r id).x 0 % 2 ^ 64 ≡ 0 = says.0 (omega zero) ∙ zero in
+                (_, returns-only shared.goes_on.0 served.has_task
+                  (resumes (pos 0) (ap (from_bits i64) word ∙ i64-low 0 omega)))),
+             ap (λ (r : Process). r.fate) is_after ∙ shared.goes_on.1)
+          where
+            carries-next : {r left : Process} (is : r ≡ left) (up : Carries host Both id m q left)
+                → (subst⁻¹ (Carries host Both id m q) is up).next ≡ up.next
+            carries-next refl _ = refl
+
+    -- **`getrlimit(RLIMIT_STACK, …)`,** from the block's first word on.
+    pub tells-there : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    tells-there =
+        into-block sound ordered it id reached at running here asks no_list no-list-pinned no-list-long tt refl
+          (λ m r shared served called. record {
+            apart = place-apart shared served called (fills-by r id called.is_doing);
+            fills = λ a is.
+                or-first (is_being_filled (m.tasks id) a) (elim
+                    (one-of (in_range (range (reg (registers_of r id) 1) 16) a) false is) [
+                  | inl within ↦ filled-there shared served called a (its-place shared served called a within)
+                  | inr never ↦ absurd (false≢true never)
+                ]);
+            reads = λ _ never. absurd (false≢true never);
+          })
+          (λ stands _ _ _ there served called. record {
+            there = there;
+            place = place-inside host Both first λ turn.
+                let found = finds sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long there.shared
+                      served turn in
+                let alone = alone-there sound id refl refl (λ _. refl) p.frame_room no_list no-list-pinned no-list-long
+                      turn.shared found.served in
+                let still = still-called found.stays called in
+                let only = only-one turn.shared (λ who. sound _ _ found.served.reached.1 turn.shared.goes_on.0 who) id
+                      (ap (λ task. prepares_process (service_of task)) found.served.has_task) in
+                let (_, did) =
+                      step-did _ id still.is_doing
+                        (serves-next _ id alone.agrees.holds_bytes still.settled.landed Own.stack_limit still.is_doing
+                          (inr (refl, only.0, only.1)) (may-tell stands turn.shared found.served still alone)
+                          (λ _. omega (its-low stands turn.shared found.served still alone)))
+                        (λ is. absurd (omega (ap own_code is))) turn.step in
+                let (settles, goes_on) = has-told stands turn.shared found.served still alone did in
+                settled host Both first turn.step goes_on settles;
+          })

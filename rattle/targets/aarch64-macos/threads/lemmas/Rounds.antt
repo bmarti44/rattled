@@ -58,7 +58,7 @@ from RattleThreads.Kernel use Service, found_in
 from RattleThreads.Machine use
     Host, KernelStep, Label, ProcessStep, Task, UserStep, answered, entered, in_kernel, other_step, ready,
     sleeps_at as machine_sleeps_at
-from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_pinned
+from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_being_filled, is_pinned
 from native.Bool use eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -234,7 +234,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     pub record Lends (m : State {abi = abi}) (r : Process) : Type 0 where
       pub apart : AreApart r id (reads_for (own_of block) r id) (fills_for (own_of block) r id)
       pub fills : (a : ℕ) → is_among (fills_for (own_of block) (serving_with r id (own_of block)) id) a ≡ true
-          → room_of m r id a ≡ true
+          → is_being_filled (m.tasks id) a || room_of m r id a ≡ true
       pub reads : (a : ℕ) → is_among (reads_for (own_of block) (serving_with r id (own_of block)) id) a ≡ true
           → is_pinned (m.tasks id) a ≡ true
 
