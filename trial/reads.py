@@ -205,16 +205,18 @@ def trace(program, step, words, threads):
     print(f"      {sum(it[0] for it in most) / 2**20:.2f} MiB in {len(most)} parts", flush=True)
 
 
-def profile(program, step, words, threads):
+def profile(program, step, words, threads, how):
+    """`how` is perf's way to follow the calls, or none for each sample's own function."""
     data = WORK / "perf.data"
     subprocess.run(["sudo", "rm", "-f", str(data)], check=True)
     perf = ["sudo", "--preserve-env", "perf"]
-    done = subprocess.run([*perf, "record", "-F", "997", "-m", "64M", "--call-graph", "dwarf,8192", "-o", str(data), "--", str(REAL), *words],
+    graph = ["--call-graph", how] if how else []
+    done = subprocess.run([*perf, "record", "-F", "997", "-m", "64M", *graph, "-o", str(data), "--", str(REAL), *words],
                           capture_output=True, text=True, check=False)
-    lost = re.findall(r".*(?:lost|LOST).*", done.stderr)
-    target = OUT / f"{program}.{step}.{threads}.perf.zst"
+    name = how.split(",")[0] or "leaf"
+    target = OUT / f"{program}.{step}.{threads}.{name}.perf.zst"
     subprocess.run(f"sudo perf script --no-inline -i {data} -F tid,time,ip,sym 2> /dev/null | zstd -q -o {target}", shell=True, check=True)
-    print(f"-- {program}, {step}, {threads} threads: perf says {done.stderr.strip().splitlines()[-1:]} {lost}", flush=True)
+    print(f"-- {program}, {step}, {threads} threads, {name}: {done.stderr.strip().splitlines()[-1:]}", flush=True)
 
 
 def main():
@@ -242,13 +244,15 @@ def main():
             for step, own in samples.items():
                 results[f"{name} {step} {threads}"] = own
                 print(f"{name:6} {threads} threads {step:8} {shown(own)}", flush=True)
-        folder = fresh("steps")
-        for step, words in steps.items():
-            trace(name, step, placed(words, folder, 4), 4)
-        for threads in (1, 4):
+        for how in os.environ["HOW"].split(";"):
+            for threads in (1, 4):
+                folder = fresh("steps")
+                for step, words in steps.items():
+                    profile(name, step, placed(words, folder, threads), threads, how)
+        if name == "empty" and os.environ.get("TRACE"):
             folder = fresh("steps")
             for step, words in steps.items():
-                profile(name, step, placed(words, folder, threads), threads)
+                trace(name, step, placed(words, folder, 4), 4)
     (OUT / "reads.json").write_text(json.dumps(results))
 
 

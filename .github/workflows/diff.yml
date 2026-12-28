@@ -54,6 +54,7 @@ jobs:
       - name: Measure
         env:
           ROUNDS: ${{ inputs.target }}
+          HOW: ";dwarf,65528"
         run: python3 -I trial/reads.py /mnt/r/rattle out | tee said
 
       - name: Keep the numbers
