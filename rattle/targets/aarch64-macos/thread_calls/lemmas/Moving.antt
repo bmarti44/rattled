@@ -1,0 +1,219 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a thread at an instruction does next.** It runs that instruction, or gets a byte more of its load. If the process
+-- describes the instruction, that is all: no other step fits its word, and it's never lost.
+--
+-- `aarch64-linux/thread_calls` has the same for Linux's process. The two texts differ in their steps alone, so what comes
+-- after `step-does` is the same word for word.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of, execute
+from Arm64.Richer use Transfer, moves, moves_vector
+from Arm64.State use Registers
+from LinuxThreads.Order use Acts, is_whole, machine_in, waits_for_stores, with_byte
+from LinuxThreads.Process use Mover
+from LinuxThreads.Proofs.Stores use all-once, is-inside, once_each
+from MacosProcess.Process use Callee
+from MacosThreads.Process use
+    CanRun, Doing, IsAtWord, IsHeld, Next, Process, Step, after_instruction, doing_of, registers_of, sleeps, stores_waiting,
+    view, with_doing
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, has_bytes, in-part
+from Rattle.macos_hosted.specs.Lemmas.Steps use overflow-unknown, panic-unknown
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, no_patch, patched, seen_by
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## What it does
+
+-- It's at an instruction, or in the middle of a load.
+pub data IsBusy : Doing → Type 0 where
+  runs : IsBusy Doing.running
+  loads : {got : Patch} → IsBusy (Doing.loading got)
+
+pub data Does (p : Process) (id : ThreadId) (i : Instr) : Process → Type 0 where
+  whole : {memory : Buffered}
+      → doing_of p id ≡ Doing.running
+      → CanRun p id i
+      → Acts i (registers_of p id) p.memory id memory
+      → Does p id i (after_instruction p id i (seen_by p.memory id) memory)
+  one_byte : (start size address : ℕ) (got : Patch)
+      → (doing_of p id ≡ Doing.loading got) ⊎ ((doing_of p id ≡ Doing.running) × (got ≡ no_patch))
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → in_range (range start size) address ≡ true
+      → got address ≡ none
+      → Does p id i (with_doing p id (Doing.loading (with_byte p.memory id got address)))
+  all_bytes : (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ Doing.loading got
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
+      → Does p id i (after_instruction p id i (patched got (seen_by p.memory id)) p.memory)
+
+abbrev is_own : Doing → Bool
+is_own Doing.running = true
+is_own (Doing.loading _) = true
+is_own _ = false
+
+sleeper-isn't : (doing : Doing) → sleeps doing ≡ true → is_own doing ≡ false
+sleeper-isn't Doing.running never = absurd (false≢true never)
+sleeper-isn't (Doing.loading _) never = absurd (false≢true never)
+sleeper-isn't (Doing.serving _) _ = refl
+sleeper-isn't (Doing.started _) _ = refl
+sleeper-isn't (Doing.calling _ _) _ = refl
+sleeper-isn't (Doing.sleeping _ _) _ = refl
+sleeper-isn't Doing.woken _ = refl
+sleeper-isn't Doing.absent _ = refl
+
+busy-own : {doing : Doing} → IsBusy doing → is_own doing ≡ true
+busy-own IsBusy.runs = refl
+busy-own IsBusy.loads = refl
+
+mod _ {p : Process} {id : ThreadId} {word : ℕ} {i : Instr} {doing : Doing} (at : IsAtWord (view p id) word)
+    (means : decode word ≡ some i) (busy : IsBusy doing) (is : doing_of p id ≡ doing) where
+  never : {A : Type 0} {other : Doing} → doing_of p id ≡ other → is_own other ≡ false → A
+  never is_other isn't = absurd (false≢true (sym isn't ∙ ap is_own (sym is_other ∙ is) ∙ busy-own busy))
+
+  not-word : {A : Type 0} {other : ℕ} → IsAtWord (view p id) other → decode other ≡ none → A
+  not-word there unknown =
+      absurd (none-ne-some i (sym unknown ∙ ap decode (sym there.2) ∙ ap decode at.2 ∙ means))
+
+  not-call : {A : Type 0} {which : Callee} → p.bound (registers_of p id).pc ≡ some which → A
+  not-call {which = which} there = absurd (none-ne-some which (sym at.0 ∙ there))
+
+  same-instruction : {j : Instr} → CanRun p id j → j ≡ i
+  same-instruction can =
+      some-injective _ _ (sym can.means ∙ ap decode (sym can.is_there.2) ∙ ap decode at.2 ∙ means)
+
+  next-does : {q : Process} → Next p id q → Does p id i q
+  next-does {q} (Next.runs j is_running can acts) =
+      subst (λ i. Does p id i q) (same-instruction can) (Does.whole is_running can acts)
+  next-does {q} (Next.loads_byte j start size address got doing can access parts inside is_new) =
+      subst (λ i. Does p id i q) (same-instruction can)
+        (Does.one_byte start size address got doing access parts inside is_new)
+  next-does {q} (Next.has_loaded j start size got doing can access has) =
+      subst (λ i. Does p id i q) (same-instruction can) (Does.all_bytes start size got doing access has)
+  next-does (Next.panics _ _ there) = not-word there panic-unknown
+  next-does (Next.overflows _ _ there) = not-word there overflow-unknown
+  next-does (Next.asks _ _ _ _ asks _ _ _) = not-call asks.is_there
+  next-does (Next.reports _ _ asks _ _ _ _) = not-call asks.is_there
+  next-does (Next.enters _ _ asks _ _) = not-call asks.is_there
+  next-does (Next.serves _ _ is _ _ _ _) = never is refl
+  next-does (Next.refuses_unmap _ _ is _ _ _ _ _ _) = never is refl
+  next-does (Next.starts_thread _ _ _ _ _ _ is _ _) = never is refl
+  next-does (Next.start_returns _ _ is _ _) = never is refl
+  next-does (Next.refuses_thread _ _ _ is _ _ _ _ _) = never is refl
+  next-does (Next.detaches _ _ is _ _ _) = never is refl
+  next-does (Next.ends _ is _ _ _ _ _) = never is refl
+  next-does (Next.falls_asleep _ asks _ _) = never asks.is_there refl
+  next-does (Next.returns_from_wait _ _ asks _) = never asks.is_there refl
+  next-does (Next.stops_sleeping _ asleep _) = never {other = doing_of p id} refl (sleeper-isn't (doing_of p id) asleep)
+  next-does (Next.wakes _ _ _ asks _ _) = never asks.0 refl
+
+  -- It has a step, or waits for its stores.
+  abbrev pub CanGo : Type 0
+  CanGo = ((after : Process) × Next p id after) ⊎ IsHeld p id
+
+  pub step-does : {q : Process} → CanGo → Step p (Mover.by_thread id) q → Does p id i q
+  step-does _ (Step.moves _ _ next) = next-does next
+  step-does goes (Step.is_lost _ _ _ no_next not_held) = elim goes [
+    | inl (after, next) ↦ absurd (no_next after next)
+    | inr held ↦ absurd (not_held held)
+  ]
+  step-does _ (Step.races _ _ is _ _) = never is refl
+  step-does _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = never is refl
+
+-- ## It has a step
+
+pub true-or-false : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+true-or-false true = inl refl
+true-or-false false = inr refl
+
+empty-or-not : (stores : List Store) → (stores ≡ []) ⊎ (stores ≡ [] → ⊥)
+empty-or-not [] = inl refl
+empty-or-not (it ∷ rest) = inr (λ same. false≢true (ap (λ (stores : List Store). any (λ _. true) stores) (sym same)))
+
+updates-wait : (i : Instr) (s : Registers) → is_updating (access_of i s) ≡ true → waits_for_stores i ≡ true
+updates-wait (Instr.swpal _ _ _ _) _ _ = refl
+updates-wait (Instr.ldaddal _ _ _ _) _ _ = refl
+updates-wait (Instr.casal _ _ _ _) _ _ = refl
+updates-wait (Instr.richer (moves Transfer.store _ _ _)) _ never = absurd (false≢true never)
+updates-wait (Instr.richer (moves_vector true _ _ _)) _ never = absurd (false≢true never)
+updates-wait (Instr.richer (moves_vector false _ _ _)) _ never = absurd (false≢true never)
+updates-wait (Instr.richer _) _ never = absurd (false≢true never)
+updates-wait _ _ never = absurd (false≢true never)
+
+mod _ {p : Process} {id : ThreadId} {i : Instr} (can : CanRun p id i) where
+  -- One that it hasn't begun.
+  pub can-start : doing_of p id ≡ Doing.running → ((after : Process) × Next p id after) ⊎ IsHeld p id
+  can-start running = by_access (access_of i (registers_of p id)) refl (access-has_bytes i (registers_of p id))
+    where
+      by_access : (made : Option Access) → access_of i (registers_of p id) ≡ made → has_bytes made
+          → ((after : Process) × Next p id after) ⊎ IsHeld p id
+      by_access none is _ = elim (empty-or-not (stores_waiting p id)) [
+        | inl empty ↦ inl (_, Next.runs i running can (Acts.computes is (λ _. empty)))
+        | inr some_wait ↦ elim (true-or-false (waits_for_stores i)) [
+            | inl must ↦ inr (IsHeld.at_instruction i running can must some_wait)
+            | inr needn't ↦
+                inl (_, Next.runs i running can (Acts.computes is (λ must. absurd (false≢true (sym needn't ∙ must)))))
+          ]
+      ]
+      by_access (some (Access.reads start size)) is one = elim (true-or-false (is_whole (range start size))) [
+        | inl at_once ↦ inl (_, Next.runs i running can (Acts.loads start size is at_once))
+        | inr parts ↦
+            inl (_, Next.loads_byte i start size start no_patch (inr (running, refl)) can is parts
+              (in-part start size start (omega only tt) (omega only one)) refl)
+      ]
+      by_access (some (Access.writes start size)) is _ = elim (true-or-false (is_whole (range start size))) [
+        | inl at_once ↦ inl (_, Next.runs i running can (Acts.stores start size is at_once))
+        | inr parts ↦
+            let bytes = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
+            inl (_, Next.runs i running can
+              (Acts.stores_bytes start size (once_each size start bytes) is parts (all-once (range start size) bytes)))
+      ]
+      by_access (some (Access.updates start size)) is _ = elim (empty-or-not (stores_waiting p id)) [
+        | inl empty ↦ inl (_, Next.runs i running can (Acts.updates start size is empty))
+        | inr some_wait ↦
+            inr (IsHeld.at_instruction i running can (updates-wait i (registers_of p id) (ap is_updating is)) some_wait)
+      ]
+
+  -- A load that has some of its bytes gets another, or has them all.
+  pub can-load : (start size : ℕ) (got : Patch)
+      → doing_of p id ≡ Doing.loading got
+      → access_of i (registers_of p id) ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → ((after : Process) × Next p id after) ⊎ IsHeld p id
+  can-load start size got is_loading is parts = elim (look size start) [
+    | inl (a, (above, below), is_new) ↦
+        inl (_, Next.loads_byte i start size a got (inl is_loading) can is parts (in-part start size a above below) is_new)
+    | inr has ↦
+        inl (_, Next.has_loaded i start size got is_loading can is
+          (λ a inside. let (above, below) = is-inside start size a inside in has a above below))
+  ]
+    where
+      is_empty : (found : Option ℕ) → (found ≡ none) ⊎ (is_some found ≡ true)
+      is_empty none = inl refl
+      is_empty (some _) = inr refl
+
+      look : (count first : ℕ)
+          → ((a : ℕ) × ((first ≤ a) × (a < first + count)) × (got a ≡ none))
+            ⊎ ((a : ℕ) → first ≤ a → a < first + count → is_some (got a) ≡ true)
+      look zero _ = inr (λ _ above below. absurd (omega only (above, below)))
+      look (suc count) first = elim (is_empty (got first)) [
+        | inl is_new ↦ inl (first, (omega only tt, omega only tt), is_new)
+        | inr here ↦ elim (look count (first + 1)) [
+            | inl (a, (above, below), is_new) ↦ inl (a, (omega only above, omega only below), is_new)
+            | inr has ↦ inr (λ a above below. cond-split (eqb a first)
+                (λ same. subst (λ a. is_some (got a) ≡ true) (sym ((eqb-eq-true_iff a first).0 same)) here)
+                (λ other. has a (grind only ((eqb-eq-false_iff a first).0 other, above)) (omega only below)))
+          ]
+      ]
