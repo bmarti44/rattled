@@ -1,0 +1,519 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The machine's memory and the process's, and what a thread's step does to both.** It speaks of no thread's state, no page and
+-- no call, so it holds for each system: Linux with the same stores on both sides, macOS with rooms (`Alongside`).
+--
+-- `Effect` is all that the others ask of such a step: what they see of the image, of what the kernel uses for them and of their
+-- own rooms is as it was. A landing gives that for its own thread too.
+
+from Arm64Threads.Order use Lands, Passes, waits_at, with_stores
+from Arm64Threads.Proofs.Alongside use
+    Alongside, AllIn, LandsToo, PassesToo, Rooms, adds-own, are-same, empty-too, is-same, lands-too, passes-too
+from Arm64Threads.Proofs.Buffers use
+    AreBytes, IsBytes, assigned-other, assigned-own, bytes-between, loose, passes-unseen, patched-bytes, patched-none,
+    patched-same, through-append, through-at, through-bytes, through-skips
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, IsWithin, Patch, Store, assigned, no_patch, patched, seen_by, through
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+by-test : {P : Type 0} (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+by-test true yes_so _ = yes_so refl
+by-test false _ not_so = not_so refl
+
+by-thread : (P : ThreadId → Type 0) (id : ThreadId) → P id → ((who : ThreadId) → (who ≡ id → ⊥) → P who) → (who : ThreadId) → P who
+by-thread P id own others who =
+    by-test (eqb who id)
+      (λ same. subst P (sym ((eqb-eq-true_iff who id).0 same)) own)
+      (λ differs. others who ((eqb-eq-false_iff who id).0 differs))
+
+abbrev pub Everyone : ThreadId → Type 0
+Everyone _ = Unit
+
+abbrev pub Others : ThreadId → ThreadId → Type 0
+Others id who = who ≡ id → ⊥
+
+pub bytes-append : (one other : List Store) → AreBytes one → AreBytes other → AreBytes (one ++ other)
+bytes-append [] _ _ more = more
+bytes-append (it ∷ rest) other (first, others) more = (first, bytes-append rest other others more)
+
+no-stores : (older : List Store) {it : Store} {newer : List Store} → older ++ it ∷ newer ≡ [] → ⊥
+no-stores older {it} {newer} same = false≢true (ap (any (λ _. true)) (sym same) ∙ some-store older)
+  where
+    some-store : (older : List Store) → any (λ (_ : Store). true) (older ++ it ∷ newer) ≡ true
+    some-store [] = refl
+    some-store (_ ∷ _) = refl
+
+-- ## One memory
+
+-- This patch goes to memory, and these stores are what's left of the thread's.
+pub record Moves (memory : Buffered) (id : ThreadId) (patch : Patch) (rest : List Store) (after : Buffered) : Type 0 where
+  pub ram : (a : ℕ) → after.ram a ≡ patched patch memory.ram a
+  pub own : after.buffers id ≡ rest
+  pub others : (who : ThreadId) → (who ≡ id → ⊥) → after.buffers who ≡ memory.buffers who
+  -- The thread itself sees no difference.
+  pub unseen : (a : ℕ) → through rest (patched patch memory.ram) a ≡ seen_by memory id a
+
+mod _ {memory after : Buffered} {id : ThreadId} {patch : Patch} {rest : List Store} (it : Moves memory id patch rest after) where
+  own-sees : (a : ℕ) → seen_by after id a ≡ seen_by memory id a
+  own-sees a =
+      ap (λ stores. through stores after.ram a) it.own
+      ∙ through-at rest after.ram (patched patch memory.ram) a (it.ram a)
+      ∙ it.unseen a
+
+  other-sees : (who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_some (patch a) ≡ false → seen_by after who a ≡ seen_by memory who a
+  other-sees who a differs outside =
+      ap (λ stores. through stores after.ram a) (it.others who differs)
+      ∙ through-at (memory.buffers who) after.ram memory.ram a (it.ram a ∙ patched-none patch memory.ram a outside)
+
+stays-put : (memory : Buffered) (id : ThreadId) → Moves memory id no_patch (memory.buffers id) memory
+stays-put memory id = record {
+  ram = λ _. refl;
+  own = refl;
+  others = λ _ _. refl;
+  unseen = λ a. through-at (memory.buffers id) (patched no_patch memory.ram) memory.ram a refl;
+}
+
+oldest-moves : (memory : Buffered) (id : ThreadId) (oldest : Store) (rest : List Store) → memory.buffers id ≡ oldest ∷ rest
+    → Moves memory id oldest.patch rest
+        (record { ram = patched oldest.patch memory.ram; buffers = assigned memory.buffers id rest })
+oldest-moves memory id oldest rest are = record {
+  ram = λ _. refl;
+  own = assigned-own memory.buffers id rest;
+  others = λ who differs. assigned-other memory.buffers id rest who differs;
+  unseen = λ a. ap (λ stores. through stores memory.ram a) (sym are);
+}
+
+-- What's left of a list out of which this loose store went.
+abbrev pub without : (older newer : List Store) → List Store
+without older newer = older ++ loose no_patch ∷ newer
+
+loose-moves : (memory : Buffered) (id : ThreadId) (older : List Store) (patch : Patch) (newer : List Store)
+    → memory.buffers id ≡ older ++ loose patch ∷ newer
+    → ((a : ℕ) → is_some (patch a) ≡ true → waits_at older a ≡ false)
+    → Moves memory id patch (without older newer)
+        (record { ram = patched patch memory.ram; buffers = assigned memory.buffers id (without older newer) })
+loose-moves memory id older patch newer are apart = record {
+  ram = λ _. refl;
+  own = assigned-own memory.buffers id (without older newer);
+  others = λ who differs. assigned-other memory.buffers id (without older newer) who differs;
+  unseen = λ a.
+      passes-unseen older patch newer memory.ram a (apart a) ∙ ap (λ stores. through stores memory.ram a) (sym are);
+}
+
+-- ## Both beside each other
+
+-- `known` is what the program knows of memory, and `image` where the program itself lies.
+pub record Layout (known image : ℕ → Bool) (room : ThreadId → ℕ → Bool) : Type 0 where
+  pub rooms : Rooms known room
+  pub image_is_known : (a : ℕ) → image a ≡ true → known a ≡ true
+
+-- The machine's, then the process's.
+pub record Memories (Hides : ThreadId → Type 0) (known : ℕ → Bool) (room : ThreadId → ℕ → Bool) (now own : Buffered)
+    : Type 0 where
+  pub stores : (id : ThreadId) → Alongside (Hides id) (room id) (now.buffers id) (own.buffers id)
+  pub are_bytes : (id : ThreadId) → AreBytes (own.buffers id)
+  pub ram_is_bytes : (a : ℕ) → own.ram a < 256
+  pub bytes : (a : ℕ) → known a ≡ true → now.ram a ≡ own.ram a
+
+pub seen-bytes : {Hides : ThreadId → Type 0} {known : ℕ → Bool} {room : ThreadId → ℕ → Bool} {now own : Buffered}
+    → Memories Hides known room now own
+    → (who : ThreadId) (a : ℕ) → seen_by own who a < 256
+seen-bytes {own = own} it who a = through-bytes (own.buffers who) own.ram a (it.are_bytes who) (it.ram_is_bytes a)
+
+mod _ {Hides : ThreadId → Type 0} {known image : ℕ → Bool} {room : ThreadId → ℕ → Bool} (layout : Layout known image room)
+    (pinned : ThreadId → ℕ → Bool) {now own : Buffered} (it : Memories Hides known room now own) (id : ThreadId) where
+  -- Both after a step of this thread's, or after one of its stores landed, and what these threads find as it was.
+  pub record Effect (For : ThreadId → Type 0) (after fresh : Buffered) : Type 0 where
+    pub memories : Memories Hides known room after fresh
+    pub image_stays : (who : ThreadId) (a : ℕ) → image a ≡ true → seen_by fresh who a ≡ seen_by own who a
+    pub pins_stay : (who : ThreadId) (a : ℕ) → For who → pinned who a ≡ true → seen_by after who a ≡ seen_by now who a
+    pub rooms_stay : (who : ThreadId) (a : ℕ) → For who → room who a ≡ true → seen_by fresh who a ≡ seen_by own who a
+    pub empties : (who : ThreadId) → For who → own.buffers who ≡ [] → fresh.buffers who ≡ []
+
+  pub leaves-both : Effect Everyone now own
+  leaves-both = record {
+    memories = it;
+    image_stays = λ _ _ _. refl;
+    pins_stay = λ _ _ _ _. refl;
+    rooms_stay = λ _ _ _ _. refl;
+    empties = λ _ _ empty. empty;
+  }
+
+  -- Where the program may write. The machine's rules say so of each store that waits there.
+  pub record May (a : ℕ) : Type 0 where
+    pub is_known : known a ≡ true
+    pub not_image : image a ≡ true → ⊥
+    pub not_pinned : (who : ThreadId) → (who ≡ id → ⊥) → pinned who a ≡ true → ⊥
+
+  -- ### One that lands
+
+  -- The machine's patch is the process's but for the thread's room, where nobody else looks.
+  record Together (patch moved : Patch) (rest left : List Store) (after fresh : Buffered) : Type 0 where
+    machine : Moves now id moved left after
+    process : Moves own id patch rest fresh
+    waited : own.buffers id ≡ [] → ⊥
+    is_bytes : IsBytes patch
+    are_bytes : AreBytes rest
+    alike : (a : ℕ) → room id a ≡ false → moved a ≡ patch a
+    may : (a : ℕ) → is_some (moved a) ≡ true → May a
+    stores : Alongside (Hides id) (room id) left rest
+
+  mod _ {patch moved : Patch} {rest left : List Store} {after fresh : Buffered}
+      (both : Together patch moved rest left after fresh) where
+    writes-where : (a : ℕ) → is_some (patch a) ≡ true → (room id a ≡ true) ⊎ May a
+    writes-where a writes = by-test (room id a) (λ inside. inl inside)
+        (λ outside. inr (both.may a (ap is_some (both.alike a outside) ∙ writes)))
+
+    off-image : (a : ℕ) → image a ≡ true → is_some (patch a) ≡ false
+    off-image a there = isn't-so _ λ writes. elim (writes-where a writes) [
+      | inl inside ↦ false≢true (sym (layout.rooms.unknown id a inside) ∙ layout.image_is_known a there)
+      | inr may ↦ may.not_image there
+    ]
+
+    off-rooms : (who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → room who a ≡ true → is_some (patch a) ≡ false
+    off-rooms who a differs there = isn't-so _ λ writes. elim (writes-where a writes) [
+      | inl inside ↦ false≢true (sym (layout.rooms.apart id who a differs inside) ∙ there)
+      | inr may ↦ false≢true (sym (layout.rooms.unknown who a there) ∙ may.is_known)
+    ]
+
+    together : Effect Everyone after fresh
+    together = record {
+      memories = record {
+        stores = by-thread (λ who. Alongside (Hides who) (room who) (after.buffers who) (fresh.buffers who)) id
+            (subst (λ stores. Alongside (Hides id) (room id) stores (fresh.buffers id)) (sym both.machine.own)
+              (subst (λ stores. Alongside (Hides id) (room id) left stores) (sym both.process.own) both.stores))
+            (λ who differs.
+              subst (λ stores. Alongside (Hides who) (room who) stores (fresh.buffers who)) (sym (both.machine.others who differs))
+                (subst (λ stores. Alongside (Hides who) (room who) (now.buffers who) stores)
+                  (sym (both.process.others who differs)) (it.stores who)));
+        are_bytes = by-thread (λ who. AreBytes (fresh.buffers who)) id
+            (subst AreBytes (sym both.process.own) both.are_bytes)
+            (λ who differs. subst AreBytes (sym (both.process.others who differs)) (it.are_bytes who));
+        ram_is_bytes = λ a.
+            subst (λ n. n < 256) (sym (both.process.ram a)) (patched-bytes patch own.ram a both.is_bytes (it.ram_is_bytes a));
+        bytes = λ a knows.
+            let outside : room id a ≡ false =
+              isn't-so _ λ inside. false≢true (sym (layout.rooms.unknown id a inside) ∙ knows) in
+            both.machine.ram a
+            ∙ ap (λ (value : Option ℕ). elim value [ some n ↦ n | none ↦ now.ram a ]) (both.alike a outside)
+            ∙ patched-same patch now.ram own.ram a (it.bytes a knows)
+            ∙ sym (both.process.ram a);
+      };
+      image_stays = λ who a there.
+          by-thread (λ who. seen_by fresh who a ≡ seen_by own who a) id (own-sees both.process a)
+            (λ who differs. other-sees both.process who a differs (off-image a there)) who;
+      pins_stay = λ who a _.
+          by-thread (λ who. pinned who a ≡ true → seen_by after who a ≡ seen_by now who a) id
+            (λ _. own-sees both.machine a)
+            (λ who differs pins.
+              other-sees both.machine who a differs (isn't-so _ λ writes. (both.may a writes).not_pinned who differs pins))
+            who;
+      rooms_stay = λ who a _.
+          by-thread (λ who. room who a ≡ true → seen_by fresh who a ≡ seen_by own who a) id
+            (λ _. own-sees both.process a)
+            (λ who differs there. other-sees both.process who a differs (off-rooms who a differs there))
+            who;
+      empties = λ who _.
+          by-thread (λ who. own.buffers who ≡ [] → fresh.buffers who ≡ []) id (λ empty. absurd (both.waited empty))
+            (λ who differs empty. both.process.others who differs ∙ empty) who;
+    }
+
+  -- Its oldest store, on both sides or in the process only.
+  pub data LandsBeside (fresh : Buffered) : Type 0 where
+    in_both : (oldest : Store) (rest : List Store)
+        → now.buffers id ≡ oldest ∷ rest
+        → Effect Everyone (record { ram = patched oldest.patch now.ram; buffers = assigned now.buffers id rest }) fresh
+        → LandsBeside fresh
+    only_there : now.buffers id ≡ [] → Effect Everyone now fresh → LandsBeside fresh
+
+  -- One that passes others.
+  pub data PassesBeside (fresh : Buffered) : Type 0 where
+    in_both : (older : List Store) (patch : Patch) (newer : List Store)
+        → now.buffers id ≡ older ++ loose patch ∷ newer
+        → ((a : ℕ) → is_some (patch a) ≡ true → waits_at older a ≡ false)
+        → Effect Everyone
+            (record { ram = patched patch now.ram; buffers = assigned now.buffers id (without older newer) }) fresh
+        → PassesBeside fresh
+    only_there : Effect Everyone now fresh → PassesBeside fresh
+
+  mod _ (sound : (a : ℕ) → waits_at (now.buffers id) a ≡ true → May a) where
+    may-nothing : (a : ℕ) → is_some (no_patch a) ≡ true → May a
+    may-nothing _ never = absurd (false≢true never)
+
+    nothing-is : (patch : Patch) → IsWithin patch (room id) → (a : ℕ) → room id a ≡ false → no_patch a ≡ patch a
+    nothing-is patch inside a outside = by_value (patch a) (isn't-so _ λ writes. false≢true (sym outside ∙ inside a writes))
+      where
+        by_value : (value : Option ℕ) → is_some value ≡ false → none ≡ value
+        by_value none _ = refl
+        by_value (some _) never = absurd (false≢true (sym never))
+
+    pub lands-beside : {fresh : Buffered} → Lands own id fresh → LandsBeside fresh
+    lands-beside (Lands.lands oldest rest are) =
+        let bytes = subst AreBytes are (it.are_bytes id) in
+        let process = oldest-moves own id oldest rest are in
+        let waited : own.buffers id ≡ [] → ⊥ = λ empty. no-stores [] (sym are ∙ empty) in
+        by_machine bytes process waited (now.buffers id) refl (lands-too oldest rest (it.stores id) are)
+      where
+        by_machine : AreBytes (oldest ∷ rest)
+            → Moves own id oldest.patch rest (record { ram = patched oldest.patch own.ram; buffers = assigned own.buffers id rest })
+            → (own.buffers id ≡ [] → ⊥)
+            → (waiting : List Store) → now.buffers id ≡ waiting
+            → LandsToo {Hides = Hides id} {room = room id} oldest rest waiting
+            → LandsBeside (record { ram = patched oldest.patch own.ram; buffers = assigned own.buffers id rest })
+        by_machine bytes process waited _ is (LandsToo.has_none inside more) =
+            LandsBeside.only_there is (together
+              {patch = oldest.patch} {moved = no_patch} {rest = rest} {left = now.buffers id} (record {
+              machine = stays-put now id;
+              process = process;
+              waited = waited;
+              is_bytes = bytes.0;
+              are_bytes = bytes.1;
+              alike = nothing-is oldest.patch inside;
+              may = may-nothing;
+              stores = subst (λ stores. Alongside (Hides id) (room id) stores rest) (sym is) more;
+            }))
+        by_machine bytes process waited _ is (LandsToo.its_oldest first {now = left} alike more) =
+            LandsBeside.in_both first left is (together
+              {patch = oldest.patch} {moved = first.patch} {rest = rest} {left = left} (record {
+              machine = oldest-moves now id first left is;
+              process = process;
+              waited = waited;
+              is_bytes = bytes.0;
+              are_bytes = bytes.1;
+              alike = alike;
+              may = λ a writes.
+                  sound a (subst (λ stores. waits_at stores a ≡ true) (sym is) (ap (λ b. b || waits_at left a) writes));
+              stores = more;
+            }))
+
+    pub passes-beside : {fresh : Buffered} → Passes own id fresh → PassesBeside fresh
+    passes-beside (Passes.passes older patch newer are apart) =
+        let bytes = bytes-between older patch newer (subst AreBytes are (it.are_bytes id)) in
+        let process = loose-moves own id older patch newer are apart in
+        let waited : own.buffers id ≡ [] → ⊥ = λ empty. no-stores older (sym are ∙ empty) in
+        let beside = subst (λ stores. Alongside (Hides id) (room id) (now.buffers id) stores) are (it.stores id) in
+        by_machine bytes process waited (passes-too older patch newer beside)
+      where
+        or_last : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+        or_last true _ = refl
+        or_last false is = is
+
+        among : (before : List Store) (moved : Patch) (after : List Store) (a : ℕ) → is_some (moved a) ≡ true
+            → waits_at (before ++ loose moved ∷ after) a ≡ true
+        among [] _ after a writes = ap (λ b. b || waits_at after a) writes
+        among (it ∷ before) moved after a writes = or_last (is_some (it.patch a)) (among before moved after a writes)
+
+        by_machine : IsBytes patch × AreBytes (without older newer)
+            → Moves own id patch (without older newer)
+                (record { ram = patched patch own.ram; buffers = assigned own.buffers id (without older newer) })
+            → (own.buffers id ≡ [] → ⊥)
+            → PassesToo {Hides = Hides id} {room = room id} older patch newer (now.buffers id)
+            → PassesBeside (record { ram = patched patch own.ram; buffers = assigned own.buffers id (without older newer) })
+        by_machine bytes process waited (PassesToo.has_none inside more) =
+            PassesBeside.only_there (together
+              {patch = patch} {moved = no_patch} {rest = without older newer} {left = now.buffers id} (record {
+              machine = stays-put now id;
+              process = process;
+              waited = waited;
+              is_bytes = bytes.0;
+              are_bytes = bytes.1;
+              alike = nothing-is patch inside;
+              may = may-nothing;
+              stores = more;
+            }))
+        by_machine bytes process waited (PassesToo.its_own before moved after is behind alike which more) =
+            let still_apart : (a : ℕ) → is_some (moved a) ≡ true → waits_at before a ≡ false =
+              λ a writes. elim which [
+                | inl nothing ↦ absurd (false≢true (sym (ap (λ (patch : Patch). is_some (patch a)) nothing) ∙ writes))
+                | inr same ↦ behind a (apart a (ap (λ (patch : Patch). is_some (patch a)) (sym same) ∙ writes))
+              ] in
+            PassesBeside.in_both before moved after is still_apart (together
+              {patch = patch} {moved = moved} {rest = without older newer} {left = without before after} (record {
+              machine = loose-moves now id before moved after is still_apart;
+              process = process;
+              waited = waited;
+              is_bytes = bytes.0;
+              are_bytes = bytes.1;
+              alike = alike;
+              may = λ a writes. sound a (subst (λ stores. waits_at stores a ≡ true) (sym is) (among before moved after a writes));
+              stores = more;
+            }))
+
+  -- ### Its own step in the program
+
+  -- No new store of a thread's is in the image, so nobody sees another one there.
+  added-image : (new : List Store) → ((a : ℕ) → waits_at new a ≡ true → image a ≡ true → ⊥)
+      → (who : ThreadId) (a : ℕ) → image a ≡ true
+      → seen_by (with_stores own id new) who a ≡ seen_by own who a
+  added-image new apart who a there =
+      let behind = own.buffers id ++ new in
+      by-thread (λ who. through (assigned own.buffers id behind who) own.ram a ≡ seen_by own who a) id
+        (ap (λ stores. through stores own.ram a) (assigned-own own.buffers id behind)
+          ∙ ap (λ (bytes : ℕ → ℕ). bytes a) (through-append (own.buffers id) new own.ram)
+          ∙ through-skips new (seen_by own id) a (isn't-so _ λ waits. apart a waits there))
+        (λ who differs. ap (λ stores. through stores own.ram a) (assigned-other own.buffers id behind who differs))
+        who
+
+  -- Stores that wait behind its others, the same on both sides.
+  pub adds-both : (Hides id → ⊥) → (new : List Store) (after : Buffered)
+      → after.ram ≡ now.ram
+      → ((who : ThreadId) → after.buffers who ≡ assigned now.buffers id (now.buffers id ++ new) who)
+      → AreBytes new
+      → ((a : ℕ) → waits_at new a ≡ true → image a ≡ true → ⊥)
+      → Effect (Others id) after (with_stores own id new)
+  adds-both never new after same_ram adds are apart =
+      let behind = own.buffers id ++ new in
+      let fresh_own : assigned own.buffers id behind id ≡ behind = assigned-own own.buffers id behind in
+      let fresh_other = λ (who : ThreadId) (differs : who ≡ id → ⊥). assigned-other own.buffers id behind who differs in
+      let after_own : after.buffers id ≡ behind =
+        adds id ∙ assigned-own now.buffers id (now.buffers id ++ new)
+        ∙ ap (λ (stores : List Store). stores ++ new) (are-same never (it.stores id)) in
+      let after_other = λ (who : ThreadId) (differs : who ≡ id → ⊥).
+        adds who ∙ assigned-other now.buffers id (now.buffers id ++ new) who differs in
+      record {
+        memories = record {
+          stores = by-thread
+              (λ who. Alongside (Hides who) (room who) (after.buffers who) (assigned own.buffers id behind who)) id
+              (subst (λ stores. Alongside (Hides id) (room id) stores (assigned own.buffers id behind id)) (sym after_own)
+                (subst (λ stores. Alongside (Hides id) (room id) behind stores) (sym fresh_own) (is-same behind)))
+              (λ who differs.
+                subst (λ stores. Alongside (Hides who) (room who) stores (assigned own.buffers id behind who))
+                  (sym (after_other who differs))
+                  (subst (λ stores. Alongside (Hides who) (room who) (now.buffers who) stores) (sym (fresh_other who differs))
+                    (it.stores who)));
+          are_bytes = by-thread (λ who. AreBytes (assigned own.buffers id behind who)) id
+              (subst AreBytes (sym fresh_own) (bytes-append (own.buffers id) new (it.are_bytes id) are))
+              (λ who differs. subst AreBytes (sym (fresh_other who differs)) (it.are_bytes who));
+          ram_is_bytes = it.ram_is_bytes;
+          bytes = λ a knows. ap (λ (bytes : ℕ → ℕ). bytes a) same_ram ∙ it.bytes a knows;
+        };
+        image_stays = λ who a there. added-image new (λ a waits. apart a waits) who a there;
+        pins_stay = λ who a differs _.
+            ap (λ stores. through stores after.ram a) (after_other who differs)
+            ∙ ap (λ (bytes : ℕ → ℕ). through (now.buffers who) bytes a) same_ram;
+        rooms_stay = λ who a differs _. ap (λ stores. through stores own.ram a) (fresh_other who differs);
+        empties = λ who differs empty. fresh_other who differs ∙ empty;
+      }
+
+  -- An update, which all see at once. So nothing may change that the kernel is using for another thread.
+  pub updates-both : (new : Patch)
+      → IsBytes new
+      → ((a : ℕ) → is_some (new a) ≡ true → image a ≡ true → ⊥)
+      → ((who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_some (new a) ≡ true → room who a ≡ true → ⊥)
+      → ((who : ThreadId) (a : ℕ) → (who ≡ id → ⊥) → is_some (new a) ≡ true → pinned who a ≡ true
+          → patched new now.ram a ≡ now.ram a)
+      → Effect (Others id) (record now { ram = patched new now.ram }) (record own { ram = patched new own.ram })
+  updates-both new are apart off_rooms keeps = record {
+    memories = record {
+      stores = it.stores;
+      are_bytes = it.are_bytes;
+      ram_is_bytes = λ a. patched-bytes new own.ram a are (it.ram_is_bytes a);
+      bytes = λ a knows. patched-same new now.ram own.ram a (it.bytes a knows);
+    };
+    image_stays = λ who a there.
+        through-at (own.buffers who) (patched new own.ram) own.ram a
+          (patched-none new own.ram a (isn't-so _ λ writes. apart a writes there));
+    pins_stay = λ who a differs pins.
+        through-at (now.buffers who) (patched new now.ram) now.ram a
+          (by-test (is_some (new a)) (λ writes. keeps who a differs writes pins) (patched-none new now.ram a));
+    rooms_stay = λ who a differs there.
+        through-at (own.buffers who) (patched new own.ram) own.ram a
+          (patched-none new own.ram a (isn't-so _ λ writes. off_rooms who a differs writes there));
+    empties = λ _ _ empty. empty;
+  }
+
+  -- ### Its own step in a call
+
+  all-inside : (new : List Store) → AllIn {Hides = Hides id} {room = room id} new → (a : ℕ) → waits_at new a ≡ true
+      → room id a ≡ true
+  all-inside [] _ _ never = absurd (false≢true never)
+  all-inside (it ∷ rest) (first, others) a waits =
+      by-test (is_some (it.patch a)) (first a)
+        (λ none_there. all-inside rest others a (ap (λ b. b || waits_at rest a) (sym none_there) ∙ waits))
+
+  -- What it writes in its room. The machine does nothing.
+  pub adds-inside : Hides id → (new : List Store) → AllIn {Hides = Hides id} {room = room id} new → AreBytes new
+      → Effect (Others id) now (with_stores own id new)
+  adds-inside may new inside are =
+      let behind = own.buffers id ++ new in
+      let fresh_own : assigned own.buffers id behind id ≡ behind = assigned-own own.buffers id behind in
+      let fresh_other = λ (who : ThreadId) (differs : who ≡ id → ⊥). assigned-other own.buffers id behind who differs in
+      record {
+        memories = record {
+          stores = by-thread
+              (λ who. Alongside (Hides who) (room who) (now.buffers who) (assigned own.buffers id behind who)) id
+              (subst (λ stores. Alongside (Hides id) (room id) (now.buffers id) stores) (sym fresh_own)
+                (adds-own may new inside (it.stores id)))
+              (λ who differs.
+                subst (λ stores. Alongside (Hides who) (room who) (now.buffers who) stores) (sym (fresh_other who differs))
+                  (it.stores who));
+          are_bytes = by-thread (λ who. AreBytes (assigned own.buffers id behind who)) id
+              (subst AreBytes (sym fresh_own) (bytes-append (own.buffers id) new (it.are_bytes id) are))
+              (λ who differs. subst AreBytes (sym (fresh_other who differs)) (it.are_bytes who));
+          ram_is_bytes = it.ram_is_bytes;
+          bytes = it.bytes;
+        };
+        image_stays = added-image new λ a waits there.
+            false≢true (sym (layout.rooms.unknown id a (all-inside new inside a waits)) ∙ layout.image_is_known a there);
+        pins_stay = λ _ _ _ _. refl;
+        rooms_stay = λ who a differs _. ap (λ stores. through stores own.ram a) (fresh_other who differs);
+        empties = λ who differs empty. fresh_other who differs ∙ empty;
+      }
+
+  -- **What a call or its function writes both for the program and in its room.** The machine stores the first at the same time,
+  -- and nothing in place of the others. No store waited, since a barrier comes before each call.
+  pub adds-beside : own.buffers id ≡ [] → (mine new : List Store) (after : Buffered)
+      → Alongside (Hides id) (room id) mine new
+      → after.ram ≡ now.ram
+      → ((who : ThreadId) → after.buffers who ≡ assigned now.buffers id (now.buffers id ++ mine) who)
+      → AreBytes new
+      → ((a : ℕ) → waits_at new a ≡ true → image a ≡ true → ⊥)
+      → Effect (Others id) after (with_stores own id new)
+  adds-beside landed mine new after beside same_ram adds are apart =
+      let behind = own.buffers id ++ new in
+      let fresh_own : assigned own.buffers id behind id ≡ new =
+        assigned-own own.buffers id behind ∙ ap (λ (stores : List Store). stores ++ new) landed in
+      let fresh_other = λ (who : ThreadId) (differs : who ≡ id → ⊥). assigned-other own.buffers id behind who differs in
+      let after_own : after.buffers id ≡ mine =
+        adds id ∙ assigned-own now.buffers id (now.buffers id ++ mine)
+        ∙ ap (λ (stores : List Store). stores ++ mine) (empty-too (it.stores id) landed) in
+      let after_other = λ (who : ThreadId) (differs : who ≡ id → ⊥).
+        adds who ∙ assigned-other now.buffers id (now.buffers id ++ mine) who differs in
+      record {
+        memories = record {
+          stores = by-thread
+              (λ who. Alongside (Hides who) (room who) (after.buffers who) (assigned own.buffers id behind who)) id
+              (subst (λ stores. Alongside (Hides id) (room id) stores (assigned own.buffers id behind id)) (sym after_own)
+                (subst (λ stores. Alongside (Hides id) (room id) mine stores) (sym fresh_own) beside))
+              (λ who differs.
+                subst (λ stores. Alongside (Hides who) (room who) stores (assigned own.buffers id behind who))
+                  (sym (after_other who differs))
+                  (subst (λ stores. Alongside (Hides who) (room who) (now.buffers who) stores) (sym (fresh_other who differs))
+                    (it.stores who)));
+          are_bytes = by-thread (λ who. AreBytes (assigned own.buffers id behind who)) id
+              (subst AreBytes (sym fresh_own) are)
+              (λ who differs. subst AreBytes (sym (fresh_other who differs)) (it.are_bytes who));
+          ram_is_bytes = it.ram_is_bytes;
+          bytes = λ a knows. ap (λ (bytes : ℕ → ℕ). bytes a) same_ram ∙ it.bytes a knows;
+        };
+        image_stays = λ who a there. added-image new (λ a waits. apart a waits) who a there;
+        pins_stay = λ who a differs _.
+            ap (λ stores. through stores after.ram a) (after_other who differs)
+            ∙ ap (λ (bytes : ℕ → ℕ). through (now.buffers who) bytes a) same_ram;
+        rooms_stay = λ who a differs _. ap (λ stores. through stores own.ram a) (fresh_other who differs);
+        empties = λ who differs empty. fresh_other who differs ∙ empty;
+      }

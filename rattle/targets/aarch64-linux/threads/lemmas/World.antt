@@ -221,7 +221,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               same other ∙ others other is_other ∙ sym (it.stores other) in
             IsKept.same (at-another p.threads id own other is_other) (at_others other is_other)
               (λ a _. ap (λ stores. through stores now.memory.ram a) still) (λ empty. others other is_other ∙ empty) (λ is. is)
-              (λ is. is);
+              (λ is. is) tt;
       }, refl)
     where
       at-doing : (other id : ThreadId) → other ≡ id → (p.threads other).doing ≡ Doing.absent → (p.threads id).doing ≡ Doing.absent

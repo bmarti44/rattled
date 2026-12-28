@@ -63,47 +63,48 @@ running_at registers kernel_read = record { registers = registers; doing = Doing
 abbrev pub serving_at : Registers → (number : ℕ) → Thread
 serving_at registers number = record { registers = registers; doing = Doing.serving number; kernel_read = [] }
 
-mod _ {processor : Processor} {id : ThreadId} {now next : Middle processor} {p q : Process} where
+mod _ {abi : Abi arm64_program} {id : ThreadId} {now next : Middle (processor_of arm64_program abi)} {p q : Process} where
   -- **Nobody but the thread itself, or who wakes it, changes that.**
-  pub at-kept : {task : Task processor} {own : Thread}
+  pub at-kept : {task : Task (processor_of arm64_program abi)} {own : Thread}
       → IsKept id now p next q
       → ((a : ℕ) → sleeps_at own.doing a ≡ false)
       → IsAt id now p task own
       → IsAt id next q task own
-  at-kept (IsKept.same threads tasks _ _ _ _) _ at = record { has_task = tasks ∙ at.has_task; has_own = threads ∙ at.has_own }
-  at-kept (IsKept.is_woken a asleep _ _ _ _ _) awake at =
+  at-kept (IsKept.same threads tasks _ _ _ _ _) _ at = record { has_task = tasks ∙ at.has_task; has_own = threads ∙ at.has_own }
+  at-kept (IsKept.is_woken a asleep _ _ _ _ _ _) awake at =
       absurd (false≢true (sym (awake a) ∙ sym (ap (λ (own : Thread). sleeps_at own.doing a) at.has_own) ∙ asleep))
 
   pub landed-kept : IsKept id now p next q → stores_waiting p id ≡ [] → stores_waiting q id ≡ []
-  landed-kept (IsKept.same _ _ _ still _ _) = still
-  landed-kept (IsKept.is_woken _ _ _ _ still _ _) = still
+  landed-kept (IsKept.same _ _ _ still _ _ _) = still
+  landed-kept (IsKept.is_woken _ _ _ _ still _ _ _) = still
 
   -- Who was there, or is as before, isn't born.
   pub not-born : IsKept id now p next q → IsBorn id p q → ⊥
-  not-born (IsKept.same threads _ _ _ _ _) born = born.is_there (ap (λ (own : Thread). own.doing) threads ∙ born.was_absent)
-  not-born (IsKept.is_woken a asleep _ _ _ _ _) born =
+  not-born (IsKept.same threads _ _ _ _ _ _) born = born.is_there (ap (λ (own : Thread). own.doing) threads ∙ born.was_absent)
+  not-born (IsKept.is_woken a asleep _ _ _ _ _ _) born =
       false≢true (sym (ap (λ doing. sleeps_at doing a) born.was_absent) ∙ asleep)
 
 -- Two steps in a row. A thread that was woken doesn't sleep.
-pub kept-both : {processor : Processor} {id : ThreadId} {one two three : Middle processor} {p q r : Process}
+pub kept-both : {abi : Abi arm64_program} {id : ThreadId} {one two three : Middle (processor_of arm64_program abi)}
+    {p q r : Process}
     → IsKept id one p two q
     → IsKept id two q three r
     → IsKept id one p three r
-kept-both (IsKept.same threads tasks seen landed set_up stack)
-    (IsKept.same then_threads then_tasks then_seen then_landed then_set_up then_stack) =
+kept-both (IsKept.same threads tasks seen landed set_up stack _)
+    (IsKept.same then_threads then_tasks then_seen then_landed then_set_up then_stack _) =
     IsKept.same (then_threads ∙ threads) (then_tasks ∙ tasks)
       (λ a pinned. then_seen a (ap (λ task. is_pinned task a) tasks ∙ pinned) ∙ seen a pinned)
-      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
-kept-both (IsKept.same threads tasks _ landed set_up stack)
-    (IsKept.is_woken a asleep then_threads then_tasks then_landed then_set_up then_stack) =
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is)) tt
+kept-both (IsKept.same threads tasks _ landed set_up stack _)
+    (IsKept.is_woken a asleep then_threads then_tasks then_landed then_set_up then_stack _) =
     IsKept.is_woken a (sym (ap (λ (own : Thread). sleeps_at own.doing a) threads) ∙ asleep)
       (then_threads ∙ ap (λ (own : Thread). record own { doing = Doing.woken }) threads) (then_tasks ∙ ap woken_up tasks)
-      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
-kept-both (IsKept.is_woken a asleep threads tasks landed set_up stack)
-    (IsKept.same then_threads then_tasks _ then_landed then_set_up then_stack) =
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is)) tt
+kept-both (IsKept.is_woken a asleep threads tasks landed set_up stack _)
+    (IsKept.same then_threads then_tasks _ then_landed then_set_up then_stack _) =
     IsKept.is_woken a asleep (then_threads ∙ threads) (then_tasks ∙ tasks)
-      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is))
-kept-both (IsKept.is_woken _ _ threads _ _ _ _) (IsKept.is_woken a asleep _ _ _ _ _) =
+      (λ is. then_landed (landed is)) (λ is. then_set_up (set_up is)) (λ is. then_stack (stack is)) tt
+kept-both (IsKept.is_woken _ _ threads _ _ _ _ _) (IsKept.is_woken a asleep _ _ _ _ _ _) =
     absurd (false≢true (sym (ap (λ (own : Thread). sleeps_at own.doing a) threads) ∙ asleep))
 
 pub steps-both : {processor : Processor} {host : Host processor} {one two three : Middle processor} {first second : List Label}
@@ -551,7 +552,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             middle = now;
             before = p;
             after = q;
-            kept = IsKept.same refl refl (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is);
+            kept = IsKept.same refl refl (λ _ _. refl) (λ is. is) (λ is. is) (λ is. is) tt;
             is_reached = reached;
             shared = it;
             step = step;
