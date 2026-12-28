@@ -4,8 +4,8 @@
 -- What macOS does for a program with threads, as the machine sees it: `Kernel.antt`, and two pieces more. One starts a
 -- thread, and the other ends one.
 --
--- This is a step of the proof and no part of what the theorem says. **No proof uses it yet.** That macOS does what `HasStarted` and
--- `Begins` say has still to be proved from `os/macos/threads`, and until then nothing would show a mistake in them.
+-- This is a step of the proof and no part of what the theorem says. That macOS does what `HasStarted` and `Begins` say
+-- is proved from `os/macos/threads`, in `../../threads`.
 
 from Arm64.State use Registers
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌

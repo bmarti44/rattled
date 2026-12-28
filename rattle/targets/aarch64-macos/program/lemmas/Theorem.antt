@@ -7,7 +7,8 @@
 -- safe if the old one is, and shows nothing that the old one doesn't.
 --
 -- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
--- nothing that this theorem doesn't cover (`asks_only_served`).
+-- nothing that this theorem doesn't cover (`asks_only_served`). With plain loads it starts no thread. A build with ordered loads
+-- has `WithThreads`, for programs with one thread too.
 --
 -- The theorem speaks of each process that `Starts` fits. `has-a-start` shows that there is one, whatever the launch.
 
@@ -21,9 +22,11 @@ from Rattle.arm64_macho_reads.specs.CanStart use FitsLaunch
 from Rattle.arm64_macho_reads.specs.Lemmas.CanStart use can-start
 from Rattle.arm64_macho_reads.specs.Lemmas.Program use program-as-meant
 from Rattle.arm64_macho_reads.specs.Program use LoadsAs
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Program use program_of
 from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.macos_join.specs.Lemmas.Naming use is_served
 from Rattle.macos_join.specs.Lemmas.Runs use StandsFor, stands-in
 from Rattle.macos_join.specs.Lemmas.Supplied use runs-when-launched
 from Rattle.macos_program.specs.Lemmas.Stubbed use routines-do
@@ -33,13 +36,15 @@ from RattleBehavior.Behavior use Source
 from RattleBehavior.Budget use RuntimeConfig
 from RattleGuarantees.Crates use CrateCode
 from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Calls use CallOnly
 from RattleInstances.Declaring use plain_source
 from RattleInstances.Program use no_instances
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Syntax use Function, Ty, u8
+from std.Bool use Bool, false
 from std.List use List, []
 from std.Option use some
-from std.Path use refl, ◌∙◌, ◌≡◌
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
 
 abbrev pub source_of : CompilationConfig → RuntimeConfig → List CrateCode → (main : ℕ) → Source
 source_of limits config crates main =
@@ -62,7 +67,7 @@ mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCod
   code = built.is_built.is_compiled (built.stands.stays_closed closed)
 
   -- At any launch the new program stands for the old one.
-  stands : (at : RuntimeConfig)
+  pub stands : (at : RuntimeConfig)
       → Behavior.IsSafe (source_of limits at old main)
       → StandsFor (plain_source (source_of limits at new main)) (source_of limits at old main)
   stands at safe =
@@ -70,16 +75,19 @@ mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCod
       stands-in (source_of limits at new main) (source_of limits at old main) also_safe shows_no_more
 
   mod _ {file : List ℕ} (is_file : IsFileFor linked file) where
-    loads : LoadsAs code.objects file
+    pub loads : LoadsAs code.objects file
     loads =
         let (names, name, same, made) = is_file in
         program-as-meant code.objects linked names name file code.can_start.can_link code.is_laid_out built.are_bytes same made
 
     -- **The program is compiled into this file.**
-    pub is-compiled : (has_main : (f : Function) × ((program_of limits old).functions main ≡ some f))
+    pub is-compiled : ORDERS_LOADS ≡ false
+        → (has_main : (f : Function) × ((program_of limits old).functions main ≡ some f))
         → IsCompiledFrom config (program_of limits old) main file
-    is-compiled (f, found) =
-        let does = routines-do code built.asks_only_served refl file in
+    is-compiled plainly (f, found) =
+        let starts_none : CallOnly is_served false (program_of limits new).functions =
+          subst (λ (spawns : Bool). CallOnly is_served spawns (program_of limits new).functions) plainly built.asks_only_served in
+        let does = routines-do code starts_none refl file in
         let (some_executable, is_there, are_named, becomes) = loads in
         let (takes_no_types, takes_nothing, gives_a_byte) = signature-of f found in
         record {

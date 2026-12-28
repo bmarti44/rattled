@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The routine that starts a thread, with its calls on the maps,** in each image that has the program's code. `ThreadMap` of
+-- `../../threads` makes the map of its two pieces.
+
+from MacosProcess.Process use Callee
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
+from Rattle.macos_hosted.specs.Lemmas.Starts use threads-are-not-run
+from Rattle.macos_hosted.specs.Services use Block
+from Rattle.macos_hosted.specs.Threads use ThreadPiece, ThreadPieces, threads-answer, threads_kernel
+from Rattle.macos_join.specs.Lemmas.AtPlace use ServesPieces
+from Rattle.macos_join.specs.Lemmas.Backed use KernelFor
+from Rattle.macos_join.specs.Lemmas.Gathering use Found
+from Rattle.macos_join.specs.Lemmas.Map use is-laid, pieces_of
+from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions
+from Rattle.macos_join.specs.Lemmas.Routines use
+    ArePieces, HasRoutines, are-pieces, at_of, entries, owned, program_pieces, spawn_calls, spawn_spot, the_claim
+from Rattle.macos_join.specs.Lemmas.Spawning use IsForThreads, SpawnCall, SpawnCalls, gathers-spawn, thread_block
+from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions, slot_name
+from Rattle.macos_routines.specs.Lemmas.Starting use
+    IsThreadPieceAt, KnowsThreads, OwnThread, StartsOnMap, first-word, starts-on-map
+from Rattle.macos_threads.specs.Lemmas.ThreadMap use IsOnMap, finds-thread, knows-both, threads_in
+from Rattle.macos_threads.specs.Lemmas.Whole use KnowsPieces
+from Rattle.object.types use LocalsEnd, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Routines use SpawnCodeBy
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range
+from std.Bool use Bool
+from std.List use List
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌
+
+mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Callee} {wanted : ℕ → Bool} {has_clock : Bool}
+    {main : Symbol} {stack tables reserve : ℕ} {Fills : Fragment}
+    (routines : HasRoutines linked wanted has_clock main stack tables reserve Fills)
+    (has_code : HasCode image linked)
+    (functions : HasFunctions image bound (linked.address (Symbols.Marker LocalsEnd)))
+    (row_functions : HasRowFunctions image bound (linked.address (Symbols.Marker LocalsEnd)))
+    (room : Range) where
+  abbrev pieces : Pieces
+  pieces = program_pieces routines has_code functions row_functions room
+
+  -- Where the routine lies.
+  abbrev there : Placement
+  there = at_of (spawn_spot routines has_code functions row_functions room)
+
+  abbrev calls : List (Found SpawnCalls IsForThreads there)
+  calls = spawn_calls routines has_code functions row_functions room
+
+  abbrev pub thread_pieces : ThreadPieces
+  thread_pieces = pieces_of (threads_in {at = there} calls)
+
+  -- **What the relation takes of both maps.**
+  pub knows-pieces : KnowsPieces image bound slot_name room (the_claim routines has_code functions row_functions room) pieces
+      thread_pieces
+  knows-pieces =
+      knows-both {at = there} has_code functions (entries routines has_code functions row_functions room)
+        (threads_in {at = there} calls)
+
+  -- And what the proofs of the routines take, in any image with this code.
+  pub knows-threads : {other : Image} → HasCode other linked → KnowsThreads other pieces thread_pieces
+  knows-threads {other} other_has = record { apart = knows-pieces.are_apart; is_there = is-there }
+    where
+      is-there : (address : ℕ) (piece : ThreadPiece) → thread_pieces address ≡ some piece
+          → IsThreadPieceAt other address piece
+      is-there address ThreadPiece.starts found =
+          let here = is-laid (threads_in {at = there} calls) address ThreadPiece.starts found in
+          record {
+            at = there;
+            has_code = other_has;
+            child = here.child;
+            done = here.done;
+            to = here.to;
+            code = here.code;
+          }
+      is-there address ThreadPiece.leaves found =
+          let here = is-laid (threads_in {at = there} calls) address ThreadPiece.leaves found in
+          record { at = there; has_code = other_has; to = here.to; code = here.code }
+
+  -- ## The kernel
+
+  abbrev pub with_threads : KernelFor
+  with_threads abi = threads_kernel {abi = abi} pieces thread_pieces
+
+  pub threads-serve : ServesPieces linked pieces with_threads
+  threads-serve = record {
+    answers = λ abi. (threads-answer {abi = abi} pieces thread_pieces knows-pieces.are_apart).at_others;
+    not_run = λ abi other other_has knows.
+        threads-are-not-run {abi = abi} {image = other} (threads-answer {abi = abi} pieces thread_pieces knows-pieces.are_apart)
+          knows.starts
+          λ address piece is. first-word {image = other} address piece ((knows-threads other_has).is_there address piece is);
+  }
+
+  -- ## Its code
+
+  abbrev CallThere : SpawnCall → Fragment
+  CallThere (SpawnCall.by_number number) = OwnThread pieces thread_pieces number
+  CallThere SpawnCall.for_thread = StartsOnMap thread_pieces
+
+  call-there : {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ} (code : SpawnCalls call there from to)
+      → ((block : Block) → thread_block is_meant ≡ some block → pieces from ≡ some (Piece.block block))
+      → IsOnMap {at = there} (threads_in {at = there} calls) is_meant code
+      → CallThere call there from to
+  call-there (IsForThreads.for_pages {number} asked) code block _ =
+      OwnThread.as_before (owned {pieces = pieces} {at = there} number asked code block)
+  call-there IsForThreads.ends_one code _ is_there = OwnThread.ends_it refl code is_there
+  call-there IsForThreads.starts_one code _ is_there = starts-on-map {threads = thread_pieces} {at = there} code is_there
+
+  pub spawns-there : HasFragment linked (linked.address (Symbols.Runtime Runtime.Spawn))
+      (SpawnCodeBy (OwnThread pieces thread_pieces) (StartsOnMap thread_pieces) (pos reserve))
+  spawns-there =
+      let known : ArePieces routines has_code functions row_functions room =
+            are-pieces routines has_code functions row_functions room in
+      let has = routines.spawn in
+      record {
+        offset = has.offset;
+        has_label = has.has_label;
+        to = has.to;
+        meets = (gathers-spawn (pos reserve) there _ has.to has.meets).1 CallThere λ it listed.
+            call-there it.is_meant it.code (known.spawn it listed)
+              (finds-thread {at = there} {image = image} has_code calls it listed);
+      }

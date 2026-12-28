@@ -6,8 +6,8 @@
 //! one is, between 1,800 and 25,000 of 20 million, so there this says nothing about the other three. No other processor of
 //! Apple's was measured.
 //!
-//! It shows that plain loads aren't enough, and can't show that ordered ones are. On ARM64 Linux a proof says that, if our
-//! model of Arm's rules is right. The one for macOS isn't finished.
+//! It shows that plain loads aren't enough, and can't show that ordered ones are. A proof for each of the two systems says
+//! that, if our model of Arm's rules is right.
 //!
 //! On the N2 the last two counts stay 0 even without the barrier before a compare-exchange. So `../barriers.py` looks for each
 //! barrier in a file for Linux.
