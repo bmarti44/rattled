@@ -5,7 +5,8 @@
 
 from Arm64.Execute use Bytes, load, stored, wrap
 from Arm64.State use Registers
-from MacosProcess.Calls use Answer, Reading, argument, filled_in, nothing_read, read_all, received_fit, request_of, result_of
+from MacosProcess.Calls use
+    Answer, Answers, Reading, argument, filled_in, in_frame, nothing_read, read_all, received_fit, request_of, result_of
 from MacosProcess.Process use
     Activity, MayReply, Own, Pages, Process, Writable, can_read, can_write, is_described, report_reading, report_row,
     running_with, with_activity, word_from
@@ -17,7 +18,7 @@ from Rattle.macos_hosted.specs.Kernel use Resumes, block
 from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone, readable-described, with-errno-outside, writable-described
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, finishes, reaches-function
 from Rattle.macos_hosted.specs.Lemmas.Calling use after_save, save-outside
-from Rattle.macos_hosted.specs.Lemmas.Errors use errno-described
+from Rattle.macos_hosted.specs.Lemmas.Errors use Says, errno-described
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-exit, calls-handle, calls-stack-limit, report-asks, report-hears
 from Rattle.macos_hosted.specs.Lemmas.Memory use four-bytes, stored-at
 from Rattle.macos_hosted.specs.Lemmas.Own use with_limits
@@ -26,7 +27,7 @@ from Rattle.macos_hosted.specs.Lemmas.Request use alone, frame-apart
 from Rattle.macos_hosted.specs.Lemmas.Results use i64-low, int-as-long, long-failed, long-passed, minus_errno, unsigned-is, widened
 from Rattle.macos_hosted.specs.Lemmas.Table use from-return
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, answered, asked, view, weaken-runs
-from Rattle.macos_hosted.specs.Services use Block, rdi, rsi
+from Rattle.macos_hosted.specs.Services use Block, answer_of, rdi, rsi
 from RattleCallTable.Linux.External.Signature use items
 from RattleDenotation.Platform use Exchange
 from RattleFunction.Processor use Image, plain
@@ -79,7 +80,7 @@ unfolding read_all
 fills-nothing f b false lent = rw lent refl
 fills-nothing f b true lent = rw lent refl
 
-report-fills : (s : Registers) (b : Bytes) (it : Reading) → report_reading s b ≡ some it → it.fills ≡ []
+pub report-fills : (s : Registers) (b : Bytes) (it : Reading) → report_reading s b ≡ some it → it.fills ≡ []
 report-fills s b it is =
     let f = argument none s b in
     sym (ap (λ o. elim o as (λ _. List Range) [ some r ↦ r.fills | none ↦ [] ]) is)
@@ -88,6 +89,68 @@ report-fills s b it is =
 filled-nothing : (got : List (List ℕ)) (bytes filled : Bytes) → filled_in [] got bytes ≡ some filled → filled ≡ bytes
 unfolding filled_in
 filled-nothing got bytes filled is = sym (some-injective _ _ is)
+
+-- **What `write` leaves behind,** whatever the world answered. This is for any thread that asked, however it came there.
+mod _ {q : Process} (it : Reading) (reply : Exchange) (registers : Registers) (bytes : Bytes)
+    (answers :
+      Answers report_row it reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes) where
+  pub report-comes : {image : Image} {readable writable : ℕ → Bool}
+      → Agrees image (plain readable writable) q
+      → Agrees image (plain readable writable) (answered q report_row it reply registers bytes)
+      → it.fills ≡ []
+      → Came image nothing_gone (plain readable writable) q q.bytes (answered q report_row it reply registers bytes)
+  report-comes {readable = readable} {writable = writable} agrees agrees_after fills_none =
+      let filled : answers.filled ≡ q.bytes =
+          filled-nothing reply.received q.bytes answers.filled
+            (subst (λ fills. filled_in fills reply.received q.bytes ≡ some answers.filled) fills_none answers.fills) in
+      record {
+        agrees = agrees_after;
+        keeps = answers.keeps;
+        same = record {
+          is_running = refl;
+          system = refl;
+          bound = refl;
+          errno_at = refl;
+          frame_room = refl;
+          pages = λ _ _ _. refl;
+        };
+        memory = λ c small stays out.
+            let here : wrap c ≡ c = omega only small in
+            let known : (is_described q c ≡ true) × ((c < q.errno_at) ⊎ (q.errno_at + 4 ≤ c)) =
+                elim stays [
+                  | inl may_write ↦
+                      (writable-described q c
+                        (subst (λ b. can_write q.pages b ≡ true) here (agrees.writes c may_write).0),
+                       agrees.errno_apart c may_write)
+                  | inr (may_read, apart) ↦
+                      (readable-described q c
+                        (subst (λ b. can_read q.pages b ≡ true) here (agrees.reads c may_read).0),
+                       apart)
+                ] in
+            answers.memory c known.0 out
+            ∙ with-errno-outside q.errno_at answers.errno answers.filled c known.1
+            ∙ ap (λ (g : ℕ → ℕ). g c) filled;
+      }
+
+  -- The block reads the world's result from X0, or from `errno` where that says so.
+  pub report-says : {f : Process}
+      → ((k : ℕ) → k < 4 → in_frame (q.registers.sp % 2 ^ 64) q.frame_room (q.errno_at + k) ≡ false)
+      → Says (answer_of Block.report) (answered q report_row it reply registers bytes) (word_from f)
+      → from_bits i64 (word_from f) ≡ reply.result
+  report-says off_frame says =
+      let x0 = registers.x 0 in
+      let number : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =
+          four-bytes q.errno_at answers.errno bytes (λ k early.
+            answers.memory (q.errno_at + k) (errno-described q k early) (off_frame k early)
+            ∙ stored-at 4 q.errno_at answers.errno k answers.filled early) in
+      cond-split (eqb (x0 % 2 ^ 64) (2 ^ 64 - 1))
+        (λ failed.
+          ap (from_bits i64) (says.1 ((eqb-eq-true_iff _ _).0 failed) ∙ ap minus_errno number)
+          ∙ long-failed x0 answers.errno failed)
+        (λ passed.
+          ap (from_bits i64) (says.0 ((eqb-eq-false_iff _ _).0 passed))
+          ∙ long-passed x0 answers.errno passed)
+      ∙ sym answers.result
 
 -- What is known of the world's answer as it comes, before the piece goes on.
 pub record HasHeard (it : Reading) (p : Process) (reply : Exchange) : Type 0 where
@@ -307,43 +370,11 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 subst (λ trace. MayReply report_row trace reply) trace_q may in
             let same : a ≡ answered p report_row it reply registers bytes =
                 ap (λ (r : Process). answered r report_row it reply registers bytes) arrived.same in
-            let filled : answers.filled ≡ q.bytes =
-                filled-nothing reply.received q.bytes answers.filled
-                  (subst (λ fills. filled_in fills reply.received q.bytes ≡ some answers.filled)
-                    (report-fills q.registers q.bytes it reading_q) answers.fills) in
-            let came : Came image nothing_gone (plain readable writable) q q.bytes a = record {
-                  agrees = agrees;
-                  keeps = answers.keeps;
-                  same = record {
-                    is_running = refl;
-                    system = refl;
-                    bound = refl;
-                    errno_at = refl;
-                    frame_room = refl;
-                    pages = λ _ _ _. refl;
-                  };
-                  memory = λ c small stays out.
-                      let here : wrap c ≡ c = omega only small in
-                      let known : (is_described q c ≡ true) × ((c < q.errno_at) ⊎ (q.errno_at + 4 ≤ c)) =
-                          elim stays [
-                            | inl may_write ↦
-                                (writable-described q c
-                                  (subst (λ b. can_write q.pages b ≡ true) here (arrived.agrees.writes c may_write).0),
-                                 arrived.agrees.errno_apart c may_write)
-                            | inr (may_read, apart) ↦
-                                (readable-described q c
-                                  (subst (λ b. can_read q.pages b ≡ true) here (arrived.agrees.reads c may_read).0),
-                                 apart)
-                          ] in
-                      answers.memory c known.0 out
-                      ∙ with-errno-outside q.errno_at answers.errno answers.filled c known.1
-                      ∙ ap (λ (g : ℕ → ℕ). g c) filled;
-                } in
-            let number : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =
-                four-bytes q.errno_at answers.errno bytes (λ k early.
-                  answers.memory (q.errno_at + k) (errno-described q k early)
-                    (rw (arrived.sp, frame_q, errno_q) (stands.errno_outside k early))
-                  ∙ stored-at 4 q.errno_at answers.errno k answers.filled early) in
+            let came = report-comes {q = q} it reply registers bytes answers arrived.agrees agrees
+                  (report-fills q.registers q.bytes it reading_q) in
+            let off_frame : (k : ℕ) → k < 4
+                  → in_frame (q.registers.sp % 2 ^ 64) q.frame_room (q.errno_at + k) ≡ false = λ k early.
+                rw (arrived.sp, frame_q, errno_q) (stands.errno_outside k early) in
             let heard : HasHeard it p reply = record {
                   may = may_p;
                   is_its_reply = answers.is_its_reply;
@@ -352,16 +383,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 } in
             ProcRuns.arrives (inl (reply, heard, weaken-runs
               (λ f resumed.
-                let x0 = registers.x 0 in
-                let result : from_bits i64 (word_from f) ≡ reply.result =
-                    cond-split (eqb (x0 % 2 ^ 64) (2 ^ 64 - 1))
-                      (λ failed.
-                        ap (from_bits i64) (resumed.says.1 ((eqb-eq-true_iff _ _).0 failed) ∙ ap minus_errno number)
-                        ∙ long-failed x0 answers.errno failed)
-                      (λ passed.
-                        ap (from_bits i64) (resumed.says.0 ((eqb-eq-false_iff _ _).0 passed))
-                        ∙ long-passed x0 answers.errno passed)
-                    ∙ sym answers.result in
+                let result = report-says {q = q} it reply registers bytes answers {f = f} off_frame resumed.says in
                 (record {
                   reply = reply;
                   may = may_p;
