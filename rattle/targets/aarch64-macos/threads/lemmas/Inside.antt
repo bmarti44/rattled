@@ -1,0 +1,356 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a step leaves that a thread takes inside a call** (`went-leaves`). The machine's kernel serves the thread meanwhile, so
+-- the machine stands still, and the runtime's own words and `__error` run in the process only. What they write is in the
+-- thread's room, which neither the program nor another thread's call looks at.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, execute
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, bytes_of, each_byte, is_barrier, machine_in, releases, with_stores
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use AllIn
+from Arm64Threads.Proofs.Buffers use AreBytes, assigned-own
+from Arm64Threads.Proofs.Holding use each-is-byte
+from Arm64Threads.Proofs.Memories use Effect, Everyone, Others, adds-inside, leaves-both, seen-bytes
+from MacosProcess.Process use Callee, Own
+from MacosThreads.Process use
+    Doing, Process, Thread, doing_of, frame_of, lent_to_fill, lent_to_read, registers_of, sleeps_at
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use keeps-bytes, reaches
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
+from Rattle.macos_thread_calls.specs.ThreadCalls use HasFrameIn, Went
+from Rattle.macos_threads.specs.Beside use IsKept
+from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, only_own, other-face, others-kept, still-agrees
+from Rattle.macos_threads.specs.Lemmas.Landing use layout, memories
+from Rattle.macos_threads.specs.Relation use
+    Agrees, Faces, State, is_below, is_calling, is_in_call, registers_in, room_at, room_of
+from RattleBehavior.Behavior use HangingCalls
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, seen_by
+from RattleThreads.Machine use Host, Task, absent, executing, in_kernel, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use is_being_filled, is_pinned
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+one-of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-of true _ _ = inl refl
+one-of false _ is = inr is
+
+cond-some : (b : Bool) {byte : ℕ} → is_some (cond b (some byte) none) ≡ true → b ≡ true
+cond-some true _ = refl
+cond-some false never = absurd (false≢true never)
+
+among-first : (one other : List Range) (a : ℕ) → is_among one a ≡ true → is_among (one ++ other) a ≡ true
+among-first [] _ _ never = absurd (false≢true never)
+among-first (part ∷ rest) other a is = elim (one-of (in_range part a) (is_among rest a) is) [
+  | inl here ↦ or-first (in_range part a) here
+  | inr later ↦ or-second (in_range part a) (among-first rest other a later)
+]
+
+nothing-more : (parts : List Range) (a : ℕ) → is_among (parts ++ []) a ≡ true → is_among parts a ≡ true
+nothing-more [] _ is = is
+nothing-more (part ∷ rest) a is = elim (one-of (in_range part a) (is_among (rest ++ []) a) is) [
+  | inl here ↦ or-first (in_range part a) here
+  | inr later ↦ or-second (in_range part a) (nothing-more rest a later)
+]
+
+only-one : (part : Range) (a : ℕ) → is_among [ part ] a ≡ true → in_range part a ≡ true
+only-one part a is = elim (one-of (in_range part a) false is) [
+  | inl here ↦ here
+  | inr never ↦ absurd (false≢true never)
+]
+
+less-read : (barrier : Bool) (parts : List Range) (a : ℕ) → is_among (cond barrier [] parts) a ≡ true → is_among parts a ≡ true
+less-read true _ _ never = absurd (false≢true never)
+less-read false _ _ is = is
+
+-- ## What the thread does there
+
+-- The runtime's own words, or `__error`, whose frame is in the room.
+data IsWorking (framed : Type 0) : Doing → Type 0 where
+  runs : IsWorking framed Doing.running
+  loads : {got : Patch} → IsWorking framed (Doing.loading got)
+  serves : framed → IsWorking framed (Doing.serving Own.error_address)
+
+abbrev is_gone : Doing → Bool
+is_gone Doing.absent = true
+is_gone _ = false
+
+mod _ {framed : Type 0} where
+  working-there : {doing : Doing} → IsWorking framed doing → doing ≡ Doing.absent → ⊥
+  working-there IsWorking.runs gone = false≢true (ap is_gone gone)
+  working-there IsWorking.loads gone = false≢true (ap is_gone gone)
+  working-there (IsWorking.serves _) gone = false≢true (ap is_gone gone)
+
+  working-awake : {doing : Doing} (a : ℕ) → IsWorking framed doing → sleeps_at doing a ≡ false
+  working-awake _ IsWorking.runs = refl
+  working-awake _ IsWorking.loads = refl
+  working-awake _ (IsWorking.serves _) = refl
+
+  working-moves : {doing : Doing} (may_hang : HangingCalls) → IsWorking framed doing → MayStay may_hang doing → ⊥
+  working-moves _ IsWorking.runs never = never
+  working-moves _ IsWorking.loads never = never
+  working-moves _ (IsWorking.serves _) never = never
+
+  working-calls : {doing : Doing} → IsWorking framed doing → is_calling doing ≡ false
+  working-calls IsWorking.runs = refl
+  working-calls IsWorking.loads = refl
+  working-calls (IsWorking.serves _) = refl
+
+mod _ {abi : Abi arm64_program} where
+  abbrev is_out : Task (processor_of arm64_program abi) → Bool
+  is_out absent = true
+  is_out _ = false
+
+  pub call-registers : (task : Task (processor_of arm64_program abi)) → is_in_call task ≡ true
+      → (before : Registers) × (registers_in task ≡ some before)
+  call-registers (ready _) never = absurd (false≢true never)
+  call-registers (executing _ _) never = absurd (false≢true never)
+  call-registers (in_kernel registers _ _) _ = (registers, refl)
+  call-registers absent never = absurd (false≢true never)
+
+  call-there : (task : Task (processor_of arm64_program abi)) → is_in_call task ≡ true → is_out task ≡ false
+  call-there (ready _) _ = refl
+  call-there (executing _ _) _ = refl
+  call-there (in_kernel _ _ _) _ = refl
+  call-there absent never = absurd (false≢true never)
+
+-- ## What the step leaves
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (in_call : is_in_call (now.tasks id) ≡ true) (awake : (a : ℕ) → machine_sleeps_at a (now.tasks id) ≡ false)
+    (writable : ℕ → Bool) (in_room : (a : ℕ) → writable a ≡ true → room_of now p id a ≡ true) where
+  -- ### In the process
+
+  abbrev entry : Registers → Doing → (reads : List Range) → Thread
+  entry registers doing reads = record (p.threads id) { registers = registers; doing = doing; kernel_read = reads }
+
+  -- All threads the same, so only one entry is left in it.
+  abbrev showing : Thread → Process
+  showing thread = record p { threads = λ _. thread }
+
+  abbrev Left : Process → Type 0
+  Left q = Agrees host now bound q × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who now p now q)
+
+  abbrev Adds : Buffered → Type 0
+  Adds fresh = Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id (Others id) now.memory fresh
+
+  abbrev IsPinned : List Range → Type 0
+  IsPinned reads = (a : ℕ) → is_among reads a ≡ true → is_pinned (now.tasks id) a ≡ true
+
+  abbrev IsFramed : Registers → Type 0
+  IsFramed registers = (a : ℕ) → in_range (range (registers.sp % 2 ^ 64 - p.frame_room) p.frame_room) a ≡ true
+      → room_of now p id a ≡ true
+
+  face : {registers : Registers} {doing : Doing} {reads : List Range} → IsWorking (IsFramed registers) doing → IsPinned reads
+      → Faces now (showing (entry registers doing reads)) id
+  face {registers} {doing} {reads} working pinned = record {
+    is_absent =
+        (λ gone. absurd (working-there working gone),
+          λ gone. absurd (false≢true (sym (call-there (now.tasks id) in_call) ∙ ap is_out gone)));
+    sleeps = λ a. awake a ∙ sym (working-awake a working);
+    waits = λ may_hang stays. absurd (working-moves may_hang working stays);
+    fills = fills working;
+    reads = by_kind working;
+    rests = λ a asleep. absurd (false≢true (sym (working-awake a working) ∙ asleep));
+  }
+    where
+      fills : {doing : Doing} → IsWorking (IsFramed registers) doing
+          → (a : ℕ) → is_among (lent_to_fill (showing (entry registers doing reads)) id) a ≡ true
+          → is_being_filled (now.tasks id) a || room_of now p id a ≡ true
+      fills IsWorking.runs _ never = absurd (false≢true never)
+      fills IsWorking.loads _ never = absurd (false≢true never)
+      fills (IsWorking.serves framed) a is = or-second (is_being_filled (now.tasks id) a) (framed a (only-one _ a is))
+
+      by_kind : {doing : Doing} → IsWorking (IsFramed registers) doing
+          → (a : ℕ) → is_among (lent_to_read (showing (entry registers doing reads)) id) a ≡ true
+          → is_pinned (now.tasks id) a ≡ true
+      by_kind IsWorking.runs a is = pinned a (nothing-more reads a is)
+      by_kind IsWorking.loads a is = pinned a (nothing-more reads a is)
+      by_kind (IsWorking.serves _) a is = pinned a (nothing-more reads a is)
+
+  leaves : {registers : Registers} {doing : Doing} {reads : List Range} {fresh : Buffered}
+      → IsWorking (IsFramed registers) doing
+      → IsPinned reads
+      → Adds fresh
+      → Left (record p { threads = assigned p.threads id (entry registers doing reads); memory = fresh })
+  leaves {registers} {doing} {reads} {fresh} working pinned effect =
+      let own = entry registers doing reads in
+      let (before, was) = call-registers (now.tasks id) in_call in
+      let to : Change {abi = abi} = only_own now p now.tasks own in
+      let fits : Fits it id to now.memory fresh = record {
+        others = λ _ _. refl;
+        before = before;
+        behind = before;
+        was = was;
+        is = was;
+        same_sp = refl;
+        errno_at = refl;
+        own_pages = refl;
+        detacher = refl;
+        handle = refl;
+        face = other-face {now = now} {next = now} {p = showing own}
+            {q = record p { threads = assigned p.threads id own; memory = fresh }} id refl refl (assigned-own p.threads id own)
+            (face working pinned);
+        calls = λ calls. absurd (false≢true (sym (working-calls working) ∙ calls));
+        hides = inl (λ hides. hides);
+        traces = it.trace;
+        within = record {
+          asked = it.ledger.asked;
+          refused_maps = it.ledger.refused_maps;
+          refused_threads = it.ledger.refused_threads;
+        };
+        effect = effect;
+      } in
+      (still-agrees it id to now.memory fresh fits, others-kept it id to now.memory fresh fits)
+
+  -- ### In memory
+
+  small : (a : ℕ) → seen_by p.memory id a < 256
+  small = seen-bytes (memories it) id
+
+  adds-nothing : Adds p.memory
+  adds-nothing =
+      let all : Effect (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id Everyone now.memory p.memory =
+        leaves-both (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id in
+      record {
+        memories = all.memories;
+        image_stays = all.image_stays;
+        pins_stay = λ who a _. all.pins_stay who a tt;
+        rooms_stay = λ who a _. all.rooms_stay who a tt;
+        empties = λ who _. all.empties who tt;
+      }
+
+  adds : (new : List Store) → AllIn {Hides = is_in_call (now.tasks id) ≡ true} {room = room_of now p id} new → AreBytes new
+      → Adds (with_stores p.memory id new)
+  adds new inside are = adds-inside (layout it) (λ who. is_pinned (now.tasks who)) (memories it) id in_call new inside are
+
+  -- Bytes that are written one by one.
+  adds-bytes : (test : ℕ × ℕ → Bool) (writes : List (ℕ × ℕ))
+      → ((one : ℕ × ℕ) → test one ≡ true → (room_of now p id one.0 ≡ true) × (one.1 < 256))
+      → all test writes ≡ true
+      → Adds (with_stores p.memory id (each_byte writes))
+  adds-bytes test writes good each =
+      adds (each_byte writes) (all-in writes each) (each-is-byte test (λ one is. (good one is).1) writes each)
+    where
+      all-in : (writes : List (ℕ × ℕ)) → all test writes ≡ true
+          → AllIn {Hides = is_in_call (now.tasks id) ≡ true} {room = room_of now p id} (each_byte writes)
+      all-in [] _ = tt
+      all-in ((address, byte) ∷ rest) each =
+          let (one, others) = (and-eq-true_iff (test (address, byte)) (all test rest)).0 each in
+          (λ a is. subst (λ a. room_of now p id a ≡ true)
+              (sym ((eqb-eq-true_iff a address).0 (cond-some (eqb a address) is))) (good (address, byte) one).0,
+            all-in rest others)
+
+  mod _ (i : Instr) (locks : is_updating (access_of i (registers_of p id)) ≡ false)
+      (within : (a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true) where
+    new-small : (a : ℕ) → (execute i (machine_in (registers_of p id) p.memory id)).bytes a < 256
+    new-small a = keeps-bytes i (registers_of p id) (seen_by p.memory id) a small
+
+    writes-inside : (start size : ℕ) → access_of i (registers_of p id) ≡ some (Access.writes start size)
+        → (a : ℕ) → in_range (range start size) a ≡ true → room_of now p id a ≡ true
+    writes-inside start size made a is = in_room a (within a (ap (λ made. reaches made a) made ∙ is))
+
+    acts-adds : {fresh : Buffered} → Acts i (registers_of p id) p.memory id fresh → Adds fresh
+    acts-adds (Acts.computes _ _) = adds-nothing
+    acts-adds (Acts.loads _ _ _ _) = adds-nothing
+    acts-adds (Acts.stores start size made _) =
+        let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
+        adds [ record { patch = bytes_of (range start size) new; is_unordered = not (releases i) } ]
+          (λ a is. writes-inside start size made a (cond-some (in_range (range start size) a) is), tt)
+          (λ a n is. subst (λ n. n < 256) (its-byte (in_range (range start size) a) is) (new-small a), tt)
+      where
+        its-byte : (b : Bool) {byte n : ℕ} → cond b (some byte) none ≡ some n → byte ≡ n
+        its-byte true is = some-injective _ _ is
+        its-byte false never = absurd (none-ne-some _ never)
+    acts-adds (Acts.stores_bytes start size writes made _ are) =
+        let new = (execute i (machine_in (registers_of p id) p.memory id)).bytes in
+        adds-bytes (λ (one : ℕ × ℕ). in_range (range start size) one.0 && eqb one.1 (new one.0)) writes
+          (λ one is.
+            let (inside, same) = (and-eq-true_iff (in_range (range start size) one.0) (eqb one.1 (new one.0))).0 is in
+            (writes-inside start size made one.0 inside,
+              subst (λ n. n < 256) (sym ((eqb-eq-true_iff one.1 (new one.0)).0 same)) (new-small one.0)))
+          are.are_new
+    acts-adds (Acts.updates _ _ made _) = absurd (false≢true (sym locks ∙ ap is_updating made))
+
+  -- ### Each step
+
+  -- What was pinned for its calls still is.
+  before-pins : IsPinned (p.threads id).kernel_read
+  before-pins a is = (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)
+
+  behind-pins : (i : Instr) → IsPinned (cond (is_barrier i) [] (p.threads id).kernel_read)
+  behind-pins i a is = before-pins a (less-read (is_barrier i) (p.threads id).kernel_read a is)
+
+  errno-inside : (a : ℕ) → in_range (range (p.threads id).errno_at 4) a ≡ true → room_of now p id a ≡ true
+  errno-inside a is =
+      let (before, was) = call-registers (now.tasks id) in_call in
+      subst⁻¹ (λ registers. room_at registers p.frame_room (p.threads id).errno_at (p.threads id).own_pages a ≡ true) was
+        (or-first _ (or-second (is_below p.frame_room before a) is))
+
+  -- What `__error` fills.
+  filled-inside : HasFrameIn writable p id → doing_of p id ≡ Doing.serving Own.error_address
+      → (a : ℕ) → is_among (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) a ≡ true → room_of now p id a ≡ true
+  filled-inside framed serving a is =
+      elim (one-of (in_range (range (p.threads id).errno_at 4) a) (is_among (lent_to_fill p id) a) is) [
+        | inl errno ↦ errno-inside a errno
+        | inr frame ↦ in_room a (framed a (only-one (frame_of p id) a (sym (ap (λ parts. is_among parts a) one_part) ∙ frame)))
+      ]
+    where
+      one_part : lent_to_fill p id ≡ [ frame_of p id ]
+      one_part = subst⁻¹
+          (λ doing. lent_to_fill (showing (record (p.threads id) { doing = doing })) id ≡ [ frame_of p id ]) serving refl
+
+  does-leaves : {q : Process} (i : Instr) → Does p id i q → is_updating (access_of i (registers_of p id)) ≡ false
+      → ((a : ℕ) → reaches (access_of i (registers_of p id)) a ≡ true → writable a ≡ true)
+      → Left q
+  does-leaves i (Does.whole _ _ acts) locks within = leaves IsWorking.runs (behind-pins i) (acts-adds i locks within acts)
+  does-leaves _ (Does.one_byte _ _ _ _ _ _ _ _ _) _ _ = leaves IsWorking.loads before-pins adds-nothing
+  does-leaves i (Does.all_bytes _ _ _ _ _ _) _ _ = leaves IsWorking.runs (behind-pins i) adds-nothing
+
+  does-room : {q : Process} {i : Instr} → Does p id i q → q.frame_room ≡ p.frame_room
+  does-room (Does.whole _ _ _) = refl
+  does-room (Does.one_byte _ _ _ _ _ _ _ _ _) = refl
+  does-room (Does.all_bytes _ _ _ _ _ _) = refl
+
+  pub went-room : {q : Process} → Went writable id p q → q.frame_room ≡ p.frame_room
+  went-room (Went.by_word _ does _ _) = does-room does
+  went-room (Went.enters is _) = ap (λ (q : Process). q.frame_room) is
+  went-room (Went.returns _ _ _ _ is _) = ap (λ (q : Process). q.frame_room) is
+
+  -- **Whatever the thread does in there, the two still agree, and every other thread finds what it needs.**
+  pub went-leaves : {q : Process} → Went writable id p q → Left q
+  went-leaves (Went.by_word i does locks within) = does-leaves i does locks within
+  went-leaves (Went.enters is framed) =
+      subst⁻¹ Left is (leaves (IsWorking.serves (λ a is. in_room a (framed a is))) before-pins adds-nothing)
+  went-leaves (Went.returns registers writes serving framed is written) =
+      subst⁻¹ Left is (leaves IsWorking.runs (it.faces id).reads
+        (adds-bytes (λ (one : ℕ × ℕ). is_among (range (p.threads id).errno_at 4 ∷ lent_to_fill p id) one.0 && ltb one.1 256)
+          writes
+          (λ one is.
+            let (inside, low) = (and-eq-true_iff _ (ltb one.1 256)).0 is in
+            (filled-inside framed serving one.0 inside, (ltb-eq-true_iff one.1 256).0 low))
+          written.are_inside))

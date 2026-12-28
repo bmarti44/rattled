@@ -427,7 +427,7 @@ row-resumes {image} {readable} {writable} table slot form function error symbol 
           on_stack = λ k early.
               let may_write = may.enters.room (S + k) (omega S_is) (omega (early, S_is, may.enters.deep)) in
               (ap (λ sp. readable (sp + k)) sp_a ∙ resume.restores (S + k) omega (omega early),
-               ap (λ sp. image.bytes (sp + k)) sp_a ∙ (agrees_a.writes (S + k) may_write).1.1.1);
+               ap (λ sp. image.bytes (sp + k)) sp_a ∙ (agrees_a.writes (S + k) may_write).3);
         } in
     -- `errno` as the model has it is `errno` in memory.
     let errno_is : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =

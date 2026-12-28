@@ -78,15 +78,15 @@ busy-own : {doing : Doing} → IsBusy doing → is_own doing ≡ true
 busy-own IsBusy.runs = refl
 busy-own IsBusy.loads = refl
 
+-- What the process would show if the thread did this.
+abbrev pub doing_so : Process → ThreadId → Doing → Process
+doing_so p id doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
+
 -- No function runs for it, so nothing is being filled for it.
 pub lends-none : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing → lent_to_fill p id ≡ []
-lends-none p id {doing} busy is = subst (λ it. lent_to_fill (doing_so it) id ≡ []) (sym is) (so busy)
+lends-none p id {doing} busy is = subst (λ it. lent_to_fill (doing_so p id it) id ≡ []) (sym is) (so busy)
   where
-    -- What the process would show if the thread did this.
-    abbrev doing_so : Doing → Process
-    doing_so doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
-
-    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so doing) id ≡ []
+    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so p id doing) id ≡ []
     so IsBusy.runs = refl
     so IsBusy.loads = refl
 

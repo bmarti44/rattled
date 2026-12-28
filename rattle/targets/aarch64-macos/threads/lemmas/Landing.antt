@@ -61,7 +61,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     -- The image lies where no program may write.
     not-image : {id : ThreadId} {a : ℕ} → MayWrite host now id a → in_image a ≡ true → ⊥
     not-image {a = a} may there =
-        let (x, is) = has-some (host.image.bytes a) there in false≢true (sym (it.image a x is).1.0 ∙ may.is_mapped)
+        let (x, is) = has-some (host.image.bytes a) there in false≢true (sym (it.image a x is).1 ∙ may.is_mapped)
 
     may-wait : (id : ThreadId) → IsSound host now id → (a : ℕ) → waits_at (now.memory.buffers id) a ≡ true
         → May layout pinned_by memories id a

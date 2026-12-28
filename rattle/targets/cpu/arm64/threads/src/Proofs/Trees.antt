@@ -1,0 +1,168 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **How a thread's tree is built** (`Beside`'s `Place`), one step of the process after the other, on every system. No call is
+-- named here. A system says what the machine does beside a step (`Carries`), and where the thread is then (`Settles`).
+--
+-- Between two of the thread's steps the others may do anything. `IsKept` says what survives that, and nothing else is carried
+-- from one step to the next.
+
+from Arm64Threads.Proofs.Laws use AreLawful
+from Arm64Threads.Proofs.Threads use Threads
+mod Trees (its : Threads) (laws : AreLawful its) where
+
+from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Proofs.Beside its use IsBorn, IsKept, Leaves, Onward, Place, Reached, Turn
+from Arm64Threads.Proofs.Names its use Process, Step, doing_of, fate_of, sleeps_at
+from Arm64Threads.Proofs.WholeRuns its laws use kept-then
+from RattleFunction.Processor use Processor
+from RattleLanguage.Options use any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Label, Process as Middle
+from RattleThreads.Runs use ProcessSteps, is_advance_of
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+same-or-not : (who id : ThreadId) → (who ≡ id) ⊎ (who ≡ id → ⊥)
+same-or-not who id = by_test (eqb who id) refl
+  where
+    by_test : (b : Bool) → eqb who id ≡ b → (who ≡ id) ⊎ (who ≡ id → ⊥)
+    by_test true is = inl ((eqb-eq-true_iff who id).0 is)
+    by_test false isn't = inr ((eqb-eq-false_iff who id).0 isn't)
+
+pub steps-both : {processor : Processor} {host : Host processor} {one two three : Middle processor} {first second : List Label}
+    → ProcessSteps host one first two
+    → ProcessSteps host two second three
+    → ProcessSteps host one (first ++ second) three
+steps-both ProcessSteps.stays more = more
+steps-both (ProcessSteps.then_steps own goes_on step rest) more =
+    ProcessSteps.then_steps own goes_on step (steps-both rest more)
+
+any-more : {A : Type 0} (test : A → Bool) (some_of more : List A) → any test some_of ≡ true → any test (some_of ++ more) ≡ true
+any-more _ [] _ never = absurd (false≢true never)
+any-more test (it ∷ rest) more is = by_first (test it) is
+  where
+    by_first : (here : Bool) → here || any test rest ≡ true → here || any test (rest ++ more) ≡ true
+    by_first true _ = refl
+    by_first false later = any-more test rest more later
+
+or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+-- Who was there, or is as before, isn't born.
+pub not-born : {abi : its.Abi} {id : ThreadId} {now next : Middle (its.processor abi)} {p q : Process}
+    → IsKept id now p next q → IsBorn id p q → ⊥
+not-born (IsKept.same thread _ _ _ _ _ _) born = born.is_there (ap its.doing thread ∙ born.was_absent)
+not-born (IsKept.is_woken a asleep _ _ _ _ _ _) born =
+    false≢true (sym (laws.absent_is_awake a) ∙ sym (ap (λ doing. sleeps_at doing a) born.was_absent) ∙ asleep)
+
+mod _ {abi : its.Abi} (host : Host (its.processor abi)) (Shared : Middle (its.processor abi) → Process → Type 0) where
+  -- ## One step of the process
+
+  -- What the machine does beside a step that ends nothing and starts no thread. It may be nothing.
+  pub record Carries (id : ThreadId) (m : Middle (its.processor abi)) (q r : Process) : Type 0 where
+    pub next : Middle (its.processor abi)
+    pub labels : List Label
+    pub steps : ProcessSteps host m labels next
+    pub shared : Shared next r
+    pub kept : (other : ThreadId) → (other ≡ id → ⊥) → IsKept other m q next r
+
+  pub stands-still : {id : ThreadId} {m : Middle (its.processor abi)} {q r : Process} → Shared m r
+      → ((other : ThreadId) → (other ≡ id → ⊥) → IsKept other m q m r)
+      → Carries id m q r
+  stands-still {m = m} shared kept = record {
+    next = m;
+    labels = [];
+    steps = ProcessSteps.stays;
+    shared = shared;
+    kept = kept;
+  }
+
+  -- Then the next one, from where the first left both.
+  pub then-carries : {id : ThreadId} {m : Middle (its.processor abi)} {q r s : Process} (one : Carries id m q r)
+      → Carries id one.next r s
+      → Carries id m q s
+  then-carries one two = record {
+    next = two.next;
+    labels = one.labels ++ two.labels;
+    steps = steps-both one.steps two.steps;
+    shared = two.shared;
+    kept = λ other differs. kept-then (one.kept other differs) (two.kept other differs);
+  }
+
+  mod _ (first : Middle (its.processor abi)) where
+    pub then-reached : {m next : Middle (its.processor abi)} {labels : List Label} → Reached host first Shared m
+        → ProcessSteps host m labels next → Reached host first Shared next
+    then-reached {labels = labels} (before, there) steps = (before ++ labels, steps-both there steps)
+
+    -- The machine's part of a step, and where the thread is then.
+    pub record Settles (id : ThreadId) (m : Middle (its.processor abi)) (q r : Process) : Type 0 where
+      pub there : Carries id m q r
+      pub place : Place host first Shared id false there.next r
+
+    -- The same for any step: it may end the process or start a thread.
+    pub record Answer (id : ThreadId) (m : Middle (its.processor abi)) (q r : Process) : Type 0 where
+      pub next : Middle (its.processor abi)
+      pub labels : List Label
+      pub steps : ProcessSteps host m labels next
+      pub leaves : Leaves host first Shared id m q next r
+      pub place : fate_of r ≡ Fate.goes_on → Place host first Shared id false next r
+      pub born : (child : ThreadId) → fate_of r ≡ Fate.goes_on → IsBorn child q r → Place host first Shared child false next r
+
+    pub settled : {id : ThreadId} {m : Middle (its.processor abi)} {q r : Process}
+        → Step q (Mover.by_thread id) r
+        → fate_of r ≡ Fate.goes_on
+        → Settles id m q r
+        → Answer id m q r
+    settled {id = id} {q = q} step goes_on it = record {
+      next = it.there.next;
+      labels = it.there.labels;
+      steps = it.there.steps;
+      leaves = Leaves.goes_on goes_on it.there.shared (λ other differs. inl (it.there.kept other differs));
+      place = λ _. it.place;
+      born = λ child _ born. absurd (elim (same-or-not child id) [
+        | inl same ↦ laws.absent_is_still step (subst (λ child. doing_of q child ≡ its.absent) same born.was_absent)
+        | inr differs ↦ not-born (it.there.kept child differs) born
+      ]);
+    }
+
+    -- ## Trees
+
+    -- The machine has gone into the piece already, so it owes nothing.
+    pub inside : {id : ThreadId} {now : Middle (its.processor abi)} {p : Process}
+        → ((turn : Turn host first Shared id now p) → Answer id turn.middle turn.before turn.after)
+        → Place host first Shared id false now p
+    inside answer = Place.is_inside
+        (λ turn. (answer turn).next)
+        (λ turn. (answer turn).labels)
+        (λ _. false)
+        (λ turn. (answer turn).steps)
+        (λ turn. (answer turn).leaves)
+        (λ _ never. absurd (false≢true never))
+        (λ turn. (answer turn).place)
+        (λ turn. (answer turn).born)
+
+    -- **The first step of a piece.** The machine first goes into it by itself, which is the thread's advance.
+    pub begins : {id : ThreadId} {m : Middle (its.processor abi)} {q r : Process}
+        → (start : Carries id m q q)
+        → any (is_advance_of id) start.labels ≡ true
+        → fate_of r ≡ Fate.goes_on
+        → Settles id start.next q r
+        → Onward host first Shared id m q r
+    begins {id = id} start advances goes_on it =
+        let whole = then-carries start it.there in
+        record {
+          next = whole.next;
+          labels = whole.labels;
+          is_due = false;
+          steps = whole.steps;
+          leaves = Leaves.goes_on goes_on whole.shared (λ other differs. inl (whole.kept other differs));
+          advances = or-first _ (any-more (is_advance_of id) start.labels it.there.labels advances);
+          place = λ _. it.place;
+        }

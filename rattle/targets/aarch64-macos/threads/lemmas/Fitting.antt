@@ -28,6 +28,7 @@ from Rattle.macos_hosted.specs.Lemmas.Calling use is_barrier_word
 from Rattle.macos_hosted.specs.Lemmas.Steps use
     Agrees as AgreesAlone, agrees-anywhere, can_fetch, fetches, is-free, may_read, may_write, takes
 from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use doing_so
 from Rattle.macos_threads.specs.Lemmas.Viewing use known-writable, room-unknown, view-agrees
 from Rattle.macos_threads.specs.Relation use Agrees, State, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos_shape
@@ -99,13 +100,9 @@ may-in _ (atomic only) i _ (some (Access.updates _ _)) (allowed, aligned, ordere
 -- ## A thread in its own code
 
 pub busy-fills : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing → lent_to_fill p id ≡ []
-busy-fills p id {doing} busy is = subst (λ it. lent_to_fill (doing_so it) id ≡ []) (sym is) (so busy)
+busy-fills p id {doing} busy is = subst (λ it. lent_to_fill (doing_so p id it) id ≡ []) (sym is) (so busy)
   where
-    -- What the process would show if the thread did this.
-    abbrev doing_so : Doing → Process
-    doing_so doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
-
-    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so doing) id ≡ []
+    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so p id doing) id ≡ []
     so IsBusy.runs = refl
     so IsBusy.loads = refl
 
@@ -163,7 +160,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     fixed-stays : (part : Range) → IsFixed host.image part → NeverChanges p part
     fixed-stays part fixed a inside =
         let (byte, is) = there (host.image.bytes a) (fixed a inside).1 in
-        ((it.image a byte is).1.1.0, it.image_stays a byte is)
+        ((it.image a byte is).2, it.image_stays a byte is)
       where
         there : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
         there none never = absurd (false≢true never)

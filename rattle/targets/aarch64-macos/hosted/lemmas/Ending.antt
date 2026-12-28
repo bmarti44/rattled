@@ -83,7 +83,7 @@ ends-call {image} {at} {readable = readable} {writable = writable} {Along = Alon
         (ap (λ sp. readable (sp + k)) sp_a ∙ reads.each (saved_at + k) omega (omega only (early, reads.is_deep)),
          ap (λ sp. image.bytes (sp + k)) sp_a
          ∙ (came.agrees.writes (saved_at + k)
-             (writes.each (saved_at + k) omega (omega only (early, writes.is_deep)))).1.1.1) in
+             (writes.each (saved_at + k) omega (omega only (early, writes.is_deep)))).3) in
     record {
       agrees = came.agrees;
       along = along;

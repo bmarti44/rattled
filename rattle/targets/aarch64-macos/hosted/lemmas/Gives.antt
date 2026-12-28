@@ -236,8 +236,8 @@ number-call {image} {readable = readable} {writable = writable} {Along = Along} 
                 (λ h (arrived : Agrees image (plain readable writable) h × (view h ≡ crossed (view g)) × Kept g h). record {
                   copy = g;
                   is_numbered = numbered;
-                  is = arrived.1.0;
-                  same = arrived.1.1.same;
+                  is = arrived.1;
+                  same = arrived.2.same;
                 })
                 (words-run g (crossed (view g)) given.agrees
                   (steady-same {Along = Along} {a = b} {b = g} given.kept.same along)

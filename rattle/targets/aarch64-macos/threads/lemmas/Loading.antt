@@ -23,7 +23,7 @@ from Rattle.macos_threads.specs.Threads use macos_shape
 from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Patch, assigned, no_patch
+from RattleThreads.Buffers use Patch, no_patch
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true
 from std.Logic use inl, inr

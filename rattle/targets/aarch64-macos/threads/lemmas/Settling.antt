@@ -14,6 +14,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.arm64_instructions.specs.Own macos_shape use IsBusy, IsUser, sp_of
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use doing_so
 from Rattle.macos_threads.specs.Beside use IsBorn, Leaves
 from Rattle.macos_threads.specs.Lemmas.Entry use Change, Fits, in_process, leaves-on, on_machine, only_own
 from Rattle.macos_threads.specs.Lemmas.Fitting use busy-fills, user-registers
@@ -79,12 +80,9 @@ mod _ {processor : Processor} where
 busy-reads : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing
     → lent_to_read p id ≡ (p.threads id).kernel_read ++ []
 busy-reads p id {doing} busy is =
-    subst (λ it. lent_to_read (doing_so it) id ≡ (p.threads id).kernel_read ++ []) (sym is) (so busy)
+    subst (λ it. lent_to_read (doing_so p id it) id ≡ (p.threads id).kernel_read ++ []) (sym is) (so busy)
   where
-    abbrev doing_so : Doing → Process
-    doing_so doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
-
-    so : {doing : Doing} → IsBusy doing → lent_to_read (doing_so doing) id ≡ (p.threads id).kernel_read ++ []
+    so : {doing : Doing} → IsBusy doing → lent_to_read (doing_so p id doing) id ≡ (p.threads id).kernel_read ++ []
     so IsBusy.runs = refl
     so IsBusy.loads = refl
 

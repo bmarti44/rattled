@@ -140,7 +140,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
             stands.reads.each (bottom + k) omega (omega only (early, stands.reads.is_deep)) in
       let no_image = λ (k : ℕ) (early : k < 17).
             (alone.agrees.writes (bottom + k)
-              (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).1.1.1 in
+              (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).3 in
       let words = alone.in_words (lends-none q id IsBusy.runs here.is_running) in
       let frame = (words.has_frame λ k early.
             (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. image.bytes (at + k)) sp ∙ no_image k early)).0 in

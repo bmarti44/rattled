@@ -273,7 +273,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       where
         by_kind : (settles : Bool) → (settles ≡ true → is_storing (access_of i p.registers) ≡ false) → Settled settles q id
             → Settled settles r id
-        by_kind true none settled = does-settle (ap (λ s. is_storing (access_of i s)) follows.registers ∙ none refl) does settled
+        by_kind true stores_none settled =
+            does-settle (ap (λ s. is_storing (access_of i s)) follows.registers ∙ stores_none refl) does settled
         by_kind false _ _ = tt
 
     -- One step of it, if the way is known from each load that lacks fewer bytes.

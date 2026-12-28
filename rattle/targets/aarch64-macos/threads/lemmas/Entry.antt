@@ -35,6 +35,12 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+-- All threads the same, so only one task and one entry are left in it.
+abbrev FacesWith : {abi : Abi arm64_program} → State {abi = abi} → Process → ThreadId → (room : ℕ)
+    → Task (processor_of arm64_program abi) → Thread → Type 0
+FacesWith now p id room task thread =
+    Faces (record now { tasks = λ _. task }) (record p { threads = λ _. thread; frame_room = room }) id
+
 -- What a thread shows depends only on its own task and entry.
 pub other-face : {abi : Abi arm64_program} {now next : State {abi = abi}} {p q : Process} (id : ThreadId)
     → q.frame_room ≡ p.frame_room
@@ -43,7 +49,7 @@ pub other-face : {abi : Abi arm64_program} {now next : State {abi = abi}} {p q :
     → Faces now p id
     → Faces next q id
 other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room same_task same face =
-    let before : FacesWith p.frame_room (now.tasks id) (p.threads id) = record {
+    let before : FacesWith next q id p.frame_room (now.tasks id) (p.threads id) = record {
       is_absent = face.is_absent;
       sleeps = face.sleeps;
       waits = face.waits;
@@ -51,9 +57,9 @@ other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room sa
       reads = face.reads;
       rests = face.rests;
     } in
-    let after = subst (λ room. FacesWith room (next.tasks id) (q.threads id)) (sym same_room)
-      (subst (λ (it : Thread). FacesWith p.frame_room (next.tasks id) it) (sym same)
-        (subst (λ (task : Task (processor_of arm64_program abi)). FacesWith p.frame_room task (p.threads id)) (sym same_task)
+    let after = subst (λ room. FacesWith next q id room (next.tasks id) (q.threads id)) (sym same_room)
+      (subst (λ (it : Thread). FacesWith next q id p.frame_room (next.tasks id) it) (sym same)
+        (subst (λ (task : Task (processor_of arm64_program abi)). FacesWith next q id p.frame_room task (p.threads id)) (sym same_task)
           before)) in
     record {
       is_absent = after.is_absent;
@@ -63,11 +69,6 @@ other-face {abi = abi} {now = now} {next = next} {p = p} {q = q} id same_room sa
       reads = after.reads;
       rests = after.rests;
     }
-  where
-    -- All threads the same, so only one task and one entry are left in it.
-    abbrev FacesWith : ℕ → Task (processor_of arm64_program abi) → Thread → Type 0
-    FacesWith room task thread =
-        Faces (record next { tasks = λ _. task }) (record q { threads = λ _. thread; frame_room = room }) id
 
 -- ## What changes
 
@@ -220,6 +221,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           other-face who refl (fits.others who differs) (assigned-other p.threads id to.entry who differs) (it.faces who)
     ]
 
+    abbrev below_at : ℕ → ℕ → Bool
+    below_at sp = in_range (range (sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room))
+
     can-work : (who : ThreadId) (s : Registers) → registers_in (to.tasks who) ≡ some s → CanWork left who s
     can-work who s is =
         let (before, there, same) = registers-before who s is in
@@ -239,9 +243,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
           own_stay = subst (λ (own_pages : Range). (page : ℕ) → in_range own_pages page ≡ true
                 → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)) own_pages can.own_stay;
         }
-      where
-        abbrev below_at : ℕ → ℕ → Bool
-        below_at sp = in_range (range (sp % 2 ^ 64 - room_size p.frame_room) (room_size p.frame_room))
 
     pub still-agrees : Agrees host next bound left
     still-agrees = record {

@@ -76,14 +76,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     off-system : (a : ℕ) → MayUse a → p.system (a / page_bytes) ≡ false
     off-system a (inl known) = it.apart a known
-    off-system a (inr below) = (can-work.has_rights a below).1.1
+    off-system a (inr below) = (can-work.has_rights a below).2
 
     off-errno : (a : ℕ) → MayUse a → (a < (p.threads id).errno_at) ⊎ ((p.threads id).errno_at + 4 ≤ a)
-    off-errno a use = off-its-page (view p id) a can-work.errno_word.0 can-work.errno_word.1.0 (off-system a use)
+    off-errno a use = off-its-page (view p id) a can-work.errno_word.0 can-work.errno_word.1 (off-system a use)
 
     can-load : (a : ℕ) → MayUse a → can_read p.pages a ≡ true
     can-load a (inl known) = it.readable a known
-    can-load a (inr below) = (can-work.has_rights a below).1.0
+    can-load a (inr below) = (can-work.has_rights a below).1
 
     abbrev MayChange : ℕ → Type 0
     MayChange a = (is_known_writable host now a ≡ true) ⊎ (is_below p.frame_room s a ≡ true)
@@ -98,7 +98,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- No byte of the image's is where the thread may write.
     no-image : (a : ℕ) → MayChange a → host.image.bytes a ≡ none
-    no-image a (inl known) = nothing-there _ λ x holds. false≢true (sym (it.image a x holds).1.0 ∙ known)
+    no-image a (inl known) = nothing-there _ λ x holds. false≢true (sym (it.image a x holds).1 ∙ known)
     no-image a (inr below) = nothing-there _ λ x holds.
         room-unknown id a (below-in-room a below) (or-first (host.is_loaded a) (it.image a x holds).0)
 
@@ -114,7 +114,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         record {
           is_running = refl;
           holds_bytes = bytes;
-          code = λ a x holds. omega ((it.image a x holds).1.1.1 id, bytes a);
+          code = λ a x holds. omega ((it.image a x holds).3 id, bytes a);
           fetch = λ a inside.
               let (runs, off, unbound, small, _) = it.code a inside in
               (at_wrap (can_execute p.pages) true a small runs, off, at_wrap system false a small off, unbound, small);
@@ -135,7 +135,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               let small = low-use a (inl known) in
               (no_write, omega small, off-errno a (inl known), it.readable a known);
           errno_apart = λ a may. off-errno a (change-use a (writes a may));
-          errno_low = can-work.errno_word.1.1;
+          errno_low = can-work.errno_word.2;
         }
       where
         low-same : (a : ℕ) → a < 2 ^ 47 → wrap a ≡ a

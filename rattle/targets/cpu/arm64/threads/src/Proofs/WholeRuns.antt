@@ -95,11 +95,11 @@ is-by Mover.by_other id = no λ same. none-ne-some id (ap thread_of same)
 -- ## What the others leave, one after the other
 
 mod _ {abi : its.Abi} {id : ThreadId} where
-  kept-same : {now : Middle (its.processor abi)} {p : Process} → IsKept id now p now p
+  pub kept-same : {now : Middle (its.processor abi)} {p : Process} → IsKept id now p now p
   kept-same {now} {p} =
       IsKept.same refl refl (λ _ _. refl) (λ empty. empty) (λ is. is) (λ is. is) (laws.keeps_same abi id now p)
 
-  kept-then : {now middle next : Middle (its.processor abi)} {p q r : Process}
+  pub kept-then : {now middle next : Middle (its.processor abi)} {p q r : Process}
       → IsKept id now p middle q
       → IsKept id middle q next r
       → IsKept id now p next r

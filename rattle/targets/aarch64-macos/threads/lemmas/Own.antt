@@ -74,7 +74,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (
   image-stays : {now : State {abi = abi}} {p : Process} → Agrees host now bound p → (a : ℕ)
       → is_some (host.image.bytes a) ≡ true
       → is_known_writable host now a ≡ false
-  image-stays it a is_there = let (x, is) = there (host.image.bytes a) is_there in (it.image a x is).1.0
+  image-stays it a is_there = let (x, is) = there (host.image.bytes a) is_there in (it.image a x is).1
     where
       there : (found : Option ℕ) → is_some found ≡ true → (byte : ℕ) × (found ≡ some byte)
       there none never = absurd (false≢true never)
