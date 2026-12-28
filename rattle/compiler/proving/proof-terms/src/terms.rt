@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: lines.rt is new.
 
 //! Terms while they are built, and how they cite types.
 
@@ -14,6 +15,7 @@ pub(crate) mod forms;
 pub(crate) mod import;
 pub(crate) mod instances;
 mod levels;
+pub(crate) mod lines;
 pub(crate) mod naming;
 pub(crate) mod readers;
 pub(crate) mod recalled;

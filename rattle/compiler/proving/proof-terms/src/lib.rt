@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and a goal's text has a mark for a line.
 
 //! Builds a function's goals, and the term that proves the function from them.
 //!
@@ -42,6 +42,7 @@ pub use inferred::{Contract, Contracts, Unread};
 use items::Mentioned;
 use std::collections::BTreeSet;
 use terms::expr::Exprs;
+pub use terms::lines::LineMark;
 use terms::refusals::Flaw;
 use types::{ClosedItems, FunctionRef};
 pub use upcasts::{may_read_self, prove_upcast};
@@ -51,6 +52,8 @@ pub use upcasts::{may_read_self, prove_upcast};
 pub struct Written<'a> {
     pub file: &'a base::SourceFile,
     pub file_number: u32,
+    /// By which a mark for a line names it.
+    pub body: ItemId,
     /// Where its header starts, which may be in another file.
     pub start: Location,
     /// If the file is an expansion, the author's line for each of its own.
@@ -72,15 +75,7 @@ pub struct Written<'a> {
 
 impl Written<'_> {
     pub fn line(&self, span: base::Span) -> usize {
-        self.line_below(span, 0)
-    }
-
-    fn line_below(&self, span: base::Span, distance: usize) -> usize {
-        let own = self.file.line(0, span).saturating_add(distance);
-        self.lines
-            .get(own.saturating_sub(1))
-            .copied()
-            .unwrap_or(own)
+        terms::lines::line_in(self.file, self.lines, span, 0)
     }
 }
 
