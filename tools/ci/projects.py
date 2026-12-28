@@ -120,7 +120,7 @@ def fetch(project, folder):
 
 
 def made_from(upstream):
-    """All that decides what passes with upstream's compiler, but for the projects themselves and GitHub's machine."""
+    """What decides what passes with upstream's compiler, but for the projects, GitHub's machine and projects.yml's limits."""
     script = [*map(inspect.getsource, (bazel, build, fetch, results, all_events, lines_of)), WANTED, TRIES, MINUTES]
     return {
         "upstream": (upstream / ".git/HEAD").read_text(encoding="utf-8").strip(),
