@@ -33,14 +33,31 @@
    "//verdict:checker",
    "//verdict:verdict"
   ],
-  "sed": [
+  "replace": [
    [
     "klink/quick/BUILD.bazel",
-    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
+    "    proved = False,\n",
+    "    proved = False,\n    unchecked = True,\n"
    ],
    [
     "verdict/checker.bzl",
-    "s/^( *)proved = False,/\\1proved = False,\\n\\1unchecked = True,/"
+    "    proved = False,\n",
+    "    proved = False,\n    unchecked = True,\n"
+   ],
+   [
+    "verdict/checker.bzl",
+    "_COMMAND = \"compiler/cli/rattle\"\n",
+    "_COMMAND = \"compiler/cli/rattle\"\n_PLAIN = \"compiler/cli/plain\"\n"
+   ],
+   [
+    "verdict/checker.bzl",
+    ".replace(\"OWN\", '\"//prover\"')\n",
+    ".replace(\"OWN\", '\"//prover\"')\n    deps = deps.replace('\"@rattle//%s:plain_executable\"' % _PLAIN, '\"//plain_executable\"')\n"
+   ],
+   [
+    "verdict/checker.bzl",
+    "    _copy(ctx, rattle, _PROVER, \"rattle_library\", \"prover\")\n",
+    "    _copy(ctx, rattle, _PROVER, \"rattle_library\", \"prover\")\n    _copy(ctx, rattle, _PLAIN, \"rattle_library\", \"plain_executable\")\n"
    ]
   ]
  }
