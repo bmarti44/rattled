@@ -53,14 +53,13 @@ pub record Follows (readable : ℕ → Bool) (p : One.Process) (q : Process) (id
   pub frame_room : q.frame_room ≡ p.frame_room
   pub bound : q.bound ≡ p.bound
   pub is_alive : p.killed ≡ false
-  pub may_write : (address : ℕ) → readable address ≡ true → can_write p.pages address ≡ true → can_write q.pages address ≡ true
 
 -- The frame of a function that it calls now is where it may write.
 abbrev pub HasFrameIn : (writable : ℕ → Bool) → Process → ThreadId → Type 0
 HasFrameIn writable q id = (address : ℕ) → in_range (frame_of q id) address ≡ true → writable address ≡ true
 
 -- **What the thread needs besides, where no function is running for it.** While one is, it fills the thread's own frame.
-pub record IsInWords (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
+pub record IsInWords (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
   pub errno_alone : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true → IsFilled q address → ⊥
   pub reads_alone : (address : ℕ) → readable address ≡ true → IsFilled q address → ⊥
   pub writes_alone : (address : ℕ) → writable address ≡ true → (IsFilled q address → ⊥) × (IsRead q id address → ⊥)
@@ -68,7 +67,7 @@ pub record IsInWords (readable writable : ℕ → Bool) (q : Process) (id : Thre
   -- wouldn't say so: `readable` may also have a list of 16 bytes from the program's memory.
   pub has_frame : ((k : ℕ) → k < 17
         → (readable ((registers_of q id).sp % 2 ^ 64 + k) ≡ true)
-          × (can_write q.pages ((registers_of q id).sp % 2 ^ 64 + k) ≡ true))
+          × (image.bytes ((registers_of q id).sp % 2 ^ 64 + k) ≡ none))
       → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
 
 -- What the others leave alone, as the thread finds it at one of its steps.
@@ -78,7 +77,7 @@ pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : P
   pub errno_stays : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true
       → (can_write q.pages address ≡ false) × (q.can_unmap (address / page_bytes) ≡ false)
   pub reads_low : (address : ℕ) → readable address ≡ true → address < 2 ^ 47
-  pub in_words : lent_to_fill q id ≡ [] → IsInWords readable writable q id
+  pub in_words : lent_to_fill q id ≡ [] → IsInWords image readable writable q id
 
 -- ## One word
 
@@ -116,8 +115,6 @@ pub record Stays (readable : ℕ → Bool) (id : ThreadId) (q now : Process) : T
   pub landed : stores_waiting q id ≡ [] → stores_waiting now id ≡ []
   pub bound : now.bound ≡ q.bound
   pub frame_room : now.frame_room ≡ q.frame_room
-  pub may_write : (address : ℕ) → readable address ≡ true → can_write q.pages address ≡ true
-      → can_write now.pages address ≡ true
 
 -- What a step of the thread's own did to the process. The only function in here is `__error`, and no word of it updates memory.
 pub data Went (writable : ℕ → Bool) (id : ThreadId) (now after : Process) : Type 0 where

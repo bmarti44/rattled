@@ -9,7 +9,7 @@ from Arm64.Execute use Access, Bytes, access_of, execute, load
 from Arm64.State use Registers
 from Arm64.Traps use aligns
 from MacosProcess.Process use
-    Callee, Own, Process, Returns, Step, can_write, machine_of, reads_errno, running, running_with, word_from
+    Callee, Own, Process, Returns, Step, machine_of, reads_errno, running, running_with, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess, cpu_of, machine_of as chip_machine
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
@@ -48,10 +48,11 @@ pub data Moves (image : Image) (rights : Rights) (p : Process) : Type 0 where
       → Moves image rights p
 
 -- The first bytes from SP on are what the thread saved for itself. So the frame of a function is below all that others may see.
--- They are 17, one more than the longest list that the words read from the program's memory. So they aren't in such a list.
-abbrev pub IsOnStack : (readable : ℕ → Bool) → Process → Type 0
-IsOnStack readable p =
-    (k : ℕ) → k < 17 → (readable (p.registers.sp % 2 ^ 64 + k) ≡ true) × (can_write p.pages (p.registers.sp % 2 ^ 64 + k) ≡ true)
+-- They are 17, one more than the longest list that the words read from the program's memory. So they aren't in such a list,
+-- and none is the image's.
+abbrev pub IsOnStack : Image → (readable : ℕ → Bool) → Process → Type 0
+IsOnStack image readable p =
+    (k : ℕ) → k < 17 → (readable (p.registers.sp % 2 ^ 64 + k) ≡ true) × (image.bytes (p.registers.sp % 2 ^ 64 + k) ≡ none)
 
 -- `p` is right before the call of `__error`, which returns to `back`. X16 has the function's address.
 pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : ℕ) : Type 0 where
@@ -62,7 +63,7 @@ pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : �
   pub waits : HasWords image back wait_words
   pub is_number : p.bound (value p.registers 16) ≡ some (Callee.own Own.error_address)
   pub has_room : HasRoom p
-  pub on_stack : IsOnStack (may_read rights) p
+  pub on_stack : IsOnStack image (may_read rights) p
 
 -- And `a` is where it has returned.
 pub record IsNumbered (p : Process) (back : ℕ) (a : Process) : Type 0 where
@@ -143,7 +144,7 @@ more-tree {has = has} allows (Tree.asks_number {p = p} back asks runs after) =
         is_number = asks.is_number;
         has_room = asks.has_room;
         on_stack = λ k early.
-            let (mine, may_write) = asks.on_stack k early in (allows.reads (p.registers.sp % 2 ^ 64 + k) mine, may_write);
+            let (mine, no_image) = asks.on_stack k early in (allows.reads (p.registers.sp % 2 ^ 64 + k) mine, no_image);
       })
       runs (λ a is. more-tree allows (after a is))
 more-tree {image} {given} {has} allows (Tree.advances {p = p} along moves may after) =

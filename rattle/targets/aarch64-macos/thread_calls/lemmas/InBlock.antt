@@ -5,10 +5,10 @@
 -- between is what macOS does, and that isn't here.
 
 from Arm64.Decode use Instr
-from Arm64.Execute use Bytes, load, wrap
+from Arm64.Execute use Bytes, load
 from Arm64.State use Registers
 use MacosProcess.Process as One
-from MacosProcess.Process use Callee, Own, Writable, can_write
+from MacosProcess.Process use Callee, Own, Writable
 from MacosThreads.Process use Doing, Process, doing_of, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
@@ -138,14 +138,12 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
             ap (λ (s : Registers). s.sp % 2 ^ 64) here.follows.registers ∙ here.arrived.sp in
       let saved = λ (k : ℕ) (early : k < 17).
             stands.reads.each (bottom + k) omega (omega only (early, stands.reads.is_deep)) in
-      let writes = λ (k : ℕ) (early : k < 17).
-            subst (λ (a : ℕ). can_write q.pages a ≡ true) {x = wrap (bottom + k)}
-              (omega only (early, stands.writes.is_deep, stands.writes.is_low))
-              (alone.agrees.writes (bottom + k)
-                (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).0 in
+      let no_image = λ (k : ℕ) (early : k < 17).
+            (alone.agrees.writes (bottom + k)
+              (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).1.1.1 in
       let words = alone.in_words (lends-none q id IsBusy.runs here.is_running) in
       let frame = (words.has_frame λ k early.
-            (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. can_write q.pages (at + k)) sp ∙ writes k early)).0 in
+            (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. image.bytes (at + k)) sp ∙ no_image k early)).0 in
       record {
         agrees = agrees-anywhere alone.agrees p.registers;
         to = stands.to;

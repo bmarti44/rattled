@@ -161,7 +161,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : Thr
       let (above, below) = in-reads start size a there in
       alone.errno_stays a (in-number (view q id) start size a reading above below))))
 
-  rights-apart : IsInWords readable writable q id → (made : Option Access)
+  rights-apart : IsInWords image readable writable q id → (made : Option Access)
       → MayAccess (plain readable writable) i (registers_of q id) made
       → IsApart q id i made
   rights-apart _ none _ = tt
@@ -171,7 +171,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : Thr
       let (above, below) = in-reads start size a there in words.writes_alone a (may.0.each a above below)
   rights-apart _ (some (Access.updates _ _)) may = absurd may.0
 
-  number-apart : IsInWords readable writable q id → (made : Option Access) → reads_errno (view q id) made ≡ true
+  number-apart : IsInWords image readable writable q id → (made : Option Access) → reads_errno (view q id) made ≡ true
       → IsApart q id i made
   number-apart _ none _ = tt
   number-apart _ (some (Access.writes _ _)) never = absurd (false≢true never)
@@ -272,7 +272,6 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : 
         frame_room = follows.frame_room;
         bound = follows.bound;
         is_alive = follows.is_alive;
-        may_write = follows.may_write;
       }, ap (λ (it : Thread). it.doing) own)
 
   loads-nothing-else : {start size : ℕ} → access_of i (registers_of q id) ≡ some (Access.reads start size)
@@ -327,7 +326,6 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : 
           frame_room = follows.frame_room;
           bound = follows.bound;
           is_alive = follows.is_alive;
-          may_write = follows.may_write;
         })
 
 -- ## Both

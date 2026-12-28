@@ -3,10 +3,10 @@
 
 -- The rest of a call, from where the function has returned to the last word: the answer, and the restore.
 
-from Arm64.Execute use Bytes, wrap
+from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Calls use in_frame
-from MacosProcess.Process use Callee, Own, Process, Writable, can_write, running_with, word_from
+from MacosProcess.Process use Callee, Own, Process, Writable, running_with, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
@@ -25,7 +25,7 @@ from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use range
 from native.Bool use eqb
 from native.List use length
-from std.Bool use Bool, false, true
+from std.Bool use Bool, false
 from std.List use List
 from std.Logic use ◌⊎◌
 from std.Option use Option
@@ -79,12 +79,11 @@ ends-call {image} {at} {readable = readable} {writable = writable} {Along = Alon
     let outside_a : (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false =
         λ k early. rw (sp_a, frame_a, errno_a) (errno_outside k early) in
     let saved_at = p.registers.sp % 2 ^ 64 - 128 in
-    let on_stack : IsOnStack readable a = λ k early.
+    let on_stack : IsOnStack image readable a = λ k early.
         (ap (λ sp. readable (sp + k)) sp_a ∙ reads.each (saved_at + k) omega (omega only (early, reads.is_deep)),
-         ap (λ sp. can_write a.pages (sp + k)) sp_a
-         ∙ subst (λ (at : ℕ). can_write a.pages at ≡ true) {x = wrap (saved_at + k)} (omega only (early, reads.is_deep, reads.is_low))
-             (came.agrees.writes (saved_at + k)
-               (writes.each (saved_at + k) omega (omega only (early, writes.is_deep)))).0) in
+         ap (λ sp. image.bytes (sp + k)) sp_a
+         ∙ (came.agrees.writes (saved_at + k)
+             (writes.each (saved_at + k) omega (omega only (early, writes.is_deep)))).1.1.1) in
     record {
       agrees = came.agrees;
       along = along;

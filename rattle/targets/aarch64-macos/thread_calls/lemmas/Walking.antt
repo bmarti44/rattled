@@ -70,7 +70,6 @@ follows-still {readable} {p} {q} {now} {id} stays follows = record {
   frame_room = stays.frame_room ∙ follows.frame_room;
   bound = stays.bound ∙ follows.bound;
   is_alive = follows.is_alive;
-  may_write = λ a may can. stays.may_write a may (follows.may_write a may can);
 }
 
 pub still-doing : {readable : ℕ → Bool} {q now : Process} {id : ThreadId} {doing : Doing}
@@ -343,7 +342,6 @@ follows-into {q = q} {id = id} doing follows =
       frame_room = follows.frame_room;
       bound = follows.bound;
       is_alive = follows.is_alive;
-      may_write = follows.may_write;
     }
 
 mod _ {image : Image} {readable given writable : ℕ → Bool} {id : ThreadId} {Then : Process → Type 0}
@@ -420,9 +418,9 @@ mod _ {image : Image} {readable given writable : ℕ → Bool} {id : ThreadId} {
       let same : (registers_of now id).sp % 2 ^ 64 ≡ sp = ap (λ s. s.sp % 2 ^ 64) here.registers in
       let words = alone.in_words (lends-none now id IsBusy.runs running_now) in
       let (room, apart, framed) = words.has_frame (λ k early.
-            let (mine, may_write) = asks.on_stack k early in
+            let (mine, no_image) = asks.on_stack k early in
             (ap (λ sp. readable (sp + k)) same ∙ mine,
-             ap (λ sp. One.can_write now.pages (sp + k)) same ∙ here.may_write (sp + k) mine may_write)) in
+             ap (λ sp. image.bytes (sp + k)) same ∙ no_image)) in
       let there = asks-there ordered before alone running_now here landed_now room asks.has_room.1 in
       (inl (_, can-enter Own.error_address there running_now refl apart), λ r step.
         subst⁻¹ (λ r. Went writable id now r × Path image readable writable id Then r)

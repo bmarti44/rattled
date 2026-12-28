@@ -10,7 +10,7 @@ from Arm64Threads.Process use AreWritten, Fate, Mover
 from Arm64Threads.Proofs.Stores use is-inside
 use MacosProcess.Process as One
 from MacosProcess.Calls use Keeps, in_frame
-from MacosProcess.Process use Callee, Own, OwnStep, Returns, can_read, can_write, is_described, word_from
+from MacosProcess.Process use Callee, Own, OwnStep, Returns, can_read, is_described, word_from
 from MacosThreads.Process use
     Doing, IsWritten, Next, Process, Step, Thread, after_call, cleared_by, doing_of, lent_to_fill, lent_to_read,
     registers_of, resumed, sleeps, stores_waiting, view
@@ -234,8 +234,6 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : 
             frame_room = follows.frame_room;
             bound = follows.bound;
             is_alive = follows.is_alive;
-            may_write = λ a may can.
-                ap (λ (r : One.Process). can_write r.pages a) it.same ∙ follows.may_write a may can;
           };
           is_running = ap (λ (it : Thread). it.doing) own;
           writes = writes;

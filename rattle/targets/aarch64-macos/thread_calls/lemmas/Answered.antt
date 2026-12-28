@@ -8,7 +8,6 @@ from Arm64.Execute use Bytes
 from Arm64Threads.Order use each_byte, with_stores
 from Arm64Threads.Process use AreWritten
 use MacosProcess.Process as One
-from MacosProcess.Process use can_write
 from MacosThreads.Process use
     ComesBack, Doing, Process, Thread, after_call, doing_of, lent_to_read, resumed, stores_waiting,
     view, wake_up
@@ -62,7 +61,6 @@ mod _ {q : Process} {id : ThreadId} {one : One.Process} {writes : List (ℕ × �
         frame_room = sym same.frame_room;
         bound = sym same.bound;
         is_alive = is_alive;
-        may_write = λ _ _ can. can;
       }, ap (λ (it : Thread). it.doing) own)
 
   -- ## One that changes only registers and memory
@@ -92,7 +90,6 @@ mod _ {q : Process} {id : ThreadId} {one : One.Process} {writes : List (ℕ × �
           frame_room = sym same.frame_room;
           bound = sym same.bound;
           is_alive = ap (λ (r : One.Process). r.killed) back.changes_only ∙ is_alive;
-          may_write = λ a _ can. ap (λ (r : One.Process). can_write r.pages a) (sym back.changes_only) ∙ can;
         }, ap (λ (it : Thread). it.doing) own)
 
     pub follows-back : {readable : ℕ → Bool} → q.killed ≡ false

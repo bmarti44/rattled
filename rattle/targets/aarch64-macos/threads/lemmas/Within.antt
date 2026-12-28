@@ -30,7 +30,7 @@ from RattleThreads.Machine use Host
 from RattleThreads.Runs use IsSound, is_being_filled, is_pinned
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -179,10 +179,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     -- ## Its frame
 
-    -- **If SP and the 16 bytes behind it are what the thread saved, or the list, then SP is in its room.** The image can't be
-    -- written, and the list isn't long enough for both ends.
+    -- **If SP and the 16 bytes behind it are what the thread saved, or the list, then SP is in its room.** The list isn't long
+    -- enough for both ends.
     sp-inside : (sp : ℕ)
-        → ((k : ℕ) → k < 17 → (may_load (sp + k) ≡ true) × (can_write p.pages (sp + k) ≡ true))
+        → ((k : ℕ) → k < 17 → (may_load (sp + k) ≡ true) × (host.image.bytes (sp + k) ≡ none))
         → (before.sp % 2 ^ 64 - 128 ≤ sp) × (sp < before.sp % 2 ^ 64)
     sp-inside sp each = elim (kind-of 0 (omega only tt)) [
       | inl first ↦
@@ -205,15 +205,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         kind-of : (k : ℕ) → k < 17 → (is_saved before (sp + k) ≡ true) ⊎ (listed (sp + k) ≡ true)
         kind-of k early = elim (kind (sp + k) (each k early).0) [
           | Kind.of_image image ↦
-              let (x, holds) = has-byte (host.image.bytes (sp + k)) image in
-              absurd (false≢true (sym (it.image (sp + k) x holds).1.1.0 ∙ (each k early).1))
+              absurd (false≢true (sym (ap is_some (each k early).1) ∙ image))
           | Kind.of_save saved ↦ inl saved
           | Kind.of_list last ↦ inr last
         ]
 
     -- ## All of it
 
-    in-words : lent_to_fill p id ≡ [] → IsInWords may_load may_store p id
+    in-words : lent_to_fill p id ≡ [] → IsInWords host.image may_load may_store p id
     in-words idle = record {
       errno_alone = λ a is. room-unfilled id a idle (errno-inside a is);
       reads_alone = λ a may. elim (kind a may) [

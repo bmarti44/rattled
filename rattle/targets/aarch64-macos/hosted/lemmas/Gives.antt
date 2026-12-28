@@ -12,7 +12,7 @@ from Arm64.RicherRuns use extended
 from Arm64.State use Registers
 from MacosProcess.Calls use Answer, in_frame, result_of
 from MacosProcess.Process use
-    Callee, Own, Process, can_write, int_from, is_described, is_own, machine_of, page_bytes, reads_errno,
+    Callee, Own, Process, int_from, is_described, is_own, machine_of, page_bytes, reads_errno,
     running_with, word_from, Writable
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext
@@ -116,7 +116,7 @@ pub record HearsErrno (image : Image) (readable : ℕ → Bool) (table function 
   pub bound : a.bound function ≡ some (Callee.own Own.error_address)
   pub room : HasRoom a
   pub apart : (k : ℕ) → k < 4 → in_frame (a.registers.sp % 2 ^ 64) a.frame_room (a.errno_at + k) ≡ false
-  pub on_stack : IsOnStack readable a
+  pub on_stack : IsOnStack image readable a
 
 pub room-kept : {a b : Process} → Kept a b → HasRoom a → HasRoom b
 room-kept {a} {b} kept room =
@@ -126,7 +126,7 @@ room-kept {a} {b} kept room =
 
 pub hears-kept : {image : Image} {readable : ℕ → Bool} {table function : ℕ} {a b : Process} → Kept a b
     → HearsErrno image readable table function a → HearsErrno image readable table function b
-hears-kept {readable = readable} {function = function} {a = a} {b = b} kept hears = record {
+hears-kept {image = image} {readable = readable} {function = function} {a = a} {b = b} kept hears = record {
   slot = hears.slot;
   bound = ap (λ p. p.bound function) kept.same ∙ hears.bound;
   room = room-kept kept hears.room;
@@ -135,10 +135,8 @@ hears-kept {readable = readable} {function = function} {a = a} {b = b} kept hear
       ∙ ap (λ p. in_frame (a.registers.sp % 2 ^ 64) p.frame_room (p.errno_at + k)) kept.same
       ∙ hears.apart k early;
   on_stack = λ k early.
-      let (mine, may_write) = hears.on_stack k early in
-      (ap (λ sp. readable (sp + k)) kept.stack ∙ mine,
-       ap (λ sp. can_write b.pages (sp + k)) kept.stack ∙ ap (λ p. can_write p.pages (a.registers.sp % 2 ^ 64 + k)) kept.same
-       ∙ may_write);
+      let (mine, no_image) = hears.on_stack k early in
+      (ap (λ sp. readable (sp + k)) kept.stack ∙ mine, ap (λ sp. image.bytes (sp + k)) kept.stack ∙ no_image);
 }
 
 or-true : (b : Bool) → (b || true) ≡ true
