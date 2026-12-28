@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! That a process of macOS with threads does what the machine with threads allows, so what MIR allows. **It isn't finished:** so
+//! far it has what the two agree on (`specs/Relation.antt`), and that this is enough for what they show. There is no Rattle code.
+
+#![total]

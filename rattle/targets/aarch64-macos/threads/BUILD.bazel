@@ -1,0 +1,41 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:proofs.bzl", "rattle_logic")
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_logic(
+    name = "logic",
+    tags = ["manual"],
+    base = "//compiler:backend_logic",
+    libraries = {
+        "//logic/macos/calls": "RattleMacos",
+        "//targets/cpu/arm64/threads": "Arm64Threads",
+        "//targets/os/macos/process": "MacosProcess",
+        "//targets/os/macos/threads": "MacosThreads",  # after the libraries that it imports
+    },
+)
+
+# It holds only for a compiler with `--define=target=aarch64-macos`.
+rattle_library(
+    name = "macos_threads",
+    proves_on_build = False,
+    logic = ":logic",
+    tags = ["manual"],
+    threads = 8,
+    deps = [
+        "//compiler/backend/x86/assembler",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//library/std",
+        "//targets/aarch64-macos/join:macos_join",
+        "//targets/cpu/arm64/theory:arm64_theory",
+    ],
+)
+
+theorem_test(
+    name = "macos_threads_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":macos_threads",
+)

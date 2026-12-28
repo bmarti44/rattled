@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a process with threads on macOS and the machine with threads go beside each other. It is
+-- `cpu/arm64/threads/src/Proofs/Beside.antt` for macOS's process.
+
+pub from Arm64Threads.Proofs.Beside macos use
+    Beneath, IsBorn, IsKept, Leaves, Matches, Onward, Place, Reached, Simulates, Stands, Turn
+from Rattle.macos_threads.specs.Threads use macos
