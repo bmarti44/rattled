@@ -1,20 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `HasThreads` and `HasStarts` are new; the rest was in `Built.antt`.
+-- Changed by the Rattled project: `HasThreads`, `HasStarts` and what a thread stores for its child are new; the rest was in
+-- `Built.antt`.
 
 -- What a target and a linked program supply for the routine that starts a thread, beside `Supplied` and `HasRegions`.
 --
 -- Nothing here is trusted. Each target proves the records.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, Is, Placement
-from Rattle.assembler.specs.Follows use AllPass, Chip, HasCode, Shows
+from Rattle.assembler.specs.Follows use AllPass, Chip, HasCode, Shows, core_of
 from Rattle.assembler.specs.Lemmas.Runs use Runs
 from Rattle.assembler.specs.Loaded use Linked
-from Rattle.assembler.specs.Machine use CanExecute, Core, destination, execute, load, set_register
+from Rattle.assembler.specs.Machine use CanExecute, Core, destination, effective, execute, load, set_register
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use
-    Imm, JumpIf, Mov, R8, R9, Rax, Rdx, Relative, Rsi, instruction-Instruction as Instruction
+    Bits64, Imm, JumpIf, Mov, R8, R9, Rax, Rdx, Relative, Rsi, StoreRelease, instruction-Address as Address,
+    instruction-Instruction as Instruction, instruction-Register as Register
 from Rattle.object.types use symbol-Symbol as Symbols
 from Rattle.runtime_routines.specs.Kernel use HasKernel, Names
 from Rattle.runtime_routines.specs.Layout use
@@ -23,7 +25,7 @@ from Rattle.runtime_routines.specs.Supplied use HasRegions
 from Rattle.x64_refinement.specs.Convention use CountsAgree, HasDescriptor, reserved_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
 from RattleFunction.Cache use Updates
-from RattleFunction.Processor use Routine, in_cache
+from RattleFunction.Processor use Image, Routine, in_cache
 from RattleFunction.Simulation use HoldsTables
 from RattleLanguage.Bytes use range
 from RattleLanguage.Options use is_some
@@ -33,7 +35,7 @@ from RattleLanguage.Value use Callee, to_function
 from RattleThreads.Build use Build, Region, setting_of
 from RattleThreads.Kernel use maps, starts_thread
 from RattleThreads.Stubs use HasImage, IsPublicIn, Knowledge, Leaves
-from std.Bool use Bool, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
@@ -46,6 +48,69 @@ IsAside (Mov _ (Imm _)) = Unit
 IsAside (Relative (JumpIf _) _) = Unit
 IsAside _ = ⊥
 
+-- ## What a thread leaves for the one that it starts
+
+-- It stores this value in a word that it won't read.
+pub record IsLaying (image : Image) (word value : ℕ) (Then : (pc : ℕ) → Core → Type 0) (pc : ℕ) (s : Core)
+    : Type 0 where
+  pub at : Placement
+  pub has_code : HasCode image at.image
+  pub place : Address
+  pub register : Register
+  pub next : ℕ
+  pub is : Is (StoreRelease Bits64 place register) at pc next
+  pub is_at : effective place s ≡ word
+  pub has_value : s.register register ≡ value
+  pub after : Then next s
+
+mod _ (image : Image) (scratch : ℕ → Bool) where
+  -- It stores these values in the words from there on.
+  abbrev pub Laying :
+      (values : List ℕ) (from : ℕ) → ((pc : ℕ) → Core → Type 0) → (pc : ℕ) → Core → Type 0
+  Laying [] _ Then = Then
+  Laying (value ∷ rest) from Then =
+      Runs image scratch scratch (IsLaying image from value (Laying rest (from + 8) Then))
+
+abbrev pub AreLaid : (values : List ℕ) (from : ℕ) (bytes : ℕ → ℕ) → Type 0
+AreLaid [] _ _ = Unit
+AreLaid (value ∷ rest) from bytes =
+    (load 8 from bytes ≡ value % 2 ^ 64) × AreLaid rest (from + 8) bytes
+
+-- On Linux the new thread has its parent's registers. On macOS it gets one word, the address of its region. So there the
+-- code first stores `r8`, `r9` and `rsi` at the region's start.
+abbrev pub handed_words : (hands_over : Bool) (r8 r9 rsi : ℕ) → List ℕ
+handed_words false _ _ _ = []
+handed_words true r8 r9 rsi = [ r8, r9, rsi ]
+
+abbrev pub handed_count : (hands_over : Bool) → ℕ
+handed_count hands_over = cond hands_over 3 0
+
+-- The code that starts a thread gets to its request. On the way it may put the number in `rax`.
+abbrev pub GetsToStart :
+    Image → (IsCall : (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) → Type 0) → (hands_over : Bool)
+    → Fragment → Type 0
+GetsToStart image IsCall hands_over Starts =
+    (at : Placement) (scratch : ℕ → Bool) (from to : ℕ) (words : List ℕ) (s : Core)
+    → HasCode image at.image
+    → Starts at from to
+    → Names words (set_register Rax 56 s).register
+    → s.register Rdx + 24 < 2 ^ 64
+    → Laying image scratch
+        (handed_words hands_over (s.register R8) (s.register R9) (s.register Rsi))
+        (s.register Rdx)
+        (Runs image scratch scratch λ pc now.
+          IsCall words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax 56 s)))
+        from s
+
+-- The new thread has what its code after the request needs.
+pub record HasForked (next : ℕ) (r8 r9 rsi rdx : ℕ) (bytes : ℕ → ℕ) (pc : ℕ) (now : Core) : Type 0 where
+  pub goes_on : pc ≡ next
+  pub same_bytes : now.bytes ≡ bytes
+  pub has_zero : now.register Rax ≡ 0
+  pub keeps :
+      (now.register Rdx ≡ rdx) × (now.register R8 ≡ r8) × (now.register R9 ≡ r9)
+      × (now.register Rsi ≡ rsi)
+
 mod _ (chip : Chip) (interface : Interface) (linked : Linked)
     (build : Build (processor_of chip (abi_for chip interface))) where
   pub record HasThreads
@@ -53,30 +118,31 @@ mod _ (chip : Chip) (interface : Interface) (linked : Linked)
       : Type 1 where
     -- The code that starts a thread. It gets to its request as `calls` in `HasKernel` says of the others.
     pub Starts : Fragment
-    pub gets_to_start :
-        (at : Placement) (scratch : ℕ → Bool) (from to : ℕ) (words : List ℕ) (s : Core)
-        → HasCode build.host.image at.image
-        → Starts at from to
-        → Names words (set_register Rax 56 s).register
-        → Runs build.host.image scratch scratch
-            (λ pc now.
-              kernel.IsCall words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax 56 s)))
-            from s
+    pub hands_over : Bool
+    pub has_room : 8 * handed_count hands_over ≤ reserved_stack build.source.program + 16
+    pub gets_to_start : GetsToStart build.host.image kernel.IsCall hands_over Starts
     pub maps_stack : {size : ℕ}
         → 0 < size
         → kernel.Means [ 9, 0, size, 0x3, 0x2_0022, 2 ^ 64 - 1, 0 ] (maps size)
     -- ARM64's words lower the stack's address by 16, and Linux must not get 0 for it.
     pub clones : {stack : ℕ} → 16 < stack → kernel.Means [ 56, 0x5_0f00, stack ] starts_thread
-    pub forks : (parent child : chip.Registers) (pc next : ℕ) (words : List ℕ)
+    -- The new thread gets to where its parent's code goes on.
+    pub forks : (parent child : chip.Registers) (bytes : ℕ → ℕ) (pc next : ℕ) (words : List ℕ)
         → kernel.IsCall words pc next (chip.register parent)
         → chip.program_counter parent ≡ pc
         → build.host.kernel.Forks parent child
-        → (chip.program_counter child ≡ next)
-          × (chip.register child Rax ≡ 0)
-          × ((chip.register child Rdx ≡ chip.register parent Rdx)
-              × (chip.register child R8 ≡ chip.register parent R8)
-              × (chip.register child R9 ≡ chip.register parent R9)
-              × (chip.register child Rsi ≡ chip.register parent Rsi))
+        → chip.register parent Rdx + 24 < 2 ^ 64
+        → AreLaid
+            (handed_words hands_over (chip.register parent R8) (chip.register parent R9)
+              (chip.register parent Rsi))
+            (chip.register parent Rdx) bytes
+        → (readable writable : ℕ → Bool)
+        → AllPass readable (range (chip.register parent Rdx) (8 * handed_count hands_over))
+        → Runs build.host.image readable writable
+            (HasForked next (chip.register parent R8) (chip.register parent R9)
+              (chip.register parent Rsi) (chip.register parent Rdx) bytes)
+            (chip.program_counter child)
+            (core_of chip (record { registers = child; bytes = bytes }))
     pub passes : (at : Placement) (i : Instruction) (from to : ℕ) (registers : chip.Registers) (s : Core)
         → HasCode build.host.image at.image
         → Is i at from to

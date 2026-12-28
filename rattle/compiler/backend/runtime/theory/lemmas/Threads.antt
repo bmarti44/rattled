@@ -9,7 +9,7 @@ from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Follows use AllPass, Allows, Chip, HasCode, Shows, core_of
 from Rattle.assembler.specs.Lemmas.Running use processor_of
-from Rattle.assembler.specs.Lemmas.Runs use Runs
+from Rattle.assembler.specs.Lemmas.Runs use Runs, stops
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, access_of, destination, execute, immediate_word, set_register
@@ -90,13 +90,21 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
   abbrev pub threads_by : HasThreads chip interface linked build (kernel_of built)
   threads_by = record {
     Starts = StartsThread;
-    gets_to_start = gets_to_call;
+    hands_over = false;
+    has_room = omega;
+    gets_to_start = λ at scratch from to words s has_code code names _.
+        gets_to_call at scratch from to words s has_code code names;
     maps_stack = to_map_stack;
     clones = λ above. to_clone (omega above);
-    forks = λ parent child pc _ _ it is_at forks.
+    forks = λ parent child _ pc _ _ it is_at forks _ _ _ _ _.
         let (is_next, is_zero, same) =
           built.is_linux.forks parent child pc it.call is_at forks in
-        (is_next ∙ it.ends, is_zero, same);
+        stops (record {
+          goes_on = is_next ∙ it.ends;
+          same_bytes = refl;
+          has_zero = is_zero;
+          keeps = same;
+        });
     passes = λ at i _ _ registers s has_code is aside can shows next.
         passes_by at registers s has_code shows i is aside can next;
     ends = λ at _ _ registers s has_code code shows.
