@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""A trial takes the proofs of the logic and the library that earlier ones made from exactly the same inputs.
+
+    kept_proofs.py get     before Bazel: puts what was kept for this very compiler into rattle/build/checked
+    kept_proofs.py pack    after Bazel: says what was taken and which run made it, and packs what this run made itself
+
+If that folder is there, tests.py has Bazel take each step's results from it, or make and record them if they are missing.
+rattle/bazel/checked.sh names an entry by a hash of all that its step reads and of how the step runs. It refuses one that is
+damaged or another step's, and makes the step again. A step's results are proofs or what is built, and no test's pass.
+
+A run keeps only what it made, as one artifact that never changes. GitHub says which run and commit that was. To make all
+entries worthless, raise the number in checked.sh.
+
+Whoever can run code on a branch of ours could forge an entry, so only trials take them: tests.yml calls this only for named
+targets. verdict.sh and the recheck say `--define checked=off`, and a release records its proofs without taking any.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import zipfile
+from collections import defaultdict
+from pathlib import Path
+
+import earlier
+
+RATTLE = Path(__file__).resolve().parents[2] / "rattle"
+KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-makers.json"
+# The newest have most of what a trial needs, and fetching takes time. All proofs of one compiler are 454 MB.
+MOST, MOST_BYTES = 20, 1_000_000_000
+WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile)
+
+
+def name(rattle):
+    """An entry's key has the compiler and the script in it, so those of others would be of no use."""
+    content = b"".join((rattle / file).read_bytes() for file in ("build/rattle", "bazel/checked.sh"))
+    return f"checked-{hashlib.sha256(content).hexdigest()}"
+
+
+def plain(member):
+    """The same proofs always give the same archive, so `get` can tell by its size."""
+    member.mtime, member.mode, member.uid, member.gid, member.uname, member.gname = 0, 0o644, 0, 0, "", ""
+    return member
+
+
+def unpack(archive, folder):
+    """Takes only plain files with the names that `pack` gives."""
+    zstd = subprocess.Popen(["zstd", "-qdc", archive], stdout=subprocess.PIPE)
+    with zstd, tarfile.open(fileobj=zstd.stdout, mode="r|") as members:
+        for member in members:
+            if not (member.isreg() and re.fullmatch(r"[0-9a-f]{64}\.tar", member.name)):
+                raise ValueError(f"{member.name} is no entry")
+            with open(folder / member.name, "xb") as file:
+                shutil.copyfileobj(members.extractfile(member), file, 1 << 20)
+    if zstd.returncode:
+        raise ValueError("zstd can't read it")
+
+
+def get(rattle):
+    """Never fails for what GitHub says or has, since a trial can make all of it itself."""
+    kept, makers = rattle / KEPT, {}
+    kept.mkdir(parents=True)
+    began, sizes, unpacked = time.monotonic(), [], set()
+    try:
+        artifacts = earlier.artifacts(name(rattle))[:MOST]
+    except WRONG as error:
+        earlier.tell(f"GitHub doesn't say what was kept, so nothing is taken: {error}")
+        artifacts = []
+    for artifact in artifacts:
+        run, size = artifact["workflow_run"], artifact["size_in_bytes"]
+        if size in unpacked:
+            continue  # of trials that ran side by side, each made and kept the same
+        if sum(sizes) + size > MOST_BYTES:
+            break
+        sizes.append(size)
+        with tempfile.TemporaryDirectory(dir=rattle / "build") as folder:
+            try:
+                earlier.fetch(artifact, folder)
+                (entries := Path(folder, "entries")).mkdir()
+                unpack(Path(folder, "checked.tar.zst"), entries)
+            except WRONG as error:
+                earlier.tell(f"What run {run['id']} kept is refused: {error}")
+                continue
+            unpacked.add(size)
+            new = [entry for entry in entries.iterdir() if entry.stem not in makers]  # of the others a newer one is there
+            for entry in new:
+                entry.rename(kept / entry.name)
+                makers[entry.stem] = f"run {run['id']} at {run['head_sha']}"
+        if not new:
+            break  # an older one most likely adds nothing either
+    (rattle / MAKERS).write_text(json.dumps(makers), encoding="utf-8")
+    about = f"{len(sizes)} artifacts, {sum(sizes) // 1_000_000} MB, in {time.monotonic() - began:.0f} s"
+    earlier.tell(f"Fetched {len(makers)} kept proofs for this compiler: {about}")
+
+
+def pack(rattle):
+    makers = json.loads((rattle / MAKERS).read_text(encoding="utf-8"))
+    taken, made, again = defaultdict(set), {}, set()
+    for file in sorted(rattle.glob("bazel-out/*/bin/**/*.record/*")):
+        step = str(file.parent.relative_to(rattle / "bazel-out")).split("/", 2)[2].removesuffix(".record")
+        if file.suffix == ".taken":
+            taken[makers[file.stem]].add(step)
+        else:
+            made[file.name] = file
+            if file.stem in makers:
+                again.add(step)
+    count = f"Proofs of the logic and the library: {sum(map(len, taken.values()))} steps taken, {len(made)} made"
+    earlier.tell(count, *(f"- from {maker}: {' '.join(sorted(steps))}" for maker, steps in sorted(taken.items())))
+    if again:
+        earlier.tell(f"- made again, since what was kept was refused: {' '.join(sorted(again))}")
+    if not made:
+        return
+    (rattle / PACKED).mkdir()
+    zstd = subprocess.Popen(["zstd", "-qT0", "-o", rattle / PACKED / "checked.tar.zst"], stdin=subprocess.PIPE)
+    with zstd, tarfile.open(fileobj=zstd.stdin, mode="w|") as members:
+        for file_name, file in sorted(made.items()):
+            members.add(file, file_name, filter=plain)
+    if zstd.returncode:
+        raise SystemExit("error: zstd failed")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"name={name(rattle)}\n")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["get"], ["pack"]):
+        sys.exit(__doc__)
+    {"get": get, "pack": pack}[sys.argv[1]](RATTLE)

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import warnings
@@ -23,6 +24,7 @@ CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import diff  # noqa: E402
 import earlier  # noqa: E402
+import kept_proofs  # noqa: E402
 import measure  # noqa: E402
 import projects  # noqa: E402
 import second_reading  # noqa: E402
@@ -536,21 +538,154 @@ esac
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 6)
 
-    def test_only_a_run_of_named_targets_proves_with_a_kept_antt(self):
+    def test_only_a_run_of_named_targets_proves_with_what_was_kept(self):
         rule = {"name": "//a:a_test", "ruleClass": "a_test", "attribute": []}
         with tempfile.TemporaryDirectory() as folder:
             self.addCleanup(os.chdir, os.getcwd())
             os.chdir(folder)
             Path("build").mkdir()
             Path("build/antt").touch()
+            Path("build/checked").mkdir()
             changed = {"RATTLE": Path(folder), "COMPILERS": (), "LONG": (), "features": set}
             changed["all_targets"] = lambda _: {rule["name"]: rule}
-            for named in ([], [rule["name"]]):
+            for part, named in ((1, []), (1, [rule["name"]]), ("rest", [rule["name"]])):
                 run = mock.Mock(return_value=mock.Mock(returncode=0))
                 patches = mock.patch.multiple(tests, **changed), mock.patch.object(tests.subprocess, "run", run)
                 with patches[0], patches[1], contextlib.redirect_stdout(io.StringIO()):
-                    tests.main(1, 1, *named)
+                    tests.main(part, 1, *named)
                 self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
+                self.assertEqual("--define=checked=keep" in run.call_args.args[0], part == 1 and bool(named))
+
+    @unittest.skipUnless(shutil.which("zstd"), "GitHub's machines have it")
+    def test_a_trial_takes_the_proofs_that_an_earlier_one_kept(self):
+        first, second, third = ("a" * 64, "b" * 64, "c" * 64)
+        core, std, alloc = (f"library/{it}/{it}.theorem" for it in ("core", "std", "alloc"))
+        kept = []  # GitHub's artifacts, the newest first, each with its content
+
+        def keep(number, content, repository=1, digest=None):
+            with io.BytesIO() as packed:
+                with zipfile.ZipFile(packed, "w") as file:
+                    file.writestr("checked.tar.zst", content)
+                content = packed.getvalue()
+            run = {"id": number, "head_sha": f"commit{number}", "head_repository_id": repository, "repository_id": 1}
+            digest = digest or f"sha256:{hashlib.sha256(content).hexdigest()}"
+            # These are so small that two with other proofs can have one size, but for the number.
+            about = {"digest": digest, "expired": False, "size_in_bytes": len(content) + number, "workflow_run": run}
+            kept.insert(0, ({"id": len(kept), **about}, content))
+
+        def trial(number, taken=(), made=(), silent=""):
+            """One trial with the same compiler, whose Bazel takes or makes these steps. GitHub may not answer some requests."""
+            with tempfile.TemporaryDirectory() as folder:
+                rattle, output, summary = (Path(folder, it) for it in ("rattle", "output", "summary"))
+                for file in ("build/rattle", "bazel/checked.sh"):
+                    (rattle / file).parent.mkdir(parents=True)
+                    (rattle / file).write_text("x")
+                name = f"checked-{hashlib.sha256(b'xx').hexdigest()}"
+                answers = {f"artifacts?name={name}&per_page=100": json.dumps({"artifacts": [it for it, _ in kept]})}
+                answers |= {f"artifacts/{it['id']}/zip": content for it, content in kept}
+                settings = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)}
+
+                def get(path):
+                    if silent and path.endswith(silent):
+                        raise subprocess.CalledProcessError(1, "gh")
+                    return answers[path]
+
+                patches = mock.patch.dict(os.environ, settings), mock.patch.object(earlier, "get", get)
+                with patches[0], patches[1], contextlib.redirect_stdout(io.StringIO()):
+                    kept_proofs.get(rattle)
+                    there = {file.stem: file.read_text() for file in (rattle / "build/checked").iterdir()}
+                    for word, steps in (("taken", taken), ("tar", made)):
+                        for key, step in steps:
+                            record = rattle / f"bazel-out/k8/bin/{step}.record"
+                            record.mkdir(parents=True)
+                            (record / f"{key}.{word}").write_text(f"{step} of {number}")
+                    kept_proofs.pack(rattle)
+                self.assertEqual(output.exists() and output.read_text(), bool(made) and f"name={name}\n")
+                if made:
+                    keep(number, (rattle / "build/checked-proofs/checked.tar.zst").read_bytes())
+                return there, summary.read_text()
+
+        there, said = trial(1, made=[(first, core), (second, std)])
+        self.assertEqual(there, {})
+        self.assertIn("0 steps taken, 2 made", said)
+        there, said = trial(2, [(first, core)], [(third, alloc)])
+        self.assertEqual(there, {first: f"{core} of 1", second: f"{std} of 1"})
+        self.assertIn(f"- from run 1 at commit1: {core}\n", said)
+        # Each run keeps only its own, and all of them are found.
+        there, said = trial(3, [(first, core), (third, alloc)])
+        self.assertEqual(there.keys(), {first, second, third})
+        self.assertIn(f"- from run 1 at commit1: {core}\n- from run 2 at commit2: {alloc}\n", said)
+        # What Bazel's step refuses is made again, and then the newer one counts.
+        there, said = trial(4, made=[(second, std)])
+        self.assertIn(f"refused: {std}\n", said)
+        there, said = trial(5, [(second, std)])
+        self.assertEqual(there[second], f"{std} of 4")
+        self.assertIn(f"- from run 4 at commit4: {std}\n", said)
+
+        # Nothing that GitHub doesn't answer makes a trial red.
+        there, said = trial(6, silent="per_page=100")
+        self.assertEqual(there, {})
+        self.assertIn("GitHub doesn't say what was kept, so nothing is taken: ", said)
+        there, said = trial(6, silent="/zip")
+        self.assertEqual(there, {})
+        self.assertIn("What run 1 kept is refused: ", said)
+
+        whole = there = trial(6)[0]
+        self.assertEqual(there.keys(), {first, second, third})
+        with tempfile.TemporaryDirectory() as folder:
+            for case in ("a link", "a name that leaves the folder", "cut", "another digest", "from a fork"):
+                with self.subTest(case):
+                    planted, archive = tarfile.TarInfo("d" * 64 + ".tar"), Path(folder, "archive")
+                    if case == "a link":
+                        planted.type, planted.linkname = tarfile.SYMTYPE, "/etc"
+                    elif case == "a name that leaves the folder":
+                        planted.name = "../" + planted.name
+                    with tarfile.open(archive, "w") as file:
+                        file.addfile(planted)
+                    packed = subprocess.run(["zstd", "-qc", archive], check=True, capture_output=True).stdout
+                    fork, digest = case == "from a fork", "sha256:0" if case == "another digest" else None
+                    keep(6, packed[: len(packed) // 2] if case == "cut" else packed, 2 if fork else 1, digest)
+                    there, said = trial(7)
+                    self.assertEqual(there, whole)  # the others still count
+                    self.assertEqual("What run 6 kept is refused: " in said, not fork)
+                    kept.pop(0)
+
+        # Of five trials that ran side by side and each made all of it, it fetches what one kept.
+        kept.clear()
+        for _ in range(5):
+            trial(5, made=[(first, core), (second, std)], silent="per_page=100")
+        there, said = trial(6)
+        self.assertEqual((len(kept), there), (5, {first: f"{core} of 5", second: f"{std} of 5"}))
+        self.assertIn("Fetched 2 kept proofs for this compiler: 1 artifacts, ", said)
+        # If it can't read the newest, another one of that size serves.
+        there, said = trial(6, silent=f"/{kept[0][0]['id']}/zip")
+        self.assertEqual(there.keys(), {first, second})
+        self.assertIn("What run 5 kept is refused: ", said)
+        # If the size doesn't tell, it stops after one that adds nothing.
+        kept[1][0]["size_in_bytes"] += 1
+        kept[2][0]["size_in_bytes"] += 2
+        self.assertIn("Fetched 2 kept proofs for this compiler: 2 artifacts, ", trial(6)[1])
+        # Beyond this size it fetches no more.
+        with mock.patch.object(kept_proofs, "MOST_BYTES", kept[0][0]["size_in_bytes"]):
+            self.assertIn("Fetched 2 kept proofs for this compiler: 1 artifacts, ", trial(7)[1])
+        with mock.patch.object(kept_proofs, "MOST_BYTES", kept[0][0]["size_in_bytes"] - 1):
+            self.assertEqual(trial(7)[0], {})
+
+    def test_only_trials_take_kept_proofs(self):
+        root = CI.parents[1]
+        workflows = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
+        self.assertEqual([name for name, text in workflows.items() if "kept_proofs" in text], ["tests.yml"])
+        steps = [step for step in workflows["tests.yml"].split("\n\n") if "kept_proofs" in step]
+        self.assertEqual(
+            [re.search(r" if: (.*)", step)[1] for step in steps], ["inputs.targets", "${{ always() && inputs.targets }}"]
+        )
+        # Neither do these, even with that folder there. pack-checked.sh makes a release's own.
+        for file, mode in (
+            ("rattle/verdict.sh", "off"),
+            ("tools/ci/recheck", "off"),
+            ("rattle/bootstrap/pack-checked.sh", "record"),
+        ):
+            self.assertEqual(re.findall(r"--define checked=(\w+)", (root / file).read_text(encoding="utf-8")), [mode], file)
 
     def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
         jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
