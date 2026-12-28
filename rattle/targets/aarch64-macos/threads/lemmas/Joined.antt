@@ -21,7 +21,7 @@ from Rattle.macos_threads.specs.Beside use IsBorn, Onward, Reached, Simulates
 from Rattle.macos_threads.specs.Lemmas.Landing use by-other, store-lands
 from Rattle.macos_threads.specs.Lemmas.Own use macos-own
 from Rattle.macos_threads.specs.Lemmas.Standing use agrees-stands, still-goes
-from Rattle.macos_threads.specs.Lemmas.Whole use GoesAtClaims, KnowsPieces, from-piece
+from Rattle.macos_threads.specs.Lemmas.Whole use KnowsPieces, from-piece
 from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State
 from Rattle.macos_threads.specs.Threads use macos_shape
 from RattleInstances.Behavior use Source
@@ -38,8 +38,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     {first : State {abi = abi}} {source : Source} {name_at : (slot : ℕ) → String} {the_claim : Claim} {pieces : Pieces}
     {threads : ThreadPieces} (knows : KnowsPieces host.image bound name_at host.stack_room the_claim pieces threads)
     (is_kernel : host.kernel ≡ threads_kernel pieces threads) (calls : host.system_calls ≡ macos_calls)
-    (follows : FollowsSource host source first) (ordered : ORDERS_LOADS ≡ true) (main : is_away (first.tasks 0) ≡ false)
-    (at_claims : GoesAtClaims knows is_kernel calls follows ordered main) where
+    (follows : FollowsSource host source first) (ordered : ORDERS_LOADS ≡ true) (main : is_away (first.tasks 0) ≡ false) where
   at-ready : {now : State {abi = abi}} {p q : Process} (id : ThreadId)
       → Reached host first (Agreeing host bound) now
       → Agrees host now bound p
@@ -51,7 +50,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   at-ready id reached it at running none is step =
       from-instruction (macos-own host bound) follows ordered id reached it at running is step
   at-ready id reached it at running (some _) is step =
-      from-piece knows is_kernel calls follows ordered main at_claims it id reached at running is step
+      from-piece knows is_kernel calls follows ordered main it id reached at running is step
 
   -- **`Simulates` for the relation of `Relation.antt`.**
   pub joins : Simulates host first (Agreeing host bound)

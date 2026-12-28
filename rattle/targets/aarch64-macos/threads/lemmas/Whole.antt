@@ -24,6 +24,7 @@ from Rattle.macos_join.specs.Lemmas.Laid use IsAt, IsClaimAt
 from Rattle.macos_join.specs.Lemmas.Traps use IsTrap
 from Rattle.macos_threads.specs.Beside use IsBorn, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Blocks use block-goes
+from Rattle.macos_threads.specs.Lemmas.Claims use claims-there
 from Rattle.macos_threads.specs.Lemmas.Ends use IsEndAt, thread-ends
 from Rattle.macos_threads.specs.Lemmas.Exits use leaves-there
 from Rattle.macos_threads.specs.Lemmas.Finishing use bears-none, traps-there
@@ -106,23 +107,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev Both : State {abi = abi} → Process → Type 0
   Both = Agreeing host bound
 
-  -- `Simulates.from_ready` where the program claims its stack.
-  abbrev pub GoesAtClaims : Type 0
-  GoesAtClaims =
-      {now : State {abi = abi}} {p q : Process} (it : Agrees host now bound p) (id : ThreadId)
-      → Reached host first Both now
-      → now.tasks id ≡ ready (registers_of p id)
-      → doing_of p id ≡ Doing.running
-      → IsClaimAt host.image bound host.stack_room (registers_of p id).pc the_claim
-      → ((result : ℤ) (after : Registers) → Resumes (Piece.claim the_claim) (registers_of p id) result after
-        → host.kernel.Resumes (registers_of p id) result after)
-      → (service : Service)
-      → service_of (Piece.claim the_claim) (registers_of p id) ≡ some service
-      → host.kernel.service_at (registers_of p id) ≡ some service
-      → Step p (Mover.by_thread id) q
-      → Onward host first Both id now p q
-
-  mod _ (at_claims : GoesAtClaims) {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+  mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
       (reached : Reached host first Both now) (at : now.tasks id ≡ ready (registers_of p id))
       (running : doing_of p id ≡ Doing.running) {service : Service}
       (asks : host.kernel.service_at (registers_of p id) ≡ some service) {q : Process} (step : Step p (Mover.by_thread id) q)
@@ -155,7 +140,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         row-there follows.is_sound ordered it id reached at running here calls takes (asks ∙ sym wants) step
     at-one _ (IsAt.exits here) _ wants =
         leaves-there follows.is_sound ordered it id reached at running here (asks ∙ sym wants) step
-    at-one _ (IsAt.claims here) takes wants = at_claims it id reached at running here takes service wants asks step
+    at-one _ (IsAt.claims here) takes wants =
+        claims-there follows.is_sound ordered it id reached at running here takes wants asks step
     at-one _ (IsAt.panics word aligned) _ wants =
         traps-there it id at running IsTrap.panics word aligned (asks ∙ sym wants) step
     at-one _ (IsAt.overflows word aligned) _ wants =

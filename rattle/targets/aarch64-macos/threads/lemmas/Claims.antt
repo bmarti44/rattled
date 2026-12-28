@@ -8,13 +8,17 @@
 -- either.
 
 from Arm64.State use Registers
-from Arm64Threads.Process use Fate, Mover
+from Arm64Threads.Order use each_byte, with_stores
+from Arm64Threads.Process use AreWritten, Fate, Mover
+from Arm64Threads.Proofs.Buffers use assigned-own
+from Arm64Threads.Proofs.Stores use inside
 from Arm64Threads.Proofs.Trees macos lawful use
     Carries, Settles, inside as place-inside, settled, stands-still, then-carries, then-reached
-from MacosProcess.Process use Callee, Own, can_write, is_own, page_bytes, without_rights
+from MacosProcess.Process use Callee, Own, is_own, page_bytes, without_rights
 use MacosProcess.Process as One
 from MacosThreads.Process use
-    Doing, IsAlone, Process, Step, argument, doing_of, frame_of, lent_to_read, registers_of, resumed, view, with_doing
+    Doing, IsAlone, Process, Step, argument, doing_of, frame_of, registers_of, resumed, view
+from MacosThreads.Proofs.Returning use Fills
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
@@ -48,19 +52,19 @@ from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, along, alone-there
 from Rattle.macos_threads.specs.Relation use
     Agreeing, Agrees, CanWork, State, is_below, is_in_call, registers_in, room_of, room_size
 from Rattle.macos_threads.specs.Threads use macos
-from RattleArithmetic.Ranges use inside
-from RattleIntegers.Integer use pos
-from RattleLanguage.Bytes use in_range, range
+from RattleIntegers.Integer use ℤ
+from RattleFunction.Processor use plain
+from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use only_if
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use assigned
+from RattleThreads.Buffers use Store, assigned, seen_by, through
 from RattleThreads.Kernel use Service, claims_stack, prepares_process
 from RattleThreads.Machine use
     Host, KernelStep, Label, Task, answered, entered, in_kernel, ready, sleeps_at as machine_sleeps_at
 from RattleThreads.Runs use IsSound, ProcessSteps, service_of as service_in
-from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, false, false≢true, true
-from std.List use []
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -232,7 +236,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Ends may_load id (Gives b) r
       → IsSettled r id
       → Settles host Both first id m x r
-  home-without b begins there served ends quiet {r = r} =
+  home-without b begins {r = r} there served ends quiet =
       let without = ends.there in
       let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
       let same_sp : start.sp ≡ (registers_of r id).sp =
@@ -258,7 +262,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Ends (without_page may_load top) id (Has b) r
       → IsSettled r id
       → Settles host Both first id m x r
-  home-claimed b begins there served ends quiet {r = r} =
+  home-claimed b begins {r = r} there served ends quiet =
       let claimed = ends.there in
       let mine = owns it first-now in
       let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
@@ -449,8 +453,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
         (λ a never _. no-one a never) {AtFunction = AtFunction}
         (λ alone.
           claims-reaches here.at ordered here.has_code reads_image here.failed (can-claim alone) here.is_small here.laid
-            here.is_aligned (follows-itself p id alone.agrees.holds_bytes it.is_alive) running
-            (record { quiet = quiet-there; landed = landed-there }))
+            refl (follows-itself p id alone.agrees.holds_bytes it.is_alive) running)
         not-yet
         (λ _ _ _ _ there served arrived. elim arrived [
           | inl called ↦ at-protect there served called

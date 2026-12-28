@@ -92,10 +92,10 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 -- ## Small ones
 
 -- Nothing is in no list.
-no-one : {A : Type 0} (a : ℕ) → no_list a ≡ true → A
+pub no-one : {A : Type 0} (a : ℕ) → no_list a ≡ true → A
 no-one _ never = absurd (false≢true never)
 
-no-more : {A : Type 0} (a : ℕ) → is_among [] a ≡ true → A
+pub no-more : {A : Type 0} (a : ℕ) → is_among [] a ≡ true → A
 no-more _ never = absurd (false≢true never)
 
 pub off-range : (start size a : ℕ) → (in_range (range start size) a ≡ true → ⊥) → (a < start) ⊎ (start + size ≤ a)
