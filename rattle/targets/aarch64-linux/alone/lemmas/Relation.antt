@@ -8,7 +8,7 @@ from Arm64.Execute use Access, access_of
 from Arm64.State use Registers, reg
 use LinuxProcess.Process as One
 from LinuxProcess.Process use MayAccess, Own, Readable
-from LinuxThreads.Order use is_whole
+from Arm64Threads.Order use is_whole
 from LinuxThreads.Process use
     Doing, Fate, Process, Thread, all_below, doing_of, is_served, is_stuck, is_sure, registers_of, snapshot, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌

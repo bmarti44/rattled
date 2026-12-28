@@ -2,7 +2,7 @@
   "name": "MacosThreads",
   "mounts": {
     "Arm64": "../../../../targets/cpu/arm64/model",
-    "LinuxThreads": "../../../../targets/os/linux/threads",
+    "Arm64Threads": "../../../../targets/cpu/arm64/threads",
     "MacosProcess": "../process",
     "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
     "RattleDenotation": "../../../../logic/semantics/denotation",

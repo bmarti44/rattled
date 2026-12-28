@@ -17,7 +17,7 @@
 from LinuxProcess.Process use Asked
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Fair use reply-to, reply_with
-from LinuxThreads.Order use Lands
+from Arm64Threads.Order use Lands
 from LinuxThreads.Process use
     Doing, Fate, Mover, Next, Process, Step, doing_of, is_active, stores_waiting, view
 from LinuxThreads.Proofs.Decided use next-or-none, not-held

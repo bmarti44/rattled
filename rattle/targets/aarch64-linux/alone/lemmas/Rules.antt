@@ -12,8 +12,8 @@ use LinuxProcess.Process as One
 from LinuxProcess.Process use
     All, IsAtWord, MayAccess, Own, Pages, Writable, call_in, first_page, first_probed, has_right, in_pages, keeps_rules,
     page_bytes, page_count, pages_for, reading_of
-from LinuxThreads.Order use waits_at, waits_for_stores
-from LinuxThreads.Proofs.Stores use cond-either, cond-false, inside
+from Arm64Threads.Order use waits_at, waits_for_stores
+from Arm64Threads.Proofs.Stores use cond-either, cond-false, inside
 from LinuxThreads.Process use
     AreApart, AreWritten, CanRun, Doing, IsAlone, IsApart, IsFilled, IsInOrder, IsRace, IsRead, NoneWaits, Process,
     answer_for, doing_of, fate_after, fills_for, gives_answer, is_among, is_served, is_sure, lent_to_fill, lent_to_read, reads_for,

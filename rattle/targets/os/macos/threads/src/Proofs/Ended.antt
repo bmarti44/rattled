@@ -4,7 +4,7 @@
 -- A process with threads that hasn't ended wasn't killed, and shows that it is unfinished. It is
 -- `os/linux/threads/src/Proofs/Ended.antt` for macOS.
 
-from LinuxThreads.Process use Fate, Mover
+from Arm64Threads.Process use Fate, Mover
 from MacosThreads.Claim use HasEnded
 from MacosThreads.Process use Process, Step, snapshot
 from MacosThreads.Proofs.Kept use next-killed

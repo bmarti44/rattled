@@ -8,7 +8,7 @@ from Arm64.Execute use Access, access_of, execute
 from Arm64.State use Registers
 use LinuxProcess.Process as One
 from LinuxProcess.Process use IsAtWord
-from LinuxThreads.Order use Acts, waits_for_stores
+from Arm64Threads.Order use Acts, waits_for_stores
 from LinuxThreads.Process use
     CanRun, Doing, Mover, Process, Step, after_instruction, doing_of, registers_of, stores_waiting, view
 from Prim.Native.Nat use ℕ

@@ -5,7 +5,7 @@
 
 use LinuxProcess.Process as One
 from LinuxProcess.Process use Own, with_number
-from LinuxThreads.Order use each_byte, with_stores
+from Arm64Threads.Order use each_byte, with_stores
 from LinuxThreads.Process use
     AreWritten, Doing, IsRace, Next, NoneWaits, Process, after_call, answer_for, doing_of, gives_answer, reads_for,
     takes_pages, view

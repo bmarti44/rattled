@@ -10,7 +10,7 @@ from Arm64.State use reg
 from LinuxProcess.Process use Own, Writable
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Decided use GivesLimit, gives-limit-or-not, writable
-from LinuxThreads.Order use each_byte
+from Arm64Threads.Order use each_byte
 from LinuxThreads.Process use AreWritten, answer_for, gives_answer, is_among
 from LinuxThreads.Proofs.Started use split
 from MacosProcess.Calls use written

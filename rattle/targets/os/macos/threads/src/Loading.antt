@@ -17,7 +17,7 @@
 --
 -- Nothing that dyld wrote for the start waits here, such as the arguments.
 
-from LinuxThreads.Process use Fate
+from Arm64Threads.Process use Fate
 from MacosProcess.Loading use File, Launch
 use MacosProcess.Loading as One
 from MacosThreads.Process use Doing, Process, doing_of, stores_waiting, view

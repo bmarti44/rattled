@@ -8,7 +8,7 @@
 from Arm64.State use Registers, reg
 use LinuxProcess.Process as One
 from LinuxProcess.Process use AreFree, Own, page_bytes, pages_for, unmap_pages
-from LinuxThreads.Order use waits_at
+from Arm64Threads.Order use waits_at
 from LinuxThreads.Process use
     AreApart, Doing, IsFilled, IsRace, IsRead, Process, answer_for, doing_of, fills_for, is_among, lent_to_fill, lent_to_read,
     pages_asked, reads_for, stores_waiting, takes_pages, view

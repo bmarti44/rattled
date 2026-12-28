@@ -9,7 +9,7 @@ from Arm64.Execute use wrap
 from Arm64.Richer use decode_richer
 from Arm64.State use Registers, with_pc
 use LinuxProcess.Process as One
-from LinuxThreads.Order use is_full_barrier
+from Arm64Threads.Order use is_full_barrier
 from LinuxThreads.Process use Asks, Doing, HasNext, Mover, Process, Step, doing_of, registers_of, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip

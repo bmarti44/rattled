@@ -1,0 +1,60 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The runs of a process with threads, for each system. **This file is trusted.**
+--
+-- At each time one thread takes a step, or a store lands, or the world does something, or nothing happens. The world may kill
+-- the process at any time, but never has to.
+--
+-- A run is fair if each thread moves again and again unless it may wait, and if each store lands at some time. The second is
+-- what Arm's manual says of any store: others see it in a finite time. **The first is assumed of the surroundings, for each
+-- claim that something happens at some time.** Linux doesn't always do it: a thread may have a real-time or deadline policy,
+-- inherited or set from outside. A thread that never sleeps can then starve another, and only safety holds. `Defined` speaks of
+-- each path, fair or not, so it doesn't need this.
+
+from Arm64Threads.Process use Fate, Mover, System
+mod Runs (system : System) where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from RattleBehavior.Behavior use HangingCalls
+from RattleMemory.Memory use ThreadId
+from std.Bool use true
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+pub record Run (start : system.Process) : Type 0 where
+  pub state : ℕ → system.Process
+  pub mover : ℕ → Mover
+  pub starts : state 0 ≡ start
+  pub steps : (time : ℕ) → system.Step (state time) (mover time) (state (suc time))
+      ⊎ ((mover time ≡ Mover.by_other) × (state (suc time) ≡ state time))
+
+pub record IsFair (may_hang : HangingCalls) {start : system.Process} (run : Run start) : Type 0 where
+  -- No thread is starved: an assumption, as said above.
+  pub to_threads : (id : ThreadId) (now : ℕ)
+      → (later : ℕ) × now ≤ later
+        × ((system.fate_of (run.state later) ≡ Fate.goes_on → ⊥)
+          ⊎ (run.mover later ≡ Mover.by_thread id)
+          ⊎ system.MayStay may_hang (run.state later) id)
+  pub to_stores : (id : ThreadId) (now : ℕ)
+      → (later : ℕ) × now ≤ later
+        × ((system.fate_of (run.state later) ≡ Fate.goes_on → ⊥)
+          ⊎ (run.mover later ≡ Mover.by_store id)
+          ⊎ (system.stores_waiting (run.state later) id ≡ []))
+
+-- A path of steps of this length.
+pub data Path : ℕ → system.Process → system.Process → Type 0 where
+  here : {p : system.Process} → Path zero p p
+  further : {n : ℕ} {p q r : system.Process} {mover : Mover} → Path n p q → system.Step q mover r → Path (suc n) p r
+
+abbrev pub Reachable : system.Process → system.Process → Type 0
+Reachable start now = (n : ℕ) × Path n start now
+
+-- Nothing that it can reach is undefined, by any path, fair or not.
+abbrev pub Defined : system.Process → Type 0
+Defined start = (now : system.Process) → Reachable start now → system.fate_of now ≡ Fate.undefined → ⊥
+
+-- No state of the run was killed by the world.
+abbrev pub IsNeverKilled : {start : system.Process} → Run start → Type 0
+IsNeverKilled run = (time : ℕ) → system.is_killed (run.state time) ≡ true → ⊥

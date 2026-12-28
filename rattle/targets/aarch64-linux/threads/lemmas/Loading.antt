@@ -5,7 +5,7 @@
 
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of
-from LinuxThreads.Order use with_byte
+from Arm64Threads.Order use with_byte
 from LinuxThreads.Process use
     Doing, Fate, IsAtWord, Mover, Next, Process, Step, Thread, doing_of, registers_of, returned_to, sleeps_at,
     wake_up
