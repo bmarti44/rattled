@@ -1,0 +1,620 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Whether `Next` has a step for a thread is decided**, once all stores have landed (`next-or-none`). So a thread always has a
+-- step: one of these, or it's lost. It is `os/linux/threads/src/Proofs/Decided.antt` for macOS.
+--
+-- For each thing that a thread can be doing, a condition here says when it has a step. One direction makes the step, and the
+-- other finds the condition in any step.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of, execute, wrap
+from Arm64.State use Registers, with_pc
+from Arm64Threads.Order use acquires, is_barrier, is_full_barrier, machine_in
+from Arm64Threads.Process use AreWritten
+from Arm64Threads.Proofs.Acting use
+    Begins, Loads, acts-begin, acts-or-loads, begins-or-not, byte-begins, has-all, lacks-one, loads-on, loads-or-not
+from Arm64Threads.Proofs.Holding use sees-bytes
+from Arm64Threads.Proofs.Searches use each-in
+from Arm64Threads.Proofs.Turns macos use IsDrained
+from MacosProcess.Calls use Reading
+from MacosProcess.Process use
+    Callee, CanLend, Own, OwnStep, Writable, call_for, can_write, is_apart, is_sure, may_reach, overflow_word, page_bytes,
+    panic_word, reads_errno, report_reading, word_at
+use MacosProcess.Process as One
+from MacosProcess.Proofs.Decide use
+    both, decide-as, decide-not, decide-test, either, implies, impossible, none-is-some, of-some, three, unless
+use MacosProcess.Proofs.Fair as Fair
+from MacosProcess.Proofs.Fair use asks-well, fetches-or-not, lends-or-not, step-asks
+use MacosProcess.Proofs.Rights as Rights
+from MacosThreads.Process use
+    AreApart, Asks, AsksForThread, AsksToDetach, AsksToWait, CanRun, Doing, HasNext, IsAlone, IsApart, IsAtWord,
+    IsHeld, IsInOrder, IsRace, NeverChanges, Next, Process, argument, cleared_by, doing_of, fills_for, frame_of,
+    handle_word, is_for_start, is_report, is_served, own_pages, reads_for, registers_of, sleeps, view
+from MacosThreads.Proofs.Kept use apart, can_go, next-can
+from MacosThreads.Proofs.Limits use LimitsFit, fit-if, limits-fit-or-not, sizes-stack
+from MacosThreads.Proofs.Returning use
+    Fills, MayServe, detaches-next, neither, refuses-start, returns-start, serves-next, stops-next, waits-next, wakes-next
+from MacosThreads.Proofs.Started use
+    IsWell, IsWith, are-apart, can-detach, is-alone, is-race, is-read, is-with, not-filled, not-used
+from MacosThreads.Proofs.Written use Writes
+from MacosThreads.Runs use macos
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use is_some
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, no_patch, seen_by
+from native.Decide use dec_lt, ℕ_discrete
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+is-free : (it : Option Callee) → Dec (it ≡ none)
+is-free none = yes refl
+is-free (some _) = no λ same. none-is-some (sym same)
+
+abbrev is_spawn : Callee → Bool
+is_spawn (Callee.own Own.spawn) = true
+is_spawn _ = false
+
+starts-none : (which : Callee) → Dec (which ≡ Callee.own Own.spawn → ⊥)
+starts-none (Callee.own Own.spawn) = no λ never. never refl
+starts-none (Callee.own _) = yes λ same. false≢true (ap is_spawn same)
+starts-none (Callee.system _) = yes λ same. false≢true (ap is_spawn same)
+
+abbrev is_limit : Own → Bool
+is_limit Own.stack_limit = true
+is_limit _ = false
+
+mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) where
+  abbrev here : One.Process
+  here = view p id
+
+  abbrev registers : Registers
+  registers = registers_of p id
+
+  abbrev pub NextStep : Type 0
+  NextStep = (after : Process) × Next p id after
+
+  beyond : (other : ThreadId) → p.count ≤ other → doing_of p other ≡ Doing.absent
+  beyond other high = (well.0.none_beyond other high).0
+
+  are-bytes : (address : ℕ) → seen_by p.memory id address < 256
+  are-bytes = sees-bytes well.1 id
+
+  -- ## An instruction
+
+  is-at : (q : One.Process) (word : ℕ) → Dec (IsAtWord q word)
+  is-at q word = three (is-free (q.bound q.registers.pc)) (fetches-or-not q) (ℕ_discrete (word_at q) word)
+
+  -- The same at another address.
+  abbrev here_at : ℕ → One.Process
+  here_at pc = record here { registers = with_pc pc here.registers }
+
+  has-next : (pc : ℕ) (is_one : Instr → Bool) → Dec (HasNext p id pc is_one)
+  has-next pc is_one =
+      decide-as
+        (λ found. (word_at (here_at pc), found.1.0, found.0, found.1.1, found.1.2))
+        (λ next.
+          let (_, i, at, means, is) = next in
+          ((at.0, at.1, refl), (i, ap decode at.2 ∙ means, is)))
+        (both (is-at (here_at pc) (word_at (here_at pc)))
+          (of-some {P = λ i. is_one i ≡ true} (decode (word_at (here_at pc))) λ i. decide-test (is_one i)))
+
+  never-changes : (part : Range) → Dec (NeverChanges p part)
+  never-changes part =
+      each-in part λ address.
+        both (decide-not (can_write p.pages address)) (decide-not (p.can_unmap (address / page_bytes)))
+
+  in-order : (i : Instr) (it : Option Access) → Dec (IsInOrder p id i it)
+  in-order _ none = yes tt
+  in-order _ (some (Access.writes _ _)) = yes tt
+  in-order i (some (Access.reads start size)) =
+      either (decide-test (acquires i))
+        (either (has-next (wrap (registers.pc + 4)) is_barrier)
+          (either (never-changes (range start size)) (is-alone p well id)))
+  in-order i (some (Access.updates _ _)) =
+      either (both (decide-test (acquires i)) (yes λ _. drained id)) (is-alone p well id)
+
+  keeps-apart : (i : Instr) (it : Option Access) → Dec (IsApart p id i it)
+  keeps-apart _ none = yes tt
+  keeps-apart _ (some (Access.reads start size)) = each-in (range start size) (not-filled p well)
+  keeps-apart _ (some (Access.writes start size)) = each-in (range start size) (not-used p well id)
+  keeps-apart i (some (Access.updates start size)) =
+      each-in (range start size) λ address.
+        both (not-filled p well address)
+          (implies (is-read p well id address)
+            (ℕ_discrete ((execute i (machine_in registers p.memory id)).bytes address) (seen_by p.memory id address)))
+
+  abbrev Runs : Instr → Type 0
+  Runs i =
+      (is_sure here i ≡ true) × may_reach here (access_of i registers) × IsInOrder p id i (access_of i registers)
+      × IsApart p id i (access_of i registers)
+
+  runs-or-not : (i : Instr) → Dec (Runs i)
+  runs-or-not i =
+      let it = access_of i registers in
+      decide-as (λ holds. (holds.0.0, holds.0.1, holds.1.0, holds.1.1)) (λ runs. ((runs.0, runs.1), (runs.2, runs.3)))
+        (both (both (decide-test (is_sure here i)) (unless (reads_errno here it) (Rights.access p.pages it)))
+          (both (in-order i it) (keeps-apart i it)))
+
+  abbrev IsHere : Instr → Type 0
+  IsHere i = IsAtWord here (word_at here) × (decode (word_at here) ≡ some i) × Runs i
+
+  can-run : (i : Instr) → IsHere i → CanRun p id i
+  can-run i (at, means, (sure, may, ordered, alone)) = record {
+    word = word_at here;
+    is_there = at;
+    means = means;
+    is_certain = sure;
+    may_access = may;
+    is_in_order = ordered;
+    is_apart = alone;
+  }
+
+  is-here : (i : Instr) → CanRun p id i → IsHere i
+  is-here i can =
+      let at = can.is_there in
+      ((at.0, at.1, refl), ap decode at.2 ∙ can.means, (can.is_certain, can.may_access, can.is_in_order, can.is_apart))
+
+  -- An instruction at this word of which this holds, too.
+  abbrev Instruction : (Option Access → Type 0) → Type 0
+  Instruction More = (i : Instr) × IsHere i × More (access_of i registers)
+
+  instruction-or-not : {More : Option Access → Type 0} → ((it : Option Access) → Dec (More it)) → Dec (Instruction More)
+  instruction-or-not {More} decide =
+      decide-as (λ found. (found.1.0, (found.0, found.1.1, found.1.2.0), found.1.2.1))
+        (λ found. (found.1.0, (found.0, found.1.1, (found.1.2, found.2))))
+        (both (is-at here (word_at here))
+          (of-some {P = λ i. Runs i × More (access_of i registers)} (decode (word_at here)) λ i.
+            both (runs-or-not i) (decide (access_of i registers))))
+
+  runs-next : doing_of p id ≡ Doing.running → (i : Instr) → CanRun p id i → Begins (access_of i registers) → NextStep
+  runs-next active i can begins =
+      elim (acts-or-loads i registers p.memory id (drained id) begins) [
+        | inl (_, acts) ↦ (_, Next.runs i active can acts)
+        | inr (address, (start, size, reads, parts, within)) ↦
+            (_, Next.loads_byte i start size address no_patch (inr (active, refl)) can reads parts within refl)
+      ]
+
+  -- ## A thread that runs
+
+  -- `Asks`, but for which function is there.
+  abbrev CanCall : Callee → Type 0
+  CanCall which =
+      Writable p.pages (frame_of p id) × (registers.sp % 16 ≡ 0)
+      × (HasNext p id (argument p id 30) is_full_barrier ⊎ (IsAlone p id × (which ≡ Callee.own Own.spawn → ⊥)))
+
+  can-call : (which : Callee) → Dec (CanCall which)
+  can-call which =
+      three (Rights.writable p.pages (frame_of p id)) (ℕ_discrete (registers.sp % 16) 0)
+        (either (has-next (argument p id 30) is_full_barrier) (both (is-alone p well id) (starts-none which)))
+
+  asks-it : (which : Callee) → p.bound registers.pc ≡ some which → CanCall which → Asks p id which
+  asks-it which bound (room, aligned, ordered) = record {
+    is_there = bound;
+    has_room = room;
+    is_aligned = aligned;
+    none_waits = drained id;
+    is_ordered = ordered;
+  }
+
+  has-asked : {which : Callee} → Asks p id which → CanCall which
+  has-asked asks = (asks.has_room, asks.is_aligned, asks.is_ordered)
+
+  -- What it lends the world.
+  abbrev Lends : Reading → Type 0
+  Lends it = CanLend here it × AreApart p id it.reads (frame_of p id ∷ it.fills)
+
+  lends : (it : Reading) → Dec (Lends it)
+  lends it = both (lends-or-not here it) (are-apart p well drained id it.reads (frame_of p id ∷ it.fills))
+
+  abbrev Reports : Type 0
+  Reports =
+      (argument p id 0 % 2 ^ 32 ≡ 2)
+      × ((it : Reading) × (report_reading registers (seen_by p.memory id) ≡ some it) × Lends it)
+
+  abbrev Enters : Own → Type 0
+  Enters which = AreApart p id (reads_for which p id) (frame_of p id ∷ fills_for which p id)
+
+  -- What it needs with this function at PC, or none.
+  abbrev RunsAt : Option Callee → Type 0
+  RunsAt none =
+      Instruction Begins
+      ⊎ ((p.blocks_traps ≡ false) × (IsAtWord here panic_word ⊎ IsAtWord here overflow_word))
+  RunsAt (some (Callee.system symbol)) =
+      CanCall (Callee.system symbol)
+      × ((it : Row × Reading) × (call_for symbol registers (seen_by p.memory id) ≡ some it) × Lends it.1)
+  RunsAt (some (Callee.own which)) = CanCall (Callee.own which) × cond (is_report which) Reports (Enters which)
+
+  reports-or-enters : (which : Own) (reports : Bool) → Dec (cond reports Reports (Enters which))
+  reports-or-enters _ true =
+      both (ℕ_discrete (argument p id 0 % 2 ^ 32) 2)
+        (of-some {P = Lends} (report_reading registers (seen_by p.memory id)) lends)
+  reports-or-enters which false =
+      are-apart p well drained id (reads_for which p id) (frame_of p id ∷ fills_for which p id)
+
+  runs-at-or-not : (it : Option Callee) → Dec (RunsAt it)
+  runs-at-or-not none =
+      either (instruction-or-not begins-or-not)
+        (both (decide-not p.blocks_traps) (either (is-at here panic_word) (is-at here overflow_word)))
+  runs-at-or-not (some (Callee.system symbol)) =
+      both (can-call (Callee.system symbol))
+        (of-some {P = λ (it : Row × Reading). Lends it.1} (call_for symbol registers (seen_by p.memory id)) λ it. lends it.1)
+  runs-at-or-not (some (Callee.own which)) =
+      both (can-call (Callee.own which)) (reports-or-enters which (is_report which))
+
+  own-goes : doing_of p id ≡ Doing.running → (which : Own) → Asks p id (Callee.own which)
+      → cond (is_report which) Reports (Enters which)
+      → NextStep
+  own-goes active Own.write asks (to_errors, (it, reads, (lent, alone))) =
+      (_, Next.reports it active asks to_errors reads lent alone)
+  own-goes active which asks alone = (_, Next.enters which active asks refl alone)
+
+  runs-at-goes : doing_of p id ≡ Doing.running → (it : Option Callee) → p.bound registers.pc ≡ it → RunsAt it → NextStep
+  runs-at-goes active none _ (inl (i, is, begins)) = runs-next active i (can-run i is) begins
+  runs-at-goes active none _ (inr (opens, (inl at))) = (_, Next.panics active opens at)
+  runs-at-goes active none _ (inr (opens, (inr at))) = (_, Next.overflows active opens at)
+  runs-at-goes active (some (Callee.system symbol)) bound (can, ((row, it), found, (lent, alone))) =
+      (_, Next.asks symbol row it active (asks-it (Callee.system symbol) bound can) found lent alone)
+  runs-at-goes active (some (Callee.own which)) bound (can, needs) =
+      own-goes active which (asks-it (Callee.own which) bound can) needs
+
+  abbrev RunsOn : Type 0
+  RunsOn = RunsAt (p.bound registers.pc)
+
+  at-word : {word : ℕ} → IsAtWord here word → RunsAt none → RunsOn
+  at-word at runs = subst⁻¹ RunsAt at.0 runs
+
+  goes-runs-on : {after : Process} → doing_of p id ≡ Doing.running → Next p id after → RunsOn
+  goes-runs-on _ (Next.runs i _ can acts) = at-word can.is_there (inl (i, is-here i can, acts-begin acts))
+  goes-runs-on _ (Next.loads_byte i start size address _ _ can is parts within _) =
+      at-word can.is_there (inl (i, is-here i can, byte-begins address (start, size, is, parts, within)))
+  goes-runs-on active (Next.has_loaded _ _ _ _ is _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on _ (Next.panics _ opens at) = at-word at (inr (opens, inl at))
+  goes-runs-on _ (Next.overflows _ opens at) = at-word at (inr (opens, inr at))
+  goes-runs-on _ (Next.asks _ row it _ asks found lent alone) =
+      subst⁻¹ RunsAt asks.is_there (has-asked asks, ((row, it), found, (lent, alone)))
+  goes-runs-on _ (Next.reports it _ asks to_errors reads lent alone) =
+      subst⁻¹ RunsAt asks.is_there (has-asked asks, (to_errors, (it, reads, (lent, alone))))
+  goes-runs-on _ (Next.enters which _ asks no_report alone) =
+      subst⁻¹ RunsAt asks.is_there (has-asked asks, subst⁻¹ (λ it. cond it Reports (Enters which)) no_report alone)
+  goes-runs-on active (Next.serves _ _ is _ _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.refuses_unmap _ _ is _ _ _ _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.starts_thread _ _ _ _ _ _ is _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.start_returns _ _ is _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.refuses_thread _ _ _ is _ _ _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.detaches _ _ is _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.ends _ is _ _ _ _ _) = apart active is λ same. absurd (omega only same)
+  goes-runs-on active (Next.falls_asleep _ asks _ _) = apart active asks.is_there λ same. absurd (omega only same)
+  goes-runs-on active (Next.returns_from_wait _ _ asks _) = apart active asks.is_there λ same. absurd (omega only same)
+  goes-runs-on active (Next.stops_sleeping _ asleep _) =
+      absurd (false≢true (subst (λ it. sleeps it ≡ true) active asleep))
+  goes-runs-on active (Next.wakes _ _ _ asks _ _) = apart active asks.0 λ same. absurd (omega only same)
+
+  running-next : doing_of p id ≡ Doing.running → Dec NextStep
+  running-next active =
+      decide-as (runs-at-goes active (p.bound registers.pc) refl) (λ next. goes-runs-on active next.1)
+        (runs-at-or-not (p.bound registers.pc))
+
+  -- ## A thread in the middle of a load
+
+  mod _ (got : Patch) where
+    loads-next : doing_of p id ≡ Doing.loading got → (i : Instr) → CanRun p id i → Loads got (access_of i registers)
+        → NextStep
+    loads-next is i can loads =
+        elim (loads-on got (access_of i registers) loads) [
+          | inl (address, (start, size, reads, parts, within), missing) ↦
+              (_, Next.loads_byte i start size address got (inl is) can reads parts within missing)
+          | inr (start, size, reads, all) ↦ (_, Next.has_loaded i start size got is can reads all)
+        ]
+
+    same-got : (other : Patch) → doing_of p id ≡ Doing.loading got → doing_of p id ≡ Doing.loading other → other ≡ got
+    same-got _ is is_other =
+        ap (λ (it : Doing). elim it [ Doing.loading had ↦ had | _ ↦ no_patch ]) (sym is_other ∙ is)
+
+    goes-loads : {after : Process} → doing_of p id ≡ Doing.loading got → Next p id after → Instruction (Loads got)
+    goes-loads is (Next.runs _ active _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.loads_byte i start size address had from can reads parts inside missing) =
+        elim from [
+          | inl loading ↦
+              let same = same-got had is loading in
+              (i, is-here i can,
+                lacks-one got (address, (start, size, reads, parts, inside),
+                  subst (λ (it : Patch). it address ≡ none) same missing))
+          | inr starts ↦ apart is starts.0 λ same. absurd (omega only same)
+        ]
+    goes-loads is (Next.has_loaded i start size had loading can reads all) =
+        let same = same-got had is loading in
+        (i, is-here i can,
+          has-all got (start, size, reads, λ address inside.
+            subst (λ (it : Patch). is_some (it address) ≡ true) same (all address inside)))
+    goes-loads is (Next.panics active _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.overflows active _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.asks _ _ _ active _ _ _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.reports _ active _ _ _ _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.enters _ active _ _ _) = apart is active λ same. absurd (omega only same)
+    goes-loads is (Next.serves _ _ other _ _ _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.refuses_unmap _ _ other _ _ _ _ _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.starts_thread _ _ _ _ _ _ other _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.start_returns _ _ other _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.refuses_thread _ _ _ other _ _ _ _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.detaches _ _ other _ _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.ends _ other _ _ _ _ _) = apart is other λ same. absurd (omega only same)
+    goes-loads is (Next.falls_asleep _ asks _ _) = apart is asks.is_there λ same. absurd (omega only same)
+    goes-loads is (Next.returns_from_wait _ _ asks _) = apart is asks.is_there λ same. absurd (omega only same)
+    goes-loads is (Next.stops_sleeping _ asleep _) =
+        absurd (false≢true (subst (λ it. sleeps it ≡ true) is asleep))
+    goes-loads is (Next.wakes _ _ _ asks _ _) = apart is asks.0 λ same. absurd (omega only same)
+
+    loading-next : doing_of p id ≡ Doing.loading got → Dec NextStep
+    loading-next is =
+        decide-as
+          (λ found. loads-next is found.0 (can-run found.0 found.1) found.2)
+          (λ next. goes-loads is next.1) (instruction-or-not (loads-or-not got))
+
+  -- ## A thread that a function of the runtime's serves
+
+  abbrev its_pages : Range
+  its_pages = range ((own_pages p id).start * page_bytes) ((own_pages p id).size * page_bytes)
+
+  abbrev Ends : Type 0
+  Ends =
+      (0 < id) × IsWith p well id
+      × ((address : ℕ) → in_range (frame_of p id) address ≡ true
+          → in_range (own_pages p id) (address / page_bytes) ≡ true)
+      × (IsRace p id its_pages → ⊥)
+
+  abbrev Wakes : Type 0
+  Wakes = (argument p id 1 ≡ 4) × (argument p id 2 % 2 ^ 32 ≡ 0)
+
+  abbrev AsBefore : Own → Type 0
+  AsBefore which = MayServe p id which × Fair.Asks here which
+
+  -- When it can end.
+  abbrev Serves : Own → Type 0
+  Serves Own.error_address = AsBefore Own.error_address
+  Serves Own.map = AsBefore Own.map
+  Serves Own.unmap = Fair.Asks here Own.unmap
+  Serves Own.protect = AsBefore Own.protect
+  Serves Own.wait = AsksToWait p id false
+  Serves Own.wait_at_most = AsksToWait p id true
+  Serves Own.wake_one = Wakes
+  Serves Own.wake_all = Wakes
+  Serves Own.yield = AsBefore Own.yield
+  Serves Own.exit = AsBefore Own.exit
+  Serves Own.spawn = AsksForThread p id
+  Serves Own.detach = (other : ThreadId) × AsksToDetach p id other
+  Serves Own.end_thread = Ends
+  Serves Own.handle = AsBefore Own.handle
+  Serves Own.unblock = AsBefore Own.unblock
+  Serves Own.write = ⊥
+  Serves Own.stack_limit = AsBefore Own.stack_limit × LimitsFit p id
+  Serves Own.self = AsBefore Own.self
+  Serves Own.stack_address = AsBefore Own.stack_address
+  Serves Own.stack_size = AsBefore Own.stack_size
+  Serves Own.undescribed = ⊥
+
+  as-before : (which : Own) → Dec (AsBefore which)
+  as-before which =
+      both
+        (either (decide-test (is_served which))
+          (three (decide-test (is_for_start which)) (ℕ_discrete id 0) (is-alone p well id)))
+        (asks-well here which)
+
+  waits : (has_timeout : Bool) → doing_of p id ≡ Doing.serving (cond has_timeout Own.wait_at_most Own.wait)
+      → Dec (AsksToWait p id has_timeout)
+  waits has_timeout is =
+      let word = range (argument p id 0) 4 in
+      decide-as
+        (λ holds. record {
+          is_there = is;
+          has_size = holds.0.0;
+          is_private = holds.0.1;
+          has_clock = holds.0.2;
+          may_look = holds.1;
+        })
+        (λ asks. ((asks.has_size, asks.is_private, asks.has_clock), asks.may_look))
+        (both
+          (three (ℕ_discrete (argument p id 2) 4) (ℕ_discrete (argument p id 3 % 2 ^ 32) 0)
+            (implies (decide-test has_timeout) (ℕ_discrete (argument p id 4 % 2 ^ 32) 32)))
+          (implies (ℕ_discrete (argument p id 0 % 4) 0)
+            (three (Rights.readable p.pages word) (decide-test (is_apart here [ word ])) (each-in word (not-filled p well)))))
+
+  wakes : Dec Wakes
+  wakes = both (ℕ_discrete (argument p id 1) 4) (ℕ_discrete (argument p id 2 % 2 ^ 32) 0)
+
+  asks-for-thread : Dec (AsksForThread p id)
+  asks-for-thread =
+      decide-as (λ holds. record { has_no_attributes = holds.0; may_fill = holds.1; is_off_frame = holds.2 })
+        (λ asks. (asks.has_no_attributes, asks.may_fill, asks.is_off_frame))
+        (three (ℕ_discrete (argument p id 1) 0) (Rights.writable p.pages (handle_word p id))
+          (decide-test (is_apart here [ handle_word p id ])))
+
+  ends-or-not : Dec Ends
+  ends-or-not =
+      decide-as (λ holds. (holds.0.0, holds.0.1, holds.1.0, holds.1.1)) (λ ends. ((ends.0, ends.1), (ends.2, ends.3)))
+        (both (both (dec_lt 0 id) (is-with p well id))
+          (both
+            (each-in (frame_of p id) λ address. decide-test (in_range (own_pages p id) (address / page_bytes)))
+            (implies (is-race p well id its_pages) impossible)))
+
+  serves-or-not : (which : Own) → doing_of p id ≡ Doing.serving which → Dec (Serves which)
+  serves-or-not Own.error_address _ = as-before Own.error_address
+  serves-or-not Own.map _ = as-before Own.map
+  serves-or-not Own.unmap _ = asks-well here Own.unmap
+  serves-or-not Own.protect _ = as-before Own.protect
+  serves-or-not Own.wait is = waits false is
+  serves-or-not Own.wait_at_most is = waits true is
+  serves-or-not Own.wake_one _ = wakes
+  serves-or-not Own.wake_all _ = wakes
+  serves-or-not Own.yield _ = as-before Own.yield
+  serves-or-not Own.exit _ = as-before Own.exit
+  serves-or-not Own.spawn _ = asks-for-thread
+  serves-or-not Own.detach _ = can-detach p well id
+  serves-or-not Own.end_thread _ = ends-or-not
+  serves-or-not Own.handle _ = as-before Own.handle
+  serves-or-not Own.unblock _ = as-before Own.unblock
+  serves-or-not Own.write _ = impossible
+  serves-or-not Own.stack_limit _ = both (as-before Own.stack_limit) (limits-fit-or-not p id)
+  serves-or-not Own.self _ = as-before Own.self
+  serves-or-not Own.stack_address _ = as-before Own.stack_address
+  serves-or-not Own.stack_size _ = as-before Own.stack_size
+  serves-or-not Own.undescribed _ = impossible
+
+  goes-as-before : (which : Own) → is_limit which ≡ false → doing_of p id ≡ Doing.serving which → AsBefore which → NextStep
+  goes-as-before which other is (may, asks) =
+      serves-next p id are-bytes (drained id) which is may asks
+        λ same. absurd (false≢true (sym other ∙ ap is_limit same))
+
+  serves-goes : (which : Own) → doing_of p id ≡ Doing.serving which → Serves which → NextStep
+  serves-goes Own.error_address is serves = goes-as-before Own.error_address refl is serves
+  serves-goes Own.map is serves = goes-as-before Own.map refl is serves
+  serves-goes Own.unmap is asks = goes-as-before Own.unmap refl is (inl refl, asks)
+  serves-goes Own.protect is serves = goes-as-before Own.protect refl is serves
+  serves-goes Own.wait _ asks = waits-next p id are-bytes false asks
+  serves-goes Own.wait_at_most _ asks = waits-next p id are-bytes true asks
+  serves-goes Own.wake_one is (size, flags) = wakes-next p id are-bytes beyond false (is, size, flags)
+  serves-goes Own.wake_all is (size, flags) = wakes-next p id are-bytes beyond true (is, size, flags)
+  serves-goes Own.yield is serves = goes-as-before Own.yield refl is serves
+  serves-goes Own.exit is serves = goes-as-before Own.exit refl is serves
+  serves-goes Own.spawn is asks = refuses-start p id are-bytes is asks
+  serves-goes Own.detach is (other, asks) = detaches-next p id are-bytes other is asks
+  serves-goes Own.end_thread is (later, (other, differs, there), on_its, none_uses) =
+      (_, Next.ends other is later differs there on_its none_uses)
+  serves-goes Own.handle is serves = goes-as-before Own.handle refl is serves
+  serves-goes Own.unblock is serves = goes-as-before Own.unblock refl is serves
+  serves-goes Own.write _ never = absurd never
+  serves-goes Own.stack_limit is ((may, asks), fit) = sizes-stack p id are-bytes (drained id) is may asks fit
+  serves-goes Own.self is serves = goes-as-before Own.self refl is serves
+  serves-goes Own.stack_address is serves = goes-as-before Own.stack_address refl is serves
+  serves-goes Own.stack_size is serves = goes-as-before Own.stack_size refl is serves
+  serves-goes Own.undescribed _ never = absurd never
+
+  -- What `getrlimit` left shows that it had room. Of the others there is nothing to say.
+  abbrev HasFit : Own → Type 0
+  HasFit which = cond (is_limit which) (LimitsFit p id) Unit
+
+  has-fit : {which : Own} {one : One.Process} (writes : Writes) → doing_of p id ≡ Doing.serving which → OwnStep here which one
+      → AreWritten (Fills p id) (cleared_by p id which one) one.bytes writes
+      → HasFit which
+  has-fit writes is (OwnStep.sizes_stack _ _ _ returned _ same) are = fit-if p id writes is (drained id) returned same are
+  has-fit _ _ (OwnStep.wakes which _ _) _ =
+      elim which [ inl one ↦ subst⁻¹ HasFit one tt | inr every ↦ subst⁻¹ HasFit every tt ]
+  has-fit _ _ (OwnStep.gives_errno _ _ _) _ = tt
+  has-fit _ _ (OwnStep.maps _ _ _ _ _ _ _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.refuses_map _ _ _ _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.unmaps _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.protects _ _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.refuses_protect _ _ _ _ _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.waits_on _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.stops_waiting _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.waits_at_most _ _) _ = tt
+  has-fit _ _ (OwnStep.yields _ _) _ = tt
+  has-fit _ _ (OwnStep.exits _) _ = tt
+  has-fit _ _ (OwnStep.ignores _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.unblocks _ _ _ _ _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.names_self _ _ _) _ = tt
+  has-fit _ _ (OwnStep.gives_stack_top _ _ _ _) _ = tt
+  has-fit _ _ (OwnStep.gives_stack_size _ _ _ _) _ = tt
+
+  -- What one step of `serves` shows.
+  has-served : (which : Own) → AsBefore which → HasFit which → Serves which
+  has-served Own.error_address serves _ = serves
+  has-served Own.map serves _ = serves
+  has-served Own.unmap serves _ = serves.1
+  has-served Own.protect serves _ = serves
+  has-served Own.wait never _ = neither never.0
+  has-served Own.wait_at_most never _ = neither never.0
+  has-served Own.wake_one never _ = neither never.0
+  has-served Own.wake_all never _ = neither never.0
+  has-served Own.yield serves _ = serves
+  has-served Own.exit serves _ = serves
+  has-served Own.spawn never _ = neither never.0
+  has-served Own.detach never _ = neither never.0
+  has-served Own.end_thread never _ = neither never.0
+  has-served Own.handle serves _ = serves
+  has-served Own.unblock serves _ = serves
+  has-served Own.write never _ = neither never.0
+  has-served Own.stack_limit serves fit = (serves, fit)
+  has-served Own.self serves _ = serves
+  has-served Own.stack_address serves _ = serves
+  has-served Own.stack_size serves _ = serves
+  has-served Own.undescribed never _ = neither never.0
+
+  abbrev own_of : Doing → Own
+  own_of (Doing.serving which) = which
+  own_of _ = Own.undescribed
+
+  waits-for : (has_timeout : Bool) → AsksToWait p id has_timeout → Serves (cond has_timeout Own.wait_at_most Own.wait)
+  waits-for false asks = asks
+  waits-for true asks = asks
+
+  wakes-for : (wakes_all : Bool) → Wakes → Serves (cond wakes_all Own.wake_all Own.wake_one)
+  wakes-for false asks = asks
+  wakes-for true asks = asks
+
+  mod _ (which : Own) (is : doing_of p id ≡ Doing.serving which) where
+    -- It is this function that ends.
+    of-it : {had : Own} → doing_of p id ≡ Doing.serving had → Serves had → Serves which
+    of-it other serves = subst Serves (ap own_of (sym other ∙ is)) serves
+
+    goes-serves : {after : Process} → Next p id after → Serves which
+    goes-serves (Next.serves had writes other may own _ are) =
+        of-it other (has-served had (may, step-asks own) (has-fit writes other own are))
+    goes-serves (Next.refuses_unmap _ _ other asks _ _ _ _ _) =
+        of-it other (asks.is_aligned, (asks.has_some, (asks.is_off_frame, asks.are_its)))
+    goes-serves (Next.starts_thread _ _ _ _ _ _ other asks _) = of-it other asks
+    goes-serves (Next.refuses_thread _ _ _ other asks _ _ _ _) = of-it other asks
+    goes-serves (Next.detaches one _ other asks _ _) = of-it other (one, asks)
+    goes-serves (Next.ends one other later differs there on_its none_uses) =
+        of-it other (later, (one, differs, there), on_its, none_uses)
+    goes-serves (Next.falls_asleep has_timeout asks _ _) = of-it asks.is_there (waits-for has_timeout asks)
+    goes-serves (Next.returns_from_wait has_timeout _ asks _) = of-it asks.is_there (waits-for has_timeout asks)
+    goes-serves (Next.wakes wakes_all _ _ asks _ _) = of-it asks.0 (wakes-for wakes_all asks.1)
+    goes-serves (Next.stops_sleeping _ asleep _) = absurd (false≢true (subst (λ it. sleeps it ≡ true) is asleep))
+    goes-serves (Next.start_returns _ _ other _ _) = apart is other λ same. absurd (omega only same)
+    goes-serves (Next.runs _ active _ _) = apart is active λ same. absurd (omega only same)
+    goes-serves (Next.loads_byte _ _ _ _ _ from _ _ _ _ _) = elim from [
+      | inl loading ↦ apart is loading λ same. absurd (omega only same)
+      | inr starts ↦ apart is starts.0 λ same. absurd (omega only same)
+    ]
+    goes-serves (Next.has_loaded _ _ _ _ loading _ _ _) = apart is loading λ same. absurd (omega only same)
+    goes-serves (Next.panics active _ _) = apart is active λ same. absurd (omega only same)
+    goes-serves (Next.overflows active _ _) = apart is active λ same. absurd (omega only same)
+    goes-serves (Next.asks _ _ _ active _ _ _ _) = apart is active λ same. absurd (omega only same)
+    goes-serves (Next.reports _ active _ _ _ _ _) = apart is active λ same. absurd (omega only same)
+    goes-serves (Next.enters _ active _ _ _) = apart is active λ same. absurd (omega only same)
+
+    serving-next : Dec NextStep
+    serving-next = decide-as (serves-goes which is) (λ next. goes-serves next.1) (serves-or-not which is)
+
+  -- ## Each thread
+
+  none-if : (doing : Doing) → doing_of p id ≡ doing → can_go doing ≡ false → Dec NextStep
+  none-if _ is cannot =
+      no λ next. false≢true (sym cannot ∙ subst (λ it. can_go it ≡ true) is (next-can next.1))
+
+  asleep-next : (doing : Doing) → doing_of p id ≡ doing → sleeps doing ≡ true → Dec NextStep
+  asleep-next _ is asleep = yes (stops-next p id are-bytes (subst⁻¹ (λ it. sleeps it ≡ true) is asleep))
+
+  pub next-or-none : Dec NextStep
+  next-or-none = go (doing_of p id) refl
+    where
+      go : (doing : Doing) → doing_of p id ≡ doing → Dec NextStep
+      go Doing.running is = running-next is
+      go (Doing.loading got) is = loading-next got is
+      go (Doing.serving which) is = serving-next which is
+      go (Doing.started child) is = yes (returns-start p id are-bytes child is)
+      go (Doing.calling row it) is = none-if (Doing.calling row it) is refl
+      go (Doing.sleeping address has_timeout) is = asleep-next (Doing.sleeping address has_timeout) is refl
+      go Doing.woken is = asleep-next Doing.woken is refl
+      go Doing.absent is = none-if Doing.absent is refl
+
+  -- No thread waits for its stores.
+  pub not-held : IsHeld p id → ⊥
+  not-held (IsHeld.at_instruction _ _ _ _ some_wait) = some_wait (drained id)
+  not-held (IsHeld.at_call _ _ _ _ _ some_wait) = some_wait (drained id)

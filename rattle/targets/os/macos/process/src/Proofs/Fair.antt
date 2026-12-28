@@ -8,11 +8,11 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Bytes, access_of, load, stored, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from MacosProcess.Calls use
-    Answer, Keeps, Reading, answer_of, request_of, result_of, reading_of
+    Answer, Answers, Keeps, Reading, answer_of, request_of, result_of, reading_of
 from MacosProcess.Loading use File, Launch, Starts
 from MacosProcess.Process use
-    Activity, Callee, CanFetch, CanLend, Own, OwnStep, Process, Readable, Returns, Step, Strays, Writable,
-    SIGSEGV, call_for, call_in, can_execute, in_pages, is_apart, is_own, is_sure, keeps_rules,
+    Activity, Callee, CanFetch, CanLend, MayReply, Own, OwnStep, Process, Readable, Returns, Step, Strays, Writable,
+    SIGSEGV, call_for, call_in, can_execute, in_pages, is_apart, is_described, is_own, is_sure, keeps_rules,
     may_reach, overflow_word, page_bytes, pages_for, panic_word, reads_errno, report_reading, report_row,
     touches_system, trap_signals, unmap_pages, with_activity, word_at
 from MacosProcess.Proofs.Bytes use IsBytes, instruction-keeps, nothing-filled, nothing-fits, store-keeps
@@ -42,12 +42,12 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 -- ## A reply that the world may always give
 
 -- Each function may fail with EPERM, but one whose result is unsigned: that one may give 0. Nothing is received.
-abbrev shown_of : Answer → ℤ
+abbrev pub shown_of : Answer → ℤ
 shown_of Answer.unsigned = pos 0
 shown_of Answer.long = negsuc 0
 shown_of Answer.int = negsuc 0
 
-abbrev word_of : Answer → ℕ
+abbrev pub word_of : Answer → ℕ
 word_of Answer.unsigned = 0
 word_of Answer.long = 2 ^ 64 - 1
 word_of Answer.int = 2 ^ 64 - 1
@@ -57,22 +57,22 @@ shows Answer.unsigned = refl
 shows Answer.long = refl
 shows Answer.int = refl
 
-abbrev reply_to : Row → SystemRequest → Exchange
+abbrev pub reply_to : Row → SystemRequest → Exchange
 reply_to row request = record { request = request; received = []; result = shown_of (answer_of row.result) }
 
-abbrev may_give : List Event → SystemRequest → Row → Bool
+abbrev pub may_give : List Event → SystemRequest → Row → Bool
 may_give trace request row = elim (macos_calls row.name) [
   | some call ↦ call.allows trace (reply_to row request)
   | none ↦ true
 ]
 
-abbrev CanBeAnswered : Row → Type 0
+abbrev pub CanBeAnswered : Row → Type 0
 CanBeAnswered row = (trace : List Event) (request : SystemRequest) → may_give trace request row ≡ true
 
 rows-answered : (trace : List Event) (request : SystemRequest) → all (may_give trace request) rows ≡ true
 rows-answered _ _ = refl
 
-report-answered : CanBeAnswered report_row
+pub report-answered : CanBeAnswered report_row
 report-answered _ _ = refl
 
 -- What holds of each row holds of a call's.
@@ -109,7 +109,7 @@ called-in test (first ∷ rest) symbol s bytes row it holds found =
     called-one test first row it (not (same_name first.symbol symbol)) (reading_of first s bytes)
       (call_in rest symbol s bytes) each.0 (called-in test rest symbol s bytes row it each.1) found
 
-call-answered : (symbol : String) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
+pub call-answered : (symbol : String) (s : Registers) (bytes : Bytes) (row : Row) (it : Reading)
     → call_for symbol s bytes ≡ some (row, it)
     → CanBeAnswered row
 call-answered symbol s bytes row it found trace request =
@@ -211,7 +211,7 @@ Asks p Own.stack_address = (reg p.registers 0 ≡ p.thread_self) × (p.stack_top
 Asks p Own.stack_size = (reg p.registers 0 ≡ p.thread_self) × (p.stack_bytes < 2 ^ 64)
 Asks _ Own.undescribed = ⊥
 
-asks-well : (p : Process) (which : Own) → Dec (Asks p which)
+pub asks-well : (p : Process) (which : Own) → Dec (Asks p which)
 asks-well p Own.error_address = dec_lt p.errno_at (2 ^ 64)
 asks-well p Own.map =
     both (ℕ_discrete (reg p.registers 2 % 2 ^ 32) 3)
@@ -259,7 +259,7 @@ asks-well _ Own.undescribed = no λ never. never
 is-word : {given word : ℕ} → given % 2 ^ 64 ≡ word → word < 2 ^ 64
 is-word same = omega same
 
-step-asks : {p after : Process} {which : Own} → OwnStep p which after → Asks p which
+pub step-asks : {p after : Process} {which : Own} → OwnStep p which after → Asks p which
 step-asks (OwnStep.gives_errno _ word _) = is-word word
 step-asks (OwnStep.maps _ a b c d _ _ _ _ _ _ _ _) = (a, (b, (c, d)))
 step-asks (OwnStep.refuses_map _ a b c d _ _ _ _ _) = (a, (b, (c, d)))
@@ -430,6 +430,16 @@ was-alive (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
 abbrev Moves : Process → Type 0
 Moves p = (q : Process) × Step p q × (q.killed ≡ p.killed)
 
+pub fetches-or-not : (p : Process) → Dec (CanFetch p)
+fetches-or-not p =
+    both (ℕ_discrete (p.registers.pc % 4) 0) (Decide.below 4 λ i. can_execute p.pages (wrap (p.registers.pc + i)))
+
+pub lends-or-not : (p : Process) (it : Reading) → Dec (CanLend p it)
+lends-or-not p it =
+    Decide.decide-as (λ holds. (holds.0, holds.1.0, holds.1.1)) (λ holds. (holds.0, (holds.1, holds.2)))
+      (both (Rights.all-readable p.pages it.reads)
+        (both (Rights.all-writable p.pages it.fills) (Decide.decide-test (is_apart p (it.reads ++ it.fills)))))
+
 mod _ (p : Process) (active : p.activity ≡ Activity.running) where
   -- An instruction, when nothing is bound at PC.
   mod _ (free : p.bound p.registers.pc ≡ none) where
@@ -477,14 +487,10 @@ mod _ (p : Process) (active : p.activity ≡ Activity.running) where
         Decide.either (Decide.decide-test _)
           (Decide.of-some (decode (word_at p)) λ i. Decide.decide-test (touches_system p (access_of i p.registers)))
 
-    fetches-or-not : Dec (CanFetch p)
-    fetches-or-not =
-        both (ℕ_discrete (p.registers.pc % 4) 0) (Decide.below 4 λ i. can_execute p.pages (wrap (p.registers.pc + i)))
-
     instruction-moves : Moves p
     instruction-moves = elim strays-or-not [
       | yes strays ↦ (_, Step.strays active free strays, refl)
-      | no clean ↦ elim fetches-or-not [
+      | no clean ↦ elim (fetches-or-not p) [
           | no cannot ↦ traps clean (λ _ can _ _. cannot can) (inl cannot)
           | yes can ↦ go clean can (decode (word_at p)) refl
         ]
@@ -494,19 +500,13 @@ mod _ (p : Process) (active : p.activity ≡ Activity.running) where
         go clean can (some i) is = knows i clean can is
         go _ can none is = knows-none can is
 
-  lends-or-not : (it : Reading) → Dec (CanLend p it)
-  lends-or-not it =
-      Decide.decide-as (λ holds. (holds.0, holds.1.0, holds.1.1)) (λ holds. (holds.0, (holds.1, holds.2)))
-        (both (Rights.all-readable p.pages it.reads)
-          (both (Rights.all-writable p.pages it.fills) (Decide.decide-test (is_apart p (it.reads ++ it.fills)))))
-
   -- A call of a row's function.
   call-moves : (symbol : String) → p.bound p.registers.pc ≡ some (Callee.system symbol) → Moves p
   call-moves symbol bound = go (call_for symbol p.registers p.bytes) refl
     where
       go : (found : Option (Row × Reading)) → call_for symbol p.registers p.bytes ≡ found → Moves p
       go none is = (_, Step.calls_unlisted symbol active bound is, refl)
-      go (some (row, it)) is = elim (lends-or-not it) [
+      go (some (row, it)) is = elim (lends-or-not p it) [
         | yes lends ↦ (_, Step.calls symbol row it active bound is lends, refl)
         | no cannot ↦ (_, Step.calls_badly symbol row it active bound is cannot, refl)
       ]
@@ -520,7 +520,7 @@ mod _ (p : Process) (active : p.activity ≡ Activity.running) where
     where
       go : reg p.registers 0 % 2 ^ 32 ≡ 2 → (read : Option Reading) → report_reading p.registers p.bytes ≡ read → Moves p
       go _ none is = (_, Step.reports_badly active bound (λ _ _ other _. none-is-some (sym is ∙ other)), refl)
-      go two (some it) is = elim (lends-or-not it) [
+      go two (some it) is = elim (lends-or-not p it) [
         | yes lends ↦ (_, Step.reports it active bound two is lends, refl)
         | no cannot ↦
             (_, Step.reports_badly active bound
@@ -551,27 +551,32 @@ mod _ (p : Process) (active : p.activity ≡ Activity.running) where
       go (some (Callee.own Own.write)) bound = report-moves bound
       go (some (Callee.own which)) bound = own-moves bytes which bound refl
 
+-- What the world may always answer a call that waits.
+pub may-answer : (p : Process) (row : Row) (it : Reading) → IsBytes p.bytes → CanBeAnswered row
+    → MayReply row p.trace (reply_to row (request_of row it))
+      × Answers row it (reply_to row (request_of row it)) (is_described p) p.errno_at p.frame_room p.registers p.bytes
+          (returning p.registers (word_of (answer_of row.result))) (stored 4 p.errno_at 1 p.bytes)
+may-answer p row it bytes can =
+    (allows-reply (macos_calls row.name) p.trace (reply_to row (request_of row it)) (can p.trace (request_of row it)),
+     record {
+       is_its_reply = refl;
+       keeps = return-keeps p.registers (word_of (answer_of row.result));
+       errno = 1;
+       result = shows (answer_of row.result);
+       filled = p.bytes;
+       fills = nothing-filled it.fills p.bytes;
+       received_fit = nothing-fits it.fills;
+       memory = λ _ _ _. refl;
+       are_bytes = store-keeps 4 p.errno_at 1 p.bytes bytes;
+     })
+
 call-returns : (p : Process) (row : Row) (it : Reading) → p.activity ≡ Activity.calling row it → IsBytes p.bytes
     → CanBeAnswered row
     → Moves p
 call-returns p row it waits bytes can =
-    let how : Answer = answer_of row.result in
-    let reply : Exchange = reply_to row (request_of row it) in
-    let after : Registers = returning p.registers (word_of how) in
-    let now : Bytes = stored 4 p.errno_at 1 p.bytes in
-    (_, Step.replies row it reply after now waits
-      (allows-reply (macos_calls row.name) p.trace reply (can p.trace (request_of row it)))
-      (record {
-        is_its_reply = refl;
-        keeps = return-keeps p.registers (word_of how);
-        errno = 1;
-        result = shows how;
-        filled = p.bytes;
-        fills = nothing-filled it.fills p.bytes;
-        received_fit = nothing-fits it.fills;
-        memory = λ _ _ _. refl;
-        are_bytes = store-keeps 4 p.errno_at 1 p.bytes bytes;
-      }), refl)
+    let (may, answers) = may-answer p row it bytes can in
+    (_, Step.replies row it (reply_to row (request_of row it)) (returning p.registers (word_of (answer_of row.result)))
+      (stored 4 p.errno_at 1 p.bytes) waits may answers, refl)
 
 -- ## Runs
 
