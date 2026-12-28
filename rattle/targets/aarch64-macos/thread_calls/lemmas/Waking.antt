@@ -14,7 +14,7 @@ from MacosThreads.Proofs.Written use none-written
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.macos_hosted.specs.Lemmas.Own use own_code
 from Rattle.macos_hosted.specs.Services use rdi
-from Rattle.macos_thread_calls.specs.Lemmas.Asking use WantsToWake, asks-to-wake, wake_for, wakes-at, wakes_in
+from Rattle.macos_thread_calls.specs.Lemmas.Given use WantsToWake, asks-to-wake, wake_for, wakes-at, wakes_in
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use Did, Woke, step-did-if
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone

@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The end of one thread,** `pthread_exit`, which never comes back.
+
+from Arm64Threads.Process use Mover
+from MacosProcess.Process use Own, page_bytes
+from MacosThreads.Process use Doing, IsRace, Next, Process, Step, doing_of, frame_of, own_pages
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌<◌
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Ended, step-did
+from RattleLanguage.Bytes use in_range, range
+from RattleMemory.Memory use ThreadId
+from std.Bool use true
+from std.Path use ap, ◌≡◌
+
+-- What macOS's rule wants: another thread is there, and the function runs on pages of this thread's that nobody else uses.
+pub record CanEnd (q : Process) (id : ThreadId) : Type 0 where
+  pub other : ThreadId
+  pub isn't_first : 0 < id
+  pub differs : other ≡ id → ⊥
+  pub is_there : doing_of q other ≡ Doing.absent → ⊥
+  pub runs_there : (a : ℕ) → in_range (frame_of q id) a ≡ true → in_range (own_pages q id) (a / page_bytes) ≡ true
+  pub none_uses : IsRace q id (range ((own_pages q id).start * page_bytes) ((own_pages q id).size * page_bytes)) → ⊥
+
+pub ends-itself : {id : ThreadId} (q r : Process) → doing_of q id ≡ Doing.serving Own.end_thread → CanEnd q id
+    → Step q (Mover.by_thread id) r → Ended q id r
+ends-itself {id} q _ serving can step =
+    let (_, it) =
+          step-did q id serving
+            (_, Next.ends can.other serving can.isn't_first can.differs can.is_there can.runs_there can.none_uses)
+            (λ is. absurd (omega (ap own_code is))) step in
+    it

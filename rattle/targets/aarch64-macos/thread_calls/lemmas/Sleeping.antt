@@ -15,7 +15,7 @@ from MacosThreads.Proofs.Returning use waits-next
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
 from Rattle.macos_hosted.specs.Lemmas.Own use own_code
 from Rattle.macos_hosted.specs.Services use rdi, rsi
-from Rattle.macos_thread_calls.specs.Lemmas.Asking use
+from Rattle.macos_thread_calls.specs.Lemmas.Given use
     MayLook, WantsToWait, asks-to-wait, wait_for, waits-at, waits_in
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
 from Rattle.macos_thread_calls.specs.Lemmas.Serving use Did, FellAsleep, Returned, step-did
