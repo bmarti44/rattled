@@ -25,7 +25,7 @@ from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Settling use user-face
 from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, errno-in-room, is_saved, room-unknown, saved-below
 from Rattle.macos_threads.specs.Lemmas.Within use left-alone
-from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_below, is_in_call, registers_in
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, Faces, State, is_below, is_in_call, registers_in, room_of
 from Rattle.macos_threads.specs.Threads use macos, macos_shape
 from RattleFunction.Processor use Image
 from RattleLanguage.Options use is_some
@@ -173,6 +173,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
 -- ## Along a path
 
+-- The machine's kernel serves the thread, and has got as far as `task` says.
+pub record IsServedAt {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (bound : (address : ℕ) → Option Callee) (first : State {abi = abi}) (id : ThreadId)
+    (task : Task (processor_of arm64_program abi)) (frame_room : ℕ) (m : State {abi = abi}) (r : Process) : Type 0 where
+  pub reached : Reached host first (Agreeing host bound) m
+  pub has_task : m.tasks id ≡ task
+  pub has_room : r.frame_room ≡ frame_room
+
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
     {first : State {abi = abi}}
     (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
@@ -184,11 +192,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   abbrev pub Both : State {abi = abi} → Process → Type 0
   Both = Agreeing host bound
 
-  -- The machine's kernel serves the thread, and has got as far as `task` says.
-  pub record IsServed (m : State {abi = abi}) (r : Process) : Type 0 where
-    pub reached : Reached host first Both m
-    pub has_task : m.tasks id ≡ task
-    pub has_room : r.frame_room ≡ frame_room
+  abbrev IsServed : State {abi = abi} → Process → Type 0
+  IsServed = IsServedAt host bound first id task frame_room
 
   is-sound : {m : State {abi = abi}} {r : Process} → Both m r → Reached host first Both m → (who : ThreadId) → IsSound host m who
   is-sound shared (labels, steps) = sound labels _ steps shared.goes_on.0
@@ -200,38 +205,37 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
   -- ### One step
 
+  pub alone-there : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r
+      → IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
+  alone-there {m} {r} shared served =
+      subst (λ room. IsLeftAlone host.image (loads_in host.image before listed) (is_below room before) r id) served.has_room
+        (left-alone shared (is-sound shared served.reached) id (ap registers_in served.has_task ∙ was) listed
+          (λ a is. ap (λ task. is_pinned task a) served.has_task ∙ pinned a is) short)
+
+  pub in-its-room : {m : State {abi = abi}} {r : Process} → Both m r → IsServed m r
+      → (a : ℕ) → is_below frame_room before a ≡ true → room_of m r id a ≡ true
+  in-its-room shared served a is =
+      below-in-room shared id (ap registers_in served.has_task ∙ was) a (ap (λ room. is_below room before a) served.has_room ∙ is)
+
   -- The thread has taken it, and the machine has stood still.
   pub record Stepped (m : State {abi = abi}) (r after : Process) : Type 0 where
-    pub alone : IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
     pub carries : Carries host Both id m r after
     pub served : IsServed carries.next after
     pub goes_on : after.fate ≡ Fate.goes_on
 
-  pub steps-on : {m : State {abi = abi}} {r after : Process} → Both m r → IsServed m r
-      → (IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id
-        → Went (is_below frame_room before) id r after)
+  pub steps-on : {m : State {abi = abi}} {r after : Process} → Both m r → IsServed m r → Went (is_below frame_room before) id r after
       → Stepped m r after
-  steps-on {m} {r} {after} shared served went =
-      let at = served.has_task in
-      let room = served.has_room in
-      let here : registers_in (m.tasks id) ≡ some before = ap registers_in at ∙ was in
-      let alone : IsLeftAlone host.image (loads_in host.image before listed) (is_below frame_room before) r id =
-            subst (λ room. IsLeftAlone host.image (loads_in host.image before listed) (is_below room before) r id) room
-              (left-alone shared (is-sound shared served.reached) id here listed
-                (λ a is. ap (λ task. is_pinned task a) at ∙ pinned a is) short) in
-      let in_room = λ (a : ℕ) (is : is_below frame_room before a ≡ true).
-            below-in-room shared id here a (ap (λ room. is_below room before a) room ∙ is) in
-      let its_call = ap is_in_call at ∙ in_call in
-      let its_awake = λ (a : ℕ). ap (machine_sleeps_at a) at ∙ awake a in
-      let passed = went alone in
+  steps-on shared served passed =
+      let its_call = ap is_in_call served.has_task ∙ in_call in
+      let its_awake = λ (a : ℕ). ap (machine_sleeps_at a) served.has_task ∙ awake a in
+      let in_room = in-its-room shared served in
       let (still, kept) = went-leaves shared id its_call its_awake (is_below frame_room before) in_room passed in
       record {
-        alone = alone;
         carries = stands-still host Both still kept;
         served = record {
           reached = served.reached;
-          has_task = at;
-          has_room = went-room shared id its_call its_awake (is_below frame_room before) in_room passed ∙ room;
+          has_task = served.has_task;
+          has_room = went-room shared id its_call its_awake (is_below frame_room before) in_room passed ∙ served.has_room;
         };
         goes_on = still.goes_on.1;
       }
@@ -283,9 +287,10 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     there = there;
     place = inside host Both first λ turn.
         let it = finds there.shared served turn in
-        let one = steps-on turn.shared it.served (λ alone. went turn.before it.stays alone turn.after turn.step) in
+        let alone = alone-there turn.shared it.served in
+        let one = steps-on turn.shared it.served (went turn.before it.stays alone turn.after turn.step) in
         settled host Both first turn.step one.goes_on
-          (along home (later turn.before it.stays one.alone turn.after turn.step) one.carries one.served);
+          (along home (later turn.before it.stays alone turn.after turn.step) one.carries one.served);
   }
 
   -- **The first step of a piece,** with nobody else's before it. The machine has gone into its kernel just before.
@@ -302,8 +307,9 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   sets-out _ (Path.arrives then) isn't _ _ _ = absurd (isn't then)
   sets-out home {q = q} {after = after} (Path.goes _ went later) _ shared served step =
       let itself = nothing-between q in
-      let one = steps-on shared served (λ alone. went q itself alone after step) in
-      (along home (later q itself one.alone after step) one.carries one.served, one.goes_on)
+      let alone = alone-there shared served in
+      let one = steps-on shared served (went q itself alone after step) in
+      (along home (later q itself alone after step) one.carries one.served, one.goes_on)
     where
       nothing-between : (q : Process) → Stays (loads_in host.image before listed) id q q
       nothing-between _ = record { thread = refl; shows = λ _ _. refl; landed = λ is. is; bound = refl; frame_room = refl }
@@ -311,7 +317,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 -- ## Into the block
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee} where
-  entered-awake : (registers : Registers) (service : Service) (a : ℕ)
+  pub entered-awake : (registers : Registers) (service : Service) (a : ℕ)
       → machine_sleeps_at {processor = processor_of arm64_program abi} a (in_kernel registers service entered) ≡ false
   entered-awake _ (Service.waits _ _ _) _ = refl
   entered-awake _ _ _ = refl
@@ -336,7 +342,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
               ∙ (it.faces id).reads a (among-first (p.threads id).kernel_read _ a is)) in
       let face : Faces (with_its now id task) p id =
             running-face {now = with_its now id task} {p = p} id (ap is_in_call own)
-              (λ a. ap (machine_sleeps_at a) own ∙ entered-awake (registers_of p id) (found_in (seen_by now.memory id) service) a) running
+              (λ a. ap (machine_sleeps_at a) own ∙ entered-awake (registers_of p id) (found_in (seen_by now.memory id) service) a)
+              running
               (λ a is. absurd (nothing a is)) in
       task-changes it id task (ap registers_in at) refl refl face
         (inl (λ never. absurd (false≢true (ap is_in_call (sym at) ∙ never))))

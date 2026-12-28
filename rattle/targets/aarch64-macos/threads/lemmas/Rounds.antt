@@ -1,0 +1,387 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A block's round:** from its first word into its function (`into-block`), and from where the function has returned back to the
+-- program (`goes-back`). What the function does in between is each service's own.
+--
+-- The machine asks its kernel right at the first word, and gets its answer at the last one at the latest. Until then its task
+-- says what the kernel uses, so nobody touches that.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers
+from Arm64Threads.Process use Mover, is_among
+from Arm64Threads.Proofs.Alongside use empty-too
+from Arm64Threads.Proofs.Buffers use assigned-own, assigned-twice
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from Arm64Threads.Proofs.Trees macos lawful use
+    Carries, Settles, begins, inside as place-inside, settled, stands-still, then-carries, then-reached
+from MacosProcess.Process use Callee, Own, Writable, can_write, page_bytes
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AreApart, Doing, Process, Step, doing_of, fills_for, frame_of, is_report, reads_for, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use ReadsImage
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use Resumed, StandsAt, comes_back
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Errors use Says
+from Rattle.macos_hosted.specs.Lemmas.Host use Came
+from Rattle.macos_hosted.specs.Lemmas.Request use Ready
+from Rattle.macos_hosted.specs.Services use Block, answer_of, slot_of
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
+from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use enters-function, still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use
+    IsCalled, block-ends, block-reaches, called-anew, called-frame, stands-anew
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
+from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Inside use serving-leaves, serving_with
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Trails use
+    IsServedAt, along, alone-there, asked, comes-home, entered-awake, finds, goes-in, in-its-room, loads_in, sets-out
+from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, CanWork, State, is_below, is_in_call, registers_in, room_of, room_size
+from Rattle.macos_threads.specs.Threads use macos
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use plain
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Kernel use Service, found_in
+from RattleThreads.Machine use
+    Host, KernelStep, Label, ProcessStep, Task, UserStep, answered, entered, in_kernel, other_step, ready,
+    sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_advance_of, is_pinned
+from native.Bool use eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+or-first : (a : Bool) {b : Bool} → a ≡ true → a || b ≡ true
+or-first true _ = refl
+or-first false never = absurd (false≢true never)
+
+or-second : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+or-second true _ = refl
+or-second false is = is
+
+isn't-so : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+isn't-so true never = absurd (never refl)
+isn't-so false _ = refl
+
+-- No report's list.
+abbrev pub no_list : ℕ → Bool
+no_list _ = false
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  -- ## At its first word
+
+  -- It is just what `macos_hosted` asks of a process with one thread.
+  stands-there : {p : Process} {id : ThreadId} {block : Block} (listed : ℕ → Bool)
+      → p.bound ≡ bound
+      → CanWork p id (registers_of p id)
+      → IsLeftAlone host.image (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id)) p id
+      → IsBlockAt host.image bound (registers_of p id).pc block
+      → Ready block (loads_in host.image (registers_of p id) listed) (registers_of p id)
+      → StandsAt host.image here.at (loads_in host.image (registers_of p id) listed) (is_below p.frame_room (registers_of p id))
+          block (own_of block) (view p id)
+  stands-there {p} {id} {block} listed binds can alone here is_ready =
+      let sp = (registers_of p id).sp % 2 ^ 64 in
+      let (deep, low) = can.is_deep in
+      let below : (a : ℕ) → sp - room_size p.frame_room ≤ a → a < sp → is_below p.frame_room (registers_of p id) a ≡ true =
+            λ a above under. inside (sp - room_size p.frame_room) (room_size p.frame_room) a above (omega only (under, deep)) in
+      record {
+        agrees = alone.agrees;
+        to = here.laid.to;
+        laid = here.laid.laid;
+        decodes = here.laid.decodes;
+        is_aligned = here.laid.is_aligned;
+        is_low = here.laid.is_low;
+        reads = record {
+          is_deep = omega only deep;
+          is_low = low;
+          is_aligned = can.is_aligned;
+          each = λ a above under.
+              or-second (is_some (host.image.bytes a))
+                (or-first (is_saved (registers_of p id) a) (inside (sp - 128) 128 a above (omega only (under, deep))));
+        };
+        writes = record {
+          is_deep = omega only deep;
+          is_low = low;
+          is_aligned = can.is_aligned;
+          each = λ a above under. below a (omega only above) under;
+        };
+        has_room = omega only deep;
+        frame = λ i early.
+            let a = sp - 128 - p.frame_room + i in
+            subst (λ a. can_write p.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, deep, low))
+              (can.has_rights a (below a (omega only tt) (omega only (early, deep)))).0;
+        errno_outside = λ k early. isn't-so _ λ within.
+            let a = (p.threads id).errno_at + k in
+            let (above, under) = is-inside (sp - 128 - p.frame_room) p.frame_room a within in
+            let (aligned, system, _) = can.errno_word in
+            let same : (p.threads id).errno_at / page_bytes ≡ a / page_bytes = omega (early, aligned) in
+            false≢true (sym (can.has_rights a (below a (omega only above) (omega only (under, deep)))).2
+              ∙ ap p.system (sym same) ∙ system);
+        is_ready = is_ready;
+        reaches = subst (λ b. Reaches host.image at b (slot_of block) (own_of block)) (sym binds) here.reaches;
+        reaches_error = subst (λ b. Reaches host.image at b 0 Own.error_address) (sym binds) here.reaches_error;
+      }
+
+  -- ## Into the function
+
+  mod _ {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+      (reached : Reached host first Both now) (at : now.tasks id ≡ ready (registers_of p id))
+      (running : doing_of p id ≡ Doing.running) {block : Block}
+      (here : IsBlockAt host.image bound (registers_of p id).pc block) {service : Service}
+      (asks : host.kernel.service_at (registers_of p id) ≡ some service)
+      (listed : ℕ → Bool) (pinned : (a : ℕ) → listed a ≡ true → is_pinned (asked now p id service) a ≡ true)
+      (short : (a : ℕ) → listed a ≡ true → listed (a + 16) ≡ true → ⊥)
+      (is_ready : Ready block (loads_in host.image (registers_of p id) listed) (registers_of p id)) where
+    abbrev its : Registers
+    its = registers_of p id
+
+    abbrev may_load : ℕ → Bool
+    may_load = loads_in host.image its listed
+
+    abbrev may_store : ℕ → Bool
+    may_store = is_below p.frame_room its
+
+    abbrev task : Task (processor_of arm64_program abi)
+    task = asked now p id service
+
+    task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
+    task-awake a = entered-awake its (found_in (seen_by now.memory id) service) a
+
+    abbrev pub IsServedThere : State {abi = abi} → Process → Type 0
+    IsServedThere = IsServedAt host bound first id task p.frame_room
+
+    -- The thread is at the function, or the function works for it.
+    abbrev pub IsThere : Doing → Process → Type 0
+    IsThere = IsCalled host.image may_load may_store block (own_of block) (view p id) id
+
+    -- What the function gets besides its frame, nobody else uses, and the machine lends it too.
+    pub record Lends (m : State {abi = abi}) (r : Process) : Type 0 where
+      pub apart : AreApart r id (reads_for (own_of block) r id) (fills_for (own_of block) r id)
+      pub fills : (a : ℕ) → is_among (fills_for (own_of block) (serving_with r id (own_of block)) id) a ≡ true
+          → room_of m r id a ≡ true
+      pub reads : (a : ℕ) → is_among (reads_for (own_of block) (serving_with r id (own_of block)) id) a ≡ true
+          → is_pinned (m.tasks id) a ≡ true
+
+    -- Most get nothing.
+    pub lends-nothing : ((r : Process) → (reads_for (own_of block) r id ≡ []) × (fills_for (own_of block) r id ≡ []))
+        → {m : State {abi = abi}} {r : Process} → Lends m r
+    lends-nothing none_at {r = r} =
+        let (reads, fills) = none_at r in
+        let (reads_too, fills_too) = none_at (serving_with r id (own_of block)) in
+        record {
+          apart = subst⁻¹ (λ reads. AreApart r id reads (fills_for (own_of block) r id)) reads
+              (subst⁻¹ (AreApart r id []) fills (record {
+                reads_apart = λ _ never. absurd (false≢true never);
+                fills_apart = λ _ never. absurd (false≢true never);
+                none_waits = λ _ _ _ never. absurd (false≢true never);
+              }));
+          fills = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) fills_too) ∙ is));
+          reads = λ a is. absurd (false≢true (sym (ap (λ parts. is_among parts a) reads_too) ∙ is));
+        }
+
+    mod _ (is_silent : is_report (own_of block) ≡ false)
+        (lends : {m : State {abi = abi}} {r : Process} → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)
+        (works : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
+          → IsThere (Doing.serving (own_of block)) r → Settles host Both first id m q r) where
+      at-function : IsLeftAlone host.image may_load may_store p id → CanWork p id its
+          → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
+          → IsThere Doing.running r
+          → Settles host Both first id m q r
+      at-function alone_first can there served called = record {
+        there = there;
+        place = place-inside host Both first λ turn.
+            let found = finds sound id refl refl task-awake p.frame_room listed pinned short there.shared served turn in
+            let still = still-called found.stays called in
+            let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short turn.shared found.served in
+            let lent = lends turn.shared found.served still in
+            let stands = stands-there listed it.binds can alone_first here is_ready in
+            let (is, inside_there) = (enters-function ordered stands still alone is_silent lent.apart).1 turn.after turn.step in
+            let framed = (called-frame stands still alone refl).2 in
+            let in_room = in-its-room sound id refl refl task-awake p.frame_room listed pinned short turn.shared found.served in
+            let (agrees, kept) = subst⁻¹
+                  (λ r. Agrees host turn.middle bound r
+                    × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who turn.middle turn.before turn.middle r)) is
+                  (serving-leaves turn.shared id (ap is_in_call found.served.has_task)
+                    (λ a. ap (machine_sleeps_at a) found.served.has_task ∙ task-awake a) (own_of block)
+                    (λ a is. in_room a (framed a is)) lent.fills lent.reads) in
+            settled host Both first turn.step agrees.goes_on.1
+              (works (stands-still host Both agrees kept)
+                (record {
+                  reached = turn.is_reached;
+                  has_task = found.served.has_task;
+                  has_room = ap (λ (r : Process). r.frame_room) is ∙ found.served.has_room;
+                })
+                inside_there);
+      }
+
+      -- **The first step of the thread at the block, and all that comes behind it.**
+      pub into-block : {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+      into-block step =
+          let (start, is_next, is_labels) = goes-in it at running asks in
+          let served : IsServedThere start.next p = record {
+                reached = then-reached host Both first reached start.steps;
+                has_task = ap (λ (s : State {abi = abi}). s.tasks id) is_next ∙ assigned-own now.tasks id task;
+                has_room = refl;
+              } in
+          let alone = alone-there sound id refl refl task-awake p.frame_room listed pinned short start.shared served in
+          let can = start.shared.can_work id its (ap registers_in served.has_task) in
+          let stands = stands-there listed it.binds can alone here is_ready in
+          let reads_image : ReadsImage host.image (plain may_load may_store) = λ a x holds.
+                or-first (is_some (host.image.bytes a)) (ap is_some holds) in
+          let itself : Follows may_load (view p id) p id = record {
+                registers = refl;
+                shows = λ _ _. refl;
+                are_bytes = alone.agrees.holds_bytes;
+                errno_at = refl;
+                frame_room = refl;
+                bound = refl;
+                is_alive = it.is_alive;
+              } in
+          let path = block-reaches here.at block ordered here.has_code reads_image stands itself running in
+          let not_yet : IsThere Doing.running p → ⊥ = λ there.
+                omega (ap (λ (s : Registers). s.sp % 2 ^ 64) there.follows.registers, there.arrived.sp, stands.reads.is_deep) in
+          let (settles, goes_on) =
+                sets-out sound id refl refl task-awake p.frame_room listed pinned short (at-function alone can) path not_yet
+                  start.shared served step in
+          begins host Both first start
+            (ap (any (is_advance_of id)) is_labels ∙ or-first _ ((eqb-eq-true_iff id id).1 refl)) goes_on settles
+
+  -- ## Back to the program
+
+  -- The machine's answer, and its return with these registers.
+  pub answers-at-once : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
+      → m.ended ≡ none
+      → m.tasks id ≡ in_kernel before service entered
+      → KernelStep host m id before service entered (answered result) m
+      → host.kernel.Resumes before result after
+      → ProcessSteps host m [ other_step, other_step ] (record m { tasks = assigned m.tasks id (ready after) })
+  answers-at-once {m} {id} {before} {after} {service} {result} goes_on at answers resumes =
+      let middle : Task (processor_of arm64_program abi) = in_kernel before service (answered result) in
+      subst (λ tasks. ProcessSteps host m [ other_step, other_step ] (record m { tasks = tasks }))
+        (assigned-twice m.tasks id middle (ready after))
+        (ProcessSteps.then_steps id goes_on (ProcessStep.by_kernel at answers)
+          (ProcessSteps.then_steps id goes_on
+            (ProcessStep.by_user (assigned-own m.tasks id middle) (UserStep.resumes resumes)) ProcessSteps.stays))
+
+  -- The answer was there before.
+  pub returns-only : {m : State {abi = abi}} {id : ThreadId} {before after : Registers} {service : Service} {result : ℤ}
+      → m.ended ≡ none
+      → m.tasks id ≡ in_kernel before service (answered result)
+      → host.kernel.Resumes before result after
+      → ProcessSteps host m [ other_step ] (record m { tasks = assigned m.tasks id (ready after) })
+  returns-only {id = id} goes_on at resumes =
+      ProcessSteps.then_steps id goes_on (ProcessStep.by_user at (UserStep.resumes resumes)) ProcessSteps.stays
+
+  -- `p` is the process where the block began, and from the function's return on the machine has `task`.
+  mod _ {p : Process} {id : ThreadId} {block : Block} (comes : comes_back block ≡ true) {listed : ℕ → Bool}
+      (here : IsBlockAt host.image bound (registers_of p id).pc block)
+      (stands : StandsAt host.image here.at (loads_in host.image (registers_of p id) listed)
+        (is_below p.frame_room (registers_of p id)) block (own_of block) (view p id))
+      (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block block) (registers_of p id) result after
+        → host.kernel.Resumes (registers_of p id) result after)
+      {task : Task (processor_of arm64_program abi)} (was : registers_in task ≡ some (registers_of p id))
+      (in_call : is_in_call task ≡ true) (awake : (a : ℕ) → machine_sleeps_at a task ≡ false) where
+    abbrev start : Registers
+    start = registers_of p id
+
+    abbrev may_load_behind : ℕ → Bool
+    may_load_behind = loads_in host.image start no_list
+
+    abbrev its_room : ℕ → Bool
+    its_room = is_below p.frame_room start
+
+    -- How the machine comes home, with what the block leaves in the registers. `one` is what the function answered.
+    abbrev pub Finishes : One.Process → Type 0
+    Finishes one =
+        {m : State {abi = abi}} {r : Process}
+        → Both m r
+        → IsServedAt host bound first id task p.frame_room m r
+        → m.memory.buffers id ≡ []
+        → Says (answer_of block) one ((registers_of r id).x 0 % 2 ^ 64)
+        → ((result : ℤ) → elim (answer_of block) [ Any ↦ Unit | _ ↦ HasResult result (registers_of r id) ]
+            → host.kernel.Resumes start result (registers_of r id))
+        → (labels : List Label)
+          × ProcessSteps host m labels (record m { tasks = assigned m.tasks id (ready (registers_of r id)) })
+
+    -- **From where the function has returned.** `q` is the process right before that, and `expected` the memory that the
+    -- function leaves.
+    pub goes-back : {q : Process} {doing : Doing}
+        (called : IsCalled host.image (loads_in host.image start listed) its_room block (own_of block) (view p id) id doing q)
+        (alone : IsLeftAlone host.image (loads_in host.image start listed) its_room q id)
+        (framed : Writable q.pages (frame_of q id))
+        {gone : ℕ → Bool} {expected : Bytes} {one : One.Process}
+        (came : Came host.image gone (plain may_load_behind its_room) (view q id) expected one)
+        (frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
+        (keeps_save : (a : ℕ) → is_saved start a ≡ true → expected a ≡ seen_by q.memory id a)
+        {m : State {abi = abi}} {x r : Process} (there : Carries host Both id m x r)
+        → IsServedAt host bound first id task p.frame_room there.next r
+        → Follows may_load_behind one r id
+        → doing_of r id ≡ Doing.running
+        → Finishes one
+        → Settles host Both first id m x r
+    goes-back {q} called alone framed {expected = expected} {one} came frame keeps_save there served follows running finish =
+        let arrived = called-anew stands called alone in
+        let reads : HasBytes may_load_behind start.sp = record {
+              is_deep = stands.reads.is_deep;
+              is_low = stands.reads.is_low;
+              is_aligned = stands.reads.is_aligned;
+              each = λ a above under.
+                  or-second (is_some (host.image.bytes a)) (or-first (is_saved start a) (in-save a above under));
+            } in
+        let reads_image : ReadsImage host.image (plain may_load_behind its_room) = λ a x holds.
+              or-first (is_some (host.image.bytes a)) (ap is_some holds) in
+        let path =
+              block-ends block comes (anew start q id) (view q id) one ordered here.has_code reads_image
+                (stands-anew stands called alone framed) reads stands.writes arrived came frame
+                (λ a above under. keeps_save a (in-save a above under) ∙ ap (λ (b : Bytes). b a) arrived.bytes) follows
+                running in
+        along sound id was in_call awake p.frame_room no_list (λ _ never. absurd (false≢true never))
+          (λ _ never _. false≢true never) home path there served
+      where
+        in-save : (a : ℕ) → start.sp % 2 ^ 64 - 128 ≤ a → a < start.sp % 2 ^ 64 → is_saved start a ≡ true
+        in-save a above under = inside (start.sp % 2 ^ 64 - 128) 128 a above (omega only (under, stands.reads.is_deep))
+
+        home : {m : State {abi = abi}} {x r : Process} (there : Carries host Both id m x r)
+            → IsServedAt host bound first id task p.frame_room there.next r
+            → Ends may_load_behind id
+                (Resumed host.image may_load_behind its_room block (anew start q id) one expected) r × IsSettled r id
+            → Settles host Both first id m x r
+        home {r = r} there served (ends, settled) =
+            let resumed = ends.there in
+            let same : registers_of r id ≡ ends.copy.registers = ends.follows.registers in
+            let was_there = ap registers_in served.has_task ∙ was in
+            let can = there.shared.can_work id start was_there in
+            let same_sp : start.sp ≡ (registers_of r id).sp =
+                  omega (can.is_low, resumed.sp, ap (λ (s : Registers). s.sp) same) in
+            let (_, steps) =
+                  finish there.shared served (empty-too (there.shared.stores id) settled.landed)
+                    (subst⁻¹ (λ (s : Registers). Says (answer_of block) one (s.x 0 % 2 ^ 64)) same resumed.says)
+                    (λ result has. takes result (registers_of r id)
+                      (subst⁻¹ (Resumes (Piece.block block) start result) same (resumed.resumes result
+                        (subst (λ (s : Registers). elim (answer_of block) [ Any ↦ Unit | _ ↦ HasResult result s ]) same has)))) in
+            let last =
+                  comes-home there.shared was_there same_sp ends.is_running settled.quiet settled.landed steps in
+            record { there = then-carries host Both there last.there; place = last.place }

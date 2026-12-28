@@ -11,5 +11,6 @@ pub mod Entry
 pub mod Inside
 pub mod Settling
 pub mod Trails
+pub mod Rounds
 pub mod Own
 pub mod Loading
