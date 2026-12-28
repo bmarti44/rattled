@@ -1,0 +1,33 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the proofs about the routines take of a kernel for macOS: at each of the runtime's pieces it answers what the piece
+-- asks for. `macos_kernel` does, and so does `threads_kernel`, which starts threads too. Nothing here is trusted.
+
+from Arm64.State use Registers
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, macos_kernel, service_of
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Options use bind
+from RattleThreads.Kernel use Kernel
+from std.Option use Option, none, some
+from std.Path use ap, subst, ◌≡◌
+
+pub record AnswersPieces {abi : Abi arm64_program} (pieces : Pieces) (kernel : Kernel (processor_of arm64_program abi))
+    : Type 0 where
+  pub serves : (s : Registers) (piece : Piece) → pieces s.pc ≡ some piece → kernel.service_at s ≡ service_of piece s
+  pub resumes : (before after : Registers) (result : ℤ) (piece : Piece)
+      → pieces before.pc ≡ some piece
+      → kernel.Resumes before result after
+      → Resumes piece before result after
+
+pub macos-answers : {abi : Abi arm64_program} (pieces : Pieces) → AnswersPieces {abi = abi} pieces (macos_kernel pieces)
+macos-answers pieces = record {
+  serves = λ s piece is. ap (λ found. bind found (λ piece. service_of piece s)) is;
+  resumes = λ before after result piece is resumed.
+      subst (λ (found : Option Piece). elim found [
+          | some piece ↦ Resumes piece before result after
+          | none ↦ ⊥
+        ]) is resumed;
+}

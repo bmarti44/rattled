@@ -12,7 +12,7 @@ from Rattle.macos_hosted.specs.Kernel use Piece, own_words, size_of
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, words-low
 from Rattle.macos_hosted.specs.Lemmas.Fragments use all_words, block-layout
-from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use SlotHolds, table_at
 from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
 from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.runtime.specs.Kernel use Calls, CallsHost

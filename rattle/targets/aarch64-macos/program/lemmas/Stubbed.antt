@@ -21,7 +21,8 @@ from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.base.specs.Item use item_id
-from Rattle.macos_hosted.specs.Kernel use Pieces, macos_kernel
+from Rattle.macos_hosted.specs.Answers use macos-answers
+from Rattle.macos_hosted.specs.Kernel use Pieces
 from Rattle.macos_join.specs.Lemmas.Asks use in-front, is-listed
 from Rattle.macos_join.specs.Lemmas.AtPlace use supplied
 from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, on, table_page
@@ -35,6 +36,7 @@ from Rattle.macos_join.specs.Lemmas.Tabled use HasRowFunctions
 from Rattle.macos_program.specs.Lemmas.Named use IsNamed, which-call
 from Rattle.macos_routines.specs.Lemmas.Exit use exit-does
 from Rattle.macos_routines.specs.Lemmas.Futexes use wait-does, wake-does
+from Rattle.macos_routines.specs.Lemmas.Pieces use Answered
 from Rattle.macos_routines.specs.Lemmas.Rows use list-does, row-does
 from Rattle.macos_routines.specs.Lemmas.Served use if-served
 from Rattle.object.types use LocalsEnd, symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
@@ -107,8 +109,8 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
     abbrev gives : Supplied arm64_program interface linked build
     gives = supplied backs stack_limit room place there.knows
 
-    has-kernel : build.host.kernel ≡ macos_kernel pieces
-    has-kernel = refl
+    answers : Answered {interface = interface} build pieces
+    answers = macos-answers pieces
 
     regions : HasRegions linked build
     regions = regions-are backs (table_page mapped) stack_limit room place routines.is_small
@@ -132,16 +134,16 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
           does_report gives region known start is_region (is-symbol "report") (there.report has) operands values
             (same_six operands values same) called
       does-call operands values IsNamed.is_exit has same called =
-          exit-does gives region known start is_region has-kernel operands values same (is-entry "exit") (there.exit has)
+          exit-does gives region known start is_region answers operands values same (is-entry "exit") (there.exit has)
             called
       does-call operands values (IsNamed.is_row {row} is_in) has same called =
           let there_too = in-front (map (λ (it : ListRow). it.0) list_rows) is_in in
-          row-does gives region known start is_region has-kernel row values there_too (is-entry row.name)
+          row-does gives region known start is_region answers row values there_too (is-entry row.name)
             (there.calls row there_too has) (routines.calls row there_too has) called operands is_in same
       does-call operands values (IsNamed.is_a_list which) has same called =
           let row = (list_of which).0 in
           let is_in = is-listed which in
-          list-does gives region known start is_region has-kernel which operands values same (is-entry row.name)
+          list-does gives region known start is_region answers which operands values same (is-entry row.name)
             (there.calls row is_in has) (routines.calls row is_in has) called
 
       -- With the operands that MIR has, or their first six.
@@ -168,9 +170,9 @@ mod _ {source : Behavior.Source} {mapped : Mapped} (backed : IsBacked (macos no_
       does IsRoutine.spawns = λ _. inr λ reached.
           starts-no-thread {source = source_in build} names has_no_foreign (_, _, reached)
       does IsRoutine.waits =
-          wait-does gives region known start is_region has-kernel _ _ _ _ (gives.entry Routine.wait refl) there.wait
+          wait-does gives region known start is_region answers _ _ _ _ (gives.entry Routine.wait refl) there.wait
       does (IsRoutine.wakes {count}) =
-          wake-does gives region known start is_region has-kernel _ count (gives.entry Routine.wake refl) there.wake
+          wake-does gives region known start is_region answers _ count (gives.entry Routine.wake refl) there.wake
       does (IsRoutine.calls_system {name} {operands}) = does-system-call name operands operands (inl refl)
       does (IsRoutine.calls_system_with_six {name} {operands}) =
           does-system-call name operands (take 6 operands) (inr refl)

@@ -17,9 +17,10 @@ from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Lemmas.Runs use Runs, goes_on, stops
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core, set_register
-from Rattle.assembler.specs.Running use Abi
+from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.assembler.types use
     R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Ud2, instruction-Register as Register
+from Rattle.macos_hosted.specs.Answers use AnswersPieces, macos-answers
 from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, Resumes, keeps, macos_kernel, service_of, size_of
 from Rattle.macos_hosted.specs.Lemmas.Fragments use is-words
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use StartsWith, requests-are-not-run
@@ -29,22 +30,21 @@ from Rattle.macos_join.specs.Lemmas.Placing use AsksNothing, IsAsked, block-ends
 from Rattle.macos_join.specs.Lemmas.Reports use find-report, finds-report
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Kernel use Calls
-from Rattle.runtime_routines.specs.Kernel use HasKernel, IsSkipped, Names, Wants, report_words, survives_call
+from Rattle.runtime_routines.specs.Kernel use HasKernel, IsAt, IsSkipped, Names, Wants, report_words, survives_call
 use Rattle.runtime_routines.specs.Kernel as Shared
 from RattleBehavior.Behavior use Status, exited
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use range
-from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
-from RattleThreads.Kernel use Service, ends_process, finds_transfer, maps, unmaps
+from RattleThreads.Kernel use Kernel, Service, ends_process, finds_transfer, maps, unmaps
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_or
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌||◌
 from std.List use List
 from std.Logic use inl, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The calls
@@ -58,7 +58,7 @@ pub data Own (pieces : Pieces) (number : ℕ) (at : Placement) (from to : ℕ) :
       → Own pieces number at from to
   has_nothing : AsksNothing number → Calls number at from to → Own pieces number at from to
 
-abbrev asks_for : (number : ℕ) → Bool
+abbrev pub asks_for : (number : ℕ) → Bool
 asks_for n = not (eqb n 25 || eqb n 28)
 
 pub record IsRequest (pieces : Pieces) (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) : Type 0 where
@@ -72,7 +72,7 @@ pub record IsRequest (pieces : Pieces) (words : List ℕ) (pc next : ℕ) (regis
 
 -- ## What the words ask for
 
-is-map : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 9 → it ≡ Block.map
+pub is-map : {n : ℕ} {it : Block} → IsAsked n it → n ≡ 9 → it ≡ Block.map
 is-map IsAsked.maps_pages _ = refl
 is-map IsAsked.unmaps_pages other = absurd (omega other)
 is-map IsAsked.ends other = absurd (omega other)
@@ -102,7 +102,7 @@ isnt-nothing IsAsked.unmaps_pages = (λ is. omega is, λ is. omega is)
 isnt-nothing IsAsked.ends = (λ is. omega is, λ is. omega is)
 isnt-nothing IsAsked.sends_report = (λ is. omega is, λ is. omega is)
 
-map-asks : (s : Registers) {size : ℕ}
+pub map-asks : (s : Registers) {size : ℕ}
     → 0 < size → rsi s ≡ size → rdx s ≡ 3 → r8 s ≡ 2 ^ 64 - 1 → r9 s ≡ 0
     → service_of_block Block.map s ≡ some (maps size)
 map-asks s positive in_rsi in_rdx in_r8 in_r9 =
@@ -133,7 +133,7 @@ pub data MeansHere : (words : List ℕ) → Service → Type 0 where
   to_report : (list : ℕ) → MeansHere (report_words list) (finds_transfer (find-report list))
 
 -- One of the words.
-at-word : {xs ys : List ℕ} (i : ℕ) → xs ≡ ys → get_or xs i 0 ≡ get_or ys i 0
+pub at-word : {xs ys : List ℕ} (i : ℕ) → xs ≡ ys → get_or xs i 0 ≡ get_or ys i 0
 at-word i same = ap (λ (words : List ℕ). get_or words i 0) same
 
 wanted-asks : {pieces : Pieces} {words : List ℕ} {pc next : ℕ} {service : Service} (s : Registers)
@@ -235,21 +235,55 @@ pub record Knows (image : Image) (linked : Linked) (pieces : Pieces) : Type 0 wh
       → pieces address ≡ some (Piece.trap Status.panicked)
   pub overflows : pieces (linked.address (Symbols.Runtime Runtime.Overflow)) ≡ some (Piece.trap Status.overflowed)
 
+-- What any kernel does that answers at the pieces, whether or not it starts threads too.
+mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} {pieces : Pieces} (it : Knows image linked pieces)
+    {kernel : Kernel (processor_of arm64_program abi)} (answers : AnswersPieces {abi = abi} pieces kernel) where
+  pub serves-request : {words : List ℕ} {pc next : ℕ} {service : Service} (s : Registers)
+      → IsRequest pieces words pc next (arm64_program.register s)
+      → s.pc ≡ pc
+      → MeansHere words service
+      → kernel.service_at s ≡ some service
+  serves-request s call at_pc wanted =
+      answers.serves s (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) ∙ asks-for s call wanted
+
+  pub resumes-request : {words : List ℕ} {pc next : ℕ} (before after : Registers) (result : ℤ)
+      → IsRequest pieces words pc next (arm64_program.register before)
+      → before.pc ≡ pc
+      → kernel.Resumes before result after
+      → (after.pc ≡ next)
+        × (from_bits i64 (arm64_program.register after Rax) ≡ result)
+        × ((r : Register) → survives_call r ≡ true → arm64_program.register after r ≡ arm64_program.register before r)
+  resumes-request before after result call at_pc resumed =
+      let resumed_it = answers.resumes before after result (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) resumed in
+      let (ends_at, has_result) = leaves call.is_asked resumed_it in
+      (ends_at ∙ ap (λ n. n + size_of (Piece.block call.block)) at_pc ∙ sym call.goes_on,
+       has_result,
+       λ r survives.
+         let (small, is_kept) = survivor call.block r survives in
+         resumed_it.keeps_others (number r) small is_kept)
+
+  pub ends-in-panic : (s : Registers) (pc : ℕ) → IsAt image Ud2 pc → s.pc ≡ pc
+      → kernel.service_at s ≡ some (ends_process Status.panicked)
+  ends-in-panic s pc is_at at_pc =
+      let (words, _, aligned, _) = is-words {i = Ud2} {at = is_at.at} is_at.has_code is_at.is in
+      let word : HasWord image pc panic_word = head-word words in
+      answers.serves s (Piece.trap Status.panicked) (ap pieces at_pc ∙ it.panics pc word aligned)
+
+  pub ends-in-overflow : (s : Registers) → s.pc ≡ linked.address (Symbols.Runtime Runtime.Overflow)
+      → kernel.service_at s ≡ some (ends_process Status.overflowed)
+  ends-in-overflow s at_pc = answers.serves s (Piece.trap Status.overflowed) (ap pieces at_pc ∙ it.overflows)
+
 mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Pieces) (it : Knows image linked pieces) where
   -- What the kernel of threads' machine finds for a piece on the map.
   pub finds-service : (s : Registers) (piece : Piece) → pieces s.pc ≡ some piece
       → (macos_kernel {abi = abi} pieces).service_at s ≡ service_of piece s
-  finds-service s piece is = ap (λ found. bind found (λ piece. service_of piece s)) is
+  finds-service = (macos-answers {abi = abi} pieces).serves
 
   pub has-resumed : (before after : Registers) (result : ℤ) (piece : Piece)
       → pieces before.pc ≡ some piece
       → (macos_kernel {abi = abi} pieces).Resumes before result after
       → Resumes piece before result after
-  has-resumed before after result piece is resumed =
-      subst (λ (found : Option Piece). elim found [
-          | some piece ↦ Resumes piece before result after
-          | none ↦ ⊥
-        ]) is resumed
+  has-resumed = (macos-answers {abi = abi} pieces).resumes
 
   pub gets-there : (at : Placement) (scratch : ℕ → Bool) (n from to : ℕ) (words : List ℕ) (s : Core)
       → HasCode image at.image
@@ -299,20 +333,10 @@ mod _ {abi : Abi arm64_program} {image : Image} {linked : Linked} (pieces : Piec
         gets-there at scratch n from to words s has_code call is_asking names;
     skips = λ at scratch n from to s has_code call never_asks. goes-by at scratch n from to s has_code call never_asks;
     serves = λ s pc next words service call at_pc wanted.
-        finds-service s (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) ∙ asks-for s call wanted;
+        serves-request {abi = abi} it (macos-answers pieces) s call at_pc wanted;
     resumes = λ before after pc next words result call at_pc resumed.
-        let resumed_it = has-resumed before after result (Piece.block call.block) (ap pieces at_pc ∙ call.is_there) resumed in
-        let (ends_at, answers) = leaves call.is_asked resumed_it in
-        (ends_at ∙ ap (λ n. n + size_of (Piece.block call.block)) at_pc ∙ sym call.goes_on,
-         answers,
-         λ r survives.
-           let (small, is_kept) = survivor call.block r survives in
-           resumed_it.keeps_others (number r) small is_kept);
+        resumes-request {abi = abi} it (macos-answers pieces) before after result call at_pc resumed;
     is_not_run = requests-are-not-run {abi = abi} {image = image} pieces it.starts;
-    panics = λ s pc is_at at_pc.
-        let (words, _, aligned, _) = is-words {i = Ud2} {at = is_at.at} is_at.has_code is_at.is in
-        let word : HasWord image pc panic_word = head-word words in
-        finds-service s (Piece.trap Status.panicked) (ap pieces at_pc ∙ it.panics pc word aligned);
-    overflows = λ s at_pc.
-        finds-service s (Piece.trap Status.overflowed) (ap pieces at_pc ∙ it.overflows);
+    panics = λ s pc is_at at_pc. ends-in-panic {abi = abi} it (macos-answers pieces) s pc is_at at_pc;
+    overflows = λ s at_pc. ends-in-overflow {abi = abi} it (macos-answers pieces) s at_pc;
   }

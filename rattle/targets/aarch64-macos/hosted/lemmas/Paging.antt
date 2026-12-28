@@ -24,6 +24,7 @@ from Rattle.macos_hosted.specs.Lemmas.Own use
     MapGranted, fresh-kept, unmapped, zeroed-kept
 from Rattle.macos_hosted.specs.Lemmas.Request use alone, frame-apart
 from Rattle.macos_hosted.specs.Lemmas.Results use i64-high, i64-low, minus_errno
+from Rattle.macos_hosted.specs.Lemmas.Table use from-return
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
 from Rattle.macos_hosted.specs.Services use Block, r8, r9, rdi, rdx, rsi
 from RattleBehavior.Budget use bytes_for
@@ -356,7 +357,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                     resumed.bytes c small stays apart
                     ∙ zeroed-same q.bytes p.bytes (first * page_bytes) (pages_for size * page_bytes) c (outside c apart);
               }, refl))
-            (finishes {image = image} {at = at} {Along = AlongMapped first} Block.map refl p q a has_code
+            (from-return (finishes {image = image} {at = at} {Along = AlongMapped first} Block.map refl p q a has_code
               (λ c x holds. or-inl (readable c) _ (reads_image c x holds)) stands
               (more-bytes first size stands.reads) (more-bytes first size stands.writes) arrived wider
               (frame_kept a (fresh-kept granted))
@@ -376,7 +377,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                 not_system = fresh.not_system;
                 is_low = fresh.is_low;
                 same = ap (λ (r : Process). running_with r registers bytes) fresh.same;
-              }))))))
+              })))))))
         (λ a refused came.
           let same_a : a ≡ refused_by p size a.registers a.bytes =
               refused.same
@@ -402,11 +403,12 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                       ∙ ap negsuc (omega only (refused.is_error, refused.is_small)));
                 bytes = λ c small stays apart. resumed.bytes c small stays apart ∙ outside c apart;
               }, refl))
-            (finishes {image = image} {at = at} {Along = AlongRefused (refused.error - 1)} Block.map refl p q a has_code reads_image stands
+            (from-return (finishes {image = image} {at = at} {Along = AlongRefused (refused.error - 1)} Block.map refl
+              p q a has_code reads_image stands
               stands.reads stands.writes arrived came (frame_kept a came.same) (λ c _ _. bytes_q c)
               (λ registers bytes.
                 subst (AlongRefused (refused.error - 1)) (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
-                  (along_refused (refused.error - 1) registers bytes))))))
+                  (along_refused (refused.error - 1) registers bytes)))))))
 
   -- ## `munmap`
 
@@ -485,7 +487,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
                     ∙ bytes_q c
                     ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only out);
               })
-            (finishes {image = image} {at = at} {Along = AlongAfter} Block.unmap refl p q a has_code reads_after stands reads writes arrived
+            (from-return (finishes {image = image} {at = at} {Along = AlongAfter} Block.unmap refl p q a has_code
+              reads_after stands reads writes arrived
               came
               (λ i inside.
                 let low = p.registers.sp % 2 ^ 64 - 128 - p.frame_room in
@@ -502,4 +505,4 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
               (λ c _ _. bytes_q c)
               (λ registers bytes.
                 subst AlongAfter (sym (ap (λ (r : Process). running_with r registers bytes) same_a))
-                  (along_after registers bytes))))
+                  (along_after registers bytes)))))

@@ -5,23 +5,20 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, then
-from Rattle.assembler.specs.Assembler use Placement, RefersToSymbol
+from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
-from Rattle.assembler.specs.Instructions use RelativeOp
-from Rattle.assembler.types use R11
 from Rattle.macos_hosted.specs.Kernel use answer_size, call_size, leave_size
-from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, LoadsTable, slot_words
+from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, slot_words
 from Rattle.macos_hosted.specs.Lemmas.Exit use ExitWords
 from Rattle.macos_hosted.specs.Lemmas.Fragments use
     ReadsErrorLayout, RowLayout, answer-layout, are-words, enter_move_words, enter_save_words, form_words,
-    table-of, words-words
+    words-words
 from Rattle.macos_hosted.specs.Lemmas.Gives use ErrorWords
-from Rattle.macos_hosted.specs.Lemmas.Request use table_at
 from Rattle.macos_hosted.specs.Lemmas.Routine use leave_words, row_changes
 from Rattle.macos_hosted.specs.Lemmas.Rows use AnswerWords, RowWords, change_size
-from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable
+from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, finds-table, table_at
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing
 from Rattle.macos_hosted.specs.Services use answer_of_form
-from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbol
 from Rattle.runtime.types use Int, Long
 from RattleFunction.Processor use Image, plain
 from native.List use length
@@ -38,24 +35,13 @@ joined {image} [] {address} {rest} _ others =
 joined {image} (word ∷ first) {address} {rest} (then it more) others =
     then it (joined first more (subst (λ at. HasWords image at rest) (omega only) others))
 
--- The linker's five words for the table's address, near or through a stub.
-pub finds-table : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {from to : ℕ}
-    → HasCode image at.image → ReadsImage image (plain readable writable)
-    → RefersToSymbol (RelativeOp.LoadAddress R11) (Symbol.Marker LocalsEnd) at from to
-    → to ≡ from + 20
-    → FindsTable image (plain readable writable) (table_at at) from
-finds-table {image} {readable} {writable} {at} code reads loads twenty before pc has =
-    let (loading, it) = table-of {image = image} {readable = readable} {writable = writable} {at = at} before code loads has reads pc in
-    (loading before,
-     subst (λ land. LoadsTable image (plain readable writable) (table_at at) land before (loading before)) twenty it)
-
 pub error-words : {image : Image} {readable writable : ℕ → Bool} {at : Placement} {from to : ℕ}
     → HasCode image at.image → ReadsImage image (plain readable writable)
     → ReadsErrorLayout image at from to
-    → ErrorWords image (plain readable writable) (table_at at) from
+    → ErrorWords image (plain readable nothing) (table_at at) from
 error-words {image} {readable} {writable} {at} {from} code reads it = record {
   tests = it.test;
-  finds = finds-table {image = image} {readable = readable} {writable = writable} {at = at} code reads it.table (omega only);
+  finds = finds-table {image = image} {readable = readable} {writable = nothing} {at = at} code reads it.table (omega only);
   calls = it.calls;
   reads = it.read;
 }
@@ -65,17 +51,18 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
   -- The form's words between the moves and the call are the same in both, and the answer's come after the call.
   row-words-of : (form : ℕ) (it : RowLayout image at slot form from to)
       → form_words form ≡ row_changes form
-      → AnswerWords image (plain readable writable) (table_at at) (answer_of_form form) (from + 72 + call_size + change_size form)
+      → AnswerWords image (plain readable nothing) (table_at at) (answer_of_form form)
+          (from + 72 + call_size + change_size form)
       → it.answer_end ≡ from + 72 + call_size + change_size form + answer_size (answer_of_form form)
-      → RowWords image (plain readable writable) (table_at at) slot form from
+      → RowWords image (plain readable nothing) (table_at at) slot form from
   row-words-of form it same answers ends_at =
       let size : 4 * length (form_words form) ≡ change_size form = ap (λ words. 4 * length words) same in
       record {
         decodes = decodes;
         enters = joined enter_save_words it.saving (subst (λ a. HasWords image a enter_move_words) (omega only) it.moving);
         changes = subst (HasWords image (from + 52)) same it.changing;
-        finds = subst (λ n. FindsTable image (plain readable writable) (table_at at) (from + 52 + n)) size
-          (finds-table {image = image} {readable = readable} {writable = writable} {at = at} code reads it.table (omega only));
+        finds = subst (λ n. FindsTable image (plain readable nothing) (table_at at) (from + 52 + n)) size
+          (finds-table {image = image} {readable = readable} {writable = nothing} {at = at} code reads it.table (omega only));
         calls = subst (λ n. HasWords image (from + 72 + n) (slot_words slot)) size it.calling;
         answers = answers;
         leaves = subst (λ a. HasWords image a leave_words) ends_at it.leaving;
@@ -83,7 +70,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
 
   -- **A row's words.** Form 5 is of calls that the model has no description of, and form 6 is `exit`'s.
   pub row-words : (form : ℕ) → form < 5 → RowLayout image at slot form from to
-      → RowWords image (plain readable writable) (table_at at) slot form from
+      → RowWords image (plain readable nothing) (table_at at) slot form from
   row-words zero _ it =
       let (error, e) = answer-layout {image = image} {at = at} Long code it.returns in
       row-words-of 0 it refl
@@ -126,12 +113,12 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {slot 
   row-ends (suc (suc (suc (suc (suc form))))) small _ = absurd (omega small)
 
   -- **`exit`'s words.**
-  pub exit-words : RowLayout image at slot 6 from to → ExitWords image (plain readable writable) (table_at at) slot from
+  pub exit-words : RowLayout image at slot 6 from to → ExitWords image (plain readable nothing) (table_at at) slot from
   exit-words it = record {
     decodes = decodes;
     enters = joined enter_save_words it.saving (subst (λ a. HasWords image a enter_move_words) (omega only) it.moving);
     cuts = it.changing;
-    finds = subst (λ a. FindsTable image (plain readable writable) (table_at at) a) (omega only)
-      (finds-table {image = image} {readable = readable} {writable = writable} {at = at} code reads it.table (omega only));
+    finds = subst (λ a. FindsTable image (plain readable nothing) (table_at at) a) (omega only)
+      (finds-table {image = image} {readable = readable} {writable = nothing} {at = at} code reads it.table (omega only));
     calls = subst (λ a. HasWords image a (slot_words slot)) (omega only) it.calling;
   }

@@ -18,6 +18,7 @@ from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays
 from Rattle.macos_hosted.specs.Lemmas.InOrder use bridge-in-order
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Trees use Tree, nothing, reads-only, tree-in-order, weaken-tree
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
 from RattleFunction.Processor use Cpu, Image, plain
 from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
@@ -50,11 +51,11 @@ pub restores : {image : Image} {readable writable : ℕ → Bool} {Along : Proce
     → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
         → b.bytes c ≡ (after_save (view p)).bytes c)
     → ((registers : Registers) (bytes : Bytes) → Along (running_with b registers bytes))
-    → ProcRuns Along (Restored image readable writable p b (start + restore_size)) b
+    → Tree image (plain readable nothing) Along (Restored image readable writable p b (start + restore_size)) b
 restores {image} {readable} {writable} p b start room agrees words is_at aligned low lower kept along =
     let deep = room.is_deep in
     let high = room.is_low in
-    weaken-runs
+    weaken-tree
       (λ f (agrees_there, is, same). record {
         agrees = agrees_there;
         same = same;
@@ -66,8 +67,8 @@ restores {image} {readable} {writable} p b start room agrees words is_at aligned
             ∙ restore-keeps (view p) (view b) deep high lower kept n small not0 not11;
         bytes = ap (λ (c : Cpu Registers). c.bytes) is ∙ restored-bytes (view b);
       })
-      (bridge-in-order (view b)
-        (restore-runs {image = image} {readable = readable} {writable = writable} {Then = λ c. c ≡ after_restore (view b)} start
+      (tree-in-order reads-only (view b)
+        (restore-runs {image = image} {readable = readable} {writable = nothing} {Then = λ c. c ≡ after_restore (view b)} start
           (view b) words is_at aligned low (omega (lower, deep, room.is_aligned)) (omega (lower, deep, high))
           (λ a above below. room.each a (omega (lower, above)) (omega (lower, deep, below))) refl)
         b refl agrees along)
@@ -130,7 +131,7 @@ not-in-frame sp room c (inl below) = rw ((ltb-eq-true_iff _ _).1 below) (and-not
     and-not false = refl
 not-in-frame sp room c (inr above) = rw ((ltb-eq-false_iff _ _).1 above) refl
 
-starts-aligned : (answer : Answer) (from count : ℕ) → from % 4 ≡ 0
+pub starts-aligned : (answer : Answer) (from count : ℕ) → from % 4 ≡ 0
     → (from + 108 + call_size + 4 * count + answer_size (some answer)) % 4 ≡ 0
 starts-aligned Any from count aligned = omega aligned
 starts-aligned Int from count aligned = omega aligned
@@ -155,7 +156,7 @@ pub replies : {image : Image} {readable writable : ℕ → Bool} {Along : Proces
     → Came image gone (plain readable writable) q expected a
     → GoesFrom image readable writable a (from + 108 + call_size + 4 * length changes + answer_size (some answer)) b
     → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
-    → ProcRuns Along (Served image readable writable p a b expected to) b
+    → Tree image (plain readable nothing) Along (Served image readable writable p a b expected to) b
 replies {image} {readable} {writable} {Along} {expected = expected} {from = from} {to = to} {changes = changes} {answer = answer}
     p q a b laid aligned low reads writes there saved came goes along =
     let start = from + 108 + call_size + 4 * length changes + answer_size (some answer) in
@@ -171,7 +172,7 @@ replies {image} {readable} {writable} {Along} {expected = expected} {from = from
             (not-in-frame (a.registers.sp % 2 ^ 64) a.frame_room c (omega (sp_a, frame_a, apart)))
           ∙ came.memory c small (subst (λ e. Stays (plain readable writable) e c) (sym there.errno_at) stays)
               (not-in-frame (q.registers.sp % 2 ^ 64) q.frame_room c (omega (there.sp, there.frame_room, apart))) in
-    weaken-runs
+    weaken-tree
       (λ f it. record {
         agrees = it.agrees;
         same = it.same ∙ ap (λ (r : Process). running_with r f.registers f.bytes) goes.same;

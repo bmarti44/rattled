@@ -11,9 +11,9 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use Rdi
-from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel
+from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
 from Rattle.macos_join.specs.Lemmas.Routines use call_address
-from Rattle.macos_routines.specs.Lemmas.Pieces use asks-at-once, finds-service
+from Rattle.macos_routines.specs.Lemmas.Pieces use Answered, asks-at-once
 from Rattle.runtime_routines.specs.Lemmas.Words use read_u8
 from Rattle.runtime_routines.specs.Supplied use Supplied
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
@@ -46,7 +46,7 @@ mod _ {interface : Interface} {linked : Linked}
     {build : Build (processor_of arm64_program (abi_for arm64_program interface))}
     (supplied : Supplied arm64_program interface linked build) (region : Region)
     (known : Knowledge build) (start : Cpu Registers) (is_region : IsRegion build region)
-    {pieces : Pieces} (has_kernel : build.host.kernel ≡ macos_kernel pieces) where
+    {pieces : Pieces} (answers : Answered {interface = interface} build pieces) where
   from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
       Described, IsCalledAs, first
 
@@ -73,8 +73,8 @@ mod _ {interface : Interface} {linked : Linked}
       let is_code : first.register Rdi % 256 ≡ code % 256 = omega only (
           read_u8 (Described known) known.memory _ supplied.is_for_target code (first.register Rdi) own.1.has_arguments.0) in
       (refl, code, refl,
-        asks-at-once supplied region known start is_region has_kernel (λ _. Unit)
-          (finds-service {interface = interface} build {pieces = pieces} has_kernel start.registers Piece.exits
+        asks-at-once supplied region known start is_region answers (λ _. Unit)
+          (answers.serves start.registers Piece.exits
               (ap pieces (sym here) ∙ is_there)
             ∙ ap (λ status. some (ends_process (exited status))) is_code)
           tt)

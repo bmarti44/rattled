@@ -9,7 +9,7 @@ from Prim.Native.String use String
 from Rattle.assembler.specs.Assembler use Fragment, Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece
-from Rattle.macos_hosted.specs.Lemmas.Request use table_at
+from Rattle.macos_hosted.specs.Lemmas.Table use table_at
 from Rattle.macos_hosted.specs.Services use Block
 from Rattle.macos_join.specs.Lemmas.Gathering use Found
 from Rattle.macos_join.specs.Lemmas.Laid use IsAt

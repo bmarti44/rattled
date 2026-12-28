@@ -13,7 +13,8 @@ from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.macos_hosted.specs.Kernel use Answers, HasResult, Resumes, block, own_words, size_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone
-from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, IsSlotLoad, after_save, save-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, IsSlotLoad, after_save, before_table, return_size, save-outside
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-along, onward
 from Rattle.macos_hosted.specs.Lemmas.Ending use ends-call
 from Rattle.macos_hosted.specs.Lemmas.Errors use Says
@@ -23,14 +24,19 @@ from Rattle.macos_hosted.specs.Lemmas.Host use
 from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
 from Rattle.macos_hosted.specs.Lemmas.Own use HoldsValue
 from Rattle.macos_hosted.specs.Lemmas.Request use
-    Arrived, Ready, alone, arrived-room, frame-apart, request-arrives
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, view, weaken-runs
+    Arrived, Ready, alone, arrived-room, asked-called, asked-loads, before_changes, changed_by, changes-give, changes-keep,
+    changes-may, changes-mean, few-changes, frame-apart
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, ProcRuns, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Table use
+    AtFunction, BeforeCall, Behind, Steady, from-return, then-calls, weaken-behind
+from Rattle.macos_hosted.specs.Lemmas.Trees use Tree, forget
 from Rattle.macos_hosted.specs.Services use Block, answer_of, rdi, rdx, rsi, slot_of
 from Rattle.runtime.types use Any, kernel-Answer as Answer
 from RattleFunction.Processor use Image, plain
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use range
 from native.Bool use eqb
+from native.List use length
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -140,10 +146,10 @@ pub finishes : {image : Image} {at : Placement} {before_reads before_writes read
     → ((c : ℕ) → p.registers.sp % 2 ^ 64 - 128 ≤ c → c < p.registers.sp % 2 ^ 64
         → expected c ≡ (after_save (view p)).bytes c)
     → ((registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes))
-    → ProcRuns Along (Resumed image readable writable it p a expected) a
+    → Behind image readable writable Along (Resumed image readable writable it p a expected) a
 finishes it comes p q a has_code reads_image stands reads writes arrived came frame saved along =
     let laid = stands.laid in
-    weaken-runs
+    weaken-behind
       (λ f ended. record {
         agrees = ended.agrees;
         same = ended.same;
@@ -166,19 +172,44 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
     (has_code : HasCode image at.image) (reads_image : ReadsImage image (plain readable writable)) where
   -- ## Up to the function
 
+  -- First to where X16 has the function's address.
+  pub loads-function : (it : Block) {own : Own} (p : Process) (stands : StandsAt image at readable writable it own p)
+      → Steady Along p
+      → Tree image (plain readable writable) Along (λ b. Agrees image (plain readable writable) b
+          × BeforeCall image stands.reaches.function (p.registers.pc + 108 + 4 * length (own_words it) + return_size)
+              (before_table (changed_by it) (view p)) p b) p
+  loads-function it p stands along =
+      asked-loads {image = image} {readable = readable} {writable = writable} {Along = Along} {at = at} {changes = own_words it}
+        {changing = changed_by it} (slot_of it) (answer_of it) stands.reaches.function p stands.agrees has_code
+          reads_image stands.laid
+        stands.decodes refl stands.is_aligned (omega only (stands.laid.ends, stands.is_low)) stands.writes (changes-mean it)
+        (few-changes it) (changes-may {readable = readable} {writable = writable} it (view p) stands.is_ready)
+          stands.reaches.holds
+        along
+
+  pub is-called : (it : Block) {own : Own} {p q : Process} (stands : StandsAt image at readable writable it own p)
+      → Agrees image (plain readable writable) q
+      → AtFunction stands.reaches.function (p.registers.pc + 108 + 4 * length (own_words it) + return_size)
+          (before_table (changed_by it) (view p)) p q
+      → Arrived image readable writable it p.registers.pc (Callee.own own) p q
+  is-called it {p = p} stands =
+      asked-called {changes = own_words it} {changing = changed_by it} (omega only (stands.laid.ends, stands.is_low))
+        (few-changes it)
+        stands.writes (changes-keep it (before_changes (view p)))
+        (changes-give {readable = readable} it (view p) stands.writes.is_deep stands.writes.is_low stands.is_ready)
+        stands.reaches.is_bound
+
+  -- With one thread.
   pub reaches-function : {P : Process → Type 0} (it : Block) {own : Own} (p : Process)
       → StandsAt image at readable writable it own p
-      → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
+      → Steady Along p
       → ((q : Process) → Arrived image readable writable it p.registers.pc (Callee.own own) p q → HasRoom q → Along q
           → ProcRuns Along P q)
       → ProcRuns Along P p
-  reaches-function it {own} p stands along rest =
-      request-arrives {image = image} {readable = readable} {writable = writable} {at = at} it stands.reaches.function
-        (Callee.own own) p stands.agrees has_code reads_image stands.laid stands.decodes refl stands.is_aligned
-        (omega only (stands.laid.ends, stands.is_low)) stands.writes stands.is_ready stands.reaches.holds stands.reaches.is_bound
-        along
-        λ q arrived. rest q arrived (arrived-room arrived stands.frame)
-          (subst Along (sym arrived.same) (along q.registers q.bytes))
+  reaches-function it p stands along rest =
+      then-runs (forget (then-calls {Along = Along} {p = p} along (loads-function it p stands along))) λ q (agrees_q, called).
+        let arrived = is-called it stands agrees_q called in
+        rest q arrived (arrived-room arrived stands.frame) (subst Along (sym arrived.same) (along q.registers q.bytes))
 
   -- ## The blocks whose function changes only the thread
 
@@ -215,11 +246,11 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Along : Process → Ty
               ∙ ap (λ (g : ℕ → ℕ). g c) arrived.bytes
               ∙ save-outside (view p) c stands.writes.is_deep stands.writes.is_low (omega only apart);
         })
-        (finishes it comes p q a has_code reads_image stands stands.reads stands.writes arrived came
+        (from-return (finishes it comes p q a has_code reads_image stands stands.reads stands.writes arrived came
           (subst (λ now. Writable now (range (p.registers.sp % 2 ^ 64 - 128 - p.frame_room) p.frame_room)) (sym pages)
             stands.frame)
           (λ c _ _. ap (λ (g : ℕ → ℕ). g c) arrived.bytes)
-            (carry-along {Along = Along} {p = p} {q = a} same along))
+            (carry-along {Along = Along} {p = p} {q = a} same along)))
 
   pub runs-wake-one : (p : Process) → StandsAt image at readable writable Block.wake_one Own.wake_one p
       → ((registers : Registers) (bytes : Bytes) → Along (running_with p registers bytes))
