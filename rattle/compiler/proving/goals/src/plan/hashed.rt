@@ -7,7 +7,7 @@ use super::{Declared, Entry, Plan, Planned, ReadOnly};
 use crate::Use;
 use base::ItemId;
 use encoding::{Encode, to_payload};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
@@ -16,12 +16,31 @@ fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
     hasher.write(&bytes);
 }
 
-fn add_each<T: Encode>(hasher: &mut DefaultHasher, all: &BTreeMap<ItemId, T>) {
-    hasher.write_usize(all.len());
+fn add_each<T: Encode>(
+    hasher: &mut DefaultHasher,
+    all: &BTreeMap<ItemId, T>,
+    owned: &BTreeSet<ItemId>,
+) {
+    let mut count = 0usize;
     for (id, value) in all {
-        id.hash(hasher);
-        add(hasher, value);
+        if !owned.contains(id) {
+            count = count.saturating_add(1);
+            id.hash(hasher);
+            add(hasher, value);
+        }
     }
+    hasher.write_usize(count);
+}
+
+fn add_ids(hasher: &mut DefaultHasher, all: &BTreeSet<ItemId>, owned: &BTreeSet<ItemId>) {
+    let mut count = 0usize;
+    for id in all {
+        if !owned.contains(id) {
+            count = count.saturating_add(1);
+            id.hash(hasher);
+        }
+    }
+    hasher.write_usize(count);
 }
 
 impl Planned {
@@ -92,8 +111,9 @@ impl Entry {
 }
 
 impl Plan<'_> {
-    /// Adds all that any function's proof may read of the plan, but for the functions' rows.
-    pub fn add_common_to(&self, hasher: &mut DefaultHasher) {
+    /// Adds all that any function's proof may read of the plan, but for the functions' rows and for the statics
+    /// that belong to one function. [`Self::add_owned_to`] has those.
+    pub fn add_common_to(&self, owned: &BTreeSet<ItemId>, hasher: &mut DefaultHasher) {
         let Plan {
             krate,
             type_depth,
@@ -139,28 +159,32 @@ impl Plan<'_> {
         type_depth.hash(hasher);
         items.limits().hash(hasher);
         for it in items.all() {
-            add(hasher, it);
+            if !owned.contains(&it.id()) {
+                add(hasher, it);
+            }
         }
-        summaries.add_to(hasher);
-        unstated.hash(hasher);
-        hasher.write_usize(declared.len());
-        for entry in declared.values() {
-            entry.add_to(hasher);
+        summaries.add_to(owned, hasher);
+        add_ids(hasher, unstated, owned);
+        for (id, entry) in declared {
+            if !owned.contains(id) {
+                entry.add_to(hasher);
+            }
         }
-        hasher.write_usize(read_only.len());
-        for ReadOnly { declared, mir } in read_only.values() {
-            declared.add_to(hasher);
-            add(hasher, mir);
+        for (id, ReadOnly { declared, mir }) in read_only {
+            if !owned.contains(id) {
+                declared.add_to(hasher);
+                add(hasher, mir);
+            }
         }
-        add_each(hasher, values);
-        with_negative_words.hash(hasher);
-        add_each(hasher, with_cells);
-        lent.hash(hasher);
-        add_each(hasher, layouts);
-        valued.hash(hasher);
-        first_variants.hash(hasher);
-        in_tables.hash(hasher);
-        too_large.hash(hasher);
+        add_each(hasher, values, owned);
+        add_ids(hasher, with_negative_words, owned);
+        add_each(hasher, with_cells, owned);
+        add_ids(hasher, lent, owned);
+        add_each(hasher, layouts, owned);
+        add_ids(hasher, valued, owned);
+        add_ids(hasher, first_variants, owned);
+        add_ids(hasher, in_tables, owned);
+        add_ids(hasher, too_large, owned);
         private_constants.hash(hasher);
         has_access.hash(hasher);
         knows_word_size.hash(hasher);
@@ -177,6 +201,40 @@ impl Plan<'_> {
             ty.id().hash(hasher);
         }
         inherited.hash(hasher);
+    }
+
+    /// Adds what the plan says of a static that `add_common_to` has left out.
+    pub fn add_owned_to(&self, id: ItemId, hasher: &mut DefaultHasher) {
+        id.hash(hasher);
+        if let Some(it) = self.items.find(id) {
+            add(hasher, it);
+        }
+        self.summaries.add_owned_to(id, hasher);
+        if let Some(it) = self.declared.get(&id) {
+            it.add_to(hasher);
+        }
+        if let Some(ReadOnly { declared, mir }) = self.read_only.get(&id) {
+            declared.add_to(hasher);
+            add(hasher, mir);
+        }
+        for all in [&self.values, &self.with_cells, &self.layouts] {
+            let found = all.get(&id);
+            found.is_some().hash(hasher);
+            if let Some(it) = found {
+                add(hasher, it);
+            }
+        }
+        for all in [
+            self.unstated,
+            &self.with_negative_words,
+            &self.lent,
+            &self.valued,
+            &self.first_variants,
+            &self.in_tables,
+            &self.too_large,
+        ] {
+            all.contains(&id).hash(hasher);
+        }
     }
 
     /// Adds this function's row, and of each callee the rank and the cycle, which follow from other bodies.
