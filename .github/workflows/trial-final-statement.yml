@@ -1,0 +1,31 @@
+# TRIAL. The count of functions that a second check in one process proves again.
+
+name: Trial of the records of functions
+
+on:
+  push:
+    branches: [trial/final-statement]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 24
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Walk
+        run: python3 -I -u trial/reach.py //library/core //library/alloc
