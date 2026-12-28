@@ -114,7 +114,7 @@ for depth in 12 160; do
   refuses "bodies $mixed" $other object bodies
   refuses "built.rtb $mixed" $other build --unproved -O3 app=built.rti
   # ARM64's only build with a verdict doesn't read them, so it gives the verdict of `proved-deeper.exe`.
-  [ "$(uname -m)" = aarch64 ] || refuses "bodies $mixed" $other verdict "${logic[@]}" --bodies bodies typing
+  [[ $(uname -m) = a*64 ]] || refuses "bodies $mixed" $other verdict "${logic[@]}" --bodies bodies typing
 
   exit_with 7 ./*.exe
 done
