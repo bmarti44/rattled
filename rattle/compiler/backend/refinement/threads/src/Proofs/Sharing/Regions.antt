@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's.
--- The target says where addresses end.
+-- The target says where addresses end. What a thread leaves in a region for its child is known, not only zeros.
 
 -- Pages change hands, while MIR's memory stays as it is.
 
@@ -19,7 +19,7 @@ from RattleThreads.Buffers use Store
 from RattleThreads.Build use ArePages, Build, Region, in_region, setting_of
 from RattleThreads.Kernel use whole_pages
 from RattleThreads.Proofs.Landing.Laws use lands_zeroed
-from RattleThreads.Proofs.Protocol use Reserve
+from RattleThreads.Proofs.Protocol use HoldsKnown, Reserve, fresh
 from RattleThreads.Proofs.Sharing.Aside use Aside, aside_along
 from RattleThreads.Proofs.Sharing.Blocks use Becomes, becomes_itself, becomes_then, block_at
 from RattleThreads.Proofs.Sharing.Invariant use Core, Global, Others, Present, Settled, ledger_of
@@ -32,7 +32,7 @@ from native.Bool use eqb
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use []
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use Option, none, some, some-injective
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub handed_to : Owner → (area : ℕ → Bool) → (ℕ → Owner) → (address : ℕ) → Owner
@@ -242,12 +242,6 @@ mod _ {processor : Processor} (build : Build processor) where
         → area address ≡ true
         → (is_backed build mapped address heir ≡ true)
           × (mapped address ≡ true → 4096 ≤ address × address < user_end)
-    pub is_zero : (id : ThreadId) (spare : Reserve) (address : ℕ)
-        → heir ≡ spare_of id
-        → spares id ≡ some spare
-        → area address ≡ true
-        → spare.is_dirty address ≡ false
-        → g.flat address ≡ 0
     pub each_region : (id : ThreadId) (region : Region)
         → regions id ≡ some region
         → ((g.chart.regions id ≡ some region) × ¬ (giver ≡ region_of id))
@@ -260,7 +254,8 @@ mod _ {processor : Processor} (build : Build processor) where
         → ((g.chart.spares id ≡ some spare) × ¬ (giver ≡ spare_of id))
           ⊎ (ArePages build spare.pages
               × (heir ≡ spare_of id)
-              × (area ≡ in_range (whole_pages spare.pages)))
+              × (area ≡ in_range (whole_pages spare.pages))
+              × HoldsKnown spare g.flat)
     -- A thread loses its region only once it has nothing left there.
     pub keeps_region : (id : ThreadId) (region : Region)
         → g.chart.regions id ≡ some region
@@ -316,7 +311,7 @@ mod _ {processor : Processor} (build : Build processor) where
         | inl (had, differs) ↦
             let old = core.space.regions.has_spare id region had in
             (old.0, λ address inside. keeps_owner _ differs address (old.1 address inside))
-        | inr (is_region, is_heir, is_area) ↦
+        | inr (is_region, is_heir, is_area, _) ↦
             (is_region, λ address inside. gets_owner region.pages address is_area inside ∙ is_heir)
       ];
       backed = λ address.
@@ -343,10 +338,9 @@ mod _ {processor : Processor} (build : Build processor) where
 
     new_aside : Aside build new_chart count g.kept g.flat
     new_aside = record {
-      zeros = λ id spare address found inside clean. elim (it.each_spare id spare found) [
-        | inl (had, _) ↦ core.aside.zeros id spare address had inside clean
-        | inr (_, is_heir, is_area) ↦
-            it.is_zero id spare address is_heir found ((λ i. is_area i address) ∙ inside) clean
+      known = λ id spare found. elim (it.each_spare id spare found) [
+        | inl (had, _) ↦ core.aside.known id spare had
+        | inr (_, _, _, holds) ↦ holds
       ];
       empty = core.aside.empty;
       full = λ index id is_full.
@@ -525,7 +519,7 @@ mod _ {processor : Processor} (build : Build processor) where
         → ((id : ThreadId) (spare : Reserve)
             → spares id ≡ some spare
             → (g.chart.spares id ≡ some spare)
-              ⊎ (ArePages build spare.pages × (heir ≡ spare_of id) × (part ≡ spare.pages)))
+              ⊎ (ArePages build spare.pages × (heir ≡ spare_of id) × (fresh part ≡ spare)))
         → LeavesKept g g.chart.regions spares
         → Core build (granted g part heir spares)
     core_granted heir spares free is_dynamic each_spare keeps_kept =
@@ -543,12 +537,14 @@ mod _ {processor : Processor} (build : Build processor) where
                 (is_dynamic (λ it. area it || g.mapped it) address
                     ∙ ap (λ test. test || g.mapped address) inside,
                   λ _. grind_qf only (inside, free.1, free.2));
-            is_zero = λ _ _ address _ _ inside _. ap (λ test. cond test 0 (g.flat address)) inside;
             each_region = λ _ _ found. inl (found, λ never. grind_qf only never);
             each_spare = λ id region found. elim (each_spare id region found) [
               | inl had ↦ inl (had, λ never. grind_qf only never)
-              | inr (is_region, is_heir, is_part) ↦
-                  inr (is_region, is_heir, λ i. in_range (whole_pages (is_part i)))
+              | inr (is_region, is_heir, is_it) ↦
+                  inr (is_region, is_heir, λ i. in_range (whole_pages (is_it i).pages),
+                    subst (λ (it : Reserve). HoldsKnown it (zeroed area g.flat)) is_it
+                      λ address n inside holds.
+                        ap (λ test. cond test 0 (g.flat address)) inside ∙ some-injective 0 n holds)
             ];
             keeps_region = λ _ _ had. inl had;
             spare_is_drained = λ _ _ _ never. absurd (grind_qf only never);
@@ -596,7 +592,6 @@ mod _ {processor : Processor} (build : Build processor) where
             mapped_inside = λ address _. (refl,
                 λ is_mapped.
                   core.space.regions.in_user_space address ((shrinks removes address).1 is_mapped));
-            is_zero = λ _ _ _ never _ _ _. absurd (grind_qf only never);
             each_region = λ id region found. inl (each_region id region found);
             each_spare = λ id region found. inl (each_spare id region found);
             keeps_region = keeps_region;
