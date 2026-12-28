@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a path that is passed by value lives until the function returns,
 // as in Rust, and the contracts say more of a string that isn't refused, and of one that is; it
-// takes the system's calls and numbers from `os::system`.
+// takes the system's calls and numbers from `os::system`, and other crates may name its longest path.
 
 use crate::fs::AsPath;
 use crate::io::{self, Errno, Error, message};
 use crate::os::system::numbers;
 use crate::vec::Vec;
 
-/// This counts the zero at the end.
-const MAX_BYTES: usize = numbers::PATH_MAX as usize;
+/// The longest path that the system takes, with its zero. Rust has it only in `libc`.
+pub const PATH_MAX: usize = numbers::PATH_MAX as usize;
 
 const NAME_TOO_LONG: i32 = numbers::ENAMETOOLONG;
 
@@ -51,7 +51,7 @@ impl Terminated {
             rest = rest.split_at(1).1;
         }
 
-        if text.len() >= MAX_BYTES {
+        if text.len() >= PATH_MAX {
             return Terminated::refused(Error::from_raw_os_error(NAME_TOO_LONG));
         }
         string.push(0);

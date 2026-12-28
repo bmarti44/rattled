@@ -50,6 +50,12 @@ more: `fcntl_setfd`, `poll` and `getsockopt_error`. So what it says is false the
 == `greeting-greet` has goals that its tactic doesn't prove
 //tests/programs/allowing/system:system_test
 
+Their proofs hold for macOS too, but their builds are at O3, and the program that a verdict is about is one of the baseline
+generator.
+== on this target a verdict goes only with the baseline generator
+//examples/zlib/compress:compress
+//examples/zlib/decompress:decompress
+
 An `asm fn` has machine code only for x86-64.
 == is x86-64's, and this verdict is for `aarch64-macos`
 //tests/programs/levels/assembly:assembly_test

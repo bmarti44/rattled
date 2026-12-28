@@ -6,15 +6,9 @@
 //! no others, even if it is killed.
 
 use std::env::{self, Args};
-use std::fs::File;
 use std::fs::logged::Logged;
+use std::fs::{File, PATH_MAX};
 use std::io;
-
-/// The longest path that the system takes, with its zero. With another number `is_path` has no proof.
-#[cfg(target_os = "macos")]
-const PATH_MAX: usize = 1024;
-#[cfg(not(target_os = "macos"))]
-const PATH_MAX: usize = 4096;
 
 fn is_path(text: &[u8]) -> bool
     ensures { result ≡ true → specs.IsPath text.now }
