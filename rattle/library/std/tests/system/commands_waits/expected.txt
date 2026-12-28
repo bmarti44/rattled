@@ -39,3 +39,7 @@ it returned at once: true
   true, still open: true
 ended: ExitStatus(unix_wait_status(0))
 many at once: 50
+one pipe twice: None
+it returned in time: true
+  "x", ""
+killed: ExitStatus(unix_wait_status(9))
