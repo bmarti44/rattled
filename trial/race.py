@@ -418,6 +418,15 @@ def too_long(*_):
 signal.signal(signal.SIGALRM, too_long)
 
 
+def memory_limit():
+    """How much memory each side may use here, in words. The workflow sets it, for both the same."""
+    try:
+        own = Path("/proc/self/cgroup").read_text().strip().rpartition(":")[2]
+        return f"{int((Path('/sys/fs/cgroup') / own.lstrip('/') / 'memory.max').read_text()) / 2**30:.0f} GiB"
+    except (OSError, ValueError):
+        return "all of the machine's memory"
+
+
 def run(words, folder=None, check=True, more=None):
     """Runs a program to its end. Popen.wait with a limit would look only now and then, so an alarm stops it."""
     said, errors = SAID / "said", SAID / "errors"
@@ -436,6 +445,8 @@ def run(words, folder=None, check=True, more=None):
         seconds = time.perf_counter() - began
     process.returncode = os.waitstatus_to_exitcode(status)
     ended = Ended(process.returncode, said.read_text(errors="replace"), errors.read_text(errors="replace"), seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss / 1024)
+    if check and ended.status == -signal.SIGKILL:
+        raise Problem(f"{Path(words[0]).name} {' '.join(map(str, words[1:4]))}: ended from outside, as at the limit on memory. Each side may use {memory_limit()}")
     if check and ended.status:
         raise Problem(f"{Path(words[0]).name} {' '.join(map(str, words[1:4]))}: status {ended.status}\n{shown(ended.said + ended.errors)}")
     return ended
@@ -648,10 +659,6 @@ def blood_block(blood, turns, alone=False):
             began = change(place)
             ended = blood.check()
             note(row, "Blood, checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for place in within(chosen) if row == BODY and not alone else []:
-            began = change(place)
-            ended = blood.check(copy.offsets[place][0].relative_to(copy.folder))
-            note(row, "Blood, that file checked", time.perf_counter() - began, ended.processor, ended.mib)
         for how, column in list(WAYS.items())[: 1 if alone else None]:
             try:
                 blood.runs(how)  # so that the first sample has only its own edit to build
@@ -917,12 +924,12 @@ def contract(turns):
 
 def claim(turns):
     """One line of a compiler function in Blood's whole repository. The first place is the one that its own benchmark edits
-    (`self-edit-build` in bench/blood-test/run.sh), and the second a small function that others call."""
+    (`self-edit-build` in bench/blood-test/run.sh), and the second a small function that others call. Each has series of its
+    own, one after the other: a file's check also takes in what changed elsewhere since the last one."""
     folder, executable = WORK / "own", WORK / "blood-new"
     shutil.copytree(CLAIM, folder, symlinks=True)
     texts = [it for it in folder.rglob("*.blood") if it.is_file() and not it.is_symlink()]
     lines = sum(it.read_bytes().count(b"\n") for it in texts)
-    row, above = "one line of a compiler function in Blood's own repository", "a comment line added at the top of that file"
     print(f"{lines:,} lines in {len(texts):,} files of Blood's own", flush=True)
     print("Only Blood has a real program in this race so far. Rattled's own compiler would be the counterpart, and it isn't in it yet.", flush=True)
     offsets, fresh = [], [10000]
@@ -932,17 +939,17 @@ def claim(turns):
         (folder / name).write_text(f"{text[:at]}    let _ = 10000u64\n{text[at:]}")
         offsets.append((name, len(f"{text[:at]}    let _ = ".encode())))
 
-    def edit(turn, adds=False):
-        name, offset = offsets[turn % len(offsets)]
+    def edit(place, adds=False):
+        name, offset = offsets[place]
         fresh[0] += 1
         if adds:
             line = f"// One more line, {fresh[0]}.\n"
-            offsets[turn % len(offsets)] = (name, offset + len(line))
-            return name, exchange(folder / name, line + (folder / name).read_text())
+            offsets[place] = (name, offset + len(line))
+            return exchange(folder / name, line + (folder / name).read_text())
         file = os.open(folder / name, os.O_WRONLY)
         os.pwrite(file, str(fresh[0]).encode(), offset)
         os.close(file)
-        return name, time.perf_counter()
+        return time.perf_counter()
 
     def compiler():
         ended = run([BLOOD, "build", "--dev", "blood.drive.main", "-o", executable], folder)
@@ -955,11 +962,13 @@ def claim(turns):
         ended = command(offsets[0][0])
         note("the same, for the first time", column, time.perf_counter() - first, ended.processor, ended.mib)
         print(f"{column}, for the first time: {time.perf_counter() - first:.1f} s", flush=True)
-        for its, adds in ((row, False), (above, True)):
-            for turn in within(range(count)):
-                name, began = edit(turn, adds)
-                ended = command(name)
-                note(its, column, time.perf_counter() - began, ended.processor, ended.mib)
+        for place, (name, _) in enumerate(offsets):
+            command(name)  # takes in the other place's edits
+            for what, adds in (("one line of a function in", False), ("a comment line added at the top of", True)):
+                for _ in within(range(count)):
+                    began = edit(place, adds)
+                    ended = command(name)
+                    note(f"{what} {Path(name).name}, in Blood's own repository", column, time.perf_counter() - began, ended.processor, ended.mib)
 
     def parts():
         first = run([BLOOD, "load", "--stage-only", "."], folder)
@@ -969,7 +978,7 @@ def claim(turns):
         yield
         series("Blood, checked", turns, lambda _: run([BLOOD, "check"], folder))
         yield
-        series("Blood, its new compiler runs", 6, lambda _: compiler())
+        series("Blood, its new compiler runs", 3, lambda _: compiler())
 
     def all_parts():
         for _ in parts():
@@ -1052,6 +1061,9 @@ def page():
           [("Blood", "Blood, checked"), ("Rattled, `--watch`", f"{ours}, checked"), ("Rattled, new process", f"{alone}, checked")])
     print("¹ `BLOOD_DEV_BACKEND=x64` switches it on. Blood's documents don't mention it.\n"
           "The first edit of a file is a case of its own only for the running process, so the other columns repeat their number.\n")
+    held, needed = (max((it[1] for (_, column), values in used.items() if column == name for it in values), default=0) for name in (f"{ours}, runs", "Blood, runs"))
+    if held and needed:
+        print(f"- memory: Rattled's running process held {held:,.0f} MiB from edit to edit. Blood's builds needed up to {needed:,.0f} MiB, and gave it back after each.")
     for row in (BODY, ADDED, CONSTANT):
         sentence(f"{row}, until the program has run", (row, f"{ours}, runs"), (row, "Blood, runs"))
         sentence(f"{row}, with Blood's own backend", (row, f"{ours}, runs"), (row, WAYS_OWN))
@@ -1101,11 +1113,11 @@ def main():
         copies = pool.apply(written, (LINES,))
     program = copies[0].program
     for copy in copies:
-        print(f"{copy.folder.name}: {copy.lines:,} lines without blanks and comments, {program.sizes['files']} files, {len(program.packages())} packages and a main one, "
+        print(f"{copy.folder.name}: {copy.lines:,} lines without blanks and comments, {program.sizes['files']} files, {len(program.packages())} packages of up to about {PER_PACKAGE:,} lines and a main one, "
               f"{program.sizes['functions']:,} functions, {len(program.readers)} read the constant, SHA-256 {copy.hash}")
         first = copy.name("p0", "m0000").read_text().splitlines()
         print("\n".join(f"  | {it}" for it in [*first[:64], "..."]))
-    print(f"both have to print {copies[0].number}")
+    print(f"both have to print {copies[0].number}, and each may use {memory_limit()}")
     blood, rattled = Blood(copies[0]), Rattled(copies[1])
     print(shown(run([BLOOD, "--version"]).said), "|", shown(run([RATTLED / "build/rattle", "--version"]).said))
     nothing = [run(["/bin/true"]).seconds * 1000 for _ in range(200)]
