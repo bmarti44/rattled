@@ -246,6 +246,8 @@ def main(part, parts, *words):
         command.append("--test_tag_filters=-needs_processor")
     if named and (RATTLE / "build/antt").exists():  # from an earlier run, as it takes 15 minutes to build
         command.append("--//bazel:antt=//:build/antt")
+    if named and part != "rest" and (RATTLE / "build/checked").exists():  # as kept_proofs.py makes it
+        command.append("--define=checked=keep")
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
