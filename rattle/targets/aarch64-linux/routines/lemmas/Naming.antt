@@ -61,6 +61,6 @@ no-spawn : calls_only is_named false (assign 0 (intrinsic Mir.spawn []) ⨾ call
 no-spawn = refl
 
 -- Also deep inside.
-no-readv-in-a-loop :
-    calls_only is_named false (calls "read" ⨾ loop (block (calls "readv" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
-no-readv-in-a-loop = refl
+no-other-in-a-loop :
+    calls_only is_named false (calls "read" ⨾ loop (block (calls "setxattrat" ⨾ skip) ⨾ skip) ⨾ skip) ≡ false
+no-other-in-a-loop = refl

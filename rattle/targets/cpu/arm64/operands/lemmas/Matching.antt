@@ -33,7 +33,7 @@ or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
 or_right true _ _ = refl
 or_right false _ is_so = is_so
 
-in_first : (xs ys : List Range) (address : ℕ) → in_ranges xs address ≡ true → in_ranges (xs ++ ys) address ≡ true
+pub in_first : (xs ys : List Range) (address : ℕ) → in_ranges xs address ≡ true → in_ranges (xs ++ ys) address ≡ true
 in_first [] _ _ never = absurd (false≢true never)
 in_first (x ∷ xs) ys address is_so =
     by_test (in_range x address) (in_ranges xs address) (in_ranges (xs ++ ys) address) (in_first xs ys address) is_so
@@ -42,7 +42,7 @@ in_first (x ∷ xs) ys address is_so =
     by_test true _ _ _ _ = refl
     by_test false _ _ next is_so = next is_so
 
-in_second : (xs ys : List Range) (address : ℕ) → in_ranges ys address ≡ true → in_ranges (xs ++ ys) address ≡ true
+pub in_second : (xs ys : List Range) (address : ℕ) → in_ranges ys address ≡ true → in_ranges (xs ++ ys) address ≡ true
 in_second [] _ _ is_so = is_so
 in_second (x ∷ xs) ys address is_so = or_right (in_range x address) _ (in_second xs ys address is_so)
 

@@ -3,25 +3,27 @@
 
 -- What a call that MIR can name asks the world, read of the program's registers and memory as MIR reads its operands.
 --
--- The model of a process reads the same call a little differently (`call_in`): each byte modulo 256, on from 0 after 2^64, and
+-- The model of a process reads the same call a little differently (`call_of`): each byte modulo 256, on from 0 after 2^64, and
 -- with ARM64's flags for a file. The runtime's code makes those of x86-64's, which are what the program has and what is read
 -- here. A status that a call fills in has x86-64's size here too, since the runtime's code gives it that form.
 
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from MacosProcess.Calls use typed
 from Prim.Native.Nat use ℕ
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
 from Rattle.linux_kernel.specs.Services use argument
+from RattleBufferLists.Listed use find_vectored
 from RattleCallTable.Abi.Sysno use number
-from RattleLanguage.Options use any, find
+from RattleLanguage.Options use any, find, is_some
+from RattleLinux.Proofs use Vectored, vectored_row
 from RattleLinux.SystemCalls use Entry, allowed, kinds_named, may_take, meaning, same_name
 from RattleLinux.Translation use keeps_apart
 from RattleThreads.Kernel use Transfer, sent_from
 from native.Bool use eqb
-from std.Bool use Bool, cond, false, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
 
 -- What x86-64 Linux's call of this name is.
@@ -64,10 +66,25 @@ asks_in (r ∷ rest) wanted s bytes =
     let others = asks_in rest wanted s bytes in
     cond (is_for wanted r) (choose r bytes (shown_by r s bytes) others) others
 
+-- The calls with a list of buffers, which are apart from the rows in ARM64's table too: whether each fills its buffers,
+-- and its place in the file.
+abbrev pub list_calls : List Vectored
+list_calls = map (λ (it : ListRow). (it.1, it.2)) list_rows
+
+-- The one that has this number of x86-64 Linux's.
+abbrev pub list_for : (wanted : ℕ) → Option Vectored
+list_for wanted = find (λ (it : Vectored). eqb (vectored_row it).number wanted) list_calls
+
 -- What the runtime's code for x86-64 Linux's call of this number asks, if it starts with these registers and this memory.
 abbrev pub transfer_asked : (wanted : ℕ) → Registers → Bytes → Option Transfer
-transfer_asked = asks_in rows
+transfer_asked wanted s bytes = elim (list_for wanted) [
+  | some it ↦ find_vectored it (argument s) bytes
+  | none ↦ asks_in rows wanted s bytes
+]
 
--- Some row is for it. A program can reach other calls too, and those have no service.
+abbrev pub is_in_rows : (wanted : ℕ) → Bool
+is_in_rows wanted = any (is_for wanted) rows
+
+-- The table has it. A program can reach other calls too, and those have no service.
 abbrev pub has_row : (wanted : ℕ) → Bool
-has_row wanted = any (is_for wanted) rows
+has_row wanted = is_some (list_for wanted) || is_in_rows wanted
