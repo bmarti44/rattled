@@ -75,6 +75,10 @@ jobs:
           bazelisk build --noshow_progress --norun_validations "//$TESTS:rattle.whole" "//$TESTS/hello:hello.baseline"
           sha256sum build/whole "bazel-bin/$TESTS/rattle.whole"
           cmp build/whole "bazel-bin/$TESTS/rattle.whole"
+      - name: See that another module can use it
+        if: ${{ !cancelled() }}
+        working-directory: rattle/tests/outside
+        run: bazelisk build --noshow_progress --nobuild --@rattle//bazel:rattle=@rattle//:bootstrapped //:program
       - name: See that it takes no other target
         if: ${{ !cancelled() }}
         working-directory: rattle

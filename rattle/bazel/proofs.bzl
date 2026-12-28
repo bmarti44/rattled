@@ -181,7 +181,7 @@ def _run_step(ctx, step, arguments, inputs, other_outputs = [], extension = None
     actions_for(ctx).run(executable = ctx.executable._rattle, **action)
     return output, cache
 
-def _in_package(file):
+def in_package(file):
     """A file's path from its package, which may be a workspace's top, or in another repository."""
     repository = "../%s/" % file.owner.repo_name if file.owner.repo_name else ""
     package = file.owner.package + "/" if file.owner.package else ""
@@ -192,7 +192,7 @@ def read_by_contracts(ctx):
     return ctx.files.specs + [
         file
         for file in ctx.files.proofs
-        if _in_package(file) == "proofs/Impls.antt" or _in_package(file).startswith("proofs/Impls/")
+        if in_package(file) == "proofs/Impls.antt" or in_package(file).startswith("proofs/Impls/")
     ]
 
 def antt_name(ctx, folder, file):
@@ -200,7 +200,7 @@ def antt_name(ctx, folder, file):
 
     antt-facade takes `../lemmas/` for specs/Lemmas/, and refuses less there.
     """
-    path = _in_package(file)
+    path = in_package(file)
     if folder == "specs" and (path.startswith("lemmas/") or file not in ctx.files.specs):
         return "../" + path
     return path.removeprefix(folder + "/")

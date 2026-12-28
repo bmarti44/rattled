@@ -10,10 +10,11 @@ which crate, and `rattle_library` takes its files when the compiler is built for
 
 load(":visibility.bzl", "visible_by_default")
 load("//targets:all.bzl", "CRATES", "NEVER_SHARED", "TARGETS")
+load(":proofs.bzl", "in_package")
 
 def _path(file):
     # A rule's own output can't lie where the crate's file will, so it lies in `generated/`.
-    return file.short_path.removeprefix(file.owner.package + "/").removeprefix("generated/")
+    return in_package(file).removeprefix("generated/")
 
 def _laid_out_impl(ctx):
     chosen = {_path(file): file for file in ctx.files.shared if _path(file).startswith(tuple(ctx.attr.folders))}
