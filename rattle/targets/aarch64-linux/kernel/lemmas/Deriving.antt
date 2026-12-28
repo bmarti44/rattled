@@ -25,8 +25,7 @@ from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use meant_by, number_of
 from Rattle.linux_kernel.specs.Services use Code, argument, own_service
 from Rattle.linux_kernel.specs.Transfers use
-    allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, is_in_rows, list_for, shown_by, transfer_asked
-from RattleBufferLists.Listed use find_vectored
+    allows, asks_in, choose, entry_of, find_listed, has_its_numbers, has_row, is_for, is_in_rows, list_for, shown_by, transfer_asked
 from RattleCallTable.Abi.Sysno use number
 from RattleDenotation.Platform use Footprint, SystemCall
 from RattleFunction.Processor use Image
@@ -500,7 +499,7 @@ asks-as-mir n r found memory operands s header list it holds asked =
                 ∙ in-any (is_for (number_of r)) rows n r found (is-for-itself r knows));
       finds = λ bytes accepted.
           ap (λ (it : Option Vectored). elim it as (λ _. Option Transfer) [
-              | some own ↦ find_vectored own (argument s) bytes
+              | some own ↦ find_listed own (argument s) bytes
               | none ↦ asks_in rows (number_of r) s bytes
             ]) (no-list-for n r found)
           ∙ at-place r s bytes it (own.2 bytes (both-true accepted).1) own.3 knows (right n r found) accepted own.4 rows n
