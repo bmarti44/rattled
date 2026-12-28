@@ -283,6 +283,7 @@ const COPY_HEADER: &[u32] = &[
 
 /// Unless the call failed: the size of the control messages with the flags, and that of the sender's address, if the
 /// program has room for one. The table's row lets nothing else of the header change.
+/// No barrier follows these stores: proofs about threads that describe `recvmsg` need one here first.
 const GIVE_SIZES: &[u32] = &[
     0xF940_07E3, // ldr x3, [sp, #8]
     0xF940_17E4, // ldr x4, [sp, #40]

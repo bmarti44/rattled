@@ -99,7 +99,7 @@ on-finds =
             (on-then
               (on-label λ _. on-then on-binds (on-then on-words (on-then on-is (on-then on-is on-refers))))
               on-words))))))))
-          on-copy.1)))
+          (on-then on-copy.1 on-words))))
 
 -- **Both images have the code after the copy at the same address,** if they have the start at the same one.
 pub same-place : {one other : Placement} {a b c : ℕ}

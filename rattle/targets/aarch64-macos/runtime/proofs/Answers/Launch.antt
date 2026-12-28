@@ -14,6 +14,7 @@ launch-find_top-returns-clause-appends known =
     ▸ known.measure_strings.ensures.appends
     ▸ known.make_room.ensures.appends
     ▸ known.fill_copy.ensures.appends
+    ▸ known.land_stores.ensures.appends
 
 pub launch-find_stack-returns-clause-appends : goal.launch-find_stack-returns-clause-appends-goal
 launch-find_stack-returns-clause-appends known =
@@ -69,6 +70,7 @@ launch-pick_size-returns-clause-appends known =
 pub launch-claim_stack-returns-clause-appends : goal.launch-claim_stack-returns-clause-appends-goal
 launch-claim_stack-returns-clause-appends known =
     known.raw.ensures.appends
+    ▸ known.land_stores.ensures.appends
     ▸ (rw known.at.ensures.value at known.emit.ensures.appends)
     ▸ (known.raw-2.ensures.appends
       ▸ known.round_down_to_pages.ensures.appends
