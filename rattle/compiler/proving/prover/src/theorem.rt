@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
 // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
-// a library's.
+// a library's. A caller can keep records from one check to the next.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -42,6 +42,7 @@ use crate::contracts::reaching::Step;
 use crate::contracts::unchecked::Unchecked;
 use crate::contracts::{check_coverage, gather_parts, hiding_of};
 use crate::generated::inferred::read_all;
+use crate::generated::records::Records;
 use crate::generated::{Generated, SolvedItem, generate, not_by_hand, solve_all};
 use crate::headers::accounting::check_nothing_is_skipped;
 use crate::headers::validating::{Validation, keep_checks_of};
@@ -174,6 +175,8 @@ impl Prover {
     ///
     /// It is about programs whose `max_type_depth` is at least `type_depth`. antt's interface has the
     /// proofs of all the layers. A trial gives neither.
+    ///
+    /// `records` are from this process's last check of the same crate, or new.
     pub fn check_theorem(
         &self,
         source: &Crate<'_>,
@@ -186,10 +189,12 @@ impl Prover {
         proofs: Vec<File>,
         selection: Selection<'_>,
         type_depth: u32,
+        records: &mut Records,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
     {
+        records.begin_check();
         self.check_library_names(&specs)?;
         self.check_library_names(&proofs)?;
         check_inputs(&definitions, whole, &known)?;
@@ -208,7 +213,8 @@ impl Prover {
         )?;
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
-            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, pool,
+            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth,
+            records, pool,
         );
 
         // The step is about to end, so freeing these would only waste time.
@@ -227,6 +233,7 @@ impl Prover {
         authored: Authored,
         selection: Selection<'_>,
         type_depth: u32,
+        records: &mut Records,
         pool: &Pool,
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
@@ -373,6 +380,7 @@ impl Prover {
             &authored.invariants,
             dispensable(krate, selection),
             &mut answers,
+            records,
             &mut hiding,
             &mut project,
             pool,
