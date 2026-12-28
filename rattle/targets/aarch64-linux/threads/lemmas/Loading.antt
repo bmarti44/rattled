@@ -12,7 +12,7 @@ from LinuxThreads.Process use
 from LinuxThreads.Runs use IsFair, MayStay, Run
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.linux_thread_calls.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
 from Rattle.linux_threads.specs.Loading use IsAtLoad, IsDone, LoadsEnd
 from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range, in_range, range

@@ -26,6 +26,7 @@ ARM64 = processor(
     logic = {"//targets/cpu/arm64/model": "Arm64"},
     crates = [
         "//targets/cpu/arm64/backed:arm64_backed",
+        "//targets/cpu/arm64/instructions:arm64_instructions",
         "//targets/cpu/arm64/linking:arm64_linking",
         "//targets/cpu/arm64/loading:arm64_loading",
         "//targets/cpu/arm64/operands:arm64_operands",

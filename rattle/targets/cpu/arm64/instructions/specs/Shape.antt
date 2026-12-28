@@ -1,0 +1,61 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a system says of its process, for the proofs about the program's own instructions. It is `Threads`, on this processor, with
+-- what such an instruction needs besides. Nothing here has to be trusted.
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers
+from Arm64Threads.Process use System
+from Arm64Threads.Proofs.Threads use Threads
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from RattleBehavior.Behavior use Snapshot
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch
+from RattleThreads.Machine use Process as Middle
+from std.Bool use Bool
+from std.Option use Option
+
+pub record Shape : Type 1 where
+  pub system : System
+  pub Thread : Type 0
+  pub threads : system.Process → ThreadId → Thread
+  pub Doing : Type 0
+  pub doing : Thread → Doing
+  pub running : Doing
+  pub absent : Doing
+  pub sleeps_at : Doing → (address : ℕ) → Bool
+  pub wake : Thread → Thread
+  pub snapshot : system.Process → Snapshot
+  pub registers : Thread → Registers
+  pub KeepsToo : (abi : Abi arm64_program) → ThreadId → Middle (processor_of arm64_program abi)
+      → (before after : system.Process) → Type 0
+  -- It has these bytes of a load that isn't whole, and `got_by` tells which.
+  pub loading : Patch → Doing
+  pub got_by : Doing → Option Patch
+  pub memory : system.Process → Buffered
+  -- The process describes this instruction.
+  pub CanRun : system.Process → ThreadId → Instr → Type 0
+  -- The process once this thread has these registers, does this, and memory is so. `clears` says that all it stored has landed, as
+  -- after a barrier.
+  pub with_own : system.Process → ThreadId → (clears : Bool) → Registers → Doing → Buffered → system.Process
+
+abbrev pub threads_of : Shape → Threads
+threads_of shape = record {
+  system = shape.system;
+  Thread = shape.Thread;
+  threads = shape.threads;
+  Doing = shape.Doing;
+  doing = shape.doing;
+  running = shape.running;
+  absent = shape.absent;
+  sleeps_at = shape.sleeps_at;
+  wake = shape.wake;
+  snapshot = shape.snapshot;
+  Abi = Abi arm64_program;
+  processor = processor_of arm64_program;
+  registers = λ _. shape.registers;
+  KeepsToo = shape.KeepsToo;
+}
