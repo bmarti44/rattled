@@ -36,21 +36,21 @@ from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
 from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use enters-function, still-called
 from Rattle.macos_thread_calls.specs.Lemmas.InBlock use
-    IsCalled, block-ends, block-reaches, called-anew, called-frame, stands-anew
+    IsCalled, block-ends, block-reaches, called-anew, stands-anew
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
 from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
 from Rattle.macos_threads.specs.Lemmas.Inside use serving-leaves, serving_with
 from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
 from Rattle.macos_threads.specs.Lemmas.Trails use
-    IsServedAt, along, alone-there, asked, comes-home, entered-awake, finds, goes-in, in-its-room, loads_in, sets-out
-from Rattle.macos_threads.specs.Lemmas.Viewing use is_saved
+    IsServedAt, along, alone-there, asked, comes-home, entered-awake, finds, goes-in, loads_in, sets-out
+from Rattle.macos_threads.specs.Lemmas.Viewing use below-in-room, is_saved
 from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, CanWork, State, is_below, is_in_call, registers_in, room_of, room_size
 from Rattle.macos_threads.specs.Threads use macos
 from Rattle.runtime.types use Any
 from RattleFunction.Processor use plain
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Bytes use range
+from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use any, is_some
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned, seen_by
@@ -177,6 +177,25 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
     abbrev pub IsThere : Doing → Process → Type 0
     IsThere = IsCalled host.image may_load may_store block (own_of block) (view p id) id
 
+    -- What is below SP there is the thread's own, also while the function works in it.
+    pub its-frame : {m : State {abi = abi}} {r : Process} {doing : Doing} → Both m r → IsServedThere m r → IsThere doing r
+        → Writable r.pages (frame_of r id) × ((a : ℕ) → in_range (frame_of r id) a ≡ true → room_of m r id a ≡ true)
+    its-frame {r = r} shared served called =
+        let bottom = (registers_of r id).sp % 2 ^ 64 in
+        let can = shared.can_work id its (ap registers_in served.has_task) in
+        let (deep, low) = can.is_deep in
+        let sp : bottom ≡ its.sp % 2 ^ 64 - 128 =
+              ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp in
+        let below : (a : ℕ) → in_range (frame_of r id) a ≡ true → is_below r.frame_room its a ≡ true = λ a is.
+              let (above, under) = is-inside (bottom - r.frame_room) r.frame_room a is in
+              inside (its.sp % 2 ^ 64 - room_size r.frame_room) (room_size r.frame_room) a (omega only (above, sp))
+                (omega only (above, under, sp, deep)) in
+        (λ i early.
+          let a = bottom - r.frame_room + i in
+          subst (λ a. can_write r.pages a ≡ true) {x = a} {y = wrap a} (omega only (early, sp, deep, low))
+            (can.has_rights a (below a (inside (bottom - r.frame_room) r.frame_room a (omega only tt) (omega only early)))).0,
+         λ a is. below-in-room shared id (ap registers_in served.has_task) a (below a is))
+
     -- What the function gets besides its frame, nobody else uses, and the machine lends it too.
     pub record Lends (m : State {abi = abi}) (r : Process) : Type 0 where
       pub apart : AreApart r id (reads_for (own_of block) r id) (fills_for (own_of block) r id)
@@ -204,7 +223,8 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
 
     mod _ (is_silent : is_report (own_of block) ≡ false)
         (lends : {m : State {abi = abi}} {r : Process} → Both m r → IsServedThere m r → IsThere Doing.running r → Lends m r)
-        (works : {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
+        (works : StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
+          → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
           → IsThere (Doing.serving (own_of block)) r → Settles host Both first id m q r) where
       at-function : IsLeftAlone host.image may_load may_store p id → CanWork p id its
           → {m : State {abi = abi}} {q r : Process} (there : Carries host Both id m q r) → IsServedThere there.next r
@@ -219,16 +239,14 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             let lent = lends turn.shared found.served still in
             let stands = stands-there listed it.binds can alone_first here is_ready in
             let (is, inside_there) = (enters-function ordered stands still alone is_silent lent.apart).1 turn.after turn.step in
-            let framed = (called-frame stands still alone refl).2 in
-            let in_room = in-its-room sound id refl refl task-awake p.frame_room listed pinned short turn.shared found.served in
             let (agrees, kept) = subst⁻¹
                   (λ r. Agrees host turn.middle bound r
                     × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who turn.middle turn.before turn.middle r)) is
                   (serving-leaves turn.shared id (ap is_in_call found.served.has_task)
                     (λ a. ap (machine_sleeps_at a) found.served.has_task ∙ task-awake a) (own_of block)
-                    (λ a is. in_room a (framed a is)) lent.fills lent.reads) in
+                    (its-frame turn.shared found.served still).1 lent.fills lent.reads) in
             settled host Both first turn.step agrees.goes_on.1
-              (works (stands-still host Both agrees kept)
+              (works stands (stands-still host Both agrees kept)
                 (record {
                   reached = turn.is_reached;
                   has_task = found.served.has_task;

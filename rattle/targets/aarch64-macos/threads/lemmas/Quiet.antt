@@ -1,0 +1,204 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A block whose function only returns.** It changes nothing but the thread's registers and what is in its room, so the machine
+-- stands still until the block's last word, and there its kernel answers at once. `sched_yield` is one (`yields-there`), and a
+-- wait is one where it doesn't sleep.
+
+from Arm64Threads.Process use AreWritten, Fate, Mover
+from Arm64Threads.Proofs.Trees macos lawful use Carries, Settles, inside as place-inside, settled, stands-still
+from MacosProcess.Process use Callee, Own, Writable
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    ComesBack, Doing, Process, Step, doing_of, fills_for, is_report, reads_for, registers_of, resumed, view
+from MacosThreads.Proofs.Returning use Fills, serves-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
+from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, comes_back
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code, yield-leaves
+from Rattle.macos_hosted.specs.Lemmas.Request use Ready
+from Rattle.macos_hosted.specs.Services use Block, answer_of
+from Rattle.macos_join.specs.Lemmas.Laid use IsBlockAt, own_of
+from Rattle.macos_join.specs.Lemmas.Returning use has-result, result_in
+from Rattle.macos_thread_calls.specs.Lemmas.Answered use came-back, follows-back, served
+from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use step-did
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone
+from Rattle.macos_threads.specs.Beside use IsKept, Onward, Reached
+from Rattle.macos_threads.specs.Lemmas.Inside use frame-filled, resumed-leaves
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Rounds use answers-at-once, goes-back, into-block, its-frame, lends-nothing, no_list
+from Rattle.macos_threads.specs.Lemmas.Trails use IsServedAt, alone-there, asked, entered-awake, finds, loads_in
+from Rattle.macos_threads.specs.Relation use Agreeing, Agrees, State, is_below, is_in_call
+from Rattle.macos_threads.specs.Threads use macos
+from Rattle.runtime.types use kernel-Answer as Answer
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, seen_by, through
+from RattleThreads.Kernel use Service, found_in, yields
+from RattleThreads.Machine use Host, KernelStep, Label, Task, answered, entered, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use IsSound, ProcessSteps, is_pinned
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, []
+from std.Logic use inl
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- What such a function did to the whole process, by the rule for those that do what they do with one thread.
+returns-like : {q : Process} {id : ThreadId} {one : One.Process} {writes : List (ℕ × ℕ)}
+    → q.fate ≡ Fate.goes_on
+    → q.memory.buffers id ≡ []
+    → One.Returns (view q id) (seen_by q.memory id) none one
+    → one ≡ record (view q id) { registers = one.registers; bytes = one.bytes; activity = One.Activity.running }
+    → AreWritten (Fills q id) q.memory.ram one.bytes writes
+    → ComesBack q id (seen_by q.memory id) one writes × (served q id one q.memory.ram writes ≡ resumed q id one.registers writes)
+returns-like {q} {id} {one} {writes} goes_on landed returned same written =
+    (record {
+      returns = returned;
+      changes_only = same;
+      is_written = subst⁻¹ (λ (before : ℕ → ℕ). AreWritten (Fills q id) before one.bytes writes)
+          (ap (λ (stores : List Store). through stores q.memory.ram) landed) written;
+    },
+     ap (λ (one : One.Process). served q id one q.memory.ram writes) same
+     ∙ ap (λ (fate : Fate). record (resumed q id one.registers writes) { fate = fate }) (sym goes_on))
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {first : State {abi = abi}}
+    (sound : (labels : List Label) (now : State {abi = abi}) → ProcessSteps host first labels now → now.ended ≡ none
+      → (id : ThreadId) → IsSound host now id)
+    (ordered : ORDERS_LOADS ≡ true)
+    {now : State {abi = abi}} {p : Process} (it : Agrees host now bound p) (id : ThreadId)
+    (reached : Reached host first (Agreeing host bound) now) (at : now.tasks id ≡ ready (registers_of p id))
+    (running : doing_of p id ≡ Doing.running) where
+  abbrev Both : State {abi = abi} → Process → Type 0
+  Both = Agreeing host bound
+
+  abbrev start : Registers
+  start = registers_of p id
+
+  abbrev may_load : ℕ → Bool
+  may_load = loads_in host.image start no_list
+
+  abbrev may_store : ℕ → Bool
+  may_store = is_below p.frame_room start
+
+  mod _ {block : Block} (here : IsBlockAt host.image bound start.pc block) {service : Service}
+      (asks : host.kernel.service_at start ≡ some service)
+      (is_ready : Ready block may_load start)
+      (comes : comes_back block ≡ true)
+      (takes : (result : ℤ) (after : Registers) → Resumes (Piece.block block) start result after
+        → host.kernel.Resumes start result after)
+      (lends_none : (r : Process) → (reads_for (own_of block) r id ≡ []) × (fills_for (own_of block) r id ≡ []))
+      (answers : (m : State {abi = abi}) (result : ℤ)
+        → KernelStep host m id start (found_in (seen_by now.memory id) service) entered (answered result) m) where
+    abbrev task : Task (processor_of arm64_program abi)
+    task = asked now p id service
+
+    task-awake : (a : ℕ) → machine_sleeps_at {processor = processor_of arm64_program abi} a task ≡ false
+    task-awake a = entered-awake start (found_in (seen_by now.memory id) service) a
+
+    nowhere : (a : ℕ) → no_list a ≡ true → is_pinned task a ≡ true
+    nowhere _ never = absurd (false≢true never)
+
+    nowhere-long : (a : ℕ) → no_list a ≡ true → no_list (a + 16) ≡ true → ⊥
+    nowhere-long _ never _ = false≢true never
+
+    abbrev pub IsServedThere : State {abi = abi} → Process → Type 0
+    IsServedThere = IsServedAt host bound first id task p.frame_room
+
+    abbrev pub IsWorked : Process → Type 0
+    IsWorked = IsCalled host.image may_load may_store block (own_of block) (view p id) id (Doing.serving (own_of block))
+
+    abbrev pub Stands : Type 0
+    Stands = StandsAt host.image here.at may_load may_store block (own_of block) (view p id)
+
+    -- **The function has only returned.** `one` is what it leaves for the thread.
+    pub comes-back : Stands → {m : State {abi = abi}} {q r : Process} → Both m q → IsServedThere m q → IsWorked q
+        → IsLeftAlone host.image may_load may_store q id
+        → (one : One.Process) (writes : List (ℕ × ℕ))
+        → ComesBack q id (seen_by q.memory id) one writes
+        → r ≡ resumed q id one.registers writes
+        → Settles host Both first id m q r × (r.fate ≡ Fate.goes_on)
+    comes-back stands {m} {q} {r} shared served called alone one writes back is =
+        let (framed, in_room) =
+              its-frame sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready shared served
+                called in
+        let quiet = (lends_none q).1 in
+        let aligned : (registers_of q id).sp % 16 ≡ 0 =
+              ap (λ (s : Registers). s.sp % 16) called.follows.registers ∙ called.arrived.sp_aligned in
+        let came = came-back called.landed back alone.agrees (framed, aligned) (λ _ _ _. refl) in
+        let (follows, runs) = subst⁻¹
+              (λ (r : Process). Follows may_load one r id × (doing_of r id ≡ Doing.running)) is
+              (follows-back called.landed back shared.is_alive) in
+        let (agrees, kept) = subst⁻¹
+              (λ (r : Process). Agrees host m bound r
+                × ((who : ThreadId) → (who ≡ id → ⊥) → IsKept who m q m r)) is
+              (resumed-leaves shared id (ap is_in_call served.has_task)
+                (λ a. ap (machine_sleeps_at a) served.has_task ∙ task-awake a) one.registers writes
+                (frame-filled shared id (ap is_in_call served.has_task)
+                  (λ a. ap (machine_sleeps_at a) served.has_task ∙ task-awake a) (own_of block) called.is_doing quiet in_room)
+                back.is_written) in
+        let frame : Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room) =
+              subst⁻¹ (λ (one : One.Process). Writable one.pages (range (start.sp % 2 ^ 64 - 128 - q.frame_room) q.frame_room))
+                back.changes_only
+                (subst (λ sp. Writable q.pages (range (sp - q.frame_room) q.frame_room))
+                  (ap (λ (s : Registers). s.sp % 2 ^ 64) called.follows.registers ∙ called.arrived.sp) framed) in
+        (goes-back sound ordered comes here stands takes refl refl task-awake called alone framed came frame (λ _ _. refl)
+          (stands-still host Both agrees kept)
+          (record {
+            reached = served.reached;
+            has_task = served.has_task;
+            has_room = ap (λ (r : Process). r.frame_room) is ∙ served.has_room;
+          })
+          follows runs
+          (λ {m} {r} shared served _ _ resumes.
+            let result = result_in (registers_of r id) in
+            (_, answers-at-once sound ordered shared.goes_on.0 served.has_task (answers m result)
+              (resumes result (has-result (answer_of block) (registers_of r id))))),
+         agrees.goes_on.1)
+
+    -- **From the block's first word,** if each step of the function's is such a return.
+    pub only-returns : is_report (own_of block) ≡ false
+        → ({q r : Process} → IsWorked q → IsLeftAlone host.image may_load may_store q id → q.fate ≡ Fate.goes_on
+          → Step q (Mover.by_thread id) r
+          → (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
+            × (r ≡ resumed q id one.registers writes))
+        → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+    only-returns is_silent returns =
+        into-block sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready is_silent
+          (λ _ _ _. lends-nothing sound ordered it id reached at running here asks no_list nowhere nowhere-long is_ready lends_none)
+          (λ stands there served called. record {
+            there = there;
+            place = place-inside host Both first λ turn.
+                let found = finds sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long there.shared served turn in
+                let alone = alone-there sound id refl refl task-awake p.frame_room no_list nowhere nowhere-long turn.shared found.served in
+                let still = still-called found.stays called in
+                let (one, writes, back, is) = returns still alone turn.shared.goes_on.1 turn.step in
+                let (settles, goes_on) =
+                      comes-back stands turn.shared found.served still alone one writes back is in
+                settled host Both first turn.step goes_on settles;
+          })
+
+  -- ## `sched_yield`
+
+  pub yields-there : (answer : Answer) (here : IsBlockAt host.image bound start.pc (Block.yield answer))
+      → host.kernel.service_at start ≡ some yields
+      → ((result : ℤ) (after : Registers) → Resumes (Piece.block (Block.yield answer)) start result after
+          → host.kernel.Resumes start result after)
+      → {q : Process} → Step p (Mover.by_thread id) q → Onward host first Both id now p q
+  yields-there answer here asks takes =
+      only-returns here asks tt refl takes (λ _. (refl, refl)) (λ _ result. KernelStep.has_yielded result) refl
+        (λ {q} called alone goes_on step.
+          let (_, it) =
+                step-did q id called.is_doing
+                  (serves-next q id alone.agrees.holds_bytes called.landed Own.yield called.is_doing (inl refl) tt
+                    (λ is. absurd (omega (ap own_code is))))
+                  (λ is. absurd (omega (ap own_code is))) step in
+          let (returned, same) = yield-leaves it.step in
+          let (back, is) = returns-like goes_on called.landed returned same it.is_written in
+          (it.one, it.writes, back, it.is ∙ is))
