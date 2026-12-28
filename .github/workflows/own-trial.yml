@@ -1,0 +1,65 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Throwaway: verdicts for macOS about programs that read or write several buffers.
+name: Trial verdict-macos-lists
+on:
+  push:
+    branches: [trial/verdict-macos-lists]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . trial
+      - name: Build the compiler for macOS
+        working-directory: rattle
+        run: |
+          build=(bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)
+          "${build[@]}" //compiler/cli/rattle:rattle_image
+          install bazel-bin/compiler/cli/rattle/rattle_image build/image
+          "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
+          install bazel-bin/targets/aarch64-linux/tests/rattle.whole build/rattle
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: rattle/build/rattle
+
+  verdict:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/rattle
+      - name: Ask for verdicts
+        working-directory: rattle
+        run: |
+          code=0
+          for it in //tests/programs/cat/vectored //tests/buffer_lists/by_offset; do
+            ./verdict.sh $it 2>&1 | while IFS= read -r line; do echo "$(date -u +%H:%M:%S) $line"; done || code=1
+          done
+          exit $code
+
