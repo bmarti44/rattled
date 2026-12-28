@@ -72,8 +72,7 @@ jobs:
           sudo apt-get install -qq -y time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
           sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_mlock_kb=65536
           lscpu | grep 'Model name'
-          read -ra programs <<< "$PROGRAMS"
-          python3 -I trial/session.py old rattle "${programs[@]}" 2>&1 | tee said
+          python3 -I trial/phases.py old rattle 2>&1 | tee said
 
       - name: Keep what it said
         if: always()

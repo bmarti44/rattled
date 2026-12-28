@@ -322,8 +322,11 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
+    antt::trial_mark("begins");
     let (prover, known) = start(arguments)?;
+    antt::trial_mark("start: the logic's list and files");
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    antt::trial_mark("open_for_proofs");
     let batches = session.check(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
@@ -339,13 +342,16 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
     let (bodies, expansions) = bodies_of(&session, &written, pool)?;
 
+    antt::trial_mark("front end: check, bodies");
     let mut computed = Computed::new(&mir, session.built_constants());
     computed.interfaces = session.codegen_interfaces().to_vec();
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
+    antt::trial_mark("sources, inputs");
     let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
+    antt::trial_mark("read_contracts");
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
             |it|
@@ -389,6 +395,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, sources.listed(&clauses).as_bytes());
     }
 
+    antt::trial_mark("own interfaces");
     let proved = prover
         .check_theorem(
             sources.krate(),
@@ -412,7 +419,8 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     // The process is about to exit, so freeing these would only waste time.
     std::mem::forget(sources);
     std::mem::forget((bodies, mir, batches, session));
-    match proved? {
+    antt::trial_mark("check_theorem has returned");
+    let written = match proved? {
         Some((theorem, interface)) => write_theorem(
             &known,
             arguments.output,
@@ -422,7 +430,9 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             &interface,
         ),
         None => Ok(()),
-    }
+    };
+    antt::trial_mark("written");
+    written
 }
 
 #[unconfined]

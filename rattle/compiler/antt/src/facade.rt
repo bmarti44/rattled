@@ -664,6 +664,10 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    pub safe fn trial_mark(what: &str)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
     pub type Error;
 
     #[rust_name = "Error::location_id"]

@@ -69,6 +69,14 @@ pub fn built_in_names() -> Vec<String>
     positions::strings(&facade::built_in_names())
 }
 
+/// TRIAL.
+pub fn trial_mark(what: &str)
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::trial_mark(what)
+}
+
 /// Whether `hash` is the SHA-256, in hexadecimal, of the length as 8 little-endian bytes and then
 /// the bytes.
 pub fn has_hash(bytes: &[u8], hash: &str) -> bool

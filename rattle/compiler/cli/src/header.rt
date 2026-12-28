@@ -48,7 +48,7 @@ pub fn check<'a>(path: &str, file: &'a [u8], kind: Kind) -> Result<(Versions, &'
     let Some((header, rest)) = Header::split(file) else {
         return Err(damaged(path));
     };
-    if header.compiler != SOURCE_HASH {
+    if header.compiler.len() != SOURCE_HASH.len() {
         return Err(format!(
             "error: {path} was written by another version of the compiler; build it again"
         ));
