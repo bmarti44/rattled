@@ -7,11 +7,13 @@
 from Arm64.Execute use Bytes, wrap
 from Arm64.State use Registers, reg
 from MacosProcess.Calls use
-    Reading, argument, buffer_at, bytes_at, nothing_read, on_stack, read_all, read_one, reading_of, request_of, size_in,
-    string_at, typed, with_argument, with_filled, with_sent
-from MacosProcess.Process use MayReply, call_in, keeps_rules
+    Reading, argument, buffer_at, bytes_at, list_reading, listed, may_be_listed, nothing_read, on_stack, options_of, read_all,
+    read_one, reading_of, request_of, size_in, string_at, typed, with_argument, with_filled, with_sent
+from MacosProcess.Process use MayReply, call_for, call_in, keeps_rules
+from MacosProcess.Proofs.Listed use Which, by-list-or-row, list_of, position_of
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_operands.specs.Lemmas.Lists use behind, length-both, length-each
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Request use load8-small
@@ -19,23 +21,25 @@ from Rattle.macos_hosted.specs.Services use transfer_with
 from Rattle.macos_join.specs.Lemmas.Agree use or-right
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts
 from Rattle.macos_join.specs.Lemmas.Relation use program_chip
-from RattleDenotation.Platform use Event, Exchange
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use any
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleLinux.Translation use Kind, may_be_null, may_lend
-from RattleMacos.Calls use Row, rows
+from RattleLinux.Vectored use Position, options_in, vectored
+from RattleMacos.Calls use ListRow, Row, described_rows, list_rows, rows
 from RattleMacos.SystemCalls use find_row, macos_calls, meaning, same_name
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, request_for, sent_from, transfers
 from RattleThreads.Machine use Host, KernelStep, Label, Phase, Process as Middle, ProcessStep, Task, with_task
 from RattleThreads.Runs use ProcessSteps
-from native.Bool use eqb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.Bool use eqb, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use drop, get_elem?, length
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
 from std.List use List, [], all, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## The row
 
@@ -49,7 +53,7 @@ number-of IsIn.here = (0, refl)
 number-of (IsIn.there later) = let (n, found) = number-of later in (suc n, found)
 
 -- What the model finds is a row of the list, with what the thread asks by it, and it keeps the row's rules.
-pub record IsFoundIn (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading) : Type 0 where
+record IsFoundIn (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading) : Type 0 where
   pub is_in : IsIn r list
   pub named : same_name r.symbol symbol ≡ true
   pub reading : reading_of r s b ≡ some it
@@ -59,7 +63,7 @@ is-named : (b : Bool) → not b ≡ false → b ≡ true
 is-named true _ = refl
 is-named false never = absurd (false≢true (sym never))
 
-pub found-in : (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading)
+found-in : (list : List Row) (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading)
     → call_in list symbol s b ≡ some (r, it)
     → IsFoundIn list symbol s b r it
 unfolding call_in
@@ -135,33 +139,36 @@ finds-row : (name : String) → by_itself name ≡ false → macos_calls name �
 finds-row name other = grind_qf only other
 
 -- **MIR's table has the row that the model finds,** with its meaning.
-pub row-is-named : {r : Row} → IsIn r rows → macos_calls r.name ≡ some (meaning r)
+row-is-named : {r : Row} → IsIn r rows → macos_calls r.name ≡ some (meaning r)
 row-is-named {r} is_in =
     finds-row r.name (not-false _ (in-all (λ it. not (by_itself it.name)) rows-are-others is_in))
     ∙ finds-own rows-are-distinct is_in
 
 -- So the world's reply is one that MIR allows.
-pub reply-is-allowed : {r : Row} {it : Reading} {trace : List Event} {reply : Exchange}
-    → IsIn r rows
-    → keeps_rules r it ≡ true
+pub reply-is-allowed : {r : Row} {it : Reading} {trace : List Event} {reply : Exchange} {call : SystemCall}
+    → macos_calls r.name ≡ some call
+    → call.accepts it.sent ≡ true
     → reply.request ≡ request_of r it
     → MayReply r trace reply
-    → (meaning r).allows trace reply ≡ true
-reply-is-allowed {r} {it} {trace} {reply} is_in rules asked may =
-    let accepted : (meaning r).accepts it.sent ≡ true =
-      ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 rules).0).1 in
-    let sent : (meaning r).accepts reply.request.sent ≡ true =
-      ap (λ request. (meaning r).accepts request.sent) asked ∙ accepted in
-    rw (row-is-named is_in, sent) at may
+    → call.allows trace reply ≡ true
+reply-is-allowed {call = call} is_call accepted asked may =
+    let sent : call.accepts reply.request.sent ≡ true =
+      ap (λ (request : SystemRequest). call.accepts request.sent) asked ∙ accepted in
+    rw (is_call, sent) at may
 
 -- ## What it sends
 
 abbrev pub sent_bytes : Bytes → List Range → List (List ℕ)
 sent_bytes b ranges = map (λ (part : Range). bytes_at part.size part.start b) ranges
 
--- After what is on the stack, a reading has read these ranges, and sends just their bytes.
+-- After what is on the stack, a row's reading has read these ranges, and sends just their bytes.
+abbrev pub SendsAll : Bytes → (front : List Range) → Reading → Type 0
+SendsAll b front it = (ranges : List Range) × (it.reads ≡ front ++ ranges) × (it.sent ≡ sent_bytes b ranges)
+
+-- Any call may have read others first, such as a list of buffers, that it doesn't send.
 abbrev pub Sends : Bytes → (front : List Range) → Reading → Type 0
-Sends b front it = (ranges : List Range) × (it.reads ≡ front ++ ranges) × (it.sent ≡ sent_bytes b ranges)
+Sends b front it =
+    (quiet : List Range) × (shown : List Range) × (it.reads ≡ front ++ (quiet ++ shown)) × (it.sent ≡ sent_bytes b shown)
 
 map-append : {A B : Type 0} (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
 map-append _ [] _ = refl
@@ -263,11 +270,11 @@ mod _ (b : Bytes) (Keeps : Reading → Type 0) (f : ℕ → ℕ)
 
 -- So it sends just the bytes of what it has read.
 pub all-sends : (b : Bytes) (front : List Range) (index : ℕ) (kinds : List Kind) (f : ℕ → ℕ) (it last : Reading)
-    → Sends b front it
+    → SendsAll b front it
     → read_all index kinds f b it ≡ some last
-    → Sends b front last
+    → SendsAll b front last
 all-sends b front index kinds f it last sends is =
-    all-keep b (Sends b front) f (λ _ _ kept. kept)
+    all-keep b (SendsAll b front) f (λ _ _ kept. kept)
       (λ part _ own _ (ranges, reads, sent).
         (ranges ++ [ part ],
           ap (λ before. before ++ [ part ]) reads ∙ append-assoc front ranges [ part ],
@@ -279,10 +286,11 @@ append-nothing : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
 append-nothing [] = refl
 append-nothing (x ∷ xs) = ap (λ rest. x ∷ rest) (append-nothing xs)
 
-pub reading-sends : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it → Sends b (on_stack r s) it
+reading-sends : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it → Sends b (on_stack r s) it
 reading-sends r s b it is =
-    all-sends b (on_stack r s) 0 r.kinds _ (record nothing_read { reads = on_stack r s }) it
-      ([], sym (append-nothing (on_stack r s)), refl) is
+    let (ranges, reads, sent) = all-sends b (on_stack r s) 0 r.kinds _ (record nothing_read { reads = on_stack r s }) it
+          ([], sym (append-nothing (on_stack r s)), refl) is in
+    ([], ranges, reads, sent)
 
 -- ## Where its ranges start
 
@@ -324,7 +332,7 @@ front-starts (some count) sp size =
     (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
 front-starts none _ _ = refl
 
-pub reading-starts : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it
+reading-starts : (r : Row) (s : Registers) (b : Bytes) (it : Reading) → reading_of r s b ≡ some it
     → Starts it.reads × Starts it.fills
 reading-starts r s b it is =
     let f = typed r.kinds (argument r.fixed s b) in
@@ -356,7 +364,7 @@ bytes-in-same f g start (suc size) same =
     rw (same start omega omega, bytes-in-same f g (suc start) size λ a above below. same a (omega above) (omega below)) refl
 
 -- Where threads' memory holds the same in these ranges, it sends the same.
-sent-same : (ram b : ℕ → ℕ) (ranges : List Range)
+pub sent-same : (ram b : ℕ → ℕ) (ranges : List Range)
     → ((a : ℕ) → in_ranges ranges a ≡ true → ram a ≡ b a)
     → ((a : ℕ) → b a < 256)
     → AreLow ranges
@@ -396,12 +404,174 @@ pub request-same : (r : Row) (s : Registers) (it : Reading) (ram b : ℕ → ℕ
     → ((a : ℕ) → b a < 256)
     → AreLow (transfer_with r it).sent
     → request_for (transfer_with r it) (sent_from ram (transfer_with r it)) ≡ request_of r it
-unfolding drop
-request-same r s it ram b (ranges, reads, sent) same small low =
-    let own = transfer-ranges r s it ranges reads in
-    let sends : sent_from ram (transfer_with r it) ≡ it.sent =
-      sent-same ram b (transfer_with r it).sent same small low ∙ ap (sent_bytes b) own ∙ sym sent in
+request-same r s it ram b (quiet, shown, reads, sent) same small low =
+    let transfer = transfer_with r it in
+    let bytes = λ (part : Range). bytes_at part.size part.start b in
+    let own : transfer.sent ≡ quiet ++ shown = transfer-ranges r s it (quiet ++ shown) reads in
+    let hidden : transfer.unshown ≡ length quiet =
+      ap (λ (parts : List Range). length parts - length it.sent) own
+      ∙ ap (λ (parts : List (List ℕ)). length (quiet ++ shown) - length parts) sent
+      ∙ omega (length-both quiet shown, length-each bytes shown) in
+    let all_sent : sent_from ram transfer ≡ sent_bytes b (quiet ++ shown) =
+      sent-same ram b transfer.sent same small low ∙ ap (sent_bytes b) own in
+    let sends : drop transfer.unshown (sent_from ram transfer) ≡ it.sent =
+      (λ i. drop (hidden i) (all_sent i)) ∙ behind bytes quiet shown ∙ sym sent in
     λ i. record { name = r.name; arguments = it.arguments; sent = sends i }
+
+-- ## Any call that the model finds
+
+pub in-back : {r : Row} (first : List Row) {rest : List Row} → IsIn r rest → IsIn r (first ++ rest)
+in-back [] it = it
+in-back (_ ∷ first) it = IsIn.there (in-back first it)
+
+pub in-front : {row : Row} {list : List Row} (more : List Row) → IsIn row list → IsIn row (list ++ more)
+in-front _ IsIn.here = IsIn.here
+in-front more (IsIn.there later) = IsIn.there (in-front more later)
+
+in-parts : {r : Row} (first : List Row) {rest : List Row} → IsIn r (first ++ rest) → IsIn r first ⊎ IsIn r rest
+in-parts [] it = inr it
+in-parts (_ ∷ _) IsIn.here = inl IsIn.here
+in-parts (_ ∷ first) (IsIn.there more) = elim (in-parts first more) [
+  | inl early ↦ inl (IsIn.there early)
+  | inr late ↦ inr late
+]
+
+pub is-listed : (which : Which) → IsIn (list_of which).0 described_rows
+is-listed (true, false) = in-back rows IsIn.here
+is-listed (false, false) = in-back rows (IsIn.there IsIn.here)
+is-listed (true, true) = in-back rows (IsIn.there (IsIn.there IsIn.here))
+is-listed (false, true) = in-back rows (IsIn.there (IsIn.there (IsIn.there IsIn.here)))
+
+one-of-four : {r : Row} → IsIn r (map (λ (it : ListRow). it.0) list_rows) → (which : Which) × (r ≡ (list_of which).0)
+one-of-four IsIn.here = ((true, false), refl)
+one-of-four (IsIn.there IsIn.here) = ((false, false), refl)
+one-of-four (IsIn.there (IsIn.there IsIn.here)) = ((true, true), refl)
+one-of-four (IsIn.there (IsIn.there (IsIn.there IsIn.here))) = ((false, true), refl)
+one-of-four (IsIn.there (IsIn.there (IsIn.there (IsIn.there never)))) = elim never [ ]
+
+-- A row is one of those with a meaning of its own, or a function with a list.
+pub row-or-list : {r : Row} → IsIn r described_rows → IsIn r rows ⊎ ((which : Which) × (r ≡ (list_of which).0))
+row-or-list is_in = elim (in-parts rows is_in) [ inl own ↦ inl own | inr listed ↦ inr (one-of-four listed) ]
+
+pub list-is-named : (which : Which) → macos_calls (list_of which).0.name ≡ some (vectored which.0 (position_of which.1))
+list-is-named (true, false) = refl
+list-is-named (false, false) = refl
+list-is-named (true, true) = refl
+list-is-named (false, true) = refl
+
+starts-both : (first rest : List Range) → Starts first → Starts rest → Starts (first ++ rest)
+starts-both [] _ _ starts = starts
+starts-both (_ ∷ first) rest starts more =
+    let (one, others) = (and-eq-true_iff _ _).0 starts in
+    (and-eq-true_iff _ _).1 (one, starts-both first rest others more)
+
+buffers-start : (count address : ℕ) (b : Bytes) → Starts (listed count address b)
+buffers-start zero _ _ = refl
+buffers-start (suc count) address b =
+    (and-eq-true_iff _ _).1 (
+      (ltb-eq-true_iff _ _).1 (load8-small address b), buffers-start count (wrap (address + 16)) b)
+
+-- What a reading of a list keeps: it reads the list and then the buffers that it sends, and shows only these.
+abbrev KeepsList : Bytes → Reading → Type 0
+KeepsList b it = Sends b [] it × Starts it.reads × Starts it.fills
+
+list-keeps : (fills : Bool) (position : Position) (s : Registers) (b : Bytes) {it : Reading}
+    → list_reading fills position s b ≡ some it
+    → KeepsList b it
+list-keeps fills position s b {it} = go (options_in fills position (options_of position s))
+  where
+    abbrev count : ℕ
+    count = reg s 2
+
+    abbrev list : Range
+    list = range (reg s 1) (16 * count)
+
+    abbrev buffers : List Range
+    buffers = listed count (reg s 1) b
+
+    abbrev the_list : List Range
+    the_list = cond (eqb count 0) [] [ list ]
+
+    abbrev reading : List ℕ → Reading
+    reading options = record {
+      arguments = reg s 0 % 2 ^ 32 ∷ count ∷ options ++ map (λ (it : Range). it.size) buffers;
+      sent = cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers);
+      reads = the_list ++ cond fills [] buffers;
+      fills = cond fills buffers [];
+    }
+
+    same-bytes : (fills : Bool)
+        → cond fills [] (map (λ (it : Range). bytes_at it.size it.start b) buffers) ≡ sent_bytes b (cond fills [] buffers)
+    same-bytes true = refl
+    same-bytes false = refl
+
+    list-starts : (none_there : Bool) → Starts (cond none_there [] [ list ])
+    list-starts true = refl
+    list-starts false =
+        let small : reg s 1 < 2 ^ 64 = omega in (and-eq-true_iff _ _).1 ((ltb-eq-true_iff _ _).1 small, refl)
+
+    either-starts : (fills : Bool) → Starts (cond fills [] buffers) × Starts (cond fills buffers [])
+    either-starts true = (refl, buffers-start count (reg s 1) b)
+    either-starts false = (buffers-start count (reg s 1) b, refl)
+
+    keeps : (options : List ℕ) → KeepsList b (reading options)
+    keeps _ =
+        ((the_list, cond fills [] buffers, refl, same-bytes fills),
+         starts-both the_list (cond fills [] buffers) (list-starts (eqb count 0)) (either-starts fills).0,
+         (either-starts fills).1)
+
+    by-test : (test : Bool) (options : List ℕ) → cond test (some (reading options)) none ≡ some it → KeepsList b it
+    by-test true options is = subst (KeepsList b) (some-injective _ _ is) (keeps options)
+    by-test false _ never = absurd (none-ne-some it never)
+
+    go : (own : Option (List ℕ))
+        → elim own as (λ _. Option Reading) [
+            | some options ↦
+                cond (leb count 1024 && all buffers (may_be_listed fills list)) (some (reading options)) none
+            | none ↦ none
+          ] ≡ some it
+        → KeepsList b it
+    go (some options) is = by-test (leb count 1024 && all buffers (may_be_listed fills list)) options is
+    go none never = absurd (none-ne-some it never)
+
+-- **What the model finds,** whichever kind of row it is.
+pub record IsFoundCall (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading) : Type 0 where
+  pub is_in : IsIn r described_rows
+  pub named : same_name r.symbol symbol ≡ true
+  pub sends : Sends b (on_stack r s) it
+  pub starts : Starts it.reads × Starts it.fills
+  -- MIR's table has it by the same name, and takes what it sends.
+  pub meant : SystemCall
+  pub is_meant : macos_calls r.name ≡ some meant
+  pub accepted : meant.accepts it.sent ≡ true
+
+pub found-call : (symbol : String) (s : Registers) (b : Bytes) (r : Row) (it : Reading)
+    → call_for symbol s b ≡ some (r, it)
+    → IsFoundCall symbol s b r it
+found-call symbol s b r it found = elim (by-list-or-row symbol s b found) [
+  | inl (which, named, is_row, reads) ↦
+      let (sends, starts) = list-keeps which.0 (position_of which.1) s b reads in
+      subst⁻¹ (λ (own : Row). IsFoundCall symbol s b own it) is_row (record {
+        is_in = is-listed which;
+        named = named;
+        sends = sends;
+        starts = starts;
+        meant = vectored which.0 (position_of which.1);
+        is_meant = list-is-named which;
+        accepted = refl;
+      })
+  | inr in_rows ↦
+      let here = found-in rows symbol s b r it in_rows in
+      record {
+        is_in = in-front (map (λ (it : ListRow). it.0) list_rows) here.is_in;
+        named = here.named;
+        sends = reading-sends r s b it here.reading;
+        starts = reading-starts r s b it here.reading;
+        meant = meaning r;
+        is_meant = row-is-named here.is_in;
+        accepted = ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 here.rules).0).1;
+      }
+]
 
 -- ## The steps to the request
 

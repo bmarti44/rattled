@@ -1,14 +1,16 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **What a served name stands for:** a panic's message, the exit, or a row of macOS's table. The table has more names, and
--- the build refuses a program with one of those.
+-- **What a served name stands for:** a panic's message, the exit, a row of macOS's table, or a function with a list of
+-- buffers. The table has more names, and the build refuses a program with one of those.
 
+from MacosProcess.Proofs.Listed use Which, list_of, position_of
 from Prim.Native.String use String
-from Rattle.macos_join.specs.Lemmas.Asks use IsIn
+from Rattle.macos_join.specs.Lemmas.Asks use IsIn, list-is-named
 from Rattle.macos_join.specs.Lemmas.Naming use is_served
 from RattleDenotation.Platform use SystemCall
 from RattleLinux.SystemCalls use exit_group, report
+from RattleLinux.Vectored use vectored
 from RattleMacos.Calls use Row, rows
 from RattleMacos.SystemCalls use find_row, macos_calls, meaning, same_name
 from std.Bool use Bool, false, false≢true, true
@@ -21,6 +23,7 @@ pub data IsNamed : String → SystemCall → Type 0 where
   is_report : IsNamed "report" report
   is_exit : IsNamed "exit" exit_group
   is_row : {row : Row} → IsIn row rows → IsNamed row.name (meaning row)
+  is_a_list : (which : Which) → IsNamed (list_of which).0.name (vectored which.0 (position_of which.1))
 
 by-test : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
 by-test true so _ = so refl
@@ -67,9 +70,19 @@ which-call name {call} served found =
             let is_call : exit_group ≡ call = some-injective _ _ (ap macos_calls (sym is) ∙ found) in
             subst (λ own. IsNamed own call) (sym is) (subst (IsNamed "exit") is_call IsNamed.is_exit))
           λ not_exit.
-            let in_rows : find_row name rows ≡ some call =
-              rw (not_report, is-other "start_process" served refl, is-other "readv" served refl,
-                  is-other "writev" served refl, is-other "preadv" served refl, is-other "pwritev" served refl, not_exit,
-                  is-other "sendmsg" served refl, is-other "recvmsg" served refl) at found in
-            let (row, is_in, is_name, is_call) = in-the-list rows name in_rows in
-            subst (λ own. IsNamed own call) is_name (subst (IsNamed row.name) is_call (IsNamed.is_row is_in))
+            by-test (same_name name "readv") (λ same. is-list (true, false) same) λ not_readv.
+            by-test (same_name name "writev") (λ same. is-list (false, false) same) λ not_writev.
+            by-test (same_name name "preadv") (λ same. is-list (true, true) same) λ not_preadv.
+            by-test (same_name name "pwritev") (λ same. is-list (false, true) same) λ not_pwritev.
+              let in_rows : find_row name rows ≡ some call =
+                rw (not_report, is-other "start_process" served refl, not_readv, not_writev, not_preadv, not_pwritev, not_exit,
+                    is-other "sendmsg" served refl, is-other "recvmsg" served refl) at found in
+              let (row, is_in, is_name, is_call) = in-the-list rows name in_rows in
+              subst (λ own. IsNamed own call) is_name (subst (IsNamed row.name) is_call (IsNamed.is_row is_in))
+  where
+    is-list : (which : Which) → same_name name (list_of which).0.name ≡ true → IsNamed name call
+    is-list which same =
+        let is : name ≡ (list_of which).0.name = are-same name (list_of which).0.name same in
+        let is_call : vectored which.0 (position_of which.1) ≡ call =
+          some-injective _ _ (sym (list-is-named which) ∙ ap macos_calls (sym is) ∙ found) in
+        subst (λ own. IsNamed own call) (sym is) (subst (IsNamed (list_of which).0.name) is_call (IsNamed.is_a_list which))

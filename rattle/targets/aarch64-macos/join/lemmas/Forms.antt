@@ -11,7 +11,7 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Rows use kind_of_form
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all
 from Rattle.runtime.specs.Calls use form_of
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use Row, described_rows
 from RattleMacos.SystemCalls use same_name
 from native.Bool use eqb, eqb-eq-true_iff, leb
 from native.List use length
@@ -28,13 +28,13 @@ reads_answer form Answer.int = not (eqb form 0 || eqb form 2)
 
 -- The routine is the one of the call that the program names, and the model finds a row by the function and the arguments. So
 -- each two rows with one function read its answer alike.
-forms-fit : all rows (λ named. all rows (λ found.
+forms-fit : all described_rows (λ named. all described_rows (λ found.
     not (same_name found.symbol named.symbol) || reads_answer (form_of named) (answer_of found.result))) ≡ true
 unfolding all
 forms-fit = refl
 
 -- At most one argument is on the stack.
-pub one-on-stack : all rows (λ row. elim row.fixed [
+pub one-on-stack : all described_rows (λ row. elim row.fixed [
   | some count ↦ leb (length row.kinds - count) 1
   | none ↦ true
 ]) ≡ true
@@ -44,7 +44,7 @@ one-on-stack = refl
 -- The routine for a function was made for one of its rows.
 pub record IsRowOf (symbol : String) (form : ℕ) : Type 0 where
   pub named : Row
-  pub is_in : IsIn named rows
+  pub is_in : IsIn named described_rows
   pub is_symbol : named.symbol ≡ symbol
   pub is_form : form_of named ≡ form
 
@@ -61,11 +61,11 @@ fits-kind form Answer.int is = cond-split (eqb form 0)
 -- **The words after a call answer as the model of the row that it finds.**
 pub answers-alike : {symbol : String} {form : ℕ} {found : Row}
     → IsRowOf symbol form
-    → IsIn found rows
+    → IsIn found described_rows
     → same_name found.symbol symbol ≡ true
     → answer_of found.result ≡ kind_of_form form
 answers-alike {symbol} {form} {found} own is_in names =
-    let by_named = in-all (λ named. all rows (λ found.
+    let by_named = in-all (λ named. all described_rows (λ found.
           not (same_name found.symbol named.symbol) || reads_answer (form_of named) (answer_of found.result))) forms-fit own.is_in in
     let by_found = in-all (λ found.
           not (same_name found.symbol own.named.symbol) || reads_answer (form_of own.named) (answer_of found.result)) by_named is_in in
