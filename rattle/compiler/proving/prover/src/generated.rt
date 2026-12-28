@@ -174,7 +174,7 @@ pub fn generate<'a>(
         wanted,
         declared,
         mentioned,
-        whole: Some(whole),
+        whole,
     };
     let items = with_levels(solved, leveled);
     let (theorems, debts) = prove_all(

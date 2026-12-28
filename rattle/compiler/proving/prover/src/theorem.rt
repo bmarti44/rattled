@@ -306,6 +306,7 @@ impl Prover {
         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
         let (of_closures, early) = read_all(
             source,
+            whole,
             solved,
             &inferred,
             &plan,

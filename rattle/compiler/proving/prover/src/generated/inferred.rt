@@ -8,7 +8,7 @@
 use super::heaviest::{heaviest_first, in_order};
 use super::{AllWanted, Gate, SolvedItem, generators_part, round_size, written};
 use crate::closures::inferring::BodyLevels;
-use crate::generated::attempts::{Attempted, Closures, Gates, Generator};
+use crate::generated::attempts::{Attempted, Closures, Gates, Generator, mir_of};
 use crate::generated::by_hand::Attempt;
 use crate::headers::Headers;
 use crate::select::Selected;
@@ -63,6 +63,7 @@ struct Reader<'a, 's> {
     declared: &'a [String],
     mentioned: &'a [String],
     wanted: &'a AllWanted<'a>,
+    whole: &'a codegen::Unit,
 }
 
 /// An item to read, to attempt, or both.
@@ -88,6 +89,7 @@ type Proofs = BTreeMap<ItemId, (Proof, bool)>;
 #[never_panics]
 pub fn read_all<'a>(
     source: &'a Crate<'_>,
+    whole: &'a codegen::Unit,
     solved: &'a [SolvedItem<'a>],
     leveled: &'a [BodyLevels],
     plan: &'a Plan<'a>,
@@ -109,6 +111,7 @@ pub fn read_all<'a>(
         declared: &*declared,
         mentioned: &*mentioned,
         wanted: &*wanted,
+        whole: &*whole,
     };
     let tasks = tasks_for(solved, leveled, &owners, early);
     reader.read_each(&tasks, &positions, closures, pool)
@@ -243,7 +246,7 @@ impl<'a> Reader<'a, '_> {
             wanted: self.wanted,
             declared: self.declared,
             mentioned: self.mentioned,
-            whole: None,
+            whole: self.whole,
         };
         let closures = Closures {
             contracts: &contracts,
@@ -343,7 +346,8 @@ fn read<'a, 't: 'a>(
         own: &levels.own.items,
         levels: levels.of(id),
         written: written(
-            item, source, id, location, has_given, mentioned, contracts, unread, None,
+            item, source, id, location, has_given, mentioned, contracts, unread,
+            mir_of(reader.whole, id),
         ),
         declared: reader.declared,
     };
