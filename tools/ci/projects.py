@@ -10,11 +10,14 @@
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
 and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, "differs" why it may differ, and
 "unread" why Bazel can't read each of its packages. Beside "differs", "lost" names the targets that only upstream's compiler
-gets right, or didn't get to before its build broke off. Another one is a fault. A test that fails runs again. If it passes
-then with ours, and passed at once with upstream's, that is a fault too, unless "by chance" names it.
+gets right, or didn't get to before its build broke off. Another one is a fault. A test that fails runs again, and that is a
+fault too, with either compiler, even if it passes then.
 
 "patched" says why a project is changed before it is built: a test of its own fails now and then, also with upstream's
 compiler, and patches/OWNER-NAME.patch mends that. Both compilers build the same patched files.
+
+"avx512" names tests that need AVX-512 and don't ask for it. Not each of GitHub's machines has that. On one that lacks it
+they still run, and have to end in the same way with both compilers. They count as not run then, and never as passed.
 
 projects-upstream.json keeps what passed with upstream's compiler, by project, and the run that showed it. A project of
 which all passed isn't built with that compiler again, unless the project's commit or patch, upstream's, its compiler,
@@ -41,7 +44,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from tests import all_events, is_good, lines_of, results
+from tests import AVX512, all_events, features, is_good, lines_of, results
 
 HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
@@ -49,13 +52,15 @@ NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 # Bazel's, if a build or a test failed, or a query left something out. With any other it broke off, or was stopped.
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")
 BROKE_OFF = 37  # Bazel's exit code if its own server was killed
+LACKS = "no AVX-512"  # on the machine that builds a project with "avx512"
 TWICE = "a second build"  # beside the targets, if a proof or that server was killed in the first
-# Some projects' tests fail by chance. So Bazel runs one that fails again, and calls it FLAKY if it passes then. A proof is
-# no test but part of a build, so it has one try.
+# Bazel runs a test that fails again, and calls it FLAKY if it passes then. That is a fault too, but shows that it's chance.
+# A proof is no test but part of a build, so it has one try.
 TRIES = 5
 MINUTES = 90  # for one project with one compiler
 WHICH = ("commit", "folder", "patch")  # which files of a project are built
 GOOD = ("BUILT", "PASSED")  # a FLAKY test passed too, but not at once
+FAILED = ("FAILED", "TIMEOUT")  # Bazel's words for a test that ran each time and never passed
 NOT_ALL = "not all of it passed"
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -179,11 +184,14 @@ def parts(groups, before):
 
 def build_group(group, groups, work, upstream, ours, fresh=False):
     started, checkouts = time.monotonic(), {"upstream": Path(upstream), "ours": Path(ours)}
-    (work / "results").mkdir()
     before, now = kept_results(), made_from(checkouts["upstream"])
-    (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
     mine = parts(groups, before)[group]
-    again = {number: "asked for" if fresh else why_again(project, before, now) for number, project in mine}
+    (work / "results").mkdir()
+    (work / "results/made-from.json").write_text(json.dumps(now, indent=1), encoding="utf-8")
+    lacks = {number: "avx512" in project and not features() >= AVX512 for number, project in mine}
+    again = {number: why_again(project, before, now) or (LACKS if lacks[number] else "") for number, project in mine}
+    if fresh:
+        again = dict.fromkeys(again, "asked for")
     # This proves the library first, so that no project's time goes into it. The others find it in the cache.
     for side, checkout in checkouts.items():
         if side == "upstream" and not any(again.values()):
@@ -193,10 +201,10 @@ def build_group(group, groups, work, upstream, ours, fresh=False):
         print("library", side, *(result["status"] for result in found.values()), flush=True)
     library = set(files(work / "cache"))
     for number, project in mine:
-        result = dict(project)
+        result = {**project, LACKS: lacks[number]}
         if again[number]:
             result["again"] = again[number]
-        if again[number] in ("", NOT_ALL):
+        if again[number] in ("", NOT_ALL, LACKS):
             kept = before["projects"][project["repository"]]
             result["kept"] = {word: kept[word] for word in ("runs", *GOOD)}
         for side, checkout in checkouts.items():
@@ -259,6 +267,12 @@ def with_upstream(result):
     return {**result.get("upstream", {}), **{label: {"status": word} for word in GOOD for label in kept.get(word, [])}}
 
 
+def end(result):
+    """How a test that ran has ended, with the line of each test in it."""
+    lines = [line for line in result.get("log", []) if line.startswith(("ok ", "FAILED "))]
+    return [result["status"], *lines] if result.get("status") in ("PASSED", *FAILED) else []
+
+
 def files(folder):
     return (file for file in folder.rglob("*") if file.is_file())
 
@@ -288,11 +302,19 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
-    twice, broke_off, by_chance, again, kept = [], [], [], [], []
+    twice, broke_off, by_chance, again, kept, not_run = [], [], [], [], [], []
     for project in listed():
         name = project["repository"]
         result = found.get(name, {})
-        old, new = with_upstream(result), result.get("ours", {})
+        first, new = result.get("upstream", {}), dict(result.get("ours", {}))
+        old = with_upstream(result)
+        idle = project.get("avx512", []) if result.get(LACKS) else []
+        ends = {label: [end(side.get(label, {})) for side in (first, new)] for label in idle}
+        unlike = [label for label, (one, other) in ends.items() if not one or one != other]
+        for label in idle:
+            old.pop(label, None)
+            new.pop(label, None)
+        not_run += [f"{name}: {label}" for label in idle]
         if "again" in result:
             again.append(f"{name}: {result['again']}")
         elif "kept" in result:
@@ -314,14 +336,18 @@ def compare(folder):
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
         lost = sorted(good[0] - good[1] - {*project.get("lost", [])})
-        # Code of ours that is wrong only now and then looks like this.
-        chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (old, new)]
-        shaky = sorted(chances[1] - chances[0] - {*project.get("by chance", [])})
-        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or shaky:
+        # Code of ours that is wrong only now and then looks like this, and so does a test that needs a patch.
+        chances = [{label for label in side if side[label]["status"] == "FLAKY"} for side in (first, new)]
+        passed = {label for word in GOOD for label in result.get("kept", {}).get(word, [])}
+        chances[0] |= {label for label in passed - {*idle} if first.get(label, {}).get("status") in FAILED}
+        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost or any(chances) or unlike:
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
             wrong += [f"    {side}: {it[NOT_THERE]['status']}" for side, it in zip(SIDES, (old, new)) if NOT_THERE in it]
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
-            wrong += [f"    failed at first with ours alone, and not in the list: {label}" for label in shaky]
+            wrong += [f"    without AVX-512, not the same end with both compilers: {label}" for label in unlike]
+            wrong += [
+                f"    failed now and then, {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)
+            ]
         ours.update(errors(new) - errors(old))
         twice += [f"{name}: {side}" for side, result in zip(SIDES, (old, new)) if TWICE in result]
         by_chance += [f"{name}: {side}: {label}" for side, labels in zip(SIDES, chances) for label in sorted(labels)]
@@ -329,7 +355,8 @@ def compare(folder):
         f"{number} {error}" for error, number in ours.most_common()
     ]
     kinds["built twice, since a proof or Bazel itself was killed"] = twice
-    kinds["passed only when they ran again"] = by_chance
+    kinds["passed only when they ran again, or only in an earlier run"] = by_chance
+    kinds["not run: no AVX-512 on that machine"] = not_run
     kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
     kinds["built only with ours, since all of it passed with upstream's compiler in an earlier run"] = kept
     kinds["built with upstream's compiler again"] = again
