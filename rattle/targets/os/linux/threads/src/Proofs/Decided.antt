@@ -6,96 +6,44 @@
 -- waits spares the decision most of what the threads' buffers could hold up, and `Fair` needs it only there.
 
 from Arm64.Decode use Instr, decode
-from Arm64.Execute use Access, Bytes, access_of, execute, wrap
+from Arm64.Execute use Access, access_of, execute, wrap
 from Arm64.State use Registers, reg, with_pc
+from Arm64Threads.Order use acquires, is_barrier, is_full_barrier, machine_in
+from Arm64Threads.Proofs.Acting use
+    Begins, Loads, acts-begin, acts-or-loads, begins-or-not, byte-begins, has-all, lacks-one, loads-on, loads-or-not
+from Arm64Threads.Proofs.Searches use each-in
+from Arm64Threads.Proofs.Turns linux use IsDrained
 from LinuxCalls.Table use Row, rows
 from LinuxProcess.Process use
     CanLend, IsAtWord, IsRequest, MayAccess, Own, Readable, call_in, call_word, has_right, overflow_word, page_bytes,
     panic_word
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Decided use
-    IsToErrors, OwnStep, access, can-lend, found_row, found_text, implies, impossible, is-at, number_here, own-or-none,
-    readable, three, to-errors-or-not, word_here
-from Arm64Threads.Order use Acts, AreItsBytes, acquires, is_barrier, is_full_barrier, is_whole, machine_in
+    IsToErrors, OwnStep, access, can-lend, found_row, found_text, is-at, number_here, own-or-none, readable,
+    to-errors-or-not, word_here
 from LinuxThreads.Process use
     AreApart, Asks, AsksForThread, AsksToWait, AsksToWake, CanRun, Doing, HasNext, HasTimeout, IsApart, IsHeld,
     IsInOrder, NeverChanges, Next, Process, doing_of, fills_for, gives_answer, is_served, is_sure,
     reads_for, registers_of, sleeps_at, takes_pages, thread_flags, view
 from LinuxThreads.Proofs.Answers use Answered, answered-or-not
 from LinuxThreads.Proofs.Started use
-    IsDrained, IsWell, IsWith, are-apart, each-in, from-bounds, in-bounds, is-alone, is-read, is-with, not-filled,
-    not-used, or-first, or-second
+    IsWell, IsWith, are-apart, is-alone, is-read, is-with, not-filled, not-used
+from LinuxThreads.Runs use linux
 from MacosProcess.Calls use Reading
 from MacosProcess.Proofs.Bytes use by_test
-from MacosProcess.Proofs.Decide use both, decide-as, decide-test, either, each-below, of-some, some-below
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from RattleLanguage.Bytes use Range, in_range, range
-use RattleLanguage.Options as Options
+from MacosProcess.Proofs.Decide use both, decide-as, decide-not, decide-test, either, implies, of-some, three
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use is_some
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Patch, no_patch, seen_by
-from native.Bool use eqb, eqb-eq-true_iff, ltb
+from RattleThreads.Buffers use Patch, no_patch, seen_by
+from native.Bool use eqb, ltb
 from native.Decide use dec_lt, ℕ_discrete
-from std.Bool use Bool, and-eq-true_iff, and-false, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, and-false, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
-
-decide-not : (test : Bool) → Dec (test ≡ false)
-decide-not false = yes refl
-decide-not true = no λ same. false≢true (sym same)
-
-is-nothing : {A : Type 0} (it : Option A) → is_some it ≡ false → it ≡ none
-is-nothing none _ = refl
-is-nothing (some _) never = absurd (false≢true (sym never))
-
--- ## A store that isn't whole, with each byte once
-
-abbrev Writes : Type 0
-Writes = List (ℕ × ℕ)
-
-bytes_from : (start count : ℕ) → Bytes → Writes
-bytes_from _ zero _ = []
-bytes_from start (suc count) bytes = (start + count, bytes (start + count)) ∷ bytes_from start count bytes
-
-mod _ (start size : ℕ) (bytes : Bytes) where
-  abbrev is_right : ℕ × ℕ → Bool
-  is_right it = in_range (range start size) it.0 && eqb it.1 (bytes it.0)
-
-  are-right : (count : ℕ) → count ≤ size → Options.all is_right (bytes_from start count bytes) ≡ true
-  unfolding bytes_from
-  are-right zero _ = refl
-  are-right (suc count) fits =
-      let at = start + count in
-      let own = (and-eq-true_iff (in_range (range start size) at) (eqb (bytes at) (bytes at))).1
-        (from-bounds (range start size) at omega (omega only fits), (eqb-eq-true_iff (bytes at) (bytes at)).1 refl) in
-      (and-eq-true_iff (is_right (at, bytes at)) (Options.all is_right (bytes_from start count bytes))).1
-        (own, are-right count (omega only fits))
-
-  has-each : (count i : ℕ) → i < count
-      → Options.any (λ (it : ℕ × ℕ). eqb (start + i) it.0) (bytes_from start count bytes) ≡ true
-  unfolding bytes_from
-  has-each zero _ low = absurd (omega only low)
-  has-each (suc count) i low =
-      let others = Options.any (λ (it : ℕ × ℕ). eqb (start + i) it.0) (bytes_from start count bytes) in
-      elim (ℕ_discrete i count) [
-        | yes last ↦
-            or-first (eqb (start + i) (start + count)) others
-              ((eqb-eq-true_iff (start + i) (start + count)).1 (ap (λ it. start + it) last))
-        | no other ↦
-            or-second (eqb (start + i) (start + count)) others (has-each count i (omega only (low, other)))
-      ]
-
-  are-its-bytes : AreItsBytes (range start size) bytes (bytes_from start size bytes)
-  are-its-bytes = record {
-    are_new = are-right size omega;
-    has_each = λ address inside.
-        let (low, high) = in-bounds (range start size) address inside in
-        let same : start + (address - start) ≡ address = omega only low in
-        subst (λ at. Options.any (λ (it : ℕ × ℕ). eqb at it.0) (bytes_from start size bytes) ≡ true) same
-          (has-each size (address - start) (omega only (low, high)));
-  }
 
 -- ## A call that takes no pages away
 
@@ -300,51 +248,13 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
 
   -- ### A thread that runs
 
-  -- A load that isn't whole has a first byte.
-  abbrev Begins : Option Access → Type 0
-  Begins none = Unit {0}
-  Begins (some (Access.reads start size)) = cond (is_whole (range start size)) (Unit {0}) (0 < size)
-  Begins (some (Access.writes _ _)) = Unit {0}
-  Begins (some (Access.updates _ _)) = Unit {0}
-
-  part-or-whole : (whole : Bool) (size : ℕ) → Dec (cond whole (Unit {0}) (0 < size))
-  part-or-whole true _ = yes tt
-  part-or-whole false size = dec_lt 0 size
-
-  begins-or-not : (it : Option Access) → Dec (Begins it)
-  begins-or-not none = yes tt
-  begins-or-not (some (Access.reads start size)) = part-or-whole (is_whole (range start size)) size
-  begins-or-not (some (Access.writes _ _)) = yes tt
-  begins-or-not (some (Access.updates _ _)) = yes tt
-
-  acts-begin : {i : Instr} {s : Registers} {after : Buffered} → Acts i s p.memory id after → Begins (access_of i s)
-  acts-begin (Acts.computes is _) = subst⁻¹ Begins is tt
-  acts-begin (Acts.loads start size is whole) =
-      subst⁻¹ Begins is (subst⁻¹ (λ it. cond it (Unit {0}) (0 < size)) whole tt)
-  acts-begin (Acts.stores _ _ is _) = subst⁻¹ Begins is tt
-  acts-begin (Acts.stores_bytes _ _ _ is _ _) = subst⁻¹ Begins is tt
-  acts-begin (Acts.updates _ _ is _) = subst⁻¹ Begins is tt
-
-  runs-next : doing_of p id ≡ Doing.running → (i : Instr) → CanRun p id i
-      → (it : Option Access) → access_of i registers ≡ it → Begins it
-      → NextStep
-  runs-next active i can none is _ = (_, Next.runs i active can (Acts.computes is λ _. drained id))
-  runs-next active i can (some (Access.reads start size)) is has =
-      by_test (is_whole (range start size))
-        (λ whole. (_, Next.runs i active can (Acts.loads start size is whole)))
-        λ parts.
-          let some_byte : 0 < size = subst (λ it. cond it (Unit {0}) (0 < size)) parts has in
-          (_, Next.loads_byte i start size start no_patch (inr (active, refl)) can is parts
-                (from-bounds (range start size) start omega (omega only some_byte)) refl)
-  runs-next active i can (some (Access.writes start size)) is _ =
-      by_test (is_whole (range start size))
-        (λ whole. (_, Next.runs i active can (Acts.stores start size is whole)))
-        λ parts.
-          let bytes = (execute i (machine_in registers p.memory id)).bytes in
-          (_, Next.runs i active can
-                (Acts.stores_bytes start size (bytes_from start size bytes) is parts (are-its-bytes start size bytes)))
-  runs-next active i can (some (Access.updates start size)) is _ =
-      (_, Next.runs i active can (Acts.updates start size is (drained id)))
+  runs-next : doing_of p id ≡ Doing.running → (i : Instr) → CanRun p id i → Begins (access_of i registers) → NextStep
+  runs-next active i can begins =
+      elim (acts-or-loads i registers p.memory id (drained id) begins) [
+        | inl (_, acts) ↦ (_, Next.runs i active can acts)
+        | inr (address, (start, size, reads, parts, within)) ↦
+            (_, Next.loads_byte i start size address no_patch (inr (active, refl)) can reads parts within refl)
+      ]
 
   -- What asks the world, and what the runtime asks for itself.
   abbrev reads_at : ℕ → List Range
@@ -437,7 +347,7 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
                         (both (asks-or-not 98) (ℕ_discrete (reg registers 1 % 2 ^ 32) 129))))))))))
 
   runs-on-goes : doing_of p id ≡ Doing.running → RunsOn → NextStep
-  runs-on-goes active (inl (i, is, begins)) = runs-next active i (can-run i is) (access_of i registers) refl begins
+  runs-on-goes active (inl (i, is, begins)) = runs-next active i (can-run i is) begins
   runs-on-goes active (inr (inl at)) = (_, Next.panics active at)
   runs-on-goes active (inr (inr (inl at))) = (_, Next.overflows active at)
   runs-on-goes active (inr (inr (inr (inl (asks, ((row, it), found, (lends, alone))))))) =
@@ -463,11 +373,8 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
 
   goes-runs-on : {after : Process} → doing_of p id ≡ Doing.running → Next p id after → RunsOn
   goes-runs-on _ (Next.runs i _ can acts) = inl (i, is-here i can, acts-begin acts)
-  goes-runs-on _ (Next.loads_byte i start size address _ _ can is parts inside _) =
-      let (low, high) = in-bounds (range start size) address inside in
-      let some_byte : 0 < size = omega only (low, high) in
-      inl (i, is-here i can,
-        subst⁻¹ Begins is (subst⁻¹ (λ it. cond it (Unit {0}) (0 < size)) parts some_byte))
+  goes-runs-on _ (Next.loads_byte i start size address _ _ can is parts within _) =
+      inl (i, is-here i can, byte-begins address (start, size, is, parts, within))
   goes-runs-on active (Next.has_loaded _ _ _ _ is _ _ _) = apart active is λ same. absurd (omega only same)
   goes-runs-on _ (Next.panics _ at) = inr (inl at)
   goes-runs-on _ (Next.overflows _ at) = inr (inr (inl at))
@@ -505,79 +412,35 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
   -- ### A thread in the middle of a load
 
   mod _ (got : Patch) where
-    abbrev Has : (start i : ℕ) → Bool
-    Has start i = is_some (got (start + i))
-
-    abbrev Loads : Option Access → Type 0
-    Loads (some (Access.reads start size)) =
-        ((is_whole (range start size) ≡ false) × ((i : ℕ) × (i < size) × (Has start i ≡ false)))
-        ⊎ ((i : ℕ) → i < size → Has start i ≡ true)
-    Loads _ = ⊥
-
-    loads-or-not : (it : Option Access) → Dec (Loads it)
-    loads-or-not (some (Access.reads start size)) =
-        either
-          (both (decide-not (is_whole (range start size)))
-            (some-below {P = λ i. Has start i ≡ false} size λ i. decide-not (Has start i)))
-          (each-below {P = λ i. Has start i ≡ true} size λ i. decide-test (Has start i))
-    loads-or-not (some (Access.writes _ _)) = impossible
-    loads-or-not (some (Access.updates _ _)) = impossible
-    loads-or-not none = impossible
-
-    loads-next : doing_of p id ≡ Doing.loading got → (i : Instr) → CanRun p id i
-        → (it : Option Access) → access_of i registers ≡ it → Loads it
+    loads-next : doing_of p id ≡ Doing.loading got → (i : Instr) → CanRun p id i → Loads got (access_of i registers)
         → NextStep
-    loads-next is i can (some (Access.reads start size)) reads (inl (parts, (j, low, missing))) =
-        (_, Next.loads_byte i start size (start + j) got (inl is) can reads parts
-              (from-bounds (range start size) (start + j) omega (omega only low)) (is-nothing (got (start + j)) missing))
-    loads-next is i can (some (Access.reads start size)) reads (inr all) =
-        (_, Next.has_loaded i start size got is can reads λ address inside.
-              let (low, high) = in-bounds (range start size) address inside in
-              let same : start + (address - start) ≡ address = omega only low in
-              subst (λ at. is_some (got at) ≡ true) same (all (address - start) (omega only (low, high))))
-    loads-next _ _ _ (some (Access.writes _ _)) _ never = absurd never
-    loads-next _ _ _ (some (Access.updates _ _)) _ never = absurd never
-    loads-next _ _ _ none _ never = absurd never
+    loads-next is i can loads =
+        elim (loads-on got (access_of i registers) loads) [
+          | inl (address, (start, size, reads, parts, within), missing) ↦
+              (_, Next.loads_byte i start size address got (inl is) can reads parts within missing)
+          | inr (start, size, reads, all) ↦ (_, Next.has_loaded i start size got is can reads all)
+        ]
 
     same-got : (other : Patch) → doing_of p id ≡ Doing.loading got → doing_of p id ≡ Doing.loading other → other ≡ got
     same-got _ is is_other =
         ap (λ (it : Doing). elim it [ Doing.loading had ↦ had | _ ↦ no_patch ]) (sym is_other ∙ is)
 
-    begun : {i : Instr} (start size address : ℕ) → access_of i registers ≡ some (Access.reads start size)
-        → is_whole (range start size) ≡ false
-        → in_range (range start size) address ≡ true
-        → got address ≡ none
-        → Loads (access_of i registers)
-    begun start size address is parts inside missing =
-        let (low, high) = in-bounds (range start size) address inside in
-        let same : start + (address - start) ≡ address = omega only low in
-        let lacks : Has start (address - start) ≡ false =
-          subst⁻¹ (λ at. is_some (got at) ≡ false) same (ap is_some missing) in
-        subst⁻¹ Loads is (inl (parts, (address - start, omega only (low, high), lacks)))
-
-    ended : {i : Instr} (start size : ℕ) → access_of i registers ≡ some (Access.reads start size)
-        → ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
-        → Loads (access_of i registers)
-    ended start size is all =
-        subst⁻¹ Loads is
-          (inr λ j low. all (start + j) (from-bounds (range start size) (start + j) omega (omega only low)))
-
-    goes-loads : {after : Process} → doing_of p id ≡ Doing.loading got → Next p id after → Instruction Loads
+    goes-loads : {after : Process} → doing_of p id ≡ Doing.loading got → Next p id after → Instruction (Loads got)
     goes-loads is (Next.runs _ active _ _) = apart is active λ same. absurd (omega only same)
     goes-loads is (Next.loads_byte i start size address had from can reads parts inside missing) =
         elim from [
           | inl loading ↦
               let same = same-got had is loading in
               (i, is-here i can,
-                begun start size address reads parts inside
-                  (subst (λ (it : Patch). it address ≡ none) same missing))
+                lacks-one got (address, (start, size, reads, parts, inside),
+                  subst (λ (it : Patch). it address ≡ none) same missing))
           | inr starts ↦ apart is starts.0 λ same. absurd (omega only same)
         ]
     goes-loads is (Next.has_loaded i start size had loading can reads all) =
         let same = same-got had is loading in
         (i, is-here i can,
-          ended start size reads λ address inside.
-            subst (λ (it : Patch). is_some (it address) ≡ true) same (all address inside))
+          has-all got (start, size, reads, λ address inside.
+            subst (λ (it : Patch). is_some (it address) ≡ true) same (all address inside)))
     goes-loads is (Next.panics active _) = apart is active λ same. absurd (omega only same)
     goes-loads is (Next.overflows active _) = apart is active λ same. absurd (omega only same)
     goes-loads is (Next.asks _ _ _ active _ _ _ _) = apart is active λ same. absurd (omega only same)
@@ -597,8 +460,8 @@ mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (id : ThreadId) wh
     loading-next : doing_of p id ≡ Doing.loading got → Dec NextStep
     loading-next is =
         decide-as
-          (λ found. loads-next is found.0 (can-run found.0 found.1) (access_of found.0 registers) refl found.2)
-          (λ next. goes-loads is next.1) (instruction-or-not loads-or-not)
+          (λ found. loads-next is found.0 (can-run found.0 found.1) found.2)
+          (λ next. goes-loads is next.1) (instruction-or-not (loads-or-not got))
 
   -- ### A thread of which Linux serves a call
 

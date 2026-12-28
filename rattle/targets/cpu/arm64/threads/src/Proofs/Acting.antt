@@ -1,0 +1,144 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether an instruction can act (`Acts`), or its load can get a byte more, is decided while none of its thread's stores waits.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, Bytes, access_of, execute
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, is_whole, machine_in
+from Arm64Threads.Proofs.Buffers use is-none
+from Arm64Threads.Proofs.Stores use all-once, inside, is-inside, once_each
+from MacosProcess.Proofs.Bytes use by_test
+from MacosProcess.Proofs.Decide use both, decide-not, decide-test, each-below, either, impossible, some-below
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch
+from native.Decide use dec_lt
+from std.Bool use Bool, cond, false, true
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, ◌≡◌
+
+-- This access is a load that isn't whole, and this one of its bytes.
+abbrev pub HasByte : Option Access → (address : ℕ) → Type 0
+HasByte it address =
+    (start : ℕ) × (size : ℕ) × (it ≡ some (Access.reads start size)) × (is_whole (range start size) ≡ false)
+    × (in_range (range start size) address ≡ true)
+
+-- ## A new instruction
+
+-- A load that isn't whole has a first byte.
+abbrev pub Begins : Option Access → Type 0
+Begins none = Unit {0}
+Begins (some (Access.reads start size)) = cond (is_whole (range start size)) (Unit {0}) (0 < size)
+Begins (some (Access.writes _ _)) = Unit {0}
+Begins (some (Access.updates _ _)) = Unit {0}
+
+part-or-whole : (whole : Bool) (size : ℕ) → Dec (cond whole (Unit {0}) (0 < size))
+part-or-whole true _ = yes tt
+part-or-whole false size = dec_lt 0 size
+
+pub begins-or-not : (it : Option Access) → Dec (Begins it)
+begins-or-not none = yes tt
+begins-or-not (some (Access.reads start size)) = part-or-whole (is_whole (range start size)) size
+begins-or-not (some (Access.writes _ _)) = yes tt
+begins-or-not (some (Access.updates _ _)) = yes tt
+
+pub byte-begins : {it : Option Access} (address : ℕ) → HasByte it address → Begins it
+byte-begins address (start, size, reads, parts, within) =
+    let (low, high) = is-inside start size address within in
+    let some_byte : 0 < size = omega only (low, high) in
+    subst⁻¹ Begins reads (subst⁻¹ (λ whole. cond whole (Unit {0}) (0 < size)) parts some_byte)
+
+pub acts-begin : {i : Instr} {s : Registers} {memory : Buffered} {id : ThreadId} {after : Buffered} → Acts i s memory id after
+    → Begins (access_of i s)
+acts-begin (Acts.computes is _) = subst⁻¹ Begins is tt
+acts-begin (Acts.loads start size is whole) =
+    subst⁻¹ Begins is (subst⁻¹ (λ it. cond it (Unit {0}) (0 < size)) whole tt)
+acts-begin (Acts.stores _ _ is _) = subst⁻¹ Begins is tt
+acts-begin (Acts.stores_bytes _ _ _ is _ _) = subst⁻¹ Begins is tt
+acts-begin (Acts.updates _ _ is _) = subst⁻¹ Begins is tt
+
+mod _ (i : Instr) (s : Registers) (memory : Buffered) (id : ThreadId) (drained : memory.buffers id ≡ []) where
+  abbrev pub ActsOrLoads : Type 0
+  ActsOrLoads = ((after : Buffered) × Acts i s memory id after) ⊎ ((address : ℕ) × HasByte (access_of i s) address)
+
+  acts : (it : Option Access) → access_of i s ≡ it → Begins it → ActsOrLoads
+  acts none is _ = inl (_, Acts.computes is λ _. drained)
+  acts (some (Access.reads start size)) is has =
+      by_test (is_whole (range start size))
+        (λ whole. inl (_, Acts.loads start size is whole))
+        λ parts.
+          let some_byte : 0 < size = subst (λ it. cond it (Unit {0}) (0 < size)) parts has in
+          inr (start, (start, size, is, parts, inside start size start omega (omega only some_byte)))
+  acts (some (Access.writes start size)) is _ =
+      by_test (is_whole (range start size))
+        (λ whole. inl (_, Acts.stores start size is whole))
+        λ parts.
+          let bytes : Bytes = (execute i (machine_in s memory id)).bytes in
+          inl (_, Acts.stores_bytes start size (once_each size start bytes) is parts (all-once (range start size) bytes))
+  acts (some (Access.updates start size)) is _ = inl (_, Acts.updates start size is drained)
+
+  pub acts-or-loads : Begins (access_of i s) → ActsOrLoads
+  acts-or-loads = acts (access_of i s) refl
+
+-- ## A load that has begun, and has got these bytes
+
+mod _ (got : Patch) where
+  abbrev Has : (start i : ℕ) → Bool
+  Has start i = is_some (got (start + i))
+
+  -- It lacks one, or has all.
+  abbrev pub Loads : Option Access → Type 0
+  Loads (some (Access.reads start size)) =
+      ((is_whole (range start size) ≡ false) × ((i : ℕ) × (i < size) × (Has start i ≡ false)))
+      ⊎ ((i : ℕ) → i < size → Has start i ≡ true)
+  Loads _ = ⊥
+
+  pub loads-or-not : (it : Option Access) → Dec (Loads it)
+  loads-or-not (some (Access.reads start size)) =
+      either
+        (both (decide-not (is_whole (range start size)))
+          (some-below {P = λ i. Has start i ≡ false} size λ i. decide-not (Has start i)))
+        (each-below {P = λ i. Has start i ≡ true} size λ i. decide-test (Has start i))
+  loads-or-not (some (Access.writes _ _)) = impossible
+  loads-or-not (some (Access.updates _ _)) = impossible
+  loads-or-not none = impossible
+
+  abbrev pub LacksByte : Option Access → Type 0
+  LacksByte it = (address : ℕ) × HasByte it address × (got address ≡ none)
+
+  abbrev pub HasAll : Option Access → Type 0
+  HasAll it =
+      (start : ℕ) × (size : ℕ) × (it ≡ some (Access.reads start size))
+      × ((address : ℕ) → in_range (range start size) address ≡ true → is_some (got address) ≡ true)
+
+  pub loads-on : (it : Option Access) → Loads it → LacksByte it ⊎ HasAll it
+  loads-on (some (Access.reads start size)) (inl (parts, (j, low, missing))) =
+      inl (start + j, (start, size, refl, parts, inside start size (start + j) omega (omega only low)),
+        is-none (got (start + j)) missing)
+  loads-on (some (Access.reads start size)) (inr all) =
+      inr (start, size, refl, λ address within.
+        let (low, high) = is-inside start size address within in
+        let same : start + (address - start) ≡ address = omega only low in
+        subst (λ at. is_some (got at) ≡ true) same (all (address - start) (omega only (low, high))))
+  loads-on (some (Access.writes _ _)) never = absurd never
+  loads-on (some (Access.updates _ _)) never = absurd never
+  loads-on none never = absurd never
+
+  pub lacks-one : {it : Option Access} → LacksByte it → Loads it
+  lacks-one (address, (start, size, reads, parts, within), missing) =
+      let (low, high) = is-inside start size address within in
+      let same : start + (address - start) ≡ address = omega only low in
+      let lacks : Has start (address - start) ≡ false =
+        subst⁻¹ (λ at. is_some (got at) ≡ false) same (ap is_some missing) in
+      subst⁻¹ Loads reads (inl (parts, (address - start, omega only (low, high), lacks)))
+
+  pub has-all : {it : Option Access} → HasAll it → Loads it
+  has-all (start, size, reads, all) =
+      subst⁻¹ Loads reads
+        (inr λ j low. all (start + j) (inside start size (start + j) omega (omega only low)))

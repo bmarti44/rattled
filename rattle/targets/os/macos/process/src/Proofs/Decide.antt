@@ -22,6 +22,10 @@ pub decide-test : (test : Bool) → Dec (test ≡ true)
 decide-test true = yes refl
 decide-test false = no false≢true
 
+pub decide-not : (test : Bool) → Dec (test ≡ false)
+decide-not false = yes refl
+decide-not true = no λ same. false≢true (sym same)
+
 pub decide-as : {P Q : Type 0} → (P → Q) → (Q → P) → Dec P → Dec Q
 decide-as to _ (yes holds) = yes (to holds)
 decide-as _ from (no fails) = no λ holds. fails (from holds)
@@ -35,6 +39,20 @@ pub either : {P Q : Type 0} → Dec P → Dec Q → Dec (P ⊎ Q)
 either (yes one) _ = yes (inl one)
 either (no _) (yes other) = yes (inr other)
 either (no one) (no other) = no (elim [ inl holds ↦ one holds | inr holds ↦ other holds ])
+
+pub three : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × B × C)
+three (yes a) (yes b) (yes c) = yes (a, b, c)
+three (no never) _ _ = no λ it. never it.0
+three (yes _) (no never) _ = no λ it. never it.1
+three (yes _) (yes _) (no never) = no λ it. never it.2
+
+pub impossible : Dec ⊥
+impossible = no λ never. never
+
+pub implies : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
+implies _ (yes holds) = yes λ _. holds
+implies (yes holds) (no fails) = no λ gives. fails (gives holds)
+implies (no never) (no _) = yes λ holds. absurd (never holds)
 
 pub unless : {P : Type 0} (test : Bool) → Dec P → Dec (cond test Unit P)
 unless true _ = yes tt
