@@ -493,6 +493,76 @@ class Explaining(unittest.TestCase):
         call = "let mut x = (1..=3u8).filter(|v| key(182, v) > 0);\nx.ne([1].into_iter());"
         self.assertEqual(random_tests.explain(call, "call 182 1\n" + result, "call 182 1\ncall 182 2\n" + result), "")
 
+    def test_a_comparison_beside_others(self):
+        # An `any` before it calls its closure in Rust too. (seed 1281003, case 207)
+        source = "x.any(|v| key(212, &v) > 9); x.ne(vec![loud(2),loud(0)].into_iter());"
+        result = "false: bool\ntrue: bool\n"
+        before = "new 1#1\nnew 1#2\ncall 212 1#1\ndrop #1\nfalse: bool\nfalse: bool\nnew 2#3\nnew 0#4\n"
+        ours = before + "eq #2 #3\ndrop #3\ndrop #2\ndrop #4\n" + result
+        rust = before + "drop #3\ndrop #4\ndrop #2\n" + result
+        self.only_explains(
+            "RT7",
+            source,
+            ours,
+            rust,
+            ours.replace("drop #2\n", ""),
+            ours.replace("call 212 1#1\n", ""),  # by the `any`
+            ours.replace("call 212 1#1\n", "call 212 1#1\ncall 212 1#2\n"),
+            ours.replace("drop #1\nfalse: bool\nfalse", "drop #1\nfalse: bool\ntrue"),
+        )
+
+    def test_values_after_a_comparison(self):
+        # The one that only ours made takes a number, so all later ones differ. (seed 1283021, case 194)
+        source = "let mut x = std::iter::repeat_with(||loud(3)).take(2); x.ne([loud(1)].into_iter()); show(&loud(2));"
+        result = "false: bool\ntrue: bool\n"
+        ours = "new 1#1\nnew 3#2\neq #2 #1\ndrop #1\ndrop #2\n" + result + "new 2#3\n2#3\nclone #3\ndrop #1003\ndrop #3\n0 live\n"
+        rust = "new 1#1\ndrop #1\n" + result + "new 2#2\n2#2\nclone #2\ndrop #1002\ndrop #2\n0 live\n"
+        self.only_explains(
+            "RT7",
+            source,
+            ours,
+            rust,
+            ours.replace("new 2#3\n2#3\n", "new 2#3\n2#1\n"),  # another value
+            ours.replace("drop #1003\n", ""),
+            ours.replace("drop #3\n", "drop #1\n"),
+            ours.replace("drop #2\n", ""),
+            ours.replace("#3", "#4").replace("#1003", "#1004"),  # one more is gone than was made
+            # The element that only ours made, in place of the value that then has its number in Rust.
+            ours.replace("drop #3\n0 live", "drop #2\n0 live"),
+            ours.replace("\n2#3\n", "\n2#2\n"),
+            ours.replace("clone #3\ndrop #1003", "clone #2\ndrop #1002"),
+        )
+
+    def test_values_between_two_comparisons(self):
+        source = "let mut x = std::iter::repeat_with(||loud(3)).take(9); x.eq([1,3].into_iter()); x.ne([5].into_iter());"
+        result = "false: bool\nfalse: bool\n"
+        first = "new 3#1\nnew 3#2\neq #1 #9\ndrop #1\ndrop #2\n" + result
+        ours = first + "new 7#3\n7#3\nnew 3#4\ndrop #4\n" + result + "new 8#5\n8#5\ndrop #5\ndrop #3\n0 live\n"
+        rust = result + "new 7#1\n7#1\n" + result + "new 8#2\n8#2\ndrop #2\ndrop #1\n0 live\n"
+        self.only_explains(
+            "RT7",
+            source,
+            ours,
+            rust,
+            *(ours.replace("drop #3\n0 live", f"drop #{other}\n0 live") for other in (1, 2, 4, 5)),
+            *(ours.replace("\n8#5\n", f"\n8#{other}\n") for other in (1, 2, 3, 4, 6)),
+            # The second comparison uses an element that the first one dropped.
+            ours.replace("new 3#4\n", "new 3#4\nclone #2\ndrop #1002\n"),
+            ours.replace("new 3#4\ndrop #4\n", "new 3#2\ndrop #2\n"),
+        )
+        # A single bool isn't the result of a comparison, which `show` follows by a second one.
+        self.assertEqual(random_tests.explain(source, "eq #1 #2\nfalse: bool\n5\n", "false: bool\n5\n"), "")
+
+    def test_a_wrong_result_beside_a_comparison(self):
+        source = "x.contains(&loud(1)); x.ne([loud(1)].into_iter());"
+        events = "new 1#1\nnew 3#2\neq #2 #1\ndrop #1\ndrop #2\n"
+        results = ("false: bool\nfalse: bool\n", "false: bool\ntrue: bool\n")
+        for before in results:
+            ours, rust = before + events + results[1], before + "new 1#1\ndrop #1\n" + results[1]
+            self.only_explains("RT7", source, ours, rust, *(other + events + results[1] for other in results if other != before))
+            for wrong in ("true: bool\ntrue: bool\n", "false: bool\nfalse: bool\n", '"abc": &str\ntrue: bool\n'):
+                self.assertEqual(random_tests.explain(source, ours, before + "new 1#1\ndrop #1\n" + wrong), "", wrong)
+
     def test_a_closure_that_logs_only_its_call(self):
         result = "false: bool\ntrue: bool\n5\n0 live\n"
         rust = "new 3#3\n7\nnew 3#4\ndrop #4\ndrop #3\n" + result
