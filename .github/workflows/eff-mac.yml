@@ -1,0 +1,19 @@
+# By the Rattled project. A throwaway: the library's theorems on a Mac.
+name: Efficiency on a Mac
+on:
+  push:
+    branches: [trial/eff-mac]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: library, run-id: "52201419056", github-token: "${{ github.token }}", path: rattle/build }
+      - run: chmod +x rattle/build/rattle; ls -R rattle/build | head -20
+      - run: trial/mac.sh
