@@ -14,7 +14,7 @@ from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use reads_errno, word_at
 from MacosThreads.Process use
-    CanRun, Doing, HasNext, IsApart, IsHeld, IsInOrder, Next, Process, Step, Thread, after_instruction, doing_of,
+    CanRun, Doing, HasNext, IsApart, IsHeld, IsInOrder, Next, Process, Step, Thread, after_instruction, doing_of, lent_to_fill,
     registers_of, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess
@@ -27,9 +27,9 @@ from Rattle.macos_hosted.specs.Lemmas.InOrder use HasWait, IsKept
 from Rattle.macos_hosted.specs.Lemmas.Steps use
     Takes, agrees-anywhere, can_fetch, fetches, inside, is-free, takes, takes-number
 from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
-from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, can-start, step-does
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, can-start, lends-none, step-does
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-seen, is_updating, its-own
-from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsLeftAlone, IsSafe, IsShown
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsInWords, IsLeftAlone, IsSafe, IsShown
 from RattleFunction.Processor use Image, plain
 from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use is_some
@@ -159,28 +159,29 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : Thr
   number-in-order (some (Access.updates _ _)) never = absurd (false≢true never)
   number-in-order (some (Access.reads start size)) reading = inr (inr (inl (λ a there.
       let (above, below) = in-reads start size a there in
-      let its = alone.errno_stays a (in-number (view q id) start size a reading above below) in
-      (its.0, its.1))))
+      alone.errno_stays a (in-number (view q id) start size a reading above below))))
 
-  rights-apart : (made : Option Access) → MayAccess (plain readable writable) i (registers_of q id) made
+  rights-apart : IsInWords readable writable q id → (made : Option Access)
+      → MayAccess (plain readable writable) i (registers_of q id) made
       → IsApart q id i made
-  rights-apart none _ = tt
-  rights-apart (some (Access.reads start size)) may = λ a there.
-      let (above, below) = in-reads start size a there in alone.reads_alone a (may.0.each a above below)
-  rights-apart (some (Access.writes start size)) may = λ a there.
-      let (above, below) = in-reads start size a there in alone.writes_alone a (may.0.each a above below)
-  rights-apart (some (Access.updates _ _)) may = absurd may.0
+  rights-apart _ none _ = tt
+  rights-apart words (some (Access.reads start size)) may = λ a there.
+      let (above, below) = in-reads start size a there in words.reads_alone a (may.0.each a above below)
+  rights-apart words (some (Access.writes start size)) may = λ a there.
+      let (above, below) = in-reads start size a there in words.writes_alone a (may.0.each a above below)
+  rights-apart _ (some (Access.updates _ _)) may = absurd may.0
 
-  number-apart : (made : Option Access) → reads_errno (view q id) made ≡ true → IsApart q id i made
-  number-apart none _ = tt
-  number-apart (some (Access.writes _ _)) never = absurd (false≢true never)
-  number-apart (some (Access.updates _ _)) never = absurd (false≢true never)
-  number-apart (some (Access.reads start size)) reading = λ a there.
+  number-apart : IsInWords readable writable q id → (made : Option Access) → reads_errno (view q id) made ≡ true
+      → IsApart q id i made
+  number-apart _ none _ = tt
+  number-apart _ (some (Access.writes _ _)) never = absurd (false≢true never)
+  number-apart _ (some (Access.updates _ _)) never = absurd (false≢true never)
+  number-apart words (some (Access.reads start size)) reading = λ a there.
       let (above, below) = in-reads start size a there in
-      (alone.errno_stays a (in-number (view q id) start size a reading above below)).2
+      words.errno_alone a (in-number (view q id) start size a reading above below)
 
-  pub can-run : IsSafe image readable writable (view q id) i → CanRun q id i
-  can-run safe =
+  pub can-run : lent_to_fill q id ≡ [] → IsSafe image readable writable (view q id) i → CanRun q id i
+  can-run idle safe =
       let it = its-takes safe in
       record {
         word = word_at (view q id);
@@ -193,8 +194,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {q : Process} {id : Thr
           | IsSafe.by_number reading _ ↦ number-in-order (access_of i (registers_of q id)) reading
         ];
         is_apart = elim safe [
-          | IsSafe.by_rights may _ ↦ rights-apart (access_of i (registers_of q id)) may
-          | IsSafe.by_number reading _ ↦ number-apart (access_of i (registers_of q id)) reading
+          | IsSafe.by_rights may _ ↦ rights-apart (alone.in_words idle) (access_of i (registers_of q id)) may
+          | IsSafe.by_number reading _ ↦ number-apart (alone.in_words idle) (access_of i (registers_of q id)) reading
         ];
       }
 
@@ -350,7 +351,8 @@ pub word-goes : {image : Image} {readable writable : ℕ → Bool} {p : One.Proc
           → Does q id i r × Leaves {image = image} {writable = writable} {q = q} follows safe r)
 word-goes {image} {p = p} {q = q} {id = id} {i = i} ordered alone follows next safe is at =
     let next_q : IsNext image (registers_of q id) i = subst⁻¹ (λ s. IsNext image s i) follows.registers next in
-    let can : CanRun q id i = can-run ordered alone next_q (here-safe follows safe) in
+    let can : CanRun q id i =
+          can-run ordered alone next_q (lends-none q id (is-busy at) is) (here-safe follows safe) in
     let goes : ((after : Process) × Next q id after) ⊎ IsHeld q id = begin can at is in
     (goes, λ r step.
       let does = step-does can.is_there can.means (is-busy at) is goes step in

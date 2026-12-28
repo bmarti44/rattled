@@ -20,8 +20,8 @@ from Arm64Threads.Process use Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Own, Writable, can_write, page_bytes, reads_errno
 from MacosThreads.Process use
-    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, frame_of, registers_of, resumed,
-    stores_waiting, view, with_doing
+    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, frame_of, lent_to_fill,
+    registers_of, resumed, stores_waiting, view, with_doing
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌/◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use MayAccess
 from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
@@ -54,13 +54,9 @@ pub record Follows (readable : ℕ → Bool) (p : One.Process) (q : Process) (id
   pub is_alive : p.killed ≡ false
   pub may_write : (address : ℕ) → readable address ≡ true → can_write p.pages address ≡ true → can_write q.pages address ≡ true
 
--- What the others leave alone, as the thread finds it at one of its steps.
-pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
-  pub agrees : Agrees image (plain readable writable) (view q id)
-  pub stays : (address byte : ℕ) → image.bytes address ≡ some byte → q.can_unmap (address / page_bytes) ≡ false
-  pub errno_stays : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true
-      → (can_write q.pages address ≡ false) × (q.can_unmap (address / page_bytes) ≡ false) × (IsFilled q address → ⊥)
-  pub reads_low : (address : ℕ) → readable address ≡ true → address < 2 ^ 47
+-- **What the thread needs besides, where no function is running for it.** While one is, it fills the thread's own frame.
+pub record IsInWords (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
+  pub errno_alone : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true → IsFilled q address → ⊥
   pub reads_alone : (address : ℕ) → readable address ≡ true → IsFilled q address → ⊥
   pub writes_alone : (address : ℕ) → writable address ≡ true → (IsFilled q address → ⊥) × (IsRead q id address → ⊥)
   -- If the bytes from SP on are what the thread saved, then what is below is its own too, and no other call uses it. One byte
@@ -69,6 +65,15 @@ pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : P
         → (readable ((registers_of q id).sp % 2 ^ 64 + k) ≡ true)
           × (can_write q.pages ((registers_of q id).sp % 2 ^ 64 + k) ≡ true))
       → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ]
+
+-- What the others leave alone, as the thread finds it at one of its steps.
+pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) (view q id)
+  pub stays : (address byte : ℕ) → image.bytes address ≡ some byte → q.can_unmap (address / page_bytes) ≡ false
+  pub errno_stays : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true
+      → (can_write q.pages address ≡ false) × (q.can_unmap (address / page_bytes) ≡ false)
+  pub reads_low : (address : ℕ) → readable address ≡ true → address < 2 ^ 47
+  pub in_words : lent_to_fill q id ≡ [] → IsInWords readable writable q id
 
 -- ## One word
 

@@ -26,7 +26,7 @@ from Rattle.macos_thread_calls.specs.Lemmas.Calling use
     IsBefore, asks-there, at-barrier, at-branch, at_function, can-enter, enters, past_barrier
 from Rattle.macos_thread_calls.specs.Lemmas.Following use word-goes
 from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, missing, more-with
-from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does, IsBusy, lends-none
 from Rattle.macos_thread_calls.specs.Lemmas.Numbering use numbers
 from Rattle.macos_thread_calls.specs.Lemmas.Stored use its-own
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsLeftAlone, IsSafe, IsShown, Path, Stays, Went
@@ -259,7 +259,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {Then :
       let landed_now : stores_waiting now id ≡ [] = stays.landed landed in
       let sp : ℕ = p.registers.sp % 2 ^ 64 in
       let same : (registers_of now id).sp % 2 ^ 64 ≡ sp = ap (λ s. s.sp % 2 ^ 64) here.registers in
-      let (room, apart) = alone.has_frame (λ k early.
+      let words = alone.in_words (lends-none now id IsBusy.runs running_now) in
+      let (room, apart) = words.has_frame (λ k early.
             let (mine, may_write) = asks.on_stack k early in
             (ap (λ sp. readable (sp + k)) same ∙ mine,
              ap (λ sp. One.can_write now.pages (sp + k)) same ∙ here.may_write (sp + k) mine may_write)) in

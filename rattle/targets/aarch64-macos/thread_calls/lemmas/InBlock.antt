@@ -29,6 +29,7 @@ from Rattle.macos_hosted.specs.Services use Block, rsi, slot_of
 from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, arrives-anew
 from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, reaches-function, then-path
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use at_function
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use IsBusy, lends-none
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends
 from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path
 from RattleFunction.Processor use Image, plain
@@ -143,7 +144,8 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
               (omega only (early, stands.writes.is_deep, stands.writes.is_low))
               (alone.agrees.writes (bottom + k)
                 (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).0 in
-      let frame = (alone.has_frame λ k early.
+      let words = alone.in_words (lends-none q id IsBusy.runs here.is_running) in
+      let frame = (words.has_frame λ k early.
             (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. can_write q.pages (at + k)) sp ∙ writes k early)).0 in
       record {
         agrees = agrees-anywhere alone.agrees p.registers;

@@ -16,8 +16,8 @@ from Arm64Threads.Process use Mover
 from Arm64Threads.Proofs.Stores use all-once, is-inside, once_each
 from MacosProcess.Process use Callee
 from MacosThreads.Process use
-    CanRun, Doing, IsAtWord, IsHeld, Next, Process, Step, after_instruction, doing_of, registers_of, sleeps, stores_waiting,
-    view, with_doing
+    CanRun, Doing, IsAtWord, IsHeld, Next, Process, Step, after_instruction, doing_of, lent_to_fill, registers_of, sleeps,
+    stores_waiting, view, with_doing
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, has_bytes, in-part
 from Rattle.macos_hosted.specs.Lemmas.Steps use overflow-unknown, panic-unknown
@@ -77,6 +77,18 @@ sleeper-isn't Doing.absent _ = refl
 busy-own : {doing : Doing} → IsBusy doing → is_own doing ≡ true
 busy-own IsBusy.runs = refl
 busy-own IsBusy.loads = refl
+
+-- No function runs for it, so nothing is being filled for it.
+pub lends-none : (p : Process) (id : ThreadId) {doing : Doing} → IsBusy doing → doing_of p id ≡ doing → lent_to_fill p id ≡ []
+lends-none p id {doing} busy is = subst (λ it. lent_to_fill (doing_so it) id ≡ []) (sym is) (so busy)
+  where
+    -- What the process would show if the thread did this.
+    abbrev doing_so : Doing → Process
+    doing_so doing = record p { threads = λ _. record (p.threads id) { doing = doing } }
+
+    so : {doing : Doing} → IsBusy doing → lent_to_fill (doing_so doing) id ≡ []
+    so IsBusy.runs = refl
+    so IsBusy.loads = refl
 
 mod _ {p : Process} {id : ThreadId} {word : ℕ} {i : Instr} {doing : Doing} (at : IsAtWord (view p id) word)
     (means : decode word ≡ some i) (busy : IsBusy doing) (is : doing_of p id ≡ doing) where
