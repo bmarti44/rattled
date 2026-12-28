@@ -10,7 +10,7 @@
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌<◌
 from Prim.Native.String use String
-from Rattle.arm64_linux_routines.specs.Built use HasRoutines, Own
+from Rattle.arm64_linux_routines.specs.Built use HasRoutines, Own, list_bits
 from Rattle.arm64_linux_routines.specs.Lemmas.Answering use
     Gives, as-is, asks-linux, both, exit-is-answered, list-is-answered, past, row-is-answered, there
 from Rattle.arm64_theory.specs.Chip use HasWord
@@ -40,9 +40,9 @@ from RattleCallTable.Abi.Sysno use Sysno
 from RattleFunction.Processor use Image
 from RattleIntegers.Integer use pos, ℤ
 from RattleLemmas.Text use codes
-from RattleLinux.Proofs use call_table, vectored_row
+from RattleLinux.Proofs use Vectored, call_table, vectored_row
 from RattleLinux.SystemCalls use Entry, same_name
-from RattleLinux.Vectored use at_cursor
+from RattleLinux.Vectored use at_cursor, at_offset, with_flags
 from native.Bool use ltb, ltb-eq-true_iff
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, true
@@ -177,23 +177,31 @@ each-is-inside : map (λ r. ltb (index_in allowed r.name) (length allowed)) rows
 unfolding call_table
 each-is-inside = refl
 
--- The two with a list of buffers.
-abbrev list_entry : (fills : Bool) → Entry
-list_entry fills = let r = vectored_row (fills, at_cursor) in (r.name, r.call)
+-- Those with a list of buffers.
+abbrev list_entry : Vectored → Entry
+list_entry it = let r = vectored_row it in (r.name, r.call)
 
-abbrev list_asked : (fills : Bool) → Text × ℕ × ℕ
-list_asked fills = let r = vectored_row (fills, at_cursor) in (codes r.name, r.number, 1)
+abbrev list_asked : Vectored → Text × ℕ × ℕ
+list_asked it = let r = vectored_row it in (codes r.name, r.number, list_bits it)
 
-list-in-table : (fills : Bool)
-    → routine_for (get_or allowed (index_in allowed (list_entry fills).0) (list_entry fills)) ≡ list_asked fills
+list-in-table : (it : Vectored)
+    → routine_for (get_or allowed (index_in allowed (list_entry it).0) (list_entry it)) ≡ list_asked it
 unfolding call_table
-list-in-table true = refl
-list-in-table false = refl
+list-in-table (true, at_cursor) = refl
+list-in-table (false, at_cursor) = refl
+list-in-table (true, at_offset) = refl
+list-in-table (false, at_offset) = refl
+list-in-table (true, with_flags) = refl
+list-in-table (false, with_flags) = refl
 
-list-is-inside : (fills : Bool) → ltb (index_in allowed (list_entry fills).0) (length allowed) ≡ true
+list-is-inside : (it : Vectored) → ltb (index_in allowed (list_entry it).0) (length allowed) ≡ true
 unfolding call_table
-list-is-inside true = refl
-list-is-inside false = refl
+list-is-inside (true, at_cursor) = refl
+list-is-inside (false, at_cursor) = refl
+list-is-inside (true, at_offset) = refl
+list-is-inside (false, at_offset) = refl
+list-is-inside (true, with_flags) = refl
+list-is-inside (false, with_flags) = refl
 
 abbrev exit_entry : Entry
 exit_entry = ("exit_group", Sysno.exit_group)
@@ -245,10 +253,10 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
           (at-each (λ r. ltb (index_in allowed r.name) (length allowed)) (λ _. true) rows each-is-inside n r found))
         (at-each in_table asked_of rows each-in-table n r found)
 
-  list-provided : (fills : Bool) → HasIfWanted wanted runtime.definitions (list_asked fills)
-  list-provided fills =
-      provided (index_in allowed (list_entry fills).0) (list_entry fills) (list_asked fills)
-        ((ltb-eq-true_iff _ _).0 (list-is-inside fills)) (list-in-table fills)
+  list-provided : (it : Vectored) → HasIfWanted wanted runtime.definitions (list_asked it)
+  list-provided it =
+      provided (index_in allowed (list_entry it).0) (list_entry it) (list_asked it)
+        ((ltb-eq-true_iff _ _).0 (list-is-inside it)) (list-in-table it)
 
   exit-provided : HasIfWanted wanted runtime.definitions (codes "exit_group", 231, 0)
   exit-provided =
@@ -268,8 +276,8 @@ mod _ {interface : Interface} {linked : Linked} {runtime : Object} {wanted : ℕ
     has_call = is_wanted wanted;
     calls = λ n r found is.
         at-name r.name (asks-linux (asked_of r) (row-is-answered n r found) (has (row-provided n r found is)));
-    list_calls = λ fills is.
-        at-name (list_entry fills).0 (asks-linux (list_asked fills) (list-is-answered fills) (has (list-provided fills is)));
+    list_calls = λ it is.
+        at-name (list_entry it).0 (asks-linux (list_asked it) (list-is-answered it) (has (list-provided it is)));
     exit_group = λ is.
         at-name "exit_group" (asks-linux (codes "exit_group", 231, 0) exit-is-answered (has (exit-provided is)));
     report = λ is. at-name "report" (there own-report (has (is_runtime.report is)));

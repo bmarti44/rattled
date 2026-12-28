@@ -5,12 +5,16 @@
 
 from Arm64.State use reg
 from LinuxCalls.Table use ListRow, Row, rows
-from LinuxProcess.Process use Own, Process, call_in, call_of, list_row
+from LinuxProcess.Process use Own, Process, Reports, call_in, call_of, list_row
 from LinuxProcess.Proofs.Listed use only-rows
 from LinuxProcess.Proofs.Stack use probe_has_no_row
-from MacosProcess.Calls use Reading
+from MacosProcess.Calls use Reading, list_reading, options_of
 from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
+from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any, is_some
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use int
+from RattleLinux.Vectored use options_in, with_flags
 from native.Bool use eqb, eqb-eq-false_iff
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -51,6 +55,21 @@ no-call number p none_has found is_found = go (list_row number) refl
         no-row rows number p (ap (λ own. is_there own number) (sym no_list) ∙ none_has) found
           (sym (only-rows no_list p.registers p.bytes) ∙ is_found)
     go (some _) has_list = false≢true (sym none_has ∙ ap (λ own. is_there own number) has_list)
+
+-- A panic's message has the number of `pwritev2`, in the form that MIR keeps for it.
+refused : {A B : Type 0} (f : A → Option B) {found : Option A} → found ≡ none
+    → elim found as (λ _. Option B) [ some it ↦ f it | none ↦ none ] ≡ none
+refused {B = B} f = ap (λ found. elim found as (λ _. Option B) [ some it ↦ f it | none ↦ none ])
+
+pub no-message : {p : Process} {text : Reading} → Reports p text
+    → (found : Row × Reading) → call_of 287 p.registers p.bytes ≡ some found → ⊥
+no-message {p} told found is =
+    let (_, _, offset, upper, flags) = told.to_errors in
+    let no_options : options_in false with_flags (options_of with_flags p.registers) ≡ none = λ i.
+      options_in false with_flags [ int u64 (pos (offset i)), int u64 (pos (upper i)), int u32 (pos (flags i)) ] in
+    let no_reading : list_reading false with_flags p.registers p.bytes ≡ none = refused _ no_options in
+    let no_call : call_of 287 p.registers p.bytes ≡ none = refused _ no_reading in
+    none-ne-some found (sym no_call ∙ is)
 
 -- A thread's probe has no row.
 a-probe : (p : Process)

@@ -11,15 +11,19 @@ from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from MacosProcess.Calls use typed
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
 from Rattle.linux_kernel.specs.Services use argument
 from RattleBufferLists.Listed use find_vectored
 from RattleCallTable.Abi.Sysno use number
+from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any, find, is_some
+from RattleLanguage.Syntax use u32, u64
+from RattleLanguage.Value use Value, int
 from RattleLinux.Proofs use Vectored, vectored_row
 from RattleLinux.SystemCalls use Entry, allowed, kinds_named, may_take, meaning, same_name
 from RattleLinux.Translation use keeps_apart
+from RattleLinux.Vectored use Position, at_cursor, at_offset, options_in, with_flags
 from RattleThreads.Kernel use Transfer, sent_from
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
@@ -75,10 +79,22 @@ list_calls = map (λ (it : ListRow). (it.1, it.2)) list_rows
 abbrev pub list_for : (wanted : ℕ) → Option Vectored
 list_for wanted = find (λ (it : Vectored). eqb (vectored_row it).number wanted) list_calls
 
+-- What the registers have after the count, as `options_of` has it for the model. MIR's rule for it is `options_in`.
+abbrev pub options_from : Position → (word : ℕ → ℕ) → List Value
+options_from at_cursor _ = []
+options_from at_offset word = [ int u64 (pos (word 3)) ]
+options_from with_flags word = [ int u64 (pos (word 3)), int u64 (pos (word 4)), int u32 (pos (word 5 % 2 ^ 32)) ]
+
+abbrev pub find_listed : Vectored → (word bytes : ℕ → ℕ) → Option Transfer
+find_listed it word bytes = elim (options_in it.0 it.1 (options_from it.1 word)) [
+  | some _ ↦ find_vectored it word bytes
+  | none ↦ none
+]
+
 -- What the runtime's code for x86-64 Linux's call of this number asks, if it starts with these registers and this memory.
 abbrev pub transfer_asked : (wanted : ℕ) → Registers → Bytes → Option Transfer
 transfer_asked wanted s bytes = elim (list_for wanted) [
-  | some it ↦ find_vectored it (argument s) bytes
+  | some it ↦ find_listed it (argument s) bytes
   | none ↦ asks_in rows wanted s bytes
 ]
 
