@@ -80,6 +80,9 @@ jobs:
           cargo build --locked -p antt-elab --example in_a_library
           cargo test --locked -p antt-elab --test a_librarys_stamp_is_its_own
           cargo test --locked -p antt --test antt_report -- --exact a_report_names_its_build_and_the_cache_files_carry_that_stamp
+      - name: Test how it measures memory, swap and the disk
+        working-directory: antt
+        run: cargo test --locked -p antt-meter -p antt-process-sys --lib
 
   run:
     needs: write
@@ -201,7 +204,7 @@ jobs:
         run: |
           time bazelisk test --noshow_progress --norun_validations "//$HELLO:all"
           for file in hello hello.baseline; do cmp "bazel-bin/$HELLO/$file" "build/hello/$file"; done
-      # The theorems of `core` and `std` need more than this machine's 7 GB, and Linux checks them.
+      # The theorems of `core` and `std` take half an hour on this machine, and Linux checks them.
       - name: Prove one crate
         if: ${{ !cancelled() }}
         working-directory: rattle
