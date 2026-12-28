@@ -6,8 +6,9 @@
 A line of output such as "Stage 3" starts a new part. Memory is what the whole machine uses, swap
 included, and with each peak comes the process that had the most. It looks every 5 seconds and at the
 end of each part, so a shorter peak can be missed. Disk is what is in use above the least so far. While
-make-room still deletes, what the command writes stays partly hidden. The result goes to NAME.json and,
-on GitHub, to the run's summary.
+make-room still deletes, what the command writes stays partly hidden. It also keeps the largest proof of
+the whole run, which may come while the machine has room. The result goes to NAME.json and, on GitHub, to
+the run's summary.
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
@@ -28,6 +29,8 @@ LEFT_GIB = 1.5  # for GitHub's agent
 EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
 PART = re.compile(r"^(Stage \d+|== .+)$")
+PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
+LOOK_SHARE = 100  # after a look at all processes it waits this many times what that took, but not at a new peak
 
 
 def memory_kib():
@@ -41,15 +44,20 @@ def used_gib():
     return (kib["MemTotal"] - kib["MemAvailable"] + kib["SwapTotal"] - kib["SwapFree"]) / 2**20
 
 
-def largest(proc="/proc"):
-    """What the process with the most memory and swap has, and how it was called."""
-    found = [(0.0, "")]
+def processes(proc="/proc"):
+    """What each process has in memory and swap, in GiB, and how it was called."""
+    found = []
     for folder in Path(proc).glob("[0-9]*"):
         with contextlib.suppress(OSError):  # it has ended
             kib = re.findall(r"^(?:VmRSS|VmSwap):\s+(\d+)", (folder / "status").read_text(errors="replace"), re.MULTILINE)
-            words = (folder / "cmdline").read_text(errors="replace").replace("\0", " ").replace("|", "/")
-            found.append((sum(map(int, kib)) / 2**20, words.strip()))
-    gib, words = max(found)
+            if kib:  # the kernel's own have none
+                words = (folder / "cmdline").read_text(errors="replace").replace("\0", " ").replace("|", "/")
+                found.append((sum(map(int, kib)) / 2**20, words.strip()))
+    return found
+
+
+def said(process):
+    gib, words = process
     return f"{gib:.1f} GiB: {words[:200]}"
 
 
@@ -69,6 +77,8 @@ class Meter:
         self.least_disk = disk_gib()
         self.parts = []
         self.lock = threading.Lock()
+        self.proof = (0.0, "")
+        self.next_look = 0.0
         self.start("before the first part")
 
     def start(self, name):
@@ -81,8 +91,14 @@ class Meter:
     def sample(self):
         with self.lock:
             part = self.parts[-1]
-            if (used := round(used_gib(), 1)) > part["memory_gib"]:
-                part.update(memory_gib=used, largest=largest())
+            used = round(used_gib(), 1)
+            if used > part["memory_gib"] or time.monotonic() >= self.next_look:
+                began = time.thread_time()
+                found = processes()
+                self.next_look = time.monotonic() + LOOK_SHARE * (time.thread_time() - began)
+                self.proof = max([self.proof, *(process for process in found if PROOF.match(process[1]))])
+                if used > part["memory_gib"]:
+                    part.update(memory_gib=used, largest=said(max(found, default=(0.0, ""))))
             disk = disk_gib()
             self.least_disk = min(self.least_disk, disk)
             part["disk_gib"] = max(part["disk_gib"], round(disk - self.least_disk, 1))
@@ -90,11 +106,11 @@ class Meter:
             return dict(part)
 
     def watch(self, done):
-        said = time.monotonic()
+        told = time.monotonic()
         while not done.wait(EVERY):
             part = self.sample()
-            if time.monotonic() - said >= SAY_EVERY:
-                said = time.monotonic()
+            if time.monotonic() - told >= SAY_EVERY:
+                told = time.monotonic()
                 print(f"[measure] {part}", flush=True)
 
 
@@ -123,6 +139,7 @@ def main():
         "minutes": round((time.monotonic() - started) / 60, 1),
         "memory_gib": max(part["memory_gib"] for part in parts),
         "disk_gib": max(part["disk_gib"] for part in parts),
+        "largest_proof": said(meter.proof) if meter.proof[1] else "",
         "parts": parts,
     }
     with open(f"{name}.json", "w", encoding="utf-8") as file:
@@ -137,6 +154,7 @@ def main():
             "|---|---|---|---|---|",
             *rows,
             "",
+            *([f"The largest proof that a look found, at any time: {result['largest_proof']}", ""] if meter.proof[1] else []),
         ]
     )
     print(table)
