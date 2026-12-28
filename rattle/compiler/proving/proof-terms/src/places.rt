@@ -49,11 +49,16 @@ impl<'a> Builder<'a> {
             &[x.apply(at_places, &places), self.own_mir()],
         );
         types.push((x.common(IS_SAME), is_same));
+        let values = if written.is_misplaced {
+            values_of(&misplaced(self.places))
+        } else {
+            values_of(self.places)
+        };
         self.declare_as(
             self.own_name(PLACED),
             Role::Placed,
             x.record(Braces::Telescope, &types),
-            self.import(&values_of(self.places), &[]),
+            self.import(&values, &[]),
         );
     }
 
@@ -157,6 +162,15 @@ fn place_name(index: usize) -> String {
 
 fn bound_name(index: usize) -> String {
     format!("below-{index}")
+}
+
+/// Other places than these. A test has antt refuse them.
+pub fn misplaced(places: &[u64]) -> Vec<u64> {
+    let mut all = Vec::new();
+    for place in places {
+        all.push(place.wrapping_add(1));
+    }
+    all
 }
 
 /// The body of `NAME-placed` at these places. Its type names none of them, so a kept one stays right.

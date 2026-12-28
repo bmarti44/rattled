@@ -95,7 +95,7 @@ impl Build {
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> io::Result<bool> {
-        answer(outcome)?;
+        answer(outcome, "")?;
         if !watches {
             return wait_for_line();
         }
@@ -226,14 +226,15 @@ fn pause_after(look: u64) -> u64 {
     pause.max(WATCH_PAUSE_MILLISECONDS)
 }
 
+/// `beside` stands in the line of the result, after it.
 #[never_panics]
 #[unconfined]
-pub(crate) fn answer(outcome: &Result<(), String>) -> io::Result<()> {
+pub(crate) fn answer(outcome: &Result<(), String>, beside: &str) -> io::Result<()> {
     match outcome {
-        Ok(()) => io::stdout().write_all("ok\n".as_bytes())?,
+        Ok(()) => io::stdout().write_all(format!("ok{beside}\n").as_bytes())?,
         Err(report) => {
             io::stderr().write_all(format!("{report}\n").as_bytes())?;
-            io::stdout().write_all("failed\n".as_bytes())?;
+            io::stdout().write_all(format!("failed{beside}\n").as_bytes())?;
         }
     }
     Ok(())
