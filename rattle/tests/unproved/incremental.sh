@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: one of its programs runs out of stack, and one says where it panics.
+# Changed by the Rattled project: one of its programs runs out of stack, one says where it panics, and macOS gets new files.
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
 # programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
@@ -74,12 +74,12 @@ server=$COPROC_PID
 expect 16
 rebuild 16
 
-# An edit to a body patches the same file, even after builds that failed.
+# An edit to a body patches the same file, even after builds that failed. macOS gets a new one, which has another signature.
 exec 3< app
 edit app.rt 10 true none
 rebuild none
 edit app.rt true 20 26
-cmp app - <&3
+[[ $(uname) == Darwin ]] || cmp app - <&3
 
 # An edit reaches the crates above it.
 edit lib.rt 'STEP: u8 = 4' 'STEP: u8 = 5' 27

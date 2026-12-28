@@ -9,9 +9,10 @@ logic+=(--untracked)
 
 processor='take this `--processor`'
 mir="a file of MIR can't hold"
-if [ "$(uname -m)" = aarch64 ]; then
+if [[ $(uname -m) = a*64 ]]; then
+  if [ "$(uname)" = Darwin ]; then target=aarch64-macos; else target=aarch64-linux; fi
   processor="\`--processor\` chooses among x86-64's"
-  mir="the machine code of the \`asm fn\` \`app::idle\` is x86-64's, and this verdict is for \`aarch64-linux\`"
+  mir="the machine code of the \`asm fn\` \`app::idle\` is x86-64's, and this verdict is for \`$target\`"
 fi
 
 step() {

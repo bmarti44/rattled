@@ -45,7 +45,9 @@ for program in "${programs[@]}"; do
     done
 done
 
-# With no room for a descriptor, /dev/null can't be opened. A shared libc couldn't be either.
+# With no room for a descriptor, /dev/null can't be opened. A shared libc couldn't be either, and macOS's loader gives up
+# before the program starts.
+[[ $(uname) != Darwin ]] || exit 0
 for program in "${programs[@]:0:standalone}"; do
     closed=1
     ends 127 "$program" "$closed" 0
