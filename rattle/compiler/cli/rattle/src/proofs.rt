@@ -324,7 +324,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         return disk::write(arguments.output, &[]);
     }
 
-    let mut records = Records::new();
+    let mut records = Records::new(arguments.is_incremental);
     if !arguments.is_incremental {
         return check_once(arguments, &mut records, pool);
     }
@@ -461,9 +461,15 @@ fn check_once(
             { sources.render(&errors) },
         );
 
-    // The process is about to exit, or to check one more edit, so freeing these would only waste time.
-    std::mem::forget(sources);
-    std::mem::forget((bodies, mir, batches, session));
+    // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
+    // its own behind, until antt finds that the process holds too much.
+    if arguments.is_incremental {
+        drop(sources);
+        drop((bodies, mir, batches, session));
+    } else {
+        std::mem::forget(sources);
+        std::mem::forget((bodies, mir, batches, session));
+    }
     match proved? {
         Some((theorem, interface)) => write_theorem(
             &known,
