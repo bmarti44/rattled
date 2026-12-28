@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- The runs of a process with threads on macOS. **This file is trusted.** It is a draft.
+-- The runs of a process with threads on macOS. **This file is trusted.** No program's proof uses it yet.
 --
 -- It is `os/linux/threads/src/Runs.antt` for the process of `Process`, word for word but for `MayStay`. The two are to become
 -- one. As there, that no thread is starved is assumed, for each claim that something happens at some time. That a sleep with a
