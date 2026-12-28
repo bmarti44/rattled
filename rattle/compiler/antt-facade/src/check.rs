@@ -160,6 +160,7 @@ fn run(
     stack: StackBudget,
 ) -> Result<Accepted, Vec<Error>> {
     let fail = |message: String| vec![Error::without_location(message)];
+    crate::trial_mark("facade: modules handed over");
 
     if let Some(problem) = project.problems.first() {
         return Err(fail(problem.clone()));
@@ -246,6 +247,7 @@ fn run(
         attempt = again?;
     }
 
+    crate::trial_mark("facade: files compared");
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
     drop(attempt.libraries);
@@ -366,6 +368,7 @@ fn run(
     };
 
     intact()?;
+    crate::trial_mark("facade: interface written");
     Ok(Accepted {
         interface,
         computed,
@@ -575,7 +578,19 @@ impl Attempt {
         }
 
         let (libraries, mut resolver) = resolver(project)?;
+        crate::trial_mark("facade: project made ready");
+        let options = CheckOptions {
+            progress: Some(antt_elab::session::Progress::to(|event| {
+                if let antt_elab::session::Event::Done { module, origin, .. } = event {
+                    let origin = format!("{origin:?}");
+                    let origin = origin.split([' ', '(', '{']).next().unwrap_or_default();
+                    crate::trial_mark(&format!("module {module} {origin}"));
+                }
+            })),
+            ..options
+        };
         let checked = check_modules(&roots, &mut resolver, options).map_err(|it| it.to_string())?;
+        crate::trial_mark("antt: end of the check, after its last module");
         Ok(Attempt {
             leaves,
             modules,

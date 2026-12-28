@@ -67,6 +67,7 @@ pub(super) fn check_and_assemble(
             return Err(claims.explain(errors));
         }
     };
+    antt::trial_mark("antt has answered");
     claims.check()?;
     if is_trial {
         return Ok((checked, Vec::new()));

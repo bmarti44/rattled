@@ -638,6 +638,7 @@ impl Project {
     {
         let ahead = self.send_ahead(pool);
         pool.dismiss_workers();
+        crate::trial_mark("modules packed for antt");
         let report = self.run(cache, threads, ahead)?;
         Ok(Interface::from_bytes(facade::interface(&report).to_vec()))
     }

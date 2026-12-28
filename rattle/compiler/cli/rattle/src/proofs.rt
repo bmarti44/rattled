@@ -419,14 +419,18 @@ fn check_once(
 ) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    antt::trial_mark("begins");
     let (prover, known) = start(arguments)?;
+    antt::trial_mark("start: list of the logic, its files");
     let (mut session, summed) = open_for_proofs(arguments, pool)?;
+    antt::trial_mark("source: read, parsed, names resolved");
     let batches = session.check(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
         { render::errors(&session, &errors) },
     )?;
 
+    antt::trial_mark("source: checked, MIR made");
     let mir = whole_crate(&batches);
     let mut written = with_bodies(&mir, session.items());
     for item in session.items().added() {
@@ -436,12 +440,14 @@ fn check_once(
     }
     let (bodies, expansions) = bodies_of(&session, &written, pool)?;
 
+    antt::trial_mark("source: bodies for the proofs");
     let mut computed = Computed::new(&mir, session.built_constants());
     computed.interfaces = session.codegen_interfaces().to_vec();
     let mut sources = Sources::new(arguments.crate_name, &session, computed, expansions);
     let specs = sources.read_library(&arguments.spec_files, arguments.tests)?;
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
+    antt::trial_mark("sources, specs and proofs read");
     let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
     if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
@@ -454,7 +460,9 @@ fn check_once(
             "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
+    antt::trial_mark("below: contracts and interfaces read");
     inputs.add_own_interfaces(arguments, pool)?;
+    antt::trial_mark("below: own interfaces hashed");
 
     let selection = Selection {
         only: &arguments.only,
@@ -507,6 +515,7 @@ fn check_once(
             { sources.render(&errors) },
         );
 
+    antt::trial_mark("freed: solved items");
     // If the process is about to exit, freeing these would only waste time. Otherwise each check would leave
     // its own behind, until antt finds that the process holds too much.
     if arguments.is_incremental || records.has_to_repeat() {
@@ -516,9 +525,10 @@ fn check_once(
         std::mem::forget(sources);
         std::mem::forget((bodies, mir, batches, session));
     }
+    antt::trial_mark("freed: source and MIR");
     let proved = proved?;
     records.check_misplaced()?;
-    match proved {
+    let written = match proved {
         Some((theorem, interface)) => write_theorem(
             &known,
             arguments.output,
@@ -528,7 +538,9 @@ fn check_once(
             &interface,
         ),
         None => Ok(()),
-    }
+    };
+    antt::trial_mark("theorem written");
+    written
 }
 
 #[unconfined]

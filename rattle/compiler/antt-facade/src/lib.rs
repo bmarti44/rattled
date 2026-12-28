@@ -84,6 +84,16 @@ pub use term::Term;
 /// Who antt says made a generated name or module.
 const HOST: &str = "the host";
 
+/// TRIAL. Says when the check came to this place. Only the thread that leads the step calls it.
+pub fn trial_mark(what: &str) {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let began = BEGAN.get_or_init(std::time::Instant::now);
+    static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SHOWN.get_or_init(|| std::env::var_os("TRIAL_PHASES").is_some()) {
+        eprintln!("phase\t{:.6}\t{what}", began.elapsed().as_secs_f64());
+    }
+}
+
 /// Whether `hash` is the SHA-256, in hexadecimal, of the length as 8 little-endian bytes and then
 /// the bytes.
 pub fn has_hash(bytes: &[u8], hash: &str) -> bool {

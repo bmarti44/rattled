@@ -201,7 +201,9 @@ impl Prover {
         check_inputs(&definitions, whole, &known)?;
         let authored = Authored::new(source.name, proofs)?;
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;
+        antt::trial_mark("inputs checked, authored, hidden");
         let solved = solve_all(definitions.items(), bodies, pool)?;
+        antt::trial_mark("goals: solve_all");
         let all = state_crate(
             source,
             definitions,
@@ -212,11 +214,13 @@ impl Prover {
             specs,
             pool,
         )?;
+        antt::trial_mark("contracts: rest of state_crate");
         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
         let proved = self.prove_stated(
             source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth,
             records, pool,
         );
+        antt::trial_mark("freed: plan and statements");
         records.end_check(proved.is_ok());
 
         // If the step is about to end, freeing these would only waste time.
@@ -275,6 +279,7 @@ impl Prover {
             &mut src,
         )?;
 
+        antt::trial_mark("goals: plan_crate");
         let Validation {
             mut checks,
             checked,
@@ -317,9 +322,11 @@ impl Prover {
 
         let (exported, by_hand) = (authored.declared(), authored.public_functions());
         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
+        antt::trial_mark("goals: select");
         records.find_keys(
             source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
         );
+        antt::trial_mark("records: find_keys");
         // A trial's answer is for its author to read, and nobody keeps its proofs.
         let open = if selection.is_trial {
             Open::none()
@@ -342,6 +349,7 @@ impl Prover {
             pool,
         )?;
 
+        antt::trial_mark("proofs: places, read_all");
         let step = if selection.is_trial {
             Step::Trial
         } else {
@@ -369,10 +377,12 @@ impl Prover {
             pool,
         );
 
+        antt::trial_mark("statements: begin_project, add_stated");
         // The generated proofs cite the goals, and are rewritten as they are made.
         let mut goals = state_with_laws(&plan, &in_scope, &headers, &laws)?;
         hiding.rewrite_on(&Library::Goals.path(krate), &mut goals, pool);
 
+        antt::trial_mark("statements: goals stated and rewritten");
         let mut answers = authored.answers(krate, &headers);
         let Generated {
             mut given,
@@ -404,6 +414,7 @@ impl Prover {
             pool,
         );
 
+        antt::trial_mark("proofs: generate");
         let dangling = dangling::check(source, solved, &plan, &headers);
         let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
         let mut theorems = cite_proofs(
@@ -453,6 +464,7 @@ impl Prover {
             add_citing(path, generated, &homes, &mut hiding, &mut project, pool);
         }
 
+        antt::trial_mark("statements: claims, citations, theorems");
         // A trial doesn't link the functions' proofs.
         let mut layers = None;
         if selection.is_trial {
@@ -474,6 +486,7 @@ impl Prover {
             }
         }
 
+        antt::trial_mark("linking: gathering");
         if let Some(mentions) = mentions {
             project.drop_unmentioned(mentions, pool);
         }
@@ -497,6 +510,7 @@ impl Prover {
             pool,
         );
 
+        antt::trial_mark("machine code assembled, claims checked");
         // As in `check_theorem`. Each goes before what it borrows from.
         if records.are_kept() || records.has_to_repeat() {
             drop((wanted, trimmed, in_scope, selected, opaque, of_closures));
@@ -628,6 +642,7 @@ fn state_crate(
         solved,
         pool,
     )?;
+    antt::trial_mark("contracts: headers::state");
     let closed = headers::closed_items(&headers.definitions, &headers.earlier)?;
     let mut private = split(krate, closed, &mut stated, pool);
     crate::contracts::reader_laws::state(closed, &specs, &known, &mut stated, &mut private);
