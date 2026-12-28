@@ -200,6 +200,18 @@ pub mod memory {
         (status == 0 && size == size_of::<u64>()).then_some(bytes)
     }
 
+    /// How many bytes are free on the volume where macOS makes its swap files, which shares its room with the disk's others.
+    pub fn free_for_swap() -> Option<u64> {
+        let mut volume = MaybeUninit::<libc::statfs>::zeroed();
+        // SAFETY: the path ends in a zero, and the buffer is a whole `statfs`, which the call fills in. Each of its fields
+        // is a number or an array of them, so zeros are a value of it too.
+        let volume = unsafe {
+            let status = libc::statfs(c"/System/Volumes/VM".as_ptr(), volume.as_mut_ptr());
+            (status == 0).then(|| volume.assume_init())
+        }?;
+        volume.f_bavail.checked_mul(u64::from(volume.f_bsize))
+    }
+
     /// How many bytes the machine could give out without swapping: pages that are free, and those
     /// of files that it can read again.
     #[allow(deprecated)] // (libc names another crate for `mach_host_self`, which is this same call)
@@ -248,6 +260,11 @@ pub mod memory {
             let machine = of_the_machine().expect("macOS says");
             assert!(after < machine);
             assert!(available().is_some_and(|it| 0 < it && it < machine));
+        }
+
+        #[test]
+        fn the_swap_files_volume_has_a_size() {
+            assert!(free_for_swap().is_some_and(|it| it < 1 << 60));
         }
 
         #[test]
