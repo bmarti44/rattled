@@ -1,0 +1,96 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A wake, which is one step.** It chooses who wakes, and returns. That always goes: if a wake of one thread finds somebody
+-- asleep there it can choose that one, and else nobody.
+
+from Arm64Threads.Process use Mover
+from MacosProcess.Process use Own
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AreWoken, AsksToWake, ComesBack, Doing, Next, Process, Step, argument, doing_of, resumed, sleeps_at, wake_up
+from MacosThreads.Proofs.Returning use Fills, comes-back
+from MacosThreads.Proofs.Written use none-written
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code
+from Rattle.macos_hosted.specs.Services use rdi
+from Rattle.macos_thread_calls.specs.Lemmas.Asking use WantsToWake, asks-to-wake, wake_for, wakes-at, wakes_in
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Did, Woke, step-did-if
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
+from RattleFunction.Processor use Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub WakesOthers : Process → ThreadId → (address : ℕ) → (wakes_all : Bool) → Process → Type 0
+WakesOthers q id address wakes_all r =
+    (are : ThreadId → Bool) × AreWoken q address wakes_all are
+    × (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
+    × (r ≡ resumed (wake_up q are) id one.registers writes)
+
+is-wake : (wakes_all : Bool) → wake_for wakes_all ≡ Own.unmap → ⊥
+is-wake true is = absurd (omega (ap own_code is))
+is-wake false is = absurd (omega (ap own_code is))
+
+did-wake : {q : Process} {id : ThreadId} (wakes_all : Bool) {r : Process} → Did q id (wake_for wakes_all) r
+    → Woke q id wakes_all r
+did-wake true did = did
+did-wake false did = did
+
+-- ## There is always one
+
+mod _ {q : Process} {id : ThreadId} (are_bytes : (a : ℕ) → seen_by q.memory id a < 256)
+    (never : (after : Process) → Next q id after → ⊥) where
+  none-chosen : (wakes_all : Bool) → AsksToWake q id wakes_all → {are : ThreadId → Bool}
+      → AreWoken q (argument q id 0) wakes_all are → ⊥
+  none-chosen wakes_all asks {are} woken =
+      let (_, more, comes, _) =
+            comes-back q id 0 (seen_by q.memory id) [] are_bytes (none-written (Fills q id) (seen_by q.memory id)) in
+      never _ (Next.wakes wakes_all are more asks woken comes)
+
+  nobody-there : AsksToWake q id false → (other : ThreadId) → sleeps_at (doing_of q other) (argument q id 0) ≡ true → ⊥
+  nobody-there asks other asleep =
+      none-chosen false asks {are = λ it. eqb it other} (record {
+        sleep = λ it is.
+            subst⁻¹ (λ who. sleeps_at (doing_of q who) (argument q id 0) ≡ true) ((eqb-eq-true_iff it other).0 is) asleep;
+        are_all = λ no. absurd (false≢true no);
+        is_one = λ _. inl (other, λ _. refl);
+      })
+
+  wakes-somehow : (wakes_all : Bool) → AsksToWake q id wakes_all → ⊥
+  wakes-somehow true asks =
+      none-chosen true asks {are = λ other. sleeps_at (doing_of q other) (argument q id 0)} (record {
+        sleep = λ _ is. is;
+        are_all = λ _ _ is. is;
+        is_one = λ no. absurd (false≢true (sym no));
+      })
+  wakes-somehow false asks =
+      none-chosen false asks {are = λ _. false} (record {
+        sleep = λ _ no. absurd (false≢true no);
+        are_all = λ no. absurd (false≢true no);
+        is_one = λ _. inr (nobody-there asks);
+      })
+
+-- ## The step
+
+mod _ {image : Image} {readable writable : ℕ → Bool} (wakes_all : Bool) {p : One.Process} {id : ThreadId}
+    (wants : WantsToWake p.registers) where
+  pub wakes-others : (q r : Process)
+      → IsCalled image readable writable (wakes_in wakes_all) (wake_for wakes_all) p id
+          (Doing.serving (wake_for wakes_all)) q
+      → IsLeftAlone image readable writable q id
+      → Step q (Mover.by_thread id) r
+      → WakesOthers q id (rdi p.registers) wakes_all r
+  wakes-others q _ here alone step =
+      let asks : AsksToWake q id wakes_all = asks-to-wake wakes_all here wants in
+      let (_, did) =
+            step-did-if q id here.is_doing (λ never. wakes-somehow alone.agrees.holds_bytes never wakes_all asks)
+              (λ is. absurd (is-wake wakes_all is)) step in
+      let woke = did-wake wakes_all did in
+      (woke.are, subst (λ (a : ℕ). AreWoken q a wakes_all woke.are) (wakes-at wakes_all here) woke.are_woken,
+       woke.one, woke.writes, woke.back, woke.is)

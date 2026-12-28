@@ -1,0 +1,159 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What a block's function has in its registers, among other threads.** The block moved it there from the program's registers,
+-- and `service_of_block` gives a service only where they hold what macOS's function wants. So both sides ask for the same.
+
+from Arm64.State use Registers
+from MacosProcess.Process use Own, Readable, is_apart
+use MacosProcess.Process as One
+from MacosThreads.Process use AsksToWait, AsksToWake, Doing, IsFilled, Process, argument, registers_of, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌^◌
+from Rattle.macos_hosted.specs.Lemmas.Request use given
+from Rattle.macos_hosted.specs.Services use Block, in_a_register, r10, r8, rdi, rdx, rsi, service_of_block
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, waits, wakes
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The word at `address` is the thread's to look at, as `AsksToWait.may_look` says it.
+abbrev pub MayLook : Process → ThreadId → (address : ℕ) → Type 0
+MayLook q id address =
+    Readable q.pages (range address 4)
+    × (is_apart (view q id) [ range address 4 ] ≡ true)
+    × ((a : ℕ) → in_range (range address 4) a ≡ true → IsFilled q a → ⊥)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {it : Block} {own : Own} {p : One.Process} {id : ThreadId} {doing : Doing}
+    {q : Process} (here : IsCalled image readable writable it own p id doing q) where
+  pub given-still : (n : ℕ) → n < 6 → (registers_of q id).x n % 2 ^ 64 ≡ given it p.registers p.bytes n
+  given-still n small = ap (λ (s : Registers). s.x n % 2 ^ 64) here.follows.registers ∙ here.arrived.arguments n small
+
+-- ## A wait
+
+abbrev pub waits_in : (has_timeout : Bool) → Block
+waits_in true = Block.wait_at_most
+waits_in false = Block.wait
+
+abbrev pub wait_for : (has_timeout : Bool) → Own
+wait_for has_timeout = cond has_timeout Own.wait_at_most Own.wait
+
+abbrev pub time_of : (has_timeout : Bool) → Option Range
+time_of true = some in_a_register
+time_of false = none
+
+pub record WantsToWait (has_timeout : Bool) (s : Registers) : Type 0 where
+  pub has_size : rdx s ≡ 4
+  pub is_private : r10 s ≡ 0
+  pub has_clock : has_timeout ≡ true → r8 s % 2 ^ 32 ≡ 32
+
+pub wait-wants : (has_timeout : Bool) (s : Registers) {service : Service}
+    → service_of_block (waits_in has_timeout) s ≡ some service
+    → WantsToWait has_timeout s × (waits (rdi s) (rsi s % 2 ^ 32) (time_of has_timeout) ≡ service)
+wait-wants true s asks =
+    let (all, is) =
+          only_if_found (eqb (rdx s) 4 && eqb (r10 s) 0 && eqb (r8 s % 2 ^ 32) 32)
+            (waits (rdi s) (rsi s % 2 ^ 32) (some in_a_register)) asks in
+    let (both, clock) = (and-eq-true_iff (eqb (rdx s) 4 && eqb (r10 s) 0) (eqb (r8 s % 2 ^ 32) 32)).0 all in
+    let (size, flags) = (and-eq-true_iff (eqb (rdx s) 4) (eqb (r10 s) 0)).0 both in
+    (record {
+      has_size = (eqb-eq-true_iff (rdx s) 4).0 size;
+      is_private = (eqb-eq-true_iff (r10 s) 0).0 flags;
+      has_clock = λ _. (eqb-eq-true_iff (r8 s % 2 ^ 32) 32).0 clock;
+    }, is)
+wait-wants false s asks =
+    let (both, is) =
+          only_if_found (eqb (rdx s) 4 && eqb (r10 s) 0) (waits (rdi s) (rsi s % 2 ^ 32) none) asks in
+    let (size, flags) = (and-eq-true_iff (eqb (rdx s) 4) (eqb (r10 s) 0)).0 both in
+    (record {
+      has_size = (eqb-eq-true_iff (rdx s) 4).0 size;
+      is_private = (eqb-eq-true_iff (r10 s) 0).0 flags;
+      has_clock = λ never. absurd (false≢true never);
+    }, is)
+
+-- Nothing of a wait's is changed on the way.
+wait-given : (has_timeout : Bool) (s : Registers) (bytes : ℕ → ℕ)
+    → (given (waits_in has_timeout) s bytes 0 ≡ rdi s) × (given (waits_in has_timeout) s bytes 1 ≡ rsi s)
+      × (given (waits_in has_timeout) s bytes 2 ≡ rdx s) × (given (waits_in has_timeout) s bytes 3 ≡ r10 s)
+      × (given (waits_in has_timeout) s bytes 4 ≡ r8 s)
+wait-given true _ _ = (refl, refl, refl, refl, refl)
+wait-given false _ _ = (refl, refl, refl, refl, refl)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} (has_timeout : Bool) {p : One.Process} {id : ThreadId} {q : Process}
+    (here : IsCalled image readable writable (waits_in has_timeout) (wait_for has_timeout) p id
+      (Doing.serving (wait_for has_timeout)) q) where
+  pub waits-at : (argument q id 0 ≡ rdi p.registers) × (argument q id 1 ≡ rsi p.registers)
+  waits-at =
+      let (first, second, _) = wait-given has_timeout p.registers p.bytes in
+      (given-still here 0 omega ∙ first, given-still here 1 omega ∙ second)
+
+  pub asks-to-wait : WantsToWait has_timeout p.registers
+      → (argument q id 0 % 4 ≡ 0 → MayLook q id (argument q id 0))
+      → AsksToWait q id has_timeout
+  asks-to-wait wants may_look =
+      let (_, _, third, fourth, fifth) = wait-given has_timeout p.registers p.bytes in
+      record {
+        is_there = here.is_doing;
+        has_size = given-still here 2 omega ∙ third ∙ wants.has_size;
+        is_private = ap (λ n. n % 2 ^ 32) (given-still here 3 omega ∙ fourth ∙ wants.is_private);
+        has_clock = λ is. ap (λ n. n % 2 ^ 32) (given-still here 4 omega ∙ fifth) ∙ wants.has_clock is;
+        may_look = may_look;
+      }
+
+-- ## A wake
+
+abbrev pub wakes_in : (wakes_all : Bool) → Block
+wakes_in true = Block.wake_all
+wakes_in false = Block.wake_one
+
+abbrev pub wake_for : (wakes_all : Bool) → Own
+wake_for wakes_all = cond wakes_all Own.wake_all Own.wake_one
+
+abbrev pub how_many : (wakes_all : Bool) → Option ℕ
+how_many true = none
+how_many false = some 1
+
+abbrev pub WantsToWake : Registers → Type 0
+WantsToWake s = (rsi s ≡ 4) × (rdx s ≡ 0)
+
+pub wake-wants : (wakes_all : Bool) (s : Registers) {service : Service}
+    → service_of_block (wakes_in wakes_all) s ≡ some service
+    → WantsToWake s × (wakes (rdi s) (how_many wakes_all) ≡ service)
+wake-wants wakes_all s {service} asks = whole wakes_all asks
+  where
+    from-test : (count : Option ℕ)
+        → cond (eqb (rsi s) 4 && eqb (rdx s) 0) (some (wakes (rdi s) count)) none ≡ some service
+        → WantsToWake s × (wakes (rdi s) count ≡ service)
+    from-test count asks =
+        let (both, is) = only_if_found (eqb (rsi s) 4 && eqb (rdx s) 0) (wakes (rdi s) count) asks in
+        let (size, flags) = (and-eq-true_iff (eqb (rsi s) 4) (eqb (rdx s) 0)).0 both in
+        (((eqb-eq-true_iff (rsi s) 4).0 size, (eqb-eq-true_iff (rdx s) 0).0 flags), is)
+
+    whole : (wakes_all : Bool) → service_of_block (wakes_in wakes_all) s ≡ some service
+        → WantsToWake s × (wakes (rdi s) (how_many wakes_all) ≡ service)
+    whole true asks = from-test none asks
+    whole false asks = from-test (some 1) asks
+
+wake-given : (wakes_all : Bool) (s : Registers) (bytes : ℕ → ℕ)
+    → (given (wakes_in wakes_all) s bytes 0 ≡ rdi s) × (given (wakes_in wakes_all) s bytes 1 ≡ rsi s)
+      × (given (wakes_in wakes_all) s bytes 2 ≡ rdx s)
+wake-given true _ _ = (refl, refl, refl)
+wake-given false _ _ = (refl, refl, refl)
+
+mod _ {image : Image} {readable writable : ℕ → Bool} (wakes_all : Bool) {p : One.Process} {id : ThreadId} {q : Process}
+    (here : IsCalled image readable writable (wakes_in wakes_all) (wake_for wakes_all) p id
+      (Doing.serving (wake_for wakes_all)) q) where
+  pub wakes-at : argument q id 0 ≡ rdi p.registers
+  wakes-at = given-still here 0 omega ∙ (wake-given wakes_all p.registers p.bytes).0
+
+  pub asks-to-wake : WantsToWake p.registers → AsksToWake q id wakes_all
+  asks-to-wake wants =
+      let (_, second, third) = wake-given wakes_all p.registers p.bytes in
+      (here.is_doing, given-still here 1 omega ∙ second ∙ wants.0,
+       ap (λ n. n % 2 ^ 32) (given-still here 2 omega ∙ third ∙ wants.1))

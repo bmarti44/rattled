@@ -1,0 +1,126 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A wait, step by step.** Its function falls asleep if the word is what it expects, or returns at once. A sleeping thread
+-- only ever returns: another one's wake changes what it's doing, and that is a step of the other's. A wait with a time does the
+-- same.
+
+from Arm64.Execute use load
+from Arm64Threads.Process use Fate, Mover
+from MacosProcess.Process use Own
+use MacosProcess.Process as One
+from MacosThreads.Process use
+    AsksToWait, ComesBack, Doing, Next, Process, Step, argument, doing_of, is_active, resumed, sleeps, with_doing
+from MacosThreads.Proofs.Returning use waits-next
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.macos_hosted.specs.Lemmas.Own use own_code
+from Rattle.macos_hosted.specs.Services use rdi, rsi
+from Rattle.macos_thread_calls.specs.Lemmas.Asking use
+    MayLook, WantsToWait, asks-to-wait, wait_for, waits-at, waits_in
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Did, FellAsleep, Returned, step-did
+from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone
+from RattleFunction.Processor use Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from std.Bool use Bool, false, false≢true, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub FallsAsleep : Process → ThreadId → (address expected : ℕ) → (has_timeout : Bool) → Process → Type 0
+FallsAsleep q id address expected has_timeout r =
+    (load 4 address q.memory.ram ≡ expected) × (r ≡ with_doing q id (Doing.sleeping address has_timeout))
+
+-- It returns, and changes nothing but its registers and memory.
+abbrev pub GoesBack : Process → ThreadId → Process → Type 0
+GoesBack q id r =
+    (one : One.Process) × (writes : List (ℕ × ℕ)) × ComesBack q id (seen_by q.memory id) one writes
+    × (r ≡ resumed q id one.registers writes)
+
+-- ## Into the sleep
+
+is-wait : (has_timeout : Bool) → wait_for has_timeout ≡ Own.unmap → ⊥
+is-wait true is = absurd (omega (ap own_code is))
+is-wait false is = absurd (omega (ap own_code is))
+
+did-wait : {q : Process} {id : ThreadId} (has_timeout : Bool) {r : Process} → Did q id (wait_for has_timeout) r
+    → FellAsleep q id has_timeout r ⊎ Returned q id has_timeout r
+did-wait true did = did
+did-wait false did = did
+
+mod _ {image : Image} {readable writable : ℕ → Bool} (has_timeout : Bool) {p : One.Process} {id : ThreadId}
+    (wants : WantsToWait has_timeout p.registers) where
+  -- **What the function does first.** The word is the thread's to look at.
+  pub looks : (q r : Process)
+      → IsCalled image readable writable (waits_in has_timeout) (wait_for has_timeout) p id
+          (Doing.serving (wait_for has_timeout)) q
+      → IsLeftAlone image readable writable q id
+      → MayLook q id (rdi p.registers)
+      → q.fate ≡ Fate.goes_on
+      → Step q (Mover.by_thread id) r
+      → FallsAsleep q id (rdi p.registers) (rsi p.registers % 2 ^ 32) has_timeout r ⊎ GoesBack q id r
+  looks q r here alone may_look _ step =
+      let (at, value) = waits-at has_timeout here in
+      let asks : AsksToWait q id has_timeout =
+            asks-to-wait has_timeout here wants (λ _. subst⁻¹ (MayLook q id) at may_look) in
+      let (_, did) =
+            step-did q id here.is_doing (waits-next q id alone.agrees.holds_bytes has_timeout asks) (is-wait has_timeout) step in
+      elim (did-wait has_timeout did) [
+        | inl falls ↦
+            inl (ap (λ (a : ℕ). load 4 a q.memory.ram) (sym at) ∙ falls.holds ∙ ap (λ (n : ℕ). n % 2 ^ 32) value,
+              falls.is ∙ ap (λ (a : ℕ). with_doing q id (Doing.sleeping a has_timeout)) at)
+        | inr back ↦ inr (back.one, back.writes, back.back, back.is)
+      ]
+
+-- ## Out of it
+
+asleep-rests : (doing : Doing) → sleeps doing ≡ true → is_active doing ≡ false
+asleep-rests Doing.running never = absurd (false≢true never)
+asleep-rests (Doing.loading _) never = absurd (false≢true never)
+asleep-rests (Doing.serving _) never = absurd (false≢true never)
+asleep-rests (Doing.started _) never = absurd (false≢true never)
+asleep-rests (Doing.calling _ _) never = absurd (false≢true never)
+asleep-rests (Doing.sleeping _ _) _ = refl
+asleep-rests Doing.woken _ = refl
+asleep-rests Doing.absent never = absurd (false≢true never)
+
+mod _ {q : Process} {id : ThreadId} (asleep : sleeps (doing_of q id) ≡ true) where
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → sleeps doing ≡ false → A
+  elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap sleeps (sym is) ∙ asleep))
+
+  wakes-next : {r : Process} → Next q id r → GoesBack q id r
+  wakes-next (Next.stops_sleeping writes {one} _ back) = (one, writes, back, refl)
+  wakes-next (Next.runs _ is _ _) = elsewhere is refl
+  wakes-next (Next.loads_byte _ _ _ _ _ doing _ _ _ _ _) = elim doing [
+    | inl is ↦ elsewhere is refl
+    | inr (is, _) ↦ elsewhere is refl
+  ]
+  wakes-next (Next.has_loaded _ _ _ _ is _ _ _) = elsewhere is refl
+  wakes-next (Next.panics is _ _) = elsewhere is refl
+  wakes-next (Next.overflows is _ _) = elsewhere is refl
+  wakes-next (Next.asks _ _ _ is _ _ _ _) = elsewhere is refl
+  wakes-next (Next.reports _ is _ _ _ _ _) = elsewhere is refl
+  wakes-next (Next.enters _ is _ _ _) = elsewhere is refl
+  wakes-next (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  wakes-next (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  wakes-next (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  wakes-next (Next.start_returns _ _ is _ _) = elsewhere is refl
+  wakes-next (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  wakes-next (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  wakes-next (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  wakes-next (Next.falls_asleep _ asks _ _) = elsewhere asks.is_there refl
+  wakes-next (Next.returns_from_wait _ _ asks _) = elsewhere asks.is_there refl
+  wakes-next (Next.wakes _ _ _ asks _ _) = elsewhere asks.0 refl
+
+  -- It isn't its turn unless it returns, so it's never lost.
+  stops-sleeping : {r : Process} → Step q (Mover.by_thread id) r → GoesBack q id r
+  stops-sleeping (Step.moves _ _ next) = wakes-next next
+  stops-sleeping (Step.is_lost _ _ active _ _) =
+      absurd (false≢true (sym (asleep-rests (doing_of q id) asleep) ∙ active))
+  stops-sleeping (Step.races _ _ is _ _) = elsewhere is refl
+  stops-sleeping (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+
+-- **A sleeping thread's step is its return.**
+pub wakes : (id : ThreadId) (q r : Process) → sleeps (doing_of q id) ≡ true → Step q (Mover.by_thread id) r → GoesBack q id r
+wakes _ _ _ asleep step = stops-sleeping asleep step

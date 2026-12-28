@@ -253,14 +253,21 @@ mod _ (q : Process) (id : ThreadId) where
             one = one; writes = writes; are = are; asks = asks; are_woken = are_woken; back = back; is = refl;
           }))
 
-    -- **A step of the thread's is that of its function.** It has one, so it isn't lost, and no other thread's call may be using
-    -- pages that it takes away.
+    -- **A step of the thread's is that of its function,** unless it has none, and then it's lost. No other thread's call may be
+    -- using pages that it takes away.
+    pub step-did-if : (((after : Process) → Next q id after → ⊥) → ⊥)
+        → {r : Process}
+        → (which ≡ Own.unmap → IsRace q id (pages_asked q id) → ⊥)
+        → Step q (Mover.by_thread id) r
+        → (q.fate ≡ Fate.goes_on) × Did which r
+    step-did-if _ _ (Step.moves _ goes_on next) = (goes_on, next-did next)
+    step-did-if can _ (Step.is_lost _ _ _ no_next _) = absurd (can no_next)
+    step-did-if _ alone (Step.races _ _ is _ race) =
+        absurd (alone (sym (some-injective _ _ (ap runs_for (sym is ∙ serving)))) race)
+    step-did-if _ _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+
     pub step-did : {r : Process} → ((after : Process) × Next q id after)
         → (which ≡ Own.unmap → IsRace q id (pages_asked q id) → ⊥)
         → Step q (Mover.by_thread id) r
         → (q.fate ≡ Fate.goes_on) × Did which r
-    step-did _ _ (Step.moves _ goes_on next) = (goes_on, next-did next)
-    step-did can _ (Step.is_lost _ _ _ no_next _) = absurd (no_next can.0 can.1)
-    step-did _ alone (Step.races _ _ is _ race) =
-        absurd (alone (sym (some-injective _ _ (ap runs_for (sym is ∙ serving)))) race)
-    step-did _ _ (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl
+    step-did can = step-did-if (λ never. never can.0 can.1)
