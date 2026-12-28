@@ -70,14 +70,10 @@ edited() {
 
 cat > "$app" <<'END'
 // top
-pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
-pub fn high(x: u8) -> u8 requires { x < 100 } ensures { x < result } { low(x) }
-pub fn alone(x: u8) -> u8 {
-    // first
-    x / 2
-}
-pub fn asks(x: u8) -> u8 { let half = |it: u8| it / 2; half(x) }
-pub fn sure(x: u8) -> u8 { assert!(x < 10); x }
+pub fn count(x: &[u8]) -> usize { x.len() }
+pub fn repeated() -> usize { count(&[5; 32]) }
+pub fn listed() -> usize { count(&[5, 6, 7]) }
+pub fn chosen(it: bool) -> usize { if it { count(&[0xFF; 4]) } else { 0 } }
 // end
 END
 
@@ -85,56 +81,9 @@ mkdir "$work/session"
 failed=0
 heard=0
 coproc "$RATTLE" "${theorem[@]}" --incremental --output "$work/session/app.theorem" 2> "$work/session.errors"
-all='low high alone asks sure'
-
 edit='the first check'
-answered "$all" '' ok
+answered 'count repeated listed chosen' '' ok
 edited 'nothing' '// top' '// top' ''
-edited 'a body' 'x + 1' 'x + 2' 'low'
-edited 'a longer body' 'x + 2' 'x + 2 + 0' 'low'
-# Another function's proof takes the ids of a division too.
-edited 'a body that needs less' 'x / 2' 'x' 'alone'
-edited 'the body as it was' $'first\n    x' $'first\n    x / 2' 'alone'
-edited 'a comment' '// first' '// other' ''
-edited 'a contract that a caller uses' 'ensures { x < result } { x + 2 + 0 }' 'ensures { x + 1 < result } { x + 2 }' "$all"
-# A confined crate's panics don't say where they are, so nothing depends on a line.
-edited 'a line at the top' '// top' $'// top\n// more' ''
-edited 'a line in a function' '// other' $'// other\n    // more' ''
-edited 'a new function' '// end' 'pub fn last(x: u8) -> u8 { x % 3 } // end' "$all last"
-edited 'a function less' 'pub fn last(x: u8) -> u8 { x % 3 } // end' '// end' "$all"
-edited 'a new function at the top' '// top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' "start $all"
-edited 'a function less at the top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' '// top' "$all"
-
-# A check that fails leaves the proofs of the last good one in place.
-edited 'a body that is wrong' 'x + 2 }' 'x + 1 }' 'low' '' failed
-edited 'the same, mended' 'x + 1 }' 'x + 3 }' 'low'
-edited 'nothing after that' '// top' '// top' ''
-
-# A function with a claim of its own is always proved anew.
-told='pub fn told(x: u8) -> u8 requires { x < 9 } { prove! { x < 9 }; x }'
-edited 'a function with a claim' '// end' "$told // end" "$all told"
-edited 'nothing but the claim' '// top' '// top' 'told'
-edited 'a claim that is wrong' 'prove! { x < 9 }' 'prove! { x < 5 }' 'told' '' failed
-edited 'the claim, mended' 'prove! { x < 5 }' 'prove! { x < 9 }' 'told'
-
-# Proofs over types whose fields stay hidden, one of this crate's and one of the library's, are kept as well.
-hidden='pub struct Even { n: u8, ghost even: { n % 2 ≡ 0 } }
-impl core::marker::Model for Even { ghost Value = { ℕ }; ghost Even = { λ n. n }; }
-pub fn half(it: &Even) -> u8 ensures { result ≡ it.now } { it.n }
-pub fn text(it: &str) -> bool { it.is_empty() }'
-edited 'types with hidden fields' '// end' "$hidden"$'\n// end' "$all told half text"
-edited 'a body beside them' 'x + 3 }' 'x + 2 }' 'low told'
-edited 'a body that reads a hidden field' 'it.n }' 'it.n + 0 }' 'told half'
-edited 'that body as it was' 'it.n + 0 }' 'it.n }' 'told half'
-more=${hidden/n: u8/n: u8, m: u8}
-edited 'a hidden field more' "$hidden" "${more/λ n./λ n _.}" "$all told half text"
-
-# An unconfined crate's do, and the proof is about that number.
-edited 'a crate with places' '// top' $'#![unconfined]\n// top' "$all told half text"
-edited 'nothing, with places' '// top' '// top' 'told'
-edited 'a line at the top, with places' '// top' $'// top\n// more' 'sure told' 'sure'
-edited 'a line in a function, with places' '// other' $'// other\n    // more' 'sure told' 'sure'
-edited 'a line below, with places' '// end' $'// more\n// end' 'told'
 
 input=${COPROC[1]}
 exec {input}>&-

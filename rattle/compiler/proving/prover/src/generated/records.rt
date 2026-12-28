@@ -232,6 +232,11 @@ impl Fresh {
         }
     }
 
+    #[never_panics]
+    pub fn has_shared(&self, name: &String) -> bool {
+        self.shared.contains_key(name)
+    }
+
     pub fn add_shared(&mut self, it: KeptDefinition)
         panics_only_if { AnttMayPanic }
     {
@@ -448,6 +453,22 @@ impl<'r> View<'r> {
 pub(super) fn name_of(wanted: &AllWanted<'_>, solved: &SolvedItem<'_>) -> Option<String> {
     let (body, _) = solved.bodies.last()?;
     Some(super::goals_of(wanted, body.0).last()?.goal.clone())
+}
+
+#[never_panics]
+pub(super) fn why(outcome: &Outcome<'_>) -> String {
+    if let Some((_, advice)) = &outcome.authored
+        && !advice.is_empty()
+    {
+        return String::from("advice");
+    }
+    match &outcome.proof {
+        Err(_) => String::from("unsupported"),
+        Ok(proof) => format!(
+            "copy:{}hands:{}hypotheses:{}goals:{}shared", proof.hands.len(), proof.hypotheses.len(),
+            proof.each_goal.len(), proof.shared_goals.len()
+        ),
+    }
 }
 
 /// What is kept of a new proof but for its definitions, which `Libraries` adds. It is `None` if the proof

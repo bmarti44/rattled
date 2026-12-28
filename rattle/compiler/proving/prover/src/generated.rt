@@ -280,6 +280,10 @@ fn prove_all<'a, 'k>(
             for (index, mut outcome) in outcomes.into_iter().enumerate() {
                 let (goal, is_proved) = (outcome.goal, proved.contains_key(&outcome.body));
                 let kept = if keeps { to_keep(&outcome) } else { None };
+                if keeps && kept.is_none() {
+                    fresh.note(format!("!{}:{}", outcome.goal_name(), records::why(&outcome)), false);
+                }
+                let its_name = outcome.goal_name();
                 // What is kept has marks for them.
                 if let Ok(proof) = &mut outcome.proof {
                     lines.put_into(proof);
@@ -321,7 +325,10 @@ fn prove_all<'a, 'k>(
                             kept.wanted = count;
                             kept_goals.push(kept);
                         }
-                        None => keeps = false,
+                        None => {
+                            keeps = false;
+                            fresh.note(format!("!{its_name}:place"), false);
+                        }
                     }
                 } else {
                     keeps = false;
@@ -412,6 +419,22 @@ fn keep_round(mut making: Vec<Making>, mut found: Found, records: View<'_>, fres
 
     for mut it in making {
         let goals = std::mem::replace(&mut it.goals, Vec::new());
+        for goal in &goals {
+            if !goal.is_whole() {
+                fresh.note(
+                    format!(
+                        "!{}:lacks:{}+{}+{}of{}", goal.name, goal.given.len(), goal.claims.len(), goal.needs.len(),
+                        goal.wanted
+                    ),
+                    false,
+                );
+            }
+            for name in &goal.shared {
+                if !fresh.has_shared(name) && records.shared(name).is_none() {
+                    fresh.note(format!("!{}:shared:{}", goal.name, name), false);
+                }
+            }
+        }
         if it.keeps
             && goals.iter().all(|goal| goal.is_whole())
             && let Some((name, key)) = records.key(it.position)
