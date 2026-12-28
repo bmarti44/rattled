@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a file of bodies also says whether its code lacks checks.
+// Changed by the Rattled project: a file of bodies also says whether its code lacks checks, and an export
+// may be one that this process holds.
 
 //! The steps that write a crate's bodies, and an optimized object from those. Only `link` takes such an
 //! object, so it gets no verdict.
@@ -164,7 +165,7 @@ fn with_reached(
     }
 
     let mut crates = vec![own];
-    let reached = read_reached(&crates, &stored, pool)?;
+    let reached = read_reached(&crates, &stored.iter().collect::<Vec<&Export>>(), pool)?;
     crates.push(reached);
     Ok(crates)
 }
@@ -173,7 +174,7 @@ fn with_reached(
 #[unconfined]
 pub(crate) fn read_reached(
     own: &[Bodies],
-    below: &[Export],
+    below: &[&Export],
     pool: &Pool,
 ) -> Result<Bodies, String> {
     let wanted = pool.map(own, |bodies| mir_library::wanted_by(bodies));
@@ -185,7 +186,7 @@ pub(crate) fn read_reached(
 pub(crate) fn read_wanted(
     own: &[Bodies],
     wanted: &[Vec<ItemId>],
-    below: &[Export],
+    below: &[&Export],
     pool: &Pool,
 ) -> Result<Bodies, String> {
     if let Some(parts) = exports::read_chosen(below, own, wanted) {

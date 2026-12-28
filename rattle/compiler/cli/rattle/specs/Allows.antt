@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`, and `--version`.
+-- Changed by the Rattled project: a step that shows MIR, one that says early what a verdict refuses, a line for `main`, `--version`, and sources that are specialized one by one.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -52,6 +52,7 @@ allowances = [
   ("build::impl-Build::add_in_turn", unrestricted),
   ("build::impl-Build::prepare", unrestricted),
   ("build::impl-Build::shelve_and_read", unrestricted),
+  ("build::impl-Source::specialize", unrestricted),
   ("build::incremental::answer", calls_named [ "write" ]),
   ("build::incremental::impl-Build", unrestricted),
   ("build::incremental::impl-Build::forget_patched", allocations),
@@ -118,6 +119,8 @@ allowances = [
   ("build::sources::impl-Watched::new", calls_named [ "newfstatat", "statx" ]),
   ("build::sources::long_ago", calls_named [ "clock_gettime" ]),
   ("build::specialize", unrestricted),
+  ("build::specialize_each", unrestricted),
+  ("build::specialize_together", unrestricted),
   ("build::specialized::impl-Specialized::specialize", unrestricted),
   ("build::specialized::impl-Specialized::try_to_specialize", unrestricted),
   ("build::specialized::worded", calls_named [ "write" ]),

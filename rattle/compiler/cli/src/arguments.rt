@@ -3,8 +3,8 @@
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
 // however it is spelled, a step that shows MIR and one that says what a verdict refuses, checks in
 // code that no theorem covers, `--explain`,
-// `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, and a value may
-// follow an equals sign.
+// `--proved`, `--version`, no edition before 2021, no `--processor` where the target isn't x86-64, a value may follow
+// an equals sign, and `--disk-cache`.
 
 //! The command line.
 
@@ -55,6 +55,11 @@ options, whose values may also follow an equals sign, as in --threads=4:
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
+  --disk-cache=on           have a dev build compile each crate by itself, as the single steps do. Its
+                            code then follows from the crate and from what is below it, so a later
+                            build could take it from the disk; so far none does. Without this (auto,
+                            the default, and off) a build compiles its crates together, which is
+                            faster and leaves out what `main` doesn't reach
   --tests                   keep the crate's tests, for the harness to call, and read ForTests.antt
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
                             test with `io` clauses; this is for those tests' harness
@@ -200,6 +205,15 @@ pub enum Step {
     TestList,
 }
 
+/// Whether finished code is kept on the disk for later builds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DiskCache {
+    /// Not by a build from nothing, since the files would take it longer.
+    Auto,
+    On,
+    Off,
+}
+
 /// How much to optimize. Each names a preset of the backend's `Config`.
 #[derive(Clone, Copy)]
 pub enum Level {
@@ -234,6 +248,7 @@ pub struct Arguments<'a> {
     pub logic_hashes: Option<&'a str>,
     pub is_incremental: bool,
     pub watches: bool,
+    disk_cache: Option<DiskCache>,
     pub is_untracked: bool,
     pub is_sliced: bool,
     pub takes_all: bool,
@@ -295,6 +310,7 @@ impl<'a> Arguments<'a> {
             logic_hashes: None,
             is_incremental: false,
             watches: false,
+            disk_cache: None,
             is_untracked: false,
             is_sliced: false,
             takes_all: false,
@@ -504,6 +520,9 @@ impl<'a> Arguments<'a> {
         if self.is_incremental && !matches!(self.step, Step::Build) {
             return Err(String::from("error: only `build` takes `--incremental` or `--watch`"));
         }
+        if self.disk_cache.is_some() && !matches!(self.step, Step::Build) {
+            return Err(String::from("error: only `build` takes `--disk-cache`"));
+        }
         Ok(())
     }
 
@@ -597,6 +616,10 @@ impl<'a> Arguments<'a> {
 
     pub fn level(&self) -> Level {
         self.level.unwrap_or(Level::Dev)
+    }
+
+    pub fn disk_cache(&self) -> DiskCache {
+        self.disk_cache.unwrap_or(DiskCache::Auto)
     }
 
     /// Whether to tell of each function that a pass gave up on. A default build doesn't, and nor
@@ -718,6 +741,7 @@ impl<'a> Arguments<'a> {
             "--processor" => self.uses_avx512 = parse_processor(value)?,
             "--foreign-stack" => self.foreign_stack = parse_size(value)?,
             "--threads" => self.threads = Some(parse_count(value)?),
+            "--disk-cache" => self.disk_cache = Some(parse_disk_cache(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
             _ => set_effort(&mut self.effort, option, value)?,
         }
@@ -942,6 +966,15 @@ fn parse_count(word: &str) -> Result<usize, String> {
     match word.parse::<usize>() {
         Ok(count) if count > 0 => Ok(count),
         _ => Err(format!("error: `{word}` isn't a positive number")),
+    }
+}
+
+fn parse_disk_cache(word: &str) -> Result<DiskCache, String> {
+    match word {
+        "auto" => Ok(DiskCache::Auto),
+        "on" => Ok(DiskCache::On),
+        "off" => Ok(DiskCache::Off),
+        _ => Err(format!("error: `--disk-cache` takes `auto`, `on` or `off`, and not `{word}`")),
     }
 }
 
