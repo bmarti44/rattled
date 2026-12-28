@@ -20,7 +20,7 @@ x86_64='' aarch64=''
 
 # All is in a function, so a download that is cut off runs nothing.
 main() {
-  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin file said there
+  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin file said there again
   local commands=(rattle-run build/rattle build/antt build/antt-core)
   if [ "${1:-}" = --use ] && [ $# = 2 ]; then
     version=$2
@@ -32,10 +32,8 @@ main() {
   for file in "${commands[@]}"; do ours "$bin/${file#build/}"; done
   [ -d "$home/$version" ] || install_it "$home"
 
-  for file in "${commands[@]}" build/VERSION build/release/crates; do
-    [ -e "$home/$version/rattle/$file" ] ||
-      stop "$home/$version isn't whole: it has no rattle/$file. Rename it to $version.old, and install $version again"
-  done
+  again="Rename it to $version.old, and install $version again"
+  whole "$home/$version"
   # Two machines can share a home, and an emulator could run the other one's compiler.
   there=$(< "$home/$version/rattle/build/VERSION")
   [[ $there == *" for $(uname -m)-linux, "* ]] ||
@@ -57,6 +55,23 @@ main() {
 stop() {
   echo "error: $1" >&2
   exit 1
+}
+
+# whole FOLDER: each file is as it was packed. The list of hashes in it is there to notice damage, such as by a bad disk.
+# Whoever changes a file on purpose could change the list too.
+whole() {
+  local sums=rattle/build/sums differs
+  if [ ! -f "$1/$sums" ]; then
+    [ "${1##*/}" = 0.1.0 ] || stop "$1 isn't whole: it has no $sums. $again"
+    for file in "${commands[@]}" build/VERSION build/release/crates; do
+      [ -e "$1/rattle/$file" ] || stop "$1 isn't whole: it has no rattle/$file. $again"
+    done
+    echo "0.1.0 has no list of hashes, so nothing checks what is in its files"
+    return
+  fi
+  echo "Comparing each file with the list of hashes, which reads 3 GB"
+  differs=$(cd "$1" && LC_ALL=C sha256sum --check --quiet --strict $sums 2> /dev/null) ||
+    stop "$1 is damaged, in $(head -n 1 <<< "${differs:-$sums}"). $again"
 }
 
 # ours PATH: nothing is there, or a link to our own folder.
@@ -91,6 +106,7 @@ install_it() {
   echo "${!machine}  $work/packed" | sha256sum --check --quiet || stop "the download isn't the file that was released"
   zstd -qdc --long=27 "$work/packed" | tar -x -C "$work"
   "$work/$name/rattle/build/rattle" --version > /dev/null || stop "the compiler doesn't run here"
+  sync -f "$work/$name" # or a power cut could leave the new name with empty files
   mv -T "$work/$name" "$1/$version"
 }
 

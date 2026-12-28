@@ -360,13 +360,22 @@ esac
                 (store / version / "rattle/build/VERSION").write_text(said)
             (store / "3.0.0").mkdir()
             shutil.copytree(store / "2.0.0", store / "4.0.0")  # it says that it is another
+            shutil.copytree(store / "1.0.0", store / "6.0.0")
+            (store / "6.0.0/rattle/build/VERSION").write_text("rattled 6.0.0 for vax-linux, commit x\n")
+            shutil.copytree(store / "1.0.0", store / "7.0.0")
+            listed = "find . -type f -exec sha256sum {} + > ../sums && mv ../sums rattle/build/sums"
+            for version in ("1.0.0", "2.0.0", "4.0.0", "6.0.0", "7.0.0"):
+                subprocess.run(["bash", "-c", listed], cwd=store / version, check=True)
+            shutil.copytree(store / "7.0.0", store / "0.1.0")  # the one release that has no list
+            (store / "0.1.0/rattle/build/sums").unlink()
+            (store / "0.1.0/rattle/build/rattle").write_text("#!/bin/sh\necho rattled 0.1.0 for x\n")
             for number, file in enumerate(("rattle-run", "build/antt", "build/release/crates")):  # half deleted
                 shutil.copytree(store / "1.0.0", store / f"5.0.{number}")
                 (store / f"5.0.{number}/rattle" / file).unlink()
-                compiler = store / f"5.0.{number}/rattle/build/rattle"
-                compiler.write_text(compiler.read_text().replace("1.0.0", f"5.0.{number}"))
-            shutil.copytree(store / "1.0.0", store / "6.0.0")
-            (store / "6.0.0/rattle/build/VERSION").write_text("rattled 6.0.0 for vax-linux, commit x\n")
+            shutil.copytree(store / "1.0.0", store / "8.0.0")
+            (store / "7.0.0/rattle/build/antt").write_text("x")
+            with (store / "8.0.0/rattle/build/sums").open("a") as sums:
+                sums.write("no hash\n")
 
             def call(version):
                 command = ["bash", CI / "install.sh", "--use", version]
@@ -383,10 +392,19 @@ esac
             self.assertEqual(use("3.0.0")[:2], (False, "2.0.0"))
             self.assertEqual(use("4.0.0")[:2], (False, "2.0.0"))
             self.assertIn("1.0.0/ isn't installed", use("1.0.0/")[2])
-            for number in range(3):
-                self.assertIn("isn't whole: it has no rattle/", use(f"5.0.{number}")[2])
+            for number, file in enumerate(("rattle-run", "build/antt", "build/release/crates")):
+                self.assertIn(f"5.0.{number} is damaged, in ./rattle/{file}: FAILED", use(f"5.0.{number}")[2])
+            self.assertIn("3.0.0 isn't whole: it has no rattle/build/sums. Rename it to 3.0.0.old", use("3.0.0")[2])
+            self.assertIn("7.0.0 is damaged, in ./rattle/build/antt: FAILED. Rename it to 7.0.0.old", use("7.0.0")[2])
+            self.assertIn("8.0.0 is damaged, in rattle/build/sums.", use("8.0.0")[2])
             self.assertIn(f"it has rattled 6.0.0 for vax-linux, and this is {os.uname().machine}", use("6.0.0")[2])
             self.assertEqual(os.readlink(store / "current"), "2.0.0")
+            self.assertIn("0.1.0 has no list of hashes, so nothing checks what is in its files", use("0.1.0")[2])
+            self.assertEqual(use("2.0.0")[:2], (True, "2.0.0"))
+            (store / "0.1.0/rattle/build/antt").unlink()
+            self.assertIn("0.1.0 isn't whole: it has no rattle/build/antt. Rename it to 0.1.0.old", use("0.1.0")[2])
+            self.assertEqual(os.readlink(store / "current"), "2.0.0")
+            self.assertEqual(use("2.0.0")[:2], (True, "2.0.0"))
             (home / ".local/bin/antt").unlink()
             (home / ".local/bin/antt").touch()
             self.assertEqual(use("1.0.0")[:2], (False, "2.0.0"))
