@@ -4,8 +4,6 @@
 -- **The start's claim of the program's stack, for a thread that has no other beside it yet.** `hosted` says what the claim does
 -- with one thread. Here is the thread's way through the same words, in the pieces that the join takes one after the other:
 --
--- - `claims-store`: the first word, a store.
--- - `claims-load`: the second loads what it stored, and has no barrier behind it. That is allowed since nobody else is there.
 -- - `claims-reaches`: up to `mprotect`, or to where the start gives up, if there is too little room.
 -- - `claims-enters`: into `mprotect`.
 -- - `claims-ends`: out of it, and on to the claim's end after either answer.
@@ -13,91 +11,50 @@
 -- Until the call returns, `p` is the thread's copy at the claim's first word. Then it is the process as it is, with the
 -- registers of that word.
 
-from Arm64.Decode use Instr, decode
-from Arm64.Execute use Access, Bytes, access_of
+from Arm64.Execute use Bytes
 from Arm64.State use Registers
-from Arm64Threads.Order use is_whole
 from Arm64Threads.Process use AreWritten, Fate, Mover
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, Own, Pages, is_own, page_bytes, running, running_with, without_rights
-from MacosThreads.Process use
-    AreApart, Doing, IsAlone, IsHeld, Next, Process, Step, argument, doing_of, registers_of, resumed, view, with_doing
+from MacosThreads.Process use AreApart, Doing, IsAlone, Next, Process, Step, argument, doing_of, resumed, view, with_doing
 from MacosThreads.Proofs.Returning use Fills, serves-next
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.arm64_theory.specs.Chip use MayAccess
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Prim.Native.Nat use ℕ, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Assembler use Label, Placement
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
-from Rattle.assembler.types use R14
 from Rattle.macos_hosted.specs.Lemmas.Answer use Same, leaves-all, nothing_gone
-from Rattle.macos_hosted.specs.Lemmas.Calling use Means, after_all, and_then, left, no_more, split
-from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-slot
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches, carry-slot, words-low
 from Rattle.macos_hosted.specs.Lemmas.Claiming use
-    CanClaim, Claims, HasClaimed, HasSettled, IsAsking, IsWithout, asking-stack, asks-page, asks-protect, claimed-before,
-    claimed_top, has-settled, page-granted, page-leaves, page-refused, settle-may, settle_load, settle_load-decodes, settle_store,
-    settle_words, settles, slot-9, still-claims, without-before, without_page
-from Rattle.macos_hosted.specs.Lemmas.Host use Came, came
+    CanClaim, HasClaimed, HasSettled, IsAsking, IsWithout, asking-stack, asks-page, asks-protect, claimed-before, claimed_top,
+    has-settled, page-granted, page-leaves, page-refused, settle_words, settles-means, slot-9, still-claims, without-before,
+    without_page
+from Rattle.macos_hosted.specs.Lemmas.Fragments use are-words, words-words
+from Rattle.macos_hosted.specs.Lemmas.Host use came
 from Rattle.macos_hosted.specs.Lemmas.Own use own_code, protect-leaves, protected, same-as, same-of-protect
-from Rattle.macos_hosted.specs.Lemmas.Pushing use value
 from Rattle.macos_hosted.specs.Lemmas.Request use ArrivedWith, arrived-room, moved
-from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, agrees-anywhere, allows-of, stays
-use Rattle.macos_hosted.specs.Lemmas.Steps as Steps
+from Rattle.macos_hosted.specs.Lemmas.Steps use HasRoom, agrees-anywhere
 from Rattle.macos_hosted.specs.Lemmas.Table use weaken-behind
-from Rattle.macos_hosted.specs.Lemmas.Trees use after_word, no-more, nothing, reads-only
+from Rattle.macos_hosted.specs.Lemmas.Trees use nothing, reads-only
 from Rattle.macos_thread_calls.specs.Lemmas.Answered use follows-served, served
 from Rattle.macos_thread_calls.specs.Lemmas.Anew use anew, arrives-anew
 from Rattle.macos_thread_calls.specs.Lemmas.Around use goes-behind, then-path
 from Rattle.macos_thread_calls.specs.Lemmas.Bare use IsBareCall, StandsFor, bare-arrived, bare-enters, bare-reaches
 from Rattle.macos_thread_calls.specs.Lemmas.Entering use still-called
-from Rattle.macos_thread_calls.specs.Lemmas.Following use by-rights, word-goes-alone
-from Rattle.macos_thread_calls.specs.Lemmas.Serving use Served, step-did
-from Rattle.macos_thread_calls.specs.Lemmas.Straight use IsAfter, words-path
-from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled, follows-still, still-doing, walks
-from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsAt, IsLeftAlone, Path, Stays, Went
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use step-did
+from Rattle.macos_thread_calls.specs.Lemmas.Straight use words-path
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use Ends, IsSettled, walks
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, IsLeftAlone, Path, Stays
+from Rattle.runtime.specs.Launch use ClaimsStack
 from Rattle.runtime.types use Int
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleIntegers.Integer use pos
-from RattleLanguage.Bytes use range
 from RattleMemory.Memory use ThreadId
-from native.Bool use eqb, eqb-eq-true_iff
-from std.Bool use Bool, false, false≢true, true, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, []
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use none, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
-
--- ## The first word
-
-store-means : Means [ 0xF81F_0FF0 ] [ settle_store ]
-unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
-store-means = and_then refl refl (λ s. refl) (λ s. tt) no_more
-
--- Whatever others do, the thread is still beside its copy.
-pub still-ends : {readable : ℕ → Bool} {id : ThreadId} {Then : One.Process → Type 0} {q now : Process}
-    → Stays readable id q now → Ends readable id Then q → Ends readable id Then now
-still-ends stays here = record {
-  copy = here.copy;
-  there = here.there;
-  follows = follows-still stays here.follows;
-  is_running = still-doing stays here.is_running;
-}
-
--- ## The second
-
-abbrev whole_in : Option Access → Bool
-whole_in (some (Access.reads start size)) = is_whole (range start size)
-whole_in _ = true
-
-abbrev is_loading : Doing → Bool
-is_loading (Doing.loading _) = true
-is_loading _ = false
-
--- A load that is taken at once has no middle.
-takes-whole : {c : One.Process} {i : Instr} {doing : Doing} → whole_in (access_of i c.registers) ≡ true → IsAt c i doing
-    → is_loading doing ≡ false
-takes-whole _ IsAt.begins = refl
-takes-whole whole (IsAt.loads _ _ made parts _) = absurd (false≢true (sym parts ∙ ap whole_in (sym made) ∙ whole))
 
 -- ## What a call of `mprotect` leaves
 
@@ -156,76 +113,6 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
       IsWithout {image = image} {readable = readable} {writable = writable} {Along = λ _. Unit} at has_code reads_image failed
         p f
 
-  -- The thread is right before the load, or right behind it.
-  abbrev pub IsAtLoad : One.Process → ThreadId → Process → Type 0
-  IsAtLoad p id q =
-      Ends readable id (IsAfter image readable writable p (left settle_store (Steps.view p))) q
-
-  abbrev pub IsBehindLoad : One.Process → ThreadId → Process → Type 0
-  IsBehindLoad p id q = Ends readable id (IsAfter image readable writable p (after_all settles (Steps.view p))) q
-
-  mod _ {p : One.Process} {id : ThreadId} (can : Can p) (words : HasWords image p.registers.pc settle_words)
-      (is_aligned : p.registers.pc % 4 ≡ 0) (is_low : p.registers.pc + 8 < 2 ^ 47) where
-    pub claims-store : {q : Process} → Follows readable p q id → doing_of q id ≡ Doing.running
-        → Path image readable writable id (IsAtLoad p id) q
-    claims-store follows is_running =
-        then-path
-          (words-path {given = writable} false ordered no-more (λ never. absurd (false≢true never)) can.agrees follows is_running
-            tt store-means (HasWords.then (split words).0 HasWords.ends) is_aligned (omega only is_low)
-            ((settle-may {Along = λ _. Unit} at has_code reads_image can).0, tt))
-          λ _ (there, _). Path.arrives there
-
-    pub claims-load : {q : Process} → IsAtLoad p id q → IsLeftAlone image readable writable q id → IsAlone q id
-        → (((after : Process) × Next q id after) ⊎ IsHeld q id)
-          × ((r : Process) → Step q (Mover.by_thread id) r → Went writable id q r × IsBehindLoad p id r)
-    claims-load {q} here alone nobody =
-        let c = here.copy in
-        let low = can.is_low in
-        let deep = can.deep in
-        let (_, (may_load, _)) = settle-may {Along = λ _. Unit} at has_code reads_image can in
-        let may : MayAccess (plain readable writable) settle_load c.registers (access_of settle_load c.registers) =
-              subst
-                (λ (now : Cpu Registers).
-                  MayAccess (plain readable writable) settle_load now.registers (access_of settle_load now.registers))
-                (sym here.there.is) may_load in
-        let is_at : c.registers.pc ≡ p.registers.pc + 4 =
-              ap (λ (now : Cpu Registers). now.registers.pc) here.there.is ∙ omega only is_low in
-        let sp : c.registers.sp % 16 ≡ 0 =
-              ap (λ (now : Cpu Registers). now.registers.sp % 16) here.there.is
-              ∙ omega only (can.is_aligned, low, deep) in
-        let whole : whole_in (access_of settle_load c.registers) ≡ true = (eqb-eq-true_iff _ _).1 (omega only sp) in
-        let next = is_next {registers = c.registers} (word_at is_at (split (split words).1).0) (omega only (is_at, is_aligned))
-              settle_load-decodes refl in
-        let (goes, leads) =
-              word-goes-alone ordered alone nobody here.follows next may
-                (record {
-                  shown = λ a read.
-                      inl (by-rights {image = image} {readable = readable} {writable = writable} {p = c} {i = settle_load}
-                        (access_of settle_load c.registers) may a read);
-                  updates_nothing = refl;
-                })
-                here.is_running IsAt.begins in
-        (goes, λ r step.
-          let (does, leaves) = leads r step in
-          (Went.by_word settle_load does refl (λ _ never. absurd (false≢true never)),
-           elim leaves [
-             | inl (follows, is_running) ↦ record {
-                 copy = after_word c settle_load;
-                 there = record {
-                   agrees =
-                       stays (plain readable writable) here.there.agrees settle_load
-                         (allows-of (plain readable writable) settle_load c.registers (access_of settle_load c.registers) may);
-                   is = ap (λ (now : Cpu Registers). left settle_load now) here.there.is;
-                   same =
-                       ap (λ (it : One.Process).
-                         running_with it (after_word c settle_load).registers (after_word c settle_load).bytes) here.there.same;
-                 };
-                 follows = follows;
-                 is_running = is_running;
-               }
-             | inr (_, _, middle, _) ↦ absurd (false≢true (sym (takes-whole whole middle)))
-           ]))
-
   -- ## Up to `mprotect`, and into it
 
   -- `third` is the copy at the claim's third word, and `at_call` the one at the call's first.
@@ -265,34 +152,42 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
         reaches = carry-slot {p = p} {q = c} asking.same can.protect;
       }
 
-  -- `from` is the claim's third word.
+  -- Nothing on the way stores before the call. So where the start gives up, none of the thread's stores waits.
   pub claims-reaches : (failed : Label) {amount from to : ℕ} {p : One.Process} {q : Process} {id : ThreadId}
       → Can p
       → amount < 2 ^ 31
-      → Claims (pos amount) failed at from to
-      → p.registers.pc + 8 ≡ from → from < 2 ^ 47
-      → IsBehindLoad p id q
+      → ClaimsStack (pos amount) failed at from to
+      → p.registers.pc ≡ from
+      → Follows readable p q id → doing_of q id ≡ Doing.running → IsSettled q id
       → Path image readable writable id
-          (λ r. IsClaiming failed amount to p id Doing.running r ⊎ Ends readable id (Without failed p) r) q
-  claims-reaches failed {amount} {from} {to} {p} {q} {id} can few code is_at is_low here =
+          (λ r. IsClaiming failed amount to p id Doing.running r ⊎ (Ends readable id (Without failed p) r × IsSettled r id)) q
+  claims-reaches failed {amount} {from} {to} {p} {q} {id} can few code is_at follows is_running is_settled =
+      let (words, words_end) = words-words {image = image} {at = at} has_code (are-words settle_words refl) code.first in
+      let words_low = words-low {at = at} code.first in
+      then-path
+        (words-path {given = nothing} true ordered reads-only (λ _ _. refl) can.agrees follows is_running is_settled
+          settles-means (subst⁻¹ (λ pc. HasWords image pc settle_words) is_at words)
+          (omega only (is_at, words_end, code.rest.first.is_aligned)) (omega only (is_at, words_end, words_low))
+          (tt, (tt, tt)))
+        λ s (here, settled_s).
       let third = here.copy in
       let settled : Settled p third =
             has-settled {Along = λ _. Unit} at has_code reads_image can here.there.same here.there.is in
       let can_third : Can third =
             still-claims {Along = λ _. Unit} at has_code reads_image settled here.there.agrees can in
-      let at_third : third.registers.pc ≡ from =
-            ap (λ (now : Cpu Registers). now.registers.pc) here.there.is ∙ omega only (is_at, is_low) in
+      let at_third : third.registers.pc ≡ code.middle =
+            ap (λ (now : Cpu Registers). now.registers.pc) here.there.is ∙ omega only (is_at, words_end, words_low) in
       then-path
-        (walks false ordered reads-only (λ never. absurd (false≢true never))
-          (asks-page {Along = λ _. Unit} at has_code reads_image failed third can_third few code at_third (λ _ _. tt))
-          here.follows here.is_running tt)
-        λ r (ends, _). elim ends.there [
+        (walks true ordered reads-only (λ _ _. refl)
+          (asks-page {Along = λ _. Unit} at has_code reads_image failed third can_third few code.rest at_third (λ _ _. tt))
+          here.follows here.is_running settled_s)
+        λ r (ends, settled_r). elim ends.there [
           | inr without ↦ Path.arrives (inr (record {
               copy = ends.copy;
               there = without-before {Along = λ _. Unit} at has_code reads_image settled without;
               follows = ends.follows;
               is_running = ends.is_running;
-            }))
+            }, settled_r))
           | inl asking ↦
               then-path
                 (bare-reaches at ordered has_code reads_image (stands-asking can_third asking) ends.follows ends.is_running)
@@ -344,7 +239,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} (at : Placement) (order
         same = refl;
         sp = here.settled.sp;
         registers = here.settled.registers;
-        bytes = λ _ _. refl;
+        bytes = λ _. refl;
       }
 
       same-call : here.called.copy
