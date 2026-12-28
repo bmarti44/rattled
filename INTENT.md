@@ -29,6 +29,9 @@ code it produces.
    is fast, accurate and easy.
 8. **Runs and improves by itself.** Nobody has to be present. When something goes wrong, agents
    find the cause, fix it, and measure whether the fix worked.
+9. **Programs that stay up.** A running program can be replaced by a new version with no downtime:
+   no connection is closed and no request is lost. When part of it fails, the rest goes on, and what
+   failed starts again from a good state.
 
 **Our focus** is the compiler, and the safety, reliability, robustness, performance, and
 productivity of code. Orchestration and the overall process of developing software are not.
