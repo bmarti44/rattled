@@ -73,7 +73,7 @@ in_guide "$proved
 3
 150"
 # On ARM64 the compiler notes one thing before that.
-if [ "$(uname -m)" = aarch64 ]; then
+if [[ $(uname -m) = a*64 ]]; then
   proved="note: the baseline generator compiled this program, and no optimization ran
 $proved"
 fi

@@ -47,7 +47,7 @@ SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if i
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
-    2: ["The tests for memory faults don't run on macOS (Phase 6)"],
+    2: ["No result of the tests for memory faults on macOS is read here (Phase 6)"],
     3: [
         "No verdict of a whole program on macOS (Phase 7) or on ARM64 Linux (Phase 8) is read here",
         "Programs with threads have no verdict on macOS, and on ARM64 Linux only from a checkout (Phase 9)",
@@ -56,7 +56,10 @@ LATER = {
         "A release's recheck doesn't cover ARM64 or macOS (Phases 7 and 8)",
         "The release for Macs lacks the library's proofs (Phase 7)",
     ],
-    5: ["macOS runs only a few programs, and not every test that is portable (Phase 6)"],
+    5: [
+        "The tests that run no program, such as those of proofs and errors, don't run on macOS, "
+        "and no result of the others is read here (Phase 6)"
+    ],
     6: ["No Mac with System Integrity Protection on has tried the files, and GitHub's have it off (Phase 7)"],
     8: [
         "No public project runs on ARM64 (Phase 11, step 1)",

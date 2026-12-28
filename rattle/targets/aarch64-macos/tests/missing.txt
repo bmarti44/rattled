@@ -1,0 +1,291 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+The tests that can't pass on macOS, and why, for ../../aarch64-linux/tests/run.py. ../../aarch64-linux/tests/missing.txt
+says how it reads such a list. foreign.txt says which tests of tests/ffi Linux links for the workflow macOS.
+
+== error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
+//tests/arrays/large:large.baseline_test
+//tests/arrays/large:large_test
+
+== never run here: its program takes over 2 GiB, which can't be linked for ARM64
+//tests/alignment:foreign_4_gib_test
+//tests/alignment:hosted_4_gib_test
+//tests/alignment:library_4_gib_test
+//tests/alignment:standalone_4_gib_test
+//tests/config:large_code.baseline_test
+//tests/config:large_code_optimized_test
+//tests/config:large_code_test
+//tests/config:large_data.baseline_test
+//tests/config:large_data_optimized_test
+//tests/config:large_data_test
+//tests/ffi/large:large.baseline_test
+//tests/ffi/large:large_test
+
+== error: nothing named `linux` is in scope
+//library/std/tests/system/commands:commands.baseline_test
+//library/std/tests/system/commands:commands.o3_crates_test
+//library/std/tests/system/commands:commands.o3_test
+//library/std/tests/system/commands:commands_test
+//library/std/tests/system/commands_files:commands_files.baseline_test
+//library/std/tests/system/commands_files:commands_files_test
+//library/std/tests/system/commands_groups:commands_groups.baseline_test
+//library/std/tests/system/commands_groups:commands_groups_test
+//library/std/tests/system/commands_many:commands_many.baseline_test
+//library/std/tests/system/commands_many:commands_many_test
+//library/std/tests/system/commands_waits:commands_waits.baseline_test
+//library/std/tests/system/commands_waits:commands_waits_test
+//targets/aarch64-linux/tests/calls:calls.baseline_test
+//targets/aarch64-linux/tests/calls:calls_test
+//tests/buffer_lists/messages:messages.baseline_test
+//tests/buffer_lists/messages:messages_test
+//tests/buffer_lists/offsets:offsets.baseline_test
+//tests/buffer_lists/offsets:offsets_test
+//tests/library/formatting:failed_impl.baseline_test
+//tests/library/formatting:failed_impl_test
+//tests/library/formatting:failed_print.baseline_test
+//tests/library/formatting:failed_print_test
+//tests/library/io:backlog.baseline_test
+//tests/library/io:backlog_test
+//tests/library/io:extensions.baseline_test
+//tests/library/io:extensions_test
+//tests/library/io:failed_writes.baseline_test
+//tests/library/io:failed_writes_test
+//tests/programs/linux/children:children_test
+//tests/programs/linux/exists:exists.baseline_test
+//tests/programs/linux/exists:exists_test
+//tests/programs/linux/kills:kills_test
+//tests/programs/linux/options:options.baseline_test
+//tests/programs/linux/options:options_test
+//tests/programs/linux/others:others.baseline_test
+//tests/programs/linux/others:others_test
+//tests/programs/linux/sockets:sockets.baseline_test
+//tests/programs/linux/sockets:sockets_test
+//tests/programs/linux/tcp:tcp.baseline_test
+//tests/programs/linux/tcp:tcp_test
+//tests/programs/linux/unclaimed:unclaimed.baseline_test
+//tests/programs/linux/unclaimed:unclaimed_test
+
+== it aligns an item to 8 MiB, and a program for macOS can align to 16 KiB at most
+//tests/alignment:standalone_8_mib_test
+
+== they raise the stack's limit above 64 MiB, which macOS refuses
+//tests/config:deeper_finishes.baseline_test
+//tests/config:deeper_finishes_test
+//tests/config:deeper_fits_the_default.baseline_test
+//tests/config:deeper_fits_the_default_test
+//tests/config:hosted_deeper_finishes.baseline_test
+//tests/config:hosted_deeper_finishes_test
+//tests/config:hosted_deeper_fits_the_default.baseline_test
+//tests/config:hosted_deeper_fits_the_default_test
+//tests/config:hosted_in_main_has_a_huge_limit.baseline_test
+//tests/config:hosted_in_main_has_a_huge_limit_test
+//tests/config:hosted_in_main_has_no_limit.baseline_test
+//tests/config:hosted_in_main_has_no_limit_test
+//tests/config:hosted_in_main_overflows_the_default.baseline_test
+//tests/config:hosted_in_main_overflows_the_default_test
+//tests/config:hosted_in_main_retries_with_less.baseline_test
+//tests/config:hosted_in_main_retries_with_less_test
+//tests/config:hosted_in_main_retries_with_the_default.baseline_test
+//tests/config:hosted_in_main_retries_with_the_default_test
+//tests/config:hosted_in_thread_fits_the_default.baseline_test
+//tests/config:hosted_in_thread_fits_the_default_test
+//tests/config:hosted_in_thread_overflows_the_default.baseline_test
+//tests/config:hosted_in_thread_overflows_the_default_test
+//tests/config:in_main_has_a_huge_limit.baseline_test
+//tests/config:in_main_has_a_huge_limit_test
+//tests/config:in_main_has_no_limit.baseline_test
+//tests/config:in_main_has_no_limit_test
+//tests/config:in_main_overflows_the_default.baseline_test
+//tests/config:in_main_overflows_the_default_test
+//tests/config:in_main_retries_with_less.baseline_test
+//tests/config:in_main_retries_with_less_test
+//tests/config:in_main_retries_with_the_default.baseline_test
+//tests/config:in_main_retries_with_the_default_test
+//tests/config:in_thread_fits_the_default.baseline_test
+//tests/config:in_thread_fits_the_default_test
+//tests/config:in_thread_ignores_a_limit_above_memory.baseline_test
+//tests/config:in_thread_ignores_a_limit_above_memory_test
+//tests/config:in_thread_overflows_the_default.baseline_test
+//tests/config:in_thread_overflows_the_default_test
+//tests/ffi/large_values:large_values.baseline_test
+//tests/ffi/large_values:large_values_test
+
+== never run here: a program with foreign code gets no verdict on macOS
+//tests/ffi/forged:forged.baseline_test
+//tests/ffi/forged:forged_test
+//tests/ffi/rust/handles:handles.baseline_test
+//tests/ffi/rust/handles:handles_test
+//tests/ffi/verdict:verdict.baseline_test
+//tests/ffi/verdict:verdict.o3_crates_test
+//tests/ffi/verdict:verdict.o3_test
+//tests/ffi/verdict:verdict_test
+//tests/programs/assuming:assuming.baseline_test
+//tests/programs/assuming:assuming.o3_test
+//tests/programs/assuming:assuming_test
+//tests/running_out:conditional.baseline_test
+//tests/running_out:conditional.o3_crates_test
+//tests/running_out:conditional.o3_test
+//tests/running_out:conditional_test
+//tests/running_out:conditional_type.baseline_test
+//tests/running_out:conditional_type.o3_crates_test
+//tests/running_out:conditional_type.o3_test
+//tests/running_out:conditional_type_test
+
+== their C uses functions that only Linux has
+//tests/ffi/environment:cleared.baseline_test
+//tests/ffi/environment:cleared_test
+//tests/ffi/environment:replaced.baseline_test
+//tests/ffi/environment:replaced_test
+//tests/ffi/leap:leap.baseline_test
+//tests/ffi/leap:leap_test
+//tests/ffi/moved_strings:unknown.baseline_test
+//tests/ffi/moved_strings:unknown_test
+
+== it declares variadic functions as Linux allows, and tests/ffi/variadic is the same test for macOS
+//tests/ffi/signatures:signatures.baseline_test
+//tests/ffi/signatures:signatures_test
+
+== they expect that an empty list of buffers can be written, which macOS refuses
+They end there, so a Mac doesn't try their other steps either, such as a list of more than 1,024 buffers.
+//tests/buffer_lists:buffer_lists.baseline_test
+//tests/buffer_lists:buffer_lists_test
+
+== error: `..` passes a `..` by value to or from foreign code, but C's compilers and Rust's can disagree on where that goes, because of an array without elements in it; pass a pointer to it, or leave that array out
+//tests/ffi/empty_arrays:main.baseline_test
+//tests/ffi/empty_arrays:main_test
+//tests/ffi/empty_arrays:same.baseline_test
+//tests/ffi/empty_arrays:same_test
+
+== they link with the executable that holds the foreign code on Linux, and on macOS a dynamic library does
+//tests/alignment:foreign_16_kib_test
+//tests/alignment:foreign_8_mib_test
+//tests/alignment:hosted_16_kib_test
+//tests/alignment:hosted_8_mib_test
+
+== error: foreign code can't call the export `..` by its name on this target, so pass it a pointer to the function
+//tests/alignment:library_16_kib_test
+//tests/alignment:library_8_mib_test
+//tests/ffi/called:called.baseline_test
+//tests/ffi/called:called.o3_crates_test
+//tests/ffi/called:called.o3_test
+//tests/ffi/called:called_test
+//tests/ffi/early:early.baseline_test
+//tests/ffi/early:early_test
+//tests/ffi/endless:endless.baseline_test
+//tests/ffi/endless:endless_test
+//tests/ffi/images:fixed_test
+//tests/ffi/images:shared_test
+//tests/ffi/images:static_movable_test
+//tests/ffi/images:static_test
+//tests/ffi/library:baseline_test
+//tests/ffi/library:c_main_test
+//tests/ffi/library:o3_test
+//tests/ffi/rust/host:host_test
+//tests/ffi/wide_results:wide_results.baseline_test
+//tests/ffi/wide_results:wide_results.o3_crates_test
+//tests/ffi/wide_results:wide_results.o3_test
+//tests/ffi/wide_results:wide_results_test
+//tests/running_out:ends_test
+
+== it is about x86-64's instructions
+//tests/starting:processor_test
+//tools/gdb/tests:callers_test
+
+== they expect x86-64's code of the baseline generator, the assembler, the runtime or the linker
+//compiler/backend/abi/ffi/hosted/tests:hosted_tests_run
+//compiler/backend/codegen/baseline/tests/eights:x64_eights_tests_run
+//compiler/backend/codegen/baseline/tests/placed:x64_placed_tests_run
+//compiler/backend/codegen/baseline/tests/switches:x64_switch_tests_run
+//compiler/backend/codegen/baseline/tests/tags:x64_tag_tests_run
+//compiler/backend/codegen/tests:codegen_tests_run
+//compiler/backend/link/tests:link_tests_run
+//compiler/backend/runtime/tests/starts:starts_test
+//compiler/backend/runtime/tests:runtime_example_run
+//compiler/backend/x86/assembler/tests:assembler_tests_run
+
+== they run what the crate `link` gives, a file for Linux. Only the compiler itself makes a program for macOS of it
+//compiler/backend/build/objects/tests/retries:object_retries_test
+//compiler/backend/build/tests/executables/reached:reached_runs_test
+//compiler/backend/codegen/baseline/tests/byte_lanes:byte_lane_runs_test
+//compiler/backend/codegen/baseline/tests/vectors:vector_runs_test
+//compiler/backend/passes/quick-specialize/tests/cold:specialized_cold_test
+//compiler/backend/passes/quick-specialize/tests/declared:specialized_declared_test
+//compiler/backend/passes/quick-specialize/tests/locals:specialized_locals_test
+//compiler/backend/passes/quick-specialize/tests/stack:specialized_stack_test
+//compiler/backend/passes/quick-specialize/tests/vectors:specialized_vectors_test
+//compiler/backend/runtime/tests:linked_test
+
+== the example is a compiler of its own, which writes programs for x86-64
+//examples/exprc/cli:run_test
+
+== they need a function that one of the two faster generators compiles, and ARM64 has neither yet
+//compiler/backend/build/objects/tests/hooks:object_hooks_test
+//compiler/backend/build/specializing/tests:specializing_tests_test
+//compiler/backend/build/tests/executables/beside:optimized_beside_test
+//compiler/backend/build/tests/executables/copies:optimized_copies_test
+//compiler/backend/build/tests/executables/fixed:fixed_runs_test
+//compiler/backend/build/tests/executables/floor:optimized_floor_test
+//compiler/backend/build/tests/executables/larger:larger_runs_test
+//compiler/backend/build/tests/executables/lower:optimized_lower_test
+//compiler/backend/build/tests/executables/retries:backend_retries_test
+//compiler/backend/build/tests/executables/runs:optimized_runs_test
+//compiler/backend/build/tests/executables/sizes:optimized_sizes_test
+//compiler/backend/build/tests:backend_tests_test
+//compiler/backend/passes/quick-specialize/tests/apart:specialized_apart_test
+//compiler/backend/passes/quick-specialize/tests/broken:specializer_broken_test
+//compiler/backend/passes/quick-specialize/tests/corpus:specialized_floor_test
+//compiler/backend/passes/quick-specialize/tests/unaligned:specialized_unaligned_test
+//compiler/backend/tests/caps:caps_tests_run
+//compiler/backend/tests/conversions:conversions_tests_run
+//compiler/backend/tests/frames:frames_test
+//compiler/backend/tests/openings:openings_tests_run
+//compiler/backend/tests/pause:pause_tests_run
+//compiler/backend/tests/switches:switches_tests_run
+
+== never run here: they are about the two faster generators, which ARM64 gets in Phase 10. Then these come back
+all in //compiler/backend/codegen/optimizing/...
+all in //compiler/backend/codegen/quick/...
+
+== they print the numbers and texts of Linux's errors, and macOS has its own
+//tests/library/io:streams.baseline_test
+//tests/library/io:streams_interpreter_test
+//tests/library/io:streams_test
+//tests/library/io:unknown_codes.baseline_test
+//tests/library/io:unknown_codes_interpreter_test
+//tests/library/io:unknown_codes_test
+//tests/library/net:sockets.baseline_test
+//tests/library/net:sockets_test
+
+== they open files with the numbers of Linux's flags
+//tests/library/paths:flags.baseline_test
+//tests/library/paths:flags_test
+
+== they read files in /proc
+//tests/library/paths:whole_files.baseline_test
+//tests/library/paths:whole_files_test
+
+== they expect 107 bytes in the name of a socket, and the structure in macOS's headers has room for 103
+//tests/library/net:unix_names.baseline_test
+//tests/library/net:unix_names_test
+
+== it makes a file whose name isn't UTF-8, which macOS refuses, and prints Linux's number for a loop of links
+//tests/library/paths:tree.baseline_test
+//tests/library/paths:tree_test
+
+== it sends to a group from a socket at 127.0.0.1. macOS does that only once the socket has been given an interface to send from
+//tests/library/net:options.baseline_test
+//tests/library/net:options_test
+
+== they expect that a new mapping ends where the last one starts. On macOS it doesn't, so the heap maps 4 MiB for each 2 MiB
+//tests/library/pointers/heap:rebuild.baseline_test
+//tests/library/pointers/heap:rebuild_test
+
+== the tracer reads a program for Linux
+//tools/tracer/tests/relay:relay.baseline_test
+//tools/tracer/tests/relay:relay.o3_test
+//tools/tracer/tests/relay:relay_test
+
+== error: `..` refers to Runtime(SystemCall(ItemId { hash: 15481058785370020551 })), which its object doesn't declare
+That is `getppid`. On ARM64 Linux a program can be linked with a system call that has no answer, which then stops it.
+//targets/aarch64-linux/tests/relinked:relinked_test
