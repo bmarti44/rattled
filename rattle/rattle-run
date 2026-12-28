@@ -148,6 +148,14 @@ else
     exit
   fi
   prove
+  # A release for Macs lacks the theorems of the library, for now.
+  for it in "${library[@]}"; do
+    [ -e "$of_library/$it.theorem" ] || {
+      echo "rattle-run: each function of $name is safe and keeps its contract, if the library does. This release has no \
+proofs of its library for a Mac, so it makes no proved program. --unproved makes one without proofs." >&2
+      exit 1
+    }
+  done
   "$build/rattle" verdict ${level[@]+"${level[@]}"} --crate-name "$name" --output "$work/$name" "${steps[@]}" "${bodies[@]}" \
     "${theorems[@]}" "$work/$name.theorem"
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
