@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a library's files count by the folder that they lie in too.
 
 """Keeps the logic's trusted definitions apart from its lemmas."""
 
@@ -11,19 +12,39 @@ _CODE = """code() {
 }
 name='(^|[^[:alnum:]_])Proofs'"""
 
+def _folder_of(file):
+    """The folder of the library that a file belongs to: its project file lies there, and all else in src/ below it."""
+    path = file.short_path
+    return path.split("/src/")[0] if "/src/" in path else path.rpartition("/")[0]
+
+def _shown(folder):
+    """What a list calls a folder. Another repository is @NAME there, and Bazel has it at ../+RULE+NAME."""
+    if not folder.startswith("../"):
+        return folder
+    repository, slash, rest = folder.removeprefix("../").partition("/")
+    return "@" + [part for part in repository.split("+") if part][-1] + slash + rest
+
+def _listed(folders):
+    """The same the other way round, by what @NAME is for this module. So no other repository of that name counts."""
+    return ["../" + Label(it + "//:BUILD.bazel").repo_name if it.startswith("@") else it for it in folders]
+
 def _trusted_test_impl(ctx):
     info = ctx.attr.library[AnttLibraryInfo]
     lines = ["#!/bin/sh", "status=0", _CODE]
-    for entry in info.layout.to_list():
-        folder = entry.split("=")[0]
+    folders = _listed(ctx.attr.folders)
+
+    # A library may be laid out in another's folder, as a system's calls are in logic/system. So its files tell where it lies.
+    laid_out = [entry.split("=")[0] for entry in info.layout.to_list()]
+    lie_in = [_folder_of(it) for it in info.sources.to_list()]
+    for folder in {it: None for it in laid_out + lie_in}:
         is_below = any([(folder + "/").startswith(it + "/") for it in ctx.attr.below])
-        if folder.endswith("/tests") or not (is_below or folder in ctx.attr.folders):
-            lines.append("echo '%s is below a trusted library'; status=1" % folder)
+        if folder.endswith("/tests") or not (is_below or folder in folders):
+            lines.append("echo '%s is below a trusted library'; status=1" % _shown(folder))
 
     sources = [
         it
         for it in info.sources.to_list()
-        if it.short_path.split("/src/")[0] in ctx.attr.folders and "/src/Proofs" not in it.short_path
+        if _folder_of(it) in folders and "/src/" in it.short_path and "/src/Proofs" not in it.short_path
     ]
     for it in sources:
         is_listed = it.short_path in ctx.attr.with_proofs
@@ -46,7 +67,7 @@ trusted_test = rule(
     test = True,
     attrs = {
         "below": attr.string_list(doc = "The other folders that they may depend on."),
-        "folders": attr.string_list(doc = "The trusted libraries."),
+        "folders": attr.string_list(doc = "The trusted libraries. @NAME is another repository."),
         "library": attr.label(doc = "The last of them.", providers = [AnttLibraryInfo]),
         "with_proofs": attr.string_list(doc = "The files that do import Proofs/."),
     },
