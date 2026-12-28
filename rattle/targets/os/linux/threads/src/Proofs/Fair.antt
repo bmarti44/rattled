@@ -4,158 +4,44 @@
 -- **Each state that a process with threads reaches lies on a fair run in which the world never kills it**, unless the
 -- world already has. What is claimed of fair runs says nothing of a state that lies on none. Nothing rests on this.
 --
--- The run goes in turns. First all stores that wait land, one at each time. Then the thread whose turn it is does one
--- thing: a step that `Next` has, or it's lost where there is none, or it gets a reply that writes nothing. A thread
--- that only another one can wake, or that isn't there, does nothing. The turns are 0; 1, 0; 2, 1, 0; and so on. So each
--- number comes again and again, whatever the count of threads is, and however it grows.
+-- `Turns` makes the run. In its turn a thread does one thing here: a step that `Next` has, or it's lost where there is none,
+-- or it gets a reply that writes nothing. A thread that only another one can wake, or that isn't there, does nothing.
 --
 -- **This gives one run through each state, and says little of that run.** Every `clone` that it comes to is refused, so
 -- it never has more threads than the state that it leads on from. Every `munmap` and every `mremap` is refused too, and
 -- most calls of the world fail. Nor does it say that a thread gets anywhere: one can wait for ever for a wake, or go
 -- around in a loop.
 
+from Arm64Threads.Order use Lands
+from Arm64Threads.Proofs.Turns linux use FairlyThrough, IsDrained, TakesTurns, Turn, fairly-through, stays
 from LinuxProcess.Process use Asked
 use LinuxProcess.Process as One
 from LinuxProcess.Proofs.Fair use reply-to, reply_with
-from Arm64Threads.Order use Lands
 from LinuxThreads.Process use
     Doing, Fate, Mover, Next, Process, Step, doing_of, is_active, stores_waiting, view
 from LinuxThreads.Proofs.Decided use next-or-none, not-held
-from LinuxThreads.Proofs.Kept use assigned-other, assigned-own, next-killed, path-keeps, step-keeps, was-alive
-from LinuxThreads.Proofs.Started use IsDrained, IsUnused, IsWell, WaitsWell
-from LinuxThreads.Runs use IsFair, IsNeverKilled, MayStay, Path, Reachable, Run
+from LinuxThreads.Proofs.Kept use next-killed, step-keeps, was-alive
+from LinuxThreads.Proofs.Started use IsUnused, IsWell, WaitsWell
+from LinuxThreads.Runs use MayStay, Reachable, linux
 from MacosProcess.Proofs.Bytes use nothing-filled, nothing-fits
-from MacosProcess.Proofs.Decide use some-below
-from MacosProcess.Proofs.Walks use GoesOn, Walk, walk-on
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ◌≤◌
 from RattleBehavior.Behavior use HangingCalls
 from RattleLanguage.Bytes use Range
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Store, assigned
 from native.Bool use eqb
-from native.Decide use dec_lt, ℕ_discrete
-from std.Bool use Bool, cond, false, false≢true, true
-from std.List use List, [], ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
-
--- ## How many stores wait
-
-abbrev size_of : List Store → ℕ
-size_of [] = 0
-size_of (_ ∷ rest) = suc (size_of rest)
-
-abbrev waiting_below : (count : ℕ) → (ThreadId → List Store) → ℕ
-waiting_below zero _ = 0
-waiting_below (suc count) buffers = size_of (buffers count) + waiting_below count buffers
-
-abbrev waiting : Process → ℕ
-waiting p = waiting_below p.count p.memory.buffers
-
-same-sum : {a b c d : ℕ} → a ≡ b → c ≡ d → a + c ≡ b + d
-same-sum same also = omega only (same, also)
-
-first-less : {a b c d : ℕ} → a < b → c ≡ d → a + c < b + d
-first-less less same = omega only (less, same)
-
-second-less : {a b c d : ℕ} → a ≡ b → c < d → a + c < b + d
-second-less same less = omega only (same, less)
-
-waits-as-before : (count : ℕ) (buffers : ThreadId → List Store) (id : ThreadId) (new : List Store) → count ≤ id
-    → waiting_below count (assigned buffers id new) ≡ waiting_below count buffers
-waits-as-before zero _ _ _ _ = refl
-waits-as-before (suc count) buffers id new beyond =
-    same-sum (ap size_of (assigned-other buffers id new count λ is. absurd (omega only (is, beyond))))
-      (waits-as-before count buffers id new (omega only beyond))
-
-waits-less : (count : ℕ) (buffers : ThreadId → List Store) (id : ThreadId) (new : List Store) → id < count
-    → size_of new < size_of (buffers id)
-    → waiting_below count (assigned buffers id new) < waiting_below count buffers
-waits-less zero _ _ _ low _ = absurd (omega only low)
-waits-less (suc count) buffers id new low less =
-    elim (ℕ_discrete count id) [
-      | yes same ↦
-          let now : size_of (assigned buffers id new count) ≡ size_of new =
-            ap size_of (assigned-own buffers id new count same) in
-          let old : size_of (buffers count) ≡ size_of (buffers id) = ap (λ it. size_of (buffers it)) same in
-          first-less (subst⁻¹ (λ (n : ℕ). n < size_of (buffers count)) now (subst⁻¹ (λ (n : ℕ). size_of new < n) old less))
-            (waits-as-before count buffers id new (omega only same))
-      | no differs ↦
-          second-less (ap size_of (assigned-other buffers id new count differs))
-            (waits-less count buffers id new (omega only (low, differs)) less)
-    ]
-
-none-waits : (count : ℕ) (buffers : ThreadId → List Store) → ((id : ThreadId) → buffers id ≡ [])
-    → waiting_below count buffers ≡ 0
-none-waits zero _ _ = refl
-none-waits (suc count) buffers none =
-    same-sum {b = 0} {d = 0} (ap size_of (none count)) (none-waits count buffers none)
-
-abbrev both_of : ℕ → ℕ → ℕ × ℕ
-both_of one other = (one, other)
-
--- ## One time of the run
-
--- `turns` is the thread whose turn it is, and the first of this round.
-record Timed : Type 0 where
-  process : Process
-  turns : ℕ × ℕ
-
-abbrev after_turn : ℕ × ℕ → ℕ × ℕ
-after_turn (zero, first) = (suc first, suc first)
-after_turn (suc turn, first) = (turn, first)
-
-abbrev IsOver : Process → Type 0
-IsOver p = p.fate ≡ Fate.goes_on → ⊥
-
-abbrev is_going : Fate → Bool
-is_going Fate.goes_on = true
-is_going _ = false
-
-going-or-not : (fate : Fate) → Dec (fate ≡ Fate.goes_on)
-going-or-not Fate.goes_on = yes refl
-going-or-not (Fate.exited _) = no λ same. false≢true (ap is_going same)
-going-or-not (Fate.signalled _) = no λ same. false≢true (ap is_going same)
-going-or-not Fate.undefined = no λ same. false≢true (ap is_going same)
+from std.Bool use cond, false, false≢true, true
+from std.List use List, []
+from std.Logic use inl
+from std.Path use refl, subst, subst⁻¹, ◌≡◌
 
 mod _ (may_hang : HangingCalls) where
-  -- What the thread whose turn it is does: it moves, or may stay.
-  abbrev HasTurn : Process → ThreadId → Mover → Type 0
-  HasTurn p id mover = (mover ≡ Mover.by_thread id) ⊎ MayStay may_hang (doing_of p id)
-
-  -- What happens at one time, and why the run gets on.
-  data GetsOn (now : Timed) (mover : Mover) (next : Timed) : Type 0 where
-    is_over : IsOver now.process → GetsOn now mover next
-    lands : waiting next.process < waiting now.process → next.turns ≡ now.turns → GetsOn now mover next
-    turns_on : IsDrained now.process → HasTurn now.process now.turns.0 mover → next.turns ≡ after_turn now.turns
-        → GetsOn now mover next
-
-  abbrev Happens : Process → Mover → Process → Type 0
-  Happens p mover q = Step p mover q ⊎ ((mover ≡ Mover.by_other) × (q ≡ p))
-
-  abbrev Goes : Timed → Timed → Type 0
-  Goes now next = (mover : Mover) × Happens now.process mover next.process × GetsOn now mover next
-
-  abbrev IsGood : Timed → Type 0
-  IsGood now = IsWell now.process × (now.process.killed ≡ false)
-
-  -- ### The thread whose turn it is
-
-  abbrev Turn : Process → ThreadId → Type 0
-  Turn p id =
-      (mover : Mover) × (after : Process) × Happens p mover after × HasTurn p id mover
-      × (IsWell p → IsWell after) × (after.killed ≡ p.killed)
-
-  stays : (p : Process) (id : ThreadId) → MayStay may_hang (doing_of p id) → Turn p id
-  stays p id may = (Mover.by_other, p, inr (refl, refl), inr may, (λ well. well), refl)
-
   mod _ (p : Process) (well : IsWell p) (drained : IsDrained p) (going : p.fate ≡ Fate.goes_on) (id : ThreadId) where
-    moves : {after : Process} → Next p id after → Turn p id
+    moves : {after : Process} → Next p id after → Turn may_hang p id
     moves {after} next =
         let step = Step.moves id going next in
-        (Mover.by_thread id, after, inl step, inl refl, step-keeps step, next-killed next)
+        (Mover.by_thread id, after, inl step, inl refl, next-killed next)
 
-    does-its-step : (doing : Doing) → doing_of p id ≡ doing → is_active doing ≡ true → Turn p id
+    does-its-step : (doing : Doing) → doing_of p id ≡ doing → is_active doing ≡ true → Turn may_hang p id
     does-its-step _ is active =
         elim (next-or-none p well drained id) [
           | yes next ↦ moves next.1
@@ -163,10 +49,10 @@ mod _ (may_hang : HangingCalls) where
               let step =
                 Step.is_lost id going (subst⁻¹ (λ it. is_active it ≡ true) is active) (λ after next. never (after, next))
                   (not-held p well drained id) in
-              (Mover.by_thread id, _, inl step, inl refl, step-keeps step, refl)
+              (Mover.by_thread id, _, inl step, inl refl, refl)
         ]
 
-    gets-reply : (asked : Asked) (reads : List Range) → doing_of p id ≡ Doing.calling asked reads → Turn p id
+    gets-reply : (asked : Asked) (reads : List Range) → doing_of p id ≡ Doing.calling asked reads → Turn may_hang p id
     gets-reply asked reads is =
         let can = subst WaitsWell is (well.waits_well id) in
         let (result, answer, is_word, is_result, is_written, allowed) = reply-to asked.form asked.request p.trace can in
@@ -187,276 +73,32 @@ mod _ (may_hang : HangingCalls) where
         let step =
           Step.replies id asked reads (reply_with result asked.request) [] going is allowed answered
             (record { are_inside = refl; end_as = λ _. refl }) in
-        (Mover.by_thread id, _, inl step, inl refl, step-keeps step, refl)
+        (Mover.by_thread id, _, inl step, inl refl, refl)
 
-    takes-turn : Turn p id
+    takes-turn : Turn may_hang p id
     takes-turn = go (doing_of p id) refl
       where
-        go : (doing : Doing) → doing_of p id ≡ doing → Turn p id
+        go : (doing : Doing) → doing_of p id ≡ doing → Turn may_hang p id
         go Doing.running is = does-its-step Doing.running is refl
         go (Doing.loading got) is = does-its-step (Doing.loading got) is refl
         go (Doing.serving number) is = does-its-step (Doing.serving number) is refl
         go (Doing.calling asked reads) is = gets-reply asked reads is
         go (Doing.sleeping address true) is = moves (Next.times_out address 0 0 is omega omega)
         go (Doing.sleeping address false) is =
-            stays p id (subst⁻¹ (MayStay may_hang) is λ has_timeout. false≢true has_timeout)
+            stays may_hang p id (subst⁻¹ (MayStay may_hang) is λ has_timeout. false≢true has_timeout)
         go Doing.woken is = moves (Next.wakes_up 0 is omega)
-        go Doing.absent is = stays p id (subst⁻¹ (MayStay may_hang) is tt)
+        go Doing.absent is = stays may_hang p id (subst⁻¹ (MayStay may_hang) is tt)
 
-  -- ### Every time
-
-  abbrev HasStore : List Store → Type 0
-  HasStore stores = (oldest : Store) × (rest : List Store) × (stores ≡ oldest ∷ rest)
-
-  has-store : (stores : List Store) → Dec (HasStore stores)
-  has-store [] = no λ has. absurd (omega only (ap size_of has.2))
-  has-store (oldest ∷ rest) = yes (oldest, rest, refl)
-
-  is-none : (stores : List Store) → (HasStore stores → ⊥) → stores ≡ []
-  is-none [] _ = refl
-  is-none (oldest ∷ rest) never = absurd (never (oldest, rest, refl))
-
-  drained-if : (p : Process) → IsWell p → ((id : ℕ) × (id < p.count) × HasStore (stores_waiting p id) → ⊥) → IsDrained p
-  drained-if p well never id =
-      elim (dec_lt id p.count) [
-        | yes low ↦ is-none (stores_waiting p id) λ has. never (id, low, has)
-        | no high ↦ (well.none_beyond id (omega only high)).1
-      ]
-
-  get-on : (now : Timed) → IsGood now → GoesOn Goes IsGood now
-  get-on now (well, alive) =
-      let p = now.process in
-      elim (going-or-not p.fate) [
-        | no over ↦ (now, (Mover.by_other, inr (refl, refl), GetsOn.is_over over), (well, alive))
-        | yes going ↦
-            elim (some-below {P = λ id. HasStore (stores_waiting p id)} p.count λ id. has-store (stores_waiting p id)) [
-              | yes (id, low, (oldest, rest, has)) ↦
-                  let step = Step.lands id going (Lands.lands oldest rest has) in
-                  let shorter : size_of rest < size_of (stores_waiting p id) =
-                    subst⁻¹ (λ (stores : List Store). size_of rest < size_of stores) has omega in
-                  (record { process = _; turns = now.turns },
-                   (Mover.by_store id, inl step,
-                    GetsOn.lands (waits-less p.count p.memory.buffers id rest low shorter) refl),
-                   (step-keeps step well, alive))
-              | no never ↦
-                  let drained = drained-if p well never in
-                  let (mover, after, happens, has_turn, keeps, same) = takes-turn p well drained going now.turns.0 in
-                  (record { process = after; turns = after_turn now.turns },
-                   (mover, happens, GetsOn.turns_on drained has_turn refl), (keeps well, same ∙ alive))
-            ]
-      ]
-
-  -- ## Every turn comes
-
-  mod _ {first : Timed} (walk : Walk Goes IsGood first first) where
-    abbrev at : ℕ → Timed
-    at time = walk.state time
-
-    abbrev Later : (time : ℕ) → (Timed → Type 0) → Type 0
-    Later time Holds = (later : ℕ) × (time ≤ later) × (IsOver (at later).process ⊎ Holds (at later))
-
-    later-on : (Holds : Timed → Type 0) (time middle : ℕ) → time ≤ middle → Later middle Holds → Later time Holds
-    later-on _ _ _ early (later, late, found) = (later, omega only (early, late), found)
-
-    -- All stores land before the next turn.
-    abbrev Drained : ℕ × ℕ → Timed → Type 0
-    Drained turns now = IsDrained now.process × (now.turns ≡ turns)
-
-    drains : (fuel time : ℕ) → waiting (at time).process < fuel → Later time (Drained (at time).turns)
-    drains zero _ low = absurd (omega only low)
-    drains (suc fuel) time low =
-        elim (walk.goes time).2 [
-          | GetsOn.is_over over ↦ (time, omega, inl over)
-          | GetsOn.turns_on drained _ _ ↦ (time, omega, inr (drained, refl))
-          | GetsOn.lands less same ↦
-              subst (λ turns. Later time (Drained turns)) same
-                (later-on (Drained (at (suc time)).turns) time (suc time) omega
-                  (drains fuel (suc time) (omega only (less, low))))
-        ]
-
-    -- At such a time the turn is taken.
-    not-landing : {p : Process} {less : ℕ} → IsDrained p → less < waiting p → ⊥
-    not-landing {p} drained fewer = omega only (fewer, none-waits p.count p.memory.buffers drained)
-
-    turned : (time : ℕ) → IsDrained (at time).process
-        → IsOver (at time).process ⊎ ((at (suc time)).turns ≡ after_turn (at time).turns)
-    turned time drained =
-        elim (walk.goes time).2 [
-          | GetsOn.is_over over ↦ inl over
-          | GetsOn.turns_on _ _ next ↦ inr next
-          | GetsOn.lands less _ ↦ absurd (not-landing {p = (at time).process} drained less)
-        ]
-
-    -- The turns of a round go down to each number.
-    abbrev HasTurns : ℕ × ℕ → Timed → Type 0
-    HasTurns turns now = IsDrained now.process × (now.turns ≡ turns)
-
-    goes-down : (more time turn first_one : ℕ) → (at time).turns ≡ both_of (more + turn) first_one
-        → Later time (HasTurns (both_of turn first_one))
-    goes-down zero time turn first_one is =
-        let (later, late, found) = drains (suc (waiting (at time).process)) time omega in
-        let last : 0 + turn ≡ turn = omega in
-        (later, late, elim found [
-          | inl over ↦ inl over
-          | inr (drained, same) ↦ inr (drained, same ∙ is ∙ ap (λ n. both_of n first_one) last)
-        ])
-    goes-down (suc more) time turn first_one is =
-        let (later, late, found) = drains (suc (waiting (at time).process)) time omega in
-        let count : suc more + turn ≡ suc (more + turn) = omega in
-        elim found [
-          | inl over ↦ (later, late, inl over)
-          | inr (drained, same) ↦
-              elim (turned later drained) [
-                | inl ended ↦ (later, late, inl ended)
-                | inr next ↦
-                    later-on (HasTurns (both_of turn first_one)) time (suc later) (omega only late)
-                      (goes-down more (suc later) turn first_one
-                        (next ∙ ap after_turn (same ∙ is ∙ ap (λ n. both_of n first_one) count)))
-              ]
-        ]
-
-    -- The next round starts one higher.
-    next-round : (time : ℕ) → Later time λ now. now.turns ≡ both_of (suc (at time).turns.1) (suc (at time).turns.1)
-    next-round time =
-        let (turn, first_one) = (at time).turns in
-        let whole : turn ≡ turn + 0 = omega in
-        let (later, late, found) = goes-down turn time 0 first_one (ap (λ n. both_of n first_one) whole) in
-        elim found [
-          | inl over ↦ (later, late, inl over)
-          | inr (drained, is) ↦
-              elim (turned later drained) [
-                | inl ended ↦ (later, late, inl ended)
-                | inr next ↦ (suc later, omega only late, inr (next ∙ ap after_turn is))
-              ]
-        ]
-
-    abbrev IsAbove : ℕ → Timed → Type 0
-    IsAbove id now = id ≤ now.turns.0
-
-    climbs : (more time id : ℕ) → id ≤ (at time).turns.1 + more → Later time (IsAbove id)
-    climbs zero time id enough =
-        let (later, late, found) = next-round time in
-        (later, late, elim found [
-          | inl over ↦ inl over
-          | inr is ↦ inr (subst⁻¹ (λ (it : ℕ × ℕ). id ≤ it.0) is (omega only enough))
-        ])
-    climbs (suc more) time id enough =
-        let (later, late, found) = next-round time in
-        elim found [
-          | inl over ↦ (later, late, inl over)
-          | inr is ↦
-              later-on (IsAbove id) time later late
-                (climbs more later id (subst⁻¹ (λ (it : ℕ × ℕ). id ≤ it.1 + more) is (omega only enough)))
-        ]
-
-    abbrev IsItsTurn : ThreadId → Timed → Type 0
-    IsItsTurn id now = IsDrained now.process × (now.turns.0 ≡ id)
-
-    comes : (id : ThreadId) (time : ℕ) → Later time (IsItsTurn id)
-    comes id time =
-        let (middle, early, found) = climbs id time id omega in
-        elim found [
-          | inl over ↦ (middle, early, inl over)
-          | inr above ↦
-              let (turn, first_one) = (at middle).turns in
-              let apart : turn ≡ turn - id + id = omega only above in
-              let (later, late, there) =
-                goes-down (turn - id) middle id first_one (ap (λ n. both_of n first_one) apart) in
-              (later, omega only (early, late), elim there [
-                | inl ended ↦ inl ended
-                | inr (drained, is) ↦ inr (drained, ap (λ (it : ℕ × ℕ). it.0) is)
-              ])
-        ]
-
-    -- ## The run
-
-    abbrev mover_at : ℕ → Mover
-    mover_at time = (walk.goes time).0
-
-    run-of : Run first.process
-    run-of = record {
-      state = λ time. (at time).process;
-      mover = mover_at;
-      starts = ap (λ (now : Timed). now.process) walk.starts;
-      steps = λ time. (walk.goes time).1;
-    }
-
-    abbrev Moved : ThreadId → ℕ → Type 0
-    Moved id time =
-        IsOver (at time).process ⊎ (mover_at time ≡ Mover.by_thread id) ⊎ MayStay may_hang (doing_of (at time).process id)
-
-    has-moved : (id : ThreadId) (time : ℕ) → IsItsTurn id (at time) → Moved id time
-    has-moved id time (drained, is) =
-        elim (walk.goes time).2 [
-          | GetsOn.is_over over ↦ inl over
-          | GetsOn.lands less _ ↦ absurd (not-landing {p = (at time).process} drained less)
-          | GetsOn.turns_on _ has_turn _ ↦
-              inr (subst (λ it. HasTurn (at time).process it (mover_at time)) is has_turn)
-        ]
-
-    is-fair : IsFair may_hang run-of
-    unfolding run-of
-    is-fair = record {
-      to_threads = λ id now.
-          let (later, late, found) = comes id now in
-          (later, late, elim found [ inl over ↦ inl over | inr is ↦ has-moved id later is ]);
-      to_stores = λ id now.
-          let (later, late, found) = comes id now in
-          (later, late, elim found [ inl over ↦ inl over | inr is ↦ inr (inr (is.0 id)) ]);
-    }
-
-    never-killed : IsNeverKilled run-of
-    unfolding run-of
-    never-killed time dead = false≢true (sym (walk.are_good time).1 ∙ dead)
-
-  -- ## From the start
-
-  -- A fair run from `start` through `now` in which the world never kills the process.
-  abbrev pub FairlyThrough : (start now : Process) → Type 0
-  FairlyThrough start now =
-      (run : Run start) × IsFair may_hang run × IsNeverKilled run × ((time : ℕ) × (run.state time ≡ now))
-
-  from-now : (now : Process) → IsWell now → now.killed ≡ false → FairlyThrough now now
-  unfolding run-of
-  from-now now well alive =
-      let first : Timed = record { process = now; turns = (0, 0) } in
-      let walk = walk-on Goes IsGood get-on first (well, alive) in
-      (run-of walk, is-fair walk, never-killed walk, (0, ap (λ (it : Timed). it.process) walk.starts))
-
-  abbrev starting_with : {A : Type 0} → A → (ℕ → A) → ℕ → A
-  starting_with one _ zero = one
-  starting_with _ later (suc time) = later time
-
-  -- A run that starts a step earlier is as fair.
-  step-before : {start next now : Process} {mover : Mover} → Step start mover next → start.killed ≡ false
-      → FairlyThrough next now
-      → FairlyThrough start now
-  step-before {start} {mover = mover} step alive (run, fair, never, (time, there)) =
-      (record {
-        state = starting_with start run.state;
-        mover = starting_with mover run.mover;
-        starts = refl;
-        steps = elim [ zero ↦ inl (subst⁻¹ (Step start mover) run.starts step) | suc before ↦ run.steps before ];
-      },
-       record {
-         to_threads = λ id. elim [
-           | zero ↦ let (later, _, found) = fair.to_threads id 0 in (suc later, omega, found)
-           | suc before ↦ let (later, late, found) = fair.to_threads id before in (suc later, omega only late, found)
-         ];
-         to_stores = λ id. elim [
-           | zero ↦ let (later, _, found) = fair.to_stores id 0 in (suc later, omega, found)
-           | suc before ↦ let (later, late, found) = fair.to_stores id before in (suc later, omega only late, found)
-         ];
-       },
-       elim [ zero ↦ λ dead. false≢true (sym alive ∙ dead) | suc before ↦ never before ],
-       (suc time, there))
-
-  along : {count : ℕ} {start middle now : Process} → Path count start middle → middle.killed ≡ false
-      → FairlyThrough middle now
-      → FairlyThrough start now
-  along Path.here _ run = run
-  along (Path.further path step) alive run =
-      let before = was-alive step alive in along path before (step-before step before run)
+  linux-turns : TakesTurns may_hang
+  linux-turns = record {
+    IsWell = IsWell;
+    step_keeps = step-keeps;
+    was_alive = was-alive;
+    count_of = λ p. p.count;
+    none_beyond = λ p well id beyond. (well.none_beyond id beyond).1;
+    lands = λ p going id oldest rest has. (_, Step.lands id going (Lands.lands oldest rest has), refl, refl, refl);
+    takes_turn = takes-turn;
+  }
 
 -- What the start has to have. `start-is-new` in `Begins` shows it of each one that `Loading` describes.
 pub record IsNew (start : Process) : Type 0 where
@@ -489,8 +131,9 @@ new-is-well start new = record { none_beyond = new.none_beyond; waits_well = λ 
     go _ Doing.absent is = subst⁻¹ WaitsWell is tt
 
 pub fair-run-exists : FairRunExists
+unfolding linux-turns
 fair-run-exists may_hang start new now (_, path) alive =
-    along may_hang path alive (from-now may_hang now (path-keeps path (new-is-well start new)) alive)
+    fairly-through may_hang (linux-turns may_hang) path (new-is-well start new) alive
 
 -- ## With one thread
 
