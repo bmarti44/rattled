@@ -255,15 +255,16 @@ ARM may reorder memory accesses that x86 keeps in order, and upstream's thread p
 
 **Exit test:** upstream's proved threaded programs get the same theorem on all three targets, but for the point on open files of Phase 7, and pass repeated runs on real ARM machines.
 
-### Phase 10: Fast proved ARM64 code. Release 0.7
+### Phase 10: Fast ARM64 code, then its proof. Release 0.7
 
-Until here, proved ARM64 code comes from the simple generator. In the port's own tests that is about 4 to 27 times slower than its unproved optimizing one, so both stay available and clearly labelled. Phase 11 doesn't depend on this phase. If it gets stuck, the report says how much slower proved ARM64 code is.
+Until here, a compiler for ARM64 has only the simple generator, also for builds without proofs. In the port's own tests, optimized programs run 4 to 27 times slower with it than with the optimizing one. So the optimizing generator comes in first, tested and not proved, and version 1.0 waits for that. It doesn't wait for the proof. If that gets stuck, the report says how much slower proved ARM64 code is.
 
-1. Prove the optimizing generator's ARM instructions one by one (two are done so far). They are small independent proofs, so this is where sub-agents help most.
-2. Connect them to upstream's optimizer proof.
-3. Bring plain accesses back into programs with threads, by a theorem about programs without data races. Nobody seems to have published one for programs that run forever, so prove it for a toy language first, and stop there if even that is out of reach.
+1. **Before 1.0:** bring in the port's encoder, which writes each instruction of the optimizing generator as ARM64 code, for both ARM64 targets. Builds without proofs use it, and say that it is tested and not proved. A verdict still takes the simple generator.
+2. Prove those instructions one by one (the port has done two). They are small independent proofs, so this is where sub-agents help most.
+3. Connect them to upstream's optimizer proof.
+4. Bring plain accesses back into programs with threads, by a theorem about programs without data races. Nobody seems to have published one for programs that run forever, so prove it for a toy language first, and stop there if even that is out of reach.
 
-**Exit test:** a build with `-O3 --no-fallback` gets a verdict on ARM64, and its log shows that the optimizing generator ran.
+**Exit test:** for step 1, all tests and a night of random programs pass on both ARM64 targets with the optimizing generator, and its log shows that it ran. For the rest, a build with `-O3 --no-fallback` gets a verdict on ARM64.
 
 ### Phase 11: Proof that it is ready for production. Release 1.0
 
