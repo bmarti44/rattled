@@ -7,8 +7,9 @@ A line of output such as "Stage 3" starts a new part. Memory is what the whole m
 included, and with each peak comes the process that had the most. It looks every 5 seconds and at the
 end of each part, so a shorter peak can be missed. Disk is what is in use above the least so far. While
 make-room still deletes, what the command writes stays partly hidden. It also keeps the largest proof of
-the whole run, which may come while the machine has room. The result goes to NAME.json and, on GitHub, to
-the run's summary.
+the whole run, which may come while the machine has room. Last it says how long tasks of the whole machine
+had to wait for the processors, the disk or memory, as the kernel counts it. The result goes to NAME.json
+and, on GitHub, to the run's summary.
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
@@ -72,6 +73,22 @@ def disk_gib():
     return shutil.disk_usage(".").used / 2**30
 
 
+def waited(folder="/proc/pressure"):
+    """The seconds so far in which at least one task waited for each of these, and in which all did. Not every kernel says so."""
+    found = {}
+    for what in ("cpu", "io", "memory"):
+        with contextlib.suppress(OSError):
+            for how, micros in re.findall(r"^(some|full) .* total=(\d+)$", Path(folder, what).read_text(), re.MULTILINE):
+                if (what, how) != ("cpu", "full"):  # the kernel doesn't count that for a whole machine, and says 0
+                    found[f"{what}_{how}"] = int(micros) / 1e6
+    return found
+
+
+def shares(before, after, seconds):
+    """In how many percent of the time tasks waited."""
+    return {key: round(100 * (after[key] - before[key]) / seconds) for key in before.keys() & after.keys()}
+
+
 class Meter:
     def __init__(self):
         self.least_disk = disk_gib()
@@ -117,7 +134,7 @@ class Meter:
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    name, command, started = sys.argv[1], sys.argv[2:], time.monotonic()
+    name, command, started, before = sys.argv[1], sys.argv[2:], time.monotonic(), waited()
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
@@ -131,7 +148,7 @@ def main():
     watcher.join()
     meter.sample()
 
-    parts = meter.parts
+    parts, waits = meter.parts, shares(before, waited(), time.monotonic() - started)
     result = {
         "name": name,
         "exit_status": status,
@@ -139,6 +156,7 @@ def main():
         "minutes": round((time.monotonic() - started) / 60, 1),
         "memory_gib": max(part["memory_gib"] for part in parts),
         "disk_gib": max(part["disk_gib"] for part in parts),
+        "waited_percent": waits,
         "largest_proof": said(meter.proof) if meter.proof[1] else "",
         "parts": parts,
     }
@@ -154,6 +172,11 @@ def main():
             "|---|---|---|---|---|",
             *rows,
             "",
+            *(
+                [f"In percent of the time, tasks waited: {', '.join(f'{it} {waits[it]}' for it in sorted(waits))}", ""]
+                if waits
+                else []
+            ),
             *([f"The largest proof that a look found, at any time: {result['largest_proof']}", ""] if meter.proof[1] else []),
         ]
     )

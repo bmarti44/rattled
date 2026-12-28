@@ -110,6 +110,17 @@ class Scripts(unittest.TestCase):
                 meter.sample()
         self.assertEqual(meter.parts[0]["disk_gib"], 8.5)
 
+    def test_how_long_tasks_waited(self):
+        line = "{} avg10=0.00 avg60=1.25 avg300=0.40 total={}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            seen = []
+            for some, full in ((5_000_000, 1_000_000), (35_000_000, 7_000_000)):
+                Path(folder, "io").write_text(line.format("some", some) + line.format("full", full))
+                Path(folder, "cpu").write_text(line.format("some", 2 * some) + line.format("full", 0))
+                seen.append(measure.waited(folder))
+            self.assertEqual(measure.shares(*seen, 120), {"io_some": 25, "io_full": 5, "cpu_some": 50})
+        self.assertEqual(measure.waited(folder), {})  # a kernel that doesn't say it
+
     def test_which_differences_of_other_projects_are_expected(self):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
         may_differ = {"differs": "our rule", "lost": ["//a:b"]}
