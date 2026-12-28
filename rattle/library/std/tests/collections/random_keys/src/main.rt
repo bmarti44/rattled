@@ -1,10 +1,27 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! A map that hashes by random keys promises all that one with the default hasher does.
+//! A map that hashes by random keys promises all that one with the default hasher does. So does one that is given
+//! its builder.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, BuildHasherDefault, FoldHasher, FoldState, RandomState};
+
+ghost { from Rattle.core.specs.Traits.Hash use FromSeed, seed };
+
+/// All its hashers start alike, so what they start from ignores the builder.
+#[derive(Drop)]
+struct Alike;
+
+impl BuildHasher for Alike {
+    type Hasher = FoldHasher;
+
+    ghost starts = { λ _. FromSeed seed.word };
+
+    fn build_hasher(&self) -> FoldHasher {
+        FoldHasher::default()
+    }
+}
 
 #[total]
 fn finds_by_default(map: &mut HashMap<u32, u8>, key: u32) -> bool
@@ -12,6 +29,14 @@ fn finds_by_default(map: &mut HashMap<u32, u8>, key: u32) -> bool
 {
     map.insert(key, 42);
     map.get(&key) == Some(&42)
+}
+
+#[total]
+fn finds_when_fixed(map: &mut HashMap<u32, u8, BuildHasherDefault<FoldHasher>>, key: u32) -> bool
+    ensures { result ≡ true }
+{
+    map.insert(key, 42);
+    map.contains_key(&key)
 }
 
 #[total]
@@ -53,7 +78,13 @@ fn main() -> u8 {
     // They have other keys, so one key's hash in the two differs.
     let is_same = map == other && map.hasher().hash_one(1u32) != other.hasher().hash_one(1u32);
 
+    let mut alike = HashMap::with_hasher(Alike);
+    alike.insert(4u32, 42u8);
+
     let finds_all = finds_by_default(&mut HashMap::new(), 1)
+        && finds_by_default(&mut HashMap::with_hasher(FoldState::default()), 1)
+        && finds_when_fixed(&mut HashMap::with_hasher(BuildHasherDefault::new()), 1)
+        && alike.get(&4) == Some(&42)
         && finds_at_random(&mut map, 1, 2)
         && finds_in_clone(&mut other, 200)
         && has(&mut HashSet::with_hasher(RandomState::new()), 3);
