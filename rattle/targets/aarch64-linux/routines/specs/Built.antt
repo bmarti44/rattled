@@ -7,13 +7,13 @@
 from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.Nat use ℕ, ◌%◌
 from Prim.Native.String use String
-from Rattle.linux_kernel.specs.Answers use HasPieces
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Is, Nothing, When, ◌▹◌
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use Ud2
+from Rattle.linux_kernel.specs.Answers use HasPieces
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use bits_of, number_of
 from Rattle.linux_routines.specs.SystemCall use SystemCallBy
@@ -30,15 +30,15 @@ from RattleInstances.Behavior use MayReach
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any
 from RattleLanguage.Value use Value
-from RattleLinux.Proofs use vectored_row
+from RattleLinux.Proofs use Vectored, vectored_row
 from RattleLinux.SystemCalls use linux_calls, same_name
-from RattleLinux.Vectored use at_cursor
+from RattleLinux.Vectored use with_flags
 from RattleTarget.Target use the_target
 from RattleThreads.Build use Build, source_in
 from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use Bool, true, ◌&&◌, ◌||◌
-from std.List use List
+from std.List use List, []
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -50,6 +50,10 @@ Own number at from to = (is_among number mapped ≡ true) × Calls number at fro
 -- (`asks-linux` of `../lemmas/Answering.antt`). For any other it may refuse, and then there is no such routine.
 abbrev pub RowCode : (number narrow : ℕ) → Fragment
 RowCode number narrow = When (eqb number 228) Nothing ▹ SystemCallBy narrow (Calls number)
+
+-- Which arguments of a call with a list of buffers are 32 bits wide: the descriptor, and the flags if it has some.
+abbrev pub list_bits : Vectored → ℕ
+list_bits it = elim it.1 [ with_flags ↦ 33 | _ ↦ 1 ]
 
 -- A call that a program may name: one of the table's, a panic's message, or the exit. It is `is_served` of
 -- `../../linked/specs/Calls.antt`.
@@ -75,10 +79,10 @@ pub record HasRoutines (interface : Interface) (linked : Linked) (reserve : ℕ)
   pub has_call : (name : String) → Bool
   pub calls : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → has_call r.name ≡ true
       → HasFragment linked (call_address interface linked r.name) (RowCode (number_of r) (bits_of r))
-  -- And the two with a list of buffers, whose descriptor is 32 bits wide.
-  pub list_calls : (fills : Bool) → let r = vectored_row (fills, at_cursor) in
+  -- And those with a list of buffers.
+  pub list_calls : (it : Vectored) → let r = vectored_row it in
       has_call r.name ≡ true
-      → HasFragment linked (call_address interface linked r.name) (RowCode r.number 1)
+      → HasFragment linked (call_address interface linked r.name) (RowCode r.number (list_bits it))
   pub exit_group : has_call "exit_group" ≡ true
       → HasFragment linked (call_address interface linked "exit_group") (RowCode 231 0)
   pub report : has_call "report" ≡ true

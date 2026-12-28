@@ -157,6 +157,18 @@ may_be_listed fills list it =
 
 -- The operands after the count, as MIR has them: the forms with a place in the file take it from the next registers. Which
 -- values may stand there is MIR's own rule, `options_in`.
+--
+-- Linux 6.18 does this with them (`fs/read_write.c`, `include/linux/fs.h`):
+-- - Of an offset it takes both halves, X3 and X4, but where a register has 64 bits it shifts the upper one away
+--   (`pos_from_hilo`). `preadv` and `pwritev` get no X4 here, and the forms with flags are described only where it is 0, which
+--   leaves calls out and promises nothing more.
+-- - An offset of -1 with flags is the file's own position, as in `readv`. `pwritev2` with -1 and no flags isn't described
+--   here, since a panic's message has that form.
+-- - `RWF_APPEND` writes at the file's end, wherever the offset is, and `RWF_NOAPPEND` at the offset, however the file was
+--   opened. `RWF_NOWAIT` may give EAGAIN, or fewer bytes, and `RWF_ATOMIC` writes all or nothing. `RWF_NOSIGNAL` gives an
+--   error for a pipe without a reader, and no signal. The other four only say when and where the bytes are kept. A flag that
+--   the file doesn't take gives an error (`kiocb_set_rw_flags`).
+-- MIR's reply allows each of these, since it may be an error or any number of bytes, and says nothing of the place.
 abbrev pub options_of : Position → Registers → List Value
 options_of at_cursor _ = []
 options_of at_offset s = [ int u64 (pos (reg s 3)) ]
