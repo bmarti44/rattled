@@ -1,28 +1,40 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a build may hold the export of a crate that it compiles.
 
 //! Files of bodies. An export ends with a directory, by which a build reads only what it reaches.
 
-use crate::disk::{self, Opened};
+use crate::disk::{self, Location, Opened};
 use crate::header::{self, Kind};
 use base::ItemId;
 use limits::{CompilationConfig, MAX_SKIPPED_BYTES};
 use link_versions::Versions;
 use mir_library::{Bodies, Choice, Directory, Excerpt, FOOTER_BYTES, Piece, StoredBodies};
+use std::sync::Arc;
 
-/// It takes what [`mir_library::to_parts`] makes of the bodies.
+/// What [`mir_library::to_parts`] makes of a crate's bodies.
+pub type Parts = (Vec<u8>, Vec<u8>, Vec<u8>);
+
 #[unconfined]
 pub fn write(
     path: &str,
     versions: Versions,
     limits: CompilationConfig,
-    (bodies, directory, footer): (Vec<u8>, Vec<u8>, Vec<u8>),
+    parts: Parts,
 ) -> Result<(), String> {
+    disk::write_chunks(path, &chunks_of(versions, limits, parts))
+}
+
+fn chunks_of(
+    versions: Versions,
+    limits: CompilationConfig,
+    (bodies, directory, footer): Parts,
+) -> Vec<Vec<u8>> {
     let (header, limits) = (
         header::new(Kind::Bodies, versions),
         encoding::to_bytes(&limits),
     );
-    disk::write_chunks(path, &[header, limits, bodies, directory, footer])
+    vec![header, limits, bodies, directory, footer]
 }
 
 #[unconfined]
@@ -33,7 +45,9 @@ fn read_whole(path: &str, limits: CompilationConfig) -> Result<(Versions, Stored
 /// An export of which at most the directory has been read.
 #[derive(Drop)]
 pub struct Export {
+    /// Just a crate's name, if this process holds the file.
     path: String,
+    held: Option<Arc<Vec<u8>>>,
     limits: CompilationConfig,
     /// What it recorded when it was opened.
     versions: Versions,
@@ -53,30 +67,65 @@ impl Export {
     /// If the directory can't be read, reading the whole file says why.
     #[unconfined]
     pub fn open(path: &str, limits: CompilationConfig) -> Result<(Versions, Self), String> {
-        let (versions, listed) = match read_directory(path, limits) {
+        let (versions, listed) = match read_directory(Location::Path(path), path, limits) {
             Some((versions, listed)) => (versions, Some(listed)),
             None => (read_whole(path, limits)?.0, None),
         };
         let export = Export {
             path: String::from(path),
+            held: None,
             limits,
             versions: versions.copy(),
             listed,
         };
         Ok((versions, export))
     }
+
+    /// What a crate of this process exports, in the form of its file. So the crates above it find there what
+    /// they would find in the file.
+    #[unconfined]
+    pub fn made(name: &str, limits: CompilationConfig, parts: Parts) -> Self {
+        let mut file = Vec::new();
+        for mut chunk in chunks_of(Versions::none(), limits, parts) {
+            file.append(&mut chunk);
+        }
+        let held = Arc::new(file);
+        let listed = read_directory(Location::Held(&held), name, limits).map(|it| it.1);
+        Export {
+            path: String::from(name),
+            held: Some(held),
+            limits,
+            versions: Versions::none(),
+            listed,
+        }
+    }
+
+    fn location(&self) -> Location<'_> {
+        match &self.held {
+            Some(file) => Location::Held(file),
+            None => Location::Path(&self.path),
+        }
+    }
+
+    #[unconfined]
+    fn read(&self) -> Result<(Versions, StoredBodies), String> {
+        match &self.held {
+            Some(file) => disk::with_limits(&self.path, file.to_vec(), Kind::Bodies, self.limits),
+            None => read_whole(&self.path, self.limits),
+        }
+    }
 }
 
 impl Listed {
     #[unconfined]
-    fn read_pieces(&self, path: &str, pieces: &[Piece]) -> Option<StoredBodies> {
+    fn read_pieces(&self, location: Location<'_>, pieces: &[Piece]) -> Option<StoredBodies> {
         let mut files = Vec::new();
         let (mut excerpt, mut buffer, mut rest) = (Excerpt::new(pieces)?, Vec::new(), pieces);
         'reads: while let Some(next) = rest.first() {
             let (count, end) = neighbors(next, rest);
             let (close, after) = rest.split_at(count);
             buffer.resize(end.saturating_sub(next.start()) as usize, 0);
-            let file = disk::open_again(&mut files, 0, path).ok()?;
+            let file = disk::open_again(&mut files, 0, location).ok()?;
             file.read_at(&mut buffer, self.first.saturating_add(next.start()))
                 .ok()?;
             'pieces: for piece in close {
@@ -89,10 +138,10 @@ impl Listed {
 }
 
 #[unconfined]
-pub fn read_all(exports: &[Export]) -> Result<Vec<StoredBodies>, String> {
+pub fn read_all(exports: &[&Export]) -> Result<Vec<StoredBodies>, String> {
     let mut all = Vec::new();
     for it in exports {
-        let (versions, bodies) = read_whole(&it.path, it.limits)?;
+        let (versions, bodies) = it.read()?;
         disk::check_unchanged(&it.path, &it.versions, versions)?;
         all.push(bodies);
     }
@@ -102,7 +151,7 @@ pub fn read_all(exports: &[Export]) -> Result<Vec<StoredBodies>, String> {
 /// All that the crates need of each export, if the directories tell.
 #[unconfined]
 pub fn read_chosen(
-    exports: &[Export],
+    exports: &[&Export],
     own: &[Bodies],
     wanted: &[Vec<ItemId>],
 ) -> Option<Vec<StoredBodies>> {
@@ -117,14 +166,14 @@ pub fn read_chosen(
     'pieces: for it in exports {
         let count = rest.partition_point(|piece| piece.owner() == parts.len());
         let (own, later) = rest.split_at(count);
-        parts.push(it.listed.as_ref()?.read_pieces(&it.path, own)?);
+        parts.push(it.listed.as_ref()?.read_pieces(it.location(), own)?);
         rest = later;
     }
     Some(parts)
 }
 
 #[unconfined]
-fn finish(mut choice: Choice<'_>, exports: &[Export]) -> Option<Vec<Piece>> {
+fn finish(mut choice: Choice<'_>, exports: &[&Export]) -> Option<Vec<Piece>> {
     let mut files = Vec::new();
     loop {
         let runs = choice.advance()?;
@@ -133,7 +182,7 @@ fn finish(mut choice: Choice<'_>, exports: &[Export]) -> Option<Vec<Piece>> {
         }
         for run in runs {
             let export = exports.get(run.file)?;
-            let file = disk::open_again(&mut files, run.file, &export.path).ok()?;
+            let file = disk::open_again(&mut files, run.file, export.location()).ok()?;
             let pages = export.listed.as_ref()?.pages;
             if !disk::read_run(file, pages, run, choice.catalog()).ok()? {
                 return None;
@@ -143,8 +192,12 @@ fn finish(mut choice: Choice<'_>, exports: &[Export]) -> Option<Vec<Piece>> {
 }
 
 #[unconfined]
-fn read_directory(path: &str, limits: CompilationConfig) -> Option<(Versions, Listed)> {
-    let file = Opened::new(path).ok()?;
+fn read_directory(
+    location: Location<'_>,
+    path: &str,
+    limits: CompilationConfig,
+) -> Option<(Versions, Listed)> {
+    let file = Opened::at(location).ok()?;
     let footer_at = file.len().ok()?.checked_sub(FOOTER_BYTES as u64)?;
     let (len, all) = Directory::lengths_in(&file.read_part(footer_at, FOOTER_BYTES)?)?;
     let end = footer_at.checked_sub(len as u64)?;
