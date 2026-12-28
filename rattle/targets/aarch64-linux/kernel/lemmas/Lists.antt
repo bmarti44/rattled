@@ -3,6 +3,7 @@
 
 -- Which calls have a list of buffers, by x86-64 Linux's number.
 
+from Arm64.State use Registers
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
 from Prim.Native.String use String
 from Rattle.linux_kernel.specs.Kernel use service_of_call

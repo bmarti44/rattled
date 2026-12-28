@@ -27,7 +27,8 @@ from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
 from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known
-from Rattle.linux_kernel.specs.Lemmas.Lists use SameWords, asks-by-list, list-is-mapped, listed-is, same-list
+from Rattle.linux_kernel.specs.Lemmas.Lists use
+    SameWords, asks-by-list, list-is-mapped, listed-is, same-list, same-options
 from Rattle.linux_kernel.specs.Lemmas.Passing use asks-with, holding, passed, same-arguments, serves-with
 from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use bits_of, meant_by, number_of
@@ -52,6 +53,7 @@ from RattleFunction.Operations use IsRoutine
 from RattleFunction.Processor use Cpu, Routine
 from RattleInstances.Behavior use MayReach
 from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Options use any, bind
 from RattleLanguage.Syntax use u32, u64
 from RattleLanguage.Value use Value, int, ptr

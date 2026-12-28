@@ -22,7 +22,7 @@ from RattleLinux.Vectored use Position, options_in
 from RattleThreads.Kernel use Transfer, bytes_in, in_ranges, sent_from
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb-eq-true_iff
 from native.List use drop, length
-from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], all, append-nil, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌

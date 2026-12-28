@@ -138,17 +138,17 @@ by-list (false, with_flags) = refl
 in-list : (call : Vectored) (word : ℕ → ℕ) (bytes : Bytes) (it : Transfer)
     → find_listed call word bytes ≡ some it
     → HasRow bytes it
-in-list call word bytes it = go (options_in call.0 call.1 (options_from call.1 word)) refl
+in-list own word bytes it = go (options_in own.0 own.1 (options_from own.1 word)) refl
   where
-    go : (own : Option (List ℕ)) → options_in call.0 call.1 (options_from call.1 word) ≡ own
-        → elim own as (λ _. Option Transfer) [ some _ ↦ find_vectored call word bytes | none ↦ none ] ≡ some it
+    go : (options : Option (List ℕ)) → options_in own.0 own.1 (options_from own.1 word) ≡ options
+        → elim options as (λ _. Option Transfer) [ some _ ↦ find_vectored own word bytes | none ↦ none ] ≡ some it
         → HasRow bytes it
     go none _ never = absurd (none-ne-some it never)
     go (some _) is found =
-        let named : (vectored_row call).name ≡ it.name =
-          ap (λ (extras : Extras). extras.name) (sym (extras-are call word is))
-          ∙ ap (λ (x : Transfer). x.name) (only-some (is_valid_list call.0 word bytes) found).1 in
-        (vectored call.0 call.1, subst (λ own. linux_calls own ≡ _) named (by-list call), refl)
+        let named : (vectored_row own).name ≡ it.name =
+          ap (λ (extras : Extras). extras.name) (sym (extras-are own word is))
+          ∙ ap (λ (x : Transfer). x.name) (only-some (is_valid_list own.0 word bytes) found).1 in
+        (vectored own.0 own.1, subst (λ name. linux_calls name ≡ _) named (by-list own), refl)
 
 in-either : (wanted : ℕ) (s : Registers) (bytes : Bytes) (it : Transfer)
     → transfer_asked wanted s bytes ≡ some it
