@@ -66,7 +66,8 @@ pub struct Libraries<'k> {
     pub needs: Module,
     all_given: Module,
     /// An earlier check's since the last flush, each with the number of new ones that come before it.
-    again_given: Vec<(usize, &'k GivenDefinition, Option<Location>)>,
+    /// One that has its function's places comes with those of now.
+    again_given: Vec<(usize, &'k GivenDefinition, Option<Location>, Option<Vec<u64>>)>,
     again_needed: Vec<(usize, &'k KeptDefinition, Option<Location>)>,
     /// The new ones since the last flush that are to be kept, in order.
     marked_given: Vec<Marked>,
@@ -121,7 +122,8 @@ impl<'k> Libraries<'k> {
         }
     }
 
-    /// Adds what an earlier check made for a goal, where a new proof's definitions would be.
+    /// Adds what an earlier check made for a goal, where a new proof's definitions would be. `places` are those
+    /// that its body's panics have now.
     #[never_panics]
     pub fn add_kept(
         &mut self,
@@ -129,6 +131,7 @@ impl<'k> Libraries<'k> {
         records: View<'k>,
         already: &mut Shared,
         location: Option<Location>,
+        places: &[u64],
     ) {
         let before = self.needs.definitions().len();
         for it in &goal.claims {
@@ -147,7 +150,10 @@ impl<'k> Libraries<'k> {
 
         let before = self.given.definitions().len();
         for it in &goal.given {
-            self.again_given.push((before, it, location));
+            let is_placed =
+                matches!(&goal.proof.placed, Some(name) if name.as_str() == it.definition.name.as_str());
+            let places = is_placed.then(|| places.to_vec());
+            self.again_given.push((before, it, location, places));
         }
     }
 
@@ -272,7 +278,7 @@ impl<'k> Libraries<'k> {
 
     #[never_panics]
     fn flush_given(&mut self, library: &ItemPath, hiding: &mut Hiding, pool: &Pool) {
-        for (_, it, _) in &self.again_given {
+        for (_, it, _, _) in &self.again_given {
             hiding.enter(library, &it.definition.name, &it.parts);
         }
         hiding.rewrite_on(library, &mut self.given, pool);
@@ -281,10 +287,10 @@ impl<'k> Libraries<'k> {
         let marked = std::mem::replace(&mut self.marked_given, Vec::new());
         let (mut next, mut next_marked) = (0usize, 0usize);
         for (position, definition) in self.given.take_definitions().into_iter().enumerate() {
-            while let Some((before, it, location)) = again.get(next)
+            while let Some((before, it, location, places)) = again.get(next)
                 && *before <= position
             {
-                add_again(&mut self.all_given, it, *location);
+                add_again(&mut self.all_given, it, *location, places);
                 next = next.saturating_add(1);
             }
             if let Some(mark) = marked.get(next_marked)
@@ -304,8 +310,8 @@ impl<'k> Libraries<'k> {
             }
             self.all_given.add(definition);
         }
-        for (_, it, location) in again.iter().skip(next) {
-            add_again(&mut self.all_given, it, *location);
+        for (_, it, location, places) in again.iter().skip(next) {
+            add_again(&mut self.all_given, it, *location, places);
         }
     }
 
@@ -371,8 +377,16 @@ impl<'k> Libraries<'k> {
 
 /// A definition that can't be copied isn't kept, so this always finds a copy.
 #[never_panics]
-fn add_again(module: &mut Module, it: &GivenDefinition, location: Option<Location>) {
+fn add_again(
+    module: &mut Module,
+    it: &GivenDefinition,
+    location: Option<Location>,
+    places: &Option<Vec<u64>>,
+) {
     if let Some(mut definition) = it.definition.copy() {
+        if let Some(places) = places {
+            definition.body = proof_terms::values_of(places);
+        }
         definition.location = it.place.at(location);
         module.add(definition);
     }
