@@ -43,6 +43,13 @@ pub struct Records {
     refused: BTreeMap<String, Option<u64>>,
     /// The bodies of those that the check at hand has.
     fixed_bodies: BTreeSet<ItemId>,
+    /// For a test: the functions whose places are to be wrong in a new proof, and in a kept one.
+    misplaced: (BTreeSet<String>, BTreeSet<String>),
+    /// The bodies of the first that the check at hand has.
+    misplaced_bodies: BTreeSet<ItemId>,
+    /// Which of these words the last check has met, and all functions so far that such a word can be about.
+    met: BTreeSet<String>,
+    placed: BTreeSet<String>,
     /// Whether the check at hand has to run again.
     has_to_repeat: bool,
     /// The key of each item that the check at hand has, by its position.
@@ -168,6 +175,8 @@ pub struct Fresh {
     made: Vec<String>,
     /// Among all of them.
     fixed: Vec<String>,
+    /// Those whose proofs leave places open that their panics have.
+    placed: Vec<String>,
     /// Where antt reports a fault of each goal's proof, with the item, and whether that proof is open.
     locations: Vec<(Location, String, bool)>,
 }
@@ -229,6 +238,7 @@ impl Fresh {
             taken: BTreeSet::new(),
             made: Vec::new(),
             fixed: Vec::new(),
+            placed: Vec::new(),
             locations: Vec::new(),
         }
     }
@@ -290,6 +300,11 @@ impl Fresh {
         }
     }
 
+    #[never_panics]
+    pub fn note_placed(&mut self, name: String) {
+        self.placed.push(name);
+    }
+
     /// Notes where one of its goals is.
     #[never_panics]
     pub fn note_location(&mut self, function: Option<Location>, name: String, is_open: bool) {
@@ -311,6 +326,10 @@ impl Records {
             again: Vec::new(),
             refused: BTreeMap::new(),
             fixed_bodies: BTreeSet::new(),
+            misplaced: (BTreeSet::new(), BTreeSet::new()),
+            misplaced_bodies: BTreeSet::new(),
+            met: BTreeSet::new(),
+            placed: BTreeSet::new(),
             has_to_repeat: false,
             keys: Vec::new(),
             rewriting: 0,
@@ -355,6 +374,61 @@ impl Records {
     #[never_panics]
     pub(super) fn is_fixed(&self, body: ItemId) -> bool {
         self.fixed_bodies.contains(&body)
+    }
+
+    /// Has the proofs of a function say wrong places, by `new:NAME` or `kept:NAME`. No such proof can pass, so
+    /// a test sees what antt refuses, and what becomes of it. Once the records lie in files, a test can change
+    /// one there, and `kept:NAME` goes.
+    #[never_panics]
+    pub fn misplace(&mut self, word: &str) -> Result<(), String> {
+        if word.starts_with("kept:") && !self.are_kept {
+            return Err(format!("error: `--misplace {word}` needs `--incremental`: one check alone keeps no proof"));
+        }
+        let (new, kept) = &mut self.misplaced;
+        match word.split_once(":") {
+            Some(("new", name)) => new.insert(String::from(name)),
+            Some(("kept", name)) => kept.insert(String::from(name)),
+            _ => return Err(format!("error: `--misplace` takes `new:NAME` or `kept:NAME`, and not `{word}`")),
+        };
+        Ok(())
+    }
+
+    /// What the last check says of these words beside its result, so that nobody takes it for an ordinary one.
+    /// It is `None` without any.
+    #[never_panics]
+    pub fn told_misplaced(&self) -> Option<String> {
+        if self.misplaced.0.is_empty() && self.misplaced.1.is_empty() {
+            return None;
+        }
+        let mut said = String::from("--misplace changed");
+        for word in &self.met {
+            said.push(' ');
+            said.push_str(word);
+        }
+        if self.met.is_empty() {
+            said.push_str(" nothing");
+        }
+        Some(said)
+    }
+
+    /// A word about no function that says where its panics are would leave a test green for nothing.
+    #[never_panics]
+    pub fn check_misplaced(&self) -> Result<(), String> {
+        let (new, kept) = &self.misplaced;
+        for name in new.iter().chain(kept) {
+            if !self.placed.contains(name) {
+                return Err(format!(
+                    "error: `--misplace` names `{name}`, and no function of that name has a proof that leaves the \
+                     places of its panics open"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[never_panics]
+    pub(super) fn is_misplaced(&self, body: ItemId) -> bool {
+        self.misplaced_bodies.contains(&body)
     }
 
     /// Finds those among a failed check's errors that another run may mend, and says whether there are any. Each
@@ -402,9 +476,11 @@ impl Records {
         self.fixed = Vec::new();
         if !self.has_to_repeat {
             self.again = Vec::new();
+            self.met = BTreeSet::new();
         }
         self.has_to_repeat = false;
         self.fixed_bodies = BTreeSet::new();
+        self.misplaced_bodies = BTreeSet::new();
         self.keys = Vec::new();
         self.fresh = None;
     }
@@ -429,6 +505,7 @@ impl Records {
             taken,
             made: _,
             fixed: _,
+            placed: _,
             locations: _,
         } = fresh;
         let old = std::mem::replace(&mut self.items, new_items);
@@ -483,7 +560,7 @@ impl Records {
                 }
             }
         }
-        if self.refused.is_empty() {
+        if self.refused.is_empty() && self.misplaced.0.is_empty() {
             return;
         }
         for (position, it) in solved.iter().enumerate() {
@@ -499,6 +576,11 @@ impl Records {
             if is_refused {
                 for (body, _) in &it.bodies {
                     self.fixed_bodies.insert(body.0);
+                }
+            }
+            if self.misplaced.0.contains(&name) {
+                for (body, _) in &it.bodies {
+                    self.misplaced_bodies.insert(body.0);
                 }
             }
         }
@@ -536,6 +618,17 @@ impl Records {
     {
         self.made = std::mem::replace(&mut fresh.made, Vec::new());
         self.fixed = std::mem::replace(&mut fresh.fixed, Vec::new());
+        for name in std::mem::replace(&mut fresh.placed, Vec::new()) {
+            let (kind, words) = if fresh.taken.contains(&name) {
+                ("kept", &self.misplaced.1)
+            } else {
+                ("new", &self.misplaced.0)
+            };
+            if words.contains(&name) {
+                self.met.insert(format!("{kind}:{name}"));
+            }
+            self.placed.insert(name);
+        }
         if self.are_kept {
             fresh.add_ids();
         }
@@ -563,6 +656,15 @@ impl<'r> View<'r> {
     #[never_panics]
     pub fn may_keep(self, position: usize, item: &Elaborated) -> bool {
         self.keeps && item.clauses().is_empty() && self.key(position).is_some()
+    }
+
+    /// Whether a test wants the places of its kept proof to be wrong.
+    #[never_panics]
+    pub fn misplaces_kept(self, position: usize) -> bool {
+        match self.records.keys.get(position) {
+            Some(Some((name, _))) => self.records.misplaced.1.contains(name),
+            _ => false,
+        }
     }
 
     /// The item at this position, if all that its proof needs is here.
