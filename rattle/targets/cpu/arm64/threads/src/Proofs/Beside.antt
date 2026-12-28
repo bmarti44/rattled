@@ -11,8 +11,8 @@
 -- `Shared` is what holds of the two at any time, wherever the threads are. This file asks nothing of it, so whoever proves
 -- something of runs needs only `Simulates`.
 --
--- Both have the same threads under the same numbers, and the same waiting stores in the same order. A store that lands in the
--- process lands in the machine too.
+-- Both have the same threads under the same numbers. A store that lands in the process lands in the machine too, unless nothing
+-- of that thread waits there.
 
 from Arm64Threads.Proofs.Threads use Threads
 mod Beside (its : Threads) where
@@ -52,8 +52,8 @@ pub record Stands {processor : Processor} (now : Middle processor) (p : Process)
 
 -- **What a thread finds as it was, however many steps the others took, and however many of its own stores landed.** What they
 -- may not touch follows from `IsSound`, which holds of each state of the machine.
-pub data IsKept {processor : Processor} (id : ThreadId) (now : Middle processor) (p : Process) (next : Middle processor)
-    (q : Process) : Type 0 where
+pub data IsKept {abi : its.Abi} (id : ThreadId) (now : Middle (its.processor abi)) (p : Process)
+    (next : Middle (its.processor abi)) (q : Process) : Type 0 where
   same :
       thread_at q id ≡ thread_at p id
       → next.tasks id ≡ now.tasks id
@@ -62,6 +62,7 @@ pub data IsKept {processor : Processor} (id : ThreadId) (now : Middle processor)
       → (stores_waiting p id ≡ [] → stores_waiting q id ≡ [])
       → (now.is_set_up ≡ true → next.is_set_up ≡ true)
       → (now.has_stack ≡ true → next.has_stack ≡ true)
+      → its.KeepsToo abi id now p q
       → IsKept id now p next q
   -- It slept, and one of them woke it. Nothing sleeps twice without a step of its own, so this comes once at most.
   is_woken : (address : ℕ)
@@ -71,6 +72,7 @@ pub data IsKept {processor : Processor} (id : ThreadId) (now : Middle processor)
       → (stores_waiting p id ≡ [] → stores_waiting q id ≡ [])
       → (now.is_set_up ≡ true → next.is_set_up ≡ true)
       → (now.has_stack ≡ true → next.has_stack ≡ true)
+      → its.KeepsToo abi id now p q
       → IsKept id now p next q
 
 pub record IsBorn (id : ThreadId) (p q : Process) : Type 0 where
@@ -167,11 +169,13 @@ mod _ {abi : its.Abi} (host : Host (its.processor abi)) (first : Middle (its.pro
         → doing_of p id ≡ its.running
         → Step p (Mover.by_thread id) q
         → Onward id now p q × ((child : ThreadId) → IsBorn child p q → ⊥)
+    -- A store of this thread lands on the machine too, or none waits there. The process may have some that the machine knows
+    -- nothing of, and `Stands.has_landed` is about empty buffers of the process only.
     pub from_store : {now : State} {p q : Process} (id : ThreadId)
         → Reached now
         → Shared now p
         → Step p (Mover.by_store id) q
-        → Beneath now p q (λ labels. any (is_landing_of id) labels ≡ true)
+        → Beneath now p q (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
     -- A store that passes others. The world doesn't kill it, and no pipe breaks.
     pub from_other : {now : State} {p q : Process}
         → Reached now

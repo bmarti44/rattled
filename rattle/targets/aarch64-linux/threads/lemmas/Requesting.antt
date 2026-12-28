@@ -93,8 +93,8 @@ pinned-kept : {abi : Abi arm64_program} {id : ThreadId} {now next : Middle (proc
     → IsAt id now p task own
     → (a : ℕ) → is_pinned task a ≡ true
     → seen_by next.memory id a ≡ seen_by now.memory id a
-pinned-kept (IsKept.same _ _ seen _ _ _) _ at a pinned = seen a (ap (λ task. is_pinned task a) at.has_task ∙ pinned)
-pinned-kept (IsKept.is_woken b asleep _ _ _ _ _) awake at _ _ =
+pinned-kept (IsKept.same _ _ seen _ _ _ _) _ at a pinned = seen a (ap (λ task. is_pinned task a) at.has_task ∙ pinned)
+pinned-kept (IsKept.is_woken b asleep _ _ _ _ _ _) awake at _ _ =
     absurd (false≢true
       (sym (awake b) ∙ sym (ap (λ (own : Thread). sleeps_at own.doing b) at.has_own) ∙ asleep))
 

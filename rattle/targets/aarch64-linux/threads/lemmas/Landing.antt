@@ -1,166 +1,93 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **A store that lands,** in its turn or ahead of older ones. Buffers are the same on both sides, so the machine flushes the same
--- store. Its own thread sees what it saw. Others see new values, but only where that thread may write, by `IsSound.buffer`: so
--- neither in the image nor in what the kernel is using for them.
+-- **A store that lands,** in its turn or ahead of older ones. The machine flushes its own, and `Arm64Threads.Proofs.Memories` says
+-- what everybody then sees. Others see new values, but only where that thread may write, by `IsSound.buffer`: so neither in the
+-- image nor in what the kernel is using for them.
 
-from Arm64Threads.Order use Lands, Passes, waits_at
-from LinuxThreads.Process use Mover, Process, Step, stores_waiting
-from Prim.Native.Nat use ℕ, ◌<◌
+from Arm64Threads.Order use Lands, Passes
+from Arm64Threads.Proofs.Memories use Effect, Everyone, LandsBeside, PassesBeside, lands-beside, passes-beside, without
+from LinuxThreads.Process use Mover, Process, Step
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.linux_join.specs.Lemmas.Pages use isn't-so
 from Rattle.linux_threads.specs.Beside use Beneath, IsKept, Reached
-from Arm64Threads.Proofs.Buffers use
-    IsBytes, assigned-all, bytes-between, loose, passes-unseen, patched-bytes, patched-none, patched-same,
-    through-at, through-bytes, waits-between
-from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-after, not-image, ram-bytes, same-face
-from Rattle.linux_threads.specs.Relation use Agrees, AreBytes
+from Rattle.linux_threads.specs.Lemmas.Remaining use agrees-with, layout, may-wait, memories, pinned_by, same-face
+from Rattle.linux_threads.specs.Relation use Agrees
 from RattleInstances.Behavior use Source
-from RattleLanguage.Options use any, is_some
+from RattleLanguage.Options use any
 from RattleMemory.Memory use ThreadId
-from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by, through
+from RattleThreads.Buffers use Buffered, Store, assigned, patched
 from RattleThreads.Machine use Host, Label, Process as Middle, ProcessStep, landing
-from RattleThreads.Runs use FollowsSource, IsSound, MayWrite, ProcessSteps, is_landing_of, is_pinned
+from RattleThreads.Runs use FollowsSource, IsSound, ProcessSteps, is_landing_of
 from native.Bool use eqb, eqb-eq-true_iff
-from std.Bool use cond, false, false≢true, not, true, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- This patch leaves the buffer for memory, and these stores are what's left.
-pub record Goes (stores : List Store) (patch : Patch) (rest : List Store) : Type 0 where
-  pub waited : stores ≡ [] → ⊥
-  pub unseen : (ram : ℕ → ℕ) (a : ℕ) → through rest (patched patch ram) a ≡ through stores ram a
-  pub waits : (a : ℕ) → is_some (patch a) ≡ true → waits_at stores a ≡ true
-  pub is_bytes : IsBytes patch
-  pub are_bytes : AreBytes rest
-
-no-stores : (older : List Store) {it : Store} {newer : List Store} → older ++ it ∷ newer ≡ [] → ⊥
-no-stores older {it} {newer} same = false≢true (ap (any (λ _. true)) (sym same) ∙ some-store older)
-  where
-    some-store : (older : List Store) → any (λ (_ : Store). true) (older ++ it ∷ newer) ≡ true
-    some-store [] = refl
-    some-store (_ ∷ _) = refl
+from native.List use length
+from std.Bool use false, not, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {first now : Middle (processor_of arm64_program abi)}
     {p : Process} (id : ThreadId) (it : Agrees host now p) (sound : IsSound host now id) where
-  mod _ {patch : Patch} {rest : List Store} (goes : Goes (stores_waiting p id) patch rest) where
-    -- Memory of either after it.
-    abbrev after : Buffered → Buffered
-    after memory = record { ram = patched patch memory.ram; buffers = assigned memory.buffers id rest }
+  mod _ {after fresh : Buffered} (effect : Effect (layout it) (pinned_by it) (memories it) id Everyone after fresh) where
+    still-agrees : Agrees host (record now { memory = after }) (record p { memory = fresh })
+    still-agrees = agrees-with it now.tasks now.stable p.threads (λ other. same-face it fresh (it.faces other))
+        (λ other above.
+          let (gone, empty) = it.unused other above in (gone, effect.empties other tt empty))
+        it.calls effect.memories effect.image_stays
 
-    -- Where it writes, its thread may.
-    mine : (a : ℕ) → is_some (patch a) ≡ true → MayWrite host now id a
-    mine a there =
-        sound.buffer a (subst (λ stores. waits_at stores a ≡ true) (sym (it.stores id)) (goes.waits a there))
-
-    -- Others see no change where it doesn't write.
-    others-see : (memory : Buffered) (other : ThreadId) (a : ℕ)
-        → is_some (patch a) ≡ false
-        → through (memory.buffers other) (patched patch memory.ram) a ≡ seen_by memory other a
-    others-see memory other a outside =
-        through-at (memory.buffers other) (patched patch memory.ram) memory.ram a (patched-none patch memory.ram a outside)
-
-    -- Its buffer wasn't empty, and the others' are as they were.
-    still-empty : (other : ThreadId) → stores_waiting p other ≡ [] → assigned p.memory.buffers id rest other ≡ []
-    still-empty = assigned-all (λ who stores. stores_waiting p who ≡ [] → stores ≡ []) p.memory.buffers id rest
-        (λ empty. absurd (goes.waited empty)) (λ _ _ empty. empty)
-
-    lands-kept : (other : ThreadId) → IsKept other now p (record now { memory = after now.memory })
-        (record p { memory = after p.memory })
-    lands-kept other = IsKept.same refl refl
-        (λ a pinned.
-          assigned-all (λ who stores.
-              is_pinned (now.tasks who) a ≡ true → through stores (patched patch now.memory.ram) a ≡ seen_by now.memory who a)
-            now.memory.buffers id rest
-            (λ _.
-              goes.unseen now.memory.ram a ∙ ap (λ stores. through stores now.memory.ram a) (sym (it.stores id)))
-            (λ who differs is.
-              others-see now.memory who a (isn't-so _ λ there. differs ((mine a there).no_race who is)))
-            other pinned)
-        (still-empty other) (λ is. is) (λ has. has)
-
-    lands-agrees : Agrees host (record now { memory = after now.memory }) (record p { memory = after p.memory })
-    lands-agrees = agrees-after it now.tasks (after now.memory) now.stable p.threads (after p.memory)
-        (λ other. same-face it (after p.memory) (it.faces other))
-        (λ other above. ((it.unused other above).0, still-empty other (it.unused other above).1))
-        it.calls
-        (λ other. ap (λ stores. cond (eqb other id) rest stores) (it.stores other))
-        (assigned-all (λ _ stores. AreBytes stores) p.memory.buffers id rest goes.are_bytes (λ who _. it.are_bytes who))
-        (λ a known. patched-same patch now.memory.ram p.memory.ram a (it.bytes a known))
-        (λ other a.
-          assigned-all (λ _ stores. through stores (patched patch p.memory.ram) a < 256) p.memory.buffers id rest
-            (subst (λ n. n < 256) (sym (goes.unseen p.memory.ram a)) ((it.holds id).are_bytes a))
-            (λ who _. through-bytes (p.memory.buffers who) (patched patch p.memory.ram) a (it.are_bytes who)
-              (patched-bytes patch p.memory.ram a goes.is_bytes (ram-bytes it a)))
-            other)
-        (λ other a in_image.
-          assigned-all (λ who stores. through stores (patched patch p.memory.ram) a ≡ seen_by p.memory who a)
-            p.memory.buffers id rest
-            (goes.unseen p.memory.ram a)
-            (λ who _. others-see p.memory who a (isn't-so _ λ there. not-image it (mine a there) in_image))
-            other)
-
-  -- The oldest.
-  oldest-goes : (oldest : Store) (rest : List Store) → stores_waiting p id ≡ oldest ∷ rest
-      → Goes (stores_waiting p id) oldest.patch rest
-  oldest-goes oldest rest are =
-      let bytes = subst AreBytes are (it.are_bytes id) in
-      record {
-        waited = λ empty. no-stores [] (sym are ∙ empty);
-        unseen = λ ram a. ap (λ stores. through stores ram a) (sym are);
-        waits = λ a there.
-            subst (λ stores. waits_at stores a ≡ true) (sym are) (ap (λ b. b || waits_at rest a) there);
-        is_bytes = bytes.0;
-        are_bytes = bytes.1;
-      }
-
-  -- A plain one, past others.
-  loose-goes : (older : List Store) (patch : Patch) (newer : List Store)
-      → stores_waiting p id ≡ older ++ loose patch ∷ newer
-      → ((a : ℕ) → is_some (patch a) ≡ true → waits_at older a ≡ false)
-      → Goes (stores_waiting p id) patch (older ++ loose no_patch ∷ newer)
-  loose-goes older patch newer are apart =
-      let bytes = bytes-between older patch newer (subst AreBytes are (it.are_bytes id)) in
-      record {
-        waited = λ empty. no-stores older (sym are ∙ empty);
-        unseen = λ ram a.
-            passes-unseen older patch newer ram a (apart a) ∙ ap (λ stores. through stores ram a) (sym are);
-        waits = λ a there.
-            subst (λ stores. waits_at stores a ≡ true) (sym are) (waits-between older patch newer a there);
-        is_bytes = bytes.0;
-        are_bytes = bytes.1;
-      }
+    still-kept : (other : ThreadId) → IsKept other now p (record now { memory = after }) (record p { memory = fresh })
+    still-kept other =
+        IsKept.same refl refl (λ a pins. effect.pins_stay other a tt pins) (effect.empties other tt) (λ is. is) (λ has. has) tt
 
   pub from-lands : {memory : Buffered} → Lands p.memory id memory
-      → Beneath host first (Agrees host) now p (record p { memory = memory }) (λ labels. any (is_landing_of id) labels ≡ true)
-  from-lands (Lands.lands oldest rest are) =
-      let goes = oldest-goes oldest rest are in
-      record {
-        next = record now { memory = after goes now.memory };
+      → Beneath host first (Agrees host) now p (record p { memory = memory })
+        (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
+  from-lands landed = elim (lands-beside (layout it) (pinned_by it) (memories it) id (may-wait it id sound) landed) [
+    | LandsBeside.in_both oldest rest are effect ↦ record {
+        next = record now {
+          memory = record { ram = patched oldest.patch now.memory.ram; buffers = assigned now.memory.buffers id rest };
+        };
         labels = [ landing id ];
-        steps = ProcessSteps.then_steps id it.goes_on.0
-            (ProcessStep.flushes oldest rest (it.stores id ∙ are)) ProcessSteps.stays;
-        says = ap (λ b. b || false) ((eqb-eq-true_iff id id).1 refl);
-        shared = lands-agrees goes;
-        kept = lands-kept goes;
+        steps = ProcessSteps.then_steps id it.goes_on.0 (ProcessStep.flushes oldest rest are) ProcessSteps.stays;
+        says = ap (λ b. b || false || eqb (length (now.memory.buffers id)) 0) ((eqb-eq-true_iff id id).1 refl);
+        shared = still-agrees effect;
+        kept = still-kept effect;
       }
+    | LandsBeside.only_there none_waits effect ↦ record {
+        next = now;
+        labels = [];
+        steps = ProcessSteps.stays;
+        says = ap (λ (stores : List Store). eqb (length stores) 0) none_waits;
+        shared = still-agrees effect;
+        kept = still-kept effect;
+      }
+  ]
 
   pub from-passes : {memory : Buffered} → Passes p.memory id memory
       → Beneath host first (Agrees host) now p (record p { memory = memory }) (λ _. Unit)
-  from-passes (Passes.passes older patch newer are apart) =
-      let goes = loose-goes older patch newer are apart in
-      record {
-        next = record now { memory = after goes now.memory };
+  from-passes passed = elim (passes-beside (layout it) (pinned_by it) (memories it) id (may-wait it id sound) passed) [
+    | PassesBeside.in_both older patch newer are apart effect ↦ record {
+        next = record now {
+          memory = record {
+            ram = patched patch now.memory.ram;
+            buffers = assigned now.memory.buffers id (without older newer);
+          };
+        };
         labels = [ Label.other_step ];
         steps = ProcessSteps.then_steps id it.goes_on.0
-            (ProcessStep.flushes_early older patch newer false (it.stores id ∙ are) (λ a there. ap not (apart a there)))
-            ProcessSteps.stays;
+            (ProcessStep.flushes_early older patch newer false are (λ a there. ap not (apart a there))) ProcessSteps.stays;
         says = tt;
-        shared = lands-agrees goes;
-        kept = lands-kept goes;
+        shared = still-agrees effect;
+        kept = still-kept effect;
       }
+    | PassesBeside.only_there effect ↦ record {
+        next = now;
+        labels = [];
+        steps = ProcessSteps.stays;
+        says = tt;
+        shared = still-agrees effect;
+        kept = still-kept effect;
+      }
+  ]
 
 -- **`Simulates.from_store`.**
 pub store-lands : {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)}
@@ -170,7 +97,8 @@ pub store-lands : {abi : Abi arm64_program} {host : Host (processor_of arm64_pro
     → Reached host first (Agrees host) now
     → Agrees host now p
     → Step p (Mover.by_store id) q
-    → Beneath host first (Agrees host) now p q (λ labels. any (is_landing_of id) labels ≡ true)
+    → Beneath host first (Agrees host) now p q
+      (λ labels. any (is_landing_of id) labels || eqb (length (now.memory.buffers id)) 0 ≡ true)
 store-lands follows id (labels, before) it (Step.lands _ _ landed) =
     from-lands id it (follows.is_sound labels _ before it.goes_on.0 id) landed
 
