@@ -9,12 +9,12 @@ from Arm64.Execute use Access, Bytes, access_of, execute, load
 from Arm64.State use Registers
 from Arm64.Traps use aligns
 from MacosProcess.Process use
-    Callee, Own, Process, Returns, Step, can_write, machine_of, reads_errno, running, running_with, word_from
+    Callee, Own, Process, Returns, Step, machine_of, reads_errno, running, running_with, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess, cpu_of, machine_of as chip_machine
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use Runs, advances, arrives
-from Rattle.macos_hosted.specs.Lemmas.Calling use last_size, last_words, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Calling use crossed, last_size, last_words, wait_words
 from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept, ordered_chip
 from Rattle.macos_hosted.specs.Lemmas.Steps use
     Agrees, HasRoom, ProcRuns, allows-of, errno-step, may_read, runs-step, stays, step-cases, still-along, then-runs, view
@@ -47,10 +47,12 @@ pub data Moves (image : Image) (rights : Rights) (p : Process) : Type 0 where
       → Step p (after_word p i)
       → Moves image rights p
 
--- The byte at SP is one that the thread saved for itself. So the frame of a function is below all that others may see.
-abbrev pub IsOnStack : (readable : ℕ → Bool) → Process → Type 0
-IsOnStack readable p =
-    (readable (p.registers.sp % 2 ^ 64) ≡ true) × (can_write p.pages (p.registers.sp % 2 ^ 64) ≡ true)
+-- The first bytes from SP on are what the thread saved for itself. So the frame of a function is below all that others may see.
+-- They are 17, one more than the longest list that the words read from the program's memory. So they aren't in such a list,
+-- and none is the image's.
+abbrev pub IsOnStack : Image → (readable : ℕ → Bool) → Process → Type 0
+IsOnStack image readable p =
+    (k : ℕ) → k < 17 → (readable (p.registers.sp % 2 ^ 64 + k) ≡ true) × (image.bytes (p.registers.sp % 2 ^ 64 + k) ≡ none)
 
 -- `p` is right before the call of `__error`, which returns to `back`. X16 has the function's address.
 pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : ℕ) : Type 0 where
@@ -61,7 +63,7 @@ pub record AsksNumber (image : Image) (rights : Rights) (p : Process) (back : �
   pub waits : HasWords image back wait_words
   pub is_number : p.bound (value p.registers 16) ≡ some (Callee.own Own.error_address)
   pub has_room : HasRoom p
-  pub on_stack : IsOnStack (may_read rights) p
+  pub on_stack : IsOnStack image (may_read rights) p
 
 -- And `a` is where it has returned.
 pub record IsNumbered (p : Process) (back : ℕ) (a : Process) : Type 0 where
@@ -73,6 +75,13 @@ pub record IsNumbered (p : Process) (back : ℕ) (a : Process) : Type 0 where
   pub word : word_from a ≡ there.errno_at
   pub changes_only : a ≡ record there { registers = a.registers; bytes = a.bytes; activity = running }
 
+-- `e` is that behind the barrier there, if there is one. Among other threads, all that `__error` stored has landed by then.
+pub record WasNumbered (p : Process) (back : ℕ) (e : Process) : Type 0 where
+  pub copy : Process
+  pub is_numbered : IsNumbered p back copy
+  pub is : view e ≡ crossed (view copy)
+  pub same : e ≡ running_with copy e.registers e.bytes
+
 -- As `ProcRuns`, and each step on the way is one of these.
 pub data Tree (image : Image) (rights : Rights) (Along Then : Process → Type 0) : Process → Type 0 where
   arrives : {p : Process} → Then p → Tree image rights Along Then p
@@ -81,9 +90,9 @@ pub data Tree (image : Image) (rights : Rights) (Along Then : Process → Type 0
       → ((q : Process) → Step p q → Tree image rights Along Then q)
       → Tree image rights Along Then p
   -- The runtime's own words ask for the thread's `errno`. Among other threads the barrier before the call has to let the
-  -- thread's stores land first, so the call is one part with it.
-  asks_number : {p : Process} (back : ℕ) → AsksNumber image rights p back → ProcRuns Along (IsNumbered p back) p
-      → ((a : Process) → IsNumbered p back a → Tree image rights Along Then a)
+  -- thread's stores land first, and the one behind it those of `__error`, so the call is one part with both.
+  asks_number : {p : Process} (back : ℕ) → AsksNumber image rights p back → ProcRuns Along (WasNumbered p back) p
+      → ((e : Process) → WasNumbered p back e → Tree image rights Along Then e)
       → Tree image rights Along Then p
 
 mod _ {image : Image} {rights : Rights} {Along : Process → Type 0} where
@@ -134,7 +143,8 @@ more-tree {has = has} allows (Tree.asks_number {p = p} back asks runs after) =
         waits = asks.waits;
         is_number = asks.is_number;
         has_room = asks.has_room;
-        on_stack = (allows.reads (p.registers.sp % 2 ^ 64) asks.on_stack.0, asks.on_stack.1);
+        on_stack = λ k early.
+            let (mine, no_image) = asks.on_stack k early in (allows.reads (p.registers.sp % 2 ^ 64 + k) mine, no_image);
       })
       runs (λ a is. more-tree allows (after a is))
 more-tree {image} {given} {has} allows (Tree.advances {p = p} along moves may after) =
