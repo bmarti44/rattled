@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build refuses crates that lack the checks of the others, and a dev build
-// can compile each source by itself.
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others, a dev build
+// can compile each source by itself, and the theorem step answers as an incremental build does.
 
 //! A whole program's build in one process. It checks no proof, so it gives no verdict.
 //!
@@ -11,7 +11,7 @@
 mod crates;
 mod executable;
 mod fresh;
-mod incremental;
+pub(crate) mod incremental;
 mod jobs;
 mod kept;
 mod round;
