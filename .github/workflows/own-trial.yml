@@ -1,0 +1,49 @@
+name: Trial vectored-move
+on:
+  push:
+    branches: ["trial/vectored-move"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trial-vectored-move
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  BASE: 25a01d80c273b01d29e91365f186c5692a8ea17c
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler .
+      - name: Prove
+        working-directory: rattle
+        run: |
+          bazelisk test --noshow_progress --test_output=all --keep_going --disk_cache="$HOME/disk" \
+            //compiler/backend/refinement/lists:lists_test \
+            //compiler/backend/refinement/linux:linux_test //compiler/backend/refinement/linux/tests:linux_tests_test \
+            //compiler/backend/runtime/routines:runtime_routines_test //compiler/backend/runtime/linux:linux_routines_test \
+            //compiler/backend/runtime/theory:runtime_theory_test
+  same:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - name: Compare the compilers
+        run: |
+          git worktree add ../base "$BASE"
+          for tree in . ../base; do (cd $tree && tools/ci/get-compiler .); done
+          sha256sum rattle/build/rattle ../base/rattle/build/rattle
+          cmp rattle/build/rattle ../base/rattle/build/rattle
