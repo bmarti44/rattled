@@ -20,7 +20,7 @@ from Rattle.assembler.specs.Assembler use Fragment
 from Rattle.link.specs.Link use definitions_of
 from Rattle.linked.specs.Fills use HoldsFills, holes_of
 from Rattle.macos_hosted.specs.Start use HasCopied
-from Rattle.macos_join.specs.Lemmas.Asks use IsIn as Lists
+from Rattle.macos_join.specs.Lemmas.Asks use IsIn as Lists, in-front
 from Rattle.macos_join.specs.Lemmas.Backed use macos, no_pieces, page-is-low, table_page
 from Rattle.macos_join.specs.Lemmas.Before use with_copy
 from Rattle.macos_join.specs.Lemmas.FirstMemory use has-memory, is-defined
@@ -30,7 +30,6 @@ from Rattle.macos_join.specs.Lemmas.Prepared use prepares-program
 from Rattle.macos_join.specs.Lemmas.Routines use HasRoutines
 from Rattle.macos_join.specs.Lemmas.Running use runs-as-meant
 from Rattle.macos_join.specs.Lemmas.Runs use StandsFor
-from Rattle.macos_join.specs.Lemmas.Tabled use in-front
 from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, mapped_of
 from Rattle.macos_loaded.specs.Lemmas.Started use is_same_image
 from Rattle.object.specs.Symbol use entry_of
@@ -45,7 +44,7 @@ from RattleInstances.Behavior use IsSafe
 from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
 from RattleLemmas.Quantifiers use All
-from RattleMacos.Calls use Row, every_row, listing
+from RattleMacos.Calls use Row, every_row, messages
 from RattleThreads.Start use IsPreparedIn, Prepares
 from RattleThreads.Stubs use Stubs
 from native.List use get_elem?, get_or, length
@@ -96,7 +95,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
           exit = λ wanted. is-placed it mapped same _ _ ((is_runtime it).calls (length every_row) report_row omega wanted);
           calls = λ row is_in wanted.
               is-placed it mapped same _ _ (
-                one-holds Holds (in-front [ exit_row ] (in-front listing is_in)) (is_runtime it).calls wanted);
+                one-holds Holds (in-front [ exit_row ] (in-front messages is_in)) (is_runtime it).calls wanted);
         })
 
   abbrev pub source_at : Launch → Behavior.Source

@@ -37,11 +37,11 @@ same-all _ [] = refl
 same-all test (first ∷ rest) = ap (test first &&◌) (same-all test rest)
 
 -- What is behind the first ones.
-behind : {A : Type 0} (f : Range → A) (first rest : List Range) → drop (length first) (map f (first ++ rest)) ≡ map f rest
+pub behind : {A : Type 0} (f : Range → A) (first rest : List Range) → drop (length first) (map f (first ++ rest)) ≡ map f rest
 behind _ [] _ = refl
 behind f (_ ∷ first) rest = behind f first rest
 
-length-both : {A : Type 0} (first rest : List A) → length (first ++ rest) ≡ length first + length rest
+pub length-both : {A : Type 0} (first rest : List A) → length (first ++ rest) ≡ length first + length rest
 length-both [] _ = refl
 length-both (_ ∷ first) rest = let more = length-both first rest in omega more
 

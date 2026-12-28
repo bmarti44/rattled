@@ -5,9 +5,10 @@
 -- gives the program macOS's answer.
 --
 -- The whole routine but its return is a piece of the map, so the request is its first word. `asks-as-mir` says that the piece
--- asks for what MIR's request stands for, and the rest is the return.
+-- asks for what MIR's request stands for, and `list_is_named` says it for a list of buffers. The rest is the return.
 
 from Arm64.State use Registers
+from MacosProcess.Proofs.Listed use Which, list_of, position_of
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs
 from Rattle.arm64_theory.specs.Chip use arm64_program
@@ -19,8 +20,9 @@ from Rattle.assembler.types use Ret
 from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel, size_of
 from Rattle.macos_hosted.specs.Lemmas.Derived use asks-as-mir
 from Rattle.macos_hosted.specs.Lemmas.Fragments use row-ends, row-layout
+from Rattle.macos_hosted.specs.Lemmas.Lists use asks_by_list
 from Rattle.macos_hosted.specs.Transfers use transfer_asked, words
-from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all, number-of
+from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all, is-listed, number-of
 from Rattle.macos_join.specs.Lemmas.Routines use call_address
 from Rattle.macos_join.specs.Lemmas.Tabled use slot_for
 from Rattle.macos_routines.specs.Lemmas.Pieces use finds-service, returns-after
@@ -29,20 +31,28 @@ from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_routines.specs.Kernel use IsAt
 from Rattle.runtime_routines.specs.Lemmas.Operands use
     AreHeld, IsHeldAs as IsHeldInAll, has_whole_frame, held, holds_operands, same_six
+from Rattle.runtime_routines.specs.Lemmas.Vectored use list_is_named, list_is_shared
 from Rattle.runtime_routines.specs.Lemmas.Words use write_i64
 from Rattle.runtime_routines.specs.Supplied use Supplied
 from Rattle.x64_refinement.specs.Convention use signature_by, word_passing
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleBufferLists.Listed use find_vectored
+from RattleDenotation.Platform use Footprint, SystemCall
 from RattleFunction.Processor use Cpu, Image, Routine
 from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Syntax use Ty, u32, u64
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use Value, int, ptr
-from RattleMacos.Calls use Row, rows
+from RattleLinux.Proofs use vectored_row
+from RattleLinux.Vectored use vectored
+from RattleMacos.Calls use Row, described_rows, rows
 from RattleMacos.SystemCalls use meaning
 from RattleMemory.Memory use Memory
 from RattleThreads.Build use Build, IsRegion, Region
-from RattleThreads.Stubs use DoesCall, Knowledge, has_run
+from RattleThreads.Kernel use sent_from
+from RattleThreads.Stubs use
+    AllShared, DoesCall, DoesTransfer, IsStored, Knowledge, Loads, encoding_in, has_run, loads_of, transfer_of, with_loads
 from native.Bool use ltb, ltb-eq-true_iff
 from native.List use take
 from std.Bool use and-eq-true_iff, false≢true, true, ◌&&◌
@@ -53,13 +63,13 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The return
 
-all-fit : all rows (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) ≡ true
+all-fit : all described_rows (λ row. ltb (slot_for row) 4096 && ltb (form_of row) 5) ≡ true
 unfolding all
 all-fit = refl
 
 -- After the piece comes the return.
 returns-there : {image : Image} {at : Placement} {from last : ℕ} (row : Row)
-    → IsIn row rows
+    → IsIn row described_rows
     → HasCode image at.image
     → CallCode (slot_for row) (form_of row) at from last
     → IsAt image Ret (from + size_of (Piece.row row.symbol (form_of row)))
@@ -100,45 +110,109 @@ mod _ {interface : Interface} {linked : Linked}
   as-the-rows operands has k it few found =
       subst (λ word. IsHeldAs known.memory word it) (same-word k few) (same-held known.memory _ it (has k it few found))
 
-  -- What the routine is called with is what MIR passes, or its first six.
-  pub row-does : (row : Row) (operands values : List Value)
-      → IsIn row rows
-      → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+  mod _ (row : Row) (values : List Value) (is_in : IsIn row described_rows)
+      (entry : build.host.image.entry (Routine.system_call row.name) ≡ some (call_address linked row.name))
+      (is_there : pieces (call_address linked row.name) ≡ some (Piece.row row.symbol (form_of row)))
+      (code : HasFragment linked (call_address linked row.name) (CallCode (slot_for row) (form_of row)))
+      (called : IsCalledAs (Routine.system_call row.name) values) where
+    -- The piece asks for the call that `transfer_asked` finds and gives the program the answer, whatever MIR says of the call.
+    does-transfer : (call : SystemCall) (loads : Loads) (header list : Bytes) (footprint : Footprint)
+        → (call.exits ≡ false)
+        → AllShared known.memory footprint.sent
+        → AllShared known.memory footprint.filled
+        → ((bytes : ℕ → ℕ)
+            → IsStored (encoding_in build known) bytes loads.0 header
+            → IsStored (encoding_in build known) bytes loads.1 list
+            → call.accepts (sent_from bytes (transfer_of row.name footprint)) ≡ true
+            → transfer_asked row.symbol (form_of row) start.registers bytes
+              ≡ some (with_loads loads (transfer_of row.name footprint)))
+        → DoesTransfer build region known (Routine.system_call row.name) values start row.name call loads header list footprint
+    does-transfer call loads header list footprint goes_on sent filled asks =
+        let piece = Piece.row row.symbol (form_of row) in
+        let here : call_address linked row.name ≡ start.registers.pc = some-injective _ _ (sym entry ∙ called.0) in
+        let at_pc : pieces start.registers.pc ≡ some piece = ap pieces (sym here) ∙ is_there in
+        let at_return : IsAt build.host.image Ret (start.registers.pc + size_of piece) =
+          subst (λ pc. IsAt build.host.image Ret (pc + size_of piece)) here
+            (returns-there row is_in supplied.has_code code.meets) in
+        (goes_on, sent, filled,
+          none, (λ _ never. absurd (false≢true never)),
+          [], (λ _. 0), (λ _ never. absurd (false≢true never)),
+          transfer_asked row.symbol (form_of row) start.registers,
+          (λ bytes _ in_header in_list accepted. asks bytes in_header in_list accepted),
+          has_run (λ _ _. refl,
+            (finds-service {interface = interface} build {pieces = pieces} has_kernel start.registers piece at_pc,
+              ((λ _ never. absurd (false≢true never)), tt, λ result may after resumes same_bytes.
+                returns-after supplied region known start is_region has_kernel
+                  (signature_by word_passing values (scalar Ty.unit)).parameters piece start after result at_pc
+                  (refl, refl, refl, refl, refl, refl, refl) at_return
+                  (has_whole_frame supplied region known start is_region row.name values called)
+                  (refl, refl, refl) resumes same_bytes
+                  λ resumed. (resumed.answers.0,
+                    λ later _.
+                      write_i64 (Described later) later.memory _ supplied.is_for_target result
+                        (after.registers.x 0 % 2 ^ 64) omega may.0 resumed.answers.1)))))
+
+    -- What the routine is called with is what MIR passes, or its first six.
+    pub row-does : (operands : List Value)
+        → IsIn row rows
+        → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+        → DoesCall build region known (Routine.system_call row.name) values start row.name operands (meaning row)
+    row-does operands in_rows same =
+        let (n, found) = number-of in_rows in
+        let holds = as-the-rows operands
+          (holds_operands supplied region known start is_region row.name operands values (same_six operands values same)
+            called) in
+        (λ _ never. cc only never,
+          λ header _ _. (λ _ never. cc only never,
+            λ list footprint _ asked.
+              let (sent, filled, asks) = asks-as-mir n row found known.memory operands start.registers header list footprint
+                holds asked in
+              inr (does-transfer (meaning row) (loads_of (meaning row) operands header) header list footprint refl sent filled
+                λ bytes _ _ accepted. asks bytes accepted)))
+
+  one-name : (which : Which) → (vectored_row (which.0, position_of which.1)).name ≡ (list_of which).0.name
+  one-name (true, false) = refl
+  one-name (false, false) = refl
+  one-name (true, true) = refl
+  one-name (false, true) = refl
+
+  -- What the routine passes is what it has been called with.
+  same-list : (which : Which) (bytes : ℕ → ℕ)
+      → find_vectored (which.0, position_of which.1) (words start.registers) bytes
+        ≡ find_vectored (which.0, position_of which.1) (held supplied region known start is_region) bytes
+  same-list (true, false) _ = refl
+  same-list (false, false) _ = refl
+  same-list (true, true) _ = refl
+  same-list (false, true) _ = refl
+
+  -- **And that of each function with a list of buffers,** for the list that is in memory at the call.
+  pub list-does : (which : Which) (operands values : List Value)
+      → let row = (list_of which).0 in
+        (operands ≡ values) ⊎ (take 6 operands ≡ values)
       → build.host.image.entry (Routine.system_call row.name) ≡ some (call_address linked row.name)
       → pieces (call_address linked row.name) ≡ some (Piece.row row.symbol (form_of row))
       → HasFragment linked (call_address linked row.name) (CallCode (slot_for row) (form_of row))
       → IsCalledAs (Routine.system_call row.name) values
-      → DoesCall build region known (Routine.system_call row.name) values start row.name operands (meaning row)
-  row-does row operands values is_in same entry is_there code called =
-      let piece = Piece.row row.symbol (form_of row) in
-      let here : call_address linked row.name ≡ start.registers.pc = some-injective _ _ (sym entry ∙ called.0) in
-      let at_pc : pieces start.registers.pc ≡ some piece = ap pieces (sym here) ∙ is_there in
-      let (n, found) = number-of is_in in
-      let holds = as-the-rows operands
-        (holds_operands supplied region known start is_region row.name operands values (same_six operands values same)
-          called) in
-      let at_return : IsAt build.host.image Ret (start.registers.pc + size_of piece) =
-        subst (λ pc. IsAt build.host.image Ret (pc + size_of piece)) here
-          (returns-there row is_in supplied.has_code code.meets) in
+      → DoesCall build region known (Routine.system_call row.name) values start row.name operands
+          (vectored which.0 (position_of which.1))
+  list-does which operands values same entry is_there code called =
+      let row = (list_of which).0 in
+      let position = position_of which.1 in
+      let call = vectored which.0 position in
+      let word = held supplied region known start is_region in
+      let holds = holds_operands supplied region known start is_region row.name operands values
+        (same_six operands values same) called in
       (λ _ never. cc only never,
-        λ header _ _. (λ _ never. cc only never,
-          λ list footprint _ asked.
-            let (sent, filled, asks) = asks-as-mir n row found known.memory operands start.registers header list footprint
-              holds asked in
-            inr (refl, sent, filled,
-              none, (λ _ never. absurd (false≢true never)),
-              [], (λ _. 0), (λ _ never. absurd (false≢true never)),
-              transfer_asked row.symbol (form_of row) start.registers,
-              (λ bytes _ _ _ accepted. asks bytes accepted),
-              λ _ _ _ _. has_run (λ _ _. refl,
-                (finds-service {interface = interface} build {pieces = pieces} has_kernel start.registers piece at_pc,
-                  ((λ _ never. absurd (false≢true never)), tt, λ result may after resumes same_bytes.
-                    returns-after supplied region known start is_region has_kernel
-                      (signature_by word_passing values (scalar Ty.unit)).parameters piece start after result at_pc
-                      (refl, refl, refl, refl, refl, refl, refl) at_return
-                      (has_whole_frame supplied region known start is_region row.name values called)
-                      (refl, refl, refl) resumes same_bytes
-                      λ resumed. (resumed.answers.0,
-                        λ later _.
-                          write_i64 (Described later) later.memory _ supplied.is_for_target result
-                            (after.registers.x 0 % 2 ^ 64) omega may.0 resumed.answers.1)))))))
+        λ header _ _. (list_is_shared (Described known) known.memory word which.0 position operands holds,
+          λ list footprint stored asked.
+            let named = λ (bytes : ℕ → ℕ).
+              list_is_named (Described known) known.memory word which.0 position operands list footprint holds asked bytes in
+            let (sent, filled) = (named start.bytes stored).0 in
+            let loads = loads_of call operands header in
+            inr (does-transfer row values (is-listed which) entry is_there code called call loads header list footprint refl
+              sent filled
+              λ bytes _ in_list _.
+                asks_by_list which (form_of row) start.registers bytes
+                ∙ same-list which bytes
+                ∙ (named bytes in_list).2
+                ∙ ap (λ name. some (with_loads loads (transfer_of name footprint))) (one-name which))))

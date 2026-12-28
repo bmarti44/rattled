@@ -3,7 +3,7 @@
 
 -- **A call without a routine is one that the program can't reach,** which is the way out that `Stubs` has for it.
 --
--- The premise of the join refuses a program that names `start_process`, a call with a list of buffers, or one for messages.
+-- The premise of the join refuses a program that names `start_process`, or a call for messages.
 -- And of the others the linker puts in what the program names.
 
 from Prim.Native.String use String
