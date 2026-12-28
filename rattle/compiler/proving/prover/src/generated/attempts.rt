@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an outcome tells its goal's name.
+// Changed by the Rattled project: an outcome tells its goal's name, and may be an earlier check's.
 
 //! Runs the generator on many items at once. An attempt changes nothing that another reads, so what it
 //! gives doesn't depend on the number of threads.
 
 use super::heaviest::{heaviest_first, in_order};
+use super::records::KeptItem;
 use super::{Gate, SolvedItem, Wanted, goals_of, statement_at, written};
 use crate::Crate;
 use crate::closures::inferring::BodyLevels;
@@ -46,6 +47,8 @@ pub struct Closures<'c> {
 pub struct Attempted<'a> {
     pub item: &'a Elaborated,
     pub outcomes: Vec<Outcome<'a>>,
+    /// Whether these are an earlier check's outcomes. Their proofs then lack all definitions.
+    pub is_kept: bool,
 }
 
 #[derive(Drop)]
@@ -165,7 +168,43 @@ impl<'a> Generator<'a, '_> {
         Attempted {
             item: solved.item,
             outcomes: self.attempt_bodies(gate, solved, levels, closures),
+            is_kept: false,
         }
+    }
+
+    /// What an earlier check made of this item. It is `None` if a goal is missing now.
+    #[never_panics]
+    pub fn again(&self, solved: &'a SolvedItem<'a>, kept: &KeptItem) -> Option<Attempted<'a>> {
+        let mut outcomes = Vec::new();
+        for it in &kept.goals {
+            let goal = goals_of(self.wanted, it.body)
+                .iter()
+                .find(|goal| goal.goal == it.name)?;
+            outcomes.push(Outcome {
+                body: it.body,
+                goal,
+                proof: Ok(it.proof.without_definitions()?),
+                authored: self.with_no_advice(it.body, goal.location),
+                is_lenient: it.is_lenient,
+                lacks_bound: it.lacks_bound,
+            });
+        }
+        Some(Attempted {
+            item: solved.item,
+            outcomes,
+            is_kept: true,
+        })
+    }
+
+    #[never_panics]
+    fn with_no_advice(
+        &self,
+        body: ItemId,
+        location: Option<Location>,
+    ) -> Option<(u32, Vec<(Location, String)>)> {
+        let number = self.source.file_of_body(body, location?);
+        self.source.file(number)?;
+        Some((number, Vec::new()))
     }
 
     #[never_panics]

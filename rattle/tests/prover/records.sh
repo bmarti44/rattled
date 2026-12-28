@@ -21,33 +21,39 @@ app=$work/app.rt
 theorem=(theorem --crate-name app --proved --library-crates core --threads 1 "${logic[@]}"
   --checked-logic "$work/core.logic" --interface "$work/core.interface" --contracts "$work/core.contracts" "$app")
 
-# answered MADE UNCHANGED MOVED OUTCOME: what the session has to say of this check.
+# answered MADE MOVED OUTCOME: what the session has to say of this check.
 answered() {
-  local made unchanged moved outcome
-  if ! read -r -t 300 made <&"${COPROC[0]}" || ! read -r -t 300 unchanged <&"${COPROC[0]}" ||
-    ! read -r -t 300 moved <&"${COPROC[0]}" || ! read -r -t 300 outcome <&"${COPROC[0]}"; then
+  local made moved outcome
+  if ! read -r -t 300 made <&"${COPROC[0]}" || ! read -r -t 300 moved <&"${COPROC[0]}" ||
+    ! read -r -t 300 outcome <&"${COPROC[0]}"; then
     echo "the session ended"
     cat "$work/session.errors"
     exit 1
   fi
-  if [ "$made" != "made:${1:+ $1}" ] || [ "$unchanged" != "unchanged:${2:+ $2}" ] ||
-    [ "$moved" != "moved:${3:+ $3}" ] || [ "$outcome" != "$4" ]; then
-    echo "$edit: expected \`$1\`, unchanged \`$2\`, moved \`$3\` and $4"
+  if [ "$made" != "made:${1:+ $1}" ] || [ "$moved" != "moved:${2:+ $2}" ] || [ "$outcome" != "$3" ]; then
+    echo "$edit: expected \`$1\`, moved \`$2\` and $3"
     cat "$work/session.errors"
     failed=1
   fi
-  echo "$edit: $made, $unchanged, $moved, $outcome"
+  echo "$edit: $made, $moved, $outcome"
 
   # A cache of its own, so that nothing comes from an earlier step.
   rm -rf "$work"/clean && mkdir "$work/clean"
   if "$RATTLE" "${theorem[@]}" --output "$work/clean/app.theorem" 2> "$work/errors"; then
-    [ "$4" = ok ] && cmp "$work/session/app.theorem" "$work/clean/app.theorem" || failed=1
+    [ "$3" = ok ] || failed=1
+    if ! cmp "$work/session/app.theorem" "$work/clean/app.theorem"; then
+      failed=1
+      diff <(strings -n 3 "$work/session/app.theorem") <(strings -n 3 "$work/clean/app.theorem") | head -40
+    fi
   else
-    [ "$4" = failed ] || failed=1
+    [ "$3" = failed ] || failed=1
+    # The session has said the same, after what it said of the checks before.
+    tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/errors" || failed=1
   fi
+  heard=$(stat -c %s "$work/session.errors")
 }
 
-# edited WHAT OLD NEW MADE UNCHANGED [MOVED [OUTCOME]]
+# edited WHAT OLD NEW MADE [MOVED [OUTCOME]]
 edited() {
   edit=$1
   local text
@@ -58,7 +64,7 @@ edited() {
   fi
   printf '%s\n' "${text/"$2"/"$3"}" > "$app"
   echo >&"${COPROC[1]}"
-  answered "$4" "$5" "${6:-}" "${7:-ok}"
+  answered "$4" "${5:-}" "${6:-ok}"
 }
 
 cat > "$app" <<'END'
@@ -70,31 +76,41 @@ pub fn alone(x: u8) -> u8 {
     x / 2
 }
 pub fn asks(x: u8) -> u8 { let half = |it: u8| it / 2; half(x) }
+pub fn sure(x: u8) -> u8 { assert!(x < 10); x }
 // end
 END
 
 mkdir "$work/session"
 failed=0
+heard=0
 coproc "$RATTLE" "${theorem[@]}" --incremental --output "$work/session/app.theorem" 2> "$work/session.errors"
-all='low high alone asks'
+all='low high alone asks sure'
 
 edit='the first check'
-answered "$all" '' '' ok
-edited 'nothing' '// top' '// top' "$all" "$all"
-edited 'a body' 'x + 1' 'x + 2' "$all" 'high alone asks'
-edited 'a longer body' 'x + 2' 'x + 2 + 0' "$all" 'high alone asks'
-edited 'a comment' '// first' '// other' "$all" "$all"
-edited 'a contract that a caller uses' 'ensures { x < result } { x + 2 + 0 }' 'ensures { x + 1 < result } { x + 2 }' "$all" ''
-edited 'a line at the top' '// top' $'// top\n// more' "$all" 'high asks' 'low alone'
-edited 'a line in a function' '// other' $'// other\n    // more' "$all" 'low high asks' 'alone'
-edited 'a new function' '// end' 'pub fn last(x: u8) -> u8 { x % 3 } // end' "$all last" ''
-edited 'a function less' 'pub fn last(x: u8) -> u8 { x % 3 } // end' '// end' "$all" ''
-edited 'a new function at the top' '// top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' "start $all" ''
-edited 'a function less at the top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' '// top' "$all" ''
+answered "$all" '' ok
+edited 'nothing' '// top' '// top' ''
+edited 'a body' 'x + 1' 'x + 2' 'low'
+edited 'a longer body' 'x + 2' 'x + 2 + 0' 'low'
+edited 'a comment' '// first' '// other' ''
+edited 'a contract that a caller uses' 'ensures { x < result } { x + 2 + 0 }' 'ensures { x + 1 < result } { x + 2 }' "$all"
+edited 'a line at the top' '// top' $'// top\n// more' 'sure' 'sure'
+edited 'a line in a function' '// other' $'// other\n    // more' 'sure' 'sure'
+edited 'a new function' '// end' 'pub fn last(x: u8) -> u8 { x % 3 } // end' "$all last"
+edited 'a function less' 'pub fn last(x: u8) -> u8 { x % 3 } // end' '// end' "$all"
+edited 'a new function at the top' '// top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' "start $all"
+edited 'a function less at the top' 'pub fn start(x: u8) -> u8 { x % 5 } // top' '// top' "$all"
 
-# A check that fails leaves nothing behind.
-edited 'a body that is wrong' 'x + 2 }' 'x + 1 }' "$all" 'high alone asks' '' failed
-edited 'the same, mended' 'x + 1 }' 'x + 3 }' "$all" 'high alone asks'
+# A check that fails leaves the proofs of the last good one in place.
+edited 'a body that is wrong' 'x + 2 }' 'x + 1 }' 'low' '' failed
+edited 'the same, mended' 'x + 1 }' 'x + 3 }' 'low'
+edited 'nothing after that' '// top' '// top' ''
+
+# A function with a claim of its own is always proved anew.
+told='pub fn told(x: u8) -> u8 requires { x < 9 } { prove! { x < 9 }; x }'
+edited 'a function with a claim' '// end' "$told // end" "$all told"
+edited 'nothing but the claim' '// top' '// top' 'told'
+edited 'a claim that is wrong' 'prove! { x < 9 }' 'prove! { x < 5 }' 'told' '' failed
+edited 'the claim, mended' 'prove! { x < 5 }' 'prove! { x < 9 }' 'told'
 
 input=${COPROC[1]}
 exec {input}>&-
