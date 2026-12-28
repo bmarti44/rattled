@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the compiler takes. -->
+<!-- Changed by the Rattled project: the memory that the compiler takes, and that nothing is skipped unless a list allows it. -->
 # Compiling from source with AnTT
 
 `stage0.sh` takes Rattle source to an x86-64 Linux executable, using only AnTT, Bash and the GNU utilities. The grammar's spec parses, the reference resolves, types and elaborates, the typed body's spec lowers to MIR, and [the backend](../../bootstrap/README.md) writes the machine code.
@@ -14,10 +14,10 @@ alloc library/alloc/src/lib.rt global
 std library/std/src/lib.rt os access heap global alloc
 app app/main.rt std
 END
-reference/stage0/stage0.sh --unproved crates ./app
+SKIPPED=bootstrap/skipped reference/stage0/stage0.sh --unproved crates ./app
 ```
 
-Each line of `crates` has a crate's name, its root file relative to that list, and the earlier crates that it uses. The first is `core`. The last has `main`, which returns a `u8` or an `ExitCode`.
+Each line of `crates` has a crate's name, its root file relative to that list, and the earlier crates that it uses. The first is `core`. The last has `main`, which returns a `u8` or an `ExitCode`. `SKIPPED` lets it leave out a few items of the library.
 
 `core` alone takes a few minutes. The compiler took 67 minutes on a GitHub runner with 4 cores of an Intel Xeon 6975P-C, and 80 on one with an AMD EPYC 9V74. Both have 16 GB of memory, of which at most 8.5 GiB were in use.
 
@@ -26,10 +26,12 @@ Each line of `crates` has a crate's name, its root file relative to that list, a
 | `JOBS` | How many copies of AnTT run at once | 8 |
 | `JOB_MEMORY` | How many GiB each may take. A batch that needs more is run again, with fewer jobs. | 4 |
 | `MAX_TYPE_DEPTH`, `SEARCH_DEPTH`, `MAX_MACRO_DEPTH` | The limits, as the compiler's options of those names give them | The compiler's |
-| `SKIPPED`, `UNCOMPILED` | Files that list the items which may be skipped, but for functions' bodies, and the functions which may be left uncompiled | Any may |
+| `SKIPPED`, `UNCOMPILED` | Files that list the items which may be skipped, but for functions' bodies, and the functions which may be left uncompiled | None may |
 | `WORK` | A folder for the steps' results. A run goes on from what is there, so empty it when the source changes. | A new one |
 
-A function, constant or static that the reference refuses is skipped with a note, and is an error only if the program needs it. The program has every static that isn't skipped, so it needs all that those name. So is a function, or any item outside the dialect, whose header is refused. So is an impl, but a function that calls through that overflows as it starts. A look-up passes over a refused header, which can be wrong code with only that note, so give `SKIPPED` where it matters.
+A function whose body the reference refuses is skipped with a note, and is an error only if the program needs it. Anything else that it refuses is an error unless `SKIPPED` lists it, and so is a function that the backend can't compile unless `UNCOMPILED` does. The error names each such item, in the form that the list needs. `bootstrap/skipped` has the library's own.
+
+Read what an item is before you list it. A constant or a static that is skipped is an error if the program needs it. The program has every static that isn't skipped, so it needs all that those name. So is a function, or any item outside the dialect, whose header is refused, but a look-up passes over it, which can be wrong code. A function that calls through a skipped impl, or that is left uncompiled, overflows as it starts.
 
 A function with over 500 variables isn't checked after elaboration, so a bug of the reference that is an error in a short function can be wrong code in a long one.
 
