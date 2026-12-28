@@ -227,31 +227,41 @@ def main():
         subprocess.run(["sudo", "rm", "-rf", *map(str, folder.glob("*.verdict*"))], check=True)
 
     folder = WORK / "steps"
-    run("from nothing", "theorem", folder, lambda: fresh("steps"))
-    run("from nothing", "verdict", folder, without_verdict)
-    # Warm: another body, and back.
-    source.write_text(text.replace("        x + 1\n", "        x + 3\n"))
-    measure(placed(steps["theorem"], folder, 4))
-    source.write_text(text)
-    measure(placed(steps["theorem"], folder, 4))
-    measure(placed(steps["verdict"], folder, 4))
-    warm = fresh("warm")
-    said("cp", "-a", f"{folder}/.", warm)
 
-    def again():
+    def restored(kept):
         subprocess.run(["sudo", "rm", "-rf", str(folder)], check=True)
-        said("cp", "-a", warm, folder)
+        said("cp", "-a", kept, folder)
 
-    for case, edit in EDITS.items():
-        edited = text
-        if edit:
-            if edit[0] not in text:
-                sys.exit(f"the program has no {edit[0]}")
-            edited = text.replace(edit[0], edit[1], 1)
+    def keep(name):
+        kept = fresh(name)
+        said("cp", "-a", f"{folder}/.", kept)
+        return kept
+
+    def both(edited):
         source.write_text(edited)
-        run(case, "theorem", folder, again)
-        if case in ("nothing", "body"):
-            run(case, "verdict", folder, without_verdict)
+        for step in ("theorem", "verdict"):
+            measure(placed(steps[step], folder, 4))
+
+    # The verdict writes into the theorem's cache, so each run starts from a copy.
+    fresh("steps")
+    measure(placed(steps["theorem"], folder, 4))
+    made_new = keep("new")
+    run("from nothing", "verdict", folder, lambda: restored(made_new))
+    restored(made_new)
+    both(text)
+    both(text.replace("        x + 1\n", "        x + 3\n"))
+    both(text)
+    warm = keep("warm")
+    for case in ("nothing", "body", "contract", "line above", "body of 20 lines"):
+        edit = EDITS[case]
+        edited = text.replace(edit[0], edit[1], 1) if edit else text
+        if edit and edited == text:
+            sys.exit(f"the program has no {edit[0]}")
+        source.write_text(edited)
+        restored(warm)
+        measure(placed(steps["theorem"], folder, 4))
+        ready = keep("ready")
+        run(case, "verdict", folder, lambda: restored(ready))
 
 
 if __name__ == "__main__":
