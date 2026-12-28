@@ -19,6 +19,7 @@ pub mod Words
 pub mod MainThread
 pub mod Calling
 pub mod Operands
+pub mod Vectored
 pub mod Pages
 pub mod Unmapping
 pub mod Releasing

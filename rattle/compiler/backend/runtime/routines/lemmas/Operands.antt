@@ -20,32 +20,25 @@ use Rattle.x64_refinement.specs.Convention
 from Rattle.x64_refinement.specs.Convention use
     Passing, Signature, signature_by, type_of, word_passing, word_register
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for
-from RattleDenotation.Platform use Buffer
-from RattleFunction.Agreement use IsPublic, is_private
+pub from RattleBufferLists.Stored use bind_found, is_shared, one_more_shared
+from RattleFunction.Agreement use is_private
 from RattleFunction.Operations use IsShared
 from RattleFunction.Processor use Cpu, Routine
 from RattleIntegers.Integer use pos, ℤ
-from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use Ty, i64, u32, u64
 from RattleLanguage.Types use scalar
-from RattleLanguage.Value use Pointer, Provenance, Value, fits, from_bits, int, ptr, to_block
+from RattleLanguage.Value use Value, fits, from_bits, int, ptr
 from RattleMemory.Memory use Memory
 from RattleThreads.Build use Build, IsRegion, Region, setting_of
 use RattleThreads.Stubs
-from RattleThreads.Stubs use AllShared, Knowledge, ReturnsValue, encoding_in
+from RattleThreads.Stubs use Knowledge, ReturnsValue, encoding_in
 from native.Bool use ltb
 from native.List use get_elem?, get_or, take
 from std.Bool use Bool, cond, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Option use none, some, some-injective
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
-
-pub is_shared : (Describes : Provenance → Type 0) (memory : Memory) (p : Pointer)
-    → IsPublic Describes memory p.provenance
-    → IsShared memory p
-is_shared _ _ (record { provenance = to_block _; .. }) is_public _ same = cc
-is_shared _ _ _ _ _ same = cc only same
 
 -- A register holds the operand. The upper half of a `u32`'s may be anything.
 abbrev pub IsHeldAs : Memory → (word : ℕ) → Value → Type 0
@@ -64,20 +57,6 @@ HoldsFirst operands most memory word =
 
 abbrev pub AreHeld : (operands : List Value) → Memory → (word : ℕ → ℕ) → Type 0
 AreHeld operands = HoldsFirst operands 6
-
-pub one_more_shared : (memory : Memory) (first : Buffer) (rest : List Buffer)
-    → IsShared memory first.start
-    → AllShared memory rest
-    → AllShared memory (first ∷ rest)
-one_more_shared memory first _ is_shared _ zero it found =
-    subst (λ (own : Buffer). IsShared memory own.start) (some-injective first it found) is_shared
-one_more_shared _ _ _ _ are_shared (suc i) it found = are_shared i it found
-
-pub bind_found : {A B : Type 0} (option : Option A) (next : A → Option B) {last : B}
-    → bind option next ≡ some last
-    → (it : A) × (option ≡ some it) × (next it ≡ some last)
-bind_found none _ {last} never = absurd (none-ne-some last never)
-bind_found (some it) _ found = (it, refl, found)
 
 pub at_front : (count : ℕ) (values : List Value) (k : ℕ)
     → get_elem? (take count values) k ≡ cond (ltb k count) (get_elem? values k) none
