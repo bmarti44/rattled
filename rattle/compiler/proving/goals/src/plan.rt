@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is here can be hashed.
+// Changed by the Rattled project: what is here can be hashed, and the lists over all items share one walk.
 
 //! A crate's functions, each with its uses and its rank.
 
@@ -301,7 +301,8 @@ impl<'a> Plan<'a> {
         summaries: &'a Summaries,
         unstated: &'a BTreeSet<ItemId>,
     ) -> Result<Self, &'a Item> {
-        let items = closed.get();
+        // Making this list takes time in proportion to the libraries, so all that look through it share one.
+        let (items, all) = (closed.get(), closed.all());
         Ok(Plan {
             krate,
             type_depth,
@@ -331,15 +332,15 @@ impl<'a> Plan<'a> {
             added: Vec::new(),
             functions: BTreeMap::new(),
             own_opaque: BTreeMap::new(),
-            markers: markers::find_all(closed, krate),
-            fields_with_levels: levels::find_fields_with_levels(closed),
-            modeled: models::find_all(closed),
-            with_facts: crate::facts::find_all(closed, summaries),
+            markers: markers::find_all(&all, krate),
+            fields_with_levels: levels::find_fields_with_levels(&all),
+            modeled: models::find_all(items, &all),
+            with_facts: crate::facts::find_all(&all, summaries),
             pointer_methods: pointer_methods::find_all(closed),
             held: BTreeMap::new(),
-            recursive_types: recursive_types::find_all(closed, summaries),
+            recursive_types: recursive_types::find_all(&all, summaries),
             inherited: BTreeMap::new(),
-            system_calls: system_calls::find_declarations(items),
+            system_calls: system_calls::find_declarations(&all),
         })
     }
 

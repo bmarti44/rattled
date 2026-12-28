@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the plan's lists share one walk over all items.
 
 //! What a crate asks of its host for each system call that it makes.
 
@@ -7,13 +8,13 @@ use crate::linking;
 use antt::Term;
 use mir::SystemCall;
 use quote::quote_system_call;
-use types::{Implementation, Item, ItemKind, Items};
+use types::{Implementation, Item, ItemKind, ItemRef};
 
-pub(crate) fn find_declarations(items: &Items) -> Vec<&Item> {
+pub(crate) fn find_declarations<'a>(items: &[ItemRef<'a>]) -> Vec<&'a Item> {
     let mut declarations = Vec::new();
-    for item in items.all() {
-        if declared_call(item).is_some() {
-            declarations.push(item);
+    for item in items {
+        if declared_call(item.get()).is_some() {
+            declarations.push(item.get());
         }
     }
     declarations
