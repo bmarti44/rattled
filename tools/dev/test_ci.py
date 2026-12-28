@@ -536,6 +536,20 @@ esac
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 6)
 
+    def test_a_pinned_seed_makes_no_other_compiler(self):
+        hashes = []
+        with tempfile.TemporaryDirectory() as folder:
+            script, seed = Path(folder, "rattle/bootstrap/seed.sh"), Path(folder, "rattle/bootstrap/seed")
+            script.parent.mkdir(parents=True)
+            git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+            subprocess.run([*git, "init", "--quiet"], cwd=folder, check=True)
+            for edited, text in ((script, "old"), (seed, "one"), (seed, "two"), (script, "new")):
+                edited.write_text(text)
+                subprocess.run([*git, "add", "."], cwd=folder, check=True)
+                subprocess.run([*git, "commit", "--quiet", "--message", "one"], cwd=folder, check=True)
+                hashes.append(subprocess.run([CI / "compiler-inputs"], cwd=folder, check=True, capture_output=True).stdout)
+        self.assertEqual([it == hashes[0] for it in hashes], [True, True, True, False])
+
     def test_only_a_run_of_named_targets_proves_with_a_kept_antt(self):
         rule = {"name": "//a:a_test", "ruleClass": "a_test", "attribute": []}
         with tempfile.TemporaryDirectory() as folder:

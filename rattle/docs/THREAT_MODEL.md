@@ -280,7 +280,7 @@ Compare the Lean and AnTT versions of the affected transition, including unsuppo
 
 ### Bootstrap and dependencies
 
-Trace the [bootstrap stages](../bootstrap/README.md#stages) for the binary in use. A source build starts with Cargo and AnTT (0), which run the reference front end and a small backend to produce the first compiler (1). Its theorem assumes the reference MIR doesn't fault. The next stages build the full compiler (2), a development build (3) and two optimized builds (4 and 5) compared byte for byte. A build starting with a previous compiler skips part of this chain. Record the starting binary, reused inputs, stage hashes and source revision. Equal results show reproducibility for those inputs. They can share a mistake.
+Trace the [bootstrap stages](../bootstrap/README.md#stages) for the binary in use. A source build starts with Cargo and AnTT (0), which run the reference front end and a small backend to produce the first compiler (1). Its theorem assumes the reference MIR doesn't fault. The next stages build the full compiler (2), a development build (3) and two optimized builds (4 and 5) compared byte for byte. A build starting with a previous compiler, or with [the seed](../bootstrap/README.md#from-the-seed), skips part of this chain and trusts what it starts from. Equal stages 4 and 5 say nothing about that: a compiler with a backdoor can copy itself into all that it builds. Only a build from nothing, whose stage 1 has the pinned SHA-256, shows where the seed comes from. Record the starting binary, reused inputs, stage hashes and source revision. Equal results show reproducibility for those inputs. They can share a mistake.
 
 Keep three results separate.
 

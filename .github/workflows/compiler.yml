@@ -1,9 +1,10 @@
 # Builds the compiler and publishes it as a file of the prerelease "toolchain".
 #
 # "source" starts from AnTT's source and trusts no earlier compiler. GitHub ends a job after 6 hours. One that fails or is
-# ended publishes nothing and keeps no stage, so the next starts from the beginning. "last compiler" starts from the newest
-# published one and takes about 10 minutes, or 35 if AnTT changed. Both end with two builds that have to be equal, byte for
-# byte.
+# ended publishes nothing and keeps no stage, so the next starts from the beginning. "seed" starts from the stage 1 that
+# rattle/bootstrap/seed pins, which an earlier run of "source" made and published. "last compiler" starts from the newest
+# published one and takes about 10 minutes, or 35 if AnTT changed. All end with two builds that have to be equal, byte for
+# byte, and all have to make the same compiler of the same sources.
 #
 # Adapted from .github/workflows/toolchain-image.yml in https://github.com/sujayakar/rattle (Apache-2.0).
 
@@ -18,7 +19,7 @@ on:
       start:
         description: What to start from
         type: choice
-        options: [source, last compiler]
+        options: [source, seed, last compiler]
         default: source
       expect:
         description: The SHA-256 that the compiler has to have, if it is known
@@ -84,8 +85,30 @@ jobs:
           (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
           tools/ci/measure.py bootstrap src/rattle/bootstrap.sh
 
+      - name: Compare its stage 1 with the pinned seed
+        if: env.START == 'source'
+        env:
+          INPUTS: ${{ steps.inputs.outputs.hash }}
+        run: |
+          made=$(sha256sum < src/rattle/build/stage1/bootstrap | cut -d ' ' -f 1)
+          read -r pinned _ inputs < <(grep -v '^#' src/rattle/bootstrap/seed || echo none)
+          if [ "$inputs" != "$INPUTS" ]; then
+            echo "Stage 1 has SHA-256 \`$made\`. No seed is pinned for these sources." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$made" = "$pinned" ]; then
+            echo "Stage 1 is the pinned seed, \`$made\`." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Stage 1 has SHA-256 $made, and the seed that is pinned for the same sources has $pinned"
+            exit 1
+          fi
+
+      - name: Build it from the seed
+        if: env.START == 'seed'
+        run: |
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          tools/ci/measure.py bootstrap src/rattle/bootstrap.sh --seed
+
       - name: Build it with the last compiler
-        if: env.START != 'source'
+        if: env.START == 'last compiler'
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/measure.py bootstrap tools/ci/get-compiler src release
@@ -111,6 +134,10 @@ jobs:
           "$GITHUB_WORKSPACE/tools/ci/compiler-inputs" image > inputs
           tar --transform 's|.*/||' -c inputs stage2/{antt.shims,rattle.imports} cargo/release/antt \
             cargo/x86_64-unknown-linux-musl/release/image | zstd -19 -T0 > "$pack.kept.tar.zst"
+          if [ "$START" = source ]; then
+            seed=$(sha256sum < stage1/bootstrap)
+            zstd -19 -T0 stage1/bootstrap -o "$GITHUB_WORKSPACE/out/seed-${seed:0:16}.zst"
+          fi
           ls -l "$GITHUB_WORKSPACE/out"
 
       - name: Keep the compiler
@@ -173,3 +200,6 @@ jobs:
             gh release upload toolchain "out/rattle-$INPUTS.zst" "out/rattle-$INPUTS.kept.tar.zst" --clobber
             gh release upload toolchain "out/rattle-$INPUTS.sha256"
           fi
+          for seed in out/seed-*.zst; do # only a build from source has one
+            if [ -e "$seed" ] && ! grep -qxF "${seed#out/}" <<< "$published"; then gh release upload toolchain "$seed"; fi
+          done

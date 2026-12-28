@@ -1,0 +1,6 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The seed that `../bootstrap.sh --seed` starts from. It is the build/stage1/bootstrap that a build from nothing made.
+# The line has its SHA-256, the commit that it was made from, and what tools/ci/compiler-inputs prints for that commit.
+# None is pinned yet.

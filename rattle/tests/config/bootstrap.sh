@@ -10,6 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work"/{bootstrap,build/stage5}
 cp bootstrap.sh "$work"
+cp bootstrap/seed.sh "$work/bootstrap"
 echo 'build_antt() { exit 7; }' > "$work/bootstrap/steps.sh"
 cp /bin/true "$work/compiler"
 cp /bin/true "$work/build/stage5/rattle"
@@ -39,3 +40,27 @@ ends 7 compiler
 [ ! -e build/stage5/rattle ]
 ends 7
 [ -e build/rattle ]
+
+# seed STATUS TEXT: `--seed` ends so, says that, and leaves the last build.
+export SEED_URL=file://$work/seed.zst
+seed() {
+  touch build/stage5/rattle
+  ends "$1" --seed
+  grep -qF "$2" said || { echo "bootstrap.sh --seed didn't say: $2" >&2; cat said >&2; exit 1; }
+  [ -e build/stage5/rattle ] # the last build stays
+}
+pin() { echo "$(sha256sum < "$1" | cut -d ' ' -f 1) commit inputs" > bootstrap/seed; }
+
+echo '# None is pinned yet.' > bootstrap/seed
+seed 1 'pins no seed'
+pin compiler
+seed 1 "can't download"
+echo 'not packed' > seed.zst
+seed 1 'zstd can unpack'
+zstd -q --force text -o seed.zst
+seed 1 "hasn't the SHA-256"
+[ ! -e build/seed ]
+zstd -q --force compiler -o seed.zst
+ends 7 --seed
+cmp compiler build/seed
+ends 2 --seed compiler

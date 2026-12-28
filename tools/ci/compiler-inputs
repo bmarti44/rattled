@@ -7,14 +7,15 @@
 # count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
 # sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
 # get-compiler beside this script counts too, and earlier.py which it uses, or a change to how it builds would be tested
-# with a compiler that it didn't build.
+# with a compiler that it didn't build. The file rattle/bootstrap/seed doesn't, as the compiler comes out the same from any
+# seed. So the commit that pins a seed needs no other compiler than the commit that the seed was made from.
 
 set -euo pipefail
 
 tools=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
-left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$'
+left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/bootstrap/seed$|rattle/(.*/)?tests/|.*\.md$'
 if [ "${1:-}" = image ]; then
   paths=(.cargo antt rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
   paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
