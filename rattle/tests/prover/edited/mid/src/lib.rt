@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It is never edited. Its `specs/` pass on what `low`'s say.
+
+pub fn three() -> u8 {
+    3
+}

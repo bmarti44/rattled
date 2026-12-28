@@ -1,0 +1,77 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What rests on `low`, by its contracts, constants, types and impls, and on what `mid` passes on of its `specs/`.
+
+ghost { from Rattle.mid.specs use code, ◌⊕◌ };
+
+use low::{Pair, Shape, Square};
+
+pub fn grown(x: u8) -> u8
+    requires { x < 100 }
+    ensures { result ≢ 0 }
+{
+    low::grow(x)
+}
+
+pub fn limit() -> u8
+    ensures { result ≡ 10 }
+{
+    low::LIMIT
+}
+
+pub fn first(pair: Pair) -> u8
+    ensures { result ≡ pair.first }
+{
+    pair.first
+}
+
+pub fn corners() -> u8
+    ensures { result ≤ 8 }
+{
+    let square = Square {};
+    square.sides()
+}
+
+pub fn coded() -> u8
+    ensures { result ≡ code 5 }
+{
+    low::coded(5)
+}
+
+pub fn larger(x: u8) -> u8
+    ensures { 7 ≤ result }
+{
+    low::larger(x, 7)
+}
+
+/// These need `low`'s set of lemmas, and how its operator binds, in a clause and in `specs/`.
+pub fn eight() -> u8
+    ensures { result ≡ code 5 }
+{
+    8
+}
+
+pub fn folded() -> u8
+    ensures { result ≡ 1 ⊕ 2 ⊕ 3 }
+{
+    11
+}
+
+pub fn folded_in_specs() -> u8
+    ensures { result ≡ specs.folded }
+{
+    11
+}
+
+pub fn six() -> u8
+    ensures { result ≡ specs.six }
+{
+    6
+}
+
+pub fn one() -> u8
+    ensures { result ≡ specs.one }
+{
+    1
+}

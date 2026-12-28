@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+
+-- `a ⊕ b ⊕ c` is another number if it binds to the other side.
+infixl 65 ◌⊕◌
+abbrev pub ◌⊕◌ : ℕ → ℕ → ℕ
+a ⊕ b = a + 2 * b
