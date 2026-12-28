@@ -1,7 +1,7 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- **A list of buffers at a call's `svc`:** the model of a process reads the same buffers in memory as MIR's reading of the
+-- **A list of buffers at a call:** the model of a process reads the same buffers in memory as MIR's reading of the
 -- program does. The model goes on from 0 after 2^64 and takes each byte modulo 256, which changes nothing in memory that the
 -- program may have.
 
@@ -13,8 +13,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌
 from Prim.Native.String use String
 from Rattle.arm64_operands.specs.Lemmas.Matching use bytes-seen, in_first, in_second
 from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
-from Rattle.linux_kernel.specs.Lemmas.Lists use only_a_list
-from RattleBufferLists.Listed use is_valid_list, listed, loaded_by, transfer_over, word_from
+from RattleBufferLists.Listed use Extras, is_valid_list, listed, loaded_by, transfer_over, word_from
 from RattleLanguage.Bytes use Range, in_range, range
 use RattleLanguage.Options as Options
 from RattleLemmas.Digits use of_digits
@@ -111,6 +110,11 @@ mod _ (bytes : Bytes) where
         (are-sent rest λ address inside. plain address (in_second [ part ] rest address inside))
 
 -- ## The call
+
+-- A call with nothing but its list and its options.
+abbrev pub only_a_list : (name : String) (options : List ℕ) → Extras
+only_a_list name options =
+    record { name = name; options = options; hidden = 0; header = []; sent = []; filled = [] }
 
 -- Its transfer.
 abbrev pub over_list : (fills : Bool) (name : String) (options : List ℕ) (word : ℕ → ℕ) → Bytes → Transfer
