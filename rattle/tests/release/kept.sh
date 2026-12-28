@@ -6,8 +6,11 @@
 # from nothing, and what isn't as it was left has to end in a proof from nothing.
 #
 # Each full run has the first part, with one case for each rule that keeps a stale proof out. With the last argument `all`
-# there is more: all edits of edits.sh, other kinds of damage and of rights, a copy of the script without a rule, to see that
-# a case finds it, runs that are killed or go on at once, small disks, other limits and folders, --only, and programs of one file.
+# there is more: all files that a step asks for, by strace, all edits of edits.sh, other kinds of damage and of rights, a copy
+# of the script without a rule, to see that a case finds it, texts and libraries that change while a step reads and are put
+# back, runs that are killed or go on at once, small disks, and programs of one file. Each entry of the key has a case there
+# that is red without it: the program's path (another folder), --only, the steps' options (another number of threads), the
+# limits of the shell, and the files of the compiler and of the release.
 set -euo pipefail
 
 top=$PWD
@@ -16,28 +19,39 @@ export RATTLE
 source "$top/tests/prover/edited/edits.sh"
 all=
 [ "${!#}" != all ] || all=1
-mkdir -p "$1/release/build/release/library" "$1/programs"
+mkdir -p "$1"/{release/build,compiler,libraries/own/library,programs}
 cd "$1"
 cp -L "$top/rattle-run" release
-# Links, so that a case can put another file in the place of one.
-ln -s "$top"/bazel/release/library/* release/build/release/library
-for it in "$top"/bazel/release/*; do [ "${it##*/}" = library ] || ln -s "$it" release/build/release; done
+# As in a checkout, these two are links. So are the library's files here, for a case to put another one in the place of each.
+ln -s "$PWD/compiler/rattle" release/build/rattle
+ln -s "$PWD/libraries/own" release/build/release
+ln -s "$top"/bazel/release/library/* libraries/own/library
+for it in "$top"/bazel/release/*; do [ "${it##*/}" = library ] || ln -s "$it" libraries/own; done
 export XDG_CACHE_HOME=$PWD/cache
 kept=$XDG_CACHE_HOME/rattled/kept
 
 # The compiler. After the step that proves the program's functions, it counts AnTT's files in $files that this step made
-# anew, and does what a case has happen then.
-cat > release/build/rattle << 'END'
+# anew, and does what a case has happen then. A case can also $PUT other files there before the step, and have them go $BACK
+# after $WAIT seconds, or when the step has ended. It lists its own path and the step's words in $WORDS, and what the step asks the system
+# about files in $CALLS.
+cat > compiler/rattle << 'END'
 #!/bin/bash
 [ "$1" = theorem ] || exec "$RATTLE" "$@"
 [[ " $* " =~ \ --output\ ([^ ]+)\  ]]
 files=${BASH_REMATCH[1]}.cache
 touch "${files%.cache}.began"
-"$RATTLE" "$@" || exit
+eval "${PUT:-}"
+[ -z "${WAIT:-}" ] || { sleep "$WAIT" && eval "$BACK"; } &
+status=0
+printf '%s\n' "$0" "$@" > "${WORDS:-/dev/null}"
+${CALLS:+strace -f -qq -y -e trace=%file -e signal=none -o "$CALLS"} "$RATTLE" "$@" || status=$?
+wait
+[ -n "${WAIT:-}" ] || eval "${BACK:-}"
+[ $status = 0 ] || exit $status
 find "$files" -name '*.oantt' -newer "${files%.cache}.began" | wc -l > "${MADE:-/dev/null}"
 eval "${AFTER:-}"
 END
-chmod +x release/build/rattle
+chmod +x compiler/rattle
 
 failed=0
 wrong() {
@@ -151,8 +165,91 @@ same no
 [ "$(< clean.status)" = 0 ] || { cat clean.said; exit 1; }
 state=$(echo "$kept"/*/state)
 [ -d "$state" ] || { wrong "not one folder: $state"; exit 1; }
-one 'nothing edited' yes
+
+# Whatever the step reads has to be in the key, or a text of the program, which the step and AnTT compare: the edits show that
+# for each kind. These stand before the system's own, and note which files and which whole folders rattle-run asks for.
+mkdir lists
+cat > lists/find << 'END'
+#!/bin/bash
+command=${0##*/} given=()
+for it in "$@"; do
+  [[ $command != find || $it != -[^L]* ]] || break
+  [ ! -e "$it" ] || given+=("$it")
+done
+if [ $command != find ]; then
+  [ ${#given[@]} = 0 ] || realpath -- "${given[@]}" >> "$LISTS/files"
+elif [ "$1" = -L ]; then
+  realpath -- "${given[@]}" >> "$LISTS/folders"
+fi
+exec "/usr/bin/$command" "$@"
+END
+chmod +x lists/find
+cp lists/find lists/stat
+cp lists/find lists/sha256sum
+# asked CALLS: the paths in strace's lines. One of a form that isn't known here stays whole, and so isn't covered. A question
+# about a file that is open names none.
+asked() {
+  sed -E -e '/"/!d' -e '/^[0-9]+ +(---|<\.\.\. .* resumed>)/d' -e '/AT_EMPTY_PATH/d' \
+    -e 's/^[0-9]+ +[a-z0-9_]+\([^"]*"(\/[^"]*)"(.*)/\1\t\2/' \
+    -e 's/^[0-9]+ +[a-z0-9_]+\((AT_FDCWD|[0-9]+)<([^>]*)>, "([^"]*)"(.*)/\2\/\3\t\4/' \
+    -e 's/^[0-9]+ +[a-z0-9_]+\([^"<]*"([^"]*)"(.*)/\1\t\2/' -e 's/\t.*O_DIRECTORY.*/\/*/' -e 's/\t.*//' "$1"
+}
+# covered TITLE TOOK: one more run, and leaves in `missing` what the step reads and rattle-run doesn't cover: the files that its
+# words name, all of the release, and with strace what it asks for. A file that isn't there and a list of a folder, as FOLDER/*,
+# are covered if the nearest folder is, since its time changes with what comes there. A folder around one that is covered may
+# be asked for itself, but not for a list. How much memory is left, and such things, only say whether a step gets to its end.
+covered() {
+  local it at folder folders own
+  own=$(realpath .)
+  rm -f lists/{files,folders} calls missing
+  touch missing
+  PATH=$PWD/lists:$PATH LISTS=$PWD/lists WORDS=$PWD/words CALLS=${all:+$PWD/calls} one "$1" "$2"
+  {
+    sed 's/^[^=]*=//' words | while IFS= read -r it; do [ ! -e "$it" ] || printf '%s\n' "$it"; done
+    find -L release/build/release -type f
+    [ -z "$all" ] || asked calls
+  } | xargs -d '\n' realpath -m -- | LC_ALL=C sort -u > paths
+  declare -A files=() around=([/]=1)
+  while IFS= read -r it; do
+    files[$it]=1
+    at=${it%/*}
+    while [[ -n $at && -z ${around[$at]:-} ]]; do around[$at]=1 at=${at%/*}; done
+  done < <(cat lists/files lists/folders)
+  files[$(realpath "$RATTLE")]=1 # compiler/rattle stands for it
+  mapfile -t folders < <(sort -u lists/folders)
+  while IFS= read -r it; do
+    [[ -z ${files[$it]:-} && $it != "$own"/.rattle-run.* && $it != /proc/* && $it != /sys/* ]] || continue
+    if [ ! -f "$it" ]; then
+      [[ ! -d $it || -z ${around[$it]:-} ]] || continue
+      at=$it
+      while [ ! -d "$at/" ]; do at=${at%/*}; done # at the top it is empty
+      [ -z "${files[${at:-/}]:-}" ] || continue
+      for folder in "${folders[@]}"; do [[ $at/ != "$folder"/* ]] || continue 2; done
+    fi
+    printf '%s\n' "$it"
+  done < paths > missing
+  echo "of $(wc -l < paths) paths, $(wc -l < missing) are not covered${all:+, from $(wc -l < calls) calls}"
+}
+covered 'nothing edited, and what the step reads' yes
 [ "$(< kept.made)" = 0 ] || wrong 'AnTT should have taken all of its files'
+[ ! -s missing ] || { wrong 'the step reads what the key lacks'; head -n 40 missing; }
+! grep -F release/build/ words || wrong 'the step goes by a link, which can point elsewhere before the next one reads it'
+if [ -n "$all" ]; then
+  rm -rf "${state:?}"
+  covered 'what the step reads from nothing' no
+  [ ! -s missing ] || { wrong 'the step reads what the key lacks'; head -n 40 missing; }
+  for it in library/core.contracts library/std.contracts.below logic.checked/libraries; do
+    grep -qF "\"$(realpath libraries/own)/$it\"" calls || wrong "strace should have seen the step read $it"
+  done
+  without '"$rattle" "$release")' '"$rattle" "$release/logic.hashes" "$of_library"/*.{rti,rtc,contracts})'
+  script=release/lax covered 'with a key that lacks some' no
+  for it in library/std.contracts.below logic.checked/libraries; do
+    grep -qxF "$(realpath "libraries/own/$it")" missing || wrong "it should have missed $it"
+  done
+  rm -rf "${kept:?}"
+  run kept
+  state=$(echo "$kept"/*/state)
+fi
 
 each_edit
 edited 'a false contract' '`unused` has goals' - $source 'pub fn unused() -> u8 {' 'pub fn unused() -> u8 ensures { result ≡ 4 } {'
@@ -216,22 +313,32 @@ all_there "$kept"
 [ -d "$state" ] || wrong 'it deleted the files that it had just taken'
 sum | cmp -s - before && wrong 'it kept nothing'
 
-echo '== with -O3'
+echo '== with -O3, which the step for the theorem never gets'
 [ "$(uname -m)" != x86_64 ] || {
-  run kept -O3
-  [ "$(< kept.took)" = no ] || wrong 'with -O3 it took files of a run without'
+  run clean3 --disk-cache=off -O3
+  WORDS=$PWD/words run kept -O3
+  cmp clean3 kept && cmp clean3.rest kept.rest || wrong 'with -O3 it makes another program than from nothing'
+  [ "$(< clean3.took) $(< kept.took) $(< kept.made)" = 'no yes 0' ] || wrong 'with -O3 it should take the files of a run without'
+  ! grep -qe '^-O' words || wrong 'the step for the theorem got an option for the optimizer'
 }
+AFTER='touch libraries/own/library/new' unchanged 'the release has another file meanwhile' yes
+rm libraries/own/library/new
 other_file() { cp -L --remove-destination "$(realpath "$1")" "$1"; }
-other_file release/build/release/library/core.contracts
+other_file libraries/own/library/core.contracts
 one "with another file of the library" no
-echo '# another one' >> release/build/rattle
+echo '# another one' >> compiler/rattle
 one 'with another compiler' no
 [ -n "$all" ] || finish
 
-for it in library/core.rti library/std.rtc logic.hashes; do
-  other_file "release/build/release/$it"
+for it in library/core.rti library/std.rtc library/alloc.contracts.below logic.hashes; do
+  other_file "libraries/own/$it"
   one "with another $it" no
 done
+cp -RL libraries/own/logic.checked other_logic
+chmod -R u+w other_logic
+rm libraries/own/logic.checked
+mv other_logic libraries/own/logic.checked
+one 'with another folder of the checked logic' no
 state=$(ls -td "$kept"/*/state | head -n 1)
 file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | head -n 1)
 unchanged 'it is told to take nothing' no --disk-cache=off
@@ -281,6 +388,119 @@ AFTER='sed -i "s/x + 3/3 + x/" programs/low/src/main.rt' script=release/lax run 
 sum | cmp -s - before && wrong 'without the comparison of the texts, it should have kept these files'
 again
 one 'the text is back' yes
+
+# passes TITLE: the program as it lies there is proved from nothing. Without that, the cases that follow would show nothing.
+passes() {
+  rm -f clean
+  run clean --disk-cache=off
+  [ "$(< clean.status)" = 0 ] || { cat clean.said; echo "error: $1 has to pass before its cases begin"; exit 1; }
+}
+# back_again TITLE WORDS PUT BACK: the program is refused with these words. While the step reads, other files are there, with
+# which it passes. They are gone before rattle-run compares its sums, so it keeps AnTT's files of the others. With those files
+# it has to refuse the program all the same.
+back_again() {
+  local kept_some
+  rm -f clean kept
+  run clean --disk-cache=off
+  [ "$(< clean.status)" != 0 ] && grep -qF -- "$2" clean.said || { wrong "not refused with $2"; head -c 3000 clean.said; }
+  for wait in '' 0.05 0.3 1; do
+    rm -rf "${state:?}"
+    PUT=$3 BACK=$4 WAIT=$wait run swapped
+    kept_some=no
+    [ ! -d "$state" ] || kept_some=yes
+    [ -n "$wait" ] || [ $kept_some = yes ] || { wrong 'with the other files it should have passed'; head -c 3000 swapped.said; }
+    echo "== $1 is another one ${wait:+for the first $wait s }while the step reads"
+    run kept
+    same $kept_some
+  done
+}
+again
+sed -i 's/^pub mod Extra$/&\npub mod Lemmas/' programs/low/specs/Lib.antt
+printf 'pub mod Own\n' > programs/low/specs/Lemmas.antt
+mkdir programs/low/lemmas
+printf 'from Prim.Native.Nat use ◌+◌\nfrom std.Path use refl, ◌≡◌\n\npub three : 1 + 2 ≡ 3\nthree = refl\n' > programs/low/lemmas/Own.antt
+cp -R programs/low right
+passes 'the example whose texts are swapped'
+swaps=('mv programs/low aside && mv right programs/low' 'mv programs/low right && mv aside programs/low')
+wrongly() {
+  edits=("${@:3}")
+  rm -rf programs/low
+  cp -R right programs/low
+  (cd programs && apply)
+  back_again "$1" "$2" "${swaps[@]}"
+}
+wrongly 'the source' '`one_more` has goals' $source 'x + 1' 'x + 2'
+wrongly 'a text of specs/' '`one_more` has goals' $specs 'grown n = n + 1' 'grown n = n + 2' $specs 'grown n ≡ n + 1' 'grown n ≡ n + 2'
+wrongly 'a text of proofs/' 'proofs/Lib.antt' $proofs 'weaker less = omega' 'weaker less = less'
+wrongly 'a text of lemmas/' 'lemmas/Own.antt' low/lemmas/Own.antt '1 + 2 ≡ 3' '1 + 2 ≡ 4'
+
+# Another library, with a contract that says something else. While the step reads, a link of the checkout points to it, as a
+# build can have it.
+own=libraries/own
+cp -RL "$top/library/std" edited_std
+chmod -R u+w edited_std
+# shellcheck disable=SC2034 # apply reads it
+edits=(edited_std/src/net/ipv4.rt $'to_bits(self) -> u32\n        ensures { result ≡ self }' $'to_bits(self) -> u32\n        ensures { result ≡ self + 1 }')
+apply
+read -ra crates < $own/crates
+words=() contracts=(--max-type-depth 9 --logic-hashes "$own/logic.hashes" --checked-logic "$own/logic.checked")
+for it in "${crates[@]}"; do
+  [ "$it" != std ] || continue
+  words+=(--interface "$own/library/$it.rti" --codegen-interface "$own/library/$it.rtc")
+  contracts+=(--contracts "$own/library/$it.contracts")
+done
+while read -r it _; do contracts+=(--logic "$it=$own/logic/$it"); done < $own/logic.hashes
+while read -r it; do contracts+=(--antt "$it=edited_std/specs/$it"); done < <(cd edited_std/specs && find ./* -name '*.antt' | sed 's,^\./,,' | LC_ALL=C sort)
+while read -r it; do contracts+=(--antt "../$it=edited_std/$it"); done < <(cd edited_std && find proofs/Impls* -name '*.antt' | LC_ALL=C sort)
+mkdir own_std other_std
+"$RATTLE" interface --crate-name std --library-crates std --threads 1 --proved "${words[@]}" --output other_std/std.rti \
+  --codegen-output other_std/std.rtc edited_std/src/lib.rt
+"$RATTLE" contracts --crate-name std --library-crates "$(IFS=,; echo "${crates[*]}")" --threads "$(nproc)" "${words[@]}" "${contracts[@]}" \
+  --output other_std/std.contracts edited_std/src/lib.rt
+mv $own/library/std.{rti,rtc,contracts,contracts.below} own_std
+ln -s "$PWD"/own_std/* $own/library
+cp -R $own libraries/other
+again
+passes 'the program with the library as links'
+to_other="ln -sfn '$PWD'/other_std/std.{rti,rtc,contracts,contracts.below}" to_own="ln -sfn '$PWD'/own_std/*"
+eval "$to_other libraries/other/library"
+again
+printf '\npub fn eight() -> u32 ensures { result ≡ 8 } {\n    std::net::Ipv4Addr::from_bits(7).to_bits()\n}\n' >> programs/$source
+rm -f clean kept
+run clean --disk-cache=off
+grep -qF '`eight` has goals' clean.said || { wrong 'not refused with the own library'; head -c 3000 clean.said; }
+to_other+=" $own/library" to_own+=" $own/library"
+move_there="ln -sfn '$PWD/libraries/other' release/build/release" move_back="ln -sfn '$PWD/$own' release/build/release"
+# during TITLE PUT BACK: the program is refused with its own library, and passes with the other one.
+during() {
+  echo "== $1"
+  rm -rf "${kept:?}" swapped
+  PUT=$2 BACK=$3 run swapped
+}
+keeps_nothing() { ! ls -d "$kept"/*/state 2> /dev/null || wrong 'it kept the files of the other library'; }
+for back in true "$move_back"; do
+  during "the link to the release moves meanwhile, then: $back" "$move_there" "$back"
+  cmp clean.status swapped.status && cmp clean.rest swapped.rest || wrong 'it went by the library to which the link moved'
+  keeps_nothing
+  eval "$move_back"
+done
+without 'release=$(realpath "$build/release")' 'release=$build/release'
+script=release/lax during 'the same without its real path, and the link stays' "$move_there" true
+cmp -s clean.rest swapped.rest && wrong 'it should have gone by the library to which the link moved'
+eval "$move_back"
+script=release/lax during 'the same without its real path, and the link comes back' "$move_there" "$move_back"
+ls -d "$kept"/*/state || wrong 'it should have kept the files of the other library'
+echo '== and AnTT tells these files from those of the own library'
+script=release/lax run kept
+same yes
+during 'links within the release move, and come back' "$to_other" "$to_own"
+cmp -s clean.rest swapped.rest && wrong 'it should have passed with the other library'
+keeps_nothing
+one 'and after it' no
+again
+run clean --disk-cache=off
+run kept
+state=$(ls -td "$kept"/*/state | head -n 1)
 
 echo '== what else can happen meanwhile'
 # shellcheck disable=SC2016 # the wrapper expands it
@@ -346,11 +566,6 @@ one 'after them' yes
 [ "$(ls "${state%/state}")" = $'made-by-rattle-run\nstate' ] || wrong "something else was left: $(ls "${state%/state}")"
 
 echo '== other runs of the same text'
-[ "$(uname -m)" != x86_64 ] || {
-  release/rattle-run --disk-cache=off -O3 --output clean3 programs/low
-  run kept -O3
-  cmp clean3 kept || wrong 'with -O3'
-}
 one 'with the cache asked for' yes --disk-cache=on
 one 'with the choice left to it' yes --disk-cache=auto
 for it in --disk-cache --disk-cache= --disk-cache=no; do
@@ -367,16 +582,22 @@ for program in ./programs/low "$PWD/programs/low" programs/low; do
   one "proved as $program" yes
 done
 unset program
-touch -r release/build/rattle as_it_was
-printf 2 | dd of=release/build/rattle bs=1 seek=$(($(stat -c %s release/build/rattle) - 2)) conv=notrunc status=none
-touch -r as_it_was release/build/rattle
+touch -r compiler/rattle as_it_was
+printf 2 | dd of=compiler/rattle bs=1 seek=$(($(stat -c %s compiler/rattle) - 2)) conv=notrunc status=none
+touch -r as_it_was compiler/rattle
 one 'with a compiler of the same size and date' no
-echo > release/build/rattle.dylib
+echo > compiler/rattle.dylib
 one 'with another second file of it, as on macOS' no
-rm release/build/rattle.dylib
+rm compiler/rattle.dylib
 (failed=0 && ulimit -S -n 1000 && one 'with another limit' no && [ $failed = 0 ]) || wrong 'with another limit'
+mkdir count
+printf '#!/bin/bash\necho "$COUNT"\n' > count/nproc
+chmod +x count/nproc
+rm -rf "${kept:?}"
+for it in '1 no' '2 no' '2 yes' '1 yes'; do COUNT=${it% *} PATH=$PWD/count:$PATH one "with a number of threads: ${it% *}" "${it#* }"; done
 mkdir other
 cp -R programs other
+run kept
 (failed=0 && cd other && ln -s ../release release && cp ../clean* . && one 'the same program in another folder' no && [ $failed = 0 ]) ||
   wrong 'in another folder'
 echo '== with --only'
