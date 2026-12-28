@@ -85,7 +85,7 @@ Random testing of the release candidate has finished as many comparisons as 30 n
 
 Public Rattle programs work as they do with upstream's compiler, except for breaking changes that we want. For those, the way to adapt is written down and tested.
 
-- **Evidence:** tests. [A list of public projects](../tools/ci/projects.json) is built with both compilers. It names what may differ, and why.
+- **Evidence:** tests. [A list of public projects](../tools/ci/projects.json) is built with ours and compared with upstream's compiler, of which [what passed](../tools/ci/projects-upstream.json) is kept from an earlier run. The list names what may differ, and why.
 - **It doesn't show** that a project is right, only that nothing is lost. The projects' own code runs there, so it could change its own results.
 - **Check it:** `gh workflow run projects.yml` in a fork
 

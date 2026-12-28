@@ -165,6 +165,62 @@ class Scripts(unittest.TestCase):
                 self.assertTrue(all(f"x/y: {side}: //a:b" in said.getvalue() for side in chances))
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
+    def test_what_is_kept_of_other_projects(self):
+        good, bad, flaky = ({"//a:b": {"status": status}} for status in ("PASSED", "FAILED", "FLAKY"))
+        ended, made = {"bazelisk test": {"status": "EXIT CODE 3"}}, {"upstream": "1", "script": "2"}
+        project = {"repository": "x/y", "commit": "c"}
+        for first, upstream, ours, why, expected in [
+            (good, None, good, "", True),
+            (good, None, bad, "", False),  # a target that ours loses
+            (good, None, flaky, "", False),  # it doesn't pass at once any more
+            (good, None, {}, "", False),
+            (good, None, {**good, "//a:c": {"status": "PASSED"}}, "", False),
+            ({**bad, **ended}, good, bad, projects.NOT_ALL, False),  # what was kept as a failure really passes
+            (flaky, good, flaky, projects.NOT_ALL, False),
+            ({**good, "//a:c": {"status": "NO RESULT"}}, {**bad, "//a:c": {"status": "BUILT"}}, bad, projects.NOT_ALL, False),
+            ({**good, **ended}, {**bad, **ended}, {**bad, **ended}, projects.NOT_ALL, False),
+        ]:
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "run").mkdir()
+                Path(folder, "run/made-from.json").write_text(json.dumps(made))
+                result = {**project, "upstream": first, "ours": good, "upstream seconds": 2, "ours seconds": 1}
+                Path(folder, "run/0.json").write_text(json.dumps(result))
+                projects.keep(Path(folder, "run"), "7")
+                kept = projects.kept_results()
+                self.assertEqual(projects.why_again(project, kept, made), why)
+                self.assertEqual(projects.why_again({**project, "commit": "d"}, kept, made), "another commit or folder")
+                self.assertEqual(projects.why_again({**project, "repository": "x/z"}, kept, made), "nothing is kept")
+                self.assertEqual(projects.why_again(project, kept, {**made, "script": "3"}), "another script")
+                self.assertEqual(projects.parts(2, kept), [[(0, project)], []])
+                # A later failure takes nothing away, but another commit's results replace these.
+                for commit, passed in ("c", {**first, **bad}), ("d", bad):
+                    Path(folder, "run/0.json").write_text(json.dumps({**result, "commit": commit, "upstream": passed}))
+                    projects.keep(Path(folder, "run"), "8")
+                    again = projects.kept_results()["projects"]["x/y"]
+                    old = kept["projects"]["x/y"]["PASSED"] if commit == "c" else []
+                    self.assertEqual((again["PASSED"], again["runs"]), (old, ["7", "8"] if commit == "c" else ["8"]))
+                Path(folder, "projects-upstream.json").write_text(json.dumps(kept))
+                Path(folder, "run/0.json").unlink()
+                built = {"x-upstream": upstream, "x-ours": ours, "library-upstream": good, "library-ours": good}
+                sides = []
+
+                def build(where, checkout, work, name, built=built, sides=sides):
+                    sides.append(name.replace("0-", "x-"))
+                    return built[sides[-1]]
+
+                Path(folder, "rattle/tests/outside").mkdir(parents=True)
+                work = Path(folder, "work")
+                work.mkdir()
+                with (
+                    mock.patch.multiple(projects, build=build, fetch=mock.Mock(), made_from=mock.Mock(return_value=made)),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    projects.build_group(0, 1, work, folder, folder)
+                    self.assertIs(projects.compare(work), expected, (first, upstream, ours))
+                self.assertEqual("x-upstream" in sides, bool(why))
+                self.assertEqual("library-upstream" in sides, bool(why))
+
     def test_what_was_killed_has_a_second_build(self):
         killed, left = "failed: (Killed)", "failed: (Exit 1)"
         for query, builds, status in [
