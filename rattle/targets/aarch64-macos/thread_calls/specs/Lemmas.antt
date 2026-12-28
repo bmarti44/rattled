@@ -27,4 +27,5 @@ pub mod Parting
 pub mod Exiting
 pub mod Requesting
 pub mod ByRow
+pub mod ByExit
 pub mod Reporting

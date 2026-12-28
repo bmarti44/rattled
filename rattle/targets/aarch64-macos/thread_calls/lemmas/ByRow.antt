@@ -5,14 +5,15 @@
 -- the world's reply to the row's end. `hosted` has the words, and what each does with one thread.
 
 from Arm64.Execute use Bytes, stored
-from Arm64.State use Registers, reg
+from Arm64.State use Registers
 from Arm64Threads.Order use is_full_barrier
 from Arm64Threads.Process use Mover
 from MacosProcess.Calls use Reading, answer_of as answer_of_result, in_frame
 use MacosProcess.Process as One
 from MacosProcess.Process use Callee, CanLend, Own, Writable, call_for, running_with
 from MacosThreads.Process use
-    AreApart, Asks, Doing, HasNext, Next, Process, Step, argument, asks_world, doing_of, frame_of, registers_of, view
+    AreApart, Asks, Doing, HasNext, Next, Process, Step, argument, asks_world, doing_of, frame_of, registers_of,
+    stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
@@ -20,10 +21,10 @@ from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
 from Rattle.macos_hosted.specs.Kernel use call_size
 from Rattle.macos_hosted.specs.Lemmas.Answer use Misses
-from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, return_size, split, wait-words, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, return_size, slot_words, split, wait-words, wait_words
 from Rattle.macos_hosted.specs.Lemmas.Found use call-same
 from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at
-from Rattle.macos_hosted.specs.Lemmas.Routine use row-sp, row_sp
+from Rattle.macos_hosted.specs.Lemmas.Routine use MayEnter, row-sp, row_sp
 from Rattle.macos_hosted.specs.Lemmas.Rows use
     Called, MayAsk, MayResume, Resumed, change_size, kind_of_form, lending, row-called, row-loads, row-resumes
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, agrees-anywhere, answered
@@ -110,6 +111,61 @@ by-form s called a false false = saved-fixes s called.sp a
 called-fixes : (form : ℕ) (s : Registers) (a : ℕ) → Fixes (row_sp s) a (called_bytes form s)
 called-fixes form s a = by-form s (called_registers s) a (eqb form 3) (eqb form 4)
 
+-- ## At a function that is called behind a save of 96 bytes
+
+-- Of the 96 bytes that the row takes from the stack, the thread may read each.
+abbrev pub Restores : (readable : ℕ → Bool) → (p : One.Process) → Type 0
+Restores readable p = (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → readable c ≡ true
+
+-- This is for the rows, and for the program's `exit`, which saves the same. `p` is the process at the first word, and the thread
+-- has SP where the save ends.
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId}
+    (enters : MayEnter writable p.registers) (restores : Restores readable p)
+    (same_sp : (registers_of q id).sp ≡ row_sp p.registers) (running : doing_of q id ≡ Doing.running)
+    (alone : IsLeftAlone image readable writable q id) where
+  low-is : row_sp p.registers ≡ p.registers.sp % 2 ^ 64 - 96
+  low-is = row-sp p.registers enters.deep
+
+  sp-is : (registers_of q id).sp % 2 ^ 64 ≡ row_sp p.registers
+  sp-is = ap (λ sp. sp % 2 ^ 64) same_sp ∙ omega (low-is, enters.deep)
+
+  -- What is below SP is the thread's own, and the function may have it.
+  pub saved-frame : Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
+  saved-frame =
+      let low : ℕ = row_sp p.registers in
+      (alone.in_words (lends-none q id IsBusy.runs running)).has_frame λ k early.
+        let may_write : writable (low + k) ≡ true =
+              enters.room (low + k) (omega low-is) (omega (early, low-is, enters.deep)) in
+        (ap (λ at. readable (at + k)) sp-is ∙ restores (low + k) omega (omega early),
+         ap (λ at. image.bytes (at + k)) sp-is ∙ (alone.agrees.writes (low + k) may_write).3)
+
+  -- `start` is where the call's words are.
+  pub saved-asks : (slot start : ℕ) {callee : Callee}
+      → ORDERS_LOADS ≡ true
+      → HasWords image start (slot_words slot)
+      → start % 4 ≡ 0
+      → start + return_size < 2 ^ 47
+      → (registers_of q id).x 30 ≡ start + return_size
+      → q.bound (registers_of q id).pc ≡ some callee
+      → stores_waiting q id ≡ []
+      → Asks q id callee
+  saved-asks slot start ordered calling is_aligned is_low returns is_there landed =
+      let back : ℕ = start + return_size in
+      let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+      let is_behind : HasWords image back [ after_all ] =
+            subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered)
+              (wait-words slot calling) in
+      let wrapped : back % 2 ^ 64 ≡ back = omega only is_low in
+      let to : argument q id 30 ≡ back = ap (λ n. n % 2 ^ 64) returns ∙ wrapped in
+      record {
+        is_there = is_there;
+        has_room = saved-frame.0;
+        is_aligned = omega (sp-is, low-is, enters.stack, enters.deep);
+        none_waits = landed;
+        is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
+            (has-next back alone (omega (is_aligned, size)) (split is_behind).0 is_full_barrier_word refl refl));
+      }
+
 -- ## Up to the function
 
 -- The thread is at the function's first instruction, or the world works for it there. `p` is the process that the row began with.
@@ -169,22 +225,12 @@ row-reaches {image} {readable} {writable} table slot form function symbol {p = p
 
 -- ## At the function
 
--- Of the 96 bytes that the row takes from the stack, the thread may read each.
-abbrev pub Restores : (readable : ℕ → Bool) → (p : One.Process) → Type 0
-Restores readable p = (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → readable c ≡ true
-
 mod _ {image : Image} {readable writable : ℕ → Bool} {table slot form function : ℕ} {symbol : String} {p : One.Process}
     {q : Process} {id : ThreadId} {doing : Doing} (may : MayAsk image readable writable table slot form function p)
     (restores : Restores readable p)
     (here : IsAtRow image readable writable form function symbol p id doing q) where
-  row-low : row_sp p.registers ≡ p.registers.sp % 2 ^ 64 - 96
-  row-low = row-sp p.registers may.enters.deep
-
   same-sp : (registers_of q id).sp ≡ row_sp p.registers
   same-sp = ap (λ (s : Registers). s.sp) here.follows.registers ∙ here.called.stack
-
-  stack-at : (registers_of q id).sp % 2 ^ 64 ≡ row_sp p.registers
-  stack-at = ap (λ sp. sp % 2 ^ 64) same-sp ∙ omega (row-low, may.enters.deep)
 
   -- What the row saved is still there, and what it passes on the stack.
   pub row-keeps : (a : ℕ) → row_sp p.registers ≤ a → a < row_sp p.registers + 96
@@ -218,39 +264,22 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {table slot form functi
           (λ n early. here.called.arguments n (omega early)) bytes symbol
 
   mod _ (alone : IsLeftAlone image readable writable q id) where
-    -- What is below SP is the thread's own, and the function may have it.
     pub row-frame : doing ≡ Doing.running
         → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
-    row-frame running =
-        let low : ℕ = row_sp p.registers in
-        (alone.in_words (lends-none q id IsBusy.runs (here.is_doing ∙ running))).has_frame λ k early.
-          let may_write : writable (low + k) ≡ true =
-                may.enters.room (low + k) (omega row-low) (omega (early, row-low, may.enters.deep)) in
-          (ap (λ at. readable (at + k)) stack-at ∙ restores (low + k) omega (omega early),
-           ap (λ at. image.bytes (at + k)) stack-at ∙ (alone.agrees.writes (low + k) may_write).3)
+    row-frame running = saved-frame {p = p} may.enters restores same-sp (here.is_doing ∙ running) alone
 
     pub row-asks-there : ORDERS_LOADS ≡ true → doing ≡ Doing.running → Asks q id (Callee.system symbol)
     row-asks-there ordered running =
-        let back : ℕ = p.registers.pc + 72 + change_size form + return_size in
-        let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
-        let is_behind : HasWords image back [ after_all ] =
-              subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered)
-                (wait-words slot may.words.calls) in
         let whole : call_size ≡ 16 = ap (λ orders. cond orders 16 8) ordered in
-        let wrapped : back % 2 ^ 64 ≡ back = omega (may.low, size, whole) in
-        let to : argument q id 30 ≡ back =
-              ap (λ (s : Registers). reg s 30) here.follows.registers ∙ ap (λ n. n % 2 ^ 64) here.called.returns
-              ∙ omega only wrapped in
-        record {
-          is_there = ap (λ (s : Registers). q.bound s.pc) here.follows.registers
-              ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
-              ∙ here.is_bound;
-          has_room = (row-frame running).0;
-          is_aligned = omega (stack-at, row-low, may.enters.stack, may.enters.deep);
-          none_waits = here.settled.landed;
-          is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
-              (has-next back alone (omega (may.enters.aligned, size)) (split is_behind).0 is_full_barrier_word refl refl));
-        }
+        let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+        saved-asks {p = p} may.enters restores same-sp (here.is_doing ∙ running) alone slot
+          (p.registers.pc + 72 + change_size form) ordered may.words.calls (omega may.enters.aligned)
+          (omega (may.low, size, whole))
+          (ap (λ (s : Registers). s.x 30) here.follows.registers ∙ here.called.returns ∙ omega only)
+          (ap (λ (s : Registers). q.bound s.pc) here.follows.registers
+            ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
+            ∙ here.is_bound)
+          here.settled.landed
 
 -- **The next step asks the world,** if the thread can lend what the call wants, and nobody else uses it.
 pub row-asks-world : {image : Image} {readable writable : ℕ → Bool} {table slot form function : ℕ} {symbol : String}
