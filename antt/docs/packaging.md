@@ -1,6 +1,6 @@
 # Libraries, imports and the build
 
-<!-- Changed by the Rattled project: macOS has a build id too, also for a dynamic library, and says how much memory there is, a check is refused if old parts can't be removed, an operator is not brought with two fixities, what a line gives a module isn't dropped, and a `use` line gives no name a second meaning. -->
+<!-- Changed by the Rattled project: macOS has a build id too, also for a dynamic library, and says how much memory there is, a check is refused if old parts can't be removed, an operator is not brought with two fixities, what a line gives a module isn't dropped, a `use` line gives no name a second meaning, and names are spelled as the folders list them. -->
 
 §1 (imports), §2.2 (libraries, the tree of modules, the project file) and §4.3a (the checked-module artifact and the cache) describe AnTT as built.
 The Bazel integration (§3) is not built.
@@ -366,6 +366,7 @@ A module comes from a file, from a folder's `Lib.antt`, from a mount or, under `
   (The two exceptions: a hole admitted by its signature under `antt check --allow-holes`, which in any module that the imports reach makes the dependent at best `accepted:with-holes`, `docs/elaborator/s5-metavariables.md` §5.7; and an axiom, which makes it at best `accepted:with-axioms` only if something that was checked rests on it.)
   No two libraries of one check may have the same or nested source roots, and a `"src"` over which another project file stands is refused (through a link it can pass: row E288).
   Nothing under a source root, file or folder, module or not, has a name that cannot be read by eye (a character no AnTT text may hold, a newline, a space at either end, bytes that are not UTF-8), and no component of `"src"` does: it is an error that names each such entry, and the library is not checked.
+  Names of files and folders, also those in a project file, are spelled as the folders list them, capitals too, on every system: a file system that finds `A.antt` by the name `a.antt` changes nothing.
   A module's file stands at its real place under its source root: a symbolic link that leads to anything but a regular file (a folder, nothing, itself), whatever its name, and anything named `X.antt` that is no file (a FIFO, a socket, a device, a folder), is likewise an error that names each, and the library is not checked; a `use` path that would go through a link, or end at such a thing, is refused in words. A link to a regular file is the module that its own place under the root names, wherever it leads, for the library's check, for a check by its path and for an import alike (`Project::module_of` resolves the folder a file stands in, not the file). If the listing passed such entries over without a word while an import followed a link to a folder, and named a link to a file by its target, a library could be reported accepted while a module that an import could name was rejected, and through a link that leads back up one file could be imported under any number of names.
   The project file is text too, and may hold only the characters that any AnTT text may.
   The trees' project files are written by hand.
