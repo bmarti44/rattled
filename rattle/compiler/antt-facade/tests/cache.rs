@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a cache can be emptied.
 
 //! What an edit leaves alone in antt's cache.
 
@@ -131,4 +132,39 @@ fn what_a_second_attempt_accepts_is_checked_in_a_new_folder() {
     let mut caches = (0..20).map(|it| cache(&format!("second-attempt-{it}")));
     let cache = caches.find(|it| check_while_mending(it)).expect("some first attempt fails");
     assert!(cache.join("run-0/Base.oantt").exists() && cache.join("run-0/Own.oantt").exists());
+}
+
+#[test]
+fn an_emptied_cache_has_nothing_of_the_attempt_before() {
+    let cache = cache("emptied");
+    let path = cache.to_str().unwrap();
+    assert!(antt_facade::empty_cache(path) && !cache.exists());
+    check(&[("wrong", "Type 0")], &cache);
+    std::fs::create_dir_all(cache.join("run-0/deeper")).unwrap();
+    std::fs::write(cache.join("run-0/deeper/left"), "left").unwrap();
+    assert!(pieces_in(&cache).len() > 1);
+
+    assert!(antt_facade::empty_cache(path));
+    assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
+}
+
+#[test]
+fn a_fault_outlasts_an_emptied_cache() {
+    let cache = cache("fault-outlasts");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("fault"), []).unwrap();
+    std::fs::write(cache.join("other"), []).unwrap();
+    assert!(antt_facade::empty_cache(cache.to_str().unwrap()));
+    assert!(cache.join("other").exists());
+    assert!(check(&[], &cache).error(0).message().contains("a fault of its own"));
+}
+
+#[test]
+fn a_link_is_not_emptied() {
+    let (folder, link) = (cache("behind-a-link"), cache("link"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("someone's"), []).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    assert!(!antt_facade::empty_cache(link.to_str().unwrap()));
+    assert!(folder.join("someone's").exists());
 }
