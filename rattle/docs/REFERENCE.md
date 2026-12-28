@@ -560,7 +560,7 @@ Then put a large or recursive type behind a `Box` or a `Vec`, or raise `max_type
 
 A macro, a constant or a search for an impl may never end, so the compiler stops at a limit and refuses the crate. The error names the option that raises the limit, such as `--max-macro-depth` (`--//bazel:max_macro_depth` in Bazel), and `rattle --help` lists them all. Crates may be built with different ones, and we know of only one that changes what a crate means: when `--max-implied-bounds` runs out, a `for<'a>` bound can silently be stated in another form. In the cases that we tried, AnTT refuses a call between two crates that disagree on it, as a "compiler bug".
 
-A step has no limit on its whole time, so run it under `timeout` where that matters. A check of proofs stops with an error once it holds nine tenths of the memory and swap that the machine or its container lets it have. With fewer `--threads` it holds less, and in Bazel `large = True` gives a theorem fewer.
+A step has no limit on its whole time, so run it under `timeout` where that matters. A check of proofs stops with an error once it holds nine tenths of the memory and swap that the machine or its container lets it have. A Mac makes swap when it needs it, so there up to 8 GiB of swap count, but never the last 4 GiB that are free on the disk, and a check may fill several GiB of the disk for a while (9 on a Mac with 7 GiB of memory). With fewer `--threads` it holds less, and in Bazel `large = True` gives a theorem fewer.
 
 ### Errors have one form
 
