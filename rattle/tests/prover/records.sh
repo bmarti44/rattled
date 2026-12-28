@@ -66,13 +66,53 @@ edited 'types with hidden fields' '// end' "$hidden"$'\n// end' "$all told half 
 edited 'a body beside them' 'x + 3 }' 'x + 2 }' 'low told'
 edited 'a body that reads a hidden field' 'it.n }' 'it.n + 0 }' 'told half'
 edited 'that body as it was' 'it.n + 0 }' 'it.n }' 'told half'
-# Any function's key has each static's value, also of one that nobody named, such as a string. So these cost all.
-edited 'a static without a name' '[5, 6, 7]' '[5, 6, 8]' "$all told half text size listed"
+# What a function has without a name, such as a string, is of no other function's concern.
+edited 'a static without a name' '[5, 6, 7]' '[5, 6, 8]' 'told listed'
 edited 'nothing after that static' '// top' '// top' 'told'
-edited 'a string' 'text(it: &str) -> bool { it.is_empty() }' 'text(it: &str) -> bool { it.is_empty() || "yes".is_empty() }' "$all told half text size listed"
-edited 'another string' '"yes"' '"no"' "$all told half text size listed"
-edited 'no string' ' || "no".is_empty()' '' "$all told half text size listed"
-edited 'the static as it was' '[5, 6, 8]' '[5, 6, 7]' "$all told half text size listed"
+edited 'a string' 'text(it: &str) -> bool { it.is_empty() }' 'text(it: &str) -> bool { it.is_empty() || "yes".is_empty() }' 'told text'
+edited 'another string' '"yes"' '"no"' 'told text'
+edited 'no string' ' || "no".is_empty()' '' 'told text'
+edited 'the static as it was' '[5, 6, 8]' '[5, 6, 7]' 'told listed'
+# A proof names a constant and doesn't have its value, so another value costs only the constant's own. But antt checks
+# the kept proofs of those that read it, or speak of it, against the new one: here `reads` and `stated` turn false. A
+# static without a name is its function's own, so that one is made again. If a kept proof is refused, the function is
+# made anew before anyone is told.
+constants='const TABLE: [u8; 3] = [1, 2, 3];
+pub fn reads() -> u8 ensures { result ≡ 2 } { TABLE[1] }
+pub fn stated() -> u8 ensures { types.TABLE ≡ [ 1, 2, 3 ] } { 0 }
+pub fn second() -> u8 ensures { result ≡ 6 } { let it: &[u8; 3] = &[5, 6, 7]; it[1] }'
+with="TABLE $all told half text size listed reads stated second"
+edited 'constants' '// end' "$constants"$'\n// end' "$with"
+again='reads stated'
+edited 'a value that a function reads' '= [1, 2, 3]' '= [1, 3, 3]' 'TABLE told reads stated' '' failed
+again=''
+edited 'that value as it was' '= [1, 3, 3]' '= [1, 2, 3]' 'told reads stated'
+again='stated'
+edited 'a value that a contract speaks of' '= [1, 2, 3]' '= [1, 2, 4]' 'TABLE told stated' '' failed
+again=''
+edited 'that one as it was' '= [1, 2, 4]' '= [1, 2, 3]' 'told stated'
+edited 'a value in a function' '&[5, 6, 7]; it' '&[5, 9, 7]; it' 'told second' '' failed
+edited 'that one too' '&[5, 9, 7]; it' '&[5, 6, 7]; it' 'told'
+edited 'a value that nothing says' '&[5, 6, 7]; it' '&[5, 6, 9]; it' 'told second'
+edited 'the constants gone' "${constants/7]; it/9]; it}"$'\n' '' "$all told half text size listed"
+# What another function borrows can be read through a static: here that of a constant and that of a `const fn`.
+borrows=$(cat <<'END'
+const NAME: &[u8; 3] = &[21, 22, 23];
+const fn word() -> &'static [u8; 3] { &[31, 32, 33] }
+fn count(it: &[&[u8; 3]]) -> usize { it.len() }
+pub fn named() -> usize { count(&[NAME, &[7, 8, 9]]) }
+pub fn given() -> usize { count(&[const { word() }]) }
+pub fn borrowed() -> u8 ensures { result ≡ 22 } { let it: &'static &'static [u8; 3] = &NAME; it[1] }
+END
+)
+edited 'statics that lead to others' '// end' "$borrows"$'\n// end' \
+  "NAME $all told half text size listed word count named given borrowed"
+edited 'what a constant borrows' '21, 22, 23' '21, 22, 24' 'NAME told named borrowed'
+edited 'what a `const fn` borrows' '31, 32, 33' '31, 32, 34' 'told word given'
+edited 'a value that the borrower says' '21, 22, 24' '21, 25, 24' 'NAME told named borrowed' '' failed
+edited 'that one as it was' '21, 25, 24' '21, 22, 24' 'told'
+borrows=${borrows/22, 23/22, 24}
+edited 'all of these gone' "${borrows/32, 33/32, 34}"$'\n' '' "$all told half text size listed"
 more=${hidden/n: u8/n: u8, m: u8}
 edited 'a hidden field more' "$hidden" "${more/λ n./λ n _.}" "$all told half text size listed"
 

@@ -40,6 +40,26 @@ edited 'that one too' '= [1, 3, 3]' '= [1, 2, 3]' 'reads stated'
 stops
 repeats=0
 
+# A function's key has what its own statics lead to. Here the key of `second` misses what `NAME` borrows, so its proof is
+# kept after an edit that it doesn't fit. A right program has to pass all the same, by a new proof.
+cat > "$app" <<'END'
+const NAME: &[u8; 3] = &[5, 6, 7];
+pub fn low(x: u8) -> u8 requires { x < 100 } ensures { x < result } { x + 1 }
+pub fn second() -> u8 ensures { result ≡ 6 } { let it: &'static &'static [u8; 3] = &NAME; it[1] }
+END
+misplaced=', and --misplace changed missed:second'
+begins 'NAME low second' --misplace missed:second
+edited 'nothing, with a key that misses something' '5, 6, 7' '5, 6, 7' ''
+again='second'
+edited 'a value that the key misses' '5, 6, 7' '5, 6, 9' 'NAME second'
+edited 'one that makes the function wrong' '5, 6, 9' '5, 7, 9' 'NAME second' '' failed
+refuses second
+again=''
+edited 'the value of before' '5, 7, 9' '5, 6, 9' 'second'
+misplaced=''
+stops
+repeats=0
+
 # In the dialect, a crate's panics say where they are. A new proof that says it wrongly is made again in the form that
 # holds for just one place, and a kept one is made anew. `--misplace` makes the places wrong that a new proof of `sure`
 # and a kept one of `low` say. The line of the result says what it has changed.
@@ -120,6 +140,7 @@ misses new:shure 'names `shure`, and no function of that name'
 misses new:sure 'names `sure`, and no function of that name has a proof that leaves the places of its panics open' ''
 misses new:alone 'names `alone`, and no function of that name has a proof that leaves the places of its panics open'
 misses kept:low 'needs `--incremental`'
-misses sure 'takes `new:NAME` or `kept:NAME`'
+misses missed:low 'needs `--incremental`'
+misses sure 'takes `new:NAME`, `kept:NAME` or `missed:NAME`'
 
 ends
