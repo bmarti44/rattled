@@ -150,6 +150,8 @@ static void most_at_once(int file) {
     check(write(nowhere, pages, most) == INT_MAX && write(nowhere, pages, most + 1) == -1 && errno == EINVAL, "the most of write");
     check(pwrite(file, pages, most + 1, 0) == -1 && errno == EINVAL, "the most of pwrite");
     check(readv(file, halves, 2) == -1 && errno == EINVAL, "the most of readv");
+    check(preadv(file, halves, 2, 0) == -1 && errno == EINVAL, "the most of preadv");
+    check(pwritev(file, halves, 2, 0) == -1 && errno == EINVAL, "the most of pwritev");
     check(writev(nowhere, halves, 2) == -1 && errno == EINVAL, "the most of writev");
     check(sendto(ends[0], pages, most, 0, 0, 0) == -1 && errno == EMSGSIZE, "a datagram of INT_MAX bytes is too long");
     check(sendto(ends[0], pages, most + 1, 0, 0, 0) == -1 && errno == EINVAL, "the most of sendto");

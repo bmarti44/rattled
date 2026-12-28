@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it also calls what protects a page, what waits, and what starts and ends a thread. Each
-// call has to succeed or to fail as it is meant to, and none can reach past the bound, not even to read.
+// Changed by the Rattled project: it also calls what protects a page, what waits, what starts and ends a thread, and what
+// takes a list of buffers. Each call has to succeed or to fail as it is meant to, and none can reach past the bound, not even
+// to read.
 //
 // How much stack each function of libSystem that a program may call uses below SP, and whether it keeps X19 to X29 and D8
 // to D15, and the floating-point mode, as `../src/Calls.antt` and `../src/Theorem.antt`'s `frame_room_bound` say. Each
@@ -26,6 +27,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/uio.h>
 #include <termios.h>
 #include <time.h>
 #include <netinet/in.h>
@@ -124,6 +126,12 @@ int main(void) {
     T("lseek", lseek, f, 0, SEEK_SET, 0, 0, 0, 0, 0);
     T("read", read, f, L(other), sizeof other, 0, 0, 0, 0, 0);
     T("pread", pread, f, L(other), 4096, 100, 0, 0, 0, 0);
+    struct iovec from[3] = {{buffer, 100}, {0, 0}, {buffer, 4096}}, into[3] = {{other, 100}, {0, 0}, {other + 100, 4096}};
+    T("pwritev", pwritev, f, L(from), 3, 100, 0, 0, 0, 0);
+    T("preadv", preadv, f, L(into), 3, 100, 0, 0, 0, 0);
+    lseek(f, 0, SEEK_SET);
+    T("writev", writev, f, L(from), 3, 0, 0, 0, 0, 0);
+    T("readv", readv, f, L(into), 3, 0, 0, 0, 0, 0);
     struct stat st;
     T("fstat", fstat, f, L(&st), 0, 0, 0, 0, 0, 0);
     T("fstatat", fstatat, AT_FDCWD, L("data"), L(&st), 0, 0, 0, 0, 0);

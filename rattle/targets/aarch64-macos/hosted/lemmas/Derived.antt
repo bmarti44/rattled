@@ -10,7 +10,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use
     HoldsOperands, all_fit, by_bool, by_kind, gives, no_footprint, ranges_of, shown_of, was_checked
 from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all, show_one, then_after
-from Rattle.macos_hosted.specs.Lemmas.Asked use AsksAsMir, rows_fit
+from Rattle.macos_hosted.specs.Lemmas.Asked use AsksAsMir, asks_by_rows, rows_alone, rows_fit
+from Rattle.runtime.specs.Calls use form_of
 from Rattle.macos_hosted.specs.Transfers use allows, asks_in, choose, has_its_numbers, shown_by, words
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleDenotation.Platform use Footprint
@@ -474,4 +475,6 @@ mod _ (r : Row) (s : Registers) (bytes : Bytes) (it : Footprint) (own : Shows r 
 pub asks-as-mir : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → AsksAsMir r
 asks-as-mir n r found memory operands s header list it holds asked =
     let (sent, filled, shows) = own_request r memory operands s header list it (rows_fit n r found) holds asked in
-    (sent, filled, λ bytes accepted. at_place r s bytes it (shows bytes accepted) rows n found rows-apart)
+    (sent, filled, λ bytes accepted.
+      asks_by_rows (rows_alone n r found) (form_of r) s bytes
+      ∙ at_place r s bytes it (shows bytes accepted) rows n found rows-apart)

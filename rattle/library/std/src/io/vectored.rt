@@ -106,7 +106,8 @@ unsafe impl<#[may_dangle] 'a, level l> Drop<l> for IoSliceMut<'a> logic l {
 }
 
 /// Fills the buffers in order, as `read` fills one, and returns how many bytes that was. It makes one call,
-/// which uses only the first 1024 buffers. So it also returns 0 if those are all empty.
+/// which uses only the first 1024 buffers. So it also returns 0 if those are all empty. On macOS it gives an error if
+/// there is no buffer at all.
 /// The rest of the buffers may change too, even on an error.
 #[partial]
 #[unconfined]

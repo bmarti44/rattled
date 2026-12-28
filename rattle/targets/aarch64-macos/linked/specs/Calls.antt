@@ -7,7 +7,7 @@
 from Prim.Native.String use String
 from RattleDenotation.Platform use SystemCall
 from RattleLanguage.Options use any
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use Row, described_rows
 from RattleMacos.SystemCalls use macos_calls, same_name
 from std.Bool use Bool, ◌||◌
 from std.Option use Option
@@ -18,4 +18,4 @@ the_calls = macos_calls
 -- Whether a program may name this call: a row of the table, a panic's message, or the exit.
 abbrev pub is_served : (name : String) → Bool
 is_served name =
-    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) rows
+    same_name name "report" || same_name name "exit" || any (λ (row : Row). same_name row.name name) described_rows

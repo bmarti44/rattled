@@ -24,7 +24,7 @@ from Rattle.macos_hosted.specs.Lemmas.Steps use answered, asked
 from Rattle.macos_hosted.specs.Lemmas.Telling use HasHeard, HasReported
 from Rattle.macos_hosted.specs.Services use Block, rdi, report_transfer, rsi, transfer_with
 from Rattle.macos_join.specs.Lemmas.Agree use or-right
-from Rattle.macos_join.specs.Lemmas.Asks use Sends, all-sends, asking_in, request-same, request-steps
+from Rattle.macos_join.specs.Lemmas.Asks use SendsAll, all-sends, asking_in, request-steps, sent-same, sent_bytes
 from Rattle.macos_join.specs.Lemmas.Beside use Beside, Goes, Stands, goes-inside
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, fits-both
 from Rattle.macos_join.specs.Lemmas.Killed use step-awake
@@ -323,14 +323,16 @@ mod _ {abi : Abi program_chip} {host : Host (processor_of program_chip abi)} {bo
     request-is : request_for (reported r) (sent_from (seen_by now.memory 0) (reported r)) ≡ request_of report_row r
     unfolding drop
     request-is =
-        let sends : Sends p.bytes [] r =
+        let sends : SendsAll p.bytes [] r =
               all-sends p.bytes [] 1 report_row.kinds (argument none called p.bytes) nothing_read r ([], refl, refl)
                 is_report.reading in
         let low : AreLow r.reads =
               subst (λ (parts : List Range). all_of (λ part. leb (part.start + part.size) (2 ^ 64)) parts ≡ true)
                 (sym message.0) ((and-eq-true_iff _ _).1 ((leb-eq-true_iff (address + size * 1) (2 ^ 64)).1 (omega is-low), refl)) in
-        request-same report_row called r (seen_by now.memory 0) p.bytes sends
-          (λ a inside. seen-same a (known-read a inside)) it.holds_bytes low
+        let same : sent_from (seen_by now.memory 0) (transfer_with report_row r) ≡ r.sent =
+              sent-same (seen_by now.memory 0) p.bytes r.reads (λ a inside. seen-same a (known-read a inside)) it.holds_bytes low
+              ∙ ap (sent_bytes p.bytes) sends.1 ∙ sym sends.2 in
+        λ i. record { name = report_row.name; arguments = r.arguments; sent = same i }
 
     -- Threads' machine has asked.
     abbrev pub asking : Middle (processor_of program_chip abi)
