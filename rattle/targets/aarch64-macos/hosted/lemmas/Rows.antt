@@ -6,8 +6,8 @@
 -- (`call_for`), and from any answer that the model allows, it gets to the piece's end as `Resumes` says. `Modelled` proves
 -- that this call is the one that the service asks for (`transfer_asked`).
 --
--- `recvmsg` and the five calls with lists of buffers (`listing` in `Calls`) have no row here. The model leaves them
--- undefined, so a program that can reach one of them gets no theorem.
+-- `sendmsg` and `recvmsg` (`messages` in `Calls`) have no row here. The model leaves them undefined, so a program that can
+-- reach one of them gets no theorem.
 
 from Arm64.Execute use Bytes, load, stored
 from Arm64.State use Registers

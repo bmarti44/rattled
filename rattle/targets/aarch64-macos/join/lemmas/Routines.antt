@@ -50,7 +50,7 @@ from RattleFunction.Processor use Image
 from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Range
 from RattleLemmas.Text use codes
-from RattleMacos.Calls use Row, rows
+from RattleMacos.Calls use Row, described_rows
 from std.Bool use Bool, false, false≢true, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, some
@@ -80,7 +80,7 @@ pub record HasRoutines (linked : Linked) (wanted : ℕ → Bool) (has_clock : Bo
   pub wake : HasFragment linked (linked.address (Symbols.Runtime Runtime.Wake)) WakeCode
   pub report : wants wanted "report" → HasFragment linked (call_address linked "report") ReportCode
   pub exit : wants wanted "exit" → HasFragment linked (call_address linked "exit") (CallCode 1 6)
-  pub calls : (row : Row) → IsIn row rows → wants wanted row.name
+  pub calls : (row : Row) → IsIn row described_rows → wants wanted row.name
       → HasFragment linked (call_address linked row.name) (CallCode (slot_for row) (form_of row))
 
 -- ## A call on the map
@@ -240,7 +240,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
     laid = IsAt.exits (exit-at {at = at_of (spot_of (routines.exit has))} has_code functions (routines.exit has).meets);
   }
 
-  abbrev row_entry : (row : Row) → IsIn row rows → wants wanted row.name → OnIt
+  abbrev row_entry : (row : Row) → IsIn row described_rows → wants wanted row.name → OnIt
   row_entry row is_in has = record {
     address = call_address linked row.name;
     piece = Piece.row row.symbol (form_of row);
@@ -249,10 +249,10 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
           (routines.calls row is_in has).meets);
   }
 
-  abbrev row_for : (row : Row) → IsIn row rows → wants wanted row.name → List OnIt
+  abbrev row_for : (row : Row) → IsIn row described_rows → wants wanted row.name → List OnIt
   row_for row is_in has = [ row_entry row is_in has ]
 
-  abbrev rows_in : (left : List Row) → ((row : Row) → IsIn row left → IsIn row rows) → List OnIt
+  abbrev rows_in : (left : List Row) → ((row : Row) → IsIn row left → IsIn row described_rows) → List OnIt
   rows_in [] _ = []
   rows_in (row ∷ rest) into =
       if_has (wanted (item_id [ codes row.name ])) (row_for row (into row IsIn.here))
@@ -265,7 +265,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
   exit_part = if_has (wanted (item_id [ codes "exit" ])) (λ has. [ exit_entry has ])
 
   abbrev row_part : List OnIt
-  row_part = rows_in rows (λ _ is_in. is_in)
+  row_part = rows_in described_rows (λ _ is_in. is_in)
 
   abbrev pub entries : List OnIt
   entries =
@@ -287,7 +287,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
   with-it true _ _ next = next refl (λ _ _ it. it)
   with-it false _ never _ = absurd (false≢true never)
 
-  has-row : (left : List Row) (into : (row : Row) → IsIn row left → IsIn row rows) (row : Row) → IsIn row left
+  has-row : (left : List Row) (into : (row : Row) → IsIn row left → IsIn row described_rows) (row : Row) → IsIn row left
       → wants wanted row.name
       → IsListed (rows_in left into) (call_address linked row.name) (Piece.row row.symbol (form_of row))
   has-row [] _ _ never _ = elim never [ ]
@@ -394,7 +394,7 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
     pub report : wants wanted "report"
         → HasFragment linked (call_address linked "report") (ReportCodeBy (Own program_pieces))
     pub exit : wants wanted "exit" → program_pieces (call_address linked "exit") ≡ some Piece.exits
-    pub calls : (row : Row) → IsIn row rows → wants wanted row.name
+    pub calls : (row : Row) → IsIn row described_rows → wants wanted row.name
         → program_pieces (call_address linked row.name) ≡ some (Piece.row row.symbol (form_of row))
     pub start : IsStartThere
 
@@ -456,6 +456,6 @@ mod _ {image : Image} {linked : Linked} {bound : (address : ℕ) → Option Call
           (block-there {spot = spot_of routines.wake}));
     report = report-there;
     exit = exit-there;
-    calls = λ row is_in has. finds-it (from-exit _ _ (in-front after_rows (has-row rows (λ _ inside. inside) row is_in has)));
+    calls = λ row is_in has. finds-it (from-exit _ _ (in-front after_rows (has-row described_rows (λ _ inside. inside) row is_in has)));
     start = start-there;
   }
