@@ -232,10 +232,18 @@ def generated(tree):
 
     A branch that changes the script is judged by it only once it is merged.
     """
-    script = "rattle/library/std/generate-allowances.py"
-    command = [sys.executable, "-B", pinned.ROOT / script, "macos", "--check", tree.root / "rattle"]
+    return own(tree, "rattle/library/std/generate-allowances.py", "macos", "--check")
+
+
+def copied(tree):
+    """The test that compares ARM64's rules for threads with Arm's has a copy of ours, and somebody has compared the two."""
+    return own(tree, "rattle/targets/cpu/arm64/threads/tests/order.py", "copied")
+
+
+def own(tree, script, *arguments):
+    """Runs a script of ours if the tree has the same one, so a stranger's doesn't run."""
     same = script in tree.files and tree.read(script) == (pinned.ROOT / script).read_text(encoding="utf-8")
-    return tree.run(command) if same else []
+    return tree.run([sys.executable, "-B", pinned.ROOT / script, *arguments, tree.root / "rattle"]) if same else []
 
 
 def calls(tree):
@@ -289,6 +297,7 @@ RULES = [
     private,
     quiet,
     generated,
+    copied,
     calls,
     boundary,
 ]
