@@ -5,7 +5,8 @@
 # recheck prove FILE: proves the smaller compiler, rattle/compiler/cli/verified, with the one in rattle/build/rattle, and
 #   packs the proofs into a new file.
 # recheck check FILE: shows with only AnTT and both of its kernels that those proofs hold, and that they are about the code
-#   that the commit's own front end makes. Then it makes the executable that they cover, rattle/build/verified.
+#   that the commit's own front end makes. Then it makes the executable that they cover, rattle/build/verified, and has it
+#   compile itself.
 #
 # Run the second on another machine, in a fresh checkout. Then the compiler that made the proofs can't have changed what
 # checks them. rattle/bootstrap/recheck/README.md says what all this shows, and what it trusts.
@@ -45,6 +46,15 @@ case $1 in
     MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER='' KERNEL=both JOBS=$(nproc) \
       bootstrap/recheck/recheck.sh verified build/verified "$work"/*
     sha256sum build/{listing,verified.mir,verified}
+    # A compiler that always overflows would meet its claim too. This one compiles its own source, and what it makes then
+    # writes the same bytes.
+    again=$work/again
+    bootstrap/recheck/mir.sh build/verified compiler/cli/verified | cmp - build/verified.mir
+    build/verified compile --unproved --baseline < build/verified.mir > "$again"
+    test -s "$again" # or Bash would run the empty file, as a script that does nothing
+    chmod +x "$again"
+    "$again" compile --unproved --baseline < build/verified.mir | cmp - "$again"
+    echo "build/verified compiles itself"
     ;;
   *)
     echo "error: $1 is neither prove nor check" >&2

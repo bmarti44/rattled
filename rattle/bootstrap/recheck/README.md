@@ -90,7 +90,7 @@ For [another target](#programs-for-macos-and-arm64-linux) also:
 
 ## What a compiler's claim leaves out
 
-- Correct translation from MIR to bytes is promised only on status 0. The [claim](claims/verified.antt) also restricts IO and rules out panic. A compiler that always reports failure or never ends can meet it.
+- Correct translation from MIR to bytes is promised only on status 0. The [claim](claims/verified.antt) also restricts IO and rules out panic. A compiler that always reports failure or never ends can meet it. So `tools/ci/recheck` ends by having `build/verified` compile its own source, and that result has to write the same bytes. This takes about 20 minutes.
 - An output that overflows at once counts as compiled.
 - The output is right only if the input's MIR has all that it names, gives each static a value of its type and never faults, at the limits in the file. Step 5 shows that of `cut.mir`.
 - `verified` gives no correctness guarantee for the source-to-MIR translation in its `mir` step.
