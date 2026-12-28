@@ -1,24 +1,22 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build refuses crates that lack the checks of the others, and
-// looks for what is below a crate only if it has code of its own.
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others, looks for what
+// is below a crate only if it has code of its own, and finds that as a fresh build does.
 
 //! Brings every crate of an incremental build up to date: interfaces in waves, and then all the objects at once.
 
-use super::crates::{Crate, Interfaces};
+use super::crates::{Crate, Interfaces, all_below};
 use super::fresh;
 use super::jobs::{self, Below};
 use super::kept::{Kept, Step, Turn};
 use super::sources::Finding;
 use super::specialized::{Export, Specialized};
-use base::ItemId;
 use cli::arguments::{Arguments, has_name};
 use cli::{disk, steps};
 use driver::Loaded;
 use limits::FILES_PER_LOOK;
 use object::Object;
 use pool::Pool;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 #[derive(Drop)]
@@ -334,29 +332,13 @@ fn exports_of(crates: &[Option<Kept>]) -> Vec<Export> {
     exports
 }
 
-/// A crate is listed after its dependencies, so one pass backward finds them all. A built crate may be
-/// listed without its own, so all of those count, as in a fresh build.
 #[never_panics]
 fn exports_below(position: usize, listed: &[Crate<'_>], exports: &[Export]) -> Option<Vec<Export>> {
-    let (mut wanted, mut below) = (HashSet::new(), Vec::new());
-    add_dependencies(listed.get(position)?, &mut wanted);
-
-    for it in listed.iter().rev() {
-        if it.built().is_some() || wanted.contains(&ItemId::root(it.name)) {
-            add_dependencies(it, &mut wanted);
-            below.push(Arc::clone(exports.get(it.position)?));
-        }
+    let mut below = Vec::new();
+    for at in all_below(position, listed) {
+        below.push(Arc::clone(exports.get(at)?));
     }
-
-    below.reverse();
     Some(below)
-}
-
-#[never_panics]
-fn add_dependencies(listed: &Crate<'_>, out: &mut HashSet<ItemId>) {
-    for name in &listed.dependencies {
-        out.insert(ItemId::root(name));
-    }
 }
 
 #[never_panics]
