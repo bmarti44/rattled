@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! Places in source text.
 
@@ -11,7 +12,7 @@ use std::marker::Model;
 ///
 /// It counts from an origin: the start of the header or body that it is in. So moving an item
 /// changes none of its spans, and none of the results that hold them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Span {
     start: u32,
     len: u32,

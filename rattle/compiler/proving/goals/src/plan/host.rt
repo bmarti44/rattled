@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is here can be hashed.
 
 //! What a function's MIR needs of the machine that it runs on.
 
@@ -7,7 +8,7 @@ use crate::{Declared, Group, Groups, Plan, Planned, linking, mentions, system_ca
 use base::ItemId;
 use mir::{IntTy, Intrinsic, PackedFunction, Ty};
 
-#[derive(Clone, Default, Drop)]
+#[derive(Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct OfTheHost {
     pub has_wide_word: bool,
     maps_pages: bool,

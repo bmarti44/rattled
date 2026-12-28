@@ -1,0 +1,195 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hashes what a plan says of one function, to tell whether an edit has changed what its proof rests on.
+
+use super::{Declared, Entry, Plan, Planned, ReadOnly};
+use crate::Use;
+use base::ItemId;
+use encoding::{Encode, to_payload};
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+fn add<T: Encode>(hasher: &mut DefaultHasher, value: &T) {
+    let bytes = to_payload(value);
+    hasher.write_usize(bytes.len());
+    hasher.write(&bytes);
+}
+
+fn add_each<T: Encode>(hasher: &mut DefaultHasher, all: &BTreeMap<ItemId, T>) {
+    hasher.write_usize(all.len());
+    for (id, value) in all {
+        id.hash(hasher);
+        add(hasher, value);
+    }
+}
+
+impl Planned {
+    /// It is taken apart whole, so a new field can't be left out unseen.
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Planned {
+            id,
+            krate,
+            name,
+            is_second,
+            reached,
+            asked,
+            idle_impls,
+            caller,
+            uses,
+            thread_locals,
+            rank,
+            of_the_host,
+        } = self;
+        id.hash(hasher);
+        krate.as_str().hash(hasher);
+        name.hash(hasher);
+        is_second.hash(hasher);
+        reached.hash(hasher);
+        asked.hash(hasher);
+        idle_impls.hash(hasher);
+        caller.hash(hasher);
+        uses.hash(hasher);
+        hasher.write_usize(thread_locals.len());
+        for it in thread_locals {
+            it.add_to(hasher);
+        }
+        rank.hash(hasher);
+        of_the_host.hash(hasher);
+    }
+}
+
+impl Declared {
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Declared {
+            id,
+            krate,
+            library,
+            name,
+        } = self;
+        id.hash(hasher);
+        krate.as_str().hash(hasher);
+        library.hash(hasher);
+        name.hash(hasher);
+    }
+}
+
+impl Entry {
+    fn add_to(&self, hasher: &mut DefaultHasher) {
+        let Entry {
+            declared,
+            kind,
+            mentions,
+            is_scalar,
+            field_counts,
+        } = self;
+        declared.add_to(hasher);
+        kind.hash(hasher);
+        mentions.hash(hasher);
+        is_scalar.hash(hasher);
+        field_counts.hash(hasher);
+    }
+}
+
+impl Plan<'_> {
+    /// Adds all that any function's proof may read of the plan, but for the functions' rows.
+    pub fn add_common_to(&self, hasher: &mut DefaultHasher) {
+        let Plan {
+            krate,
+            type_depth,
+            items,
+            summaries,
+            unstated,
+            declared,
+            read_only,
+            values,
+            with_negative_words,
+            with_cells,
+            lent,
+            layouts,
+            valued,
+            first_variants,
+            in_tables,
+            too_large,
+            private_constants,
+            has_access,
+            knows_word_size,
+            in_invariants,
+            in_specs,
+            default_items,
+            own_opaque,
+            held,
+            inherited,
+            // These follow from the items and the summaries.
+            closed: _,
+            summarized: _,
+            definitions: _,
+            markers: _,
+            fields_with_levels: _,
+            modeled: _,
+            with_facts: _,
+            pointer_methods: _,
+            recursive_types: _,
+            system_calls: _,
+            // Each function has a part of its own.
+            added: _,
+            functions: _,
+        } = self;
+        krate.hash(hasher);
+        type_depth.hash(hasher);
+        items.limits().hash(hasher);
+        for it in items.all() {
+            add(hasher, it);
+        }
+        summaries.add_to(hasher);
+        unstated.hash(hasher);
+        hasher.write_usize(declared.len());
+        for entry in declared.values() {
+            entry.add_to(hasher);
+        }
+        hasher.write_usize(read_only.len());
+        for ReadOnly { declared, mir } in read_only.values() {
+            declared.add_to(hasher);
+            add(hasher, mir);
+        }
+        add_each(hasher, values);
+        with_negative_words.hash(hasher);
+        add_each(hasher, with_cells);
+        lent.hash(hasher);
+        add_each(hasher, layouts);
+        valued.hash(hasher);
+        first_variants.hash(hasher);
+        in_tables.hash(hasher);
+        too_large.hash(hasher);
+        private_constants.hash(hasher);
+        has_access.hash(hasher);
+        knows_word_size.hash(hasher);
+        in_invariants.hash(hasher);
+        in_specs.hash(hasher);
+        default_items.hash(hasher);
+        hasher.write_usize(own_opaque.len());
+        for it in own_opaque.values() {
+            it.add_to(hasher);
+        }
+        hasher.write_usize(held.len());
+        for (id, ty) in held {
+            id.hash(hasher);
+            ty.id().hash(hasher);
+        }
+        inherited.hash(hasher);
+    }
+
+    /// Adds this function's row, and of each callee the rank and the cycle, which follow from other bodies.
+    pub fn add_row_to(&self, function: &Planned, hasher: &mut DefaultHasher) {
+        function.add_to(hasher);
+        for it in function.uses() {
+            if let Use::Calls(callee, ..) = it
+                && let Some(callee) = self.function(*callee)
+            {
+                callee.id.hash(hasher);
+                callee.rank.hash(hasher);
+                callee.caller.hash(hasher);
+            }
+        }
+    }
+}
