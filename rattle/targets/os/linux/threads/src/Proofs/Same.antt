@@ -1,0 +1,61 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A trial's check: `Runs` says what it said before. `Old` is the earlier file.
+
+from Arm64Threads.Process use Fate, Mover
+use LinuxThreads.Proofs.Old as Old
+from LinuxThreads.Process use Doing, Process, Step, doing_of, stores_waiting
+use LinuxThreads.Runs as New
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from RattleBehavior.Behavior use HangingCalls
+from RattleMemory.Memory use ThreadId
+from std.Bool use true
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+may-stay : (h : HangingCalls) (doing : Doing) → New.MayStay h doing ≡ Old.MayStay h doing
+may-stay _ _ = refl
+
+-- The types of the fields, written out over the system's own names.
+mod _ (start : Process) where
+  run-to : Old.Run start → New.Run start
+  run-to run = record { state = run.state; mover = run.mover; starts = run.starts; steps = run.steps }
+
+  run-from : New.Run start → Old.Run start
+  run-from run = record { state = run.state; mover = run.mover; starts = run.starts; steps = run.steps }
+
+  run-there : (run : Old.Run start) → run-from (run-to run) ≡ run
+  unfolding run-to, run-from
+  run-there _ = refl
+
+  run-back : (run : New.Run start) → run-to (run-from run) ≡ run
+  unfolding run-to, run-from
+  run-back _ = refl
+
+  fair-to : (h : HangingCalls) (run : Old.Run start) → Old.IsFair h run → New.IsFair h (run-to run)
+  unfolding run-to
+  fair-to _ _ fair = record { to_threads = fair.to_threads; to_stores = fair.to_stores }
+
+  fair-from : (h : HangingCalls) (run : New.Run start) → New.IsFair h run → Old.IsFair h (run-from run)
+  unfolding run-from
+  fair-from _ _ fair = record { to_threads = fair.to_threads; to_stores = fair.to_stores }
+
+  never-killed : (run : Old.Run start) → New.IsNeverKilled (run-to run) ≡ Old.IsNeverKilled run
+  unfolding run-to
+  never-killed _ = refl
+
+path-to : (n : ℕ) (p q : Process) → Old.Path n p q → New.Path n p q
+path-to _ _ _ Old.Path.here = New.Path.here
+path-to _ _ _ (Old.Path.further path step) = New.Path.further (path-to _ _ _ path) step
+
+path-from : (n : ℕ) (p q : Process) → New.Path n p q → Old.Path n p q
+path-from _ _ _ New.Path.here = Old.Path.here
+path-from _ _ _ (New.Path.further path step) = Old.Path.further (path-from _ _ _ path) step
+
+defined-to : (start : Process) → Old.Defined start → New.Defined start
+defined-to start defined now reached = defined now (reached.0, path-from _ _ _ reached.1)
+
+defined-from : (start : Process) → New.Defined start → Old.Defined start
+defined-from start defined now reached = defined now (reached.0, path-to _ _ _ reached.1)

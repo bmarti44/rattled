@@ -11,3 +11,5 @@ pub mod Fair
 pub mod Begins
 pub mod Ended
 pub mod Claim
+pub mod Old
+pub mod Same
