@@ -1,0 +1,73 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Tries to break a published release. It kills it, fills its disk and memory, and damages its files, as tools/ci/faults.sh
+# says. Beside that it runs two programs that this release proved for 5 hours, and checks their answers (tools/ci/load.py).
+# It is started by hand, before the next release.
+
+name: Faults
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A published version, such as 0.1.0
+        required: true
+      minutes:
+        description: How long the two programs run
+        default: "300"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern install.sh --pattern "rattled-$VERSION-x86_64-linux.tar.zst"
+
+      - name: Break it
+        run: tools/ci/faults.sh "$VERSION" release
+
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern install.sh
+          bash install.sh
+
+      - name: Prove the two programs
+        run: |
+          export PATH=$HOME/.local/bin:$PATH
+          rattle-run --output service rattle/tests/load/service
+          rattle-run --output words rattle/tests/load/words
+
+      - name: Run them
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: tools/ci/load.py "$MINUTES" ./service ./words

@@ -1,0 +1,97 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a text's words are, how often one occurs, and what a hash map of counts says.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+from Rattle.std.specs.Concurrency.Mutex use MayLock as MayTakeLock, MaybeLevel
+from RattleOwnership.References use RefValue
+from native.Bool use leb
+pub from native.List use get_elem?
+from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- ---- Words: the longest runs of ASCII letters
+
+abbrev pub is_letter : ℕ → Bool
+is_letter b = (leb 65 b && leb b 90) || (leb 97 b && leb b 122)
+
+abbrev pub ended : Bytes → List Bytes
+ended [] = []
+ended (b ∷ rest) = [ b ∷ rest ]
+
+-- The words of a text, if the letters `begun` stand right before it.
+abbrev pub words_after : (begun : Bytes) → Bytes → List Bytes
+words_after begun [] = ended begun
+words_after begun (b ∷ rest) =
+    cond (is_letter b) (words_after (begun ++ [ b ]) rest) (ended begun ++ words_after [] rest)
+
+abbrev pub words : Bytes → List Bytes
+words text = words_after [] text
+
+-- ---- How often a word occurs
+
+abbrev pub same : Bytes → Bytes → Bool
+same = list_eq λ x y. is_eq (nat_cmp x y)
+
+abbrev pub occurrences : (word : Bytes) → List Bytes → ℕ
+occurrences _ [] = 0
+occurrences word (w ∷ rest) = cond (same word w) 1 0 + occurrences word rest
+
+-- ---- Pieces of a text
+
+abbrev pub Pieces : Type 0
+Pieces = List (RefValue Bytes)
+
+abbrev pub joined : Pieces → Bytes
+joined [] = []
+joined (piece ∷ rest) = piece.now ++ joined rest
+
+-- No word goes on into this text from what stands before it.
+abbrev pub StartsNoLetter : Bytes → Type 0
+StartsNoLetter [] = Unit
+StartsNoLetter (b ∷ _) = is_letter b ≡ false
+
+-- Wherever a piece ends, the text ends too or goes on with a byte that is no letter.
+abbrev pub CutsNoWord : Pieces → Type 0
+CutsNoWord [] = Unit
+CutsNoWord (_ ∷ rest) = StartsNoLetter (joined rest) × CutsNoWord rest
+
+abbrev pub in_pieces : (word : Bytes) → Pieces → ℕ
+in_pieces _ [] = 0
+in_pieces word (piece ∷ rest) = occurrences word (words piece.now) + in_pieces word rest
+
+-- ---- Counts
+
+abbrev pub Counts : Type 0
+Counts = Map (RefValue Bytes) ℕ
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero none = 0
+or_zero (some n) = n
+
+-- What a look-up of the word gives, or 0.
+abbrev pub count_of : Counts → (word : Bytes) → ℕ
+count_of counts word = or_zero (lookup counts λ key. same word key.now)
+
+abbrev pub Counted : Bytes → Counts → Type 0
+Counted text counts = (word : Bytes) → count_of counts word ≡ occurrences word (words text)
+
+-- ---- What a thread brings back: numbers of pieces, each with that piece's counts
+
+abbrev pub IsPart : Pieces → ℕ × Counts → Type 0
+IsPart pieces part =
+    (piece : RefValue Bytes) × (get_elem? pieces part.0 ≡ some piece) × Counted piece.now part.1
+
+abbrev pub AreParts : Pieces → List (ℕ × Counts) → Type 0
+AreParts _ [] = Unit
+AreParts pieces (part ∷ rest) = IsPart pieces part × AreParts pieces rest
+
+abbrev pub MayLock : MaybeLevel → ℕ → Type 0
+MayLock = MayTakeLock

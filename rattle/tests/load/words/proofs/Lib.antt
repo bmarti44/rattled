@@ -1,0 +1,204 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Words
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.std.specs.Collections.Hashed use lookup
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+use Rattle.words.crate.needs as needs
+from Rattle.words.crate.proofs.Words use
+    CutsBefore, added, at_end, cut_step, cuts_end, ended_nothing, in_pieces-joined, in_pieces_at, occurrences_bound, other_step, part_here,
+    parts-append, put_word, room, same_itself, scan_letter, scan_other, scanned_to, starts_at, starts_end,
+    total_is, was_is
+from Rattle.words.specs use AreParts, StartsNoLetter, count_of, in_pieces, joined, occurrences, or_zero, same, words
+from native.List use drop, drop_of_length-le, length
+from std.Bool use cond
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_maps, append-nil, append_assoc)
+
+-- ---- count.rt
+
+pub count-add-returns {𝓁} : needs.count-add-returns-goal {𝓁}
+count-add-returns known w =
+    let word = known.args.word in
+    let entry = known.entry.ensures in
+    let kept = entry.same default_hasher in
+    let gives = known.or_insert.ensures.value default_hasher word entry.is_for in
+    let is = known.or_insert.result.new in
+    added known.args.counts.old known.args.counts.new word.now w known.or_insert.result.old is known.args.more
+      (ap or_zero (sym (kept.lookups word))
+        ∙ was_is (lookup known.entry.result.map.old λ key. same word.now key.now) known.or_insert.result.old
+            gives.if_present gives.if_absent)
+      (ap (λ map. lookup map λ key. same w key.now) entry.writes_back
+        ∙ gives.assigns.lookups (record { now = w })
+        ∙ ap (λ l. cond (same word.now w) (some is) l) (kept.lookups (record { now = w })))
+      known.end-value
+
+pub count-count-add-requires {𝓁} : needs.count-count-add-requires-goal {𝓁}
+count-count-add-requires known =
+    let p = known.args.piece.now in
+    let s = known.scan.start in
+    let i = known.scan.i in
+    let split = other_step p s i known.element-piece.value known.element-piece.is
+        (sym known.is_letter.ensures.value ∙ known.if-is_letter.is) in
+    let fits = room p known.scan.counts s i known.index.result.now _ known.scan.invariant known.if-start-i.is
+        known.index.ensures.value split in
+    omega only (fits, known.ranges.piece-length, known.wide_words.address_space)
+
+pub count-count-add-then-start-i-requires {𝓁} : needs.count-count-add-then-start-i-requires-goal {𝓁}
+count-count-add-then-start-i-requires known =
+    let p = known.args.piece.now in
+    let s = known.scan.start in
+    let i = known.scan.i in
+    let split = at_end p s i (omega only (known.scan-test.is, known.len.ensures.value)) in
+    let fits = room p known.scan.counts s i known.index-then-start-i.result.now [] known.scan.invariant
+        known.if-start-i-2.is known.index-then-start-i.ensures.value split in
+    omega only (fits, known.ranges.piece-length, known.wide_words.address_space)
+
+pub count-count-scan-preserved {𝓁} : needs.count-count-scan-preserved-goal {𝓁}
+count-count-scan-preserved known =
+    let p = known.args.piece.now in
+    let c = known.scan.counts in
+    let s = known.scan.start in
+    let i = known.scan.i in
+    let b = known.element-piece.value in
+    let found = known.element-piece.is in
+    let before = known.scan.invariant in
+    let inside : i < length p = omega only (known.scan-test.is, known.len.ensures.value) in
+    let says = sym known.is_letter.ensures.value in
+    elim known.if-is_letter.branch [
+      | inl way ↦
+          scanned_to p way.counts-is way.start-is (way.i-is ∙ way.i.is)
+            (scan_letter p c s i b before inside found (says ∙ way.if-is_letter.is))
+      | inr way ↦
+          scanned_to p way.counts-is (way.start-is ∙ way.i.is) (way.i-is ∙ way.i.is)
+            (scan_other p c way.if-start-i.counts s i b before inside found (says ∙ way.if-is_letter.is)
+              (elim way.if-start-i.branch [
+                | inl more ↦ λ w.
+                    ap (λ map. count_of map w) more.counts-is
+                    ∙ put_word p c more.borrow-add.new s i more.index.result.now more.if-start-i.is before.1
+                        more.index.ensures.value more.add.ensures.value w
+                | inr same ↦ λ w.
+                    omega only (ap (λ map. count_of map w) same.counts-is, ended_nothing w p s i same.if-start-i.is)
+              ]))
+    ]
+
+pub count-add_all-add-requires {𝓁} : needs.count-add_all-add-requires-goal {𝓁}
+count-add_all-add-requires known =
+    let word = known.in-Some.field-0.0.now.now in
+    let distinct = (known.len-_len.ensures.is_map default_hasher).distinct in
+    grind only (known.adding.invariant word, total_is word known.args.part.now distinct, same_itself word,
+      known.next.ensures.value, known.in-Some.is, known.requires word)
+
+pub count-add_all-returns {𝓁} : needs.count-add_all-returns-goal {𝓁}
+count-add_all-returns known w =
+    let distinct = (known.len-_len.ensures.is_map default_hasher).distinct in
+    grind only (known.adding.invariant w, total_is w known.args.part.now distinct, known.next.ensures.value,
+      known.in-None.is, known.end-total)
+
+-- ---- cut.rt
+
+pub cut-cut-cutting-preserved {𝓁} : needs.cut-cut-cutting-preserved-goal {𝓁}
+cut-cut-cutting-preserved known =
+    let text = known.args.text.now in
+    let start = known.cutting.start in
+    let end = known.moving.end in
+    let (_, whole, cuts) = known.cutting.invariant in
+    let (more, within) = known.moving.invariant in
+    let starts : StartsNoLetter (drop end text) = elim known.after-moving.branch [
+      | inl way ↦
+          starts_at text end way.element-text.value way.element-text.is
+            (sym way.is_letter.ensures.value ∙ way.if-not-is_letter.is)
+      | inr way ↦ starts_end text end (omega only (way.moving-test.is, known.len-3.ensures.value))
+    ] in
+    let next =
+        subst (λ ps. (joined ps ++ drop end text ≡ text) × CutsBefore (drop end text) ps) (sym known.push.ensures.value)
+          (cut_step text known.cutting.pieces known.index.result start end whole cuts (omega only more) within
+            known.index.ensures.value starts) in
+    (within, next.0, next.1)
+
+pub cut-cut-returns-clause-uncut {𝓁} : needs.cut-cut-returns-clause-uncut-goal {𝓁}
+cut-cut-returns-clause-uncut known =
+    let text = known.args.text.now in
+    let pieces = known.cutting.pieces in
+    cuts_end pieces
+      (subst (λ l. CutsBefore l pieces)
+        (drop_of_length-le text (omega only (known.cutting-test.is, known.len.ensures.value)))
+        known.cutting.invariant.2)
+
+-- ---- threads.rt
+
+pub threads-work-taking-preserved {𝓁} : needs.threads-work-taking-preserved-goal {𝓁}
+threads-work-taking-preserved known =
+    let pieces = known.args.pieces.now in
+    subst (AreParts pieces) (sym known.push.ensures.value)
+      (parts-append pieces known.taking.parts [ (known.in-Some.field-0, known.count.result) ] known.taking.invariant
+        ((known.element-pieces.value, known.element-pieces.is, known.count.ensures.value), tt))
+
+pub threads-run-returns {𝓁} : needs.threads-run-returns-goal {𝓁}
+threads-run-returns known =
+    let pieces = known.args.pieces.now in
+    let (one, others) = known.join-one.ensures.value in
+    subst (AreParts pieces) (sym known.append.ensures.elements)
+      (parts-append pieces known.join-one.result.1 known.join-one.result.0 others.lower one.lower)
+
+pub threads-add_piece-in_bounds-parts {𝓁} : needs.threads-add_piece-in_bounds-parts-goal {𝓁}
+threads-add_piece-in_bounds-parts known =
+    let (_, found, _) = known.find.ensures.value known.in-Some.field-0 known.in-Some.is in
+    at_bound known.args.parts.now known.in-Some.field-0 found
+
+pub threads-add_piece-add_all-requires {𝓁} : needs.threads-add_piece-add_all-requires-goal {𝓁}
+threads-add_piece-add_all-requires known w =
+    let k = known.in-Some.field-0 in
+    let part = known.element-parts.value in
+    let (_, found, is) = known.find.ensures.value k known.in-Some.is in
+    let same_i : part.0 ≡ known.args.i = grind only (found, known.element-parts.is, is) in
+    omega only (known.requires.fits w,
+      part_here known.args.pieces.now known.args.parts.now k known.args.i part known.requires.parts
+        known.element-parts.is same_i w)
+
+pub threads-add_piece-add_all-in-None-requires {𝓁} : needs.threads-add_piece-add_all-in-None-requires-goal {𝓁}
+threads-add_piece-add_all-in-None-requires known w =
+    omega only (known.requires.fits w, known.count-own.ensures.value w,
+      in_pieces_at w known.args.pieces.now known.args.i known.element-pieces.value known.element-pieces.is)
+
+pub threads-add_piece-returns {𝓁} : needs.threads-add_piece-returns-goal {𝓁}
+threads-add_piece-returns known w =
+    let pieces = known.args.pieces.now in
+    let i = known.args.i in
+    elim known.match-find.branch [
+      | inl way ↦
+          let k = way.in-Some.field-0 in
+          let part = way.element-parts.value in
+          let (_, found, is) = known.find.ensures.value k way.in-Some.is in
+          let same_i : part.0 ≡ i = grind only (found, way.element-parts.is, is) in
+          omega only (way.add_all.ensures.value w,
+            part_here pieces known.args.parts.now k i part known.requires.parts way.element-parts.is same_i w)
+      | inr way ↦
+          omega only (way.add_all-in-None.ensures.value w, way.count-own.ensures.value w,
+            in_pieces_at w pieces i way.element-pieces.value way.element-pieces.is)
+    ]
+
+pub threads-count_with-merge-requires-clause-fits {𝓁} : needs.threads-count_with-merge-requires-clause-fits-goal {𝓁}
+threads-count_with-merge-requires-clause-fits known w =
+    let text = known.args.text.now in
+    let pieces = known.cut-pieces.result in
+    omega only (ap (in_pieces w) known.deref-3.ensures.value,
+      in_pieces-joined w pieces known.cut-pieces.ensures.uncut,
+      ap (λ l. occurrences w (words l)) known.cut-pieces.ensures.whole,
+      occurrences_bound w [] text, known.ranges.text-length, known.wide_words.address_space)
+
+pub threads-count_with-returns {𝓁} : needs.threads-count_with-returns-goal {𝓁}
+threads-count_with-returns known w =
+    known.merge.ensures.value w
+    ∙ ap (in_pieces w) known.deref-3.ensures.value
+    ∙ in_pieces-joined w known.cut-pieces.result known.cut-pieces.ensures.uncut
+    ∙ ap (λ l. occurrences w (words l)) known.cut-pieces.ensures.whole

@@ -1,0 +1,151 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The threads, their queue, and the merge.
+
+use std::collections::HashMap;
+use std::sync::{Leveled, Mutex};
+use std::thread;
+use crate::count::{Counts, add_all, count};
+use crate::cut::cut;
+
+/// The queue holds the numbers of the pieces in order, so all that it stores is the next one.
+fn take_next(queue: &Mutex<usize, Leveled>, end: usize) -> Option<usize>
+    ensures { (i : ℕ) → result ≡ Some i → i < end }
+    total_if { specs.MayLock queue.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut next = queue.lock();
+    let i = *next;
+    if i < end {
+        *next = i + 1;
+    }
+    next.unlock();
+    if i < end { Some(i) } else { None }
+}
+
+/// What one thread does: it takes pieces until none is left.
+fn work<'t>(queue: &Mutex<usize, Leveled>, pieces: &[&'t [u8]]) -> Vec<(usize, Counts<'t>)>
+    ensures { specs.AreParts pieces.now result }
+    total_if { specs.MayLock queue.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut parts: Vec<(usize, Counts<'t>)> = Vec::new();
+    // Nobody can take more pieces than there are, so this ends.
+    'taking: for _turn in 0..pieces.len() {
+        match take_next(queue, pieces.len()) {
+            Some(i) => parts.push((i, count(pieces[i]))),
+            None => break,
+        }
+    }
+    parts
+}
+
+/// Starts `threads - 1` threads, and works beside them.
+fn run<'t>(
+    threads: usize,
+    queue: &Mutex<usize, Leveled>,
+    pieces: &[&'t [u8]],
+) -> Vec<(usize, Counts<'t>)>
+    ensures { specs.AreParts pieces.now result }
+    total_if { (queue.now ≡ Some 0) × 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    if threads <= 1 {
+        return work(queue, pieces);
+    }
+    let (mut one, mut others) = thread::join(
+        move ||
+            ensures { specs.AreParts pieces.now result }
+            total_if { specs.MayLock queue.now this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { work(queue, pieces) },
+        move ||
+            requires { 1 < threads }
+            ensures { specs.AreParts pieces.now result }
+            total_if { (queue.now ≡ Some 0) × 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { run(threads - 1, queue, pieces) },
+    );
+    others.append(&mut one);
+    others
+}
+
+/// Where the counts of piece `i` are.
+fn find<'t>(parts: &[(usize, Counts<'t>)], i: usize) -> Option<usize>
+    ensures {
+        (k : ℕ) → result ≡ Some k
+        → (part : ℕ × specs.Counts) × (specs.get_elem? parts.now k ≡ Some part) × (part.0 ≡ i)
+    }
+{
+    'finding: for k in 0..parts.len() {
+        if parts[k].0 == i {
+            return Some(k);
+        }
+    }
+    None
+}
+
+/// Adds the counts of piece `i`. The queue gives each piece to one thread, but its contract can't say so.
+/// So a piece that no thread counted would be counted here, and the result is `false`.
+fn add_piece<'t>(
+    total: &mut Counts<'t>,
+    parts: &[(usize, Counts<'t>)],
+    pieces: &[&'t [u8]],
+    i: usize,
+) -> bool
+    requires parts { specs.AreParts pieces.now parts.now }
+    requires within { i < length pieces.now }
+    requires fits {
+        (w : specs.Bytes) → specs.count_of total.old w + specs.in_pieces w (drop i pieces.now) < 2 ^ 64
+    }
+    ensures {
+        (w : specs.Bytes)
+        → specs.count_of total.new w + specs.in_pieces w (drop (i + 1) pieces.now)
+          ≡ specs.count_of total.old w + specs.in_pieces w (drop i pieces.now)
+    }
+{
+    match find(parts, i) {
+        Some(k) => {
+            add_all(total, &parts[k].1);
+            true
+        }
+        None => {
+            let own = count(pieces[i]);
+            add_all(total, &own);
+            false
+        }
+    }
+}
+
+/// The sum of the pieces' counts, and how many pieces no thread had counted.
+fn merge<'t>(parts: &[(usize, Counts<'t>)], pieces: &[&'t [u8]]) -> (Counts<'t>, usize)
+    requires parts { specs.AreParts pieces.now parts.now }
+    requires fits { (w : specs.Bytes) → specs.in_pieces w pieces.now < 2 ^ 64 }
+    ensures { (w : specs.Bytes) → specs.count_of result.0 w ≡ specs.in_pieces w pieces.now }
+{
+    let mut total: Counts<'t> = HashMap::new();
+    let mut missed = 0;
+    let mut i = 0;
+    'merging: while i < pieces.len() {
+        if !add_piece(&mut total, parts, pieces, i) {
+            missed += 1;
+        }
+        i += 1;
+    }
+    (total, missed)
+}
+
+/// Counts the words of `text` with this many threads. For any number of threads, any size and any order in
+/// which they run, a look-up gives how often the word occurs. Also how many pieces the merge had to count.
+pub fn count_with<'t>(text: &'t [u8], threads: usize, size: usize) -> (Counts<'t>, usize)
+    requires { 0 < size }
+    ensures { specs.Counted text.now result.0 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let pieces = cut(text, size);
+    let queue = Mutex::with_level(0usize);
+    let parts = run(threads, &queue, &pieces);
+    merge(&parts, &pieces)
+}

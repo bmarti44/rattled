@@ -1,0 +1,36 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌>◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.service.specs.Store use Changes, Entries, find, same_byte, size
+from Rattle.std.specs.Collections.Hashed use Assigns, is_some, value_of
+from std.Path use ap, sym, ◌∙◌
+
+itself : (x : ℕ) → same_byte x x ≡ true
+itself x = grind_qf
+
+same : (x y : ℕ) → same_byte x y ≡ true → x ≡ y
+same x y e = grind_qf
+
+pub found : (store : Entries) (key : List ℕ) → value_of (list_eq same_byte key) store ≡ find store key
+found [] _ = refl
+found (entry ∷ rest) key = grind (found rest key)
+
+pub changed : {B : Type 0} (hash : B → List ℕ → ℕ → Type 0) (key : List ℕ) (value : Option (List ℕ))
+    (old new : Entries)
+    → Assigns (list_eq same_byte) hash (list_eq same_byte key) value old new
+    → Changes key value old new
+changed _ key value old new it =
+    (sym (found new key) ∙ it.lookups key ∙ ap (λ is. cond is value (value_of (list_eq same_byte key) old)) (list_eq_itself same_byte key itself),
+      (λ other differs.
+        by_bool (list_eq same_byte key other)
+          (λ e. absurd (differs (sym (same_if_list_eq same_byte key other e same))))
+          λ e. grind only (e, it.lookups other, found new other, found old other)),
+      grind only (it.count, found old key))

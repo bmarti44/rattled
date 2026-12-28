@@ -1,0 +1,63 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.words.crate.given as given
+from Rattle.words.crate.proofs.Words use CutsBefore, total_in
+from Rattle.words.specs use AreParts, Bytes, count_of, in_pieces, joined, occurrences, words, words_after
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub cut-cut {𝓁} : given.cut-cut-given {𝓁, _}
+cut-cut = record {
+  cutting = λ now.
+      now.start ≤ length now.text.now
+      × (joined now.pieces ++ drop now.start now.text.now ≡ now.text.now)
+      × CutsBefore (drop now.start now.text.now) now.pieces;
+  cutting-measure = λ now. length now.text - now.start;
+  moving = λ now. now.start < now.end × now.end ≤ length now.text.now;
+  moving-measure = λ now. length now.text - now.end;
+}
+
+abbrev pub count-count {𝓁} : given.count-count-given {𝓁, _}
+count-count = record {
+  scan = λ now.
+      now.start ≤ now.i × now.i ≤ length now.piece.now
+      × ((w : Bytes)
+          → count_of now.counts w
+              + occurrences w (words_after (drop now.start (take now.i now.piece.now)) (drop now.i now.piece.now))
+            ≡ occurrences w (words now.piece.now));
+  scan-measure = λ now. length now.piece - now.i;
+}
+
+abbrev pub count-add_all {𝓁} : given.count-add_all-given {𝓁, _}
+count-add_all = record {
+  adding = λ now. (w : Bytes)
+      → count_of now.total.old w + total_in w now.adding-iterator
+        ≡ count_of now.args.total.old w + total_in w now.part.now;
+}
+
+abbrev pub threads-work {𝓁} : given.threads-work-given {𝓁, _}
+threads-work = record { taking = λ now. AreParts now.pieces.now now.parts }
+
+abbrev pub threads-run-size {𝓁} : given.threads-run-size-type {𝓁}
+threads-run-size threads _ _ = 2 * threads + 1
+
+abbrev pub threads-run-closure-2-FnOnce-call_once-size {𝓁} : given.threads-run-closure-2-FnOnce-call_once-size-type {𝓁}
+threads-run-closure-2-FnOnce-call_once-size _ it _ = 2 * it.threads
+
+abbrev pub threads-merge {𝓁} : given.threads-merge-given {𝓁, _}
+threads-merge = record {
+  merging = λ now.
+      now.missed ≤ now.i × now.i ≤ length now.pieces.now
+      × ((w : Bytes)
+          → count_of now.total w + in_pieces w (drop now.i now.pieces.now) ≡ in_pieces w now.pieces.now);
+  merging-measure = λ now. length now.pieces - now.i;
+}
+
+abbrev pub threads-count_with {𝓁} : given.threads-count_with-given {𝓁}
+threads-count_with = record { with_level-queue-ghosts = λ _. record { level = some 0 } }

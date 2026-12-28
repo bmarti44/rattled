@@ -1,0 +1,70 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Lines from pieces of any size.
+
+
+
+/// No command is longer: "SET ", a key, a space and a value.
+pub const LONGEST: usize = 2005;
+
+#[derive(Drop)]
+pub enum Line {
+    Whole(Vec<u8>),
+    TooLong,
+}
+
+/// What has come of a line that has no end yet.
+#[derive(Drop)]
+pub struct Partial {
+    text: Vec<u8>,
+    is_long: bool,
+    ghost small: { length text ≤ 2005 },
+}
+
+impl Partial {
+    #[total]
+    pub fn new() -> Partial
+        ensures { result ≡ specs.start }
+    {
+        Partial { text: Vec::new(), is_long: false }
+    }
+
+    #[total]
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Line>
+        ensures left { self.new ≡ specs.left self.old bytes.now }
+        ensures lines { result ≡ specs.lines self.old bytes.now }
+    {
+        let mut lines = Vec::new();
+        for &byte in bytes {
+            if byte == b'\n' {
+                lines.push(self.finish());
+            } else {
+                self.add(byte);
+            }
+        }
+        lines
+    }
+
+    #[total]
+    fn add(&mut self, byte: u8)
+        ensures { self.new ≡ specs.add self.old byte }
+    {
+        if self.is_long || self.text.len() >= LONGEST {
+            self.text.clear();
+            self.is_long = true;
+        } else {
+            self.text.push(byte);
+        }
+    }
+
+    #[total]
+    fn finish(&mut self) -> Line
+        ensures starts { self.new ≡ specs.start }
+        ensures line { result ≡ specs.finished self.old }
+    {
+        let done = std::mem::replace(self, Partial::new());
+        if done.is_long { Line::TooLong } else { Line::Whole(done.text) }
+    }
+}
+

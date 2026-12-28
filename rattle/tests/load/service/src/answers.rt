@@ -1,0 +1,126 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a command does to the store, and what the client hears of it.
+
+use crate::lines::Line;
+use crate::protocol::{copy, parse, Command, Fault};
+use crate::store::Store;
+use std::digits::push_decimal;
+
+#[derive(Drop)]
+pub enum Reply {
+    Done,
+    Value(Vec<u8>),
+    Missing,
+    Counted(usize),
+    Bye,
+    Wrong(Fault),
+}
+
+#[total]
+fn execute(command: Command, store: &mut Store) -> Reply
+    ensures { specs.Does command store.old store.new result }
+{
+    match command {
+        Command::Get(key) => match store.get(&key) {
+            Some(value) => Reply::Value(copy(value)),
+            None => Reply::Missing,
+        },
+        Command::Set(key, value) => {
+            store.set(key, value);
+            Reply::Done
+        }
+        Command::Del(key) => {
+            if store.delete(&key) { Reply::Done } else { Reply::Missing }
+        }
+        Command::Count => Reply::Counted(store.count()),
+        Command::Quit => Reply::Bye,
+    }
+}
+
+#[total]
+fn push_fault(fault: Fault, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.fault_text fault }
+{
+    match fault {
+        Fault::Unknown => out.extend_from_bytes(b"unknown command"),
+        Fault::NoKey => out.extend_from_bytes(b"no key"),
+        Fault::LongKey => out.extend_from_bytes(b"key too long"),
+        Fault::SpaceInKey => out.extend_from_bytes(b"space in key"),
+        Fault::NoValue => out.extend_from_bytes(b"no value"),
+        Fault::LongValue => out.extend_from_bytes(b"value too long"),
+        Fault::NotText => out.extend_from_bytes(b"not text"),
+        Fault::LongLine => out.extend_from_bytes(b"line too long"),
+    }
+}
+
+/// The reply as a line, with its end.
+#[total]
+fn push_reply(reply: &Reply, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.reply_line reply.now }
+{
+    match reply {
+        Reply::Done => out.extend_from_bytes(b"OK"),
+        Reply::Value(value) => {
+            out.extend_from_bytes(b"VALUE ");
+            out.extend_from_bytes(value);
+        }
+        Reply::Missing => out.extend_from_bytes(b"NONE"),
+        Reply::Counted(count) => {
+            out.extend_from_bytes(b"COUNT ");
+            push_decimal(out, *count as u64);
+        }
+        Reply::Bye => out.extend_from_bytes(b"BYE"),
+        Reply::Wrong(fault) => {
+            out.extend_from_bytes(b"ERR ");
+            push_fault(*fault, out);
+        }
+    }
+    out.push(b'\n');
+}
+
+#[total]
+fn answer(line: &Line, store: &mut Store) -> Reply
+    ensures { specs.AnswersLine line.now store.old store.new result }
+{
+    match line {
+        Line::TooLong => Reply::Wrong(Fault::LongLine),
+        Line::Whole(text) => match parse(text) {
+            Ok(command) => execute(command, store),
+            Err(fault) => Reply::Wrong(fault),
+        },
+    }
+}
+
+/// Answers the line at the end of `out`, and says whether the client wants to go on.
+#[total]
+fn answer_line(line: &Line, store: &mut Store, out: &mut Vec<u8>) -> bool
+    ensures {
+        (reply : types.answers-Reply)
+        × specs.AnswersLine line.now store.old store.new reply
+        × (out.new ≡ out.old ++ specs.reply_line reply)
+        × (result ≡ specs.goes_on reply)
+    }
+{
+    let reply = answer(line, store);
+    push_reply(&reply, out);
+    !matches!(reply, Reply::Bye)
+}
+
+/// Answers these lines in turn, up to one that ends the conversation, and says whether none did.
+#[total]
+pub fn answer_all(lines: &[Line], store: &mut Store, out: &mut Vec<u8>) -> bool
+    ensures {
+        (text : List ℕ)
+        × (out.new ≡ out.old ++ text)
+        × specs.AnswersAll lines.now store.old store.new text result
+    }
+{
+    for line in lines {
+        if !answer_line(line, store, out) {
+            return false;
+        }
+    }
+    true
+}
