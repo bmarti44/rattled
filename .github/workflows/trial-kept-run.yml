@@ -1,0 +1,68 @@
+# TRIAL. rattle-run with the files that it keeps, over the packed release 0.2.0. It builds nothing.
+name: Trial of kept proofs in rattle-run
+on:
+  push:
+    branches: [trial/kept-run]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, numbers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the packed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo install -d -o "$USER" /mnt/r
+          cd /mnt/r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18047079244/zip" > packed.zip
+          unzip -q packed.zip rattled-0.2.0-x86_64-linux.tar.zst
+          rm packed.zip
+          echo "504733315ea7999ec4366656d3dfe56b14916fb565373e19c604303405e0390a  rattled-0.2.0-x86_64-linux.tar.zst" | sha256sum --check
+          zstd -dc --long=27 rattled-0.2.0-x86_64-linux.tar.zst | tar -x --strip-components=1
+          rm rattled-0.2.0-x86_64-linux.tar.zst
+          lscpu | grep 'Model name'
+          nproc
+      - name: Test
+        if: matrix.part == 'test'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          cd rattle
+          ln -s /mnt/r/rattle/build/release bazel/release
+          RATTLE=/mnt/r/rattle/build/rattle bash tests/release/kept.sh "$RUNNER_TEMP/kept"
+      - name: Numbers
+        if: matrix.part == 'numbers'
+        run: |
+          for size in small medium large; do python3 -u trial/kept_run.py /mnt/r/rattle rattle/rattle-run $size; done
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the release for Macs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir r && cd r
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18052428659/zip" > release.zip
+          unzip -l release.zip
+          name=$(unzip -Z1 release.zip | grep -E 'macos|darwin' | head -n 1)
+          unzip -q release.zip "$name" SHA256SUMS && rm release.zip
+          grep "$name" SHA256SUMS | shasum -a 256 --check
+          tar -xf "$name" --strip-components=1
+          ls . rattle/build
+      - run: bash trial/mac.sh "$PWD/r/rattle" "$PWD/rattle/rattle-run"
