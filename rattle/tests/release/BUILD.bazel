@@ -18,3 +18,22 @@ logic_test(
     program = "run.sh",
     tags = ["runs_program"],
 )
+
+# The second runs all of kept.sh. The workflow macOS does that each week, and it and ARM64 Linux do before each release.
+[logic_test(
+    name = name,
+    size = size,
+    args = args,
+    compiler = "//bazel:rattle",
+    data = [
+        "//:rattle-run",
+        "//bazel:release",
+        "//tests/prover/edited:edits.sh",
+        "//tests/prover/edited/low:low_files",
+    ],
+    program = "kept.sh",
+    tags = tags + ["cpu:4"],
+) for name, size, args, tags in [
+    ("kept_test", "large", [], []),
+    ("kept_in_full_test", "enormous", ["all"], ["manual"]),
+]]
