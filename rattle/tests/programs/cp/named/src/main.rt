@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path may be as long as its own system's limit, which is shorter on macOS.
 
 //! Copies the file that its first argument names to the one that its second names. It claims only that it opens
 //! no others, even if it is killed.
 
 use std::env::{self, Args};
-use std::fs::File;
 use std::fs::logged::Logged;
+use std::fs::{File, PATH_MAX};
 use std::io;
 
 fn is_path(text: &[u8]) -> bool
@@ -19,7 +20,7 @@ fn is_path(text: &[u8]) -> bool
         }
         rest = others;
     }
-    text.len() < 4096
+    text.len() < PATH_MAX
 }
 
 fn next_path(arguments: &mut Args) -> Option<String>

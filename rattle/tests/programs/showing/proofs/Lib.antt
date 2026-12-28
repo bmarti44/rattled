@@ -1,14 +1,19 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.showing.crate.needs as needs
+from Prim.Native.Nat use ℕ
 from Rattle.std.contracts use string-String-read-Hidden
 from Rattle.std.specs.Lemmas.Fmt use weakened, writes_some
-from std.Path use ◌≡◌
-from std.List use [], append-nil, append_assoc, ◌∷◌
+from Rattle.std.specs.System.Io use Writes
+from Rattle.std.specs.System.OwnNumbers use asked_bytes
+from std.Path use subst, ◌≡◌
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
+from RattleDenotation.Platform use Exchange
 from RattleStatements.Proofs.OwnCalls use own_steps
 
 pub impl-Display-for-Id-fmt_to-returns {𝓁} :
@@ -24,9 +29,16 @@ impl-Display-for-Edge-fmt_to-returns _ it =
 pub impl-Display-for-Short-fmt-returns {𝓁} : needs.impl-Display-for-Short-fmt-returns-goal {𝓁}
 impl-Display-for-Short-fmt-returns it = writes_some _ it.pad.ensures.value (grind)
 
+-- Every system takes so few bytes at once.
+six_at_once : {bytes : List ℕ} {before after : List Exchange}
+    → bytes ≡ [ 35, 55, 62, 35, 49, 50 ]
+    → Writes 1 (asked_bytes bytes) before after
+    → Writes 1 [ 35, 55, 62, 35, 49, 50 ] before after
+six_at_once {before} {after} is = subst (λ (bytes : List ℕ). Writes 1 (asked_bytes bytes) before after) is
+
 pub main-write-always {𝓁} : needs.main-write-always-goal {𝓁}
 main-write-always it =
     let (_, fits, appends) = it.write!write_fmt.ensures.shows (grind) (grind) (grind) in
     let is : it.as_bytes.result.now ≡ [ 35, 55, 62, 35, 49, 50 ] =
       grind (fits, appends [] (grind), append-nil) in
-    own_steps λ _ writes. rw (← is) writes
+    own_steps λ _ writes. six_at_once is writes

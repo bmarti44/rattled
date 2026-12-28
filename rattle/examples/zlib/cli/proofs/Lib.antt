@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,10 +9,10 @@ from Prim.Native.Nat use ℕ
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.cli.crate.needs {𝓁} as needs
 from Rattle.cli.crate.proofs.Events use
-    any_read, any_write, ends_in_bytes, failed, found_end, read_more, still_ended, take_more,
-    wrote_more
+    adds_start, any_read, any_write, ends_in_bytes, failed, found_end, read_more, still_ended,
+    take_more, wrote_more
 from Rattle.std.specs.Lemmas.Io use
-    append_assoc, read_adds_no_output, take-drop, take_front, write_adds_no_input, write_adds_output
+    append_assoc, read_adds_no_output, take-drop, take_front, write_adds_no_input
 from Rattle.std.specs.System.Io use bytes_out, count_of, decode
 from Rattle.std.types use io-Errno
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -81,7 +82,7 @@ write_output-write-count-always known =
       let wrote = bytes_out 1 after in
       let rest = drop (count_of it.call) known.loop-waiting.waiting.now in
       let whole : wrote ++ rest ≡ known.args.output.now =
-        rw (write_adds_output it, append_assoc, take-drop) all in
+        rw (adds_start known.loop-waiting.waiting.now it, append_assoc, take-drop) all in
       (any_write moved it,
         inr (still_ended moved it ended, rest,
           ends_in_bytes wrote rest (rw whole known.ranges.output-items),
@@ -97,7 +98,8 @@ pub write_output-loop-waiting-preserved : needs.write_output-loop-waiting-preser
 write_output-loop-waiting-preserved known =
     let (moved, ended, all) = known.loop-waiting.invariant in
     let (it, is) = known.write-count.ensures.io in
-    let more = wrote_more moved it _ (was_count it.call.result known.in-Ok.field-0 cc) in
+    let more =
+      wrote_more moved known.loop-waiting.waiting.now it _ (was_count it.call.result known.in-Ok.field-0 cc) in
     rw (more.wrote, known.index-waiting.ensures.value, append_assoc, take-drop)
       (more, still_ended moved it ended, all)
 

@@ -1,0 +1,41 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- That neither subscribing to signals nor waiting for one ends with a call that opens a file. Each system makes other calls
+-- for that, so each has a file of its own here.
+
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Chosen use Appends
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Signals use IsSubscribing, IsWaiting, has_asked, has_backed_out, has_opened
+from Rattle.std.types use signal-Signal as Signal
+from RattleDenotation.Platform use SystemRequest
+from RattleGuarantees.Calls use is_named
+from std.Bool use false
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub LastOpensNothing : List Exchange → Type 0
+LastOpensNothing calls =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+    × (is_named "openat" last.request.name ≡ false)
+
+pub opens_nothing : {asked : SystemRequest} {before after : List Exchange}
+    → Appends asked before after
+    → is_named "openat" asked.name ≡ false
+    → LastOpensNothing after
+opens_nothing it differs =
+    (_, it.call, it.is_next, ap (λ made. is_named "openat" made.name) it.is_call.0 ∙ differs)
+
+pub subscribing_opens_nothing : {signals : List Signal} {before now : List Exchange}
+    → IsSubscribing signals before now
+    → LastOpensNothing now
+subscribing_opens_nothing (has_opened opened) = opens_nothing opened refl
+subscribing_opens_nothing (has_asked _ _ (_, _, blocked)) = opens_nothing blocked.0 refl
+subscribing_opens_nothing (has_backed_out _ (_, _, _, closed)) = opens_nothing closed refl
+
+pub waiting_opens_nothing : {file : ℕ} {before now : List Exchange}
+    → IsWaiting file before now
+    → LastOpensNothing now
+waiting_opens_nothing it =
+    (_, it.last.call, it.last.is_next, ap (is_named "openat") it.last.name)
