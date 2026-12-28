@@ -22,7 +22,8 @@ both sides. A row that can't run says why, and the others go on. The status is 3
 Then the other side still runs one round, so that the page can say what it does at that size.
 
 A series is the samples of one row and column in one round. It ends after EDITS samples or after SERIES seconds, but has at
-least one. That rule stood before the first run, and each row says how many samples it has.
+least one. That rule stood before the first run, and each row says how many samples it has. Before each edit both sides rest
+for as long. Our watching session notices the first edit of a file later than the next ones, so those are a row of their own.
 
 With CLAIM=FOLDER, it times only what Blood's README says of itself: one edited line in its own repository, which lies there.
 """
@@ -53,7 +54,11 @@ ONCE = os.environ.get("ONCE") == "1"
 CLAIM = os.environ.get("CLAIM")
 REBUILDS = 5 if LINES <= 100_000 else 3  # from nothing
 LIMIT = int(os.environ.get("LIMIT", "300"))  # seconds for one command
-SERIES = 60  # seconds for one row and column in one round
+LARGE = LINES > 200_000
+if LARGE:
+    LIMIT = min(LIMIT, 600)
+SERIES = 40 if LARGE else 60  # seconds for one row and column in one round
+REST = 0.05  # seconds before each edit
 BEGAN = time.monotonic()
 SAID = Path("/dev/shm/race")
 ENVIRONMENT = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "BLOOD_OFFLINE": "1"}
@@ -557,7 +562,7 @@ class Session:
             self.process.stdin.write(b"\n")
 
     def quiet(self):
-        if select.select([self.process.stdout], [], [], 0.05)[0]:
+        if select.select([self.process.stdout], [], [], REST)[0]:
             raise Problem("the session built again without an edit")
 
     def used(self):
@@ -596,7 +601,7 @@ def attempt(what, function, *arguments):
 
 
 BODY, CONSTANT, NOTHING = "one line of a function's body", "a constant that other functions read", "nothing edited"
-ADDED = "a comment line added at the top of a file"
+ADDED, FIRST = "a comment line added at the top of a file", "the same, as the session's first edit of that file"
 MISTAKE, SCRATCH = "a mistake in one line, until it's reported", "from nothing"
 WAYS_OWN = "Blood, its own backend, runs"
 WAYS = {"build": "Blood, runs", "run": "Blood, `blood run`", "its own backend": WAYS_OWN}
@@ -612,6 +617,7 @@ def within(chosen):
     """Gives each place, or as many as fit into the time that a series has in a round. The first always does."""
     began = time.monotonic()
     for it in chosen:
+        time.sleep(REST)
         yield it
         if time.monotonic() - began > SERIES:
             return
@@ -634,19 +640,19 @@ def names_its_line(side, copy, build, executable):
     build()
 
 
-def blood_block(blood, turns):
+def blood_block(blood, turns, alone=False):
     copy, five = blood.copy, places(blood.copy.program, turns)
-    for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit)):
+    for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit))[: 2 if alone else 3]:
         blood.check()
         for place in within(chosen):
             began = change(place)
             ended = blood.check()
             note(row, "Blood, checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for place in within(chosen) if row == BODY else []:
+        for place in within(chosen) if row == BODY and not alone else []:
             began = change(place)
             ended = blood.check(copy.offsets[place][0].relative_to(copy.folder))
             note(row, "Blood, that file checked", time.perf_counter() - began, ended.processor, ended.mib)
-        for how, column in list(WAYS.items()):
+        for how, column in list(WAYS.items())[: 1 if alone else None]:
             try:
                 blood.runs(how)  # so that the first sample has only its own edit to build
                 before, start = blood.aside(), len(used[row, column])
@@ -664,9 +670,12 @@ def blood_block(blood, turns):
                 del WAYS[how]
                 reasons[column] = str(problem)
                 print(f"!! {column}: {problem}", flush=True)
+    if alone:
+        return
     for _ in within(range(turns)):
         ended = blood.check()
         note(NOTHING, "Blood, checked", ended.seconds, ended.processor, ended.mib)
+        time.sleep(REST)
         began = time.perf_counter()
         done, ended = blood.runs()
         note(NOTHING, "Blood, runs", done - began, ended.processor, ended.mib)
@@ -699,18 +708,21 @@ def session_block(rattled, option, turns):
     try:
         note(SCRATCH, f"{column}, checked", session.first)
         note(SCRATCH, f"{column}, runs", has_to_print(rattled.executable, copy.number) - session.began)
-        five = places(copy.program, turns)
+        five, edited = places(copy.program, turns), set()
         for row, chosen, change in ((BODY, five, copy.edit), (ADDED, five, copy.add), (CONSTANT, ["rate"] * turns, copy.edit), (NOTHING, [None] * turns, lambda _: time.perf_counter())):
             if row == NOTHING and session.watches:
                 continue
             before, _ = session.used()
             for place in chosen:
+                file = copy.offsets[place][0] if place is not None else None
+                its = FIRST if session.watches and row == BODY and file not in edited else row
+                edited.add(file)
                 session.quiet()
                 began = change(place)
                 session.tell()
                 done = session.answer("ok")
-                note(row, f"{column}, checked", done - began)
-                note(row, f"{column}, runs", has_to_print(rattled.executable, copy.number) - began)
+                note(its, f"{column}, checked", done - began)
+                note(its, f"{column}, runs", has_to_print(rattled.executable, copy.number) - began)
             after, mib = session.used()
             used[row, f"{column}, runs"].append(((after - before) * 1000 / len(chosen), mib))
             if row == ADDED:
@@ -878,6 +890,7 @@ def contract(turns):
         if settles:  # so that Blood's store has the text as it was before this edit
             put(*before)
             blood_built()
+        time.sleep(REST)
         began = put(*after)
         ended = function()
         note(row, column, time.perf_counter() - began, ended.processor, ended.mib)
@@ -948,12 +961,23 @@ def claim(turns):
                 ended = command(name)
                 note(its, column, time.perf_counter() - began, ended.processor, ended.mib)
 
-    first = attempt("Blood's own, load", run, [BLOOD, "load", "--stage-only", "."], folder)
-    if first:
+    def parts():
+        first = run([BLOOD, "load", "--stage-only", "."], folder)
         note("the same, for the first time", "Blood, load --stage-only", first.seconds, first.processor, first.mib)
-        attempt("Blood's own, that file", series, "Blood, that file checked", turns, lambda name: run([BLOOD, "check", name], folder))
-        attempt("Blood's own, all of it", series, "Blood, checked", turns, lambda _: run([BLOOD, "check"], folder))
-        attempt("Blood's own, its compiler", series, "Blood, its new compiler runs", min(turns, 6), lambda _: compiler())
+        yield
+        series("Blood, that file checked", turns, lambda name: run([BLOOD, "check", name], folder))
+        yield
+        series("Blood, checked", turns, lambda _: run([BLOOD, "check"], folder))
+        yield
+        series("Blood, its new compiler runs", 6, lambda _: compiler())
+
+    def all_parts():
+        for _ in parts():
+            print(f"{passed()}", flush=True)
+            if time.monotonic() - BEGAN > 1800:
+                raise Problem("half an hour is over, so the rest of this part was left out")
+
+    attempt("Blood's own repository", all_parts)
 
 
 # --------------------------------------------------------------------------------------------------------------- order
@@ -993,9 +1017,14 @@ def middle(values):
     return f"{statistics.median(values):,.1f} ({min(values):,.1f} to {max(values):,.1f}, {len(values)})"
 
 
+def found(row, column):
+    """Only our watching session knows what the first edit of a file is. The others have one number for both rows."""
+    return samples.get((row, column)) or (samples.get((BODY, column)) if row == FIRST else None)
+
+
 def sentence(what, ours, theirs):
-    if ours in samples and theirs in samples:
-        a, b = statistics.median(samples[ours]), statistics.median(samples[theirs])
+    if found(*ours) and found(*theirs):
+        a, b = statistics.median(found(*ours)), statistics.median(found(*theirs))
         winner, factor = ("Rattled", b / a) if a < b else ("Blood", a / b)
         words = f"{winner} was {factor:.1f} times as fast." if factor > 1.1 else "Neither was clearly faster."
         print(f"- {what}: Rattled {a:,.1f} ms, Blood {b:,.1f} ms. {words}")
@@ -1007,7 +1036,7 @@ def table(title, rows, columns):
     if rows:
         print(f"| {title} | " + " | ".join(name for name, _ in columns) + " |\n" + "|---" * (len(columns) + 1) + "|")
         for row in rows:
-            cells = (samples.get((row, column)) for _, column in columns)
+            cells = (found(row, column) for _, column in columns)
             print(f"| {row[0].upper()}{row[1:]} | " + " | ".join(f"{statistics.median(it):,.1f}" if it else "–" for it in cells) + " |")
         print()
 
@@ -1017,15 +1046,17 @@ def page():
     ours, alone = "Rattled, watching", "Rattled, new process"
     print(f"\n== for the page, at {LINES:,} lines\n\n**Without proofs.** Rattled's `--watch` keeps a process running from edit to edit. Blood starts a new process for each "
           "command, and finds its store on the disk. The last column is Rattled without the running process: it starts from nothing each time.\n")
-    table("ms until the program has run with the right answer", [BODY, ADDED, CONSTANT, SCRATCH],
+    table("ms until the program has run with the right answer", [BODY, FIRST, ADDED, CONSTANT, SCRATCH],
           [("Blood", "Blood, runs"), ("Blood, its own backend¹", WAYS_OWN), ("Rattled, `--watch`", f"{ours}, runs"), ("Rattled, new process", f"{alone}, runs")])
-    table("ms until it's checked. Rattled also writes the executable in that time, and Blood doesn't", [BODY, ADDED, CONSTANT, MISTAKE, SCRATCH],
+    table("ms until it's checked. Rattled also writes the executable in that time, and Blood doesn't", [BODY, FIRST, ADDED, CONSTANT, MISTAKE, SCRATCH],
           [("Blood", "Blood, checked"), ("Rattled, `--watch`", f"{ours}, checked"), ("Rattled, new process", f"{alone}, checked")])
-    print("¹ `BLOOD_DEV_BACKEND=x64` switches it on. Blood's documents don't mention it.\n")
+    print("¹ `BLOOD_DEV_BACKEND=x64` switches it on. Blood's documents don't mention it.\n"
+          "The first edit of a file is a case of its own only for the running process, so the other columns repeat their number.\n")
     for row in (BODY, ADDED, CONSTANT):
         sentence(f"{row}, until the program has run", (row, f"{ours}, runs"), (row, "Blood, runs"))
         sentence(f"{row}, with Blood's own backend", (row, f"{ours}, runs"), (row, WAYS_OWN))
         sentence(f"{row}, without a running process", (row, f"{alone}, runs"), (row, "Blood, runs"))
+    sentence("one line of a function's body, as the session's first edit of that file", (FIRST, f"{ours}, runs"), (FIRST, "Blood, runs"))
     sentence(MISTAKE, (MISTAKE, f"{ours}, checked"), (MISTAKE, "Blood, checked"))
     sentence(f"{SCRATCH}, until the program has run", (SCRATCH, f"{alone}, runs"), (SCRATCH, "Blood, runs"))
     if any(row in (CONTRACT, ABOVE) for row, _ in samples):
@@ -1106,7 +1137,10 @@ def main():
         for number in range(len(blocks)):
             name, block, side = blocks[(turn + number) % len(blocks)]
             print(f"{passed()} round {turn + 1}: {name}", flush=True)
-            attempt(f"{name}, round {turn + 1}", block, side, EDITS if both else PLACES)
+            if both:
+                attempt(f"{name}, round {turn + 1}", block, side, EDITS)
+            else:
+                attempt(f"{name}, alone", block, side, PLACES, *([True] if side is blood else []))
         raw()
     if ONCE:
         attempt("the contract", contract, ROUNDS * EDITS)

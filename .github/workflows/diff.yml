@@ -116,7 +116,7 @@ jobs:
           for lines in "${target[@]:2}"; do
             if [ "$lines" = claim ]; then
               echo "==================== one line in Blood's own repository"
-              racer CLAIM=/opt/race/own LIMIT=1800 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
+              racer CLAIM=/opt/race/own LIMIT=900 python3 -I -u race.py /opt/race/rattled/rattle /home/racer/.blood/bin/blood \
                 /home/racer/race 0 "${target[@]:0:2}" || failed=1
               continue
             fi
