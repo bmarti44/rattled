@@ -53,8 +53,9 @@ export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 export ANTT_HUGE_PAGES=1
 
 echo "Stage 0"
-# With a compiler given, antt has next to nothing to do, so what counts is how soon it is built.
-build_antt ${given:+--config profile.release.opt-level=0 --config profile.release.lto=false --config profile.release.codegen-units=16}
+# Optimizing antt at link time takes longer than it saves in stage 1. With a compiler given, antt has next to nothing to do,
+# so what counts is only how soon it is built.
+build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 ${given:+--config profile.release.opt-level=0}
 generate_sources
 bootstrap/mounts/generate.sh
 
