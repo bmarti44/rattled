@@ -1,5 +1,4 @@
-# TRIAL. Where a verdict's time goes after a body was edited, with calls (trial/edits.py). It takes one machine for about ten
-# minutes and builds nothing: it takes the compiler and the library of run 52323454721.
+# TRIAL. What a fork costs (trial/fork.c). It builds nothing of ours and takes three machines for about a minute.
 
 name: Diff
 
@@ -7,58 +6,40 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: How often each step runs
-        default: "5"
+        description: Not used
+        default: "1"
 
 permissions:
   contents: read
-  actions: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  fixed-cost:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+  fork:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get the compiler with frame pointers, and the library that it proved
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p /mnt/r 2> /dev/null || sudo install -d -o "$USER" /mnt/r
-          gh run download 52323454721 --repo "$GITHUB_REPOSITORY" --name packed-with-frames --dir /mnt/r
-          cd /mnt/r
-          zstd -dc --long=27 packed.tar.zst | tar -x
-          rm packed.tar.zst
-          sha256sum build/rattle
-
-      - name: Get perf and strace
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y strace time linux-tools-common "linux-tools-$(uname -r)" > /dev/null
-          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
-          lscpu | grep 'Model name'
-
       - name: Measure
-        env:
-          ROUNDS: ${{ inputs.target }}
-          HOW: "fp"
-        run: python3 -I trial/edits.py /mnt/r out small | tee said
-
-      - name: Keep the numbers
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: edit-with-calls
-          path: |
-            out
-            said
-          if-no-files-found: ignore
+        run: |
+          if [ "$(uname)" = Darwin ]; then
+            sysctl -n machdep.cpu.brand_string
+            clang -O2 trial/fork.c -o fork
+            ./fork
+          else
+            lscpu | grep 'Model name'
+            sudo apt-get install -y musl-tools > /dev/null
+            gcc -O2 -pthread trial/fork.c -o fork
+            musl-gcc -static -O2 -pthread trial/fork.c -o fork-musl
+            echo "== glibc"; ./fork
+            echo "== musl, static, as our compiler"; ./fork-musl
+          fi
