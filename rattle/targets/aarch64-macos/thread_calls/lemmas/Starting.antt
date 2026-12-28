@@ -1,0 +1,322 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **From the first word of a start to `pthread_create`.** The words make room for the thread's handle, keep Linux's arguments in
+-- registers that C's functions keep, and put Apple's where the call takes them from.
+
+from Arm64.Decode use Index, Instr, Logic, Size, decode
+from Arm64.Execute use signed, wrap
+from Arm64.State use Registers, base, reg
+use MacosProcess.Process as One
+from MacosProcess.Process use Own, running_with
+from MacosThreads.Process use Doing, Process, argument, doing_of, registers_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Assembler use Label, Placement, label_address
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
+from Rattle.assembler.specs.Follows use HasCode, ReadsImage
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    HasBytes, IsSlotLoad, MayAll, Means, after_all, all-pc, and_then, no_more, stack-aligned
+from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
+from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout
+from Rattle.macos_hosted.specs.Lemmas.Starts use StartLayout, start-layout
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, view
+from Rattle.macos_hosted.specs.Lemmas.Table use image-in-memory
+from Rattle.macos_hosted.specs.Lemmas.Trees use no-more
+from Rattle.macos_hosted.specs.Services use r10, rdi, rdx, rsi, value
+from Rattle.macos_hosted.specs.Threads use bare_size, begins_after
+from Rattle.macos_thread_calls.specs.Lemmas.Around use then-path
+from Rattle.macos_thread_calls.specs.Lemmas.Bare use IsBareCall, KeepsFour, StandsBare, bare-reaches
+from Rattle.macos_thread_calls.specs.Lemmas.Given use given-still
+from Rattle.macos_thread_calls.specs.Lemmas.Naming use after_name, names-label
+from Rattle.macos_thread_calls.specs.Lemmas.Straight use runs-path, words-path
+from Rattle.macos_thread_calls.specs.ThreadCalls use Follows, Path
+from Rattle.runtime.specs.Kernel use AsksForThread
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleMemory.Memory use ThreadId
+from native.Bits use zero-bit_or
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, false≢true, not, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The stack that a start needs
+
+-- 16 bytes for the handle, and 128 for what a call saves.
+pub record HasDeepRoom (allows : ℕ → Bool) (sp : ℕ) : Type 0 where
+  pub is_deep : 144 ≤ sp % 2 ^ 64
+  pub is_low : sp % 2 ^ 64 < 2 ^ 47
+  pub is_aligned : sp % 16 ≡ 0
+  pub each : (a : ℕ) → sp % 2 ^ 64 - 144 ≤ a → a < sp % 2 ^ 64 → allows a ≡ true
+
+pub room-below : {allows : ℕ → Bool} {sp low : ℕ} → HasDeepRoom allows sp → low % 2 ^ 64 ≡ sp % 2 ^ 64 - 16
+    → HasBytes allows low
+room-below room is = record {
+  is_deep = omega only (is, room.is_deep);
+  is_low = omega only (is, room.is_low);
+  is_aligned = omega only (is, room.is_deep, room.is_aligned);
+  each = λ a above below. room.each a (omega only (is, room.is_deep, above)) (omega only (is, room.is_deep, below));
+}
+
+pub room-at : {allows : ℕ → Bool} {sp same : ℕ} → HasDeepRoom allows sp → same % 2 ^ 64 ≡ sp % 2 ^ 64
+    → HasBytes allows same
+room-at room is = record {
+  is_deep = omega only (is, room.is_deep);
+  is_low = omega only (is, room.is_low);
+  is_aligned = omega only (is, room.is_aligned);
+  each = λ a above below. room.each a (omega only (is, room.is_deep, above)) (omega only (is, below));
+}
+
+-- ## Registers
+
+-- Those of Linux's that no word of a start touches.
+abbrev pub is_plain : (number : ℕ) → Bool
+is_plain n = not (eqb n 0 || eqb n 2 || eqb n 6 || eqb n 7 || eqb n 10 || eqb n 11)
+
+pub for-plain : (P : ℕ → Type 0) → P 1 → P 3 → P 4 → P 5 → P 8 → P 9 → P 12 → P 13 → P 14 → P 15
+    → (n : ℕ) → n < 16 → is_plain n ≡ true → P n
+for-plain _ _ _ _ _ _ _ _ _ _ _ zero _ never = absurd (false≢true never)
+for-plain _ it _ _ _ _ _ _ _ _ _ (suc zero) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ _ _ (suc (suc zero)) _ never = absurd (false≢true never)
+for-plain _ _ it _ _ _ _ _ _ _ _ (suc (suc (suc zero))) _ _ = it
+for-plain _ _ _ it _ _ _ _ _ _ _ (suc (suc (suc (suc zero)))) _ _ = it
+for-plain _ _ _ _ it _ _ _ _ _ _ (suc (suc (suc (suc (suc zero))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc zero)))))) _ never = absurd (false≢true never)
+for-plain _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc zero))))))) _ never = absurd (false≢true never)
+for-plain _ _ _ _ _ it _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ = it
+for-plain _ _ _ _ _ _ it _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ never =
+    absurd (false≢true never)
+for-plain _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ never =
+    absurd (false≢true never)
+for-plain _ _ _ _ _ _ _ it _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ it _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ it _
+    (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ _ it
+    (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ = it
+for-plain _ _ _ _ _ _ _ _ _ _ _
+    (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))))))) far _ =
+    absurd (omega far)
+
+-- ## The first eleven words
+
+-- `room_for_handle`, `Mov R10 (Reg Rdx)` and `Mov Rsi (Imm (pos 0))`.
+abbrev make_words : List ℕ
+make_words = [
+  0xF81F_0FFF, 0xAA07_03F3, 0xAA0A_03F4, 0xAA06_03F5, 0xAA02_03F6, 0x9100_03E7, 0xAA02_03EA, 0xD280_0006, 0xF2A0_0006,
+  0xF2C0_0006, 0xF2E0_0006
+]
+
+abbrev makes : List Instr
+makes = [
+  Instr.str Size.bits64 Index.pre 31 31 496, Instr.logic Logic.orr 19 31 7, Instr.logic Logic.orr 20 31 10,
+  Instr.logic Logic.orr 21 31 6, Instr.logic Logic.orr 22 31 2, Instr.from_sp 7, Instr.logic Logic.orr 10 31 2,
+  Instr.movz 6 0 0, Instr.movk 6 0 1, Instr.movk 6 0 2, Instr.movk 6 0 3
+]
+
+make-means : Means make_words makes
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+make-means =
+    and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt)
+    (and_then refl refl (λ s. refl) (λ s. tt) no_more))))))))))
+
+-- Words that stand one after the other.
+pub join-words : {image : Image} (first : List ℕ) {address there : ℕ} {rest : List ℕ} → there ≡ address + 4 * length first
+    → HasWords image address first → HasWords image there rest → HasWords image address (first ++ rest)
+join-words {image} [] {rest = rest} at _ more = subst (λ a. HasWords image a rest) (at ∙ omega only) more
+join-words (word ∷ first) at (HasWords.then it words) more =
+    HasWords.then it (join-words first (at ∙ omega only) words more)
+
+mod _ (now : Cpu Registers) where
+  abbrev made : Cpu Registers
+  made = after_all makes now
+
+  made-sp : 144 ≤ now.registers.sp % 2 ^ 64 → made.registers.sp % 2 ^ 64 ≡ now.registers.sp % 2 ^ 64 - 16
+  made-sp deep = omega only deep
+
+  made-handle : 144 ≤ now.registers.sp % 2 ^ 64 → value made.registers 7 ≡ now.registers.sp % 2 ^ 64 - 16
+  made-handle deep = omega only deep
+
+  made-rdi : value made.registers 19 ≡ rdi now.registers
+  made-rdi = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 7 % 2 ^ 64)) ∙ omega only
+
+  made-r10 : value made.registers 20 ≡ r10 now.registers
+  made-r10 = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 10 % 2 ^ 64)) ∙ omega only
+
+  made-rsi : value made.registers 21 ≡ rsi now.registers
+  made-rsi = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 6 % 2 ^ 64)) ∙ omega only
+
+  made-rdx : value made.registers 22 ≡ rdx now.registers
+  made-rdx = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 2 % 2 ^ 64)) ∙ omega only
+
+  made-argument : value made.registers 10 ≡ rdx now.registers
+  made-argument = ap (λ n. n % 2 ^ 64) (zero-bit_or (now.registers.x 2 % 2 ^ 64)) ∙ omega only
+
+  made-plain : (n : ℕ) → n < 16 → is_plain n ≡ true → value made.registers n ≡ value now.registers n
+  made-plain =
+      for-plain (λ n. value made.registers n ≡ value now.registers n) refl refl refl refl refl refl refl refl refl refl
+
+  made-outside : (a : ℕ) → 144 ≤ now.registers.sp % 2 ^ 64 → now.registers.sp % 2 ^ 64 < 2 ^ 47
+      → (a < now.registers.sp % 2 ^ 64 - 16) ⊎ (now.registers.sp % 2 ^ 64 ≤ a) → made.bytes a ≡ now.bytes a
+  made-outside a deep low apart =
+      stored-outside 8 (wrap (base now.registers 31 + signed 9 496)) (reg now.registers 31) now.bytes a
+        (omega only (deep, low, apart))
+
+  make-may : {readable writable : ℕ → Bool} → HasDeepRoom writable now.registers.sp → MayAll readable writable makes now
+  make-may room = (
+      (record {
+         each = λ a above below. room.each a (omega only (room.is_deep, above)) (omega only (room.is_deep, room.is_low, below));
+         is_low = omega only (room.is_deep, room.is_low);
+       },
+       stack-aligned now.registers room.is_aligned, tt),
+      (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, tt)))))))))))
+
+-- ## The call
+
+-- `p` is the process at the start's first word, and `a` the one at the first word of the call of `pthread_create`.
+pub record IsReady (child : ℕ) (p a : One.Process) : Type 0 where
+  pub same : a ≡ running_with p a.registers a.bytes
+  pub is_at : a.registers.pc ≡ p.registers.pc + 64
+  pub sp : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 16
+  -- What the call takes.
+  pub handle_at : rdi a.registers ≡ p.registers.sp % 2 ^ 64 - 16
+  pub attributes : rsi a.registers ≡ 0
+  pub routine : rdx a.registers ≡ child
+  pub argument_is : r10 a.registers ≡ rdx p.registers
+  -- What the words behind it need.
+  pub has_rdi : value a.registers 19 ≡ rdi p.registers
+  pub has_r10 : value a.registers 20 ≡ r10 p.registers
+  pub has_rsi : value a.registers 21 ≡ rsi p.registers
+  pub has_rdx : value a.registers 22 ≡ rdx p.registers
+  pub plain_ones : (n : ℕ) → n < 16 → is_plain n ≡ true → value a.registers n ≡ value p.registers n
+  pub bytes : (c : ℕ) → (c < p.registers.sp % 2 ^ 64 - 16) ⊎ (p.registers.sp % 2 ^ 64 ≤ c) → a.bytes c ≡ p.bytes c
+
+-- The thread is at `pthread_create`, or in it.
+pub record IsCreating (image : Image) (at : Placement) (readable writable : ℕ → Bool) (p : One.Process) (id : ThreadId)
+    (doing : Doing) (q : Process) : Type 0 where
+  pub at_call : One.Process
+  pub ready : IsReady (p.registers.pc + begins_after - 20) p at_call
+  pub stands : StandsBare image at readable writable 18 Own.spawn at_call
+  pub called : IsBareCall image readable writable Own.spawn at_call id doing q
+  pub keeps : KeepsFour at_call.registers (registers_of q id)
+
+-- What macOS's rule for `pthread_create` looks at.
+mod _ {image : Image} {at : Placement} {readable writable : ℕ → Bool} {p : One.Process} {id : ThreadId} {doing : Doing}
+    {q : Process} (here : IsCreating image at readable writable p id doing q) where
+  pub creates-at : argument q id 0 ≡ p.registers.sp % 2 ^ 64 - 16
+  creates-at = given-still here.called 0 omega ∙ here.ready.handle_at
+
+  pub creates-plainly : argument q id 1 ≡ 0
+  creates-plainly = given-still here.called 1 omega ∙ here.ready.attributes
+
+  pub creates-child : argument q id 2 ≡ p.registers.pc + begins_after - 20
+  creates-child = given-still here.called 2 omega ∙ here.ready.routine
+
+  pub creates-with : argument q id 3 ≡ rdx p.registers
+  creates-with = given-still here.called 3 omega ∙ here.ready.argument_is
+
+  pub creates-below : 144 ≤ p.registers.sp % 2 ^ 64
+      → (registers_of q id).sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 144
+  creates-below deep =
+      ap (λ (s : Registers). s.sp % 2 ^ 64) here.called.follows.registers ∙ here.called.arrived.sp
+      ∙ omega only (here.ready.sp, deep)
+
+slot-18 : IsSlotLoad 18
+unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
+slot-18 = refl
+
+pub starts-path : {image : Image} {at : Placement} {readable writable : ℕ → Bool} {child done : Label} {p : One.Process}
+    {to : ℕ} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → HasCode image at.image → ReadsImage image (plain readable writable)
+    → AsksForThread child done at p.registers.pc to
+    → Agrees image (plain readable writable) p
+    → p.registers.pc % 4 ≡ 0 → to < 2 ^ 47
+    → HasDeepRoom readable p.registers.sp → HasDeepRoom writable p.registers.sp
+    → Reaches image at p.bound 18 Own.spawn
+    → Follows readable p q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable writable id (IsCreating image at readable writable p id Doing.running) q
+starts-path {image} {at} {readable} {writable} {child} {done} {p} {to} ordered has_code reads_image piece agrees aligned low
+    reads writes reaches follows running =
+    let from = p.registers.pc in
+    let laid : StartLayout image at child done from to = start-layout {image = image} {at = at} has_code piece in
+    let fits : from + 64 + bare_size < 2 ^ 47 = omega only (laid.ends, low) in
+    let words : HasWords image from make_words =
+          join-words [ 0xF81F_0FFF, 0xAA07_03F3, 0xAA0A_03F4, 0xAA06_03F5, 0xAA02_03F6, 0x9100_03E7 ]
+            {there = from + 24} (omega only) laid.makes_room
+            (join-words [ 0xAA02_03EA ] {there = from + 28} (omega only) laid.keeps_region laid.no_attributes) in
+    then-path
+      (words-path {given = writable} false ordered no-more (λ never. absurd (false≢true never)) agrees follows running tt
+        make-means words aligned (omega only fits) (make-may (view p) {readable = readable} writes))
+      λ r (one, _).
+    let b = one.copy in
+    let is_at_b : b.registers.pc ≡ from + 44 =
+          ap (λ (c : Cpu Registers). c.registers.pc) one.there.is ∙ all-pc make-means from (view p) refl (omega only fits) in
+    let named = names-label {image = image} {readable = readable} {writable = writable} (view b) has_code laid.names_child
+          (image-in-memory one.there.agrees) reads_image is_at_b in
+    then-path
+      (runs-path {given = writable} false ordered no-more (λ never. absurd (false≢true never)) one.there.agrees one.follows
+        one.is_running tt named.runs)
+      λ r (two, _).
+    let a = two.copy in
+    let whole : view a ≡ after_name (after_all makes (view p)) = two.there.is ∙ ap after_name one.there.is in
+    let same : a ≡ running_with p a.registers a.bytes =
+          two.there.same ∙ ap (λ (r : One.Process). running_with r a.registers a.bytes) one.there.same in
+    let is_at : a.registers.pc ≡ from + 64 =
+          ap (λ (c : Cpu Registers). c.registers.pc) two.there.is ∙ named.is_at in
+    let sp : a.registers.sp % 2 ^ 64 ≡ p.registers.sp % 2 ^ 64 - 16 =
+          ap (λ (c : Cpu Registers). c.registers.sp % 2 ^ 64) whole ∙ made-sp (view p) writes.is_deep in
+    let names : label_address at child ≡ from + begins_after - 20 = laid.is_child ∙ omega only in
+    let ready : IsReady (from + begins_after - 20) p a = record {
+          same = same;
+          is_at = is_at;
+          sp = sp;
+          handle_at = ap (λ (c : Cpu Registers). rdi c.registers) whole ∙ made-handle (view p) writes.is_deep;
+          attributes = ap (λ (c : Cpu Registers). rsi c.registers) whole;
+          routine = ap (λ (c : Cpu Registers). rdx c.registers) two.there.is ∙ named.names ∙ names;
+          argument_is = ap (λ (c : Cpu Registers). r10 c.registers) whole ∙ made-argument (view p);
+          has_rdi = ap (λ (c : Cpu Registers). value c.registers 19) whole ∙ made-rdi (view p);
+          has_r10 = ap (λ (c : Cpu Registers). value c.registers 20) whole ∙ made-r10 (view p);
+          has_rsi = ap (λ (c : Cpu Registers). value c.registers 21) whole ∙ made-rsi (view p);
+          has_rdx = ap (λ (c : Cpu Registers). value c.registers 22) whole ∙ made-rdx (view p);
+          plain_ones = λ n small is.
+              ap (λ (c : Cpu Registers). value c.registers n) whole ∙ named-plain (after_all makes (view p)) n small is
+              ∙ made-plain (view p) n small is;
+          bytes = λ c apart.
+              ap (λ (it : Cpu Registers). it.bytes c) whole ∙ made-outside (view p) c writes.is_deep writes.is_low apart;
+        } in
+    let stands : StandsBare image at readable writable 18 Own.spawn a = record {
+          agrees = two.there.agrees;
+          to = from + 64 + bare_size;
+          laid = subst (λ x. BlockLayout image at 18 [] Any x (from + 64 + bare_size)) (sym is_at) laid.creates;
+          decodes = slot-18;
+          is_aligned = omega only (is_at, aligned);
+          is_low = fits;
+          reads = room-below reads sp;
+          writes = room-below writes sp;
+          reaches = subst (λ bound. Reaches image at bound 18 Own.spawn) (sym (ap (λ (r : One.Process). r.bound) same)) reaches;
+        } in
+    then-path (bare-reaches at ordered has_code reads_image stands two.follows two.is_running)
+      λ r (called, keeps).
+    Path.arrives (record { at_call = a; ready = ready; stands = stands; called = called; keeps = keeps })
+  where
+    named-plain : (s : Cpu Registers) (n : ℕ) → n < 16 → is_plain n ≡ true
+        → value (after_name s).registers n ≡ value s.registers n
+    named-plain s =
+        for-plain (λ n. value (after_name s).registers n ≡ value s.registers n) refl refl refl refl refl refl refl refl refl
+          refl
