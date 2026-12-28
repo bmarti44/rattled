@@ -1,0 +1,95 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a step of a thread says at once: what the thread was doing before it, and that nobody killed the process. It is
+-- `os/linux/threads/src/Proofs/Kept.antt` and a part of `Decided.antt` there, for macOS.
+
+from MacosThreads.Process use Doing, Next, Process, doing_of, sleeps
+from Prim.Native.Nat use ℕ
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub place_of : Doing → ℕ
+place_of Doing.running = 0
+place_of (Doing.loading _) = 1
+place_of (Doing.serving _) = 2
+place_of (Doing.started _) = 3
+place_of (Doing.calling _ _) = 4
+place_of (Doing.sleeping _ _) = 5
+place_of Doing.woken = 6
+place_of Doing.absent = 7
+
+-- A thread does one thing at a time.
+pub apart : {P : Type 0} {p : Process} {id : ThreadId} {one other : Doing}
+    → doing_of p id ≡ one → doing_of p id ≡ other
+    → (place_of one ≡ place_of other → ⊥)
+    → P
+apart is_one is_other differ = absurd (differ (ap place_of (sym is_one ∙ is_other)))
+
+-- Whether `Next` can have a step of it. Any sleep can end by itself here.
+abbrev pub can_go : Doing → Bool
+can_go (Doing.calling _ _) = false
+can_go Doing.absent = false
+can_go _ = true
+
+sleeper-can : (doing : Doing) → sleeps doing ≡ true → can_go doing ≡ true
+sleeper-can Doing.running _ = refl
+sleeper-can (Doing.loading _) _ = refl
+sleeper-can (Doing.serving _) _ = refl
+sleeper-can (Doing.started _) _ = refl
+sleeper-can (Doing.calling _ _) never = absurd (false≢true never)
+sleeper-can (Doing.sleeping _ _) _ = refl
+sleeper-can Doing.woken _ = refl
+sleeper-can Doing.absent never = absurd (false≢true never)
+
+mod _ {p : Process} {id : ThreadId} where
+  goes-from : (doing : Doing) → doing_of p id ≡ doing → can_go doing ≡ true
+      → can_go (doing_of p id) ≡ true
+  goes-from _ is can = subst⁻¹ (λ it. can_go it ≡ true) is can
+
+  pub next-can : {after : Process} → Next p id after → can_go (doing_of p id) ≡ true
+  next-can (Next.runs _ is _ _) = goes-from Doing.running is refl
+  next-can (Next.loads_byte _ _ _ _ got is _ _ _ _ _) = elim is [
+    | inl loads ↦ goes-from (Doing.loading got) loads refl
+    | inr starts ↦ goes-from Doing.running starts.0 refl
+  ]
+  next-can (Next.has_loaded _ _ _ got is _ _ _) = goes-from (Doing.loading got) is refl
+  next-can (Next.panics is _ _) = goes-from Doing.running is refl
+  next-can (Next.overflows is _ _) = goes-from Doing.running is refl
+  next-can (Next.asks _ _ _ is _ _ _ _) = goes-from Doing.running is refl
+  next-can (Next.reports _ is _ _ _ _ _) = goes-from Doing.running is refl
+  next-can (Next.enters _ is _ _ _) = goes-from Doing.running is refl
+  next-can (Next.serves which _ is _ _ _ _) = goes-from (Doing.serving which) is refl
+  next-can (Next.refuses_unmap _ _ is _ _ _ _ _ _) = goes-from _ is refl
+  next-can (Next.starts_thread _ _ _ _ _ _ is _ _) = goes-from _ is refl
+  next-can (Next.start_returns child _ is _ _) = goes-from (Doing.started child) is refl
+  next-can (Next.refuses_thread _ _ _ is _ _ _ _ _) = goes-from _ is refl
+  next-can (Next.detaches _ _ is _ _ _) = goes-from _ is refl
+  next-can (Next.ends _ is _ _ _ _ _) = goes-from _ is refl
+  next-can (Next.falls_asleep _ asks _ _) = goes-from _ asks.is_there refl
+  next-can (Next.returns_from_wait _ _ asks _) = goes-from _ asks.is_there refl
+  next-can (Next.stops_sleeping _ asleep _) = sleeper-can (doing_of p id) asleep
+  next-can (Next.wakes _ _ _ asks _ _) = goes-from _ asks.0 refl
+
+pub next-killed : {p : Process} {id : ThreadId} {after : Process} → Next p id after → after.killed ≡ p.killed
+next-killed (Next.runs _ _ _ _) = refl
+next-killed (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.has_loaded _ _ _ _ _ _ _ _) = refl
+next-killed (Next.panics _ _ _) = refl
+next-killed (Next.overflows _ _ _) = refl
+next-killed (Next.asks _ _ _ _ _ _ _ _) = refl
+next-killed (Next.reports _ _ _ _ _ _ _) = refl
+next-killed (Next.enters _ _ _ _ _) = refl
+next-killed (Next.serves _ _ _ _ _ _ _) = refl
+next-killed (Next.refuses_unmap _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.starts_thread _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.start_returns _ _ _ _ _) = refl
+next-killed (Next.refuses_thread _ _ _ _ _ _ _ _ _) = refl
+next-killed (Next.detaches _ _ _ _ _ _) = refl
+next-killed (Next.ends _ _ _ _ _ _ _) = refl
+next-killed (Next.falls_asleep _ _ _ _) = refl
+next-killed (Next.returns_from_wait _ _ _ _) = refl
+next-killed (Next.stops_sleeping _ _ _) = refl
+next-killed (Next.wakes _ _ _ _ _ _) = refl

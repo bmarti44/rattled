@@ -1,0 +1,126 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a function stores, written byte by byte as `AreWritten` asks. No function of macOS is named here.
+
+from Arm64.Execute use Bytes, stored
+from LinuxThreads.Order use each_byte
+from LinuxThreads.Process use AreWritten, is_among
+from LinuxThreads.Proofs.Stores use all-once, bytes-land, inside, once_each, through-append
+from MacosProcess.Proofs.Bytes use IsBytes, by_test, store-keeps
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all
+from RattleThreads.Buffers use Store, through
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, false≢true, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, fun_ext, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Writes : Type 0
+Writes = List (ℕ × ℕ)
+
+-- ## Lists
+
+all-weaker : {A : Type 0} (strong weak : A → Bool) → ((it : A) → strong it ≡ true → weak it ≡ true)
+    → (them : List A) → all strong them ≡ true → all weak them ≡ true
+all-weaker _ _ _ [] _ = refl
+all-weaker strong weak implies (first ∷ rest) each =
+    let (one, others) = (and-eq-true_iff (strong first) (all strong rest)).0 each in
+    (and-eq-true_iff (weak first) (all weak rest)).1 (implies first one, all-weaker strong weak implies rest others)
+
+all-append : {A : Type 0} (test : A → Bool) (one other : List A) → all test one ≡ true → all test other ≡ true
+    → all test (one ++ other) ≡ true
+all-append _ [] _ _ those = those
+all-append test (first ∷ rest) other these those =
+    let (here, later) = (and-eq-true_iff (test first) (all test rest)).0 these in
+    (and-eq-true_iff (test first) (all test (rest ++ other))).1 (here, all-append test rest other later those)
+
+each-append : (one other : Writes) → each_byte (one ++ other) ≡ each_byte one ++ each_byte other
+each-append [] _ = refl
+each-append ((address, byte) ∷ rest) other =
+    ap (λ them. each_byte [ (address, byte) ] ++ them) (each-append rest other)
+
+-- An address in the first range is among them all, and so is one among the rest.
+pub in-first : {part : Range} {rest : List Range} {address : ℕ} → in_range part address ≡ true
+    → is_among (part ∷ rest) address ≡ true
+in-first {rest} {address} is = ap (λ here. here || is_among rest address) is
+
+pub in-rest : {part : Range} {rest : List Range} {address : ℕ} → is_among rest address ≡ true
+    → is_among (part ∷ rest) address ≡ true
+in-rest {part} {address = address} is = go (in_range part address) is
+  where
+    go : (here : Bool) {later : Bool} → later ≡ true → here || later ≡ true
+    go true _ = refl
+    go false later = later
+
+-- ## A store
+
+stored-elsewhere : (count start word : ℕ) (bytes : Bytes) (address : ℕ)
+    → (start ≤ address → address < start + count → ⊥)
+    → stored count start word bytes address ≡ bytes address
+unfolding stored
+stored-elsewhere zero _ _ _ _ _ = refl
+stored-elsewhere (suc count) start word bytes address off =
+    by_test (eqb address start)
+      (λ here. let is = (eqb-eq-true_iff address start).0 here in absurd (off (omega only is) (omega only is)))
+      λ other.
+        rw other
+          (stored-elsewhere count (start + 1) (word / 256) bytes address
+            λ low high. off (omega only low) (omega only high))
+
+-- Nothing is written, and memory stays.
+pub none-written : (fills : List Range) (bytes : Bytes) → AreWritten fills bytes bytes []
+none-written _ _ = record { are_inside = refl; end_as = λ _. refl }
+
+store-written : (fills : List Range) (count start word : ℕ) (bytes : Bytes)
+    → ((address : ℕ) → in_range (range start count) address ≡ true → is_among fills address ≡ true)
+    → IsBytes bytes
+    → (writes : Writes) × AreWritten fills bytes (stored count start word bytes) writes
+store-written fills count start word bytes there are_bytes =
+    let part : Range = range start count in
+    let new : Bytes = stored count start word bytes in
+    let writes : Writes = once_each count start new in
+    let are = all-once part new in
+    let same : (address : ℕ) → in_range part address ≡ false → new address ≡ bytes address =
+      λ address off.
+        stored-elsewhere count start word bytes address
+          λ low high. false≢true (sym off ∙ inside start count address low high) in
+    (writes, record {
+      are_inside =
+          all-weaker (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (new it.0))
+            (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256)
+            (λ it own.
+              let (within, is) = (and-eq-true_iff (in_range part it.0) (eqb it.1 (new it.0))).0 own in
+              (and-eq-true_iff (is_among fills it.0) (ltb it.1 256)).1
+                (there it.0 within,
+                 (ltb-eq-true_iff it.1 256).1
+                   (subst⁻¹ (λ (n : ℕ). n < 256) ((eqb-eq-true_iff it.1 (new it.0)).0 is)
+                     (store-keeps count start word bytes are_bytes it.0))))
+            writes are.are_new;
+      end_as = λ address. ap (λ (it : Bytes). it address) (bytes-land part new bytes writes same are);
+    })
+
+-- One after the other.
+both-written : (fills : List Range) {before between after : Bytes} (one other : Writes)
+    → AreWritten fills before between one → AreWritten fills between after other
+    → AreWritten fills before after (one ++ other)
+both-written fills {before} {after = after} one other first second = record {
+  are_inside =
+      all-append (λ (it : ℕ × ℕ). is_among fills it.0 && ltb it.1 256) one other first.are_inside second.are_inside;
+  end_as = λ address.
+      ap (λ (them : List Store). through them before address) (each-append one other)
+      ∙ ap (λ (it : Bytes). it address) (through-append (each_byte one) (each_byte other) before)
+      ∙ ap (λ (it : Bytes). through (each_byte other) it address) (fun_ext first.end_as)
+      ∙ second.end_as address;
+}
+
+-- After what was written, one store more.
+pub then-stored : (fills : List Range) (count start word : ℕ) {before between : Bytes} (writes : Writes)
+    → ((address : ℕ) → in_range (range start count) address ≡ true → is_among fills address ≡ true)
+    → IsBytes between
+    → AreWritten fills before between writes
+    → (more : Writes) × AreWritten fills before (stored count start word between) more
+then-stored fills count start word {between = between} writes there are_bytes are =
+    let (last, is) = store-written fills count start word between there are_bytes in
+    (writes ++ last, both-written fills writes last are is)

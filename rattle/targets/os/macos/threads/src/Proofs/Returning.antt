@@ -1,0 +1,293 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each function that is running can come to an end: `Next` has a step for it, if it was called as its rule asks. A process is
+-- `undefined` where a thread has none (`Step.is_lost`), so a proof of a program needs one for each call.
+--
+-- Nothing here says that a function does end. That is a part of fairness.
+
+from Arm64.Execute use load, stored, wrap
+from Arm64.State use Registers
+from LinuxThreads.Process use AreWritten, is_among
+from LinuxThreads.Proofs.Stores use inside, is-inside
+from MacosProcess.Process use Own, OwnStep
+use MacosProcess.Process as One
+from MacosProcess.Proofs.Bytes use IsBytes, store-keeps
+from MacosProcess.Proofs.Decide use find-below
+use MacosProcess.Proofs.Fair as Fair
+from MacosProcess.Proofs.Fair use back, own-step, returning, returns-as
+from MacosThreads.Process use
+    AreWoken, AsksForThread, AsksToDetach, AsksToWait, AsksToWake, ComesBack, Doing, IsAlone, Next, Process, argument,
+    cleared_by, doing_of, fills_for, frame_of, handle_word, is_for_start, is_served, lent_to_fill, registers_of, sleeps,
+    sleeps_at, stores_waiting, view
+from MacosThreads.Proofs.Written use Writes, in-first, in-rest, none-written, then-stored
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by, through
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Decide use dec_lt
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## What a function may write
+
+abbrev pub Fills : Process → ThreadId → List Range
+Fills p id = range (p.threads id).errno_at 4 ∷ lent_to_fill p id
+
+mod _ (p : Process) (id : ThreadId) where
+  abbrev errno_at : ℕ
+  errno_at = (p.threads id).errno_at
+
+  abbrev seen : ℕ → ℕ
+  seen = seen_by p.memory id
+
+  errno-there : (address : ℕ) → in_range (range errno_at 4) address ≡ true → is_among (Fills p id) address ≡ true
+  errno-there _ is = in-first {part = range errno_at 4} {rest = lent_to_fill p id} is
+
+  -- What `lent_to_fill` gives a thread that does this.
+  abbrev lent_as : Doing → List Range
+  lent_as doing = elim doing [
+    | Doing.serving which ↦ frame_of p id ∷ fills_for which p id
+    | Doing.started _ ↦ [ frame_of p id, handle_word p id ]
+    | Doing.calling _ it ↦ frame_of p id ∷ it.fills
+    | Doing.sleeping _ _ ↦ [ frame_of p id ]
+    | Doing.woken ↦ [ frame_of p id ]
+    | _ ↦ []
+  ]
+
+  lent-there : {doing : Doing} → doing_of p id ≡ doing → (address : ℕ) → is_among (lent_as doing) address ≡ true
+      → is_among (Fills p id) address ≡ true
+  lent-there is address within =
+      in-rest {part = range errno_at 4} {rest = lent_to_fill p id}
+        (subst⁻¹ (λ it. is_among (lent_as it) address ≡ true) is within)
+
+  -- The second of two ranges that such a thread's call may fill, of which the first is its frame.
+  second-there : {doing : Doing} {part : Range} → doing_of p id ≡ doing → lent_as doing ≡ [ frame_of p id, part ]
+      → (address : ℕ) → in_range part address ≡ true → is_among (Fills p id) address ≡ true
+  second-there {part} is same address within =
+      lent-there is address
+        (subst⁻¹ (λ it. is_among it address ≡ true) same
+          (in-rest {part = frame_of p id} {rest = [ part ]} (in-first {part = part} {rest = []} within)))
+
+  -- ## A function that returns
+
+  abbrev pub NextStep : Type 0
+  NextStep = (after : Process) × Next p id after
+
+  -- With this word, and with this in memory. `errno` may be anything then, and is 0 here. The frame stays as it is.
+  pub comes-back : (word : ℕ) (expected : ℕ → ℕ) (writes : Writes)
+      → IsBytes expected
+      → AreWritten (Fills p id) seen expected writes
+      → (one : One.Process) × (more : Writes) × ComesBack p id expected one more
+        × (one.registers ≡ returning (registers_of p id) word)
+  comes-back word expected writes are_bytes are =
+      let one : One.Process = back (view p id) word 0 expected in
+      let (more, are_more) = then-stored (Fills p id) 4 errno_at 0 writes errno-there are_bytes are in
+      (one, more,
+       record {
+         returns = returns-as (view p id) one word 0 none expected tt are_bytes refl refl refl;
+         changes_only = refl;
+         is_written = are_more;
+       },
+       refl)
+
+  mod _ (are_bytes : IsBytes seen) where
+    -- One that stores nothing.
+    comes-back-quietly : (word : ℕ)
+        → (one : One.Process) × (more : Writes) × ComesBack p id seen one more
+          × (one.registers ≡ returning (registers_of p id) word)
+    comes-back-quietly word = comes-back word seen [] are_bytes (none-written (Fills p id) seen)
+
+    -- `pthread_create`, which stores the new thread's handle if there is one.
+    pub returns-start : (child : ThreadId) → doing_of p id ≡ Doing.started child → NextStep
+    returns-start child is =
+        let handle : ℕ = (p.threads child).handle in
+        let (writes, are) =
+          then-stored (Fills p id) 8 (argument p id 0) handle [] (second-there is refl) are_bytes
+            (none-written (Fills p id) seen) in
+        let (_, more, comes, registers) =
+          comes-back 0 (stored 8 (argument p id 0) handle seen) writes
+            (store-keeps 8 (argument p id 0) handle seen are_bytes) are in
+        (_, Next.start_returns child more is comes (ap (λ (s : Registers). s.x 0 % 2 ^ 32) registers))
+
+    pub refuses-start : doing_of p id ≡ Doing.serving Own.spawn → AsksForThread p id → NextStep
+    refuses-start is asks =
+        let (writes, are) =
+          then-stored (Fills p id) 8 (argument p id 0) 0 [] (second-there is refl) are_bytes
+            (none-written (Fills p id) seen) in
+        let (_, more, comes, registers) =
+          comes-back 1 (stored 8 (argument p id 0) 0 seen) writes
+            (store-keeps 8 (argument p id 0) 0 seen are_bytes) are in
+        (_, Next.refuses_thread 1 0 more is asks omega omega comes
+          (ap (λ (s : Registers). s.x 0 % 2 ^ 32) registers))
+
+    pub detaches-next : (other : ThreadId) → doing_of p id ≡ Doing.serving Own.detach → AsksToDetach p id other
+        → NextStep
+    detaches-next other is asks =
+        let (_, more, comes, registers) = comes-back-quietly 0 in
+        (_, Next.detaches other more is asks comes (ap (λ (s : Registers). s.x 0 % 2 ^ 32) registers))
+
+    -- ## Waiting and waking
+
+    pub waits-next : (has_timeout : Bool) → AsksToWait p id has_timeout → NextStep
+    waits-next has_timeout asks =
+        let (_, more, comes, _) = comes-back-quietly 0 in
+        (_, Next.returns_from_wait has_timeout more asks comes)
+
+    pub stops-next : sleeps (doing_of p id) ≡ true → NextStep
+    stops-next asleep =
+        let (_, more, comes, _) = comes-back-quietly 0 in
+        (_, Next.stops_sleeping more asleep comes)
+
+    mod _ (beyond : (other : ThreadId) → p.count ≤ other → doing_of p other ≡ Doing.absent) where
+      -- Some wake, as the call asks: all who sleep there, or one of them if there is one.
+      woken : (address : ℕ) (wakes_all : Bool) → (are : ThreadId → Bool) × AreWoken p address wakes_all are
+      woken address true =
+          (λ other. sleeps_at (doing_of p other) address, record {
+            sleep = λ _ is. is;
+            are_all = λ _ _ is. is;
+            is_one = λ never. absurd (false≢true (sym never));
+          })
+      woken address false = elim (find-below p.count λ other. sleeps_at (doing_of p other) address) [
+        | yes (one, _, asleep) ↦
+            (λ other. eqb other one, record {
+              sleep = λ other is.
+                  subst⁻¹ (λ it. sleeps_at (doing_of p it) address ≡ true) ((eqb-eq-true_iff other one).0 is) asleep;
+              are_all = λ never. absurd (false≢true never);
+              is_one = λ _. inl (one, λ _. refl);
+            })
+        | no nobody ↦
+            (λ _. false, record {
+              sleep = λ _ never. absurd (false≢true never);
+              are_all = λ never. absurd (false≢true never);
+              is_one = λ _. inr λ other asleep.
+                  elim (dec_lt other p.count) [
+                    | yes low ↦ nobody (other, low, asleep)
+                    | no high ↦
+                        false≢true
+                          (subst (λ it. sleeps_at it address ≡ true) (beyond other (omega only high)) asleep)
+                  ];
+            })
+      ]
+
+      pub wakes-next : (wakes_all : Bool) → AsksToWake p id wakes_all → NextStep
+      wakes-next wakes_all asks =
+          let (are, are_woken) = woken (argument p id 0) wakes_all in
+          let (_, more, comes, _) = comes-back-quietly 0 in
+          (_, Next.wakes wakes_all are more asks are_woken comes)
+
+    -- ## What a function does as with one thread
+
+    -- `munmap` may always answer with an error, whatever other threads do to these pages.
+    refuses-unmap : doing_of p id ≡ Doing.serving Own.unmap → Fair.Asks (view p id) Own.unmap → NextStep
+    refuses-unmap is (aligned, (some_bytes, (off_frame, are_its))) =
+        let one : One.Process = back (view p id) (2 ^ 64 - 1) 12 seen in
+        let (more, are) =
+          then-stored (Fills p id) 4 errno_at 12 [] errno-there are_bytes (none-written (Fills p id) seen) in
+        (_, Next.refuses_unmap 12 more {one = one} is
+          (record { is_aligned = aligned; has_some = some_bytes; is_off_frame = off_frame; are_its = are_its })
+          omega omega (returns-as (view p id) one (2 ^ 64 - 1) 12 (some 12) seen refl are_bytes refl refl refl) refl are)
+
+    abbrev MayServe : Own → Type 0
+    MayServe which = (is_served which ≡ true) ⊎ ((is_for_start which ≡ true) × (id ≡ 0) × IsAlone p id)
+
+    neither : {P A B : Type 0} → (false ≡ true) ⊎ ((false ≡ true) × A × B) → P
+    neither (inl never) = absurd (false≢true never)
+    neither (inr never) = absurd (false≢true never.0)
+
+    abbrev is_unmap : Own → Bool
+    is_unmap Own.unmap = true
+    is_unmap _ = false
+
+    -- None of its own stores waits, so RAM is what it sees.
+    mod _ (drained : stores_waiting p id ≡ []) where
+      nothing-new : AreWritten (Fills p id) p.memory.ram seen []
+      nothing-new = record {
+        are_inside = refl;
+        end_as = λ address. sym (ap (λ stores. through stores p.memory.ram address) drained);
+      }
+
+      -- It leaves this error's number, and stores nothing else.
+      leaves : (errno : ℕ) → (writes : Writes) × AreWritten (Fills p id) p.memory.ram (stored 4 errno_at errno seen) writes
+      leaves errno = then-stored (Fills p id) 4 errno_at errno [] errno-there are_bytes nothing-new
+
+      serves : (which : Own) → doing_of p id ≡ Doing.serving which → MayServe which → is_unmap which ≡ false
+          → (step : (one : One.Process) × OwnStep (view p id) which one)
+          → (writes : Writes) × AreWritten (Fills p id) (cleared_by p id which step.0) step.0.bytes writes
+          → NextStep
+      serves which is may other step written =
+          (_, Next.serves which written.0 is may step.1 (λ same. absurd (false≢true (sym other ∙ ap is_unmap same)))
+            written.1)
+
+      -- `getrlimit` stores two words, of which the second doesn't start over at address 0.
+      limits-written : doing_of p id ≡ Doing.serving Own.stack_limit → argument p id 1 + 16 ≤ 2 ^ 64
+          → (writes : Writes)
+            × AreWritten (Fills p id) p.memory.ram
+                (stored 4 errno_at 0
+                  (stored 8 (wrap (argument p id 1 + 8)) p.stack_limit.1
+                    (stored 8 (argument p id 1) p.stack_limit.0 seen)))
+                writes
+      limits-written is ends =
+          let at : ℕ = argument p id 1 in
+          let there : (start : ℕ) → at ≤ start → start + 8 ≤ at + 16
+              → (address : ℕ) → in_range (range start 8) address ≡ true → is_among (Fills p id) address ≡ true =
+            λ start low high address within.
+              let (above, below) = is-inside start 8 address within in
+              second-there is refl address (inside at 16 address (omega only (low, above)) (omega only (high, below))) in
+          let one : ℕ → ℕ = stored 8 at p.stack_limit.0 seen in
+          let both : ℕ → ℕ = stored 8 (wrap (at + 8)) p.stack_limit.1 one in
+          let one_bytes : IsBytes one = store-keeps 8 _ _ seen are_bytes in
+          let both_bytes : IsBytes both = store-keeps 8 _ _ one one_bytes in
+          let (first, are_first) =
+            then-stored (Fills p id) 8 at p.stack_limit.0 [] (there at omega omega) are_bytes nothing-new in
+          let second_at : wrap (at + 8) ≡ at + 8 = omega only ends in
+          let (second, are_second) =
+            then-stored (Fills p id) 8 (wrap (at + 8)) p.stack_limit.1 first
+              (there (wrap (at + 8)) (omega only second_at) (omega only second_at)) one_bytes are_first in
+          then-stored (Fills p id) 4 errno_at 0 second errno-there both_bytes are_second
+
+      pub serves-next : (which : Own)
+          → doing_of p id ≡ Doing.serving which
+          → MayServe which
+          → Fair.Asks (view p id) which
+          → (which ≡ Own.stack_limit → argument p id 1 + 16 ≤ 2 ^ 64)
+          → NextStep
+      unfolding own-step
+      serves-next Own.error_address is may asks _ =
+          serves Own.error_address is may refl (own-step (view p id) are_bytes Own.error_address asks)
+            (leaves (load 4 errno_at seen))
+      serves-next Own.map is may asks _ =
+          serves Own.map is may refl (own-step (view p id) are_bytes Own.map asks) (leaves 12)
+      serves-next Own.unmap is _ asks _ = refuses-unmap is asks
+      serves-next Own.protect is may asks _ =
+          serves Own.protect is may refl (own-step (view p id) are_bytes Own.protect asks) (leaves 12)
+      serves-next Own.wait _ never _ _ = neither never
+      serves-next Own.wait_at_most _ never _ _ = neither never
+      serves-next Own.wake_one _ never _ _ = neither never
+      serves-next Own.wake_all _ never _ _ = neither never
+      serves-next Own.yield is may asks _ =
+          serves Own.yield is may refl (own-step (view p id) are_bytes Own.yield asks) (leaves 0)
+      serves-next Own.exit is may asks _ =
+          serves Own.exit is may refl (own-step (view p id) are_bytes Own.exit asks) ([], nothing-new)
+      serves-next Own.spawn _ never _ _ = neither never
+      serves-next Own.detach _ never _ _ = neither never
+      serves-next Own.end_thread _ never _ _ = neither never
+      serves-next Own.handle is may asks _ =
+          serves Own.handle is may refl (own-step (view p id) are_bytes Own.handle asks) (leaves 0)
+      serves-next Own.unblock is may asks _ =
+          serves Own.unblock is may refl (own-step (view p id) are_bytes Own.unblock asks) (leaves 0)
+      serves-next Own.write _ never _ _ = neither never
+      serves-next Own.stack_limit is may asks ends =
+          serves Own.stack_limit is may refl (own-step (view p id) are_bytes Own.stack_limit asks)
+            (limits-written is (ends refl))
+      serves-next Own.self is may asks _ =
+          serves Own.self is may refl (own-step (view p id) are_bytes Own.self asks) (leaves 0)
+      serves-next Own.stack_address is may asks _ =
+          serves Own.stack_address is may refl (own-step (view p id) are_bytes Own.stack_address asks) (leaves 0)
+      serves-next Own.stack_size is may asks _ =
+          serves Own.stack_size is may refl (own-step (view p id) are_bytes Own.stack_size asks) (leaves 0)
+      serves-next Own.undescribed _ never _ _ = neither never

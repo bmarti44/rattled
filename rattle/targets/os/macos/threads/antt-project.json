@@ -9,6 +9,7 @@
     "RattleGuarantees": "../../../../logic/guarantees",
     "RattleLanguage": "../../../../logic/semantics/language",
     "RattleLinuxInputs": "../../../../logic/linux/inputs",
+    "RattleMachine": "../../../../logic/semantics/machine",
     "RattleMacos": "../../../../logic/macos/calls",
     "RattleMemory": "../../../../logic/semantics/memory",
     "RattleThreads": "../../../../compiler/backend/refinement/threads",

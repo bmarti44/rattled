@@ -130,7 +130,7 @@ allows-reply (some it) trace reply allows = go (it.accepts reply.request.sent)
 
 -- ## A return
 
-abbrev returning : Registers → (word : ℕ) → Registers
+abbrev pub returning : Registers → (word : ℕ) → Registers
 returning s word = with_pc (s.x 30 % 2 ^ 64) (with_reg 0 word s)
 
 return-keeps : (s : Registers) (word : ℕ) → Keeps s (returning s word)
@@ -144,14 +144,14 @@ return-keeps s word = record {
 }
 
 -- The process as a function leaves it that gives this word and this `errno`.
-abbrev back : Process → (word errno : ℕ) → Bytes → Process
+abbrev pub back : Process → (word errno : ℕ) → Bytes → Process
 back p word errno expected = record p {
   registers = returning p.registers word;
   bytes = stored 4 p.errno_at errno expected;
   activity = Activity.running;
 }
 
-returns-as : (p after : Process) (word errno : ℕ) (error : Option ℕ) (expected : Bytes)
+pub returns-as : (p after : Process) (word errno : ℕ) (error : Option ℕ) (expected : Bytes)
     → elim error [ some number ↦ errno ≡ number | none ↦ Unit ]
     → IsBytes expected
     → after.registers ≡ returning p.registers word
@@ -166,7 +166,7 @@ returns-as p after word errno error expected is_error bytes registers memory act
 -- ## The runtime's own functions
 
 -- When a step says what the function does.
-abbrev Asks : Process → Own → Type 0
+abbrev pub Asks : Process → Own → Type 0
 Asks p Own.error_address = p.errno_at < 2 ^ 64
 Asks p Own.map =
     (reg p.registers 2 % 2 ^ 32 ≡ 3)
@@ -281,16 +281,16 @@ step-asks (OwnStep.gives_stack_top a _ word _) = (a, is-word word)
 step-asks (OwnStep.gives_stack_size a _ word _) = (a, is-word word)
 
 mod _ (p : Process) (bytes : IsBytes p.bytes) where
-  abbrev success : Process
+  abbrev pub success : Process
   success = back p 0 0 p.bytes
 
-  succeeds : Returns p p.bytes none success
+  pub succeeds : Returns p p.bytes none success
   succeeds = returns-as p success 0 0 none p.bytes tt bytes refl refl refl
 
-  gives : (word : ℕ) → Returns p p.bytes none (back p word 0 p.bytes)
+  pub gives : (word : ℕ) → Returns p p.bytes none (back p word 0 p.bytes)
   gives word = returns-as p (back p word 0 p.bytes) word 0 none p.bytes tt bytes refl refl refl
 
-  own-step : (which : Own) → Asks p which → (after : Process) × OwnStep p which after
+  unfoldable pub own-step : (which : Own) → Asks p which → (after : Process) × OwnStep p which after
   own-step Own.error_address small =
       let errno : ℕ = load 4 p.errno_at p.bytes in
       let after : Process = back p p.errno_at errno p.bytes in
