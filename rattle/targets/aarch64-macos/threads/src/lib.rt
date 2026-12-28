@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! That a process of macOS with threads does what the machine with threads allows, so what MIR allows.
+//!
+//! `lemmas/Beside.antt` says how the two go beside each other, and `lemmas/Relation.antt` what they agree on. The other lemmas
+//! prove it, one file for each kind of step, and `Programs` has the end. There is no Rattle code.
+
+#![total]

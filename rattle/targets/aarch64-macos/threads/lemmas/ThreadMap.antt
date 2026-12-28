@@ -1,0 +1,272 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Where a linked program starts a thread and where it ends one:** the map of these two pieces, made from the routine that has
+-- both, as `join/lemmas/Routines.antt` makes the map of the other ones.
+--
+-- What is known of a piece speaks of the linked program alone. So it holds in each image that has its code, before the claim
+-- and after it.
+
+from MacosProcess.Process use Callee
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.assembler.specs.Assembler use Label, Placement
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.types use Imm, Mov, Rax
+from Rattle.macos_hosted.specs.Kernel use Claim, Piece
+from Rattle.macos_hosted.specs.Lemmas.Carry use words-low
+from Rattle.macos_hosted.specs.Lemmas.Fragments use is-words
+from Rattle.macos_hosted.specs.Lemmas.Starts use bare-layout, end-starts, start-starts
+from Rattle.macos_hosted.specs.Lemmas.Table use table_at
+from Rattle.macos_hosted.specs.Services use Block, slot_of
+from Rattle.macos_hosted.specs.Threads use AreApart, ThreadPiece
+from Rattle.macos_join.specs.Lemmas.Apart use Calls as CallsAt, Shows, differ, same-call
+from Rattle.macos_join.specs.Lemmas.Gathering use Found
+from Rattle.macos_join.specs.Lemmas.Laid use after-word, shows
+from Rattle.macos_join.specs.Lemmas.Map use Entry, IsOne, finds, is-laid, pieces_of
+from Rattle.macos_join.specs.Lemmas.Placing use HasFunctions, reaches-it
+from Rattle.macos_join.specs.Lemmas.Spawning use IsForThreads, SpawnCall, SpawnCalls
+from Rattle.macos_join.specs.Lemmas.TheMap use Known, is-known, the_pieces
+from Rattle.macos_threads.specs.Lemmas.Whole use IsThreadAt, KnowsPieces
+from Rattle.runtime.specs.Kernel use AsksForThread, Calls, StartsThread
+from Rattle.runtime.types use Any
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range
+from RattleLemmas.Proofs.Quantifiers use Contains-cons, Contains-cons_cases, Contains-head
+from RattleLemmas.Quantifiers use Contains
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+-- ## Where the two lie
+
+pub record IsStartIn (at : Placement) (a : ℕ) : Type 0 where
+  pub child : Label
+  pub done : Label
+  pub to : ℕ
+  pub code : AsksForThread child done at a to
+
+pub record IsEndIn (at : Placement) (a : ℕ) : Type 0 where
+  pub to : ℕ
+  pub code : Calls 60 at a to
+
+abbrev pub IsThreadIn : Placement → ℕ → ThreadPiece → Type 0
+IsThreadIn at a ThreadPiece.starts = IsStartIn at a
+IsThreadIn at a ThreadPiece.leaves = IsEndIn at a
+
+-- ## The words tell them apart
+
+-- No block calls the function that ends a thread.
+other-slot : (it : Block) → slot_of it ≡ 20 → ⊥
+other-slot Block.map is = omega is
+other-slot Block.unmap is = omega is
+other-slot Block.wait is = omega is
+other-slot Block.wait_at_most is = omega is
+other-slot Block.wake_one is = omega is
+other-slot Block.wake_all is = omega is
+other-slot (Block.yield _) is = omega is
+other-slot Block.limit is = omega is
+other-slot Block.ignore is = omega is
+other-slot Block.report is = omega is
+other-slot Block.exit is = omega is
+
+mod _ {image : Image} {at : Placement} (has_code : HasCode image at.image) where
+  start-word : {a : ℕ} → IsStartIn at a → HasWord image a 0xF81F_0FFF
+  start-word here = start-starts {at = at} has_code here.code
+
+  end-word : {a : ℕ} → IsEndIn at a → HasWord image a 0xF818_0FE2
+  end-word here = end-starts {at = at} has_code here.code
+
+  end-calls : {a : ℕ} → IsEndIn at a → CallsAt image (a + 108) 0 20 0xF940_3BF0
+  end-calls here =
+      let (words, _) = bare-layout {image = image} {at = at} {slot = 20} has_code omega here.code in
+      record {
+        few = omega;
+        calls = words.calling;
+        goes_on = subst (λ n. HasWord image n 0xF940_3BF0) (omega only)
+            (after-word {at = at} Any words.answers words.restoring);
+        is_after = inr (inr (inr refl));
+      }
+
+  one-thread : IsOne {Laid = IsThreadIn at}
+  one-thread _ ThreadPiece.starts ThreadPiece.starts _ _ = refl
+  one-thread _ ThreadPiece.leaves ThreadPiece.leaves _ _ = refl
+  one-thread _ ThreadPiece.starts ThreadPiece.leaves one other = differ refl (start-word one) (end-word other)
+  one-thread _ ThreadPiece.leaves ThreadPiece.starts one other = differ refl (end-word one) (start-word other)
+
+mod _ {image : Image} {name_at : (slot : ℕ) → String} {the_claim : Claim} where
+  no-start : {a : ℕ} {piece : Piece} → Shows image name_at the_claim a piece → HasWord image a 0xF81F_0FFF → ⊥
+  no-start (Shows.block _ first _) word = differ refl first word
+  no-start (Shows.row _ _ _ first _ _) word = differ refl first word
+  no-start (Shows.exits _ first _) word = differ refl first word
+  no-start (Shows.claims first) word = differ refl first word
+  no-start (Shows.panics first) word = differ refl first word
+  no-start (Shows.overflows first) word = differ refl first word
+
+  -- It has a block's first word, so its slot has to tell.
+  no-end : {a : ℕ} {piece : Piece} → Shows image name_at the_claim a piece → HasWord image a 0xF818_0FE2
+      → CallsAt image (a + 108) 0 20 0xF940_3BF0
+      → ⊥
+  no-end (Shows.block it _ calls) _ others = other-slot it (same-call calls others).slot
+  no-end (Shows.row _ _ _ first _ _) word _ = differ refl first word
+  no-end (Shows.exits _ first _) word _ = differ refl first word
+  no-end (Shows.claims first) word _ = differ refl first word
+  no-end (Shows.panics first) word _ = differ refl first word
+  no-end (Shows.overflows first) word _ = differ refl first word
+
+  not-both : {at : Placement} (has_code : HasCode image at.image) {a : ℕ} {piece : Piece} (thread : ThreadPiece)
+      → Shows image name_at the_claim a piece
+      → IsThreadIn at a thread
+      → ⊥
+  not-both has_code ThreadPiece.starts shown here = no-start shown (start-word has_code here)
+  not-both has_code ThreadPiece.leaves shown here = no-end shown (end-word has_code here) (end-calls has_code here)
+
+-- ## The list
+
+mod _ {at : Placement} where
+  abbrev pub OnThreads : Type 0
+  OnThreads = Entry {Laid = IsThreadIn at}
+
+  -- Three stores come before the request.
+  abbrev pub request_of : {from to : ℕ} → StartsThread at from to → ℕ
+  request_of code = code.code.code.rest.rest.middle
+
+  abbrev start_entry : {from to : ℕ} → StartsThread at from to → OnThreads
+  start_entry {to = to} code = record {
+    address = request_of code;
+    piece = ThreadPiece.starts;
+    laid = record { child = code.label; done = code.code.label; to = to; code = code.code.code.rest.rest.rest };
+  }
+
+  abbrev end_entry : {from to : ℕ} → Calls 60 at from to → OnThreads
+  end_entry {from = from} {to = to} code = record {
+    address = from;
+    piece = ThreadPiece.leaves;
+    laid = record { to = to; code = code };
+  }
+
+  abbrev with_thread : {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ} → SpawnCalls call at from to
+      → List OnThreads → List OnThreads
+  with_thread (IsForThreads.for_pages _) _ rest = rest
+  with_thread IsForThreads.ends_one code rest = end_entry code ∷ rest
+  with_thread IsForThreads.starts_one code rest = start_entry code ∷ rest
+
+  abbrev pub threads_in : List (Found SpawnCalls IsForThreads at) → List OnThreads
+  threads_in [] = []
+  threads_in (first ∷ rest) = with_thread first.is_meant first.code (threads_in rest)
+
+  abbrev IsOn : (whole : List OnThreads) {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ}
+      → SpawnCalls call at from to → Type 0
+  IsOn _ (IsForThreads.for_pages _) _ = Unit {0}
+  IsOn whole IsForThreads.ends_one code = Contains whole (end_entry code)
+  IsOn whole IsForThreads.starts_one code = Contains whole (start_entry code)
+
+  is-first : {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ} (code : SpawnCalls call at from to)
+      (rest : List OnThreads) → IsOn (with_thread is_meant code rest) is_meant code
+  is-first (IsForThreads.for_pages _) _ _ = tt
+  is-first IsForThreads.ends_one code rest = Contains-head (end_entry code) rest
+  is-first IsForThreads.starts_one code rest = Contains-head (start_entry code) rest
+
+  behind-one : {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ} (code : SpawnCalls call at from to)
+      (rest : List OnThreads) (entry : OnThreads) → Contains rest entry → Contains (with_thread is_meant code rest) entry
+  behind-one (IsForThreads.for_pages _) _ _ _ listed = listed
+  behind-one IsForThreads.ends_one code rest entry listed = Contains-cons (end_entry code) rest entry listed
+  behind-one IsForThreads.starts_one code rest entry listed = Contains-cons (start_entry code) rest entry listed
+
+  in-more : {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ} (code : SpawnCalls call at from to)
+      {some_part whole : List OnThreads}
+      → ((entry : OnThreads) → Contains some_part entry → Contains whole entry)
+      → IsOn some_part is_meant code → IsOn whole is_meant code
+  in-more (IsForThreads.for_pages _) _ _ _ = tt
+  in-more IsForThreads.ends_one code into listed = into (end_entry code) listed
+  in-more IsForThreads.starts_one code into listed = into (start_entry code) listed
+
+  lists-thread : (found : List (Found SpawnCalls IsForThreads at)) (it : Found SpawnCalls IsForThreads at)
+      → Contains found it → IsOn (threads_in found) it.is_meant it.code
+  lists-thread [] _ (_, never, _) = absurd (omega never)
+  lists-thread (first ∷ rest) it listed = elim (Contains-cons_cases first rest it listed) [
+    | inl here ↦
+        subst (λ (one : Found SpawnCalls IsForThreads at). IsOn (threads_in (first ∷ rest)) one.is_meant one.code) here
+          (is-first first.is_meant first.code (threads_in rest))
+    | inr there ↦
+        in-more it.is_meant it.code {some_part = threads_in rest} {whole = threads_in (first ∷ rest)}
+          (behind-one first.is_meant first.code (threads_in rest)) (lists-thread rest it there)
+  ]
+
+  -- What the map says at a call that is one of the two.
+  abbrev pub IsOnMap : (whole : List OnThreads) {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ}
+      → SpawnCalls call at from to → Type 0
+  IsOnMap _ (IsForThreads.for_pages _) _ = Unit {0}
+  IsOnMap whole IsForThreads.ends_one {from = from} _ = pieces_of whole from ≡ some ThreadPiece.leaves
+  IsOnMap whole IsForThreads.starts_one code = pieces_of whole (request_of code) ≡ some ThreadPiece.starts
+
+  mod _ {image : Image} (has_code : HasCode image at.image) where
+    on-map : (whole : List OnThreads) {call : SpawnCall} (is_meant : IsForThreads call) {from to : ℕ}
+        (code : SpawnCalls call at from to) → IsOn whole is_meant code → IsOnMap whole is_meant code
+    on-map _ (IsForThreads.for_pages _) _ _ = tt
+    on-map whole IsForThreads.ends_one code listed =
+        finds (one-thread {image = image} {at = at} has_code) whole (end_entry code) listed
+    on-map whole IsForThreads.starts_one code listed =
+        finds (one-thread {image = image} {at = at} has_code) whole (start_entry code) listed
+
+    -- **Each of the two is on the map that its routine gives.**
+    pub finds-thread : (found : List (Found SpawnCalls IsForThreads at)) (it : Found SpawnCalls IsForThreads at)
+        → Contains found it → IsOnMap (threads_in found) it.is_meant it.code
+    finds-thread found it listed = on-map (threads_in found) it.is_meant it.code (lists-thread found it listed)
+
+-- ## With the other pieces of the program
+
+mod _ {image : Image} {bound : (address : ℕ) → Option Callee} {at : Placement} (has_code : HasCode image at.image)
+    (functions : HasFunctions image bound (table_at at)) where
+  thread-at : (a : ℕ) (thread : ThreadPiece) → IsThreadIn at a thread → IsThreadAt image bound a thread
+  thread-at a ThreadPiece.starts here =
+      let asks = here.code in
+      let takes = asks.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest.rest in
+      let last = takes.rest.rest.rest.rest in
+      let (_, _, _, is_low) = is-words {image = image} {i = Mov Rax (Imm (pos 0))} {at = at} has_code last.first in
+      record {
+        at = at;
+        has_code = has_code;
+        child = here.child;
+        done = here.done;
+        to = here.to;
+        piece = asks;
+        is_aligned = asks.first.0.is_aligned.0;
+        is_low = omega (is_low, last.first.ends, last.rest.0);
+        creates = reaches-it at functions.creates;
+        detaches = reaches-it at functions.detaches;
+      }
+  thread-at a ThreadPiece.leaves here = record {
+    at = at;
+    has_code = has_code;
+    to = here.to;
+    laid = here.code;
+    is_aligned = here.code.first.0.is_aligned.0;
+    is_low = words-low {at = at} here.code.rest.rest.rest.rest.rest;
+    reaches = reaches-it at functions.ends_one;
+  }
+
+  -- **The two maps come from the same words, so no address is on both.**
+  pub knows-both : {name_at : (slot : ℕ) → String} {room : Range} {the_claim : Claim}
+      (entries : List (Entry {Laid = Known image bound name_at room the_claim})) (threads : List (OnThreads {at = at}))
+      → KnowsPieces image bound name_at room the_claim (the_pieces image bound name_at room the_claim entries)
+          (pieces_of threads)
+  knows-both {name_at} {room} {the_claim} entries threads = record {
+    one = is-known image bound name_at room the_claim entries;
+    thread = λ a thread is. thread-at a thread (is-laid threads a thread is);
+    are_apart = are-apart;
+  }
+    where
+      by : (a : ℕ) (piece : Piece) → the_pieces image bound name_at room the_claim entries a ≡ some piece
+          → (there : Option ThreadPiece) → pieces_of threads a ≡ there → pieces_of threads a ≡ none
+      by _ _ _ none is = is
+      by a piece found (some thread) is =
+          absurd (not-both has_code thread
+            (shows image bound name_at room the_claim (is-known image bound name_at room the_claim entries a piece found))
+            (is-laid threads a thread is))
+
+      are-apart : AreApart (the_pieces image bound name_at room the_claim entries) (pieces_of threads)
+      are-apart a piece found = by a piece found (pieces_of threads a) refl

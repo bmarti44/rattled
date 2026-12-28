@@ -1,0 +1,231 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What one thread's process does at its start, the first thread of a process with threads does.** `ProcRuns` says it of the
+-- one, and `as-one` turns that into `Early`, whatever else happens between the first thread's steps.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of
+from Arm64Threads.Order use is_whole
+from Arm64Threads.Proofs.Early macos lawful use Early, Since
+use MacosProcess.Process as One
+from MacosProcess.Process use Own
+from MacosThreads.Process use Doing, Process, Step, doing_of, registers_of, stores_waiting, view
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Missing use missing
+from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use IsBusy, can-load, can-start, step-does
+from Rattle.macos_threads.specs.Lemmas.Alone use IsSame, same-view, since-same
+from Rattle.macos_threads.specs.Lemmas.FirstCalls use enters-first, serves-first
+from Rattle.macos_threads.specs.Lemmas.FirstSteps use
+    IsAtFunction, IsAtInstr, IsFirst, IsSoFar, IsStarting, LoadsOn, NeverEnds, alive, by-itself, can-run, does-as-one, got_in,
+    is-early, is_busy, is_over, located, narrowed, one_of, over-stays, still-starting
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleLanguage.Bytes use range
+from RattleThreads.Buffers use Patch
+from std.Bool use false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use Option, none-ne-some, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- Thread 0 is where one thread's process is, and between two instructions.
+pub record HasLifted (first : Process) (Then : One.Process → Type 0) (now : Process) : Type 0 where
+  pub then : Then (one_of now)
+  pub starting : IsStarting first now
+  pub is_running : doing_of now 0 ≡ Doing.running
+
+-- What only lands leaves all of this as it is.
+pub since-starting : {first p now : Process} → IsSame p now → IsStarting first p → IsStarting first now
+since-starting {first} {p} {now} is here =
+    subst⁻¹ (IsStarting first) is.same (record {
+      same = ap (λ (it : Process). record it { memory = now.memory }) here.same;
+      own = here.own;
+      others = here.others;
+      others_landed = is.others;
+      holds_bytes = λ a. subst⁻¹ (λ n. n < 256) (is.sees a) (here.holds_bytes a);
+    })
+
+still-there : {p now : Process} {which : Own} → IsSame p now → IsAtFunction p which → IsAtFunction now which
+still-there {which = which} is at =
+    let there = same-view is in
+    record {
+      starts = at.starts;
+      is_there = ap (λ (v : One.Process). v.bound v.registers.pc) there ∙ at.is_there;
+      has_room = subst⁻¹
+          (λ (v : One.Process). One.Writable v.pages (range (v.registers.sp % 2 ^ 64 - v.frame_room) v.frame_room)) there
+          at.has_room;
+      is_aligned = ap (λ (v : One.Process). v.registers.sp % 16) there ∙ at.is_aligned;
+    }
+
+-- What the load reads.
+abbrev start_of : Option Access → ℕ
+start_of (some (Access.reads start _)) = start
+start_of _ = 0
+
+abbrev size_of : Option Access → ℕ
+size_of (some (Access.reads _ size)) = size
+size_of _ = 0
+
+mod _ {first : Process} (is_first : IsFirst first) {Goal : Process → Type 0} {p : One.Process} (never : NeverEnds p)
+    (onward : (after : Process) → One.Step p (one_of after) → IsStarting first after → doing_of after 0 ≡ Doing.running
+      → Early Goal after) where
+  record IsBeside (now : Process) (doing : Doing) : Type 0 where
+    pub starting : IsStarting first now
+    pub is : one_of now ≡ p
+    pub is_doing : doing_of now 0 ≡ doing
+
+  since-beside : {now later : Process} {doing : Doing} → IsBeside now doing → is_busy doing ≡ true → Since now later
+      → IsBeside later doing × IsSame now later
+  since-beside beside busy since =
+      let same = since-same (by-itself is_first beside.starting beside.is_doing busy) since in
+      (record {
+         starting = since-starting same beside.starting;
+         is = ap narrowed (same-view same) ∙ beside.is;
+         is_doing = ap (λ (it : Process). doing_of it 0) same.same ∙ beside.is_doing;
+       }, same)
+
+  goes-on-from : {now after : Process} {doing : Doing} → IsBeside now doing
+      → One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running)
+      → Early Goal after
+  goes-on-from {after = after} beside (step, starting, running) =
+      onward after (subst (λ (it : One.Process). One.Step it (one_of after)) beside.is step) starting running
+
+  not-over : {now : Process} {doing : Doing} → IsBeside now doing → NeverEnds (one_of now)
+  not-over beside = subst⁻¹ NeverEnds beside.is never
+
+  -- ## In the middle of a load
+
+  record IsLoading (i : Instr) (start size : ℕ) (got : Patch) (now : Process) : Type 0 where
+    pub beside : IsBeside now (Doing.loading got)
+    pub at : IsAtInstr (view now 0) i
+    pub made : access_of i (registers_of now 0) ≡ some (Access.reads start size)
+    pub parts : is_whole (range start size) ≡ false
+    pub so_far : IsSoFar now got
+
+  begins-load : {now after : Process} {doing : Doing} {i : Instr} → IsBeside now doing → IsAtInstr (view now 0) i
+      → (on : LoadsOn i now (got_in doing) after)
+      → IsLoading i on.start on.size on.got after
+  begins-load {now} {i = i} beside at on =
+      subst⁻¹ (IsLoading i on.start on.size on.got) on.is (record {
+        beside = record {
+          starting = still-starting beside.starting (Doing.loading on.got);
+          is = beside.is;
+          is_doing = refl;
+        };
+        at = at;
+        made = on.made;
+        parts = on.parts;
+        so_far = on.so_far;
+      })
+
+  -- One step of it, if the way is known from each load that lacks fewer bytes.
+  load-step : {i : Instr} {start size : ℕ} {got : Patch} {now : Process} → IsLoading i start size got now
+      → ((first count : ℕ) (new : Patch) (after : Process)
+          → suc (missing count first new) ≤ missing size start got
+          → IsLoading i first count new after
+          → Early Goal after)
+      → Early Goal now
+  load-step {i} {start} {size} {got} loading again =
+      Early.coming
+        (λ later since.
+          let (beside, _) = since-beside loading.beside refl since in is-early is_first beside.starting beside.is_doing refl)
+        (λ later since after step _.
+          let (beside, same) = since-beside loading.beside refl since in
+          let at : IsAtInstr (view later 0) i = subst⁻¹ (λ v. IsAtInstr v i) (same-view same) loading.at in
+          let made : access_of i (registers_of later 0) ≡ some (Access.reads start size) =
+                ap (λ (v : One.Process). access_of i v.registers) (same-view same) ∙ loading.made in
+          let can = can-run is_first beside.starting beside.is_doing refl at in
+          let does = step-does can.is_there can.means IsBusy.loads beside.is_doing
+                (can-load can start size got beside.is_doing made loading.parts) step in
+          let so_far : IsSoFar later got = λ a byte found. loading.so_far a byte found ∙ sym (same.sees a) in
+          elim (does-as-one beside.starting at beside.is_doing so_far does) [
+            | inl done ↦ goes-on-from beside done
+            | inr on ↦
+                let same_start : on.start ≡ start = ap start_of (sym on.made ∙ made) in
+                let same_size : on.size ≡ size = ap size_of (sym on.made ∙ made) in
+                again on.start on.size on.got after
+                  (subst (λ n. suc (missing on.size on.start on.got) ≤ missing n start got) same_size
+                    (subst (λ n. suc (missing on.size on.start on.got) ≤ missing on.size n got) same_start on.fewer_left))
+                  (begins-load beside at on)
+          ])
+
+  loads : (left : ℕ) {i : Instr} {start size : ℕ} {got : Patch} {now : Process} → missing size start got ≤ left
+      → IsLoading i start size got now
+      → Early Goal now
+  loads zero few loading = load-step loading λ _ _ _ _ fewer _. absurd (omega only (few, fewer))
+  loads (suc left) few loading =
+      load-step loading λ _ _ _ _ fewer further. loads left (omega only (few, fewer)) further
+
+  -- ## In a function
+
+  serves : {which : Own} {now : Process} → IsBeside now (Doing.serving which) → IsAtFunction now which
+      → stores_waiting now 0 ≡ []
+      → Early Goal now
+  serves {which} beside at landed =
+      Early.coming
+        (λ later since.
+          let (beside, _) = since-beside beside refl since in is-early is_first beside.starting beside.is_doing refl)
+        (λ later since after step _.
+          let (beside, same) = since-beside beside refl since in
+          goes-on-from beside
+            (serves-first is_first beside.starting (still-there same at) (same.empties landed) beside.is_doing (not-over beside)
+              step))
+
+  -- ## Between two instructions
+
+  runs : {now : Process} → IsBeside now Doing.running → Early Goal now
+  runs beside =
+      Early.coming
+        (λ later since.
+          let (beside, _) = since-beside beside refl since in is-early is_first beside.starting beside.is_doing refl)
+        (λ later since after step _.
+          let (beside, _) = since-beside beside refl since in
+          elim (located is_first beside.starting (not-over beside)) [
+            | inl (i, at) ↦
+                let can = can-run is_first beside.starting beside.is_doing refl at in
+                let does = step-does can.is_there can.means IsBusy.runs beside.is_doing (can-start can beside.is_doing) step in
+                elim (does-as-one beside.starting at beside.is_doing (λ _ _ never. absurd (none-ne-some _ never)) does) [
+                  | inl done ↦ goes-on-from beside done
+                  | inr on ↦ loads (missing on.size on.start on.got) (omega only) (begins-load beside at on)
+                ]
+            | inr (which, at) ↦
+                let (landed, is) = enters-first is_first beside.starting at beside.is_doing step in
+                subst⁻¹ (Early Goal) is
+                  (serves
+                    (record {
+                      starting = still-starting beside.starting (Doing.serving which);
+                      is = beside.is;
+                      is_doing = refl;
+                    })
+                    (record {
+                      starts = at.starts;
+                      is_there = at.is_there;
+                      has_room = at.has_room;
+                      is_aligned = at.is_aligned;
+                    })
+                    landed)
+          ])
+
+-- ## All of it
+
+pub ends-running : {Along Then : One.Process → Type 0} → ((it : One.Process) → Then it → it.activity ≡ One.Activity.running)
+    → {p : One.Process} → ProcRuns Along Then p → p.killed ≡ false → is_over p.activity ≡ true → ⊥
+ends-running running (ProcRuns.arrives {p} then) _ over = false≢true (ap is_over (sym (running p then)) ∙ over)
+ends-running _ (ProcRuns.killed dead) alive _ = false≢true (sym alive ∙ dead)
+ends-running _ (ProcRuns.advances _ (_, step) _) _ over = over-stays step over
+
+pub as-one : {first : Process} {Along Then : One.Process → Type 0} → IsFirst first
+    → ((it : One.Process) → Then it → it.activity ≡ One.Activity.running)
+    → {p : One.Process} → ProcRuns Along Then p
+    → (now : Process) → one_of now ≡ p → IsStarting first now → doing_of now 0 ≡ Doing.running
+    → Early (HasLifted first Then) now
+as-one {Then = Then} _ _ (ProcRuns.arrives then) _ is starting running =
+    Early.begun (record { then = subst⁻¹ Then is then; starting = starting; is_running = running })
+as-one is_first _ (ProcRuns.killed dead) _ is starting _ =
+    absurd (false≢true (sym (alive is_first starting) ∙ ap (λ (it : One.Process). it.killed) is ∙ dead))
+as-one is_first ends (ProcRuns.advances _ _ next) now is starting running =
+    runs is_first (λ after step. ends-running ends (next after step))
+      (λ after step starting running. as-one is_first ends (next (one_of after) step) after refl starting running)
+      (record { starting = starting; is = is; is_doing = running })

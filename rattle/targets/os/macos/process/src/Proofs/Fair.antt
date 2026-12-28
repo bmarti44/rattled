@@ -438,7 +438,7 @@ was-alive (Step.is_killed _ _) alive = absurd (false≢true (sym alive))
 
 -- ## A step from each state
 
-abbrev Moves : Process → Type 0
+abbrev pub Moves : Process → Type 0
 Moves p = (q : Process) × Step p q × (q.killed ≡ p.killed)
 
 pub fetches-or-not : (p : Process) → Dec (CanFetch p)
@@ -553,7 +553,7 @@ mod _ (p : Process) (active : p.activity ≡ Activity.running) where
           (λ _ step. other (step-asks step)), refl)
   ]
 
-  running-moves : IsBytes p.bytes → Moves p
+  pub running-moves : IsBytes p.bytes → Moves p
   running-moves bytes = go (p.bound p.registers.pc) refl
     where
       go : (callee : Option Callee) → p.bound p.registers.pc ≡ callee → Moves p

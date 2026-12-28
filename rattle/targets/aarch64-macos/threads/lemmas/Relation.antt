@@ -1,0 +1,200 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a process with threads on macOS and the machine with threads agree on at any time, wherever the threads are.
+--
+-- It is `aarch64-macos/join/lemmas/Relation.antt` for any number of threads, with Linux's `threads/specs/Relation.antt` as its
+-- model. **What Linux doesn't have is a thread's room:** the bytes below SP where the runtime's words and libSystem's functions
+-- work, its `errno`, and the pages that libSystem unmaps when it ends. The machine knows none of these. So what waits there waits
+-- only in the process, and no other thread looks at it.
+--
+-- SP is the machine's here. No instruction of the program moves it, and the runtime's words move the process's only for a while.
+
+from Arm64.State use Registers
+from Arm64Threads.Process use Fate, is_among
+from Arm64Threads.Proofs.Alongside use Alongside, Rooms
+from Arm64Threads.Proofs.Buffers use AreBytes
+from MacosProcess.Process use Callee, can_execute, can_read, can_write, page_bytes
+from MacosThreads.Process use
+    Doing, Process, doing_of, ledger_of, lent_to_fill, lent_to_read, sleeps_at, stores_waiting
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_join.specs.Lemmas.Relation use CanClaim, is_known, is_known_writable
+from RattleBehavior.Behavior use HangingCalls
+from RattleBehavior.Budget use Resource
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Machine use
+    Host, Process as Middle, Task, absent, executing, in_kernel, ready, sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use is_being_filled, is_pinned, may_stay
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The word for a new thread's handle with 8 bytes beside it, the 128 bytes of a block, and the function's frame. The 16 bytes
+-- more keep the list that a report reads away from what is saved (`sp-inside` in `Within`).
+abbrev pub room_size : (frame_room : ℕ) → ℕ
+room_size frame_room = frame_room + 160
+
+-- It waits for the world's reply.
+abbrev pub is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+-- Below SP.
+abbrev pub is_below : (frame_room : ℕ) → Registers → ℕ → Bool
+is_below frame_room s = in_range (range (s.sp % 2 ^ 64 - room_size frame_room) (room_size frame_room))
+
+abbrev pub room_at : Option Registers → (frame_room errno_at : ℕ) → (own_pages : Range) → ℕ → Bool
+room_at none _ _ _ _ = false
+room_at (some s) frame_room errno_at own_pages address =
+    is_below frame_room s address || in_range (range errno_at 4) address || in_range own_pages (address / page_bytes)
+
+-- **The pages that go when a thread ends.** Only a thread that another one started ends by itself, so the first one has none
+-- here, whatever the process says of it.
+abbrev pub owned : ThreadId → Range → Range
+owned zero _ = range 0 0
+owned (suc _) own_pages = own_pages
+
+-- Where a thread that is there can work.
+pub record CanWork (p : Process) (id : ThreadId) (s : Registers) : Type 0 where
+  pub has_rights : (address : ℕ) → is_below p.frame_room s address ≡ true
+      → (can_write p.pages address ≡ true) × (can_read p.pages address ≡ true) × (p.system (address / page_bytes) ≡ false)
+  pub is_deep : (room_size p.frame_room < s.sp % 2 ^ 64) × (s.sp % 2 ^ 64 < 2 ^ 47)
+  pub is_aligned : s.sp % 16 ≡ 0
+  -- SP itself, as a block gives it back.
+  pub is_low : s.sp < 2 ^ 64
+  pub errno_word : ((p.threads id).errno_at % 4 ≡ 0) × (p.system ((p.threads id).errno_at / page_bytes) ≡ true)
+      × ((p.threads id).errno_at + 4 ≤ 2 ^ 47)
+  -- So one that ends runs on pages of its own to the last. The first thread never ends by itself.
+  pub on_its_own : 0 < id → (address : ℕ) → is_below p.frame_room s address ≡ true
+      → in_range (p.threads id).own_pages (address / page_bytes) ≡ true
+  -- Nobody can unmap those, and none of them is free for somebody else.
+  pub own_stay : (page : ℕ) → in_range (owned id (p.threads id).own_pages) page ≡ true
+      → (p.can_unmap page ≡ false) × (p.pages page ≡ none → p.system page ≡ true)
+
+mod _ {abi : Abi arm64_program} where
+  abbrev pub State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  abbrev pub registers_in : Task (processor_of arm64_program abi) → Option Registers
+  registers_in (ready registers) = some registers
+  registers_in (executing start _) = some start
+  registers_in (in_kernel registers _ _) = some registers
+  registers_in absent = none
+
+  abbrev pub is_in_call : Task (processor_of arm64_program abi) → Bool
+  is_in_call (in_kernel _ _ _) = true
+  is_in_call _ = false
+
+  -- **A thread's room.** One that isn't there has none, so its pages may be somebody else's again.
+  abbrev pub room_of : State → Process → ThreadId → ℕ → Bool
+  room_of now p id =
+      room_at (registers_in (now.tasks id)) p.frame_room (p.threads id).errno_at (owned id (p.threads id).own_pages)
+
+  -- **What may be read for a thread's call:** what the machine's kernel uses. In the room it is only an argument on the stack,
+  -- which the machine doesn't know.
+  abbrev pub is_in_use : State → Process → ThreadId → ℕ → Bool
+  is_in_use now p id address = is_pinned (now.tasks id) address || is_in_call (now.tasks id) && room_of now p id address
+
+  -- What the others may know of a thread.
+  pub record Faces (now : State) (p : Process) (id : ThreadId) : Type 0 where
+    pub is_absent :
+        (doing_of p id ≡ Doing.absent → now.tasks id ≡ absent) × (now.tasks id ≡ absent → doing_of p id ≡ Doing.absent)
+    pub sleeps : (address : ℕ) → machine_sleeps_at address (now.tasks id) ≡ sleeps_at (doing_of p id) address
+    pub waits : (may_hang : HangingCalls) → MayStay may_hang (doing_of p id) → may_stay may_hang (now.tasks id) ≡ true
+    -- What a function uses for it, the machine's kernel uses too, or it is in the room.
+    pub fills : (address : ℕ) → is_among (lent_to_fill p id) address ≡ true
+        → is_being_filled (now.tasks id) address || room_of now p id address ≡ true
+    pub reads : (address : ℕ) → is_among (lent_to_read p id) address ≡ true → is_in_use now p id address ≡ true
+    pub rests : (address : ℕ) → sleeps_at (doing_of p id) address ≡ true → (p.threads id).kernel_read ≡ []
+
+  mod _ (host : Host (processor_of arm64_program abi)) (now : State) where
+    pub record IsWithin (p : Process) : Type 0 where
+      pub asked : (resource : Resource) → (ledger_of p).asked resource ≤ now.ledger.asked resource
+      pub refused_maps : (has_size : ℕ → Bool) → now.ledger.refused_maps has_size ≤ (ledger_of p).refused_maps has_size
+      pub refused_threads : now.ledger.refused_threads ≤ (ledger_of p).refused_threads
+
+    -- `bound` says which address is which of the system's functions, as dyld left it.
+    pub record Agrees (bound : (address : ℕ) → Option Callee) (p : Process) : Type 0 where
+      -- ## The threads
+      pub count : now.task_count ≡ p.count
+      -- That nobody is there from `count` on is what the lemma for wakes asks for.
+      pub unused : (id : ThreadId) → p.count ≤ id
+          → (doing_of p id ≡ Doing.absent) × (stores_waiting p id ≡ []) × ((p.threads id).detacher ≡ none)
+      pub faces : (id : ThreadId) → Faces now p id
+      -- Only a call writes to the room, and the barrier behind it has all that land before the program goes on.
+      pub stores : (id : ThreadId)
+          → Alongside (is_in_call (now.tasks id) ≡ true) (room_of now p id) (now.memory.buffers id) (stores_waiting p id)
+      pub are_bytes : (id : ThreadId) → AreBytes (stores_waiting p id)
+
+      -- ## Their rooms
+      pub rooms : Rooms (is_known host now) (room_of now p)
+      pub can_work : (id : ThreadId) (s : Registers) → registers_in (now.tasks id) ≡ some s → CanWork p id s
+
+      -- ## What both show
+      pub goes_on : (now.ended ≡ none) × (p.fate ≡ Fate.goes_on)
+      pub is_alive : p.killed ≡ false
+      pub trace : now.trace ≡ p.trace
+      pub ledger : IsWithin p
+
+      -- ## The program's memory
+      pub bytes : (a : ℕ) → is_known host now a ≡ true → now.memory.ram a ≡ p.memory.ram a
+      pub ram_is_bytes : (a : ℕ) → p.memory.ram a < 256
+      pub readable : (a : ℕ) → is_known host now a ≡ true → can_read p.pages a ≡ true
+      pub writable : (a : ℕ) → is_known_writable host now a ≡ true → can_write p.pages a ≡ true
+      pub writable_loaded : (a : ℕ) → host.is_loaded_writable a ≡ true → host.is_loaded a ≡ true
+      pub low : (a : ℕ) → is_known host now a ≡ true → a + 1 < 2 ^ 47
+      pub apart : (a : ℕ) → is_known host now a ≡ true → p.system (a / page_bytes) ≡ false
+      pub loaded_unmapped : (a : ℕ) → host.is_loaded a ≡ true → now.mapped a ≡ false
+      pub none_leaving : (a : ℕ) → now.leaving a ≡ false
+      pub can_unmap : (a : ℕ) → now.mapped a ≡ true → in_range now.main_stack a ≡ false
+          → p.can_unmap (a / page_bytes) ≡ true
+
+      -- ## The system's pages, and those that aren't there
+      pub system_bare : (page : ℕ) → p.system page ≡ true → p.pages page ≡ none
+      pub unmaps_mapped : (page : ℕ) → p.pages page ≡ none → p.can_unmap page ≡ false
+
+      -- ## The image's code and constants, as each thread sees them
+      pub image : (a x : ℕ) → host.image.bytes a ≡ some x
+          → (host.is_loaded a ≡ true) × (is_known_writable host now a ≡ false) × (can_write p.pages a ≡ false)
+            × ((id : ThreadId) → seen_by p.memory id a ≡ x)
+      -- No thread can unmap it, so a load of a constant needs no order.
+      pub image_stays : (a x : ℕ) → host.image.bytes a ≡ some x → p.can_unmap (a / page_bytes) ≡ false
+      pub code : (a : ℕ) → in_range host.image.code a ≡ true
+          → (can_execute p.pages a ≡ true) × (p.system (a / page_bytes) ≡ false) × (p.bound a ≡ none) × (a < 2 ^ 47)
+            × (host.is_loaded a ≡ true)
+
+      -- ## What the start does, while there is one thread
+      pub unclaimed : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
+          → CanClaim host p.frame_room p.pages p.system s.sp
+      -- A thread that ends before the claim takes none of dyld's stack away, and the first thread's own room is only its upper end.
+      pub stack_apart : (s : Registers) → now.has_stack ≡ false → registers_in (now.tasks 0) ≡ some s
+          → (id : ThreadId) → (a : ℕ) → (0 < id) ⊎ (a + room_size p.frame_room < s.sp)
+          → host.stack_room.start ≤ a → a < s.sp → room_of now p id a ≡ false
+      -- A new thread has room for them behind its first words, which move SP far down. And the page that the claim protects is
+      -- below the first thread's room.
+      pub frames_fit : room_size p.frame_room ≤ 32768
+      pub binds : p.bound ≡ bound
+      pub takes_traps : p.blocks_traps ≡ false
+      pub ignores_pipes : now.is_set_up ≡ true → p.ignores_broken_pipes ≡ true
+      pub calls : (id : ThreadId) → is_calling (doing_of p id) ≡ true → now.is_set_up ≡ true
+      pub limit : (p.stack_limit.0 ≡ host.stack_limit) × (p.stack_limit.0 < 2 ^ 64) × (p.stack_limit.1 < 2 ^ 64)
+
+  -- The relation, as `Simulates` takes it.
+  abbrev pub Agreeing : Host (processor_of arm64_program abi) → (bound : (address : ℕ) → Option Callee) → State → Process → Type 0
+  Agreeing host bound now = Agrees host now bound
+
+  -- **What a thread finds as it was, besides what Linux's `IsKept` says.** On Linux this is nothing.
+  pub record KeepsToo (id : ThreadId) (now : State) (p q : Process) : Type 0 where
+    pub room : (a : ℕ) → room_of now p id a ≡ true
+        → (seen_by q.memory id a ≡ seen_by p.memory id a) × (can_write p.pages a ≡ true → can_write q.pages a ≡ true)
+    pub functions : (q.bound ≡ p.bound) × (q.frame_room ≡ p.frame_room)
+    -- A parent still has to detach the thread that it started, and nobody else does.
+    pub children : (child : ThreadId) → (p.threads child).detacher ≡ some id
+        → ((q.threads child).detacher ≡ some id) × ((q.threads child).handle ≡ (p.threads child).handle)

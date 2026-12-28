@@ -1,0 +1,580 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the first thread does while it's alone, one thread's process does too.** `one_of` is that process: what the thread
+-- sees, with only the four functions that a start calls. At any other function's address it would stray, since those are on
+-- the system's pages. That matters because the two processes differ in what some of the other functions do.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, access_of, execute, set_bytes, wrap
+from Arm64.State use Registers
+from Arm64Threads.Order use Acts, bytes_of, is_whole, waits_at, with_byte
+from Arm64Threads.Process use Fate, all_below, is_among
+from Arm64Threads.Proofs.Early macos lawful use IsEarly, nothing
+from Arm64Threads.Proofs.Stores use is-inside, update-lands
+from MacosProcess.Calls use Reading
+use MacosProcess.Process as One
+from MacosProcess.Process use
+    Activity, Callee, CanFetch, Own, Writable, count_of, in_system, is_sure, may_reach, page_bytes, running_with,
+    word_at
+use MacosProcess.Proofs.Fair as Fair
+from MacosProcess.Proofs.Fair use running-moves
+use MacosProcess.Proofs.Rights as Rights
+from MacosThreads.Process use
+    AreApart, CanRun, Doing, IsAlone, IsApart, IsFilled, IsInOrder, IsRead, Process, Step, Thread, after_instruction,
+    doing_of, frame_of, is_for_start, is_report, is_stuck, ledger_of, lent_to_fill, registers_of, shown_as, snapshot,
+    stores_waiting, view, with_doing
+from MacosThreads.Runs use MayStay
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Missing use fewer, has-new, missing, more-with
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
+from Rattle.macos_thread_calls.specs.Lemmas.Lent use fill_as, fills-by, read_as, reads-by
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-seen, another's, is_updating
+from Rattle.macos_threads.specs.Lemmas.Alone use IsByItself
+from Rattle.macos_threads.specs.Lemmas.Lawful use lawful
+from Rattle.macos_threads.specs.Lemmas.Threads use macos
+from RattleBehavior.Behavior use HangingCalls, Ledger, Status
+from RattleBehavior.Budget use Resource
+from RattleDenotation.Platform use Event
+from RattleLanguage.Bytes use Range, range
+from RattleMacos.Calls use Row
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, Store, no_patch, patched, seen_by, through
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Decide use ℕ_discrete
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The process with one thread
+
+abbrev pub for_start : Option Callee → Option Callee
+for_start (some (Callee.own Own.unblock)) = some (Callee.own Own.unblock)
+for_start (some (Callee.own Own.self)) = some (Callee.own Own.self)
+for_start (some (Callee.own Own.stack_address)) = some (Callee.own Own.stack_address)
+for_start (some (Callee.own Own.stack_size)) = some (Callee.own Own.stack_size)
+for_start _ = none
+
+abbrev pub IsForStart : Own → Type 0
+IsForStart which = for_start (some (Callee.own which)) ≡ some (Callee.own which)
+
+abbrev pub narrowed : One.Process → One.Process
+narrowed v = record v { bound = λ a. for_start (v.bound a) }
+
+abbrev pub one_of : Process → One.Process
+one_of p = narrowed (view p 0)
+
+-- One of the four, or none of them.
+sort : (callee : Callee) → (for_start (some callee) ≡ none) ⊎ ((which : Own) × (callee ≡ Callee.own which) × IsForStart which)
+sort (Callee.own Own.unblock) = inr (Own.unblock, refl, refl)
+sort (Callee.own Own.self) = inr (Own.self, refl, refl)
+sort (Callee.own Own.stack_address) = inr (Own.stack_address, refl, refl)
+sort (Callee.own Own.stack_size) = inr (Own.stack_size, refl, refl)
+sort _ = inl refl
+
+pub starts-as : (which : Own) → IsForStart which → (is_report which ≡ false) × (is_for_start which ≡ true)
+starts-as Own.unblock _ = (refl, refl)
+starts-as Own.self _ = (refl, refl)
+starts-as Own.stack_address _ = (refl, refl)
+starts-as Own.stack_size _ = (refl, refl)
+starts-as _ never = absurd (none-ne-some _ never)
+
+pub isn't-one : {which other : Own} → IsForStart which → for_start (some (Callee.own other)) ≡ none → which ≡ other → ⊥
+isn't-one start isn't same =
+    none-ne-some _ (sym isn't ∙ sym (ap (λ which. for_start (some (Callee.own which))) same) ∙ start)
+
+-- ## One that is over
+
+abbrev pub is_over : Activity → Bool
+is_over (Activity.exited _) = true
+is_over (Activity.signalled _) = true
+is_over Activity.undefined = true
+is_over _ = false
+
+going : {A : Type 0} {activity other : Activity} → activity ≡ other → is_over other ≡ false → is_over activity ≡ true → A
+going is isn't over = absurd (false≢true (sym isn't ∙ ap is_over (sym is) ∙ over))
+
+-- It takes no step.
+pub over-stays : {p after : One.Process} → One.Step p after → is_over p.activity ≡ true → ⊥
+over-stays (One.Step.runs _ active _ _ _ _ _) = going active refl
+over-stays (One.Step.panics active _ _ _ _) = going active refl
+over-stays (One.Step.overflows active _ _ _ _) = going active refl
+over-stays (One.Step.strays active _ _) = going active refl
+over-stays (One.Step.faults _ _ active _ _ _ _ _) = going active refl
+over-stays (One.Step.hangs active _ _ _) = going active refl
+over-stays (One.Step.is_unknown active _ _ _) = going active refl
+over-stays (One.Step.calls _ _ _ active _ _ _) = going active refl
+over-stays (One.Step.calls_badly _ _ _ active _ _ _) = going active refl
+over-stays (One.Step.replies _ _ _ _ _ waits _ _) = going waits refl
+over-stays (One.Step.calls_unlisted _ active _ _) = going active refl
+over-stays (One.Step.calls_own _ _ active _ _) = going active refl
+over-stays (One.Step.lacks_room _ active _ _) = going active refl
+over-stays (One.Step.breaks_pipe _ _ waits _) = going waits refl
+over-stays (One.Step.reports _ active _ _ _ _) = going active refl
+over-stays (One.Step.reports_badly active _ _) = going active refl
+over-stays (One.Step.calls_unknown _ active _ _ _) = going active refl
+over-stays (One.Step.is_killed _ (inl active)) = going active refl
+over-stays (One.Step.is_killed _ (inr (inl (_, _, waits)))) = going waits refl
+over-stays (One.Step.is_killed _ (inr (inr stuck))) = going stuck refl
+
+-- None of its steps ends it, but for a kill.
+abbrev pub NeverEnds : One.Process → Type 0
+NeverEnds p = (after : One.Process) → One.Step p after → after.killed ≡ false → is_over after.activity ≡ true → ⊥
+
+-- ## The process at its first word, and later
+
+pub record IsFirst (first : Process) : Type 0 where
+  pub goes_on : first.fate ≡ Fate.goes_on
+  pub is_alive : first.killed ≡ false
+  pub has_threads : 0 < first.count
+  pub is_alone : IsAlone first 0
+  pub none_read : (id : ThreadId) → (id ≡ 0 → ⊥) → (first.threads id).kernel_read ≡ []
+  pub bound_system : (address : ℕ) (callee : Callee) → first.bound address ≡ some callee
+      → first.system (address / page_bytes) ≡ true
+  -- It has asked for nothing.
+  pub trace : first.trace ≡ []
+  pub mapped : first.mapped ≡ 0
+  pub unmappings : first.unmappings ≡ 0
+  pub refused : first.refused ≡ []
+  pub starts : first.starts ≡ 0
+  pub refused_starts : first.refused_starts ≡ 0
+
+-- **All that its start can change:** its registers, memory, and whether the trap signals are blocked.
+pub record IsStarting (first now : Process) : Type 0 where
+  pub same : now ≡ record first { threads = now.threads; memory = now.memory; blocks_traps = now.blocks_traps }
+  pub own : now.threads 0
+      ≡ record (first.threads 0) {
+          registers = (now.threads 0).registers;
+          doing = (now.threads 0).doing;
+          kernel_read = (now.threads 0).kernel_read;
+        }
+  pub others : (id : ThreadId) → (id ≡ 0 → ⊥) → now.threads id ≡ first.threads id
+  pub others_landed : (id : ThreadId) → (id ≡ 0 → ⊥) → stores_waiting now id ≡ []
+  pub holds_bytes : (a : ℕ) → seen_by now.memory 0 a < 256
+
+-- What it's doing on the way.
+abbrev pub is_busy : Doing → Bool
+is_busy Doing.running = true
+is_busy (Doing.loading _) = true
+is_busy (Doing.serving _) = true
+is_busy _ = false
+
+never-stays : (may_hang : HangingCalls) (doing : Doing) → is_busy doing ≡ true → MayStay may_hang doing → ⊥
+never-stays _ Doing.running _ never = never
+never-stays _ (Doing.loading _) _ never = never
+never-stays _ (Doing.serving _) _ never = never
+never-stays _ (Doing.started _) isn't _ = false≢true isn't
+never-stays _ (Doing.calling _ _) isn't _ = false≢true isn't
+never-stays _ (Doing.sleeping _ _) isn't _ = false≢true isn't
+never-stays _ Doing.woken isn't _ = false≢true isn't
+never-stays _ Doing.absent isn't _ = false≢true isn't
+
+isn't-stuck : (doing : Doing) → is_busy doing ≡ true → is_stuck doing ≡ false
+isn't-stuck Doing.running _ = refl
+isn't-stuck (Doing.loading _) _ = refl
+isn't-stuck (Doing.serving _) _ = refl
+isn't-stuck (Doing.started _) isn't = absurd (false≢true isn't)
+isn't-stuck (Doing.calling _ _) isn't = absurd (false≢true isn't)
+isn't-stuck (Doing.sleeping _ _) isn't = absurd (false≢true isn't)
+isn't-stuck Doing.woken isn't = absurd (false≢true isn't)
+isn't-stuck Doing.absent isn't = absurd (false≢true isn't)
+
+both-no : (b : Bool) {other : Bool} → other ≡ false → b && other ≡ false
+both-no true is = is
+both-no false _ = refl
+
+one-isn't : (limit : ℕ) (test : ℕ → Bool) → 0 < limit → test 0 ≡ false → all_below limit test ≡ false
+one-isn't zero _ never _ = absurd (omega only never)
+one-isn't (suc zero) _ _ is = ap (λ b. b && true) is
+one-isn't (suc (suc n)) test _ is = both-no (test (suc n)) (one-isn't (suc n) test omega is)
+
+-- An instruction that one thread's process runs.
+pub record IsAtInstr (v : One.Process) (i : Instr) : Type 0 where
+  pub free : v.bound v.registers.pc ≡ none
+  pub can_fetch : CanFetch v
+  pub means : decode (word_at v) ≡ some i
+  pub is_certain : is_sure v i ≡ true
+  pub may_access : may_reach v (access_of i v.registers)
+
+-- At one of the four functions, and it has all that the call wants but that its stores have landed.
+pub record IsAtFunction (now : Process) (which : Own) : Type 0 where
+  pub starts : IsForStart which
+  pub is_there : now.bound (registers_of now 0).pc ≡ some (Callee.own which)
+  pub has_room : Writable now.pages (frame_of now 0)
+  pub is_aligned : (registers_of now 0).sp % 16 ≡ 0
+
+abbrev is_waiting : Activity → Bool
+is_waiting (Activity.calling _ _) = true
+is_waiting _ = false
+
+mod _ {first now : Process} (is_first : IsFirst first) (here : IsStarting first now) where
+  pub alive : now.killed ≡ false
+  alive = ap (λ (it : Process). it.killed) here.same ∙ is_first.is_alive
+
+  pub goes-on : now.fate ≡ Fate.goes_on
+  goes-on = ap (λ (it : Process). it.fate) here.same ∙ is_first.goes_on
+
+  pub nobody : IsAlone now 0
+  nobody id other = ap (λ (it : Thread). it.doing) (here.others id other) ∙ is_first.is_alone id other
+
+  pub by-itself : {doing : Doing} → doing_of now 0 ≡ doing → is_busy doing ≡ true → IsByItself now
+  by-itself is busy = record {
+    alone = nobody;
+    others = here.others_landed;
+    asks_nothing = λ row it calls. false≢true (ap is_busy (sym calls ∙ is) ∙ busy);
+  }
+
+  -- ## It shows nothing
+
+  not-deadlocked : is_busy (doing_of now 0) ≡ true → shown_as now ≡ Status.running
+  not-deadlocked busy =
+      let some_thread : 0 < now.count =
+            subst⁻¹ (λ (it : Process). 0 < it.count) here.same is_first.has_threads in
+      rw goes-on
+        (ap (λ stuck. cond stuck Status.deadlocked Status.running)
+          (one-isn't now.count (λ id. is_stuck (doing_of now id)) some_thread (isn't-stuck (doing_of now 0) busy)))
+
+  empty-ledger : ledger_of now ≡ nothing.ledger
+  unfolding count_of
+  empty-ledger =
+      let with_all : ℕ → ℕ → List ℕ → ℕ → ℕ → Ledger = λ mapped unmappings refused starts refused_starts.
+            ledger_of (record now {
+              mapped = mapped;
+              unmappings = unmappings;
+              refused = refused;
+              starts = starts;
+              refused_starts = refused_starts;
+            }) in
+      ap (λ n. with_all n now.unmappings now.refused now.starts now.refused_starts)
+        (ap (λ (it : Process). it.mapped) here.same ∙ is_first.mapped)
+      ∙ ap (λ n. with_all 0 n now.refused now.starts now.refused_starts)
+          (ap (λ (it : Process). it.unmappings) here.same ∙ is_first.unmappings)
+      ∙ ap (λ sizes. with_all 0 0 sizes now.starts now.refused_starts)
+          (ap (λ (it : Process). it.refused) here.same ∙ is_first.refused)
+      ∙ ap (λ n. with_all 0 0 [] n now.refused_starts)
+          (ap (λ (it : Process). it.starts) here.same ∙ is_first.starts)
+      ∙ ap (λ n. with_all 0 0 [] 0 n)
+          (ap (λ (it : Process). it.refused_starts) here.same ∙ is_first.refused_starts)
+      ∙ ap (λ (asked : Resource → ℕ). record (with_all 0 0 [] 0 0) { asked = asked })
+          (fun_ext λ (what : Resource).
+            elim what as (λ (kind : Resource). (with_all 0 0 [] 0 0).asked kind ≡ nothing.ledger.asked kind) [
+              | Resource.mapped_bytes ↦ refl
+              | Resource.unmappings ↦ refl
+              | Resource.new_threads ↦ refl
+            ])
+
+  pub shows-nothing : is_busy (doing_of now 0) ≡ true → snapshot now ≡ nothing
+  shows-nothing busy =
+      ap (λ status. record (snapshot now) { status = status }) (not-deadlocked busy)
+      ∙ ap (λ (trace : List Event). record (snapshot now) { status = Status.running; trace = trace })
+          (ap (λ (it : Process). it.trace) here.same ∙ is_first.trace)
+      ∙ ap (λ (ledger : Ledger). record nothing { ledger = ledger }) empty-ledger
+
+  pub is-early : {doing : Doing} → doing_of now 0 ≡ doing → is_busy doing ≡ true → IsEarly now
+  is-early is busy =
+      let busy_now : is_busy (doing_of now 0) ≡ true = ap is_busy is ∙ busy in
+      record {
+        goes_on = goes-on;
+        is_alive = alive;
+        shows = shows-nothing busy_now;
+        is_busy = λ may_hang. never-stays may_hang (doing_of now 0) busy_now;
+      }
+
+  -- ## Nobody uses its memory
+
+  nobody-fills : {doing : Doing} → doing_of now 0 ≡ doing → fill_as now 0 doing ≡ [] → (a : ℕ) → IsFilled now a → ⊥
+  nobody-fills is none_lent a (id, there) = elim (ℕ_discrete id 0) [
+    | yes same ↦
+        false≢true
+          (sym (ap (λ (parts : List Range). is_among parts a) (ap (lent_to_fill now) same ∙ fills-by now 0 is ∙ none_lent))
+            ∙ there)
+    | no other ↦
+        false≢true (sym (ap (λ (parts : List Range). is_among parts a) (fills-by now id (nobody id other))) ∙ there)
+  ]
+
+  nobody-reads : (a : ℕ) → IsRead now 0 a → ⊥
+  nobody-reads a (id, other, there) =
+      let none_read : (now.threads id).kernel_read ≡ [] =
+            ap (λ (it : Thread). it.kernel_read) (here.others id other) ∙ is_first.none_read id other in
+      false≢true
+        (sym (ap (λ (parts : List Range). is_among parts a)
+          (reads-by now id (nobody id other)
+            ∙ ap (λ (parts : List Range). parts ++ read_as now id Doing.absent) none_read))
+          ∙ there)
+
+  pub all-apart : doing_of now 0 ≡ Doing.running → (reads fills : List Range) → AreApart now 0 reads fills
+  all-apart running _ _ = record {
+    reads_apart = λ a _. nobody-fills running refl a;
+    fills_apart = λ a _. (nobody-fills running refl a, nobody-reads a);
+    none_waits = λ id a other _.
+        ap (λ (stores : List Store). waits_at stores a) (here.others_landed id other);
+  }
+
+  -- ## An instruction that it may run
+
+  mod _ {doing : Doing} (is : doing_of now 0 ≡ doing) (none_lent : fill_as now 0 doing ≡ []) where
+    in-order : (i : Instr) (made : Option Access) → IsInOrder now 0 i made
+    in-order _ none = tt
+    in-order _ (some (Access.reads _ _)) = inr (inr (inr nobody))
+    in-order _ (some (Access.writes _ _)) = tt
+    in-order _ (some (Access.updates _ _)) = inr nobody
+
+    apart : (i : Instr) (made : Option Access) → IsApart now 0 i made
+    apart _ none = tt
+    apart _ (some (Access.reads _ _)) = λ a _. nobody-fills is none_lent a
+    apart _ (some (Access.writes _ _)) = λ a _. (nobody-fills is none_lent a, nobody-reads a)
+    apart _ (some (Access.updates _ _)) = λ a _.
+        (nobody-fills is none_lent a, λ reads. absurd (nobody-reads a reads))
+
+    pub can-run : {i : Instr} → IsAtInstr (view now 0) i → CanRun now 0 i
+    can-run {i} at = record {
+      word = word_at (view now 0);
+      is_there = (at.free, at.can_fetch, refl);
+      means = at.means;
+      is_certain = at.is_certain;
+      may_access = at.may_access;
+      is_in_order = in-order i (access_of i (registers_of now 0));
+      is_apart = apart i (access_of i (registers_of now 0));
+    }
+
+  -- ## Where it is
+
+  abbrev pub Located : Type 0
+  Located = ((i : Instr) × IsAtInstr (view now 0) i) ⊎ ((which : Own) × IsAtFunction now which)
+
+  mod _ (never : NeverEnds (one_of now)) where
+    -- At any other function, one thread's process would stray.
+    strays : {A : Type 0} {callee : Callee} → now.bound (registers_of now 0).pc ≡ some callee → for_start (some callee) ≡ none → A
+    strays {callee = callee} there isn't =
+        let pc : ℕ = (registers_of now 0).pc in
+        let in_there : now.system (pc / page_bytes) ≡ true =
+              subst⁻¹ (λ (it : Process). it.bound pc ≡ some callee → it.system (pc / page_bytes) ≡ true) here.same
+                (is_first.bound_system pc callee) there in
+        absurd (never _
+          (One.Step.strays refl (ap for_start there ∙ isn't)
+            (inl (ap (λ b. b || in_system (one_of now) (wrap (pc + 3))) in_there)))
+          alive refl)
+
+    -- Some step of one thread's process kills nobody, and it doesn't end it. So it's an instruction.
+    instruction : now.bound (registers_of now 0).pc ≡ none → (i : Instr) × IsAtInstr (view now 0) i
+    instruction free =
+        let (after, step, same) = running-moves (one_of now) refl here.holds_bytes in
+        by_step step (never after step (same ∙ alive)) (same ∙ alive)
+      where
+        elsewhere : {A : Type 0} {callee : Callee} → (one_of now).bound (registers_of now 0).pc ≡ some callee → A
+        elsewhere there = absurd (none-ne-some _ (sym (ap for_start free) ∙ there))
+
+        waiting : {A : Type 0} {row : Row} {it : Reading} → Activity.running ≡ Activity.calling row it → A
+        waiting is = absurd (false≢true (ap is_waiting is))
+
+        by_step : {after : One.Process} → One.Step (one_of now) after → (is_over after.activity ≡ true → ⊥)
+            → after.killed ≡ false
+            → (i : Instr) × IsAtInstr (view now 0) i
+        by_step (One.Step.runs i _ _ can means sure reach) _ _ = (i, record {
+          free = free;
+          can_fetch = can;
+          means = means;
+          is_certain = sure;
+          may_access = reach;
+        })
+        by_step (One.Step.panics _ _ _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.overflows _ _ _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.strays _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.faults _ _ _ _ _ _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.hangs _ _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.is_unknown _ _ _ _) ends _ = absurd (ends refl)
+        by_step (One.Step.calls _ _ _ _ there _ _) _ _ = elsewhere there
+        by_step (One.Step.calls_badly _ _ _ _ there _ _) _ _ = elsewhere there
+        by_step (One.Step.replies _ _ _ _ _ waits _ _) _ _ = waiting waits
+        by_step (One.Step.calls_unlisted _ _ there _) _ _ = elsewhere there
+        by_step (One.Step.calls_own _ _ _ there _) _ _ = elsewhere there
+        by_step (One.Step.lacks_room _ _ there _) _ _ = elsewhere there
+        by_step (One.Step.breaks_pipe _ _ waits _) _ _ = waiting waits
+        by_step (One.Step.reports _ _ there _ _ _) _ _ = elsewhere there
+        by_step (One.Step.reports_badly _ there _) _ _ = elsewhere there
+        by_step (One.Step.calls_unknown _ _ there _ _) _ _ = elsewhere there
+        by_step (One.Step.is_killed _ _) _ lives = absurd (false≢true (sym lives))
+
+    pub located : Located
+    located = at_bound (now.bound (registers_of now 0).pc) refl
+      where
+        at_bound : (found : Option Callee) → now.bound (registers_of now 0).pc ≡ found → Located
+        at_bound none free = inl (instruction free)
+        at_bound (some callee) there = elim (sort callee) [
+          | inl isn't ↦ strays there isn't
+          | inr (which, same, starts) ↦
+              let is_there : now.bound (registers_of now 0).pc ≡ some (Callee.own which) =
+                    there ∙ ap (λ (it : Callee). some it) same in
+              let lacks : ((Writable now.pages (frame_of now 0) → (registers_of now 0).sp % 16 ≡ 0 → ⊥) → ⊥) =
+                    λ none_has.
+                      never _ (One.Step.lacks_room (Callee.own which) refl (ap for_start is_there ∙ starts) none_has) alive refl in
+              elim (Rights.writable now.pages (frame_of now 0)) [
+                | no none_fits ↦ absurd (lacks (λ fits _. none_fits fits))
+                | yes fits ↦ elim (ℕ_discrete ((registers_of now 0).sp % 16) 0) [
+                    | no off ↦ absurd (lacks (λ _ aligned. off aligned))
+                    | yes aligned ↦
+                        inr (which, record { starts = starts; is_there = is_there; has_room = fits; is_aligned = aligned })
+                  ]
+              ]
+        ]
+
+-- ## The step of an instruction
+
+abbrev pub got_in : Doing → Patch
+got_in (Doing.loading got) = got
+got_in _ = no_patch
+
+-- What it has got of a load is what is there.
+abbrev pub IsSoFar : Process → Patch → Type 0
+IsSoFar now got = (a byte : ℕ) → got a ≡ some byte → byte ≡ seen_by now.memory 0 a
+
+updates-or-not : (made : Option Access)
+    → (is_updating made ≡ false) ⊎ ((start size : ℕ) × (made ≡ some (Access.updates start size)))
+updates-or-not none = inl refl
+updates-or-not (some (Access.reads _ _)) = inl refl
+updates-or-not (some (Access.writes _ _)) = inl refl
+updates-or-not (some (Access.updates start size)) = inr (start, size, refl)
+
+acts-show : (i : Instr) (s : Registers) (memory : Buffered) (id : ThreadId) {after : Buffered} → Acts i s memory id after
+    → (a : ℕ) → seen_by after id a ≡ set_bytes i s (seen_by memory id) a
+acts-show i s memory id acts a = elim (updates-or-not (access_of i s)) [
+  | inl never ↦ acts-seen i s memory id never acts a
+  | inr (_, _, made) ↦ updating acts (ap is_updating made)
+]
+  where
+    not-that : {A : Type 0} {made : Option Access} → access_of i s ≡ made → is_updating made ≡ false
+        → is_updating (access_of i s) ≡ true → A
+    not-that is isn't updates = absurd (false≢true (sym isn't ∙ ap is_updating (sym is) ∙ updates))
+
+    updating : {after : Buffered} → Acts i s memory id after → is_updating (access_of i s) ≡ true
+        → seen_by after id a ≡ set_bytes i s (seen_by memory id) a
+    updating (Acts.updates start size made landed) _ =
+        let part : Range = range start size in
+        let new : Bytes = set_bytes i s (seen_by memory id) in
+        let is_ram : (at : ℕ) → seen_by memory id at ≡ memory.ram at =
+              λ at. ap (λ (stores : List Store). through stores memory.ram at) landed in
+        ap (λ (stores : List Store). through stores (patched (bytes_of part new) memory.ram) a) landed
+        ∙ ap (λ (bytes : Bytes). bytes a)
+            (update-lands part new memory.ram
+              (λ at outside.
+                set_bytes-outside i s (seen_by memory id) at (ap (λ made. reaches made at) made ∙ outside) ∙ is_ram at))
+    updating (Acts.computes made _) updates = not-that made refl updates
+    updating (Acts.loads _ _ made _) updates = not-that made refl updates
+    updating (Acts.stores _ _ made _) updates = not-that made refl updates
+    updating (Acts.stores_bytes _ _ _ made _ _) updates = not-that made refl updates
+
+acts-alone : {i : Instr} {s : Registers} {memory : Buffered} {id : ThreadId} {after : Buffered} → Acts i s memory id after
+    → (other : ThreadId) → (other ≡ id → ⊥) → after.buffers other ≡ memory.buffers other
+acts-alone (Acts.computes _ _) _ _ = refl
+acts-alone (Acts.loads _ _ _ _) _ _ = refl
+acts-alone {memory = memory} {id = id} (Acts.stores _ _ _ _) other differs = another's memory.buffers id _ other differs
+acts-alone {memory = memory} {id = id} (Acts.stores_bytes _ _ _ _ _ _) other differs =
+    another's memory.buffers id _ other differs
+acts-alone (Acts.updates _ _ _ _) _ _ = refl
+
+either-way : (found : Option ℕ) (old : ℕ) → ((byte : ℕ) → found ≡ some byte → byte ≡ old)
+    → elim found [ some n ↦ n | none ↦ old ] ≡ old
+either-way none _ _ = refl
+either-way (some byte) _ from = from byte refl
+
+-- The load goes on, and lacks fewer bytes than before.
+pub record LoadsOn (i : Instr) (now : Process) (had : Patch) (after : Process) : Type 0 where
+  pub start : ℕ
+  pub size : ℕ
+  pub got : Patch
+  pub made : access_of i (registers_of now 0) ≡ some (Access.reads start size)
+  pub parts : is_whole (range start size) ≡ false
+  pub so_far : IsSoFar now got
+  pub is : after ≡ with_doing now 0 (Doing.loading got)
+  pub fewer_left : suc (missing size start got) ≤ missing size start had
+
+mod _ {first now : Process} (here : IsStarting first now) where
+  -- What it's doing is no matter of the others'.
+  pub still-starting : (doing : Doing) → IsStarting first (with_doing now 0 doing)
+  still-starting doing = record {
+    same = ap (λ (it : Process). record it { threads = (with_doing now 0 doing).threads }) here.same;
+    own = ap (λ (it : Thread). record it { doing = doing }) here.own;
+    others = λ id other. another's now.threads 0 _ id other ∙ here.others id other;
+    others_landed = here.others_landed;
+    holds_bytes = here.holds_bytes;
+  }
+
+  mod _ {i : Instr} (at : IsAtInstr (view now 0) i) where
+    runs-it : (bytes : Bytes) (memory : Buffered)
+        → ((a : ℕ) → bytes a ≡ seen_by now.memory 0 a)
+        → ((a : ℕ) → seen_by memory 0 a ≡ set_bytes i (registers_of now 0) (seen_by now.memory 0) a)
+        → ((id : ThreadId) → (id ≡ 0 → ⊥) → memory.buffers id ≡ now.memory.buffers id)
+        → One.Step (one_of now) (one_of (after_instruction now 0 i bytes memory))
+          × IsStarting first (after_instruction now 0 i bytes memory)
+    runs-it bytes memory loaded shows others =
+        let s : Registers = registers_of now 0 in
+        let seen : Bytes = seen_by now.memory 0 in
+        let after : Process = after_instruction now 0 i bytes memory in
+        let runs : Bytes → Bytes → One.Process =
+              λ read left. running_with (one_of now) (execute i (record { registers = s; bytes = read })).registers left in
+        let same : one_of after ≡ runs seen (set_bytes i s seen) =
+              ap (λ read. runs read (seen_by memory 0)) (fun_ext loaded) ∙ ap (λ left. runs seen left) (fun_ext shows) in
+        (subst⁻¹ (One.Step (one_of now)) same
+           (One.Step.runs i refl (ap for_start at.free) at.can_fetch at.means at.is_certain at.may_access),
+         record {
+           same = ap (λ (it : Process). record it { threads = after.threads; memory = memory }) here.same;
+           own = ap
+               (λ (it : Thread). record it {
+                 registers = (after.threads 0).registers;
+                 doing = Doing.running;
+                 kernel_read = (after.threads 0).kernel_read;
+               })
+               here.own;
+           others = λ id other. another's now.threads 0 _ id other ∙ here.others id other;
+           others_landed = λ id other. others id other ∙ here.others_landed id other;
+           holds_bytes = λ a. subst⁻¹ (λ n. n < 256) (shows a) (keeps-bytes i s seen a here.holds_bytes);
+         })
+
+    -- **It has run, or its load goes on.**
+    pub does-as-one : {doing : Doing} {after : Process} → doing_of now 0 ≡ doing → IsSoFar now (got_in doing) → Does now 0 i after
+        → (One.Step (one_of now) (one_of after) × IsStarting first after × (doing_of after 0 ≡ Doing.running))
+          ⊎ LoadsOn i now (got_in doing) after
+    does-as-one _ _ (Does.whole {memory = memory} _ _ acts) =
+        let (step, starting) =
+              runs-it (seen_by now.memory 0) memory (λ _. refl) (acts-show i (registers_of now 0) now.memory 0 acts)
+                (acts-alone acts) in
+        inl (step, starting, refl)
+    does-as-one is so_far (Does.all_bytes start size got loading made _) =
+        let from : IsSoFar now got = subst (IsSoFar now) (ap got_in (sym is ∙ loading)) so_far in
+        let (step, starting) =
+              runs-it (patched got (seen_by now.memory 0)) now.memory
+                (λ a. either-way (got a) (seen_by now.memory 0 a) (from a))
+                (λ a.
+                  sym (set_bytes-outside i (registers_of now 0) (seen_by now.memory 0) a (ap (λ made. reaches made a) made)))
+                (λ _ _. refl) in
+        inl (step, starting, refl)
+    does-as-one {doing} is so_far (Does.one_byte start size address got loading made parts there is_new) =
+        let was : got_in doing ≡ got = elim loading [
+              | inl loads ↦ ap got_in (sym is ∙ loads)
+              | inr (running, nothing) ↦ ap got_in (sym is ∙ running) ∙ sym nothing
+            ] in
+        let new : Patch = with_byte now.memory 0 got address in
+        let (above, below) = is-inside start size address there in
+        inr (record {
+          start = start;
+          size = size;
+          got = new;
+          made = made;
+          parts = parts;
+          so_far = λ a byte found. cond-split (eqb a address)
+              (λ same.
+                sym (some-injective _ _
+                  (sym (ap (λ b. cond b (some (seen_by now.memory 0 address)) (got a)) same) ∙ found))
+                ∙ ap (seen_by now.memory 0) (sym ((eqb-eq-true_iff a address).0 same)))
+              (λ other.
+                subst (IsSoFar now) was so_far a byte
+                  (sym (ap (λ b. cond b (some (seen_by now.memory 0 address)) (got a)) other) ∙ found));
+          is = refl;
+          fewer_left =
+              subst⁻¹ (λ (had : Patch). suc (missing size start new) ≤ missing size start had) was
+                (fewer size start address got new (more-with now.memory 0 got address) above below is_new
+                  (has-new now.memory 0 got address));
+        })

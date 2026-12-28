@@ -1,0 +1,644 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread is born,** by `pthread_create`, beside the machine. The new thread's pages were free, so nothing that the program
+-- knows is on them, and no other thread's room.
+--
+-- **The machine's new thread is a few words ahead.** There it starts behind the piece's last words, which move SP out of the
+-- page with the thread's record. In the process it still has those words to do, and they use no memory. So its registers on the
+-- machine are known at its birth already (`begun_from`).
+
+from Arm64.State use Registers
+from Arm64Threads.Process use is_among
+from Arm64Threads.Proofs.Alongside use Alongside, empty-too, widened
+from Arm64Threads.Proofs.Buffers use assigned-other, assigned-own, through-at, AreBytes
+from Arm64Threads.Proofs.Stores use inside, is-inside
+from MacosProcess.Process use Callee, can_execute, can_read, can_write, in_pages, map_pages, page_bytes
+from MacosThreads.Process use
+    Doing, Process, Thread, doing_of, frame_of, handle_word, own_pages, registers_of, stores_waiting, with_doing
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_instructions.specs.Lemmas.Own macos_shape use IsBusy, IsUser
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.macos_hosted.specs.Lemmas.Paging use page-inside
+from Rattle.macos_join.specs.Lemmas.Maps use map-read, map-write, not-free-read
+from Rattle.macos_join.specs.Lemmas.Relation use is_known
+from Rattle.macos_thread_calls.specs.Lemmas.Beginning use begun_from
+from Rattle.macos_thread_calls.specs.Lemmas.Serving use Started
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use own_part
+from Rattle.macos_threads.specs.Lemmas.Beside use IsBorn, IsKept
+from Rattle.macos_threads.specs.Lemmas.Entry use other-face
+from Rattle.macos_threads.specs.Lemmas.Fitting use same-or-not
+from Rattle.macos_threads.specs.Lemmas.Inside use call-face
+from Rattle.macos_threads.specs.Lemmas.Rounds use not-false
+from Rattle.macos_threads.specs.Lemmas.Settling use user-face
+from Rattle.macos_threads.specs.Lemmas.Shifts use free-off-rooms, isn't-so, one-of, or-first, or-second
+from Rattle.macos_threads.specs.Lemmas.Viewing use from-owned, known-writable
+from Rattle.macos_threads.specs.Lemmas.Relation use
+    Agrees, CanWork, Faces, State, is_below, is_calling, is_in_call, owned, registers_in, room_at, room_of, room_size
+from Rattle.macos_threads.specs.Lemmas.Threads use macos_shape
+from RattleBehavior.Budget use Resource
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Store, assigned, seen_by, through
+from RattleThreads.Kernel use starts_thread
+from RattleThreads.Machine use
+    Host, KernelStep, ProcessStep, Task, answered, charged, entered, in_kernel, other_step, ready,
+    sleeps_at as machine_sleeps_at
+from RattleThreads.Runs use ProcessSteps, is_being_filled
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Small ones
+
+and-false : (b : Bool) → b && false ≡ false
+and-false true = refl
+and-false false = refl
+
+true-or-false : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+true-or-false true = inl refl
+true-or-false false = inr refl
+
+in-pages : (first count page : ℕ) → first ≤ page → page < first + count → in_pages first count page ≡ true
+in-pages first count page above below =
+    (and-eq-true_iff _ _).1
+      (or-second (ltb page first) ((ltb-eq-true_iff page (first + count)).1 below),
+        ap not ((ltb-eq-false_iff page first).1 above))
+
+abbrev is_running : Doing → Bool
+is_running Doing.running = true
+is_running _ = false
+
+-- ## The first words
+
+-- SP is 20400 bytes further down, so it isn't in the page of the thread's record any more.
+begun-sp : (born : Registers) → 20400 ≤ born.sp → born.sp < 2 ^ 48 → (begun_from born).sp ≡ born.sp - 20400
+unfolding begun_from
+begun-sp born deep low = omega only (deep, low)
+
+mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {bound : (address : ℕ) → Option Callee}
+    {m : State {abi = abi}} {q r : Process} (it : Agrees host m bound q) (id : ThreadId) {start : Registers}
+    (at : m.tasks id ≡ in_kernel start starts_thread entered) (landed : stores_waiting q id ≡ [])
+    (quiet : (q.threads id).kernel_read ≡ [])
+    (framed : (a : ℕ) → is_among [ frame_of q id, handle_word q id ] a ≡ true → room_of m q id a ≡ true)
+    (is : Started q id r) where
+  abbrev pub new : ThreadId
+  new = q.count
+
+  abbrev parent : Thread
+  parent = record (q.threads id) { doing = Doing.started new }
+
+  abbrev left : Process
+  left = record q {
+    threads = assigned (with_doing q id (Doing.started new)).threads new is.child;
+    count = suc new;
+    memory = record { ram = is.ram; buffers = assigned q.memory.buffers new [] };
+    pages = map_pages q.pages is.stack_first is.stack_count;
+    system = λ page. in_pages is.first is.count page && not (in_pages is.stack_first is.stack_count page) || q.system page;
+    starts = suc q.starts;
+  }
+
+  abbrev pub begun : Registers
+  begun = begun_from is.child.registers
+
+  abbrev last : Task (processor_of arm64_program abi)
+  last = in_kernel start starts_thread (answered (pos 1))
+
+  abbrev with_new : ThreadId → Task (processor_of arm64_program abi)
+  with_new = assigned m.tasks m.task_count (ready begun)
+
+  abbrev pub next : State {abi = abi}
+  next = record m {
+    tasks = assigned with_new id last;
+    task_count = suc m.task_count;
+    ledger = charged m.ledger starts_thread;
+  }
+
+  -- ### Who is who
+
+  there : registers_in (m.tasks id) ≡ some start
+  there = ap registers_in at
+
+  is-old : (who : ThreadId) {s : Registers} → registers_in (m.tasks who) ≡ some s → who < new
+  is-old who here = omega λ (above : new ≤ who).
+      none-ne-some _ (sym (ap registers_in ((it.faces who).is_absent.0 (it.unused who above).0)) ∙ here)
+
+  pub id-old : id ≡ new → ⊥
+  id-old same = omega only (is-old id there, same)
+
+  -- A thread is the parent, the new one, or another.
+  data Who (who : ThreadId) : Type 0 where
+    is_parent : who ≡ id → Who who
+    is_new : who ≡ new → Who who
+    is_other : (who ≡ id → ⊥) → (who ≡ new → ⊥) → Who who
+
+  who-is : (who : ThreadId) → Who who
+  who-is who = elim (same-or-not who id) [
+    | inl same ↦ Who.is_parent same
+    | inr differs ↦ elim (same-or-not who new) [
+        | inl same ↦ Who.is_new same
+        | inr old ↦ Who.is_other differs old
+      ]
+  ]
+
+  parent-task : next.tasks id ≡ last
+  parent-task = assigned-own with_new id last
+
+  pub new-task : next.tasks new ≡ ready begun
+  new-task =
+      assigned-other with_new id last new (λ same. id-old (sym same))
+      ∙ subst (λ n. with_new n ≡ ready begun) it.count (assigned-own m.tasks m.task_count (ready begun))
+
+  other-task : (who : ThreadId) → (who ≡ id → ⊥) → (who ≡ new → ⊥) → next.tasks who ≡ m.tasks who
+  other-task who differs old =
+      assigned-other with_new id last who differs
+      ∙ assigned-other m.tasks m.task_count (ready begun) who (λ same. old (same ∙ it.count))
+
+  parent-thread : left.threads id ≡ parent
+  parent-thread =
+      assigned-other (with_doing q id (Doing.started new)).threads new is.child id id-old ∙ assigned-own q.threads id parent
+
+  pub new-thread : left.threads new ≡ is.child
+  new-thread = assigned-own (with_doing q id (Doing.started new)).threads new is.child
+
+  other-thread : (who : ThreadId) → (who ≡ id → ⊥) → (who ≡ new → ⊥) → left.threads who ≡ q.threads who
+  other-thread who differs old =
+      assigned-other (with_doing q id (Doing.started new)).threads new is.child who old
+      ∙ assigned-other q.threads id parent who differs
+
+  -- What the start leaves of an entry that was there.
+  same-entry : {A : Type 0} (look : Thread → A) → look parent ≡ look (q.threads id)
+      → (who : ThreadId) → (who ≡ new → ⊥) → look (left.threads who) ≡ look (q.threads who)
+  same-entry look same who old = elim (same-or-not who id) [
+    | inl is_id ↦ subst⁻¹ (λ who. look (left.threads who) ≡ look (q.threads who)) is_id (ap look parent-thread ∙ same)
+    | inr differs ↦ ap look (other-thread who differs old)
+  ]
+
+  -- Nothing waited for the new one before either.
+  same-stores : (who : ThreadId) → stores_waiting left who ≡ stores_waiting q who
+  same-stores who = elim (same-or-not who new) [
+    | inl same ↦ subst⁻¹ (λ who. stores_waiting left who ≡ stores_waiting q who) same
+          (assigned-own q.memory.buffers new [] ∙ sym (it.unused new (omega only tt)).1)
+    | inr old ↦ assigned-other q.memory.buffers new [] who old
+  ]
+
+  -- ### The new pages
+
+  abbrev on_new : ℕ → Bool
+  on_new a = in_pages is.first is.count (a / page_bytes)
+
+  pub known-old : (a : ℕ) → is_known host m a ≡ true → on_new a ≡ false
+  known-old a known =
+      not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free (it.readable a known)
+
+  pub room-old : (who : ThreadId) (a : ℕ) → room_of m q who a ≡ true → on_new a ≡ false
+  room-old who a inside = isn't-so _ λ on.
+      false≢true
+        (sym (free-off-rooms it a (is.is_born.is_free (a / page_bytes) on) (is.is_born.is_not_system (a / page_bytes) on) who)
+          ∙ inside)
+
+  -- The stack is some of them.
+  stack-new : (page : ℕ) → in_pages is.stack_first is.stack_count page ≡ true → in_pages is.first is.count page ≡ true
+  stack-new page on =
+      let (from, to) = page-inside is.stack_first is.stack_count page on in
+      let (above, below) = is.is_born.has_stack in
+      in-pages is.first is.count page (omega only (from, above)) (omega only (to, below))
+
+  off-stack : (page : ℕ) → in_pages is.first is.count page ≡ false → in_pages is.stack_first is.stack_count page ≡ false
+  off-stack page off = isn't-so _ λ on. false≢true (sym off ∙ stack-new page on)
+
+  same-page : (page : ℕ) → in_pages is.first is.count page ≡ false → left.pages page ≡ q.pages page
+  same-page page off =
+      ap (λ on. cond on (some (record { read = true; write = true; execute = false })) (q.pages page)) (off-stack page off)
+
+  same-system : (page : ℕ) → in_pages is.first is.count page ≡ false → left.system page ≡ q.system page
+  same-system page off =
+      ap (λ on. on && not (in_pages is.stack_first is.stack_count page) || q.system page) off
+
+  stack-ours : (page : ℕ) → in_pages is.stack_first is.stack_count page ≡ true → left.system page ≡ false
+  stack-ours page on =
+      ap (λ stack. in_pages is.first is.count page && not stack || q.system page) on
+      ∙ ap (λ whole. whole || q.system page) (and-false (in_pages is.first is.count page))
+      ∙ is.is_born.is_not_system page (stack-new page on)
+
+  record-system : (page : ℕ) → in_pages is.first is.count page ≡ true → in_pages is.stack_first is.stack_count page ≡ false
+      → left.system page ≡ true
+  record-system page on off = or-first _
+      (ap (λ whole. whole && not (in_pages is.stack_first is.stack_count page)) on ∙ ap not off)
+
+  same-reads : (a : ℕ) → on_new a ≡ false → can_read left.pages a ≡ can_read q.pages a
+  same-reads a off = ap (λ page. elim page [ some it ↦ it.read | none ↦ false ]) (same-page (a / page_bytes) off)
+
+  same-writes : (a : ℕ) → on_new a ≡ false → can_write left.pages a ≡ can_write q.pages a
+  same-writes a off = ap (λ page. elim page [ some it ↦ it.write | none ↦ false ]) (same-page (a / page_bytes) off)
+
+  same-runs : (a : ℕ) → on_new a ≡ false → can_execute left.pages a ≡ can_execute q.pages a
+  same-runs a off = ap (λ page. elim page [ some it ↦ it.execute | none ↦ false ]) (same-page (a / page_bytes) off)
+
+  -- What a thread sees elsewhere.
+  same-seen : (who : ThreadId) (a : ℕ) → on_new a ≡ false → seen_by left.memory who a ≡ seen_by q.memory who a
+  same-seen who a off =
+      ap (λ (stores : List Store). through stores is.ram a) (same-stores who)
+      ∙ through-at (q.memory.buffers who) is.ram q.memory.ram a (is.is_born.keeps_others a off)
+
+  -- ### The new thread's room
+
+  begun-at : ((is.stack_first + 1) * page_bytes + 241744 ≤ begun.sp)
+      × (begun.sp + 20400 ≤ (is.stack_first + is.stack_count + 1) * page_bytes)
+      × (begun.sp < 2 ^ 47) × (begun.sp % 16 ≡ 0)
+  begun-at =
+      let (deep, high) = is.is_born.stack_room in
+      let (_, whole) = is.is_born.has_stack in
+      let low = is.is_born.is_in_place.1 in
+      let small : is.child.registers.sp < 2 ^ 47 + 16384 = omega only (high, whole, low) in
+      let sp = begun-sp is.child.registers (omega only deep) (omega only small) in
+      (omega only (sp, deep), omega only (sp, deep, high), omega only (sp, deep, small),
+        omega only (sp, deep, is.is_born.stack_aligned))
+
+  -- What is below SP lies on the stack.
+  below-stack : (a : ℕ) → is_below q.frame_room begun a ≡ true
+      → in_pages is.stack_first is.stack_count (a / page_bytes) ≡ true
+  below-stack a below =
+      let (deep, high, low, _) = begun-at in
+      let small : begun.sp % 2 ^ 64 ≡ begun.sp = omega only low in
+      let (from, to) = is-inside (begun.sp % 2 ^ 64 - room_size q.frame_room) (room_size q.frame_room) a below in
+      in-pages is.stack_first is.stack_count (a / page_bytes) (omega only (from, small, deep, it.frames_fit))
+        (omega only (from, to, small, deep, high, it.frames_fit))
+
+  own-new : (page : ℕ) → in_range is.child.own_pages page ≡ true → in_pages is.first is.count page ≡ true
+  own-new page on =
+      let (from, to) = is-inside is.first is.count page
+            (subst (λ (own : Range). in_range own page ≡ true) is.is_born.is_new.3 on) in
+      in-pages is.first is.count page from to
+
+  new-own : (page : ℕ) → in_pages is.first is.count page ≡ true → in_range is.child.own_pages page ≡ true
+  new-own page on =
+      let (from, to) = page-inside is.first is.count page on in
+      subst⁻¹ (λ (own : Range). in_range own page ≡ true) is.is_born.is_new.3 (inside is.first is.count page from to)
+
+  errno-page : (a : ℕ) → in_range (range is.child.errno_at 4) a ≡ true → a / page_bytes ≡ is.child.errno_at / page_bytes
+  errno-page a on =
+      let (from, to) = is-inside is.child.errno_at 4 a on in
+      omega only (from, to, is.is_born.errno_word)
+
+  room-new : (a : ℕ) → room_at (some begun) q.frame_room is.child.errno_at (owned new is.child.own_pages) a ≡ true → on_new a ≡ true
+  room-new a inside = elim (one-of (is_below q.frame_room begun a || in_range (range is.child.errno_at 4) a) _ inside) [
+    | inr own ↦ own-new (a / page_bytes) (from-owned new is.child.own_pages (a / page_bytes) own)
+    | inl first ↦ elim (one-of (is_below q.frame_room begun a) _ first) [
+        | inl below ↦ stack-new (a / page_bytes) (below-stack a below)
+        | inr errno ↦
+            subst⁻¹ (λ page. in_pages is.first is.count page ≡ true) (errno-page a errno) is.is_born.errno_apart.0
+      ]
+  ]
+
+  -- ### The rooms
+
+  its-room : (a : ℕ) → room_of next left new a ≡ room_at (some begun) q.frame_room is.child.errno_at (owned new is.child.own_pages) a
+  its-room a =
+      ap (λ task. room_at (registers_in task) q.frame_room (left.threads new).errno_at (owned new (left.threads new).own_pages) a) new-task
+      ∙ ap (λ (thread : Thread). room_at (some begun) q.frame_room thread.errno_at (owned new thread.own_pages) a) new-thread
+
+  same-room : (who : ThreadId) → (who ≡ new → ⊥) → (a : ℕ) → room_of next left who a ≡ room_of m q who a
+  same-room who old a =
+      ap (λ errno_at. room_at (registers_in (next.tasks who)) q.frame_room errno_at (owned who (left.threads who).own_pages) a)
+        (same-entry (λ (thread : Thread). thread.errno_at) refl who old)
+      ∙ ap (λ own_pages. room_at (registers_in (next.tasks who)) q.frame_room (q.threads who).errno_at (owned who own_pages) a)
+        (same-entry (λ (thread : Thread). thread.own_pages) refl who old)
+      ∙ ap (λ (s : Option Registers). room_at s q.frame_room (q.threads who).errno_at (owned who (q.threads who).own_pages) a)
+        (same-registers who old)
+    where
+      same-registers : (who : ThreadId) → (who ≡ new → ⊥) → registers_in (next.tasks who) ≡ registers_in (m.tasks who)
+      same-registers who old = elim (same-or-not who id) [
+        | inl same ↦ subst⁻¹ (λ who. registers_in (next.tasks who) ≡ registers_in (m.tasks who)) same
+              (ap registers_in parent-task ∙ sym there)
+        | inr differs ↦ ap registers_in (other-task who differs old)
+      ]
+
+  in-new-room : (who : ThreadId) → who ≡ new → (a : ℕ) → room_of next left who a ≡ true → on_new a ≡ true
+  in-new-room who same a inside =
+      room-new a (sym (its-room a) ∙ subst (λ who. room_of next left who a ≡ true) same inside)
+
+  in-old-room : (who : ThreadId) → (who ≡ new → ⊥) → (a : ℕ) → room_of next left who a ≡ true → room_of m q who a ≡ true
+  in-old-room who old a inside = sym (same-room who old a) ∙ inside
+
+  room-unknown-there : (who : ThreadId) (a : ℕ) → room_of next left who a ≡ true → is_known host m a ≡ false
+  room-unknown-there who a inside = elim (same-or-not who new) [
+    | inl same ↦ isn't-so _ λ known. false≢true (sym (known-old a known) ∙ in-new-room who same a inside)
+    | inr old ↦ it.rooms.unknown who a (in-old-room who old a inside)
+  ]
+
+  rooms-apart : (who other : ThreadId) (a : ℕ) → (other ≡ who → ⊥) → room_of next left who a ≡ true
+      → room_of next left other a ≡ true → ⊥
+  rooms-apart who other a differs one two = elim (same-or-not who new) [
+    | inl who_new ↦ elim (same-or-not other new) [
+        | inl other_new ↦ differs (other_new ∙ sym who_new)
+        | inr other_old ↦
+            false≢true (sym (room-old other a (in-old-room other other_old a two)) ∙ in-new-room who who_new a one)
+      ]
+    | inr who_old ↦ elim (same-or-not other new) [
+        | inl other_new ↦
+            false≢true (sym (room-old who a (in-old-room who who_old a one)) ∙ in-new-room other other_new a two)
+        | inr other_old ↦
+            false≢true (sym (it.rooms.apart who other a differs (in-old-room who who_old a one))
+              ∙ in-old-room other other_old a two)
+      ]
+  ]
+
+  -- ### Where they can work
+
+  new-can-work : CanWork left new begun
+  new-can-work =
+      let (deep, high, low, aligned) = begun-at in
+      let on_errno = is.is_born.errno_apart in
+      record {
+        has_rights = λ a below.
+            let on = below-stack a below in
+            (map-write q.pages is.stack_first is.stack_count a (inl on),
+              map-read q.pages is.stack_first is.stack_count a (inl on), stack-ours (a / page_bytes) on);
+        is_deep = (omega only (deep, low, it.frames_fit), omega only low);
+        is_aligned = aligned;
+        is_low = omega only low;
+        errno_word = subst⁻¹
+            (λ (thread : Thread). (thread.errno_at % 4 ≡ 0) × (left.system (thread.errno_at / page_bytes) ≡ true)
+              × (thread.errno_at + 4 ≤ 2 ^ 47))
+            new-thread
+            (is.is_born.errno_word, record-system (is.child.errno_at / page_bytes) on_errno.0 on_errno.1,
+              omega only (is.is_born.errno_word, is.is_born.is_in_place.1,
+                page-inside is.first is.count (is.child.errno_at / page_bytes) on_errno.0));
+        on_its_own = λ _ a below.
+            subst⁻¹ (λ (thread : Thread). in_range thread.own_pages (a / page_bytes) ≡ true) new-thread
+              (new-own (a / page_bytes) (stack-new (a / page_bytes) (below-stack a below)));
+        own_stay = subst⁻¹
+            (λ (thread : Thread). (page : ℕ) → in_range (owned new thread.own_pages) page ≡ true
+              → (q.can_unmap page ≡ false) × (left.pages page ≡ none → left.system page ≡ true))
+            new-thread
+            (λ page own.
+              let on = own-new page (from-owned new is.child.own_pages page own) in
+              (it.unmaps_mapped page (is.is_born.is_free page on),
+                λ bare. record-system page on (isn't-so _ λ stack. none-ne-some _
+                  (sym bare
+                    ∙ ap (λ on. cond on (some (record { read = true; write = true; execute = false })) (q.pages page))
+                      stack))));
+      }
+
+  old-can-work : (who : ThreadId) → (who ≡ new → ⊥) → (s : Registers) → registers_in (m.tasks who) ≡ some s → CanWork left who s
+  old-can-work who old s here =
+      let can = it.can_work who s here in
+      let off : (a : ℕ) → is_below q.frame_room s a ≡ true → on_new a ≡ false = λ a below. room-old who a
+            (subst⁻¹
+              (λ (s : Option Registers). room_at s q.frame_room (q.threads who).errno_at (owned who (q.threads who).own_pages) a ≡ true)
+              here (or-first _ (or-first (is_below q.frame_room s a) below))) in
+      let off_system : (page : ℕ) → q.system page ≡ true → in_pages is.first is.count page ≡ false = λ page system.
+            isn't-so _ λ on. false≢true (sym (is.is_born.is_not_system page on) ∙ system) in
+      record {
+        has_rights = λ a below.
+            let (writes, reads, ours) = can.has_rights a below in
+            (same-writes a (off a below) ∙ writes, same-reads a (off a below) ∙ reads,
+              same-system (a / page_bytes) (off a below) ∙ ours);
+        is_deep = can.is_deep;
+        is_aligned = can.is_aligned;
+        is_low = can.is_low;
+        errno_word = subst⁻¹
+            (λ errno_at. (errno_at % 4 ≡ 0) × (left.system (errno_at / page_bytes) ≡ true) × (errno_at + 4 ≤ 2 ^ 47))
+            (same-entry (λ (thread : Thread). thread.errno_at) refl who old)
+            (let (aligned, system, low) = can.errno_word in (aligned, or-second _ system, low));
+        on_its_own = λ later a below.
+            subst⁻¹ (λ (own : Range). in_range own (a / page_bytes) ≡ true)
+              (same-entry (λ (thread : Thread). thread.own_pages) refl who old) (can.on_its_own later a below);
+        own_stay = subst⁻¹
+            (λ (own : Range). (page : ℕ) → in_range (owned who own) page ≡ true
+              → (q.can_unmap page ≡ false) × (left.pages page ≡ none → left.system page ≡ true))
+            (same-entry (λ (thread : Thread). thread.own_pages) refl who old)
+            (λ page own.
+              let (kept, bare) = can.own_stay page own in
+              let off = isn't-so (in_pages is.first is.count page) λ on.
+                    false≢true (sym (is.is_born.is_not_system page on) ∙ bare (is.is_born.is_free page on)) in
+              (kept, λ free. same-system page off ∙ bare (sym (same-page page off) ∙ free)));
+      }
+
+  -- Its registers on the machine before.
+  registers-before : (who : ThreadId) → (who ≡ new → ⊥) → {s : Registers} → registers_in (next.tasks who) ≡ some s
+      → registers_in (m.tasks who) ≡ some s
+  registers-before who old {s} here = elim (same-or-not who id) [
+    | inl same ↦ subst⁻¹ (λ who. registers_in (m.tasks who) ≡ some s) same
+          (there ∙ sym (ap registers_in parent-task) ∙ subst (λ who. registers_in (next.tasks who) ≡ some s) same here)
+    | inr differs ↦ ap registers_in (sym (other-task who differs old)) ∙ here
+  ]
+
+  can-work : (who : ThreadId) (s : Registers) → registers_in (next.tasks who) ≡ some s → CanWork left who s
+  can-work who s here = elim (same-or-not who new) [
+    | inl same ↦
+        let its : begun ≡ s = some-injective _ _
+              (sym (ap registers_in new-task) ∙ subst (λ who. registers_in (next.tasks who) ≡ some s) same here) in
+        subst⁻¹ (λ who. CanWork left who s) same (subst (CanWork left new) its new-can-work)
+    | inr old ↦ old-can-work who old s (registers-before who old here)
+  ]
+
+  -- ### What they show
+
+  parent-face : Faces next left id
+  parent-face =
+      other-face {now = next} {next = next} {p = record q { threads = λ _. parent }} {q = left} id refl refl parent-thread
+        (call-face {now = next} {p = q} id (ap is_in_call parent-task) (λ a. ap (machine_sleeps_at a) parent-task)
+          {registers = registers_of q id} {doing = Doing.started new} {reads = (q.threads id).kernel_read}
+          (record {
+          works = refl;
+          fills = λ a among. or-second (is_being_filled (next.tasks id) a)
+              (ap (λ (s : Option Registers). room_at s q.frame_room (q.threads id).errno_at (owned id (q.threads id).own_pages) a)
+                  (ap registers_in parent-task ∙ sym there)
+                ∙ framed a among);
+          uses = λ a among. absurd (false≢true (sym (ap (λ reads. is_among (reads ++ []) a) quiet) ∙ among));
+        }))
+
+  new-face : Faces next left new
+  new-face = user-face (subst⁻¹ IsUser new-task IsUser.at_rest)
+      (subst⁻¹ IsBusy (ap (λ (thread : Thread). thread.doing) new-thread ∙ is.is_born.is_new.0) IsBusy.runs)
+      (λ a. ap (λ parts. is_among (parts ++ []) a)
+        (ap (λ (thread : Thread). thread.kernel_read) new-thread ∙ is.is_born.is_new.1))
+
+  faces : (who : ThreadId) → Faces next left who
+  faces who = elim (who-is who) [
+    | Who.is_parent same ↦ subst⁻¹ (λ who. Faces next left who) same parent-face
+    | Who.is_new same ↦ subst⁻¹ (λ who. Faces next left who) same new-face
+    | Who.is_other differs old ↦
+        other-face who refl (other-task who differs old) (other-thread who differs old) (it.faces who)
+  ]
+
+  abbrev Beside : (who : ThreadId) → List Store → List Store → Type 0
+  Beside who = Alongside (is_in_call (next.tasks who) ≡ true) (room_of next left who)
+
+  stores : (who : ThreadId) → Beside who (m.memory.buffers who) (stores_waiting left who)
+  stores who = subst⁻¹ (Beside who (m.memory.buffers who)) (same-stores who) (elim (who-is who) [
+    | Who.is_parent same ↦ subst⁻¹ (λ who. Beside who (m.memory.buffers who) (stores_waiting q who)) same (none-waits id landed)
+    | Who.is_new same ↦ subst⁻¹ (λ who. Beside who (m.memory.buffers who) (stores_waiting q who)) same
+          (none-waits new (it.unused new (omega only tt)).1)
+    | Who.is_other differs old ↦
+        widened (λ hides. ap is_in_call (other-task who differs old) ∙ hides) (λ a inside. same-room who old a ∙ inside)
+          (it.stores who)
+  ])
+    where
+      none-waits : (who : ThreadId) → stores_waiting q who ≡ [] → Beside who (m.memory.buffers who) (stores_waiting q who)
+      none-waits who empty =
+          subst⁻¹ (λ (one : List Store). Beside who one (stores_waiting q who)) (empty-too (it.stores who) empty)
+            (subst⁻¹ (λ (one : List Store). Beside who [] one) empty Alongside.both_empty)
+
+  -- ### Together
+
+  born-agrees : Agrees host next bound left
+  born-agrees = record {
+    count = ap suc it.count;
+    unused = λ who above.
+        let old : who ≡ new → ⊥ = λ same. omega only (same, above) in
+        let differs : who ≡ id → ⊥ = λ same. omega only (same, above, is-old id there) in
+        let (gone, empty, no_child) = it.unused who (omega only above) in
+        let same = other-thread who differs old in
+        (ap (λ (thread : Thread). thread.doing) same ∙ gone, same-stores who ∙ empty,
+          ap (λ (thread : Thread). thread.detacher) same ∙ no_child);
+    faces = faces;
+    stores = stores;
+    are_bytes = λ who. subst⁻¹ AreBytes (same-stores who) (it.are_bytes who);
+    rooms = record {
+      unknown = room-unknown-there;
+      apart = λ who other a differs one. isn't-so _ (rooms-apart who other a differs one);
+    };
+    can_work = can-work;
+    goes_on = it.goes_on;
+    is_alive = it.is_alive;
+    trace = it.trace;
+    ledger = record {
+      asked = elim [
+        | Resource.mapped_bytes ↦ omega (it.ledger.asked Resource.mapped_bytes)
+        | Resource.unmappings ↦ omega (it.ledger.asked Resource.unmappings)
+        | Resource.new_threads ↦ omega (it.ledger.asked Resource.new_threads)
+      ];
+      refused_maps = it.ledger.refused_maps;
+      refused_threads = it.ledger.refused_threads;
+    };
+    bytes = λ a known. it.bytes a known ∙ sym (is.is_born.keeps_others a (known-old a known));
+    ram_is_bytes = is.is_born.are_bytes;
+    readable = λ a known. same-reads a (known-old a known) ∙ it.readable a known;
+    writable = λ a known. same-writes a (known-old a (known-writable it a known)) ∙ it.writable a known;
+    writable_loaded = it.writable_loaded;
+    low = it.low;
+    apart = λ a known. same-system (a / page_bytes) (known-old a known) ∙ it.apart a known;
+    loaded_unmapped = it.loaded_unmapped;
+    none_leaving = it.none_leaving;
+    can_unmap = it.can_unmap;
+    system_bare = λ page system. elim (one-of _ (q.system page) system) [
+      | inl fresh ↦
+          let (on, off) = (and-eq-true_iff (in_pages is.first is.count page) _).0 fresh in
+          ap (λ on. cond on (some (record { read = true; write = true; execute = false })) (q.pages page)) (not-false _ off)
+          ∙ is.is_born.is_free page on
+      | inr before ↦
+          same-page page (isn't-so _ λ on. false≢true (sym (is.is_born.is_not_system page on) ∙ before))
+          ∙ it.system_bare page before
+    ];
+    unmaps_mapped = λ page bare. it.unmaps_mapped page (elim (true-or-false (in_pages is.stack_first is.stack_count page)) [
+      | inl on ↦ is.is_born.is_free page (stack-new page on)
+      | inr off ↦
+          sym (ap (λ on. cond on (some (record { read = true; write = true; execute = false })) (q.pages page)) off) ∙ bare
+    ]);
+    image = λ a x holds.
+        let (loaded, unwritable, no_write, sees) = it.image a x holds in
+        let off = known-old a (or-first (host.is_loaded a) loaded) in
+        (loaded, unwritable, same-writes a off ∙ no_write, λ who. same-seen who a off ∙ sees who);
+    image_stays = it.image_stays;
+    code = λ a within.
+        let (runs, ours, unbound, small, loaded) = it.code a within in
+        let off = known-old a (or-first (host.is_loaded a) loaded) in
+        (same-runs a off ∙ runs, same-system (a / page_bytes) off ∙ ours, unbound, small, loaded);
+    unclaimed = λ s before here.
+        let claim = it.unclaimed s before (registers-before 0 first-old here) in
+        record {
+          is_low = claim.is_low;
+          starts_a_page = claim.starts_a_page;
+          is_deep = claim.is_deep;
+          is_below_page = claim.is_below_page;
+          has_room = claim.has_room;
+          is_free = λ a above under.
+              let (unloaded, writes, reads, ours) = claim.is_free a above under in
+              let off = not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free reads in
+              (unloaded, same-writes a off ∙ writes, same-reads a off ∙ reads, same-system (a / page_bytes) off ∙ ours);
+        };
+    stack_apart = λ s before here who a later above under. isn't-so _ λ inside.
+        let was = registers-before 0 first-old here in
+        elim (same-or-not who new) [
+          | inl same ↦
+              let (_, _, reads, _) = (it.unclaimed s before was).is_free a above under in
+              false≢true
+                (sym (not-free-read {pages = q.pages} {first = is.first} {count = is.count} a is.is_born.is_free reads)
+                  ∙ in-new-room who same a inside)
+          | inr old ↦
+              false≢true (sym (it.stack_apart s before was who a later above under) ∙ in-old-room who old a inside)
+        ];
+    frames_fit = it.frames_fit;
+    binds = it.binds;
+    takes_traps = it.takes_traps;
+    ignores_pipes = it.ignores_pipes;
+    calls = λ who calls. elim (who-is who) [
+      | Who.is_parent same ↦ absurd (false≢true
+            (sym (ap (λ (thread : Thread). is_calling thread.doing) parent-thread)
+              ∙ subst (λ who. is_calling (doing_of left who) ≡ true) same calls))
+      | Who.is_new same ↦ absurd (false≢true
+            (sym (ap (λ (thread : Thread). is_calling thread.doing) new-thread ∙ ap is_calling is.is_born.is_new.0)
+              ∙ subst (λ who. is_calling (doing_of left who) ≡ true) same calls))
+      | Who.is_other differs old ↦
+          it.calls who (sym (ap (λ (thread : Thread). is_calling thread.doing) (other-thread who differs old)) ∙ calls)
+    ];
+    limit = it.limit;
+  }
+    where
+      first-old : 0 ≡ new → ⊥
+      first-old same = omega only (same, is-old id there)
+
+  -- **No other thread notices.**
+  born-kept : (who : ThreadId) → (who ≡ id → ⊥) → (who ≡ new → ⊥) → IsKept who m q next left
+  born-kept who differs old = IsKept.same (ap own_part (other-thread who differs old)) (other-task who differs old)
+      (λ _ _. refl) (λ empty. same-stores who ∙ empty) (λ is. is) (λ has. has)
+      (record {
+        room = λ a inside. let off = room-old who a inside in (same-seen who a off, λ can. same-writes a off ∙ can);
+        functions = (refl, refl);
+        children = λ child mine.
+            let is_old : child ≡ new → ⊥ = λ same.
+                  none-ne-some who (sym (it.unused child (omega only same)).2 ∙ mine) in
+            (same-entry (λ (thread : Thread). thread.detacher) refl child is_old ∙ mine,
+              same-entry (λ (thread : Thread). thread.handle) refl child is_old);
+      })
+
+  -- ## What a birth leaves
+
+  pub record HasBorne (after : Process) : Type 0 where
+    pub steps : ProcessSteps host m [ other_step ] next
+    pub parent_has : next.tasks id ≡ last
+    pub new_has : next.tasks new ≡ ready begun
+    pub shared : Agrees host next bound after
+    pub kept : (who : ThreadId) → (who ≡ id → ⊥) → (who ≡ new → ⊥) → IsKept who m q next after
+    pub is_born : IsBorn new q after
+    -- The parent is the only one to detach it.
+    pub knows : ((after.threads new).detacher ≡ some id) × ((after.threads new).handle ≡ is.child.handle)
+
+  -- **Both have one more thread now.**
+  pub is-born : host.kernel.Forks start begun → HasBorne r
+  is-born forks = subst⁻¹ HasBorne is.is (record {
+    steps =
+        ProcessSteps.then_steps id it.goes_on.0
+          (ProcessStep.by_kernel at (KernelStep.grants_thread begun 0 (empty-too (it.stores id) landed) forks))
+          ProcessSteps.stays;
+    parent_has = parent-task;
+    new_has = new-task;
+    shared = born-agrees;
+    kept = born-kept;
+    is_born = record {
+      was_absent = (it.unused new (omega only tt)).0;
+      is_there = λ gone. false≢true
+          (sym (ap is_running (sym (ap (λ (thread : Thread). thread.doing) new-thread ∙ is.is_born.is_new.0) ∙ gone)));
+    };
+    knows =
+        (ap (λ (thread : Thread). thread.detacher) new-thread ∙ is.is_born.is_new.2,
+          ap (λ (thread : Thread). thread.handle) new-thread);
+  })
