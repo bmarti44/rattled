@@ -55,7 +55,7 @@ pub record IsCalled (image : Image) (readable writable : ℕ → Bool) (it : Blo
   pub settled : IsSettled q id
 
 -- With ordered loads the call has its barrier.
-at-function : ORDERS_LOADS ≡ true → (p : One.Process) → Steps.view (at_function p) ≡ left call_x16 (crossed (Steps.view p))
+pub at-function : ORDERS_LOADS ≡ true → (p : One.Process) → Steps.view (at_function p) ≡ left call_x16 (crossed (Steps.view p))
 at-function ordered p =
     ap (λ orders. left call_x16 (cond orders (left Instr.dmb_ish (Steps.view p)) (Steps.view p))) (sym ordered)
 
@@ -108,6 +108,25 @@ given-same Block.limit _ _ _ _ _ _ = refl
 given-same Block.ignore _ _ _ _ _ _ = refl
 given-same Block.exit _ _ _ _ _ _ = refl
 
+-- What is below SP is the thread's own at a function, and the function may have it. This is for any piece that calls one, if the
+-- save and what is below it are the thread's.
+mod _ {image : Image} {readable writable : ℕ → Bool} {it : Block} {own : Own} {p : One.Process} {q : Process} {id : ThreadId}
+    {doing : Doing} (reads : HasBytes readable p.registers.sp) (writes : HasBytes writable p.registers.sp)
+    (here : IsCalled image readable writable it own p id doing q) (alone : IsLeftAlone image readable writable q id) where
+  pub frame-there : doing ≡ Doing.running
+      → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
+  frame-there running =
+      let bottom : ℕ = p.registers.sp % 2 ^ 64 - 128 in
+      let sp : (view q id).registers.sp % 2 ^ 64 ≡ bottom =
+            ap (λ (s : Registers). s.sp % 2 ^ 64) here.follows.registers ∙ here.arrived.sp in
+      let saved = λ (k : ℕ) (early : k < 17).
+            reads.each (bottom + k) omega (omega only (early, reads.is_deep)) in
+      let no_image = λ (k : ℕ) (early : k < 17).
+            (alone.agrees.writes (bottom + k)
+              (writes.each (bottom + k) omega (omega only (early, writes.is_deep)))).3 in
+      (alone.in_words (lends-none q id IsBusy.runs (here.is_doing ∙ running))).has_frame λ k early.
+        (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. image.bytes (at + k)) sp ∙ no_image k early)
+
 mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : Block} {own : Own} {p : One.Process} {q : Process}
     {id : ThreadId} {doing : Doing} (stands : StandsAt image at readable writable it own p)
     (here : IsCalled image readable writable it own p id doing q) (alone : IsLeftAlone image readable writable q id) where
@@ -127,20 +146,9 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
         bytes = arrived.bytes;
       }
 
-  -- What is below SP is the thread's own there, and the function may have it.
   pub called-frame : doing ≡ Doing.running
       → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
-  called-frame running =
-      let bottom : ℕ = p.registers.sp % 2 ^ 64 - 128 in
-      let sp : (view q id).registers.sp % 2 ^ 64 ≡ bottom =
-            ap (λ (s : Registers). s.sp % 2 ^ 64) here.follows.registers ∙ here.arrived.sp in
-      let saved = λ (k : ℕ) (early : k < 17).
-            stands.reads.each (bottom + k) omega (omega only (early, stands.reads.is_deep)) in
-      let no_image = λ (k : ℕ) (early : k < 17).
-            (alone.agrees.writes (bottom + k)
-              (stands.writes.each (bottom + k) omega (omega only (early, stands.writes.is_deep)))).3 in
-      (alone.in_words (lends-none q id IsBusy.runs (here.is_doing ∙ running))).has_frame λ k early.
-        (ap (λ at. readable (at + k)) sp ∙ saved k early, ap (λ at. image.bytes (at + k)) sp ∙ no_image k early)
+  called-frame = frame-there stands.reads stands.writes here alone
 
   -- The frame's rights are a premise, since the function may be working in it already.
   pub stands-anew : Writable q.pages (frame_of q id) → StandsAt image at readable writable it own (anew p.registers q id)

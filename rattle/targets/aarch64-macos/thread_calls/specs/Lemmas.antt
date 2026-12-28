@@ -17,5 +17,6 @@ pub mod Serving
 pub mod Given
 pub mod Sleeping
 pub mod Waking
+pub mod Bare
 pub mod Creating
 pub mod Exiting

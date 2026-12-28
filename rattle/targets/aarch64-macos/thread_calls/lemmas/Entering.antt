@@ -17,11 +17,11 @@ from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
 from Rattle.macos_hosted.specs.Kernel use call_size, own_words
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
-from Rattle.macos_hosted.specs.Lemmas.Calling use is_full_barrier_word, return_size, split, wait-words
+from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, is_full_barrier_word, return_size, slot_words, split, wait-words
 from Rattle.macos_hosted.specs.Services use Block, slot_of
 from Rattle.macos_thread_calls.specs.Lemmas.Calling use can-enter, enters
 from Rattle.macos_thread_calls.specs.Lemmas.Following use has-next
-from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, called-frame
+from Rattle.macos_thread_calls.specs.Lemmas.InBlock use IsCalled, frame-there
 from Rattle.macos_thread_calls.specs.Lemmas.Walking use follows-still, still-doing, still-settled
 from Rattle.macos_thread_calls.specs.ThreadCalls use IsLeftAlone, Stays
 use MacosProcess.Process as One
@@ -105,8 +105,12 @@ both-apart {q} {id} {reads} {fills} part one more = record {
   ];
 }
 
-mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : Block} {own : Own} {p : One.Process} {q : Process}
-    {id : ThreadId} (ordered : ORDERS_LOADS ≡ true) (stands : StandsAt image at readable writable it own p)
+-- Any piece that calls a function may stand around it, if these words are where a block has its call.
+mod _ {image : Image} {readable writable : ℕ → Bool} {it : Block} {own : Own} {p : One.Process} {q : Process} {id : ThreadId}
+    (slot : ℕ) (ordered : ORDERS_LOADS ≡ true)
+    (calling : HasWords image (p.registers.pc + 108 + 4 * length (own_words it)) (slot_words slot))
+    (is_low : p.registers.pc + 108 + 4 * length (own_words it) + return_size < 2 ^ 47) (is_aligned : p.registers.pc % 4 ≡ 0)
+    (reads : HasBytes readable p.registers.sp) (writes : HasBytes writable p.registers.sp)
     (here : IsCalled image readable writable it own p id Doing.running q)
     (alone : IsLeftAlone image readable writable q id) where
   abbrev back : ℕ
@@ -116,30 +120,24 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
   is-behind : HasWords image back [ after_all ]
   is-behind =
       subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered)
-        (wait-words (slot_of it) stands.laid.calling)
+        (wait-words slot calling)
 
   size : return_size ≡ 12
   size = ap (λ orders. cond orders 12 8) ordered
 
-  whole : call_size ≡ 16
-  whole = ap (λ orders. cond orders 16 8) ordered
-
-  back-low : back < 2 ^ 47
-  back-low = omega (stands.laid.ends, stands.is_low, size, whole)
-
   back-aligned : back % 4 ≡ 0
-  back-aligned = omega (stands.is_aligned, size)
+  back-aligned = omega (is_aligned, size)
 
-  pub called-asks : Asks q id (Callee.own own)
-  called-asks =
+  pub asks-in-piece : Asks q id (Callee.own own)
+  asks-in-piece =
       let to : argument q id 30 ≡ back =
             ap (λ (s : Registers). reg s 30) here.follows.registers ∙ here.arrived.back in
-      let wrapped : back % 2 ^ 64 ≡ back = omega only back-low in
+      let wrapped : back % 2 ^ 64 ≡ back = omega only is_low in
       record {
         is_there = ap (λ (s : Registers). q.bound s.pc) here.follows.registers
             ∙ ap (λ (bound : (address : ℕ) → Option Callee). bound here.copy.registers.pc) here.follows.bound
             ∙ here.arrived.is_bound;
-        has_room = (called-frame stands here alone refl).0;
+        has_room = (frame-there reads writes here alone refl).0;
         is_aligned = ap (λ (s : Registers). s.sp % 16) here.follows.registers ∙ here.arrived.sp_aligned;
         none_waits = here.settled.landed;
         is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
@@ -147,15 +145,40 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : 
       }
 
   -- **The next step goes in,** if what the function wants besides its frame is apart from what others do.
+  pub goes-in : is_report own ≡ false
+      → AreApart q id (reads_for own q id) (fills_for own q id)
+      → ((after : Process) × Next q id after)
+        × ((r : Process) → Step q (Mover.by_thread id) r
+            → (r ≡ with_doing q id (Doing.serving own))
+              × IsCalled image readable writable it own p id (Doing.serving own) r)
+  goes-in is_silent apart =
+      let whole = both-apart (frame_of q id) (frame-there reads writes here alone refl).1 apart in
+      ((with_doing q id (Doing.serving own), can-enter own asks-in-piece here.is_doing is_silent whole),
+       λ r step.
+        let is = enters own asks-in-piece here.is_doing is_silent whole step in
+        (is, subst (IsCalled image readable writable it own p id (Doing.serving own)) (sym is) (called-with here)))
+
+-- ## For a block
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {at : Placement} {it : Block} {own : Own} {p : One.Process} {q : Process}
+    {id : ThreadId} (ordered : ORDERS_LOADS ≡ true) (stands : StandsAt image at readable writable it own p)
+    (here : IsCalled image readable writable it own p id Doing.running q)
+    (alone : IsLeftAlone image readable writable q id) where
+  back-low : p.registers.pc + 108 + 4 * length (own_words it) + return_size < 2 ^ 47
+  back-low =
+      let size : return_size ≡ 12 = ap (λ orders. cond orders 12 8) ordered in
+      let whole : call_size ≡ 16 = ap (λ orders. cond orders 16 8) ordered in
+      omega (stands.laid.ends, stands.is_low, size, whole)
+
+  pub called-asks : Asks q id (Callee.own own)
+  called-asks =
+      asks-in-piece (slot_of it) ordered stands.laid.calling back-low stands.is_aligned stands.reads stands.writes here alone
+
   pub enters-function : is_report own ≡ false
       → AreApart q id (reads_for own q id) (fills_for own q id)
       → ((after : Process) × Next q id after)
         × ((r : Process) → Step q (Mover.by_thread id) r
             → (r ≡ with_doing q id (Doing.serving own))
               × IsCalled image readable writable it own p id (Doing.serving own) r)
-  enters-function is_silent apart =
-      let whole = both-apart (frame_of q id) (called-frame stands here alone refl).1 apart in
-      ((with_doing q id (Doing.serving own), can-enter own called-asks here.is_doing is_silent whole),
-       λ r step.
-        let is = enters own called-asks here.is_doing is_silent whole step in
-        (is, subst (IsCalled image readable writable it own p id (Doing.serving own)) (sym is) (called-with here)))
+  enters-function =
+      goes-in (slot_of it) ordered stands.laid.calling back-low stands.is_aligned stands.reads stands.writes here alone
