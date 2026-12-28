@@ -43,7 +43,7 @@ page with ordered loads:   process with all its threads. That assumes besides:
 page with ordered loads:   The processor has FEAT_LRCPC2, whose loads keep their order. A program with a verdict doesn't check that.
 page with ordered loads:   Linux starts, wakes and ends threads, and they share memory, as our model of a process with threads says.
 page with ordered loads:   A store may reach the others late, and after later ones to other addresses, but each byte of it reaches all of
-page with ordered loads:   them at once. We ran 3,990 small programs through Arm's model of memory, and none had a result that ours rules
-page with ordered loads:   out. That is a test and no proof.
+page with ordered loads:   them at once. We ran 4,032 small programs through Arm's model of memory. It finished 4,025, and none of those had
+page with ordered loads:   a result that ours rules out. That is a test and no proof.
 page with ordered loads:   No thread is starved: each one that can go on gets its turns. A real-time or deadline policy can break that.
 page with ordered loads:   Without that, all else that is promised still holds, but the program may never finish.
