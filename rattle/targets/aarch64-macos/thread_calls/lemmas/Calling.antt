@@ -1,0 +1,242 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A call of a function, among other threads.** With ordered loads its words are `dmb ish; blr x16`, and `dmb ish` where it
+-- returns to. The first lets the thread's stores land, and no word up to the function stores again. So nothing of the thread
+-- waits there, as `Asks` wants it.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use access_of
+from Arm64.State use reg
+from Arm64Threads.Order use is_full_barrier, waits_for_stores
+from Arm64Threads.Process use Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee, Own
+from MacosThreads.Process use
+    AreApart, Asks, Doing, HasNext, IsHeld, Next, Process, Step, argument, doing_of, fills_for, frame_of, is_report,
+    reads_for, registers_of, sleeps, stores_waiting, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsNext
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.macos_hosted.specs.Lemmas.Calling use
+    call_x16, is_call_x16, is_full_barrier_word, last_size, last_words, split, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Steps use own_of
+from Rattle.macos_hosted.specs.Lemmas.Trees use after_word
+from Rattle.macos_hosted.specs.Services use value
+from Rattle.macos_thread_calls.specs.Lemmas.Following use has-next, word-goes
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use acts-quietly
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsAt, IsLeftAlone, IsSafe
+from RattleFunction.Processor use Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## A word that touches no memory
+
+abbrev is_loading : Doing → Bool
+is_loading (Doing.loading _) = true
+is_loading _ = false
+
+quiet-at : {p : One.Process} {i : Instr} {doing : Doing} → access_of i p.registers ≡ none → IsAt p i doing
+    → is_loading doing ≡ false
+quiet-at _ IsAt.begins = refl
+quiet-at quiet (IsAt.loads _ _ made _ _) = absurd (none-ne-some _ (sym quiet ∙ made))
+
+-- The thread is behind it. It has stored nothing, and if the word is a full barrier, all that it stored before has landed.
+pub record Passed (readable : ℕ → Bool) (p : One.Process) (q : Process) (id : ThreadId) (i : Instr) (r : Process)
+    : Type 0 where
+  pub does : Does q id i r
+  pub follows : Follows readable (after_word p i) r id
+  pub is_running : doing_of r id ≡ Doing.running
+  pub same_memory : r.memory ≡ q.memory
+  pub landed : waits_for_stores i ≡ true → stores_waiting q id ≡ []
+
+quiet-does : {q : Process} {id : ThreadId} {i : Instr} {r : Process} → access_of i (registers_of q id) ≡ none → Does q id i r
+    → (r.memory ≡ q.memory) × (waits_for_stores i ≡ true → stores_waiting q id ≡ [])
+quiet-does {q} {id = id} {i = i} quiet (Does.whole _ _ acts) = acts-quietly i (registers_of q id) q.memory id quiet acts
+quiet-does quiet (Does.one_byte _ _ _ _ _ made _ _ _) = absurd (none-ne-some _ (sym quiet ∙ made))
+quiet-does quiet (Does.all_bytes _ _ _ _ made _) = absurd (none-ne-some _ (sym quiet ∙ made))
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {q : Process} {id : ThreadId} {i : Instr}
+    (ordered : ORDERS_LOADS ≡ true) (alone : IsLeftAlone image readable writable q id)
+    (follows : Follows readable p q id) where
+  pub quiet-word : IsNext image p.registers i
+      → (safe : IsSafe image readable writable p i)
+      → access_of i p.registers ≡ none
+      → doing_of q id ≡ Doing.running
+      → (((after : Process) × Next q id after) ⊎ IsHeld q id)
+        × ((r : Process) → Step q (Mover.by_thread id) r → Passed readable p q id i r)
+  quiet-word next safe quiet running =
+      let quiet_q : access_of i (registers_of q id) ≡ none = ap (access_of i) follows.registers ∙ quiet in
+      let (goes, leads) = word-goes ordered alone follows next safe running IsAt.begins in
+      (goes, λ r step.
+        let (does, leaves) = leads r step in
+        let (same, landed) = quiet-does quiet_q does in
+        elim leaves [
+          | inl (follows_r, running_r) ↦ record {
+              does = does;
+              follows = follows_r;
+              is_running = running_r;
+              same_memory = same;
+              landed = landed;
+            }
+          | inr (_, _, at, _) ↦ absurd (false≢true (sym (quiet-at quiet at)))
+        ])
+
+-- ## Up to the function
+
+-- The thread is right before the call, with the function's address in X16.
+pub record IsBefore (image : Image) (p : One.Process) (callee : Callee) (back : ℕ) : Type 0 where
+  pub is_at : p.registers.pc + last_size ≡ back
+  pub is_aligned : p.registers.pc % 4 ≡ 0
+  pub is_low : back < 2 ^ 47
+  pub words : HasWords image p.registers.pc last_words
+  pub waits : HasWords image back wait_words
+  pub is_bound : p.bound (value p.registers 16) ≡ some callee
+
+abbrev pub past_barrier : One.Process → One.Process
+past_barrier p = after_word p Instr.dmb_ish
+
+-- At the function's first instruction.
+abbrev pub at_function : One.Process → One.Process
+at_function p = after_word (past_barrier p) call_x16
+
+mod _ {image : Image} {readable writable : ℕ → Bool} {p : One.Process} {callee : Callee} {back : ℕ}
+    (ordered : ORDERS_LOADS ≡ true) (before : IsBefore image p callee back) where
+  size : last_size ≡ 8
+  size = ap (λ orders. cond orders 8 4) ordered
+
+  both : HasWords image p.registers.pc [ after_all, 0xD63F_0200 ]
+  both =
+      subst (HasWords image p.registers.pc)
+        (ap (λ orders. cond {A = List ℕ} orders [ after_all, 0xD63F_0200 ] [ 0xD63F_0200 ]) ordered) before.words
+
+  pub link-is : (at_function p).registers.x 30 ≡ back
+  link-is = omega (before.is_at, before.is_low, size)
+
+  mod _ {q : Process} {id : ThreadId} (alone : IsLeftAlone image readable writable q id)
+      (running : doing_of q id ≡ Doing.running) where
+    -- Here the thread waits until its stores have landed.
+    pub at-barrier : Follows readable p q id
+        → (((after : Process) × Next q id after) ⊎ IsHeld q id)
+          × ((r : Process) → Step q (Mover.by_thread id) r
+              → Passed readable p q id Instr.dmb_ish r × (stores_waiting r id ≡ []))
+    at-barrier follows =
+        let (goes, leads) =
+              quiet-word ordered alone follows
+                (is_next {registers = p.registers} (split both).0 before.is_aligned is_full_barrier_word refl)
+                (IsSafe.by_rights tt tt) refl running in
+        (goes, λ r step.
+          let passed = leads r step in
+          (passed, ap (λ (memory : Buffered). memory.buffers id) passed.same_memory ∙ passed.landed refl))
+
+    pub at-branch : Follows readable (past_barrier p) q id
+        → stores_waiting q id ≡ []
+        → (((after : Process) × Next q id after) ⊎ IsHeld q id)
+          × ((r : Process) → Step q (Mover.by_thread id) r
+              → Passed readable (past_barrier p) q id call_x16 r × (stores_waiting r id ≡ []))
+    at-branch follows landed =
+        let here : (past_barrier p).registers.pc ≡ p.registers.pc + 4 = omega (before.is_at, before.is_low, size) in
+        let (goes, leads) =
+              quiet-word ordered alone follows
+                (is_next {registers = (past_barrier p).registers} (word_at here (split (split both).1).0)
+                  (omega (here, before.is_aligned)) is_call_x16 refl)
+                (IsSafe.by_rights tt tt) refl running in
+        (goes, λ r step.
+          let passed = leads r step in
+          (passed, ap (λ (memory : Buffered). memory.buffers id) passed.same_memory ∙ landed))
+
+    -- **All that a call wants.** That the frame lies in the thread's own pages is the join's to say.
+    pub asks-there : Follows readable (at_function p) q id
+        → stores_waiting q id ≡ []
+        → One.Writable q.pages (frame_of q id)
+        → p.registers.sp % 16 ≡ 0
+        → Asks q id callee
+    asks-there follows landed room aligned =
+        let barrier : HasWords image back [ after_all ] =
+              subst (HasWords image back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered) before.waits in
+        let wrapped : back % 2 ^ 64 ≡ back = omega (before.is_low) in
+        let to : argument q id 30 ≡ back = ap (λ s. reg s 30) follows.registers ∙ ap (λ n. n % 2 ^ 64) link-is ∙ wrapped in
+        record {
+          is_there = ap (λ s. q.bound s.pc) follows.registers ∙ ap (λ bound. bound (value p.registers 16)) follows.bound
+              ∙ before.is_bound;
+          has_room = room;
+          is_aligned = ap (λ s. s.sp % 16) follows.registers ∙ aligned;
+          none_waits = landed;
+          is_ordered = inl (subst (λ a. HasNext q id a is_full_barrier) (wrapped ∙ sym to)
+              (has-next back alone (omega (before.is_at, before.is_aligned, size)) (split barrier).0 is_full_barrier_word
+                refl refl));
+        }
+
+-- ## Into it
+
+abbrev pub is_running : Doing → Bool
+is_running Doing.running = true
+is_running _ = false
+
+pub asleep-isn't : (doing : Doing) → sleeps doing ≡ true → is_running doing ≡ false
+asleep-isn't Doing.running never = absurd (false≢true never)
+asleep-isn't (Doing.loading _) _ = refl
+asleep-isn't (Doing.serving _) _ = refl
+asleep-isn't (Doing.started _) _ = refl
+asleep-isn't (Doing.calling _ _) _ = refl
+asleep-isn't (Doing.sleeping _ _) _ = refl
+asleep-isn't Doing.woken _ = refl
+asleep-isn't Doing.absent _ = refl
+
+abbrev its_own : Option Callee → Option Own
+its_own (some callee) = own_of callee
+its_own none = none
+
+-- **The thread enters one of the runtime's own functions, and does nothing else there.**
+mod _ {q : Process} {id : ThreadId} (which : Own) (asks : Asks q id (Callee.own which))
+    (running : doing_of q id ≡ Doing.running) (is_silent : is_report which ≡ false)
+    (apart : AreApart q id (reads_for which q id) (frame_of q id ∷ fills_for which q id)) where
+  not-free : {A : Type 0} → q.bound (registers_of q id).pc ≡ none → A
+  not-free free = absurd (none-ne-some _ (sym free ∙ asks.is_there))
+
+  elsewhere : {A : Type 0} {doing : Doing} → doing_of q id ≡ doing → is_running doing ≡ false → A
+  elsewhere is isn't = absurd (false≢true (sym isn't ∙ ap is_running (sym is ∙ running)))
+
+  same-callee : {other : Callee} → q.bound (registers_of q id).pc ≡ some other → own_of other ≡ some which
+  same-callee there = ap its_own (sym there ∙ asks.is_there)
+
+  pub can-enter : Next q id (with_doing q id (Doing.serving which))
+  can-enter = Next.enters which running asks is_silent apart
+
+  enters-next : {r : Process} → Next q id r → r ≡ with_doing q id (Doing.serving which)
+  enters-next (Next.enters other _ there _ _) =
+      ap (λ which. with_doing q id (Doing.serving which)) (some-injective _ _ (same-callee there.is_there))
+  enters-next (Next.runs _ _ can _) = not-free can.is_there.0
+  enters-next (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = not-free can.is_there.0
+  enters-next (Next.has_loaded _ _ _ _ _ can _ _) = not-free can.is_there.0
+  enters-next (Next.panics _ _ there) = not-free there.0
+  enters-next (Next.overflows _ _ there) = not-free there.0
+  enters-next (Next.asks _ _ _ _ there _ _ _) = absurd (none-ne-some _ (same-callee there.is_there))
+  enters-next (Next.reports _ _ there _ _ _ _) =
+      absurd (false≢true
+        (sym is_silent ∙ ap is_report (sym (some-injective _ _ (same-callee there.is_there)))))
+  enters-next (Next.serves _ _ is _ _ _ _) = elsewhere is refl
+  enters-next (Next.refuses_unmap _ _ is _ _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.starts_thread _ _ _ _ _ _ is _ _) = elsewhere is refl
+  enters-next (Next.start_returns _ _ is _ _) = elsewhere is refl
+  enters-next (Next.refuses_thread _ _ _ is _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.detaches _ _ is _ _ _) = elsewhere is refl
+  enters-next (Next.ends _ is _ _ _ _ _) = elsewhere is refl
+  enters-next (Next.falls_asleep _ waits _ _) = elsewhere waits.is_there refl
+  enters-next (Next.returns_from_wait _ _ waits _) = elsewhere waits.is_there refl
+  enters-next (Next.stops_sleeping _ asleep _) =
+      elsewhere {doing = doing_of q id} refl (asleep-isn't (doing_of q id) asleep)
+  enters-next (Next.wakes _ _ _ wakes _ _) = elsewhere wakes.0 refl
+
+  pub enters : {r : Process} → Step q (Mover.by_thread id) r → r ≡ with_doing q id (Doing.serving which)
+  enters (Step.moves _ _ next) = enters-next next
+  enters (Step.is_lost _ _ _ no_next _) = absurd (no_next _ can-enter)
+  enters (Step.races _ _ is _ _) = elsewhere is refl
+  enters (Step.replies _ _ _ _ _ _ _ _ is _ _ _) = elsewhere is refl

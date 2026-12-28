@@ -93,6 +93,7 @@ Apache-2.0. It is a changed version of this product, and its files keep the head
   their specifications and proofs. In hosted/lemmas, most of Far, Memory and Steps is, much of Answer, Calling,
   Fragments, Request and Start, and parts of Gives, Host, Own and Table; in hosted/specs, parts of Kernel and
   Services. In join/lemmas, most of Fills, Limits, Maps and Reply is, and parts of Ordinary, Relation and Traps.
+  In thread_calls/lemmas, part of Naming is.
 - In targets/os/linux/process, most of Runs is, half of Theorem, and parts of Process and Loading. In
   targets/os/linux/threads and targets/os/macos/threads, parts of Process and Proofs/Claim are, and in
   targets/cpu/arm64/threads parts of src/Runs, Proofs/Runs, Proofs/Stores and Proofs/WholeRuns.

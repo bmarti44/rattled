@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a thread does at the runtime's own words on macOS while other threads run, from what `hosted` proves for one thread.
+//! `lemmas/ThreadCalls.antt` has the statement. There is no Rattle code.
+
+#![total]

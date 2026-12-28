@@ -1,0 +1,136 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A piece's two ways around its call,** for a thread among others: from the piece's first word to the function's, and from
+-- where the function has returned to the end of the piece.
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers
+use MacosProcess.Process as One
+from MacosProcess.Process use Callee
+from MacosThreads.Process use Doing, Process, doing_of
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.macos_hosted.specs.Lemmas.Calling use call_x16, is_full_barrier_word, split, wait_size, wait_words
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, agrees-anywhere
+from Rattle.macos_hosted.specs.Lemmas.Table use BeforeCall, Behind
+from Rattle.macos_hosted.specs.Lemmas.Trees use Tree, after_word, no-more, reads-only
+from Rattle.macos_hosted.specs.Services use value
+from Rattle.macos_thread_calls.specs.Lemmas.Calling use
+    IsBefore, at-barrier, at-branch, at_function, quiet-word
+from Rattle.macos_thread_calls.specs.Lemmas.Walking use
+    Ends, IsSettled, at-each-turn, barrier-settles, does-settle, follows-still, still-doing, still-settled, walks
+from Rattle.macos_thread_calls.specs.Lemmas.ThreadCalls use Follows, IsSafe, Path, Went
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleMemory.Memory use ThreadId
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+-- ## One path after the other
+
+pub then-path : {image : Image} {readable writable : ℕ → Bool} {id : ThreadId} {First Then : Process → Type 0} {q : Process}
+    → Path image readable writable id First q
+    → ((r : Process) → First r → Path image readable writable id Then r)
+    → Path image readable writable id Then q
+then-path (Path.arrives there) more = more _ there
+then-path (Path.goes can went later) more =
+    Path.goes can went λ now stays alone after step. then-path (later now stays alone after step) more
+
+-- ## Up to the function
+
+-- The thread is at the function's first instruction, and nothing of it waits. `copy` is the tree's process right before the
+-- call.
+pub record IsAtCallee (image : Image) (readable writable : ℕ → Bool) (function back : ℕ) (there : Cpu Registers)
+    (p : One.Process)
+    (callee : Callee) (id : ThreadId) (q : Process) : Type 0 where
+  pub copy : One.Process
+  pub agrees : Agrees image (plain readable writable) copy
+  pub before : BeforeCall image function back there p copy
+  pub is_before : IsBefore image copy callee back
+  pub follows : Follows readable (at_function copy) q id
+  pub is_running : doing_of q id ≡ Doing.running
+  pub settled : IsSettled q id
+
+-- **From a tree that ends right before a call.**
+pub reaches-function : {image : Image} {readable writable stores : ℕ → Bool} {Along : One.Process → Type 0}
+    {function back : ℕ} {there : Cpu Registers} {p a : One.Process} {callee : Callee} {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → p.bound function ≡ some callee
+    → HasWords image back wait_words
+    → Tree image (plain readable stores) Along
+        (λ b. Agrees image (plain readable writable) b × BeforeCall image function back there p b) a
+    → Follows readable a q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable stores id (IsAtCallee image readable writable function back there p callee id) q
+reaches-function {image} {readable} {writable} {stores} {function = function} {back} {there} {p} {callee = callee} {id = id}
+    ordered bound waits tree follows running =
+    then-path (walks false ordered no-more (λ never. absurd (false≢true never)) tree follows running tt) λ r reached.
+      let ends = reached.0 in
+      let b : One.Process = ends.copy in
+      let before = ends.there.1 in
+      let is_before : IsBefore image b callee back = record {
+            is_at = before.is_at;
+            is_aligned = before.is_aligned;
+            is_low = before.is_low;
+            words = before.words;
+            waits = waits;
+            is_bound = ap (λ (it : One.Process). it.bound (value b.registers 16)) before.same ∙ ap p.bound before.finds ∙ bound;
+          } in
+      at-each-turn λ now stays alone.
+        let (can, leads) =
+              at-barrier ordered is_before alone (still-doing stays ends.is_running) (follows-still stays ends.follows) in
+        (can, λ s step.
+          let (passed, landed) = leads s step in
+          let settled = barrier-settles passed in
+          (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
+           at-each-turn λ now stays alone.
+             let (can, leads) =
+                   at-branch ordered is_before alone (still-doing stays passed.is_running) (follows-still stays passed.follows)
+                     (stays.landed landed) in
+             (can, λ t step.
+               let (passed, _) = leads t step in
+               (Went.by_word call_x16 passed.does refl (λ _ never. absurd (false≢true never)),
+                Path.arrives (record {
+                  copy = b;
+                  agrees = ends.there.0;
+                  before = before;
+                  is_before = is_before;
+                  follows = passed.follows;
+                  is_running = passed.is_running;
+                  settled = does-settle refl passed.does (still-settled true stays settled);
+                })))))
+
+-- ## And back from it
+
+-- **From where the function has returned.** What it stored lands at the barrier, and the words behind that store nothing. So all
+-- is settled where the piece ends.
+pub goes-behind : {image : Image} {readable writable room : ℕ → Bool} {Along Then : One.Process → Type 0} {a : One.Process}
+    {q : Process} {id : ThreadId}
+    → ORDERS_LOADS ≡ true
+    → Behind image readable writable Along Then a
+    → Follows readable a q id
+    → doing_of q id ≡ Doing.running
+    → Path image readable room id (λ r. Ends readable id Then r × IsSettled r id) q
+goes-behind {image} {readable} {writable} {a = a} ordered it follows running = at-each-turn λ now stays alone.
+    let size : wait_size ≡ 4 = ap (λ orders. cond orders 4 0) ordered in
+    let barrier : HasWords image it.back [ after_all ] =
+          subst (HasWords image it.back) (ap (λ orders. cond {A = List ℕ} orders [ after_all ] []) ordered) it.waits in
+    let (can, leads) =
+          quiet-word ordered alone (follows-still stays follows)
+            (is_next {registers = a.registers} (word_at it.is_at (split barrier).0) (omega (it.is_at, it.is_aligned))
+              is_full_barrier_word refl)
+            (IsSafe.by_rights tt tt) refl (still-doing stays running) in
+    (can, λ r step.
+      let passed = leads r step in
+      let e : One.Process = after_word a Instr.dmb_ish in
+      (Went.by_word Instr.dmb_ish passed.does refl (λ _ never. absurd (false≢true never)),
+       walks true ordered reads-only (λ _ _. refl)
+         (it.goes_on e (agrees-anywhere it.agrees e.registers) (record {
+           is_at = omega (it.is_at, it.is_low, size);
+           x = refl;
+           kept = record { stack = refl; memory = λ _ _ _. refl; same = refl };
+         }))
+         passed.follows passed.is_running (barrier-settles passed)))

@@ -35,11 +35,12 @@ test_suite(
 
 # The same with ordered loads (`--define=loads=ordered`), where macOS's words have barriers that no other build has. The
 # first test proves every crate below the theorem, so it has the assembler, the generator, the runtime and what macOS's own
-# crates say of them. The second one's crate isn't below that theorem, since it is about threads.
+# crates say of them. The others' crates aren't below that theorem, since they are about threads.
 test_suite(
     name = "ordered_proofs",
     tests = [
         "//targets/aarch64-macos/program:macos_program_test",
+        "//targets/aarch64-macos/thread_calls:macos_thread_calls_test",
         "//targets/cpu/arm64/instructions:arm64_instructions_test",
     ],
 )

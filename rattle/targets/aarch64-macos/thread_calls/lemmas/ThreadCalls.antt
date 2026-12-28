@@ -1,0 +1,148 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread among others does at the runtime's own words what one thread does there.** `hosted` proves it for a process
+-- with one thread, and its `Tree` says why each step can't go wrong. Here the thread `id` of `q` stands beside such a process
+-- `p`, and each step of the thread is one of `p`'s, or a part of one: a load may take a step for each byte.
+--
+-- `p` isn't `view q id`. Between two steps the other threads change memory and pages, and `p` doesn't show that. What they
+-- can't change is what the runtime's words look at: that is `Follows`.
+--
+-- So a tree gives the thread a `Path` (`Lemmas/Walking.antt`). Nothing here is trusted, and it names no machine. What the paths
+-- ask for (`IsLeftAlone`) the join takes from the machine with threads.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of
+from Arm64.State use Registers
+from Arm64.Traps use aligns
+from Arm64Threads.Order use is_whole
+from Arm64Threads.Process use Mover
+use MacosProcess.Process as One
+from MacosProcess.Process use Own, Writable, can_write, page_bytes, reads_errno
+from MacosThreads.Process use
+    AreApart, Doing, IsFilled, IsHeld, IsRead, IsWritten, Next, Process, Step, Thread, doing_of, frame_of,
+    lent_to_fill, registers_of, resumed, stores_waiting, view, with_doing
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌/◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use MayAccess
+from Rattle.arm64_theory.specs.Lemmas.Bridge use reaches
+from Rattle.macos_hosted.specs.Lemmas.InOrder use IsKept
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
+from Rattle.macos_thread_calls.specs.Lemmas.Moving use Does
+from Rattle.macos_thread_calls.specs.Lemmas.Stored use is_updating
+from RattleFunction.Processor use Image, plain
+from RattleLanguage.Bytes use in_range, range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Patch, seen_by
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- ## Beside a process with one thread
+
+-- The bytes that the runtime's words may load: those that its rights name, and the thread's `errno`.
+abbrev pub IsShown : (readable : ℕ → Bool) (errno_at address : ℕ) → Type 0
+IsShown readable errno_at address = (readable address ≡ true) ⊎ (in_range (range errno_at 4) address ≡ true)
+
+pub record Follows (readable : ℕ → Bool) (p : One.Process) (q : Process) (id : ThreadId) : Type 0 where
+  pub registers : registers_of q id ≡ p.registers
+  pub shows : (address : ℕ) → IsShown readable p.errno_at address → seen_by q.memory id address ≡ p.bytes address
+  pub are_bytes : (address : ℕ) → p.bytes address < 256
+  pub errno_at : (q.threads id).errno_at ≡ p.errno_at
+  pub frame_room : q.frame_room ≡ p.frame_room
+  pub bound : q.bound ≡ p.bound
+  pub is_alive : p.killed ≡ false
+
+-- The frame of a function that it calls now is where it may write.
+abbrev pub HasFrameIn : (writable : ℕ → Bool) → Process → ThreadId → Type 0
+HasFrameIn writable q id = (address : ℕ) → in_range (frame_of q id) address ≡ true → writable address ≡ true
+
+-- **What the thread needs besides, where no function is running for it.** While one is, it fills the thread's own frame.
+pub record IsInWords (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
+  pub errno_alone : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true → IsFilled q address → ⊥
+  pub reads_alone : (address : ℕ) → readable address ≡ true → IsFilled q address → ⊥
+  pub writes_alone : (address : ℕ) → writable address ≡ true → (IsFilled q address → ⊥) × (IsRead q id address → ⊥)
+  -- If the bytes from SP on are what the thread saved, then what is below is its own too, and no other call uses it. One byte
+  -- wouldn't say so: `readable` may also have a list of 16 bytes from the program's memory.
+  pub has_frame : ((k : ℕ) → k < 17
+        → (readable ((registers_of q id).sp % 2 ^ 64 + k) ≡ true)
+          × (image.bytes ((registers_of q id).sp % 2 ^ 64 + k) ≡ none))
+      → Writable q.pages (frame_of q id) × AreApart q id [] [ frame_of q id ] × HasFrameIn writable q id
+
+-- What the others leave alone, as the thread finds it at one of its steps.
+pub record IsLeftAlone (image : Image) (readable writable : ℕ → Bool) (q : Process) (id : ThreadId) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) (view q id)
+  pub stays : (address byte : ℕ) → image.bytes address ≡ some byte → q.can_unmap (address / page_bytes) ≡ false
+  pub errno_stays : (address : ℕ) → in_range (range (q.threads id).errno_at 4) address ≡ true
+      → (can_write q.pages address ≡ false) × (q.can_unmap (address / page_bytes) ≡ false)
+  pub reads_low : (address : ℕ) → readable address ≡ true → address < 2 ^ 47
+  pub in_words : lent_to_fill q id ≡ [] → IsInWords image readable writable q id
+
+-- ## One word
+
+-- Why `p`'s next instruction can't go wrong for a thread among others. It is what `Moves` says, for either kind.
+pub data IsSafe (image : Image) (readable writable : ℕ → Bool) (p : One.Process) (i : Instr) : Type 0 where
+  by_rights :
+      MayAccess (plain readable writable) i p.registers (access_of i p.registers)
+      → IsKept image p.registers (access_of i p.registers)
+      → IsSafe image readable writable p i
+  by_number :
+      reads_errno p (access_of i p.registers) ≡ true
+      → elim (access_of i p.registers) [ some it ↦ aligns i p.registers it | none ↦ true ] ≡ true
+      → IsSafe image readable writable p i
+
+-- The thread is at that instruction, or in the middle of its load.
+pub data IsAt (p : One.Process) (i : Instr) : Doing → Type 0 where
+  begins : IsAt p i Doing.running
+  loads : {got : Patch} (start size : ℕ)
+      → access_of i p.registers ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → ((address byte : ℕ) → got address ≡ some byte → byte ≡ p.bytes address)
+      → IsAt p i (Doing.loading got)
+
+-- ## A thread's way through a piece
+
+-- All of a thread's entry but who may detach it. Whoever started it changes that at any time.
+abbrev pub own_part : Thread → Thread
+own_part it = record it { detacher = none }
+
+-- What the others leave of the thread, whatever steps they take, and however many of its stores land.
+pub record Stays (readable : ℕ → Bool) (id : ThreadId) (q now : Process) : Type 0 where
+  pub thread : own_part (now.threads id) ≡ own_part (q.threads id)
+  pub shows : (address : ℕ) → IsShown readable (q.threads id).errno_at address
+      → seen_by now.memory id address ≡ seen_by q.memory id address
+  pub landed : stores_waiting q id ≡ [] → stores_waiting now id ≡ []
+  pub bound : now.bound ≡ q.bound
+  pub frame_room : now.frame_room ≡ q.frame_room
+
+-- What a step of the thread's own did to the process. The only function in here is `__error`, and no word of it updates memory.
+pub data Went (writable : ℕ → Bool) (id : ThreadId) (now after : Process) : Type 0 where
+  by_word : (i : Instr)
+      → Does now id i after
+      → is_updating (access_of i (registers_of now id)) ≡ false
+      → ((address : ℕ) → reaches (access_of i (registers_of now id)) address ≡ true → writable address ≡ true)
+      → Went writable id now after
+  enters :
+      after ≡ with_doing now id (Doing.serving Own.error_address)
+      → HasFrameIn writable now id
+      → Went writable id now after
+  returns : (registers : Registers) (writes : List (ℕ × ℕ))
+      → doing_of now id ≡ Doing.serving Own.error_address
+      → HasFrameIn writable now id
+      → after ≡ resumed now id registers writes
+      → IsWritten now id (seen_by after.memory id) writes
+      → Went writable id now after
+
+-- **Whatever the others do in between, each step of the thread leads nearer to `Then`.** At each of its turns it has a step, or
+-- waits for its own stores.
+pub data Path (image : Image) (readable writable : ℕ → Bool) (id : ThreadId) (Then : Process → Type 0) : Process → Type 0 where
+  arrives : {q : Process} → Then q → Path image readable writable id Then q
+  goes : {q : Process}
+      → ((now : Process) → Stays readable id q now → IsLeftAlone image readable writable now id
+          → ((after : Process) × Next now id after) ⊎ IsHeld now id)
+      → ((now : Process) → Stays readable id q now → IsLeftAlone image readable writable now id
+          → (after : Process) → Step now (Mover.by_thread id) after → Went writable id now after)
+      → ((now : Process) → Stays readable id q now → IsLeftAlone image readable writable now id
+          → (after : Process) → Step now (Mover.by_thread id) after → Path image readable writable id Then after)
+      → Path image readable writable id Then q

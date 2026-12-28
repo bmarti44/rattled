@@ -64,6 +64,7 @@ AARCH64_MACOS = target(
         "//targets/aarch64-macos/program:macos_program",
         "//targets/aarch64-macos/routines:macos_routines",
         "//targets/aarch64-macos/tests/start",
+        "//targets/aarch64-macos/thread_calls:macos_thread_calls",
         "//targets/aarch64-macos/verified",
         "//targets/os/macos/macho/reads:arm64_macho_reads",
         "//targets/os/macos/macho/tests:writer",
