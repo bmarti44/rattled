@@ -9,16 +9,16 @@
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, Is, Placement
 from Rattle.assembler.specs.Follows use AllPass, Chip, HasCode, Shows
+from Rattle.assembler.specs.Lemmas.Runs use Runs
 from Rattle.assembler.specs.Loaded use Linked
-from Rattle.assembler.specs.Machine use CanExecute, Core, destination, execute, load
+from Rattle.assembler.specs.Machine use CanExecute, Core, destination, execute, load, set_register
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use
     Imm, JumpIf, Mov, R8, R9, Rax, Rdx, Relative, Rsi, instruction-Instruction as Instruction
 from Rattle.object.types use symbol-Symbol as Symbols
-from Rattle.runtime_routines.specs.Kernel use HasKernel
+from Rattle.runtime_routines.specs.Kernel use HasKernel, Names
 from Rattle.runtime_routines.specs.Layout use
     first_local, locals_align, locals_size, region_size_for
-from Rattle.runtime_routines.specs.Lemmas.Requests use GetsToCall, mmap_words
 from Rattle.runtime_routines.specs.Supplied use HasRegions
 from Rattle.x64_refinement.specs.Convention use CountsAgree, HasDescriptor, reserved_stack
 from Rattle.x64_refinement.specs.Interface use Interface, abi_for, symbol_in
@@ -33,8 +33,9 @@ from RattleLanguage.Value use Callee, to_function
 from RattleThreads.Build use Build, Region, setting_of
 from RattleThreads.Kernel use maps, starts_thread
 from RattleThreads.Stubs use HasImage, IsPublicIn, Knowledge, Leaves
-from std.Bool use true, ◌&&◌, ◌||◌
+from std.Bool use Bool, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -50,10 +51,20 @@ mod _ (chip : Chip) (interface : Interface) (linked : Linked)
   pub record HasThreads
       (kernel : HasKernel chip (abi_for chip interface) build.host.kernel build.host.image linked)
       : Type 1 where
-    -- The code that starts a thread.
+    -- The code that starts a thread. It gets to its request as `calls` in `HasKernel` says of the others.
     pub Starts : Fragment
-    pub gets_to_start : GetsToCall build.host.image kernel.IsCall 56 Starts
-    pub maps_stack : {size : ℕ} → 0 < size → kernel.Means (mmap_words 0x2_0022 size) (maps size)
+    pub gets_to_start :
+        (at : Placement) (scratch : ℕ → Bool) (from to : ℕ) (words : List ℕ) (s : Core)
+        → HasCode build.host.image at.image
+        → Starts at from to
+        → Names words (set_register Rax 56 s).register
+        → Runs build.host.image scratch scratch
+            (λ pc now.
+              kernel.IsCall words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax 56 s)))
+            from s
+    pub maps_stack : {size : ℕ}
+        → 0 < size
+        → kernel.Means [ 9, 0, size, 0x3, 0x2_0022, 2 ^ 64 - 1, 0 ] (maps size)
     -- ARM64's words lower the stack's address by 16, and Linux must not get 0 for it.
     pub clones : {stack : ℕ} → 16 < stack → kernel.Means [ 56, 0x5_0f00, stack ] starts_thread
     pub forks : (parent child : chip.Registers) (pc next : ℕ) (words : List ℕ)
