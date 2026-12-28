@@ -16,10 +16,17 @@ mkdir -p "$3"
 out=$(realpath "$3")
 cd "$(dirname "$0")/../.."
 [ -e "targets/$target/src/Target.antt" ] || { echo "error: there is no target $target" >&2; exit 1; }
-case $target-$library in
-  *-linux-linux | *-macos-linux | *-macos-macos) ;;
-  *) echo "error: nothing runs on $library for $target" >&2; exit 1 ;;
-esac
+
+# What the target has of its own, and before it what its processor has (targets/table.bzl). x86-64 Linux has no table.
+tables=()
+if [ "$target" != x86_64-linux ]; then
+  tables=("$PWD/targets/$target/table.bzl")
+  while read -r processor; do tables=("$PWD/targets/$processor" "${tables[@]}"); done < <(
+    sed -En 's|^load\("//targets:(cpu/[^"]*)".*|\1|p' "${tables[0]}")
+  system=$(sed -En 's/^    system = "([^"]*)",$/\1/p' "${tables[-1]}")
+fi
+[ "$library" = linux ] || [ "$library" = "${system:-}" ] ||
+  { echo "error: nothing runs on $library for $target" >&2; exit 1; }
 
 [ -z "$(ls -A "$out")" ] || { echo "error: $out is not empty" >&2; exit 1; }
 mkdir "$out/rattle"
@@ -46,6 +53,15 @@ value() { sed -En "s/^ *$1 = \"([^\"]*)\".*/\1/p" "$2" | head -n 1; }
 # strings NAME FILE: those of a list, which may take one line or many.
 strings() { tr '\n' ' ' < "$2" | grep -oE "\b$1 = \[[^]]*\]" | grep -oE '"[^"]*"' | tr -d '"' || :; }
 
+# entries PART: for each crate in that part of the tables, a line with the crate and what stands there for it.
+entries() {
+  local table
+  for table in "${tables[@]}"; do
+    sed -E 's/(^| )#.*//' "$table" | tr '\n' ' ' | { grep -oE "\b$1 = \{[^}]*\}" || :; } |
+      { grep -oE '"[^"]*": *("[^"]*"|\[[^]]*\])' || :; } | sed -E 's/": */ /; s/[]",[]+/ /g'
+  done
+}
+
 # lay PACKAGE FOLDER: does there what that package's `files_instead` says.
 lay() {
   local rule=$1/BUILD.bazel over file
@@ -69,16 +85,12 @@ lay() {
   done
 }
 
-grep -rlE '^ *(arm64|macos) = "' --include=BUILD.bazel library compiler | sort > laid-out
-while read -r rule; do
-  package=
-  [[ $target != aarch64-* ]] || package=$(value arm64 "$rule")
-  if [[ $target = *-macos ]] && { [ "$library" = macos ] || ! grep -q 'macos_by = "library"' "$rule"; }; then
-    own=$(value macos "$rule")
-    package=${own:-$package}
-  fi
-  [ -z "$package" ] || lay "$(folder "$package")" "${rule%/*}"
-done < laid-out
+# Of several packages for a crate, the last one counts. A label may name the crate's folder alone.
+{
+  entries files
+  [ "$library" = linux ] || entries files_where_it_runs
+} | awk '{ sub(/:.*/, "", $1); last[$1] = $2 } END { for (crate in last) print crate, last[crate] }' | sort > laid-out
+while read -r crate package; do lay "$(folder "$package")" "$(folder "$crate")"; done < laid-out
 rm laid-out
 
 # A program of the target's own has only those files that differ from the shared program's.
@@ -93,21 +105,17 @@ rm laid-out
 done
 
 # steps.sh takes each line that begins with a label for a dependency.
-case $target in
-  aarch64-linux) holds='arm64 linux' ;;
-  aarch64-macos) holds='arm64 macos' ;;
-  *) holds='x86 linux' ;;
-esac
-grep -rlE '\bon_(x86|arm64|linux|macos)\(\[' --include=BUILD.bazel library compiler targets | while read -r rule; do
-  awk -v is="$holds" '
-    BEGIN { count = split(is, all, " "); for (i = 1; i <= count; i++) holds[all[i]] = 1 }
+# `on_x86` has some for x86-64 alone, and only another processor has a table.
+holds=0
+[ "${#tables[@]}" -gt 1 ] || holds=1
+grep -rlE '\bon_x86\(\[' --include=BUILD.bazel library compiler targets | while read -r rule; do
+  awk -v holds="$holds" '
     { text = text $0 "\n" }
     END {
-      while (match(text, /on_(x86|arm64|linux|macos)\(\[[^]]*\]\)/)) {
+      while (match(text, /on_x86\(\[[^]]*\]\)/)) {
         found = substr(text, RSTART, RLENGTH); before = substr(text, 1, RSTART - 1); after = substr(text, RSTART + RLENGTH)
-        name = found; sub(/^on_/, "", name); sub(/\(.*/, "", name)
         sub(/^[^[]*\[/, "", found); sub(/\]\)$/, "", found); gsub(/, */, ",\n", found)
-        text = before "[\n" (name in holds ? found "\n" : "") "]" after
+        text = before "[\n" (holds ? found "\n" : "") "]" after
       }
       printf "%s", text
     }' "$rule" > rewritten
@@ -122,6 +130,10 @@ grep -rlE '^ *"//' --include=BUILD.bazel library compiler targets | while read -
   cat rewritten > "$rule"
 done
 rm -f rewritten
+# What a table adds goes to the end, where steps.sh finds it as well.
+entries deps | while read -ra found; do
+  printf '    "%s",\n' "${found[@]:1}" >> "$(folder "${found[0]}")/BUILD.bazel"
+done
 
 # The table of system calls is generated, as ../mounts/generate.sh does it.
 (

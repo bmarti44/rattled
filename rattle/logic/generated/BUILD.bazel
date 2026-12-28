@@ -4,6 +4,7 @@
 
 load("//bazel:antt.bzl", "antt_library")
 load("//bazel:trusted.bzl", "trusted_test")
+load("//logic/system:stated.bzl", "READ_OF_THE_SYSTEM")
 
 antt_library(
     name = "generated",
@@ -41,16 +42,7 @@ trusted_test(
         "logic/specs",
         "logic/system",
         "logic/triples",
-    ] + select({
-        "//targets:runs_on_macos": [
-            "logic/linux/calls",
-            "logic/linux/table",
-            "logic/macos/calls",
-            "logic/macos/signatures",
-            "targets/os/macos/calls",
-        ],
-        "//conditions:default": ["logic/linux/signatures"],
-    }),
+    ] + READ_OF_THE_SYSTEM,
     library = ":generated",
     with_proofs = [
         # Each has a definition that is built from a proof.

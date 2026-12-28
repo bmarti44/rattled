@@ -3,10 +3,11 @@
 
 # A compiler has one target, chosen when it is built: `--define=target=NAME`. Each target is a folder here, whose
 # `src/Target.antt` says what the shared proofs have to know of it. The link `chosen` leads to the first one, for an
-# antt that runs without Bazel. A new target adds its folder, its name to `values`, and a line to `chosen`.
+# antt that runs without Bazel. A new target adds its folder, and its lines in all.bzl. All else here comes from that.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
+load(":all.bzl", "CRATES", "TARGETS")
 
 # The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
 # machine takes no other, as we have no compiler that runs there and writes for x86-64.
@@ -14,12 +15,10 @@ load("//bazel:choice.bzl", "choice")
 # files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
+    # `rattle_library` makes these for the crates that a table names. So a table can't name one that doesn't exist.
+    exist = [crate.same_package_label(crate.name + "_by_target") for crate in CRATES],
     only_on = {"aarch64": "aarch64-linux"},
-    values = [
-        "x86_64-linux",
-        "aarch64-linux",
-        "aarch64-macos",
-    ],
+    values = ["x86_64-linux"] + [it.name for it in TARGETS],
     visibility = ["//visibility:public"],
 )
 
@@ -28,11 +27,8 @@ choice(
 # compiler then builds takes macOS's. A build's proofs name that system's calls too, as the compiler at work does.
 choice(
     name = "library",
-    needs = {"macos": "target=aarch64-macos"},
-    values = [
-        "linux",
-        "macos",
-    ],
+    needs = {it.system: "target=" + it.name for it in TARGETS if it.runs_on},
+    values = ["linux"] + [it.system for it in TARGETS if it.runs_on],
 )
 
 config_setting(
@@ -41,11 +37,15 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-config_setting(
-    name = "arm64_linux",
-    flag_values = {":target": "aarch64-linux"},
-    visibility = ["//visibility:public"],
-)
+# What only the target decides, such as `arm64_linux` and `macos`.
+[
+    config_setting(
+        name = it.setting.name,
+        flag_values = {":target": it.name},
+        visibility = ["//visibility:public"],
+    )
+    for it in TARGETS
+]
 
 # ARM64 may do a load before an earlier one, which a proof about threads can't allow. `--define=loads=ordered` builds a
 # compiler whose programs load in order, at some cost, and `plain` one for programs with a single thread. One of the two
@@ -64,38 +64,34 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-# What only the system decides (../bazel/instead.bzl).
-config_setting(
-    name = "macos",
-    flag_values = {":target": "aarch64-macos"},
-    visibility = ["//visibility:public"],
-)
+# The code being built runs on that system, as `runs_on_macos`. It says more than the target's own setting, so a `select` with
+# both takes this one.
+[
+    config_setting(
+        name = it.runs_on.name,
+        flag_values = {
+            ":library": it.system,
+            ":target": it.name,
+        },
+        visibility = ["//visibility:public"],
+    )
+    for it in TARGETS
+    if it.runs_on
+]
 
-# The code being built runs on macOS. It says more than `macos`, so a `select` with both takes this one.
-config_setting(
-    name = "runs_on_macos",
-    flag_values = {
-        ":library": "macos",
-        ":target": "aarch64-macos",
-    },
-    visibility = ["//visibility:public"],
-)
-
-# What only the processor decides.
-selects.config_setting_group(
-    name = "arm64",
-    match_any = [
-        ":arm64_linux",
-        ":macos",
-    ],
-    visibility = ["//visibility:public"],
-)
+# What only the processor decides, such as `arm64`.
+[
+    selects.config_setting_group(
+        name = processor,
+        match_any = [":" + it.setting.name for it in TARGETS if it.processor == processor],
+        visibility = ["//visibility:public"],
+    )
+    for processor in {it.processor: None for it in TARGETS if it.processor}
+]
 
 alias(
     name = "chosen",
-    actual = select({
-        ":arm64_linux": "//targets/aarch64-linux:target",
-        ":macos": "//targets/aarch64-macos:target",
+    actual = select({it.setting: "//targets/%s:target" % it.name for it in TARGETS} | {
         ":x86_64_linux": "//targets/x86_64-linux:target",
     }),
     visibility = ["//visibility:public"],

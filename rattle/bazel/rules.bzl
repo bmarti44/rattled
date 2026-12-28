@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
-# before 2021 is taken, a rattle_test takes data, a crate can have other files for ARM64,
+# before 2021 is taken, a rattle_test takes data, a crate can have other files for a target,
 # a program for another target than x86-64 needs a compiler for that one, and macOS has foreign code in a library.
 
 """Rules for the crates that this compiler builds.
@@ -34,6 +34,7 @@ load(":instead.bzl", "with_files_instead")
 load(":limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load(":malloc.bzl", "MALLOC_TUNING")
 load(":proofs.bzl", "PROOF_ATTRIBUTES", "ProofInfo", "crate_name", "crate_words", "if_io_tests", "is_io_harness", "is_library", "prove_and_compile", "prove_crate")
+load("//targets:all.bzl", "where_it_runs")
 
 CrateInfo = provider(
     doc = "A compiled crate.",
@@ -551,7 +552,7 @@ def _sizes(stack_size, table_space, foreign_stack):
         "table_space": str(table_space) if table_space else None,
     }
 
-def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], arm64 = None, macos = None, macos_by = "target", every_target = False, **kwargs):
+def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], **kwargs):
     """A crate that others can depend on, made of its package's src/, specs/, lemmas/ and proofs/.
 
     A crate with `extern` blocks gives the libraries that define their items, in `cc_deps` or `rust_deps`.
@@ -560,11 +561,10 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
     If it is proved, NAME_verdict is an empty program that links all of it. It gets no verdict if a crate has foreign code.
 
-    `arm64` and `macos` are the packages with the files that differ in a compiler for that (instead.bzl). `macos_by` says
-    which setting of //targets chooses those for macOS. With `every_target` it is an error if the target has none.
+    A target can have other files for it, and more that it needs. The target's table says so (../targets/all.bzl), not the crate.
     """
     _export_files(name)
-    attributes = with_files_instead(_defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs, arm64, macos, macos_by, every_target)
+    attributes = with_files_instead(name, _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs)
     _add_dev(name, attributes)
     _add_verdict(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
@@ -607,7 +607,7 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
     image = _identifier(name) + "_image"
     link_image(image, crate, name + ".imports")
-    image = select({Label("//targets:runs_on_macos"): None, "//conditions:default": image})
+    image = where_it_runs(lambda it: None, image) # only Linux has one
     if foreign:
         proving = _among(attributes, ["large", "logic", "proof_megabytes"])
         _conditional_binary(name = name, axioms = axioms, crate = crate, fallback = fallback, image = image, profile = profile, **(common | level | config | proving))

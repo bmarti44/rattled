@@ -1,15 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: two of its files differ for each target, and two for each system. It asks `runtime` what the target can run.
+# Changed by the Rattled project: it asks `runtime` what the target can run.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "prover",
-    arm64 = "//targets/aarch64-linux/prover",
-    every_target = True, # each has a record of its own for its theorems
-    macos = "//targets/aarch64-macos/prover",
     proves_on_build = False,
     const_eval = True,
     large = True,
