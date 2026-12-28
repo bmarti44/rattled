@@ -47,7 +47,17 @@ cuts_status-decodes : decode 0xD340_1C00 ≡ some cuts_status
 unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
 cuts_status-decodes = refl
 
--- What the thread needs at the piece's first word.
+-- What the thread needs at the piece's first word, but for the function's frame.
+pub record MayReachExit (image : Image) (readable writable : ℕ → Bool) (table slot function : ℕ) (p : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) p
+  pub reads : ReadsImage image (plain readable writable)
+  pub words : ExitWords image (plain readable nothing) table slot p.registers.pc
+  pub low : p.registers.pc + 76 + return_size < 2 ^ 47
+  pub enters : MayEnter writable p.registers
+  pub slot_is : HoldsSlot image table slot function
+  pub bound : p.bound function ≡ some (Callee.own Own.exit)
+
+-- And with it.
 pub record MayExit (image : Image) (readable writable : ℕ → Bool) (table slot function : ℕ) (p : Process) : Type 0 where
   pub agrees : Agrees image (plain readable writable) p
   pub reads : ReadsImage image (plain readable writable)
@@ -63,11 +73,11 @@ abbrev pub before_exit : Process → Cpu Registers
 before_exit p = left cuts_status (cpu_at (entered p.registers) (saved_by_row p.registers (row_sp p.registers) p.bytes))
 
 -- Up to where X16 has the function's address.
-pub exit-loads : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
-    → MayExit image readable writable table slot function p
+pub exit-leads : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
+    → MayReachExit image readable writable table slot function p
     → Tree image (plain readable writable) (Beside p) (λ b. Agrees image (plain readable writable) b
         × BeforeCall image function (p.registers.pc + 76 + return_size) (before_exit p) p b) p
-exit-loads {image} {readable} {writable} table slot function p may =
+exit-leads {image} {readable} {writable} table slot function p may =
     let s = p.registers in
     let at = s.pc in
     let words = may.words in
@@ -89,6 +99,28 @@ exit-loads {image} {readable} {writable} table slot function p may =
           (subst⁻¹ (λ n. HasWords image n (slot_words slot)) there words.calls)
           (ap (λ c. c.registers.pc) is ∙ omega low) (omega aligned) low))
 
+pub exit-loads : {image : Image} {readable writable : ℕ → Bool} (table slot function : ℕ) (p : Process)
+    → MayExit image readable writable table slot function p
+    → Tree image (plain readable writable) (Beside p) (λ b. Agrees image (plain readable writable) b
+        × BeforeCall image function (p.registers.pc + 76 + return_size) (before_exit p) p b) p
+exit-loads table slot function p may = exit-leads table slot function p (record {
+  agrees = may.agrees;
+  reads = may.reads;
+  words = may.words;
+  low = may.low;
+  enters = may.enters;
+  slot_is = may.slot_is;
+  bound = may.bound;
+})
+
+-- What the function gets is the low byte of `rdi`.
+pub exit-status : {function back : ℕ} {p q : Process} → AtFunction function back (before_exit p) p q
+    → reg q.registers 0 % 2 ^ 32 ≡ rdi p.registers % 256
+exit-status {p = p} called =
+    let entered_0 : value (entered p.registers) 0 ≡ rdi p.registers % 2 ^ 64 = entered-called p.registers 0 omega in
+    let cut : value (before_exit p).registers 0 % 2 ^ 32 ≡ rdi p.registers % 256 = omega entered_0 in
+    ap (λ v. v % 2 ^ 32) (called.arguments 0 omega) ∙ cut
+
 -- At `_exit`, with the low byte of `rdi`.
 pub record AtExit (p q : Process) : Type 0 where
   pub is_bound : q.bound q.registers.pc ≡ some (Callee.own Own.exit)
@@ -104,10 +136,7 @@ exit-called {function = function} {p = p} {q = q} may called = record {
   is_bound = ap q.bound called.is_at ∙ ap (λ x. x.bound function) called.same ∙ may.bound;
   room = room-at {p = p} {q = q} called.stack called.same may.room;
   same = called.same;
-  status =
-      let entered_0 : value (entered p.registers) 0 ≡ rdi p.registers % 2 ^ 64 = entered-called p.registers 0 omega in
-      let cut : value (before_exit p).registers 0 % 2 ^ 32 ≡ rdi p.registers % 256 = omega entered_0 in
-      ap (λ v. v % 2 ^ 32) (called.arguments 0 omega) ∙ cut;
+  status = exit-status {p = p} {q = q} called;
 }
 
 -- **A program's `exit`.** The process ends with the low byte of `rdi`, having shown nothing on the way.

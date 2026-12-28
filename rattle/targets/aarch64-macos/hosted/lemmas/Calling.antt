@@ -30,7 +30,7 @@ use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLanguage.Bytes use range
 from native.Bits use zero-bit_or
-from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
 from native.List use length
 from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -705,6 +705,8 @@ pub record LoadsTable (image : Image) (rights : Rights) (table land : ℕ)
   pub stands : Stands no_hole (set_register R11 table (core_of arm64_chip before)) land loaded
   pub sp : loaded.registers.sp ≡ before.registers.sp
   pub bytes : loaded.bytes ≡ before.bytes
+  -- Those that a function keeps. The core has none of them.
+  pub saved : (n : ℕ) → 18 < n → loaded.registers.x n ≡ before.registers.x n
 
 pub sign-same : (n : ℕ) → signed 32 n ≡ sign_extend 32 n
 unfolding sign_extend
@@ -789,6 +791,11 @@ near-table {image} {readable} {writable} distance pc now words has reads at alig
         | R14 ↦ refl
         | R15 ↦ refl
       ] in
+    let kept : (n : ℕ) → 18 < n → (after_load_address now).registers.x n ≡ now.registers.x n = λ n past.
+        let not11 : eqb n 11 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+        let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+        let not17 : eqb n 17 ≡ false = (eqb-eq-false_iff _ _).1 (omega past) in
+        rw (not11, not16, not17) refl in
     record {
       runs = load-address-exact {image = image} {readable = readable} {writable = writable}
         {Then = λ c. c ≡ after_load_address now} distance pc now words reads at aligned low refl;
@@ -802,6 +809,7 @@ near-table {image} {readable} {writable} distance pc now words has reads at alig
       };
       sp = refl;
       bytes = refl;
+      saved = kept;
     }
 
 -- ## A request, up to the table's address: the save, the arguments, and the service's own words
