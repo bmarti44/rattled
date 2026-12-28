@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and an item that
+// may set a lint's level isn't added.
 
 //! Editing one piece of a crate's text.
 
 use crate::fixture::{accepted, app, core, id, resolve_source};
 use base::{ItemId, Span};
+use expansion::{Configuration, Proofs, Tests};
 use pool::Pool;
 use resolve::{Changes, Definitions, Interface, Location, Source};
 
@@ -333,4 +335,60 @@ fn another_file_may_implement_a_trait_that_is_not_back_yet() {
         edited(&old_file),
         edited(&new_file)
     ));
+}
+
+/// In a crate that nothing proves, each of these needs the permission that it has.
+const UNPROVED: &str = "
+    #[allow(unproved_code)] fn raw(x: u8) -> u8 { unsafe { x } }
+    #[allow(unproved_code)] fn promises(x: u8) -> u8 ensures { 0 < 1 } { x }
+    fn total(x: u8) -> u8 { x } // total
+    struct Leaf;
+    impl Leaf { fn size(&self) -> u8 { 1 } }
+    trait Show { fn show(&self) -> u8 { 2 } }
+    mod permitted { #![allow(unproved_code)] pub fn at(x: u8) -> u8 { x + 3 } }
+    #[allow(unproved_code)] mod strict {
+        pub fn at(x: u8) -> u8 { x + 4 }
+        #[deny(unsafe_code)] pub fn never(x: u8) -> u8 { x + 5 }
+    }
+    // item
+";
+
+/// Whether an edit is applied in place in a crate that nothing proves: to functions, or by adding items. An edit that
+/// has an error never is.
+fn applies(from: &str, to: &str) -> [bool; 2] {
+    let mut configuration = Configuration::without_features(Tests::Erased);
+    configuration.proofs = Proofs::Missing;
+    let text = UNPROVED.replace(from, to);
+    let (old_file, new_file) = (
+        crate::fixture::parsed(UNPROVED),
+        crate::fixture::parsed(&text),
+    );
+    assert!(text.as_str() != UNPROVED && new_file.file().errors().is_empty());
+
+    let old = source(&old_file).with_configuration(&configuration);
+    let clean = source(&new_file).with_configuration(&configuration);
+    let is_right = resolve_source("app", clean, &[core()]).errors.is_empty();
+    let mut are_applied = [false; 2];
+    for index in 0..2 {
+        let mut resolved = resolve_source("app", old, &[core()]);
+        assert!(resolved.errors.is_empty());
+        let located = spans(&resolved.locations);
+        let definitions = &mut resolved.definitions;
+        let updated = if index == 0 {
+            definitions.update_functions(source(&old_file), &located, source(&new_file))
+        } else {
+            definitions.add_items(source(&old_file), &located, source(&new_file), &Pool::new(1))
+        };
+        are_applied[index] = updated.is_some();
+        assert!(is_right || !are_applied[index]);
+    }
+    are_applied
+}
+
+#[test]
+fn an_item_that_may_set_a_level_is_not_added() {
+    assert_eq!(applies("// item", "fn added() {}"), [false, true]);
+    assert_eq!(applies("// item", "unsafe fn added() {}"), [false; 2]);
+    assert_eq!(applies("// item", "#[deny(unsafe_code)] fn added() {}"), [false; 2]);
+    assert_eq!(applies("// item", "#[allow(unproved_code)] unsafe fn added() {}"), [false; 2]);
 }
