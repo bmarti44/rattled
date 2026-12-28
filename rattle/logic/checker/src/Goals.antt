@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`).
 
 -- What a derivation leaves to prove. These are plain facts about models, with no separation logic.
 mod Goals {𝓁} where
@@ -18,15 +19,15 @@ from RattleAssertions.Assertion {𝓁} use seen
 from RattleChecker.Operators {𝓁} use IsDefined, IsResult, IsTagged, decoded, model_of_bits
 from RattleChecker.Steps {𝓁} use
     Argument, Arms, Await, DropCall, Elements, Field, Inward, Jump, Label, PinStep, Projection,
-    Release, Seen, Step, Steps, TaskStep, Variable, Where, WholePart, arm, assign, await,
-    begin_lifetime, behind_mut, behind_shared, block, borrow, borrow_pinned, borrow_pinned_place,
-    branch, branch_on_flag, break_invariant, by_hand, call, call_in_place, call_with, close,
-    construct, construct_valid, convert_pin, copied_slice, copy_dyn, copy_of, copy_slice, cut,
-    discard, drop_pin_field, drop_pinned, drop_place, drop_with, each_one, end_lifetime,
-    end_releasing, exit, extracted, fail_if, finish_pin_field, finish_pinned, follow_dyn,
-    follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, in_field, in_local,
-    in_task, index_of_field, indexed, its_field, keep_polling, keys_of, leave_to_caller, lend_dyn,
-    lend_slice, lent_slice, list_values, literal, loaded, loop, move_of, next, numbered,
+    Release, Seen, Step, Steps, TaskStep, Variable, Where, WholePart, any_literal, arm, assign,
+    await, begin_lifetime, behind_mut, behind_shared, block, borrow, borrow_pinned,
+    borrow_pinned_place, branch, branch_on_flag, break_invariant, by_hand, call, call_in_place,
+    call_with, close, construct, construct_valid, convert_pin, copied_slice, copy_dyn, copy_of,
+    copy_slice, cut, discard, drop_pin_field, drop_pinned, drop_place, drop_with, each_one,
+    end_lifetime, end_releasing, exit, extracted, fail_if, finish_pin_field, finish_pinned,
+    follow_dyn, follow_mut, follow_slice, give_up_all, guard_reference, guard_slice, in_field,
+    in_local, in_task, index_of_field, indexed, its_field, keep_polling, keys_of, leave_to_caller,
+    lend_dyn, lend_slice, lent_slice, list_values, literal, loaded, loop, move_of, next, numbered,
     of_seen_array, of_seen_slice, of_slice, of_struct, of_variant, opening, operate, operate_wide,
     otherwise, panic, pass_on, pass_on_pinned, pin_variable, reach_element, read, read_constant,
     read_dyn, read_length, read_pinned_tag, read_seen, read_slice, read_tag, reborrow,
@@ -128,6 +129,7 @@ abbrev pub argument_model : Argument → Models → Model
 argument_model (copy_of x) all = all x
 argument_model (move_of x) all = all x
 argument_model (literal ty bits) _ = model_of_bits ty bits
+argument_model (any_literal bits _) _ = number bits
 
 abbrev pub argument_models : List Argument → Models → Model
 argument_models [] _ = nil
