@@ -1,0 +1,72 @@
+name: Trial faults-macos
+on:
+  push:
+    branches: ["trial/faults-macos"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trial-faults-macos
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  fault:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: [swapped, skips, one_more, order, other_way, no_offset]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler . trial
+      - name: Plant the fault
+        env:
+          FAULT: ${{ matrix.fault }}
+        run: |
+          python3 - <<'P'
+          import os
+          fault = os.environ["FAULT"]
+          p = "rattle/logic/macos/calls/src/Calls.antt" if fault in ("other_way", "no_offset") else "rattle/targets/os/macos/process/src/Calls.antt"
+          t = open(p).read()
+          first, second = "(load 8 start bytes)", "(load 8 (wrap (start + 8)) bytes)"
+          change = {
+              "none": [],
+              "swapped": [(f"range {first} {second}", f"range {second} {first}")],
+              "skips": [("listed count (wrap (start + 16)) bytes", "listed count (wrap (start + 32)) bytes")],
+              "one_more": [("let buffers = listed count (reg s 1) bytes in", "let buffers = listed (count + 1) (reg s 1) bytes in")],
+              "order": [("      fills = cond fills buffers [];", "      fills = cond fills (drop 1 buffers ++ take 1 buffers) [];"),
+                        ("from native.List use get_elem?, length\n", "from native.List use drop, get_elem?, length, take\n")],
+              "other_way": [('(with_list "readv" [], true, at_cursor)', '(with_list "readv" [], false, at_cursor)')],
+              "no_offset": [('(with_list "preadv" [ long ], true, at_offset)', '(with_list "preadv" [ long ], true, at_cursor)')],
+          }[fault]
+          for a, b in change:
+              assert t.count(a) == 1, (a, t.count(a))
+              t = t.replace(a, b)
+          open(p, "w").write(t)
+          P
+          git diff | cat
+      - name: The model itself
+        env:
+          FAULT: ${{ matrix.fault }}
+        working-directory: rattle
+        run: |
+          bazelisk test --noshow_progress --test_output=errors --disk_cache="$HOME/disk" --define=target=aarch64-macos \
+            //targets/os/macos/process:process_test || echo "THE MODEL REFUSES $FAULT ITSELF"
+      - name: The proof
+        env:
+          FAULT: ${{ matrix.fault }}
+        working-directory: rattle
+        run: |
+          code=0
+          bazelisk test --noshow_progress --test_output=all --keep_going --disk_cache="$HOME/disk" --define=target=aarch64-macos \
+            //targets/aarch64-macos/hosted:macos_hosted_test 2>&1 | tee ../out.txt || code=$?
+          echo "FAULT $FAULT gives $code"
+          if [ "$FAULT" = none ]; then [ $code = 0 ]; else [ $code != 0 ] && grep -n "[-][-]> .*Liste\?[ds][.]antt" ../out.txt | head; fi
