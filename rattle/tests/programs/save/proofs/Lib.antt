@@ -1,16 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it holds on a system that caps how much one call writes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
 mod Refutations
-from Prim.Native.Nat use suc, ℕ
+from Prim.Native.Nat use suc, ℕ, ◌≤◌
 use Rattle.save.crate.needs as needs
 from Rattle.save.specs use AreEnds, IsNext, Saving, closes, creates, reads, starts, writes
 from Rattle.std.specs.System.Fs.Clauses use
     Ghost, IsWrite, MayDo, MayStart, OpenFile, next, progress
 from Rattle.std.specs.System.Io use bytes_read, count_of
+from Rattle.std.specs.Lemmas.Asked use asked_whole
 from Rattle.std.specs.Lemmas.Fs use
     Means, did_open, ghost_for, may_do, may_start, means_it, neither_panics, same_after, was_ok,
     within_claim
@@ -67,13 +69,15 @@ copy generics = record {
       let is_count : count_of call ≡ known.in_ok-count.field-0 =
         λ i. count_of (record call { result = answer i }) in
       let is_sent : bytes_read call ≡ known.split_at.result.0.now = cc in
+      let few : length known.split_at.result.0.now ≤ 0x7fff_ffff =
+        omega only (is.at_most, is.has_bytes, ap length is_sent) in
       record {
         not_empty = grind only (is.has_bytes, is_count, ap length is_sent, known.if-count-eq0.is);
         allowed =
             subst
               (λ bytes. MayDo generics.File-ghosts.allows known.loop-count.to.session
                 (IsWrite known.loop-count.to.descriptor bytes))
-              is_sent
+              (is_sent ∙ sym (asked_whole known.split_at.result.0.now few))
               (may_write generics.File-ghosts.allows known.requires.claim.1 known.loop-count.from
                 known.loop-count.to.session _ call known.loop-count.invariant added.1);
       };

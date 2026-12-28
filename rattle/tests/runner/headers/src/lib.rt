@@ -1,17 +1,19 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the write hands over as much as the system takes at once.
 
 //! A test needs `io` clauses to call a function that has them.
 
 use std::io::{self, Errno};
 
 ghost { from Rattle.std.specs.System.Io use Own, Writes, bytes_out };
+ghost { from Rattle.std.specs.System.OwnNumbers use asked_bytes };
 
 /// Nothing may come before a header.
 pub fn write_header(file: u32, header: &[u8]) -> Result<usize, Errno>
     requires { 0 < length header.now }
     requires io { bytes_out file io.old ≡ [] }
-    always io { Own (Writes file header.now io.old) io.log }
+    always io { Own (Writes file (asked_bytes header.now) io.old) io.log }
 {
     io::write(file, header)
 }
