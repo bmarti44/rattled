@@ -260,7 +260,11 @@ impl<'a> Builder<'a> {
             _ if int.is_signed() => x.call("literal_is_isize", &[self.machine_target().term, term]),
             _ => x.call("literal_is_usize", &[self.machine_target().term, term]),
         };
-        x.apply(lemma, &[x.refl()])
+        let below = match self.place(bits) {
+            Some((_, below)) if int == IntTy::U64 => below,
+            _ => x.refl(),
+        };
+        x.apply(lemma, &[below])
     }
 
     // Values
@@ -277,6 +281,17 @@ impl<'a> Builder<'a> {
         let (x, scalar) = (self.exprs, self.as_scalar(head)?);
         self.tables.has_wide_words |= is_wide_word(scalar, bits);
 
+        if scalar == Scalar::Int(IntTy::U64)
+            && let Some((place, below)) = self.place(bits)
+        {
+            return Ok((
+                x.call("any_literal", &[place, below]),
+                Value {
+                    model: x.call("model_of_bits", &[self.scalar_ty(scalar), place]),
+                    typed: Typed::fixed(place),
+                },
+            ));
+        }
         let arguments = [self.scalar_ty(scalar), x.add(Node::Number(bits))];
         Ok((
             x.call("literal", &arguments),
@@ -347,7 +362,11 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn literal_term(&self, scalar: Scalar, bits: u64) -> Typed<'a> {
-        let (x, number) = (self.exprs, self.exprs.add(Node::Number(bits)));
+        let x = self.exprs;
+        let number = match self.place(bits) {
+            Some((place, _)) if scalar == Scalar::Int(IntTy::U64) => place,
+            _ => x.add(Node::Number(bits)),
+        };
         Typed::fixed(match scalar {
             Scalar::Unit => x.unit(),
             Scalar::Bool => x.truth(bits == 1),

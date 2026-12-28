@@ -214,6 +214,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) keeps_numbers: bool,
     pub(crate) ties: Ties<'a>,
     pub(crate) named_ends: Vec<Named<'a>>,
+    /// The numbers that its panics name, each once. See `places.rt`.
+    pub(crate) places: Vec<u64>,
     declarations: Vec<Declaration<'a>>,
     shared: Vec<Definition>,
 }
@@ -324,6 +326,7 @@ impl<'a> Builder<'a> {
             keeps_numbers: false,
             ties: Ties::new(),
             named_ends: Vec::new(),
+            places: Vec::new(),
             declarations: Vec::new(),
             shared: Vec::new(),
             walk: Walk {

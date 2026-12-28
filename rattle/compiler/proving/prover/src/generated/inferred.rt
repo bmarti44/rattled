@@ -243,6 +243,7 @@ impl<'a> Reader<'a, '_> {
             wanted: self.wanted,
             declared: self.declared,
             mentioned: self.mentioned,
+            whole: None,
         };
         let closures = Closures {
             contracts: &contracts,
@@ -342,7 +343,7 @@ fn read<'a, 't: 'a>(
         own: &levels.own.items,
         levels: levels.of(id),
         written: written(
-            item, source, id, location, has_given, mentioned, contracts, unread,
+            item, source, id, location, has_given, mentioned, contracts, unread, None,
         ),
         declared: reader.declared,
     };

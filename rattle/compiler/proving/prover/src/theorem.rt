@@ -358,6 +358,7 @@ impl Prover {
             debts,
         } = generate(
             source,
+            whole,
             &*solved,
             &inferred,
             &plan,

@@ -1,0 +1,162 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The numbers of the places that a function's panics name. No step of a proof uses which ones they are, so
+//! the proof is of the body with any numbers below `2 ^ 64`, and only `NAME-placed` has these.
+//!
+//! TRIAL. A number is taken for a place by its size, and only in the trial's own crates.
+
+use crate::Role;
+use crate::builder::Builder;
+use crate::terms::expr::{Braces, Expr, Node};
+use crate::terms::rewrite::Rewrite;
+use goals::Library;
+
+const CRATES: [&str; 4] = ["places", "small", "medium", "large"];
+
+/// A line and a column, as `Location` has them, counted from 0.
+fn is_a_place(bits: u64) -> bool {
+    bits >> 32 > 0 && bits >> 32 < 1 << 20 && bits & 0xffff_ffff > 0 && bits & 0xffff_ffff < 4096
+}
+
+impl<'a> Builder<'a> {
+    /// Declares `NAME-placed`, if the function has places.
+    pub(crate) fn declare_places(&mut self) {
+        let Some(mir) = self.written.and_then(|it| it.mir) else {
+            return;
+        };
+        if !CRATES.contains(&self.plan.krate())
+            || self.binds_account()
+            || self.future.is_some()
+            || self.own.shared_default().is_some()
+            || self.destroyed.is_some()
+        {
+            return;
+        }
+        let (x, body) = (self.exprs, self.import(&quote::quote_function(mir), &[]));
+        let mut copy = Rewrite::of(x, body);
+        while let Some(part) = copy.next() {
+            if let Node::Number(bits) = x.node(part)
+                && is_a_place(bits)
+                && !self.places.contains(&bits)
+            {
+                self.places.push(bits);
+            }
+            if x.node(part).parts().1.is_some() {
+                copy.enter();
+            } else {
+                copy.put(part);
+            }
+        }
+        if self.places.is_empty() {
+            return;
+        }
+
+        let path = self.import(&quote::cite("std", "Path", "◌≡◌"), &[]);
+        let (mut types, mut values) = (Vec::new(), Vec::new());
+        for index in 0..self.places.len() {
+            let (place, bound) = (x.common(&place_name(index)), x.common(&bound_name(index)));
+            types.push((place, x.library("Natural")));
+            values.push((place, x.add(Node::Number(self.places[index]))));
+            types.push((bound, x.call("IsU64", &[x.bound(place)])));
+            values.push((bound, x.refl()));
+        }
+        let anywhere = self.replaced(body, |index| x.bound(x.common(&place_name(index))));
+        let is_same = x.common("is_same");
+        types.push((is_same, x.apply(path, &[anywhere, self.own_mir()])));
+        values.push((is_same, x.refl()));
+        self.declare_as(
+            self.own_name("placed"),
+            Role::Lemma,
+            x.record(Braces::Telescope, &types),
+            x.record(Braces::Value, &values),
+        );
+    }
+
+    /// The place with this number, and that it is below `2 ^ 64`.
+    pub(crate) fn place(&self, bits: u64) -> Option<(Expr<'a>, Expr<'a>)> {
+        let (x, index) = (self.exprs, self.places.iter().position(|it| *it == bits)?);
+        let placed = self.placed();
+        Some((
+            x.field(placed, &place_name(index)),
+            x.field(placed, &bound_name(index)),
+        ))
+    }
+
+    /// The function's MIR, with its places for any numbers.
+    pub(crate) fn placed_mir(&self) -> Expr<'a> {
+        let Some(mir) = self.written.and_then(|it| it.mir) else {
+            return self.own_mir();
+        };
+        if self.places.is_empty() {
+            return self.own_mir();
+        }
+        let (x, placed) = (self.exprs, self.placed());
+        self.replaced(
+            self.import(&quote::quote_function(mir), &[]),
+            |index| x.field(placed, &place_name(index)),
+        )
+    }
+
+    /// Takes a proof about `placed_mir` to one about the function's own MIR.
+    pub(crate) fn at_own_places(
+        &self,
+        goal: Expr<'a>,
+        proof: Expr<'a>,
+    ) -> (Expr<'a>, Expr<'a>) {
+        if self.places.is_empty() {
+            return (goal, proof);
+        }
+        let (x, subject) = (self.exprs, self.subject());
+        let goal_of = |mir| {
+            let mut fields = Vec::new();
+            for name in ["uses", "mir", "contract", "size", "terms"] {
+                fields.push((name, if name == "mir" { mir } else { x.field(subject, name) }));
+            }
+            x.call("GoalOf", &[x.value(&fields)])
+        };
+        let any = x.common("any-mir");
+        let transported = x.apply(
+            self.import(&quote::cite("std", "Path", "subst"), &[]),
+            &[
+                x.lambda(any, goal_of(x.bound(any))),
+                x.field(self.placed(), "is_same"),
+                proof,
+            ],
+        );
+        (goal_of(self.own_mir()), transported)
+    }
+
+    fn placed(&self) -> Expr<'a> {
+        self.exprs
+            .global(&self.modules.needs, &self.own_name("placed"))
+    }
+
+    fn own_mir(&self) -> Expr<'a> {
+        self.import(&self.own_planned().cite(Library::Src, ""), &[])
+    }
+
+    fn replaced(&self, body: Expr<'a>, new: impl Fn(usize) -> Expr<'a>) -> Expr<'a> {
+        let (x, mut copy) = (self.exprs, Rewrite::of(self.exprs, body));
+        while let Some(part) = copy.next() {
+            if let Node::Number(bits) = x.node(part)
+                && let Some(index) = self.places.iter().position(|it| *it == bits)
+            {
+                copy.put(new(index));
+            } else if x.node(part).parts().1.is_some() {
+                copy.enter();
+            } else {
+                copy.put(part);
+            }
+        }
+        copy.result()
+    }
+}
+
+fn place_name(index: usize) -> String {
+    format!("place-{index}")
+}
+
+fn bound_name(index: usize) -> String {
+    format!("below-{index}")
+}

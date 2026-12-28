@@ -5,7 +5,7 @@
 --
 -- It speaks of places and lifetimes. `Lowering` gives its MIR, and `Goals` what it leaves to prove.
 mod Steps {𝓁} where
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌^◌
 from RattleChecker.Operators {𝓁} use Operator
 from RattleChecker.Rules.Keyed use Keyed, keyed
 from RattleChecker.Tables {𝓁} use Kind, Length, Region, Tables
@@ -16,8 +16,10 @@ from RattleTyping.Loans {𝓁} use Key, Loans
 from RattleTyping.Rules.Marks {𝓁} use guarded
 from RattleTyping.Scalars {𝓁} use Wide
 from std.Bool use Bool, false, true
+from native.Bool use ltb
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
+from std.Path use ◌≡◌
 
 -- A variable's number is that of its local.
 abbrev pub Variable : Type 0
@@ -183,9 +185,14 @@ pub data Measured : Type 0 where
   -- Any other `&mut [T]`. Parts of its elements may be lent.
   lent_slice : Where → Measured
 
+abbrev pub IsU64 : ℕ → Type 0
+IsU64 bits = ltb bits (2 ^ 64) ≡ true
+
 pub data Argument : Type 0 where
   copy_of move_of : Variable → Argument
   literal : Mir.Ty → (bits : ℕ) → Argument
+  -- A `u64` that may be a variable, so that one proof holds for each.
+  any_literal : (bits : ℕ) → IsU64 bits → Argument
 
 -- The call of a drop. Its first local gets the place's address, and its second the unit.
 pub record DropCall : Type 0 where

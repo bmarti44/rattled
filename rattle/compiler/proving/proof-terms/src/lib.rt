@@ -20,6 +20,7 @@ mod inferred;
 mod items;
 mod operators;
 mod ownership;
+mod places;
 mod resources;
 mod scalars;
 mod statements;
@@ -68,6 +69,7 @@ pub struct Written<'a> {
     pub closures: &'a Contracts,
     /// Those that should be among them, but aren't yet.
     pub unread: Option<Unread<'a>>,
+    pub mir: Option<&'a mir::PackedFunction>,
 }
 
 impl Written<'_> {
@@ -536,6 +538,7 @@ impl<'a> Given<'a> {
         if !builder.keeps_numbers {
             exprs.number_all_ties();
         }
+        builder.declare_places();
         builder.prove()
     }
 }

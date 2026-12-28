@@ -29,6 +29,8 @@ pub struct Generator<'a, 's> {
     /// What `Invariants.antt` exports, and what is `pub` in or below it.
     pub declared: &'a [String],
     pub mentioned: &'a [String],
+    /// The crate's MIR, once it is sure to be the one that `src` has.
+    pub whole: Option<&'a codegen::Unit>,
 }
 
 /// What is known of closures' contracts when an item is attempted.
@@ -90,6 +92,16 @@ impl<'t> Gates<'t> {
 }
 
 impl<'a> Generator<'a, '_> {
+    #[never_panics]
+    fn mir_of(&self, id: ItemId) -> Option<&'a mir::PackedFunction> {
+        for function in self.whole?.functions() {
+            if function.id() == id {
+                return Some(function.item());
+            }
+        }
+        None
+    }
+
     /// They come back in order. The first may be `done` already.
     #[never_panics]
     pub fn attempt_all(
@@ -191,6 +203,7 @@ impl<'a> Generator<'a, '_> {
                         self.mentioned,
                         closures.contracts,
                         closures.unread,
+                        self.mir_of(*id),
                     ),
                     declared: self.declared,
                 };

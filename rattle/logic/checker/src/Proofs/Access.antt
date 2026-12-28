@@ -22,7 +22,8 @@ from RattleChecker.Places.Outlines {𝓁} use in_value
 from RattleChecker.Proofs.Invariant {𝓁} use
     bare_follows, holds_forgetting, holds_others, holds_setting, holds_with_model,
     holds_without_model, other_local, seat_with, this_local
-from RattleChecker.Proofs.Operators {𝓁} use literal_is, scalar_concrete, scalar_is, tested_char
+from RattleChecker.Proofs.Operators {𝓁} use
+    any_literal_fits, literal_is, scalar_concrete, scalar_is, tested_char
 from RattleChecker.Proofs.Paths {𝓁} use IsAt, dereferenced
 from RattleChecker.Proofs.Paths.Footprints {𝓁} use
     access_stays, changed_fits, changed_is_within, fits_grafted, still_follows, within_of_fits,
@@ -34,8 +35,8 @@ from RattleChecker.Proofs.Tests {𝓁} use for_listed, never_both, when_so
 from RattleChecker.Rules {𝓁} use argument_rule, arguments_rule, define_rule
 from RattleChecker.Rules.Damage {𝓁} use grafted
 from RattleChecker.Steps {𝓁} use
-    Argument, Binding, Case, Field, Projection, State, Variable, Where, a_case, binding, copy_of,
-    extracted, in_field, in_local, indexed, move_of, of_struct, of_variant
+    Argument, Binding, Case, Field, Projection, State, Variable, Where, a_case, any_literal,
+    binding, copy_of, extracted, in_field, in_local, indexed, move_of, of_struct, of_variant
 from RattleChecker.Steps use literal
 from RattleChecker.Tables {𝓁} use
     Kind, entered_positions, entered_region, has_a_local, has_places, holds_value, info, is_subtype,
@@ -498,6 +499,21 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
                   (W.assigned, position))
           → Derivation Z.typing (context_of Z s around W operands) (W.assigned, position)
     pushing (literal ty bits) wanted operands position holds (is_its, (fits, is_valid)) next =
+        let Γ = context_of Z s around W operands in
+        let as_char = (info Z.tables wanted.type).is_char in
+        let same = number_name laws W.atoms wanted as_char ty is_its in
+        pushing_literal laws ty bits fits λ r found.
+          as_its_type Γ r (model_of_bits ty bits) ty as_char is_valid (
+            subst
+              (λ T.
+                Derivation Z.typing (with_operand T r (λ _. model_of_bits ty bits) Γ)
+                  (W.assigned, position))
+              same.0
+              (next r (record { variables = W.variables; holds = holds })
+                (found ∙ λ i. some (sym same.1 i, r))))
+    pushing (any_literal bits below) wanted operands position holds (is_its, is_valid) next =
+        let ty = Mir.Ty.int Mir.u64 in
+        let fits = any_literal_fits Z.tables.has_wide_words bits below in
         let Γ = context_of Z s around W operands in
         let as_char = (info Z.tables wanted.type).is_char in
         let same = number_name laws W.atoms wanted as_char ty is_its in
