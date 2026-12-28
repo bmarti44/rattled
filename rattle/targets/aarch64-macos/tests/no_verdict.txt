@@ -1,0 +1,79 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+The proved programs of this repository that can't have a verdict for macOS, and why. ../../verdicts.py builds all proved
+programs, and takes it as an error if one that isn't here gets no verdict, if one of these gets one, or if the compiler gives
+another reason. `..` stands for a name. A reason after `any:` may hold for any program, and one after `never asked:` is only
+read.
+
+== any: starts a thread, which a verdict for this target doesn't allow
+
+== makes the system call `sendmsg`, which a verdict for this target doesn't allow
+//library/std/tests/system/files_and_peers:files_and_peers
+//targets/aarch64-macos/tests/refused:sendmsg
+== makes the system call `recvmsg`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:recvmsg
+== makes the system call `start_process`, which a verdict for this target doesn't allow
+//targets/aarch64-macos/tests/refused:start_process
+
+These use a part of the standard library that only Linux has.
+== error: nothing named `linux` is in scope
+//library/std/tests/system/commands:commands
+//library/std/tests/system/commands_files:commands_files
+//library/std/tests/system/commands_groups:commands_groups
+//library/std/tests/system/commands_many:commands_many
+//library/std/tests/system/commands_waits:commands_waits
+//tests/buffer_lists/messages:messages
+//tests/buffer_lists/offsets:offsets
+//tests/library/formatting:failed_impl
+//tests/library/formatting:failed_print
+//tests/library/io:backlog
+//tests/library/io:extensions
+//tests/library/io:failed_writes
+//tests/programs/linux/children:children
+//tests/programs/linux/exists:exists
+//tests/programs/linux/kills:kills
+//tests/programs/linux/options:options
+//tests/programs/linux/others:others
+//tests/programs/linux/sockets:sockets
+//tests/programs/linux/tcp:tcp
+//tests/programs/linux/unclaimed:unclaimed
+
+An `asm fn` has machine code only for x86-64.
+== error: the machine code of the `asm fn` `..` is x86-64's, and this verdict is for `aarch64-macos`
+//tests/programs/allowing/machine_code:machine_code
+//tests/programs/asm_identity:asm_identity
+//tests/programs/assembly/floats:floats.v3
+//tests/programs/assembly/fma:fma
+//tests/programs/assembly/instructions:instructions
+//tests/programs/assembly/structs:structs
+//tests/programs/assembly:assembly
+//tests/programs/levels/assembly:assembly
+== error: `--processor` chooses among x86-64's, and this target is another
+//tests/programs/assembly/avx512:avx512
+//tests/programs/assembly/avx512_copies:avx512_copies
+//tests/programs/assembly/avx512_instructions:avx512_instructions
+//tests/programs/assembly/floats:floats
+
+== error: a program with foreign code gets no verdict on this target
+//tests/ffi/forged:forged
+//tests/ffi/rust/handles:handles
+//tests/ffi/verdict:verdict
+//tests/programs/assuming:assuming
+//tests/rules:proved_foreign
+//tests/running_out:conditional
+//tests/running_out:conditional_type
+
+These have `o3 = True`, and no theorem for ARM64 is about optimized code. Without that line each gets a verdict too, if its proof holds there.
+== error: on this target a verdict goes only with the baseline generator
+//examples/zlib/benchmark/drivers/rattle:driver
+//examples/zlib/compress:compress
+//examples/zlib/decompress:decompress
+//examples/zlib/reference:reference
+//examples/zlib/round_trip:round_trip
+//examples/zlib/sized:sized
+//tests/rules:proved_o3
+//tools/float-constants:float_constants
+
+== error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
+//tests/arrays/large:large
