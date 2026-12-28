@@ -136,6 +136,9 @@ jobs:
     needs: compiler
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
+    permissions:
+      actions: read # to find what an earlier run proved
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -167,6 +170,12 @@ jobs:
           name: ${{ needs.compiler.outputs.antt }}
           path: rattle/build
 
+      - name: Get the library's proofs as an earlier run made them
+        if: inputs.targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_proofs.py get
+
       - name: Test
         env:
           PART: ${{ matrix.part }}
@@ -187,6 +196,20 @@ jobs:
             results-*.json
             part-*.json
             profile-*.gz
+
+      - name: Say which proofs were taken, and pack them if some are new
+        id: proofs
+        if: ${{ always() && inputs.targets }}
+        run: tools/ci/kept_proofs.py pack
+
+      - name: Keep the library's proofs for later runs
+        if: ${{ always() && steps.proofs.outputs.name }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.proofs.outputs.name }}
+          path: rattle/build/checked-proofs
+          retention-days: 7
+          compression-level: 0
 
       - name: Keep AnTT for later runs
         if: ${{ always() && inputs.targets && !needs.compiler.outputs.has_antt }}

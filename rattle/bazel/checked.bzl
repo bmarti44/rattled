@@ -1,15 +1,16 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `keep`, for a trial that takes the results of an earlier one.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
 With `--define checked=take`, each of their steps copies its outputs from build/checked, which is
-trusted. With `--define checked=record`, each runs as usual and also packs them. Otherwise this does nothing.
+trusted. With `--define checked=record`, each runs as usual and also packs them. With `--define checked=keep`, each step
+takes them if they are there, and otherwise runs and packs them (../../tools/ci/kept_proofs.py). Otherwise this does nothing.
 """
 
 CHECKED_ATTRIBUTES = {
     "_checked": attr.label(default = "//:checked"),
-    "_checked_by": attr.label(default = "//:bootstrapped", allow_single_file = True),
     "_checked_script": attr.label(default = "//bazel:checked.sh", allow_single_file = True),
 }
 
@@ -24,8 +25,8 @@ def _as_file(ctx, files, **kwargs):
 def actions_for(ctx):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
     mode = ctx.var.get("checked", "off")
-    if mode not in ["off", "record", "take"]:
-        fail("--define checked has to be off, record or take")
+    if mode not in ["off", "record", "take", "keep"]:
+        fail("--define checked has to be off, record, take or keep")
     if mode == "off" or not _is_released(ctx.label):
         return ctx.actions
 
@@ -37,20 +38,23 @@ def actions_for(ctx):
 
         # No other step reads antt's cache beside an output.
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
-        words = [mode, ctx.bin_dir.path, ctx.label.repo_name, ctx.file._checked_by.path, _as_file(ctx, inputs), results, command]
+        environment = json.encode(kwargs.get("env", {}))
+        words = [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
+        words += ["" if mode == "record" else (ctx.label.workspace_root or ".") + "/build/checked"]
+        others = [] if mode == "record" else ctx.files._checked
         if mode == "take":
-            folder, others = (ctx.label.workspace_root or ".") + "/build/checked", ctx.files._checked
+            words += [""]
             kwargs = {"mnemonic": "RattleTake", "progress_message": progress_message.replace("Checking", "Taking")}
         else:
             record = ctx.actions.declare_directory(outputs[0].basename + ".record")
-            folder, others, outputs = record.path, [], outputs + [record]
+            words, outputs = words + [record.path], outputs + [record]
             kwargs["progress_message"] = progress_message
             kwargs["execution_requirements"] = kwargs["execution_requirements"] | {"no-cache": ""}
 
         ctx.actions.run_shell(
             command = 'exec bash %s "$@"' % ctx.file._checked_script.path,
-            arguments = words + [folder] + arguments,
-            inputs = depset([ctx.file._checked_by, ctx.file._checked_script] + others, transitive = [inputs]),
+            arguments = words + arguments,
+            inputs = depset([ctx.file._checked_script] + others, transitive = [inputs]),
             tools = tools,
             outputs = outputs,
             **kwargs
