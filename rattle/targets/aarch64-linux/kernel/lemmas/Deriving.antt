@@ -10,8 +10,7 @@ from LinuxCalls.Table use Row, rows
 from MacosProcess.Calls use typed
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌≤◌
 from Rattle.arm64_operands.specs.Lemmas.Giving use
-    HoldsOperands, Shown, by_bool, gives, is_checked, no_footprint, no_forms, ranges_of, show_all, shown_of,
-    was_checked
+    HoldsOperands, Shown, by_bool, gives, is_checked, no_footprint, no_forms, ranges_of, show_all, shown_of, was_checked
 from Rattle.arm64_operands.specs.Shown use as_transfer, is_path
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Digests use rows-apart
@@ -25,14 +24,15 @@ from Rattle.linux_kernel.specs.Map use is_among, mapped
 from Rattle.linux_kernel.specs.Rows use meant_by, number_of
 from Rattle.linux_kernel.specs.Services use Code, argument, own_service
 from Rattle.linux_kernel.specs.Transfers use
-    allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
+    allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, is_in_rows, list_for, shown_by, transfer_asked
+from RattleBufferLists.Listed use find_vectored
 from RattleCallTable.Abi.Sysno use number
 from RattleDenotation.Platform use Footprint, SystemCall
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Bytes as MirBytes
-from RattleLanguage.Options use all, any, bind, only_if
+from RattleLanguage.Options use all, any, bind, is_some, only_if
 from RattleLanguage.Value use Value
-from RattleLinux.Proofs use call_of, call_table, kinds_of
+from RattleLinux.Proofs use Vectored, call_of, call_table, kinds_of
 from RattleLinux.SystemCalls use Entry, address_at, kinds_named, may_take, meaning
 from RattleLinux.Translation use Kind, add_operands, call_with, has_forms, keeps_apart
 from RattleMemory.Memory use Memory
@@ -392,6 +392,21 @@ each-is-the-programs : all is_the_programs rows ≡ true
 unfolding call_table source
 each-is-the-programs = refl
 
+-- And no row's call has a list of buffers.
+abbrev has_no_list : Row → Bool
+has_no_list r = not (is_some (list_for (number_of r)))
+
+each-has-no-list : all has_no_list rows ≡ true
+unfolding call_table
+each-has-no-list = refl
+
+no-list-for : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → list_for (number_of r) ≡ none
+no-list-for n r found = go (list_for (number_of r)) (in-all has_no_list rows n r found each-has-no-list)
+  where
+    go : (it : Option Vectored) → not (is_some it) ≡ true → it ≡ none
+    go none _ = refl
+    go (some _) never = absurd (false≢true never)
+
 none-of : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
 none-of false _ is = (refl, is)
 none-of true _ never = absurd (false≢true (sym never))
@@ -480,8 +495,13 @@ asks-as-mir n r found memory operands s header list it holds asked =
                   only_if (has_row (number_of r)) (finds_transfer (transfer_asked (number_of r) s))
             ]) (isnt-owned (code_bytes image) s (number_of r) (not-true _ not_theirs) isnt_probe)
           ∙ ap (λ test. only_if test (finds_transfer (transfer_asked (number_of r) s)))
-              (in-any (is_for (number_of r)) rows n r found (is-for-itself r knows));
+              (ap (λ (it : Option Vectored). is_some it || is_in_rows (number_of r)) (no-list-for n r found)
+                ∙ in-any (is_for (number_of r)) rows n r found (is-for-itself r knows));
       finds = λ bytes accepted.
-          at-place r s bytes it (own.2 bytes (both-true accepted).1) own.3 knows (right n r found) accepted own.4 rows n
+          ap (λ (it : Option Vectored). elim it as (λ _. Option Transfer) [
+              | some own ↦ find_vectored own (argument s) bytes
+              | none ↦ asks_in rows (number_of r) s bytes
+            ]) (no-list-for n r found)
+          ∙ at-place r s bytes it (own.2 bytes (both-true accepted).1) own.3 knows (right n r found) accepted own.4 rows n
             found (λ k own is_there. (known k own is_there, right k own is_there)) rows-apart;
     }
