@@ -49,10 +49,10 @@ from Arm64Threads.Order use
     waits_for_stores, with_byte, with_stores
 pub from Arm64Threads.Process use AreWritten, Fate, Mover, all_below, is_among
 from Arm64Threads.Process use by_other, by_store, by_thread, exited, goes_on, signalled, undefined
-from LinuxCalls.Table use Form, Row, rows
+from LinuxCalls.Table use Form, Row
 from LinuxProcess.Process use
     Asked, CanLend, IsAnswered, IsRequest, MayAccess, MayReply, Own, Pages, Readable, Reports, SIGILL, SIGPIPE,
-    SIGTRAP, asked_by, call_in, count_of, first_page, has_right, has_tag, minus, overflow_word,
+    SIGTRAP, asked_by, call_of, count_of, first_page, has_right, has_tag, minus, overflow_word,
     page_bytes, page_count, panic_word, returned, with_number
 use LinuxProcess.Process as One
 from MacosProcess.Calls use Reading
@@ -440,7 +440,7 @@ pub data Next (p : Process) (id : ThreadId) : Process → Type 0 where
   asks : (number : ℕ) (row : Row) (it : Reading)
       → doing_of p id ≡ running
       → Asks p id number
-      → call_in rows number (registers_of p id) (seen_by p.memory id) ≡ some (row, it)
+      → call_of number (registers_of p id) (seen_by p.memory id) ≡ some (row, it)
       → CanLend (view p id) it
       → AreApart p id it.reads it.fills
       → Next p id (asks_world p id (asked_by row it) it.reads)

@@ -7,10 +7,11 @@
 -- The run takes a step wherever `Next` has one, and is lost where it has none. Each call gets a reply with nothing written,
 -- mostly an error. Where the process has ended, or waits for ever, the run stands still.
 
-from LinuxCalls.Table use Form, Row, plain_rows, rows
+from LinuxCalls.Table use Form, ListRow, Row, plain_rows, rows
 from LinuxProcess.Loading use File, Launch, Starts
+from LinuxProcess.Proofs.Listed use by-list-or-row, which-list
 from LinuxProcess.Process use
-    Activity, Asked, Next, Own, Process, SIGPIPE, Step, Wrote, call_in, keeps_rules, reading_of, with_activity
+    Activity, Asked, Next, Own, Process, SIGPIPE, Step, Wrote, call_in, call_of, keeps_rules, reading_of, with_activity
 from LinuxProcess.Proofs.Decided use next-or-none
 from LinuxProcess.Proofs.Killed use kills, next-keeps-killed
 from LinuxProcess.Runs use CanWait, IsFair, IsNeverKilled, MayWait, Path, Reachable, Run
@@ -116,7 +117,7 @@ plain-rows : (names : List (String × ℕ)) {others : List Row} → Each OfRow o
 plain-rows [] last = last
 plain-rows (_ ∷ names) last = Each.one_more tt (plain-rows names last)
 
-pub rows-reply : Each OfRow rows
+rows-reply : Each OfRow rows
 rows-reply =
     plain-rows plain_rows
       {others = [
@@ -154,7 +155,7 @@ found-here : (Is : Row → Type 0) (first : Row) (found : Row × Reading) (skips
 found-here _ _ _ true _ _ _ later is = later is
 found-here Is first found false read others holds later is = found-first Is first found read others holds later is
 
-pub found-in : (Is : Row → Type 0) (list : List Row) (number : ℕ) (p : Process) (found : Row × Reading)
+found-in : (Is : Row → Type 0) (list : List Row) (number : ℕ) (p : Process) (found : Row × Reading)
     → Each Is list
     → call_in list number p.registers p.bytes ≡ some found
     → Is found.0
@@ -163,6 +164,17 @@ found-in _ [] _ _ _ _ is = none-is-some is
 found-in Is (row ∷ rest) number p found (Each.one_more holds others) is =
     found-here Is row found (not (eqb row.number number)) (reading_of row p.registers p.bytes)
       (call_in rest number p.registers p.bytes) holds (λ later. found-in Is rest number p found others later) is
+
+pub asks-well : (number : ℕ) (p : Process) {row : Row} {it : Reading}
+    → call_of number p.registers p.bytes ≡ some (row, it)
+    → OfRow row
+asks-well number p {row} {it} found = elim (by-list-or-row number p.registers p.bytes found) [
+  | inl (_, _, has, _) ↦ elim (which-list number has) [
+    | inl (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
+    | inr (_, is) ↦ subst⁻¹ OfRow (ap (λ (own : ListRow). own.0) is) tt
+  ]
+  | inr in_rows ↦ found-in OfRow rows number p (row, it) rows-reply in_rows
+]
 
 -- ## What each step keeps
 
@@ -200,7 +212,7 @@ next-keeps : {p after : Process} → Next p after → WaitsWell p.activity → W
 next-keeps (Next.runs _ _ _ _ _ _) well = well
 next-keeps (Next.panics _) _ = tt
 next-keeps (Next.overflows _) _ = tt
-next-keeps {p} (Next.asks number row it _ found _) _ = found-in OfRow rows number p (row, it) rows-reply found
+next-keeps {p} (Next.asks number _ _ _ found _) _ = asks-well number p found
 next-keeps (Next.asks_for_itself _ _ _ own _) _ = own-keeps own
 next-keeps (Next.reports _ _ _) _ = tt
 

@@ -11,5 +11,6 @@ pub mod Stack
 pub mod Placed
 pub mod Written
 pub mod Exists
+pub mod Listed
 pub mod Decided
 pub mod Fair

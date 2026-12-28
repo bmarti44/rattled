@@ -9,9 +9,9 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Bytes, access_of, execute, is_predictable, load, wrap
 from Arm64.State use Registers, reg
 from Arm64.Traps use aligns
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use Row
 from LinuxProcess.Process use
-    Activity, IsAtWord, IsRequest, MayAccess, Next, Own, Process, SIGILL, SIGTRAP, Step, call_in, call_word, has_right,
+    Activity, IsAtWord, IsRequest, MayAccess, Next, Own, Process, SIGILL, SIGTRAP, Step, call_of, call_word, has_right,
     has_tag, is_sure, machine_of, needs_more, overflow_word, panic_word, with_activity, with_number
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
@@ -204,7 +204,7 @@ pub record HasDone (p : Process) (number : ℕ) (q : Process) : Type 0 where
 
 own-next : {p q : Process} {number : ℕ}
     → IsRequest p number
-    → ((found : Row × Reading) → call_in rows number p.registers p.bytes ≡ some found → ⊥)
+    → ((found : Row × Reading) → call_of number p.registers p.bytes ≡ some found → ⊥)
     → (number ≡ 287 → ⊥)
     → Next p q
     → HasDone p number q
@@ -216,7 +216,7 @@ own-next {p} asks _ _ (Next.overflows there) =
     absurd (omega only (same-word {p = p} there asks.0))
 own-next {p} asks no_row _ (Next.asks number row it there found _) =
     absurd (no_row (row, it)
-      (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} asks there) ∙ found))
+      (ap (λ n. call_of n p.registers p.bytes) (same-number {p = p} asks there) ∙ found))
 own-next {p} asks _ _ (Next.asks_for_itself number left {after} there own is_word) =
     record {
       after = after;
@@ -231,7 +231,7 @@ own-next {p} asks _ no_report (Next.reports _ there _) = absurd (no_report (same
 pub own-step : {p : Process} {number : ℕ}
     → p.activity ≡ Activity.running
     → IsRequest p number
-    → ((found : Row × Reading) → call_in rows number p.registers p.bytes ≡ some found → ⊥)
+    → ((found : Row × Reading) → call_of number p.registers p.bytes ≡ some found → ⊥)
     → (number ≡ 287 → ⊥)
     → (after : Process) × Own p number after
     → ((q : Process) × Step p q) × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ HasDone p number q)

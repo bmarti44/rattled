@@ -4,7 +4,7 @@
 -- What the proofs about the routines take of a program for ARM64 Linux that is linked with the runtime. Nothing here is
 -- trusted: the proof of a build gives it.
 
-from LinuxCalls.Table use Row, rows
+from LinuxCalls.Table use ListRow, Row, list_rows, rows
 from Prim.Native.Nat use ℕ, ◌%◌
 from Prim.Native.String use String
 from Rattle.linux_kernel.specs.Answers use HasPieces
@@ -30,7 +30,9 @@ from RattleInstances.Behavior use MayReach
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use any
 from RattleLanguage.Value use Value
+from RattleLinux.Proofs use vectored_row
 from RattleLinux.SystemCalls use linux_calls, same_name
+from RattleLinux.Vectored use at_cursor
 from RattleTarget.Target use the_target
 from RattleThreads.Build use Build, source_in
 from native.Bool use eqb
@@ -49,11 +51,12 @@ Own number at from to = (is_among number mapped ≡ true) × Calls number at fro
 abbrev pub RowCode : (number narrow : ℕ) → Fragment
 RowCode number narrow = When (eqb number 228) Nothing ▹ SystemCallBy narrow (Calls number)
 
--- A call that a program may name: a row of the table, a panic's message, or the exit. It is `is_served` of
+-- A call that a program may name: one of the table's, a panic's message, or the exit. It is `is_served` of
 -- `../../linked/specs/Calls.antt`.
 abbrev pub is_named : (name : String) → Bool
 is_named name =
     same_name name "report" || same_name name "exit_group" || any (λ (row : Row). same_name row.name name) rows
+    || any (λ (it : ListRow). same_name it.0.name name) list_rows
 
 -- Where the linker puts the routine for a call.
 abbrev pub call_address : Interface → Linked → (name : String) → ℕ
@@ -72,6 +75,10 @@ pub record HasRoutines (interface : Interface) (linked : Linked) (reserve : ℕ)
   pub has_call : (name : String) → Bool
   pub calls : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → has_call r.name ≡ true
       → HasFragment linked (call_address interface linked r.name) (RowCode (number_of r) (bits_of r))
+  -- And the two with a list of buffers, whose descriptor is 32 bits wide.
+  pub list_calls : (fills : Bool) → let r = vectored_row (fills, at_cursor) in
+      has_call r.name ≡ true
+      → HasFragment linked (call_address interface linked r.name) (RowCode r.number 1)
   pub exit_group : has_call "exit_group" ≡ true
       → HasFragment linked (call_address interface linked "exit_group") (RowCode 231 0)
   pub report : has_call "report" ≡ true

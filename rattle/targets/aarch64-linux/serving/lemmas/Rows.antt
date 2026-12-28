@@ -4,17 +4,18 @@
 -- None of the runtime's own calls is one of the world's: no row of the table takes it.
 
 from Arm64.State use reg
-from LinuxCalls.Table use Row, rows
-from LinuxProcess.Process use Own, Process, call_in
+from LinuxCalls.Table use ListRow, Row, rows
+from LinuxProcess.Process use Own, Process, call_in, call_of, list_row
+from LinuxProcess.Proofs.Listed use only-rows
 from LinuxProcess.Proofs.Stack use probe_has_no_row
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
-from RattleLanguage.Options use any
+from RattleLanguage.Options use any, is_some
 from native.Bool use eqb, eqb-eq-false_iff
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Option use Option, none-ne-some, some
-from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from std.Option use Option, none, none-ne-some, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- No row has this number, so the model doesn't take the call for one of the world's.
 pub no-row : (list : List Row) (number : ℕ) (p : Process)
@@ -34,34 +35,52 @@ no-row (row ∷ rest) number p none_has found is_found =
     by-test true _ _ never _ = false≢true (sym never)
     by-test false _ later others is = later others is
 
+-- A number that neither table has.
+abbrev pub is_there : (own : Option ListRow) (number : ℕ) → Bool
+is_there own number = is_some own || any (λ (row : Row). eqb row.number number) rows
+
+abbrev pub is_a_call : (number : ℕ) → Bool
+is_a_call number = is_there (list_row number) number
+
+pub no-call : (number : ℕ) (p : Process) → is_a_call number ≡ false
+    → (found : Row × Reading) → call_of number p.registers p.bytes ≡ some found → ⊥
+no-call number p none_has found is_found = go (list_row number) refl
+  where
+    go : (own : Option ListRow) → list_row number ≡ own → ⊥
+    go none no_list =
+        no-row rows number p (ap (λ own. is_there own number) (sym no_list) ∙ none_has) found
+          (sym (only-rows no_list p.registers p.bytes) ∙ is_found)
+    go (some _) has_list = false≢true (sym none_has ∙ ap (λ own. is_there own number) has_list)
+
 -- A thread's probe has no row.
 a-probe : (p : Process)
     → reg p.registers 0 % 2 ^ 32 ≡ 3
     → 0 < reg p.registers 1 / 4096
-    → (found : Row × Reading) → call_in rows 135 p.registers p.bytes ≡ some found → ⊥
+    → (found : Row × Reading) → call_of 135 p.registers p.bytes ≡ some found → ⊥
 a-probe p is_three above found is =
     let isn't_null : eqb (reg p.registers 1) 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ null. omega (null, above)) in
-    none-ne-some found (sym (probe_has_no_row p.registers p.bytes is_three isn't_null) ∙ is)
+    none-ne-some found
+      (sym (only-rows {number = 135} refl p.registers p.bytes ∙ probe_has_no_row p.registers p.bytes is_three isn't_null) ∙ is)
 
 -- A call that has a row is none of them. `rt_sigprocmask` has one too, whose first argument isn't a probe's.
 pub own-has-no-row : {p after : Process} {number : ℕ} → Own p number after
-    → (found : Row × Reading) → call_in rows number p.registers p.bytes ≡ some found → ⊥
-own-has-no-row {p} (Own.maps _ _ _ _ _) = no-row rows 222 p refl
-own-has-no-row {p} (Own.refuses_map _ _ _ _) = no-row rows 222 p refl
-own-has-no-row {p} (Own.unmaps _) = no-row rows 215 p refl
-own-has-no-row {p} (Own.refuses_unmap _ _ _ _) = no-row rows 215 p refl
-own-has-no-row {p} (Own.remaps _ _ _ _ _ _ _) = no-row rows 216 p refl
-own-has-no-row {p} (Own.refuses_remap _ _ _ _ _) = no-row rows 216 p refl
-own-has-no-row {p} (Own.advises _ _ _) = no-row rows 233 p refl
-own-has-no-row {p} (Own.discards _ _ _ _ _ _) = no-row rows 233 p refl
-own-has-no-row {p} (Own.waits _ _ _ _ _) = no-row rows 98 p refl
-own-has-no-row {p} (Own.returns_from_wait _ _ _ _ _) = no-row rows 98 p refl
-own-has-no-row {p} (Own.wakes _ _ _) = no-row rows 98 p refl
-own-has-no-row {p} Own.yields = no-row rows 124 p refl
-own-has-no-row {p} Own.exits = no-row rows 94 p refl
-own-has-no-row {p} (Own.ignores _ _ _ _ _) = no-row rows 134 p refl
-own-has-no-row {p} (Own.gives_limit _ _) = no-row rows 163 p refl
-own-has-no-row {p} (Own.describes_machine _ _ _ _) = no-row rows 179 p refl
+    → (found : Row × Reading) → call_of number p.registers p.bytes ≡ some found → ⊥
+own-has-no-row {p} (Own.maps _ _ _ _ _) = no-call 222 p refl
+own-has-no-row {p} (Own.refuses_map _ _ _ _) = no-call 222 p refl
+own-has-no-row {p} (Own.unmaps _) = no-call 215 p refl
+own-has-no-row {p} (Own.refuses_unmap _ _ _ _) = no-call 215 p refl
+own-has-no-row {p} (Own.remaps _ _ _ _ _ _ _) = no-call 216 p refl
+own-has-no-row {p} (Own.refuses_remap _ _ _ _ _) = no-call 216 p refl
+own-has-no-row {p} (Own.advises _ _ _) = no-call 233 p refl
+own-has-no-row {p} (Own.discards _ _ _ _ _ _) = no-call 233 p refl
+own-has-no-row {p} (Own.waits _ _ _ _ _) = no-call 98 p refl
+own-has-no-row {p} (Own.returns_from_wait _ _ _ _ _) = no-call 98 p refl
+own-has-no-row {p} (Own.wakes _ _ _) = no-call 98 p refl
+own-has-no-row {p} Own.yields = no-call 124 p refl
+own-has-no-row {p} Own.exits = no-call 94 p refl
+own-has-no-row {p} (Own.ignores _ _ _ _ _) = no-call 134 p refl
+own-has-no-row {p} (Own.gives_limit _ _) = no-call 163 p refl
+own-has-no-row {p} (Own.describes_machine _ _ _ _) = no-call 179 p refl
 own-has-no-row {p} (Own.probes asks _) = a-probe p asks.0 asks.2
 own-has-no-row {p} (Own.grows asks _ _) = a-probe p asks.0 asks.2
 own-has-no-row {p} (Own.refuses_to_grow asks _ _) = a-probe p asks.0 asks.2

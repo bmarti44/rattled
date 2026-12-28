@@ -7,16 +7,14 @@
 from Arm64.Decode use Instr
 from Arm64.Execute use load
 from Arm64.State use reg
-from LinuxCalls.Table use Row, rows
-from LinuxProcess.Process use IsRequest, call_in, minus
+from LinuxProcess.Process use IsRequest, call_of, minus
 from LinuxThreads.Process use
-    AreWoken, CanRun, Doing, HasTimeout, Mover, Next, Process, Step, child_of, doing_of, is_active as is_active_doing,
+    AreWoken, CanRun, Doing, HasTimeout, Mover, Next, Process, Step, child_of, doing_of, is_active     as is_active_doing,
     is_served, registers_of, returned_to, view, wake_up, with_doing
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌<◌, ◌^◌
-from Rattle.linux_serving.specs.Lemmas.Rows use no-row
+from Rattle.linux_serving.specs.Lemmas.Rows use is_a_call, no-call
 from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
 from Rattle.linux_thread_calls.specs.Lemmas.Quiet use elsewhere
-from RattleLanguage.Options use any
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned, seen_by
 from native.Bool use eqb
@@ -66,7 +64,7 @@ pub data OwnRule (q : Process) (id : ThreadId) : (number : ℕ) → Process → 
 -- **At such an `svc` no other step has a rule.**
 mod _ {q : Process} {id : ThreadId} {number : ℕ} (running : doing_of q id ≡ Doing.running)
     (request : IsRequest (view q id) number) (isn't_served : is_served number ≡ false)
-    (none_has : any (λ (row : Row). eqb row.number number) rows ≡ false) (isn't_message : eqb number 287 ≡ false) where
+    (none_has : is_a_call number ≡ false) (isn't_message : eqb number 287 ≡ false) where
   same-call : {other : ℕ} → IsRequest (view q id) other → other ≡ number
   same-call there = sym there.1 ∙ request.1
 
@@ -83,8 +81,8 @@ mod _ {q : Process} {id : ThreadId} {number : ℕ} (running : doing_of q id ≡ 
   only-own (Next.panics _ there) = absurd (omega only (same-word {p = view q id} there request.0))
   only-own (Next.overflows _ there) = absurd (omega only (same-word {p = view q id} there request.0))
   only-own (Next.asks _ row it _ asks found _ _) =
-      absurd (no-row rows number (view q id) none_has (row, it)
-        (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
+      absurd (no-call number (view q id) none_has (row, it)
+        (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
   only-own (Next.reports _ _ asks _ _) = absurd (false≢true (sym isn't_message ∙ ap (λ n. eqb n 287) (sym (same-call asks.0))))
   only-own (Next.enters _ _ asks served _ _) =
       absurd (false≢true (sym isn't_served ∙ ap is_served (sym (same-call asks.0)) ∙ served))

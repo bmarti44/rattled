@@ -6,8 +6,7 @@
 
 from Arm64.Decode use Instr
 from Arm64.State use Registers
-from LinuxCalls.Table use rows
-from LinuxProcess.Proofs.Fair use OfRow, found-in, rows-reply
+from LinuxProcess.Proofs.Fair use asks-well
 from Arm64Threads.Order use Acts, Lands, Passes
 from Arm64Threads.Proofs.Buffers use assigned-other
 from LinuxThreads.Process use Doing, Mover, Next, Process, Step, Thread, doing_of, sleeps_at, view
@@ -110,8 +109,8 @@ next-keeps (Next.loads_byte _ _ _ _ _ _ _ _ _ _ _) low well = changes well _ low
 next-keeps (Next.has_loaded _ _ _ _ _ _ _ _) low well = changes well _ low tt
 next-keeps (Next.panics _ _) _ well = well
 next-keeps (Next.overflows _ _) _ well = well
-next-keeps {p} {id = id} (Next.asks number row it _ _ found _ _) low well =
-    changes well _ low (found-in OfRow rows number (view p id) (row, it) rows-reply found)
+next-keeps {p} {id = id} (Next.asks number _ _ _ _ found _ _) low well =
+    changes well _ low (asks-well number (view p id) found)
 next-keeps (Next.reports _ _ _ _ _) low well = changes well _ low tt
 next-keeps (Next.enters _ _ _ _ _ _) low well = changes well _ low tt
 next-keeps (Next.serves _ _ _ _ _ _ _) low well = changes well _ low tt

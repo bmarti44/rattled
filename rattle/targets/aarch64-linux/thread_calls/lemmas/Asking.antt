@@ -6,15 +6,15 @@
 
 from Arm64.Decode use Instr
 from Arm64.State use Registers, reg
-from LinuxCalls.Table use Form, Row, rows
+from LinuxCalls.Table use Form, Row
 use LinuxProcess.Process as One
-from LinuxProcess.Process use Asked, IsRequest, Own, asked_by, call_in
+from LinuxProcess.Process use Asked, IsRequest, Own, asked_by, call_of
 from LinuxThreads.Process use
     AreApart, Asks, CanRun, Doing, Mover, Next, Process, Step, asks_world, doing_of, registers_of, view
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
-from Rattle.linux_serving.specs.Lemmas.Rows use no-row, own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Rows use is_a_call, no-call, own-has-no-row
 from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
 from Rattle.linux_serving.specs.Lemmas.Transfers use AsksAs, AsksFor, asks-as, no-own-message
 from Rattle.linux_serving.specs.Serving use Holds, WordsRun, own_number
@@ -23,7 +23,6 @@ from Rattle.linux_thread_calls.specs.Lemmas.Serving use no-futex, other-service
 from Rattle.linux_thread_calls.specs.ThreadCalls use AsksTheWorld, HasAsked, from_start, is_transfer
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Range, range
-from RattleLanguage.Options use any
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use seen_by
 from RattleThreads.Kernel use Service, advises, discards, finds_transfer
@@ -43,11 +42,11 @@ is-request (AsksFor.by_message request _ _ _) = (287, request)
 -- None of them is a call that has a rule of its own.
 is-the-world's : {p : One.Process} {asked : Asked} {reads : List Range} (asks : AsksFor p asked reads)
     → (own : ℕ) → IsRequest p own
-    → any (λ (row : Row). eqb row.number own) rows ≡ false
+    → is_a_call own ≡ false
     → eqb own 287 ≡ false
     → ⊥
 is-the-world's {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) own there no_row _ =
-    no-row rows own p no_row (row, it) (ap (λ n. call_in rows n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
+    no-call own p no_row (row, it) (ap (λ n. call_of n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
 is-the-world's (AsksFor.by_message request _ _ _) own there _ no_message =
     (eqb-eq-false_iff own 287).0 no_message (sym there.1 ∙ request.1)
 
@@ -55,7 +54,7 @@ not-own : {p one : One.Process} {asked : Asked} {reads : List Range} {own : ℕ}
     → Own p own one
     → ⊥
 not-own {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) there does =
-    own-has-no-row does (row, it) (ap (λ n. call_in rows n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
+    own-has-no-row does (row, it) (ap (λ n. call_of n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
 not-own (AsksFor.by_message request _ _ _) there does = no-own-message does (sym there.1 ∙ request.1)
 
 -- What a panic's message asks.
@@ -89,7 +88,7 @@ mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (runnin
 
   by-row : (number : ℕ) (row : Row) (it : Reading)
       → IsRequest (view q id) number
-      → call_in rows number (registers_of q id) (seen_by q.memory id) ≡ some (row, it)
+      → call_of number (registers_of q id) (seen_by q.memory id) ≡ some (row, it)
       → asks_world q id (asked_by row it) it.reads ≡ asks_world q id asked reads
   by-row other row' it' there found' = by asks
     where
@@ -98,13 +97,13 @@ mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (runnin
       by (AsksFor.by_row {number} {row} {it} request found _ same_asked same_reads) =
           let same_call : (row', it') ≡ (row, it) =
             some-injective _ _
-              (sym found' ∙ ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1)
+              (sym found' ∙ ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1)
                ∙ found) in
           ap (λ (pair : Row × Reading). asks_world q id (asked_by pair.0 pair.1) pair.1.reads) same_call
           ∙ ap (λ given. asks_world q id given it.reads) same_asked ∙ ap (asks_world q id _) same_reads
       by (AsksFor.by_message request _ _ _) =
-          absurd (no-row rows 287 (view q id) refl (row', it')
-            (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym request.1 ∙ there.1) ∙ found'))
+          absurd (no-call 287 (view q id) refl (row', it')
+            (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym request.1 ∙ there.1) ∙ found'))
 
   by-message : (text : Reading)
       → IsRequest (view q id) 287
@@ -115,8 +114,8 @@ mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (runnin
       by : {given : Asked} {lent : List Range} → AsksFor (view q id) given lent
           → asks_world q id (told_by text') (range (reg (registers_of q id) 1) 16 ∷ text'.reads) ≡ asks_world q id given lent
       by (AsksFor.by_row {number} {row} {it} request found _ _ _) =
-          absurd (no-row rows 287 (view q id) refl (row, it)
-            (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1) ∙ found))
+          absurd (no-call 287 (view q id) refl (row, it)
+            (ap (λ n. call_of n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1) ∙ found))
       by (AsksFor.by_message {text} _ reports same_asked same_reads) =
           let same_text : text' ≡ text = some-injective _ _ (sym also.is_text ∙ reports.is_text) in
           ap (λ (it : Reading).
